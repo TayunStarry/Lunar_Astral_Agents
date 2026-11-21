@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>『 星月智能 』小说工作室 Pro</title>
+    <!-- 标准样式库 -->
+    <link rel="stylesheet" href="/reliance/fontAwesome/css/all.min.css">
+    <!-- 项目私有样式 -->
+    <link rel="stylesheet" href="styles.css">
+</head>
+
+<body>
+    <!-- 背景层 -->
+    <div class="background" id="backgroundLayer"></div>
+    <!-- 玻璃效果层 -->
+    <div class="glass-effect"></div>
+
+    <!-- 主容器 -->
+    <div class="container">
+        <!-- 顶部工具栏 -->
+        <header class="toolbar">
+            <div class="toolbar-left">
+                <button id="writeBtn" class="btn-glass btn-glass-primary">
+                    <i class="fas fa-feather-alt"></i> 开始创作
+                </button>
+                <button id="stopBtn" class="btn-glass btn-glass-danger" disabled>
+                    <i class="fas fa-stop-circle"></i> 中断
+                </button>
+                <span class="toolbar-divider"></span>
+                <button id="exportBtn" class="btn-glass"><i class="fas fa-download"></i> 导出</button>
+                <button id="editChapterBtn" class="btn-glass" disabled title="仅可编辑已审核通过的章节">
+                    <i class="fas fa-edit"></i> 编辑
+                </button>
+                <button id="resetBtn" class="btn-glass btn-glass-danger"><i class="fas fa-undo-alt"></i> 重置</button>
+            </div>
+            <div class="toolbar-right">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">就绪</span>
+            </div>
+        </header>
+
+        <!-- 主内容区 -->
+        <div class="main-content">
+            <!-- 左侧控制面板 -->
+            <aside class="side-panel" id="sidePanel">
+                <!-- 分页导航 -->
+                <nav class="sidebar-tabs" id="sidebarTabs">
+                    <button class="sidebar-tab active" data-page="creative">
+                        <i class="fas fa-lightbulb"></i> 创意构建
+                    </button>
+                    <button class="sidebar-tab" data-page="outlines">
+                        <i class="fas fa-list-ol"></i> 章节纲要
+                    </button>
+                    <button class="sidebar-tab" data-page="knowledge">
+                        <i class="fas fa-brain"></i> 知识库
+                    </button>
+                    <button class="sidebar-tab" data-page="review" id="reviewTab" style="display:none;">
+                        <i class="fas fa-gavel"></i> 审核
+                        <span class="tab-badge" id="reviewBadge" style="display:none;">!</span>
+                    </button>
+                </nav>
+
+                <!-- 页面容器 -->
+                <div class="sidebar-pages">
+                    <!-- ===== 创意构建页 ===== -->
+                    <div class="sidebar-page active" data-page="creative" id="pageCreative">
+                        <div class="outlines-grid">
+                            <div class="panel-section param-card" id="creativeSection">
+                                <h3 class="panel-title collapsible" data-toggle="creativeBody">
+                                    <i class="fas fa-file-import"></i> 素材导入
+                                    <i class="fas fa-chevron-down collapse-icon"></i>
+                                </h3>
+                                <div class="panel-body" id="creativeBody">
+                                    <div class="import-zone" id="importZone">
+                                        <input type="file" id="fileInput" accept=".txt,.md,.json,.jpg,.jpeg,.png" style="display:none">
+                                        <div class="image-preview" id="imagePreview" style="display:none;">
+                                            <img id="imagePreviewImg" alt="图片预览">
+                                            <div class="image-preview-meta">
+                                                <span id="imagePreviewName"></span>
+                                                <button id="removeImageBtn" class="btn-glass btn-glass-small btn-glass-danger" type="button"><i class="fas fa-times"></i> 移除</button>
+                                            </div>
+                                        </div>
+                                        <textarea id="rawTextInput" class="panel-textarea import-textarea" placeholder="在此输入原始大纲/创意引导/前情提要，或拖拽文件到此处..." rows="4"></textarea>
+                                    </div>
+                                    <div class="import-actions">
+                                        <button id="selectFileBtn" class="btn-glass"><i class="fas fa-folder-open"></i> 选择文件</button>
+                                        <button id="extractOutlineBtn" class="btn-glass btn-glass-primary"><i class="fas fa-magic"></i> AI 提取纲要</button>
+                                    </div>
+                                    <div class="import-hint" id="importHint" style="display:none;"></div>
+                                </div>
+                            </div>
+
+                            <div class="panel-section outline-card">
+                                <h3 class="panel-title"><i class="fas fa-sitemap"></i> 总体大纲 <span class="title-badge" id="outlineStatus">未填写</span></h3>
+                                <textarea id="outlineInput" class="panel-textarea" placeholder="AI 生成或手动编辑总体大纲..." rows="5"></textarea>
+                            </div>
+
+                            <div class="panel-section outline-card">
+                                <h3 class="panel-title"><i class="fas fa-check-double"></i> 章节评判标准 <span class="title-badge" id="criteriaStatus">未填写</span></h3>
+                                <textarea id="criteriaInput" class="panel-textarea" placeholder="AI 生成或手动编辑评判标准..." rows="3"></textarea>
+                            </div>
+
+                            <div class="panel-section outline-card">
+                                <h3 class="panel-title"><i class="fas fa-list-ol"></i> 各章节大纲 <span class="title-badge" id="chapterOutlinesStatus">未填写</span></h3>
+                                <div class="chapter-outlines-summary" id="chapterOutlinesList">
+                                    <div class="empty-state-small">AI 提取后显示各章节大纲</div>
+                                </div>
+                                <button id="editOutlinesBtn" class="btn-glass btn-glass-small btn-block" style="display:none;">
+                                    <i class="fas fa-edit"></i> 查看/编辑章节大纲
+                                </button>
+                            </div>
+
+                            <div class="panel-section param-card" id="confirmSection">
+                                <button id="confirmInitBtn" class="btn-glass btn-glass-primary btn-block confirm-init-btn" disabled>
+                                    <i class="fas fa-check-circle"></i> 确认初始化完成
+                                </button>
+                                <div class="confirm-init-hint" id="confirmInitHint" style="display:none;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== 章节纲要页 ===== -->
+                    <div class="sidebar-page" data-page="outlines" id="pageOutlines">
+                        <div class="outlines-grid">
+                            <div class="panel-section outline-card">
+                                <h3 class="panel-title"><i class="fas fa-arrow-right"></i> 当前章节大纲</h3>
+                                <textarea id="directionInput" class="panel-textarea" placeholder="当前章节发展方向..." rows="3"></textarea>
+                            </div>
+
+                            <div class="panel-section outline-card">
+                                <h3 class="panel-title"><i class="fas fa-check-double"></i> 评判标准</h3>
+                                <textarea id="criteriaViewInput" class="panel-textarea" placeholder="..." rows="3"></textarea>
+                            </div>
+
+                            <div class="panel-section param-card">
+                                <h3 class="panel-title"><i class="fas fa-sliders-h"></i> 参数设置</h3>
+                                <div class="param-grid">
+                                    <div class="param-item">
+                                        <label>最小字数</label>
+                                        <input type="number" id="wordMin" class="param-input" value="3000" min="500" max="50000" step="100">
+                                    </div>
+                                    <div class="param-item">
+                                        <label>最大字数</label>
+                                        <input type="number" id="wordMax" class="param-input" value="4000" min="500" max="50000" step="100">
+                                    </div>
+                                    <div class="param-item">
+                                        <label>段落目标字数</label>
+                                        <input type="number" id="paragraphTarget" class="param-input" value="400" min="200" max="600" step="50">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 待确认：下一章走向 -->
+                            <div class="panel-section outline-card next-direction-card" id="nextDirectionCard" style="display:none;">
+                                <h3 class="panel-title"><i class="fas fa-bell"></i> 待确认：下一章走向</h3>
+                                <label class="next-label">走向建议</label>
+                                <textarea id="nextDirectionPreview" class="panel-textarea" rows="3" readonly></textarea>
+                                <label class="next-label">评判标准建议</label>
+                                <textarea id="nextCriteriaPreview" class="panel-textarea" rows="2" readonly></textarea>
+                                <div class="next-direction-actions">
+                                    <button id="nextDirectionEditBtn" class="btn-glass btn-glass-small"><i class="fas fa-edit"></i> 编辑后采纳</button>
+                                    <button id="nextDirectionAcceptBtn" class="btn-glass btn-glass-small btn-glass-primary"><i class="fas fa-check"></i> 采纳</button>
+                                    <button id="nextDirectionRejectBtn" class="btn-glass btn-glass-small btn-glass-danger"><i class="fas fa-times"></i> 弃用</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== 知识库页 ===== -->
+                    <div class="sidebar-page" data-page="knowledge" id="pageKnowledge">
+                        <div class="panel-section" id="memoriesPanel">
+                            <h3 class="panel-title">
+                                <i class="fas fa-brain"></i> 知识库
+                                <span class="memories-counter" id="memoriesCounter">0</span>
+                            </h3>
+                            <div class="tab-bar" id="knowledgeTabs">
+                                <button class="tab-btn active" data-tab="quick"><i class="fas fa-plus-circle"></i> 快速单条</button>
+                                <button class="tab-btn" data-tab="aiSummary"><i class="fas fa-robot"></i> AI 摘要</button>
+                            </div>
+                            <div class="tab-pane active" data-pane="quick" id="quickPane">
+                                <textarea id="spContentInput" class="panel-textarea" placeholder="输入知识点内容..." rows="2"></textarea>
+                                <button id="spAddBtn" class="btn-glass btn-glass-small btn-block"><i class="fas fa-plus"></i> 入库</button>
+                            </div>
+                            <div class="tab-pane" data-pane="aiSummary" id="aiSummaryPane">
+                                <textarea id="bulkTextInput" class="panel-textarea" placeholder="粘贴长文本，AI 将自动拆解为知识点摘要..." rows="3"></textarea>
+                                <button id="aiSummarizeBtn" class="btn-glass btn-glass-small btn-block"><i class="fas fa-magic"></i> AI 拆解入库</button>
+                            </div>
+                            <div class="memories-list" id="memoriesList">
+                                <div class="empty-state-small">暂无知识点</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ===== 审核页 ===== -->
+                    <div class="sidebar-page" data-page="review" id="pageReview">
+                        <div class="panel-section human-approval-card" id="humanApprovalCard" style="display:none;">
+                            <h3 class="panel-title"><i class="fas fa-gavel"></i> 人工审核待办</h3>
+                            <p class="approval-hint" id="approvalHint">章节已生成，请审核段落。</p>
+                            <button id="openApprovalBtn" class="btn-glass btn-glass-primary btn-block"><i class="fas fa-eye"></i> 开始段落审核</button>
+                        </div>
+                        <!-- 审核内容区（内联渲染） -->
+                        <div class="review-inline" id="reviewInline" style="display:none;"></div>
+                        <!-- 空状态 -->
+                        <div class="review-empty" id="reviewEmpty">
+                            <div class="empty-state">
+                                <i class="fas fa-gavel"></i>
+                                <h3>暂无审核内容</h3>
+                                <p>章节生成完成后，审核内容将在此显示</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <!-- 右侧章节浏览区 -->
+            <main class="chapter-viewer" id="chapterViewer">
+                <!-- 进度条（单行） -->
+                <div class="glass-panel progress-panel" id="progressPanel">
+                    <span class="progress-title"><i class="fas fa-stream"></i> 生成进度</span>
+                    <span class="progress-current" id="progressCurrentStep">—</span>
+                    <span class="progress-message" id="progressMessage">点击「开始创作」开始第 1 章</span>
+                </div>
+
+                <!-- 章节导航 -->
+                <div class="chapter-nav">
+                    <button id="prevChapterBtn" class="btn-glass btn-glass-small" disabled>
+                        <i class="fas fa-chevron-left"></i> 上一章
+                    </button>
+                    <span class="chapter-title" id="chapterTitle">尚未开始</span>
+                    <button id="nextChapterBtn" class="btn-glass btn-glass-small" disabled>
+                        下一章 <i class="fas fa-chevron-right"></i>
+                    </button>
+                </div>
+
+                <!-- 章节内容 -->
+                <div class="chapter-content glass-panel markdown-content" id="chapterContent">
+                    <div class="empty-state">
+                        <i class="fas fa-feather-alt"></i>
+                        <h3>小说工作室 Pro</h3>
+                        <p>在左侧面板导入素材并提取纲要，然后点击「开始创作」</p>
+                    </div>
+                </div>
+                <textarea class="chapter-edit-area glass-panel" id="chapterEditArea" style="display:none;"></textarea>
+
+                <!-- 章节元信息 -->
+                <div class="chapter-meta" id="chapterMeta" style="display:none;">
+                    <p class="chapter-outline-view" id="chapterOutlineView"></p>
+                    <p class="chapter-summary" id="chapterSummary"></p>
+                </div>
+
+                <!-- 底栏：统计 + Token -->
+                <div class="chapter-footer">
+                    <div class="footer-stats">
+                        <span class="footer-stat"><i class="fas fa-book"></i> 章节: <strong id="chapterCount">0</strong></span>
+                        <span class="footer-stat"><i class="fas fa-font"></i> 字数: <strong id="wordCount">0</strong></span>
+                    </div>
+                    <div class="footer-tokens">
+                        <i class="fas fa-microchip token-icon"></i>
+                        <span class="token-label">本章</span><span class="token-value" id="tokenCurrent">0</span>
+                        <span class="token-sep">/</span>
+                        <span class="token-label">累计</span><span class="token-value" id="tokenTotal">0</span>
+                        <span class="token-unit">tokens</span>
+                    </div>
+                </div>
+            </main>
+
+            <!-- 右侧草稿面板 -->
+            <aside class="draft-panel" id="draftPanel" style="display:none;">
+                <div class="draft-header">
+                    <span class="draft-title"><i class="fas fa-flask"></i> 草稿段落</span>
+                    <span class="draft-meta" id="draftMeta">— / —</span>
+                </div>
+                <div class="draft-paragraphs" id="draftParagraphs"></div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" id="toast"><i class="fas fa-info-circle"></i><span id="toastMessage"></span></div>
+
+    <!-- 导出弹窗 -->
+    <div class="modal-overlay" id="exportModal">
+        <div class="modal glass-panel">
+            <div class="modal-header">
+                <h3><i class="fas fa-download"></i> 导出</h3>
+                <button class="modal-close" id="exportModalClose">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="export-options">
+                    <label class="export-radio"><input type="radio" name="exportFormat" value="txt" checked><span><i class="fas fa-file-alt"></i> TXT 纯文本</span></label>
+                    <label class="export-radio"><input type="radio" name="exportFormat" value="json"><span><i class="fas fa-database"></i> 状态备份 JSON</span></label>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="exportCancelBtn" class="btn-glass">取消</button>
+                <button id="exportConfirmBtn" class="btn-glass btn-glass-primary">导出</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 中断确认弹窗 -->
+    <div class="modal-overlay" id="interruptModal">
+        <div class="modal glass-panel">
+            <div class="modal-header">
+                <h3><i class="fas fa-exclamation-triangle"></i> 确认中断</h3>
+                <button class="modal-close" id="interruptModalClose">&times;</button>
+            </div>
+            <div class="modal-body">
+                <p>调用级中断：段落生成/审核之间可恢复，其他步骤将回退至本章起点。</p>
+            </div>
+            <div class="modal-footer">
+                <button id="interruptCancelBtn" class="btn-glass">取消</button>
+                <button id="interruptConfirmBtn" class="btn-glass btn-glass-danger">确认中断</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 章节大纲编辑弹窗 -->
+    <div class="modal-overlay" id="outlinesModal">
+        <div class="modal glass-panel outlines-modal">
+            <div class="modal-header">
+                <h3><i class="fas fa-list-ol"></i> 各章节大纲</h3>
+                <button class="modal-close" id="outlinesModalClose">&times;</button>
+            </div>
+            <div class="modal-body outlines-modal-body" id="outlinesModalBody">
+                <!-- 动态渲染 -->
+            </div>
+            <div class="modal-footer">
+                <button id="outlinesModalSaveBtn" class="btn-glass btn-glass-primary"><i class="fas fa-save"></i> 保存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 项目私有脚本（按依赖顺序加载） -->
+    <script defer src="prompts.js"></script>
+    <script defer src="config.js"></script>
+    <script defer src="knowledge-store.js"></script>
+    <script defer src="knowledge.js"></script>
+    <script defer src="creative.js"></script>
+    <script defer src="reviewer.js"></script>
+    <script defer src="workflow.js"></script>
+    <script defer src="ui.js"></script>
+    <script defer src="export.js"></script>
+    <script defer src="script.js"></script>
+</body>
+
+</html>

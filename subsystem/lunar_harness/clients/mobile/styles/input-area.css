@@ -1,0 +1,247 @@
+/* ============================================================
+ *  星月智能 · 移动端 — 输入区 / 附件预览 / 提示与播放器
+ * ============================================================ */
+
+/* ===== 输入区容器 ===== */
+.input-container {
+	position: relative;
+	flex-shrink: 0;
+	padding: 8px 10px calc(8px + var(--safe-bottom));
+	background: var(--qq-bg-panel);
+	border-top: 1px solid var(--qq-line);
+	/* 高于模式切换条：@ 候选列表向上弹出时不被「聊天 / 桌宠」遮挡 */
+	z-index: 30;
+}
+
+/* ===== 输入行 ===== */
+.input-wrapper {
+	display: flex;
+	align-items: flex-end;
+	gap: 6px;
+	min-height: 44px;
+	padding: 4px 4px 4px 6px;
+	border-radius: var(--qq-r-lg);
+	background: var(--qq-bg-field);
+	border: 1px solid transparent;
+	transition: border-color var(--qq-dur) var(--qq-ease), background var(--qq-dur) var(--qq-ease);
+}
+
+.input-wrapper:focus-within {
+	border-color: var(--qq-accent-line);
+	background: var(--qq-bg-panel);
+}
+
+.input-wrapper [hidden] {
+	display: none !important;
+}
+
+.message-input {
+	flex: 1 1 auto;
+	min-width: 0;
+	max-height: 120px;
+	padding: 9px 4px;
+	border: none;
+	background: transparent;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: var(--qq-fs-body);
+	line-height: 1.5;
+	resize: none;
+	outline: none;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+.message-input::-webkit-scrollbar {
+	width: 0;
+}
+
+.message-input::placeholder {
+	color: var(--qq-text-3);
+}
+
+/* ===== 圆形操作按钮 ===== */
+.btn-glass {
+	flex-shrink: 0;
+	width: 38px;
+	height: 38px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 16px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease), transform var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.btn-glass:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+.btn-glass:active {
+	transform: scale(0.94);
+}
+
+.btn-glass:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.btn-voice.listening {
+	background: var(--qq-success-soft, rgba(34, 197, 94, 0.14));
+	color: var(--qq-success);
+}
+
+.btn-voice.capturing {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	animation: voice-btn-pulse 1.2s ease-in-out infinite;
+}
+
+/* 等待月华回应 / TTS 播放结束：暂停收音的提示态 */
+.btn-voice.waiting {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	animation: voice-btn-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes voice-btn-pulse {
+	0%, 100% { box-shadow: 0 0 0 0 rgba(0, 153, 255, 0.3); }
+	50% { box-shadow: 0 0 0 6px rgba(0, 153, 255, 0); }
+}
+
+.btn-send {
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	box-shadow: 0 2px 8px rgba(0, 144, 255, 0.28);
+}
+
+.btn-send:hover {
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	filter: brightness(1.05);
+}
+
+/* ===== Toast 通知（与桌面端一致：深色胶囊提示条） ===== */
+.toast-container {
+	position: fixed;
+	top: calc(12px + var(--safe-top));
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 3000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	pointer-events: none;
+	max-width: 92vw;
+	width: auto;
+}
+
+.toast-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 92vw;
+	padding: 9px 16px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-tooltip);
+	color: #fff;
+	font-size: 13px;
+	line-height: 1.5;
+	box-shadow: var(--qq-shadow-2);
+	pointer-events: auto;
+	opacity: 0;
+	transform: translateY(-8px);
+	transition: opacity 0.18s var(--qq-ease), transform 0.18s var(--qq-ease);
+}
+
+.toast-item.toast-visible {
+	opacity: 1;
+	transform: none;
+}
+
+.toast-item.toast-leaving {
+	opacity: 0;
+	transform: translateY(-8px);
+}
+
+.toast-icon {
+	flex-shrink: 0;
+	font-size: 14px;
+	color: rgba(255, 255, 255, 0.92);
+}
+
+.toast-message {
+	flex: 1;
+	line-height: 1.45;
+	word-break: break-word;
+}
+
+.toast-close {
+	flex-shrink: 0;
+	width: 20px;
+	height: 20px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.14);
+	color: rgba(255, 255, 255, 0.72);
+	font-size: 10px;
+	cursor: pointer;
+}
+
+.toast-close:hover {
+	background: rgba(255, 255, 255, 0.26);
+	color: #fff;
+}
+
+.toast-item.toast-voice .toast-icon {
+	color: #7ee2a8;
+	animation: toast-voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes toast-voice-pulse {
+	0%, 100% { opacity: 1; transform: scale(1); }
+	50% { opacity: 0.5; transform: scale(1.15); }
+}
+
+/* ===== 错误提示条 ===== */
+.error-toast {
+	position: fixed;
+	left: 50%;
+	bottom: calc(96px + var(--safe-bottom));
+	transform: translate(-50%, 8px);
+	max-width: 88vw;
+	padding: 9px 16px;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-danger);
+	color: #fff;
+	font-size: 12px;
+	box-shadow: var(--qq-shadow-2);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.2s var(--qq-ease), transform 0.2s var(--qq-ease);
+	z-index: 2800;
+}
+
+.error-toast.visible {
+	opacity: 1;
+	transform: translate(-50%, 0);
+}
+
+/* ===== 深色主题 ===== */
+@media (prefers-color-scheme: dark) {
+	.btn-send {
+		box-shadow: none;
+	}
+}

@@ -1,0 +1,205 @@
+# Lunar-Astral-Agents
+#
+# 说明：本文件按「环境 → 敏感数据 → 依赖 → 构建产物 → 资产 → 临时文件」分组。
+# 新增规则请放到对应分组，避免同类规则散落。
+
+# ──────────────────────────────────────────────
+# 一、IDE / 编辑器 / 工具
+# ──────────────────────────────────────────────
+.idea/
+.vscode/
+.gitee/
+.trae/
+.trae-html-share-packages/
+*.code-workspace
+.agents
+
+# ──────────────────────────────────────────────
+# 二、操作系统文件
+# ──────────────────────────────────────────────
+desktop.ini
+Thumbs.db
+.DS_Store
+*.lnk
+*.pid
+*.stackdump
+
+# ──────────────────────────────────────────────
+# 三、敏感凭证与本地私有配置（绝不入库）
+# ──────────────────────────────────────────────
+local_data/config/release.yaml
+local_data/config/remote.yaml
+local_data/config/bilibili_config.json
+local_data/config/bilibili_account.json
+local_data/config/bilibili.yaml
+local_data/config/napcat.yaml
+local_data/config/forum.yaml
+local_data/config/layout.yaml
+docs/plans/cookies*.txt
+*.pem
+*.key
+*.crt
+.env
+.env.*
+lunar_config.json
+config.yaml
+
+# ──────────────────────────────────────────────
+# 四、本地运行时数据（启动后生成）
+# ──────────────────────────────────────────────
+embedded_data/
+status.json
+local_data/multimedia/
+local_data/documents/
+local_data/models/
+local_data/cache/
+local_data/avatars/
+local_data/database/
+local_data/audios/
+local_data/unknown/
+subsystem/**/local_data/
+portfolio/
+bridge_probe/
+deepdemos.*
+icon/
+run_tts.ps1
+
+# ──────────────────────────────────────────────
+# 五、依赖、包管理器与通用缓存
+# ──────────────────────────────────────────────
+node_modules/
+.npm/
+.pnpm-store/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.eslintcache
+.stylelintcache
+.cache/
+.parcel-cache/
+.turbo/
+.next/
+.nuxt/
+.vite/
+
+# ──────────────────────────────────────────────
+# 六、通用构建目录（任意深度）
+# ──────────────────────────────────────────────
+build/
+build_*/
+build-*/
+dist/
+bin/
+
+# ──────────────────────────────────────────────
+# 七、Go 构建 / 测试产物
+# ──────────────────────────────────────────────
+coverage
+coverage.out
+*.coverprofile
+*.test
+*.prof
+*.exe
+*.exe~
+*.syso
+*.apk
+
+# ──────────────────────────────────────────────
+# 八、前端 / TypeScript 构建产物
+# ──────────────────────────────────────────────
+*.tsbuildinfo
+*.js.map
+*.css.map
+*.d.ts.map
+
+# ──────────────────────────────────────────────
+# 九、C / C++ / CMake / GPU 构建产物
+# ──────────────────────────────────────────────
+*.obj
+*.o
+*.d
+*.lib
+*.dll
+*.so
+*.a
+*.exp
+*.ilk
+*.pdb
+*.dylib
+*.msi
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+*.ninja
+.ninja_deps
+.ninja_log
+build.ninja
+*.spv
+*.comp.cpp
+
+# ──────────────────────────────────────────────
+# 十、压缩包与分发包
+# ──────────────────────────────────────────────
+*.7z
+*.7z.*
+*.zip
+*.ltpx
+*.tar
+*.tar.gz
+*.tgz
+
+# ──────────────────────────────────────────────
+# 十一、数据库与索引文件
+# ──────────────────────────────────────────────
+*.db
+*.db-shm
+*.db-wal
+*.index
+
+# ──────────────────────────────────────────────
+# 十二、日志
+# ──────────────────────────────────────────────
+*.log
+*.log.*
+logs/
+
+# ──────────────────────────────────────────────
+# 十三、模型、音色与大体积媒体（外置分发）
+# ──────────────────────────────────────────────
+*.bin
+*.pth
+*.gguf
+*.safetensors
+*.onnx
+*.sf2
+*.mp4
+*.webm
+*.avi
+*.mov
+*.mkv
+*.flac
+*.m4a
+
+# ──────────────────────────────────────────────
+# 十四、子系统专项
+# ──────────────────────────────────────────────
+# ggml 自带示例数据集与示例图（GGML_BUILD_EXAMPLES=OFF，构建不使用）
+subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.png
+subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.jpg
+subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.jpeg
+
+# C++ 第三方库头文件（大型依赖）
+**/thirdparty/*.h
+**/thirdparty/*.hpp
+**/vocab/*.hpp
+**/ggml/src/**/*.hpp
+
+# 本地临时 / 手工调试残留
+.scratch/
+.backup/
+*.tmp
+*.temp
+*.wh_tmp

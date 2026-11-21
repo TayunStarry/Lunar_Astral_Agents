@@ -1,0 +1,368 @@
+/* ============================================================
+ *  星月智能 · 消息终端（桌面端）— 骨架布局
+ *  QQNT 视觉语言：三栏结构（导航 / 会话列表 / 对话），靠留白与分隔线分层
+ * ============================================================ */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+}
+
+body {
+	margin: 0;
+	overflow: hidden;
+	background: var(--qq-bg-app);
+	color: var(--qq-text-1);
+	font-family: var(--qq-font);
+	font-size: var(--qq-fs-body);
+	line-height: 1.55;
+	-webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+	font-family: inherit;
+}
+
+/* ===== 三栏骨架 ===== */
+.app {
+	display: flex;
+	height: 100vh;
+	height: 100dvh;
+	min-height: 0;
+}
+
+/* ===== 最左导航栏 ===== */
+.rail {
+	width: var(--qq-rail-w);
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 18px;
+	padding: 16px 0 14px;
+	background: var(--qq-bg-rail);
+	border-right: 1px solid var(--qq-line);
+	z-index: 20;
+}
+
+.rail-user {
+	flex-shrink: 0;
+}
+
+.rail-user .qq-avatar {
+	width: 42px;
+	height: 42px;
+	border-radius: 12px;
+	box-shadow: 0 0 0 1px var(--qq-line);
+}
+
+.rail-user.qq-avatar-btn::after {
+	border-radius: 12px;
+}
+
+.rail-nav {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 100%;
+	align-items: center;
+	min-height: 0;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+
+.rail-nav::-webkit-scrollbar {
+	display: none;
+}
+
+.rail-foot {
+	margin-top: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	align-items: center;
+	width: 100%;
+}
+
+.rail-tool {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 42px;
+	height: 42px;
+	border: none;
+	border-radius: 10px;
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 17px;
+	cursor: pointer;
+	text-decoration: none;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.rail-tool:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+.rail-tool.active {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+/* 导航分组分隔线 */
+.rail-sep {
+	flex-shrink: 0;
+	width: 26px;
+	height: 1px;
+	margin: 4px 0;
+	background: var(--qq-line);
+}
+
+/* ---- 搜索框（标题栏下拉搜索条内） ---- */
+.search-box {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 34px;
+	margin: 0;
+	padding: 0 8px 0 10px;
+	border: 1px solid transparent;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	transition: border-color var(--qq-dur) var(--qq-ease), background var(--qq-dur) var(--qq-ease);
+}
+
+.search-box:focus-within {
+	background: var(--qq-bg-panel);
+	border-color: var(--qq-accent-line);
+}
+
+.search-icon {
+	flex-shrink: 0;
+	font-size: 12px;
+	color: var(--qq-text-3);
+}
+
+.search-input {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	border: none;
+	background: transparent;
+	color: var(--qq-text-1);
+	font-size: 13px;
+	outline: none;
+}
+
+.search-input::placeholder {
+	color: var(--qq-text-3);
+}
+
+.search-count {
+	flex-shrink: 0;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: var(--qq-text-3);
+}
+
+.search-nav-btn,
+.search-clear {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 20px;
+	height: 20px;
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-xs);
+	background: transparent;
+	color: var(--qq-text-3);
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.search-nav-btn:hover,
+.search-clear:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+/* ===== 对话主区 ===== */
+.chat {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--qq-bg-content-grad);
+}
+
+.chat-head {
+	height: var(--qq-header-h);
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 0 16px 0 20px;
+	border-bottom: 1px solid var(--qq-line);
+	background: var(--qq-bg-panel);
+}
+
+.chat-peer {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.chat-peer-meta {
+	display: flex;
+	flex-direction: column;
+	line-height: 1.3;
+	min-width: 0;
+}
+
+.chat-peer-name {
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+}
+
+.chat-peer-status {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11px;
+	color: var(--qq-text-3);
+}
+
+/* ---- 标题栏下拉搜索条 ---- */
+.chat-search {
+	flex-shrink: 0;
+	padding: 8px 20px;
+	border-bottom: 1px solid var(--qq-line);
+	background: var(--qq-bg-panel);
+}
+
+.chat-search[hidden] {
+	display: none;
+}
+
+/* ===== 消息滚动区 ===== */
+.message-area {
+	flex: 1;
+	min-height: 0;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 16px 20px 12px;
+	scroll-behavior: smooth;
+	scrollbar-width: thin;
+	scrollbar-color: var(--qq-line-strong) transparent;
+}
+
+.message-area::-webkit-scrollbar {
+	width: 8px;
+}
+
+.message-area::-webkit-scrollbar-thumb {
+	background: var(--qq-line-strong);
+	border-radius: var(--qq-r-pill);
+	border: 2px solid transparent;
+	background-clip: padding-box;
+}
+
+.message-area::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+/* ===== 空态 ===== */
+.empty-state {
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	color: var(--qq-text-3);
+	text-align: center;
+	user-select: none;
+}
+
+.empty-state i {
+	font-size: 34px;
+	opacity: 0.35;
+	margin-bottom: 4px;
+}
+
+.empty-state-text {
+	margin: 0;
+	font-size: var(--qq-fs-title);
+	color: var(--qq-text-2);
+}
+
+.empty-state-subtext {
+	margin: 0;
+	font-size: 12px;
+}
+
+/* ===== 人物渲染浮层：无背景无边框，仅显示人物，整块可拖拽 ===== */
+.renderer-float {
+	position: fixed;
+	left: calc(var(--qq-rail-w) + 16px);
+	top: calc(var(--qq-header-h) + 14px);
+	width: 238px;
+	height: 296px;
+	display: flex;
+	flex-direction: column;
+	/* 不设底色 / 边框 / 阴影：引擎页自身透明，浮层只呈现人物模型 */
+	background: transparent;
+	z-index: 60;
+}
+
+.renderer-float[hidden] {
+	display: none;
+}
+
+/* 透明拖拽层：盖住 iframe，整块浮层都能按住拖动 */
+.renderer-float-drag {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	cursor: move;
+	user-select: none;
+	-webkit-user-select: none;
+	touch-action: none;
+}
+
+.renderer-float.dragging .renderer-float-drag {
+	cursor: grabbing;
+}
+
+.renderer-frame {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	border: none;
+	display: block;
+	/* 引擎页自身是透明底，浮层也无底色，这里保持透明只显示人物 */
+	background: transparent;
+}
+
+/* ===== 窄屏收窄 ===== */
+@media (max-width: 1180px) {
+	.renderer-float {
+		width: 216px;
+		height: 274px;
+	}
+}

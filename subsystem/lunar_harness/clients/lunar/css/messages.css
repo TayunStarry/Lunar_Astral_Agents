@@ -1,0 +1,550 @@
+/* ============================================================
+ *  星月智能 · 消息终端（桌面端）— 消息列表与气泡
+ *  QQNT：头像 + 名称行 + 单层气泡；外部用户与群成员用头像/来源标签区分
+ * ============================================================ */
+
+/* ===== 消息行 ===== */
+.message {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 6px 0;
+	animation: messageIn 0.16s var(--qq-ease);
+}
+
+@keyframes messageIn {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: none; }
+}
+
+.msg-avatar {
+	width: 38px;
+	height: 38px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--qq-bg-field);
+	flex-shrink: 0;
+	margin-top: 2px;
+}
+
+.message-main {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+	max-width: min(78%, 760px);
+}
+
+.user-message {
+	flex-direction: row-reverse;
+}
+
+.user-message .message-main {
+	align-items: flex-end;
+}
+
+/* ===== 名称行 ===== */
+.message-header {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 0 2px;
+	font-size: 11px;
+	color: var(--qq-text-3);
+	user-select: none;
+}
+
+.user-message .message-header {
+	flex-direction: row-reverse;
+}
+
+.header-name {
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--qq-text-2);
+}
+
+.header-time {
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.85;
+}
+
+.header-source {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 7px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-3);
+	font-size: 10px;
+	line-height: 1.5;
+}
+
+.header-source i {
+	font-size: 9px;
+}
+
+/* ===== 分类徽标 ===== */
+.message-category-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 0 6px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-3);
+	font-size: 10px;
+	line-height: 1.6;
+}
+
+.message-category-badge i {
+	font-size: 9px;
+}
+
+.badge-image,
+.badge-voice,
+.badge-music,
+.badge-file {
+	color: var(--qq-text-3);
+}
+
+/* ===== 气泡 ===== */
+.message-bubble {
+	max-width: 100%;
+	min-width: 0;
+	padding: 8px 12px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-bubble-radius);
+	background: var(--qq-bubble-other);
+	color: var(--qq-bubble-other-fg);
+	font-size: var(--qq-fs-body);
+	line-height: 1.62;
+	box-shadow: var(--qq-shadow-1);
+	word-break: break-word;
+	overflow-wrap: anywhere;
+	transition: box-shadow var(--qq-dur) var(--qq-ease);
+}
+
+.user-message .message-bubble {
+	border-color: transparent;
+	background: var(--qq-bubble-self);
+	color: var(--qq-bubble-self-fg);
+	box-shadow: none;
+}
+
+/* QQ 适配器转入的外部用户：白底 + 略强描边，靠来源标签与头像区分 */
+.human-message .message-bubble {
+	border-color: var(--qq-line-strong);
+	background: var(--qq-bg-panel);
+}
+
+/* 琉璃：淡紫描边与浅紫底，和月华的白色气泡区分 */
+.crystal-message .message-bubble {
+	border-color: rgba(150, 110, 255, 0.3);
+	background: #f8f5ff;
+}
+
+.crystal-message .header-name {
+	color: #7a5af0;
+}
+
+.quote-selected .message-bubble {
+	box-shadow: 0 0 0 2px var(--qq-accent-line);
+}
+
+.message-with-music .message-bubble {
+	max-width: 100%;
+}
+
+/* ===== 悬浮操作条 ===== */
+.message-actions-panel {
+	position: absolute;
+	top: -28px;
+	right: 0;
+	display: flex;
+	gap: 2px;
+	padding: 2px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-elevated);
+	box-shadow: var(--qq-shadow-1);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.12s var(--qq-ease);
+	z-index: 6;
+}
+
+.user-message .message-actions-panel {
+	right: auto;
+	left: 0;
+}
+
+.message:hover .message-actions-panel,
+.message:focus-within .message-actions-panel {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.chat-action-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-xs);
+	background: transparent;
+	color: var(--qq-text-3);
+	font-size: 12px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+}
+
+.chat-action-button:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-accent);
+}
+
+/* ===== 引用块 ===== */
+.message-quote {
+	margin-bottom: 6px;
+	padding: 6px 8px;
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-field);
+	font-size: 12px;
+}
+
+.user-message .message-quote {
+	background: rgba(255, 255, 255, 0.18);
+}
+
+.message-quote-header {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-bottom: 3px;
+	font-size: 10px;
+	opacity: 0.7;
+}
+
+.message-quote-item {
+	display: flex;
+	gap: 6px;
+	padding: 2px 0;
+	border-top: 1px solid var(--qq-line);
+	line-height: 1.5;
+	cursor: pointer;
+}
+
+.message-quote-item:first-of-type {
+	border-top: none;
+}
+
+.message-quote-sender {
+	flex-shrink: 0;
+	font-weight: 600;
+	opacity: 0.8;
+}
+
+.message-quote-text {
+	min-width: 0;
+	opacity: 0.75;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.user-message .message-quote-item {
+	border-top-color: rgba(255, 255, 255, 0.2);
+}
+
+/* ===== 用户消息内联引用 ===== */
+.message-ref-line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.file-ref-inline {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.user-message .file-ref-inline {
+	background: rgba(255, 255, 255, 0.2);
+	color: #fff;
+}
+
+.message-ref-text {
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* ===== Markdown 正文 ===== */
+.markdown-content {
+	min-width: 0;
+	font-size: var(--qq-fs-body);
+	line-height: 1.68;
+}
+
+.markdown-content > :first-child { margin-top: 0; }
+.markdown-content > :last-child { margin-bottom: 0; }
+
+.markdown-content p {
+	margin: 0.45em 0;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4 {
+	margin: 0.85em 0 0.4em;
+	font-weight: 600;
+	line-height: 1.4;
+}
+
+.markdown-content h1 { font-size: 1.3em; }
+.markdown-content h2 { font-size: 1.18em; }
+.markdown-content h3 { font-size: 1.06em; }
+.markdown-content h4 { font-size: 1em; }
+
+.markdown-content ul,
+.markdown-content ol {
+	margin: 0.45em 0;
+	padding-left: 1.35em;
+}
+
+.markdown-content li {
+	margin: 0.2em 0;
+}
+
+.markdown-content a {
+	color: var(--qq-text-link);
+	text-decoration: none;
+}
+
+.markdown-content a:hover {
+	text-decoration: underline;
+}
+
+.user-message .markdown-content a {
+	color: #fff;
+	text-decoration: underline;
+}
+
+.markdown-content code {
+	padding: 1px 5px;
+	border-radius: var(--qq-r-xs);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-1);
+	font-family: var(--qq-font-mono);
+	font-size: 0.88em;
+}
+
+.user-message .markdown-content code {
+	background: rgba(255, 255, 255, 0.2);
+	color: #fff;
+}
+
+.markdown-content pre {
+	margin: 0.6em 0;
+	padding: 10px 12px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	overflow-x: auto;
+}
+
+.markdown-content pre code {
+	padding: 0;
+	background: transparent;
+	font-size: 12.5px;
+	line-height: 1.6;
+}
+
+.user-message .markdown-content pre {
+	border-color: rgba(255, 255, 255, 0.2);
+	background: rgba(0, 0, 0, 0.14);
+}
+
+.markdown-content blockquote {
+	margin: 0.6em 0;
+	padding: 4px 10px;
+	border-left: 3px solid var(--qq-accent-line);
+	border-radius: var(--qq-r-xs);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+}
+
+.user-message .markdown-content blockquote {
+	background: rgba(255, 255, 255, 0.14);
+	color: #fff;
+}
+
+.markdown-content hr {
+	margin: 0.9em 0;
+	border: none;
+	border-top: 1px solid var(--qq-line);
+}
+
+.markdown-content img {
+	max-width: 100%;
+	border-radius: var(--qq-r-md);
+}
+
+.markdown-content table {
+	margin: 0.6em 0;
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12.5px;
+}
+
+.markdown-content th,
+.markdown-content td {
+	padding: 6px 9px;
+	border: 1px solid var(--qq-line);
+	text-align: left;
+}
+
+.markdown-content th {
+	background: var(--qq-bg-field);
+	font-weight: 600;
+}
+
+.user-message .markdown-content th,
+.user-message .markdown-content td {
+	border-color: rgba(255, 255, 255, 0.22);
+}
+
+.user-message .markdown-content th {
+	background: rgba(255, 255, 255, 0.12);
+}
+
+/* 搜索命中高亮 */
+mark.search-hit,
+.search-highlight {
+	padding: 0 2px;
+	border-radius: 3px;
+	background: rgba(255, 196, 0, 0.42);
+	color: inherit;
+}
+
+/* ===== 折叠思考块 ===== */
+.think-summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 9px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.think-summary:hover {
+	color: var(--qq-accent);
+}
+
+.think-content {
+	display: none;
+	margin-top: 6px;
+	padding: 8px 10px;
+	border-left: 2px solid var(--qq-line-strong);
+	color: var(--qq-text-2);
+	font-size: 12.5px;
+}
+
+.think-block.open .think-content {
+	display: block;
+}
+
+/* ===== 音乐卡片 / 消息说明 ===== */
+.message-with-music .music-card,
+.music-card {
+	margin-top: 6px;
+	max-width: 100%;
+	border-radius: var(--qq-r-md);
+	overflow: hidden;
+}
+
+.music-message-line {
+	color: var(--qq-text-2);
+	font-size: 13px;
+}
+
+/* ECharts / Mermaid 容器 */
+.echarts-container,
+.mermaid {
+	margin: 8px 0;
+	max-width: 100%;
+	overflow-x: auto;
+}
+
+/* 窄屏：气泡占满可用宽度 */
+@media (max-width: 980px) {
+	.message-main {
+		max-width: calc(100% - 52px);
+	}
+}
+
+/* ===== 深色主题：琉璃气泡改半透明紫，避免亮底刺眼 ===== */
+@media (prefers-color-scheme: dark) {
+	.crystal-message .message-bubble {
+		background: rgba(150, 110, 255, 0.16);
+		border-color: rgba(150, 110, 255, 0.4);
+	}
+}
+
+:root.dark-mode .crystal-message .message-bubble,
+body.dark-mode .crystal-message .message-bubble {
+	background: rgba(150, 110, 255, 0.16);
+	border-color: rgba(150, 110, 255, 0.4);
+}
+
+/* ===== 乐观渲染：发送中 / 发送失败 ===== */
+.message-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 4px;
+	font-size: 12px;
+	color: var(--qq-text-3);
+}
+
+.user-message .message-status {
+	align-self: flex-end;
+}
+
+.message-status.is-failed {
+	color: var(--qq-danger);
+}
+
+.message-retry {
+	border: 0;
+	background: none;
+	padding: 0 2px;
+	color: var(--qq-accent);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.message-retry:hover {
+	text-decoration: underline;
+}

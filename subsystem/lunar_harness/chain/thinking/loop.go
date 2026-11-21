@@ -1,0 +1,340 @@
+package thinking
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
+	"LunarSubsystem/LunarHarness/agents/Painter"
+	"LunarSubsystem/LunarHarness/chain/life"
+	"LunarSubsystem/LunarHarness/chain/storyboard"
+	"LunarSubsystem/LunarHarness/chain/viewer"
+	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/mediaobject"
+	"LunarSubsystem/LunarHarness/engine/wishchain"
+)
+
+const failureReply = "刚才有点走神，你再说一遍好吗？"
+
+// Start 启动 Go 原生月华智能体
+func Start() error {
+	runtimeMu.Lock()
+	defer runtimeMu.Unlock()
+	if running.Load() {
+		return nil
+	}
+	initWishes()
+
+	// 角色实例：绘制者外观由扁平智能体提供，对话者复用其基础外观
+	lunarAppearance, crystalAppearance := Painter.Appearances()
+	dialogueRole = newDialogueRole(lunarAppearance, crystalAppearance)
+	memorizerRole = &MemorizerRole{}
+
+	initConversationCache(func(messages []PostMessage) {
+		dialogueRole.coverContext(messages)
+	})
+
+	life.Init()
+	// 读取演绎任务落盘现场：已完成 / 审查 / 暂停的原样还原，
+	// 其余未完成任务在进程退出时已无法继续，导出分镜文案后放弃，不再重启续跑。
+	storyboard.RecoverInterrupted()
+	// 这两处是链内运行时注入，不是装配点：入参依赖思考链的实时状态
+	// （愿望推送、最近对话轮次），装配层拿不到这些上下文，
+	// 故不随 init() 一起上移到 app。
+	life.SetWishHooks(pushDueWishItems, upcomingWishSummary)
+	life.SetDialogueRoundsProvider(recentAffectionRounds)
+	go func() {
+		if err := wishchain.Init(context.Background()); err != nil {
+			logger.Warn(lunarCoreModule, "[心愿] 启动初始化未完成，将在生活事件中重试: %v", err)
+		}
+	}()
+
+	tickSchedulerInstance = buildTickScheduler()
+	// 观影是后台活动：用户消息到达时有更高的优先级，观影在安全边界让出，
+	// 先把消息回应完，再由后续 Tick 接着看（见 chain/viewer/interrupt.go）。
+	// 同上：暂停判定依赖思考链的实时未读队列，属链内运行时注入，不是装配点。
+	viewer.SetPauseHook(func() bool { return UnreadCount() > 0 })
+
+	agentReady.Store(true)
+	stopCh = make(chan struct{})
+	running.Store(true)
+	loopWG.Add(1)
+	go runLoop()
+	logger.Info(lunarCoreModule, "月华智能体（单 Tick 调度 + 特许响应车道）已启动")
+	return nil
+}
+
+// Stop 停止循环
+func Stop() {
+	runtimeMu.Lock()
+	defer runtimeMu.Unlock()
+	if !running.Load() {
+		return
+	}
+	close(stopCh)
+	loopWG.Wait()
+	if tickSchedulerInstance != nil {
+		tickSchedulerInstance.Stop()
+		tickSchedulerInstance = nil
+	}
+	running.Store(false)
+	agentReady.Store(false)
+}
+
+// IsReady 报告智能体是否已就绪
+func IsReady() bool {
+	return agentReady.Load()
+}
+
+func buildTickScheduler() *tickScheduler {
+	scheduler := newTickScheduler()
+	scheduler.Register(dialogueSystem{})
+	// 外部响应链：无主链运行时按优先级调度；特许运行期间由调度器单独放行。
+	scheduler.Register(responseSystem{})
+	// 演绎链：用户发起的后台任务，按原子步骤推进，镜头之间立即让出 Tick。
+	scheduler.Register(newStoryboardSystem())
+	scheduler.Register(newLifeSystem())
+	return scheduler
+}
+
+func runLoop() {
+	defer loopWG.Done()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stopCh:
+			return
+		case <-ticker.C:
+			scheduler := tickSchedulerInstance
+			if scheduler != nil {
+				scheduler.Tick()
+			}
+		}
+	}
+}
+
+// pullContext 拉取统一未读队列
+func pullContext() []PostMessage {
+	messages := TakeUnreadContext()
+	if len(messages) == 0 {
+		DialogueBridging.NotifyAgentIdle()
+		return nil
+	}
+	// 进入上下文前统一资源化：图片→缩影链接；动图/视频/音频/URL/BV→句柄文本；
+	// 文件→句柄。资源在接入阶段已完成下载、校验与句柄绑定，解析留到 fetch_resources。
+	return ResourcesConversionHandle(messages)
+}
+
+// runDialogueTurn 思维链一次完整回合
+func runDialogueTurn(incoming []PostMessage) {
+	// 本轮推理开始：由回合本身上报「思考中」，前端不再从消息内容反推。
+	agentstatus.Push(agentstatus.Thinking)
+	// 回合结束主动收尾；若最后一步已切到「发消息」，Clear 不会覆盖它（消息由心跳短时收尾）。
+	defer agentstatus.Clear(agentstatus.Thinking)
+	// 对话者即将推理：先终止外部桌面智能体（桌面操纵），避免它继续操作桌面干扰本轮响应
+	stopDesktopActor()
+
+	stateMu.Lock()
+	fastAckSent = false
+	stateMu.Unlock()
+	defer func() {
+		// 兜底清空本回合缓冲：任何提前返回的分支都不能把消息留在队列里
+		clearTurnContext()
+		persistConversation()
+		// 本轮已回应完毕：立即推进 QQ 桥接队列，不必等空闲 Tick。
+		// 观影一轮尚未结束时 Tick 几乎不会空闲，排队消息会一直等到整轮结束。
+		notifyIdleHook()
+	}()
+
+	for _, message := range incoming {
+		writeMessage(message)
+	}
+
+	updatePreviousMemories()
+
+	// 明确点名琉璃：本轮直接交给琉璃，不再走月华的人格推理。
+	// 本回合消息只在 turnContext 里，这里随分支一起清掉，
+	// 保证同一条用户消息不会在下个 Tick 被再次处理。
+	if instruction, addressed := crystalAddressedInstruction(incoming); addressed {
+		clearTurnContext()
+		runCrystalDialogue(instruction)
+		return
+	}
+
+	cache := &ChatCache{}
+	dialogueRole.generateDialogue(cache)
+	stateMu.Lock()
+	finalText := finalResponse
+	failure := lastFailure
+	stateMu.Unlock()
+
+	if strings.TrimSpace(finalText) == "" {
+		if failure != "" {
+			pushAssistantContext("text", failureReply, synthesizeSpeech(failureReply), false)
+			logger.Warn(lunarCoreModule, "[思维链] 本轮应答失败: %s", failure)
+			return
+		}
+		defaultMessage := randomDefaultMessage()
+		pushAssistantContext("text", defaultMessage, synthesizeSpeech(defaultMessage), false)
+		return
+	}
+
+	parsed := parseContent(finalText)
+	validMessage := make([]string, 0, len(parsed.TextChunks))
+	for _, chunk := range parsed.TextChunks {
+		validMessage = append(validMessage, chunk.Display)
+	}
+	cleaned := strings.TrimSpace(strings.Join(validMessage, "\n"))
+	if cleaned == "" {
+		logger.Error(lunarCoreModule, "[思维链] 清洗后的文本为空")
+		fallback := randomDefaultMessage()
+		pushAssistantContext("text", fallback, synthesizeSpeech(fallback), false)
+		return
+	}
+	replyText := strings.TrimSpace(parsed.DisplayText)
+	if replyText == "" {
+		replyText = cleaned
+	}
+
+	// 动作由前端引擎根据推送消息自行匹配；思维链只负责表情包
+	if len(parsed.ActionBlocks) > 0 {
+		if sticker := queryStickerMatched(cleaned); sticker != "" {
+			pushAssistantImage([]string{sticker}, true)
+		}
+	} else if len([]rune(cleaned)) <= 36 && randomFloat(0, 1) < 0.15 {
+		if sticker := queryStickerMatched(cleaned); sticker != "" {
+			pushAssistantImage([]string{sticker}, true)
+		}
+	}
+
+	pushProcessBlocks(parsed.ThinkingBlocks, parsed.CodeBlocks)
+	audio := synthesizeSpeech(cleanTextForTTS(replyText))
+	pushAssistantContext("text", replyText, audio, false)
+}
+
+// pushProcessBlocks 推送思考区与代码块等过程内容。
+//
+// 这些块只用于前端展示，不是终稿：auto=true 保证它们既不消费 QQ 的 @ / 引用回执，
+// 也不会提前置位「已回应」把排队请求顶上 currentTarget；终稿才负责收尾。
+func pushProcessBlocks(thinkingBlocks, codeBlocks []string) {
+	for _, thinking := range thinkingBlocks {
+		pushAssistantContext("text", thinking, "", true)
+	}
+	for _, code := range codeBlocks {
+		pushAssistantContext("text", code, "", true)
+	}
+}
+
+// randomDefaultMessage 随机回答
+func randomDefaultMessage() string {
+	messages := []string{"月华在哦", "怎么了吗?", "详细说说?"}
+	return messages[randomFloor(0, len(messages)-1)]
+}
+
+// ==== 队列入口 ====
+
+// EnqueueMessage 将消息按到达顺序追加到统一未读队列。
+//
+// 用户消息在这里就分配稳定 ID、写入近期记忆并立即广播给前端：
+// 前端不必等下一轮 Tick 才能看到自己的发言，也能按 ID 去重。
+// 回合开始时仍按同一 ID 记录，写入侧会去重，同一条消息不会落两份。
+func EnqueueMessage(messages ...PostMessage) {
+	accepted := make([]PostMessage, 0, len(messages))
+	unreadMu.Lock()
+	for _, message := range messages {
+		if message.Role == RoleUser {
+			if message.ID == "" {
+				message.ID = newID()
+			}
+			// 同一 ID 已在队列或本回合缓冲里就不再重复入队（重投/重连的幂等保护）
+			if containsMessageID(unreadContext, message.ID) || containsMessageID(turnContext, message.ID) {
+				continue
+			}
+		}
+		accepted = append(accepted, message)
+	}
+	unreadContext = append(unreadContext, accepted...)
+	unreadMu.Unlock()
+
+	for _, message := range accepted {
+		if message.Role != RoleUser {
+			continue
+		}
+		record := buildUserRecordWithID(message.ID, message.Content)
+		if record == nil {
+			continue
+		}
+		appendUserRecord(record)
+		PushMessageFunc("user_message", record)
+	}
+}
+
+// containsMessageID 判断集合中是否已有同一 ID 的消息
+func containsMessageID(messages []PostMessage, id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, message := range messages {
+		if message.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// clearTurnContext 清空本回合消息缓冲
+func clearTurnContext() {
+	unreadMu.Lock()
+	turnContext = nil
+	unreadMu.Unlock()
+}
+
+// EnqueueAudioObject 将音频多模态对象包装为 audio 信封并追加到队列。
+// 接入阶段统一完成落盘、校验与转写，这里只做协议搬运。
+func EnqueueAudioObject(object mediaobject.Object, source string) {
+	refURL := strings.TrimSpace(object.URL)
+	if refURL == "" && strings.TrimSpace(object.Data) != "" {
+		format := strings.TrimSpace(object.Format)
+		if format == "" {
+			format = "wav"
+		}
+		refURL = "data:audio/" + format + ";base64," + object.Data
+	}
+	mediaSource := strings.TrimSpace(object.Source)
+	if mediaSource == "" {
+		mediaSource = mediaobject.SourceQQPrivate
+	}
+	EnqueueMessage(PostMessage{
+		Role: RoleUser,
+		Content: []ContentItem{{
+			Type: ContentAudio,
+			Audio: &mediaobject.AudioPayload{
+				Ref:        mediaobject.Ref{Source: mediaSource, URL: refURL, MIME: object.MIME, Name: object.Name},
+				DurationMS: object.DurationMS,
+			},
+		}},
+		Source: source,
+	})
+}
+
+// TakeUnreadContext 拉取并清空统一未读队列
+func TakeUnreadContext() []PostMessage {
+	unreadMu.Lock()
+	defer unreadMu.Unlock()
+	if len(unreadContext) == 0 {
+		return nil
+	}
+	messages := append([]PostMessage{}, unreadContext...)
+	unreadContext = make([]PostMessage, 0)
+	return messages
+}
+
+// UnreadCount 返回未读队列长度
+func UnreadCount() int {
+	unreadMu.Lock()
+	defer unreadMu.Unlock()
+	return len(unreadContext)
+}

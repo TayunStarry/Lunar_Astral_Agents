@@ -1,0 +1,155 @@
+/* ========== 星月智能 · 统一设计令牌（QQNT 视觉语言） ==========
+ *
+ * 三套前端（桌面端 / 移动端 / 资源库）共用这一份令牌，禁止各端另写一套颜色。
+ * 设计取向：浅淡通透、靠留白与分隔线建立层次，不用重玻璃拟态与大面积模糊。
+ *
+ * 主题切换约定：
+ *   - 桌面端：body.dark-mode（既有主题开关）
+ *   - 资源库：body.dark-mode（既有主题开关）
+ *   - 移动端：prefers-color-scheme 自动跟随
+ */
+
+:root {
+	color-scheme: light;
+
+	/* ---- 品牌与强调色 ---- */
+	--qq-accent: #0099ff;
+	--qq-accent-hover: #0087e0;
+	--qq-accent-active: #0076c7;
+	--qq-accent-soft: rgba(0, 153, 255, 0.10);
+	--qq-accent-soft-2: rgba(0, 153, 255, 0.16);
+	--qq-accent-line: rgba(0, 153, 255, 0.35);
+	--qq-accent-gradient: linear-gradient(135deg, #22b8ff 0%, #0090ff 100%);
+	--qq-accent-fg: #ffffff;
+
+	/* ---- 背景层次（由外到内逐级变亮/变白） ---- */
+	--qq-bg-app: #e9f2fa;            /* 页面最底层 */
+	--qq-bg-rail: #eef5fc;           /* 导航栏 / 侧边栏 */
+	--qq-bg-list: #f5f9fe;           /* 列表列 */
+	--qq-bg-panel: #ffffff;          /* 内容面 */
+	--qq-bg-content: #f4f9ff;        /* 聊天/预览底色 */
+	--qq-bg-content-grad: linear-gradient(180deg, #f8fcff 0%, #eef6fe 100%);
+	--qq-bg-hover: rgba(17, 34, 51, 0.045);
+	--qq-bg-active: rgba(0, 153, 255, 0.10);
+	--qq-bg-input: #ffffff;
+	--qq-bg-field: #f2f6fa;          /* 浅灰输入底（搜索框 / 下拉） */
+	--qq-bg-elevated: #ffffff;
+	--qq-bg-mask: rgba(23, 33, 43, 0.35);
+	--qq-bg-tooltip: #2f3542;
+
+	/* ---- 分隔线与描边 ---- */
+	--qq-line: rgba(17, 34, 51, 0.07);
+	--qq-line-strong: rgba(17, 34, 51, 0.12);
+	--qq-line-focus: var(--qq-accent);
+
+	/* ---- 文本 ---- */
+	--qq-text-1: #17212b;
+	--qq-text-2: #5b6b7b;
+	--qq-text-3: #93a1af;
+	--qq-text-invert: #ffffff;
+	--qq-text-link: #0090ff;
+
+	/* ---- 气泡 ---- */
+	--qq-bubble-self: var(--qq-accent-gradient);
+	--qq-bubble-self-fg: #ffffff;
+	--qq-bubble-other: #ffffff;
+	--qq-bubble-other-fg: var(--qq-text-1);
+	--qq-bubble-radius: 10px;
+
+	/* ---- 状态色 ---- */
+	--qq-success: #21c25e;
+	--qq-danger: #ff4d4f;
+	--qq-warning: #ffab00;
+	--qq-info: var(--qq-accent);
+
+	/* ---- 圆角 ---- */
+	--qq-r-xs: 4px;
+	--qq-r-sm: 6px;
+	--qq-r-md: 8px;
+	--qq-r-lg: 12px;
+	--qq-r-xl: 16px;
+	--qq-r-pill: 999px;
+
+	/* ---- 阴影（克制的单层投影，低性能设备友好） ---- */
+	--qq-shadow-1: 0 1px 2px rgba(16, 32, 48, 0.06);
+	--qq-shadow-2: 0 6px 18px rgba(16, 32, 48, 0.10);
+	--qq-shadow-3: 0 16px 40px rgba(16, 32, 48, 0.16);
+
+	/* ---- 字体 ---- */
+	--qq-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+	--qq-font-mono: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+	--qq-fs-caption: 12px;
+	--qq-fs-body: 14px;
+	--qq-fs-title: 15px;
+	--qq-fs-headline: 17px;
+
+	/* ---- 尺寸与动效 ---- */
+	--qq-rail-w: 64px;
+	--qq-list-w: 236px;
+	--qq-header-h: 56px;
+	--qq-control-h: 32px;
+	--qq-touch: 44px;
+	--qq-dur: 0.16s;
+	--qq-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+
+	/* ---- 兼容层：共享组件沿用旧令牌名，取值全部指向新令牌 ----
+	 * 只做取值别名，不参与布局；各端选择器无需改名。 */
+	--shared-radius-md: var(--qq-r-sm);
+	--shared-radius-lg: var(--qq-r-md);
+	--shared-radius-pill: var(--qq-r-pill);
+	--shared-text-primary: var(--qq-text-1);
+	--shared-text-secondary: var(--qq-text-2);
+	--shared-glass-bg: var(--qq-bg-field);
+	--shared-glass-border: var(--qq-line);
+	--shared-panel-bg: var(--qq-bg-panel);
+	--shared-accent: var(--qq-accent);
+	--shared-image-max-height: 360px;
+	--shared-video-max-height: 380px;
+	--shared-touch-target: 32px;
+	--shared-font-mono: var(--qq-font-mono);
+}
+
+/* ---- 深色主题 ---- */
+:root.dark-mode,
+body.dark-mode,
+[data-theme='dark'] {
+	color-scheme: dark;
+
+	--qq-accent: #33aaff;
+	--qq-accent-hover: #4db6ff;
+	--qq-accent-active: #66c2ff;
+	--qq-accent-soft: rgba(51, 170, 255, 0.14);
+	--qq-accent-soft-2: rgba(51, 170, 255, 0.22);
+	--qq-accent-line: rgba(51, 170, 255, 0.45);
+	--qq-accent-fg: #ffffff;
+
+	--qq-bg-app: #14161a;
+	--qq-bg-rail: #181b20;
+	--qq-bg-list: #1b1e24;
+	--qq-bg-panel: #20242b;
+	--qq-bg-content: #171a1f;
+	--qq-bg-content-grad: linear-gradient(180deg, #191c22 0%, #14171c 100%);
+	--qq-bg-hover: rgba(255, 255, 255, 0.06);
+	--qq-bg-active: rgba(51, 170, 255, 0.16);
+	--qq-bg-input: #262b33;
+	--qq-bg-field: #242931;
+	--qq-bg-elevated: #262b33;
+	--qq-bg-mask: rgba(0, 0, 0, 0.55);
+	--qq-bg-tooltip: #3a414b;
+
+	--qq-line: rgba(255, 255, 255, 0.07);
+	--qq-line-strong: rgba(255, 255, 255, 0.13);
+
+	--qq-text-1: #e9edf2;
+	--qq-text-2: #a4b0bd;
+	--qq-text-3: #6f7c8a;
+	--qq-text-link: #66bfff;
+
+	--qq-bubble-self: linear-gradient(135deg, #1f9ee8 0%, #0d86cf 100%);
+	--qq-bubble-other: #262b33;
+	--qq-bubble-other-fg: var(--qq-text-1);
+
+	--qq-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
+	--qq-shadow-2: 0 8px 22px rgba(0, 0, 0, 0.42);
+	--qq-shadow-3: 0 18px 44px rgba(0, 0, 0, 0.55);
+}

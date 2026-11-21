@@ -1,0 +1,217 @@
+/* ========== 星月智能 · 共享消息内容块样式（QQNT） ==========
+ *
+ * 桌面端与移动端共同加载：图片、视频、音频、语音转写、语音重播胶囊。
+ * 只使用统一令牌（--qq-*）与其兼容别名，不包含任何端内布局规则。
+ */
+
+/* ========== 图片 ========== */
+.image-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 6px 0;
+}
+
+.labeled-image-container {
+	position: relative;
+	display: inline-block;
+	max-width: 100%;
+	border-radius: var(--qq-r-md);
+	overflow: hidden;
+}
+
+.labeled-image-container img {
+	display: block;
+	max-width: 100%;
+	max-height: var(--shared-image-max-height);
+	border-radius: var(--qq-r-md);
+	cursor: pointer;
+	transition: transform 0.15s var(--qq-ease);
+}
+
+.labeled-image-container img:hover {
+	transform: scale(1.008);
+}
+
+.labeled-image-container::after {
+	content: var(--image-label, "图片");
+	position: absolute;
+	bottom: 8px;
+	left: 8px;
+	padding: 2px 9px;
+	border-radius: var(--qq-r-pill);
+	background: rgba(0, 0, 0, 0.55);
+	color: #fff;
+	font-size: 11px;
+	pointer-events: none;
+}
+
+/* ========== 视频 ========== */
+.video-container {
+	position: relative;
+	max-width: 100%;
+	margin: 6px 0;
+	border-radius: var(--qq-r-md);
+	overflow: hidden;
+	background: #000;
+}
+
+.video-container video {
+	display: block;
+	max-width: 100%;
+	max-height: var(--shared-video-max-height);
+	border-radius: var(--qq-r-md);
+}
+
+/* ========== 音频文件 ========== */
+.message-audio-player {
+	display: block;
+	width: 100%;
+	margin: 6px 0;
+	border-radius: var(--qq-r-sm);
+}
+
+/* ========== 普通文件 ========== */
+.file-attachment {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	margin: 6px 0;
+	padding: 9px 12px;
+	border-radius: var(--qq-r-md);
+	border: 1px solid var(--qq-line);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-size: 12px;
+}
+
+.file-attachment i {
+	flex-shrink: 0;
+	color: var(--qq-accent);
+	font-size: 13px;
+}
+
+.file-attachment-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.file-attachment-size {
+	flex-shrink: 0;
+	font-family: var(--qq-font-mono);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	color: var(--qq-text-3);
+}
+
+/* ========== 语音转写 ========== */
+.voice-transcript {
+	margin-top: 6px;
+	padding: 8px 10px;
+	border-radius: var(--qq-r-md);
+	border: 1px solid var(--qq-line);
+	background: var(--qq-bg-field);
+}
+
+.voice-transcript-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--qq-accent);
+}
+
+.voice-transcript-text {
+	font-size: 13px;
+	line-height: 1.55;
+	color: var(--qq-text-2);
+	white-space: pre-wrap;
+	word-break: break-word;
+}
+
+/* ========== 语音重播胶囊 ========== */
+.audio-replay-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+	padding: 5px 12px 5px 10px;
+	border-radius: var(--qq-r-pill);
+	border: 1px solid var(--qq-accent-line);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+}
+
+.audio-replay-btn .voice-icon {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10px;
+}
+
+.audio-replay-btn .voice-wave {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	height: 12px;
+}
+
+.audio-replay-btn .voice-wave i {
+	display: block;
+	width: 2px;
+	height: 7px;
+	border-radius: 2px;
+	background: currentColor;
+	opacity: 0.45;
+	transform-origin: center;
+}
+
+.audio-replay-btn .voice-wave i:nth-child(3n) { height: 10px; }
+.audio-replay-btn .voice-wave i:nth-child(3n + 1) { height: 4px; }
+.audio-replay-btn .voice-wave i:nth-child(3n + 2) { height: 7px; }
+
+.audio-replay-btn .voice-label {
+	white-space: nowrap;
+}
+
+.audio-replay-btn .voice-dur {
+	font-family: var(--qq-font-mono);
+	font-size: 10px;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.65;
+}
+
+.audio-replay-btn .voice-dur[hidden] {
+	display: none;
+}
+
+.audio-replay-btn:hover {
+	background: var(--qq-accent-soft-2);
+}
+
+.audio-replay-btn:active {
+	transform: scale(0.99);
+}
+
+.audio-replay-btn.replaying .voice-wave i {
+	animation: voiceBarPulse 0.7s ease-in-out infinite alternate;
+	opacity: 0.85;
+}
+
+.audio-replay-btn.replaying .voice-wave i:nth-child(2n) { animation-delay: -0.25s; }
+.audio-replay-btn.replaying .voice-wave i:nth-child(3n) { animation-delay: -0.45s; }
+
+@keyframes voiceBarPulse {
+	from { transform: scaleY(0.6); }
+	to { transform: scaleY(1.25); }
+}

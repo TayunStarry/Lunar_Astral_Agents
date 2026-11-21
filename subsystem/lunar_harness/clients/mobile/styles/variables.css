@@ -1,0 +1,24 @@
+/* ============================================================
+ *  星月智能 · 移动端 — 令牌别名与安全区
+ *  颜色/圆角/阴影全部来自 /assets/styles/tokens.css，这里不再定义色值
+ * ============================================================ */
+
+:root {
+	--safe-top: env(safe-area-inset-top, 0px);
+	--safe-bottom: env(safe-area-inset-bottom, 0px);
+	--m-head-h: 54px;
+	--m-bar-h: 54px;
+	--m-radius: var(--qq-r-lg);
+
+	/* 旧组件沿用的变量名 → 统一令牌 */
+	--primary-color: var(--qq-accent);
+	--text-0f1e0f: var(--qq-text-1);
+	--text-secondary: var(--qq-text-2);
+	--border-e1e6f0: var(--qq-line);
+	--glass-bg: var(--qq-bg-field);
+	--glass-border: var(--qq-line);
+	--shadow: var(--qq-shadow-2);
+	--success-color: var(--qq-success);
+	--error-color: var(--qq-danger);
+	--status-fbbf24: var(--qq-warning);
+}

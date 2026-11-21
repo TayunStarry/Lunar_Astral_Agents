@@ -1,0 +1,2181 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Lunar Harness Flash：本地优先的 AI 智能体平台、七条链与四层智能体，以及一条从手机加密回家的远程桥接通道。">
+<meta name="theme-color" content="#04060d">
+<title>『 星月智能 』Lunar Harness Flash · 展示与远程桥接</title>
+<script>
+  // 主题与轻量模式尽早确定，避免首屏闪烁
+  (function () {
+    try {
+      var saved = localStorage.getItem('lunar-theme');
+      document.documentElement.dataset.theme = saved || 'dark';
+    } catch (e) {
+      document.documentElement.dataset.theme = 'dark';
+    }
+    var lite = false;
+    try {
+      lite = matchMedia('(max-width: 820px), (pointer: coarse)').matches
+        || (navigator.hardwareConcurrency || 8) <= 4
+        || (navigator.deviceMemory || 8) <= 4
+        || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch (e) {}
+    if (lite) document.documentElement.classList.add('lite');
+  })();
+</script>
+<style>
+  /* ==================================================================
+     设计令牌：月夜 / 星图 / 月光金
+     ================================================================== */
+  :root {
+    --bg-0: #04060d;
+    --bg-1: #070d1b;
+    --bg-2: #0b1224;
+    --panel: rgba(13, 21, 40, 0.72);
+    --panel-2: rgba(9, 15, 30, 0.88);
+    --panel-3: rgba(18, 29, 54, 0.66);
+    --line: rgba(150, 180, 230, 0.14);
+    --line-2: rgba(150, 180, 230, 0.26);
+    --ink: #e9f1ff;
+    --ink-2: #b6c7e0;
+    --muted: #8194b3;
+    --gold: #f2d38a;
+    --cyan: #7dd3fc;
+    --violet: #b39bff;
+    --green: #5ee0b0;
+    --red: #ff9a9a;
+    --grad: linear-gradient(100deg, var(--gold), var(--cyan) 58%, var(--violet));
+    --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    --shadow-sm: 0 10px 28px rgba(0, 0, 0, 0.28);
+    --radius: 18px;
+    --radius-sm: 12px;
+    --font: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "SF Mono", "Cascadia Code", "Consolas", monospace;
+    --header: rgba(5, 8, 16, 0.82);
+  }
+  html[data-theme="light"] {
+    --bg-0: #eef3fa;
+    --bg-1: #e4ecf7;
+    --bg-2: #dbe6f4;
+    --panel: rgba(255, 255, 255, 0.82);
+    --panel-2: rgba(255, 255, 255, 0.96);
+    --panel-3: rgba(238, 245, 255, 0.86);
+    --line: rgba(26, 50, 86, 0.12);
+    --line-2: rgba(26, 50, 86, 0.24);
+    --ink: #14203a;
+    --ink-2: #40547a;
+    --muted: #6c80a0;
+    --gold: #a9771f;
+    --cyan: #1c78a8;
+    --violet: #6b55c9;
+    --green: #1c8a68;
+    --red: #b23a31;
+    --shadow: 0 20px 50px rgba(30, 58, 100, 0.14);
+    --shadow-sm: 0 8px 22px rgba(30, 58, 100, 0.10);
+    --header: rgba(244, 249, 255, 0.92);
+  }
+
+  /* ==================================================================
+     基础
+     ================================================================== */
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: var(--font);
+    color: var(--ink);
+    background: var(--bg-0);
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: hidden;
+  }
+  html.lite { scroll-behavior: auto; }
+  body.locked { overflow: hidden; }
+  a { color: inherit; text-decoration: none; }
+  h1, h2, h3, h4, p, ul, ol { margin: 0; }
+  ul, ol { padding: 0; list-style: none; }
+  button, input { font: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  section { scroll-margin-top: 76px; }
+  .shell { width: min(1120px, calc(100% - 48px)); margin: 0 auto; }
+  .mono { font-family: var(--mono); }
+  .muted { color: var(--muted); }
+
+  /* ==================================================================
+     夜空背景
+     ================================================================== */
+  .bg {
+    position: fixed; inset: 0; z-index: -3; overflow: hidden;
+    background:
+      radial-gradient(120% 80% at 76% -6%, #1b2a5c 0%, #101a3a 24%, #080e22 55%, #04060f 82%, #02030a 100%),
+      linear-gradient(180deg, #05070f, #03040a);
+  }
+  html[data-theme="light"] .bg {
+    background:
+      radial-gradient(110% 70% at 82% -8%, #cfe4ff 0%, #e2edfb 38%, #eef3fa 68%, #e6eef8 100%),
+      linear-gradient(180deg, #f2f7fe, #e6eef8);
+  }
+  .nebula {
+    position: absolute; inset: -20%;
+    background:
+      radial-gradient(38% 26% at 62% 18%, rgba(96, 128, 235, 0.16), transparent 70%),
+      radial-gradient(30% 22% at 28% 34%, rgba(155, 112, 255, 0.12), transparent 72%),
+      radial-gradient(34% 20% at 78% 62%, rgba(125, 211, 252, 0.08), transparent 72%);
+    filter: blur(8px);
+    pointer-events: none;
+  }
+  html[data-theme="light"] .nebula { opacity: 0.5; }
+  .stars { position: absolute; inset: 0; pointer-events: none; }
+  .star {
+    position: absolute; border-radius: 50%; background: #fff;
+    animation: twinkle var(--dur, 4s) ease-in-out var(--delay, 0s) infinite alternate;
+    will-change: opacity, transform;
+  }
+  .star.bright { box-shadow: 0 0 8px 2px rgba(210, 230, 255, 0.55); }
+  @keyframes twinkle {
+    from { opacity: 0.16; transform: scale(0.7); }
+    55% { opacity: 0.9; }
+    to { opacity: 0.95; transform: scale(1.15); }
+  }
+  .meteor {
+    position: absolute; width: 180px; height: 1px; opacity: 0;
+    background: linear-gradient(90deg, transparent, rgba(215, 235, 255, 0.9), #fff);
+    filter: drop-shadow(0 0 5px rgba(190, 220, 255, 0.75));
+    transform: rotate(-28deg); pointer-events: none;
+  }
+  .meteor.m1 { left: 58%; top: 14%; animation: meteorA 16s linear 4s infinite; }
+  .meteor.m2 { left: 18%; top: 8%; animation: meteorB 21s linear 11s infinite; }
+  @keyframes meteorA {
+    0%, 86% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-28deg) scaleX(0.5); }
+    88% { opacity: 0.85; }
+    94% { opacity: 0.2; transform: translate3d(-30vw, 16vh, 0) rotate(-28deg) scaleX(1); }
+    100% { opacity: 0; transform: translate3d(-34vw, 18vh, 0) rotate(-28deg) scaleX(1); }
+  }
+  @keyframes meteorB {
+    0%, 90% { opacity: 0; transform: translate3d(0, 0, 0) rotate(-30deg) scaleX(0.45); }
+    92% { opacity: 0.7; }
+    98% { opacity: 0.1; transform: translate3d(24vw, 13vh, 0) rotate(-30deg) scaleX(0.95); }
+    100% { opacity: 0; }
+  }
+  html.lite .star, html.lite .meteor { animation: none !important; }
+  html.lite .meteor { display: none; }
+  html[data-theme="light"] .stars,
+  html[data-theme="light"] .meteor { display: none; }
+
+  /* ==================================================================
+     顶栏 / 进度 / 章节导航
+     ================================================================== */
+  .progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 60; background: transparent; }
+  .progress i {
+    display: block; height: 100%; width: 0;
+    background: var(--grad);
+    box-shadow: 0 0 12px rgba(125, 211, 252, 0.55);
+  }
+  .site-header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    background: var(--header);
+    border-bottom: 1px solid transparent;
+    transition: border-color 0.25s ease, background 0.25s ease;
+  }
+  .site-header.scrolled { border-bottom-color: var(--line); }
+  .header-inner { display: flex; align-items: center; gap: 16px; min-height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #fffdf0, #f3e7b8 45%, #cfc39a 100%);
+    box-shadow: 0 0 18px rgba(242, 211, 138, 0.55), inset -3px -3px 7px rgba(60, 70, 100, 0.22);
+  }
+  .brand-name { font-size: 0.9rem; font-weight: 700; letter-spacing: 0.01em; }
+  .brand-name small { display: block; font-size: 0.62rem; font-weight: 500; color: var(--muted); letter-spacing: 0.16em; }
+  .nav { display: flex; align-items: center; gap: 2px; margin-left: auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a {
+    padding: 7px 10px; border-radius: 8px; font-size: 0.78rem; color: var(--ink-2);
+    white-space: nowrap; transition: background 0.18s ease, color 0.18s ease;
+  }
+  .nav a:hover, .nav a.active { background: rgba(125, 211, 252, 0.10); color: var(--cyan); }
+  .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .ghost-btn {
+    min-height: 32px; padding: 5px 12px; border-radius: 8px;
+    border: 1px solid var(--line-2); background: transparent; color: var(--ink-2);
+    font-size: 0.74rem; font-weight: 600; transition: border-color 0.18s ease, color 0.18s ease;
+  }
+  .ghost-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 50%;
+    border: 1px solid var(--line-2); background: transparent; color: var(--ink-2);
+    display: grid; place-items: center; font-size: 0.82rem;
+  }
+  .icon-btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .chapter-rail {
+    position: fixed; left: 18px; top: 50%; transform: translateY(-50%); z-index: 40;
+    display: none; flex-direction: column; gap: 9px;
+  }
+  .chapter-rail a {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.64rem; color: var(--muted); letter-spacing: 0.04em;
+    transition: color 0.18s ease;
+  }
+  .chapter-rail a i {
+    width: 6px; height: 6px; border-radius: 50%;
+    border: 1px solid var(--line-2); background: transparent;
+    transition: background 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  }
+  .chapter-rail a:hover, .chapter-rail a.active { color: var(--ink); }
+  .chapter-rail a.active i {
+    background: var(--gold); border-color: var(--gold);
+    box-shadow: 0 0 0 4px rgba(242, 211, 138, 0.18);
+  }
+  @media (min-width: 1360px) { .chapter-rail { display: flex; } }
+
+  /* ==================================================================
+     首屏
+     ================================================================== */
+  .hero { position: relative; min-height: 100vh; display: flex; align-items: center; padding: 110px 0 60px; overflow: hidden; }
+  .constellation {
+    position: absolute; right: 0; top: 60px; width: 620px; height: 520px;
+    opacity: 0.55; pointer-events: none;
+  }
+  .constellation path { fill: none; stroke: rgba(140, 180, 255, 0.22); stroke-width: 1; }
+  .constellation circle { fill: rgba(200, 225, 255, 0.7); }
+  .moon-wrap {
+    position: absolute; right: 6%; top: 120px; width: 220px; height: 220px;
+    pointer-events: none;
+  }
+  .orbit {
+    position: absolute; inset: -34px; border-radius: 50%;
+    border: 1px dashed rgba(150, 190, 255, 0.24);
+    animation: spin 70s linear infinite;
+  }
+  .orbit::before {
+    content: ""; position: absolute; left: 50%; top: -3px; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--cyan); box-shadow: 0 0 10px var(--cyan);
+    transform: translateX(-50%);
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .moon {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: radial-gradient(circle at 34% 30%, #fffdf0 0%, #f7efcc 38%, #e3dcb8 70%, #c9c3a2 100%);
+    box-shadow:
+      0 0 50px 10px rgba(255, 246, 205, 0.24),
+      0 0 130px 36px rgba(190, 215, 255, 0.12),
+      inset -12px -14px 30px rgba(70, 82, 120, 0.22),
+      inset 8px 10px 22px rgba(255, 255, 255, 0.38);
+  }
+  .moon::before {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: 0.55;
+    background:
+      radial-gradient(circle at 63% 34%, rgba(150, 145, 120, 0.30) 0 7%, transparent 8%),
+      radial-gradient(circle at 42% 62%, rgba(150, 145, 120, 0.24) 0 6%, transparent 7%),
+      radial-gradient(circle at 72% 66%, rgba(150, 145, 120, 0.20) 0 4%, transparent 5%),
+      radial-gradient(circle at 28% 47%, rgba(150, 145, 120, 0.18) 0 3%, transparent 4%);
+  }
+  html.lite .orbit { animation: none; }
+  html[data-theme="light"] .moon { box-shadow: 0 0 50px 10px rgba(255, 214, 130, 0.35), inset -12px -14px 30px rgba(120, 100, 60, 0.16); }
+  html[data-theme="light"] .constellation { opacity: 0.35; }
+  .hero-inner { position: relative; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 40px; align-items: center; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.7rem; font-weight: 700; letter-spacing: 0.2em; text-transform: uppercase;
+    color: var(--gold);
+  }
+  .eyebrow i { width: 18px; height: 2px; border-radius: 2px; background: currentColor; }
+  .hero h1 {
+    margin-top: 18px; font-size: clamp(2.3rem, 5.6vw, 4.2rem); line-height: 1.14;
+    letter-spacing: -0.025em; max-width: 820px;
+  }
+  .grad {
+    background: var(--grad);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .hero-sub {
+    margin-top: 18px; max-width: 660px;
+    color: var(--ink-2); font-size: clamp(0.92rem, 1.4vw, 1.04rem); line-height: 1.95;
+  }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    min-height: 42px; padding: 9px 17px; border-radius: 10px;
+    border: 1px solid var(--line-2); background: var(--panel); color: var(--ink);
+    font-size: 0.84rem; font-weight: 600;
+    transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+  }
+  .btn:hover { border-color: var(--cyan); color: var(--cyan); }
+  .btn:active { transform: scale(0.98); }
+  .btn.primary {
+    background: linear-gradient(100deg, rgba(242, 211, 138, 0.95), rgba(125, 211, 252, 0.95));
+    border-color: transparent; color: #07101f;
+  }
+  .btn.primary:hover { color: #07101f; opacity: 0.92; }
+  .btn.small { min-height: 32px; padding: 5px 11px; font-size: 0.74rem; }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+  .hero-tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+  .tag {
+    padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, 0.03);
+    font-size: 0.7rem; color: var(--ink-2);
+  }
+  html[data-theme="light"] .tag { background: rgba(255, 255, 255, 0.55); }
+  .hero-side { align-self: center; }
+  .mini-panel { padding: 20px; border-radius: var(--radius); }
+  .mini-label { font-size: 0.64rem; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
+  .mini-panel b { display: block; margin-top: 8px; font-size: 1rem; line-height: 1.5; }
+  .mini-panel p { margin-top: 8px; color: var(--muted); font-size: 0.76rem; line-height: 1.8; }
+  .mini-status {
+    display: flex; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px;
+    border-top: 1px solid var(--line); font-size: 0.74rem; color: var(--ink-2);
+  }
+  .mini-status i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .mini-status.on i { background: var(--green); box-shadow: 0 0 0 4px rgba(94, 224, 176, 0.14); }
+  .scroll-hint {
+    position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.66rem; letter-spacing: 0.18em; color: var(--muted);
+  }
+  .scroll-hint i {
+    width: 1px; height: 22px; background: linear-gradient(var(--cyan), transparent);
+    animation: hint 1.8s ease-in-out infinite;
+  }
+  @keyframes hint { 0%, 100% { opacity: 0.3; transform: translateY(-3px); } 50% { opacity: 1; transform: translateY(3px); } }
+  html.lite .scroll-hint i { animation: none; }
+
+  /* ==================================================================
+     数字条
+     ================================================================== */
+  .stats-strip { position: relative; z-index: 2; margin-top: -34px; }
+  .stats {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    padding: 16px; border-radius: var(--radius);
+  }
+  .stat { padding: 10px 12px; border-left: 1px solid var(--line); }
+  .stat:first-child { border-left: 0; }
+  .stat b { display: block; font-size: clamp(1.5rem, 3vw, 2.1rem); line-height: 1.1; letter-spacing: -0.03em; }
+  .stat b em { font-style: normal; font-size: 0.7em; color: var(--muted); }
+  .stat span { display: block; margin-top: 4px; font-size: 0.72rem; color: var(--muted); }
+
+  /* ==================================================================
+     通用章节
+     ================================================================== */
+  .chapter { padding: 84px 0; position: relative; }
+  .chapter::before {
+    content: ""; position: absolute; left: 50%; top: 0; width: min(1120px, 100%);
+    height: 1px; transform: translateX(-50%);
+    background: linear-gradient(90deg, transparent, var(--line), transparent);
+  }
+  .chapter:first-of-type::before { display: none; }
+  #about::before { display: none; }
+  .chapter-head { max-width: 780px; margin-bottom: 28px; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 0.68rem; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--cyan);
+  }
+  .kicker::before { content: ""; width: 16px; height: 2px; border-radius: 2px; background: currentColor; }
+  .chapter-head h2 {
+    margin-top: 10px; font-size: clamp(1.5rem, 3vw, 2.15rem); line-height: 1.3; letter-spacing: -0.02em;
+  }
+  .chapter-head p { margin-top: 12px; color: var(--ink-2); font-size: 0.92rem; line-height: 1.95; }
+  .card {
+    position: relative; padding: 20px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--panel);
+    box-shadow: var(--shadow-sm);
+  }
+  .glow-card { position: relative; background: var(--panel-2); }
+  .glow-card::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px;
+    display: none;
+    background: linear-gradient(130deg, rgba(242, 211, 138, 0.35), transparent 38%, rgba(125, 211, 252, 0.30) 72%, transparent);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor; mask-composite: exclude;
+    pointer-events: none;
+  }
+  @supports (mask-composite: exclude) {
+    .glow-card::before { display: block; }
+  }
+  .card h3 { font-size: 1rem; line-height: 1.5; }
+  .card p { margin-top: 8px; color: var(--ink-2); font-size: 0.82rem; line-height: 1.85; }
+  .card .icon {
+    width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+    color: var(--cyan); background: rgba(125, 211, 252, 0.10);
+    border: 1px solid rgba(125, 211, 252, 0.16); margin-bottom: 14px;
+  }
+  .card .icon svg { width: 19px; height: 19px; }
+
+  /* 入场 */
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.65s ease, transform 0.65s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+  html.lite .reveal { opacity: 1; transform: none; transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .reveal { opacity: 1; transform: none; }
+  }
+
+  /* ==================================================================
+     概览
+     ================================================================== */
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+  .pillar h3 { margin-top: 2px; }
+  .pillar .hint { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+  .flash-panel { margin-top: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 0; overflow: hidden; }
+  .flash-side { padding: 22px; }
+  .flash-side + .flash-side { border-left: 1px solid var(--line); }
+  .flash-side h3 { font-size: 0.95rem; }
+  .flash-side p { margin-top: 8px; color: var(--ink-2); font-size: 0.8rem; line-height: 1.85; }
+  .flash-side .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .mini-tag {
+    padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line);
+    font-size: 0.68rem; color: var(--muted);
+  }
+
+  /* ==================================================================
+     人格
+     ================================================================== */
+  .persona-grid { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; }
+  .persona-card { padding: 24px; }
+  .persona-head { display: flex; align-items: center; gap: 12px; }
+  .persona-orb {
+    width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+    background: radial-gradient(circle at 34% 30%, #fffdf0, #f0e3b8 46%, #cfc39a 100%);
+    box-shadow: 0 0 22px rgba(242, 211, 138, 0.35);
+  }
+  .persona-card.crystal .persona-orb {
+    background: radial-gradient(circle at 34% 30%, #f3f0ff, #cdc0ff 46%, #8f7ed6 100%);
+    box-shadow: 0 0 22px rgba(179, 155, 255, 0.35);
+  }
+  .persona-head b { font-size: 1.08rem; }
+  .persona-head span { display: block; margin-top: 2px; font-size: 0.7rem; color: var(--muted); letter-spacing: 0.08em; }
+  .persona-card > p { margin-top: 14px; color: var(--ink-2); font-size: 0.84rem; line-height: 1.9; }
+  .layer-list { display: grid; gap: 6px; margin-top: 16px; }
+  .layer-item {
+    display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start;
+    padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--line);
+  }
+  html[data-theme="light"] .layer-item { background: rgba(255, 255, 255, 0.55); }
+  .layer-item b { font-family: var(--mono); font-size: 0.66rem; color: var(--gold); }
+  .layer-item span { font-size: 0.76rem; color: var(--ink-2); line-height: 1.6; }
+  .mini-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+  .mini-stat { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.025); }
+  html[data-theme="light"] .mini-stat { background: rgba(255, 255, 255, 0.55); }
+  .mini-stat b { display: block; font-size: 1rem; }
+  .mini-stat span { display: block; margin-top: 3px; font-size: 0.66rem; color: var(--muted); }
+  .route-note {
+    margin-top: 14px; padding: 14px 16px; border-radius: 12px;
+    border-left: 3px solid var(--violet); background: rgba(179, 155, 255, 0.08);
+    font-size: 0.8rem; line-height: 1.8; color: var(--ink-2);
+  }
+
+  /* ==================================================================
+     对话时间轴
+     ================================================================== */
+  .timeline-wrap { display: grid; grid-template-columns: 1fr 280px; gap: 18px; align-items: start; }
+  .timeline { padding: 8px 0; }
+  .tl-item {
+    position: relative; display: grid; grid-template-columns: 34px 1fr; gap: 12px;
+    width: 100%; text-align: left; padding: 10px 0;
+    background: transparent; border: 0; color: inherit;
+  }
+  .tl-rail { position: absolute; left: 16px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+  .tl-rail i { position: absolute; left: 0; top: 0; width: 100%; background: var(--grad); transition: height 0.5s ease; }
+  .tl-no {
+    position: relative; z-index: 1; width: 34px; height: 34px; border-radius: 50%;
+    display: grid; place-items: center; font-family: var(--mono); font-size: 0.62rem;
+    border: 1px solid var(--line-2); background: var(--bg-1); color: var(--muted);
+    transition: color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .tl-item.active .tl-no { color: #07101f; border-color: transparent; background: var(--grad); box-shadow: 0 0 18px rgba(125, 211, 252, 0.3); }
+  .tl-body b { display: block; font-size: 0.86rem; color: var(--ink); }
+  .tl-body .tl-desc {
+    display: block; max-height: 0; overflow: hidden; opacity: 0;
+    color: var(--muted); font-size: 0.76rem; line-height: 1.75;
+    transition: max-height 0.4s ease, opacity 0.3s ease, margin 0.3s ease;
+  }
+  .tl-item.active .tl-body .tl-desc { max-height: 120px; opacity: 1; margin-top: 5px; }
+  html.lite .tl-body .tl-desc { transition: none; }
+  .tl-side { position: sticky; top: 90px; padding: 20px; }
+  .tl-counter { font-family: var(--mono); font-size: 1.8rem; letter-spacing: -0.04em; }
+  .tl-counter small { font-size: 0.62rem; color: var(--muted); letter-spacing: 0.1em; }
+  .tl-side p { margin-top: 10px; color: var(--ink-2); font-size: 0.8rem; line-height: 1.8; }
+  .tl-side .btn { margin-top: 14px; width: 100%; }
+
+  /* ==================================================================
+     能力翻页
+     ================================================================== */
+  .explorer { overflow: hidden; }
+  .cap-tabs {
+    display: flex; gap: 4px; overflow-x: auto; padding: 8px;
+    border-bottom: 1px solid var(--line); scrollbar-width: none;
+  }
+  .cap-tabs::-webkit-scrollbar { display: none; }
+  .cap-tab {
+    flex-shrink: 0; padding: 8px 12px; border-radius: 8px;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    font-size: 0.76rem; white-space: nowrap;
+    transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+  }
+  .cap-tab:hover { color: var(--ink); }
+  .cap-tab.active { color: var(--cyan); background: rgba(125, 211, 252, 0.08); border-color: rgba(125, 211, 252, 0.22); }
+  .cap-body { display: grid; grid-template-columns: 1fr 210px; gap: 18px; padding: 22px; }
+  .cap-main { min-height: 198px; }
+  .cap-main.swap { animation: swapIn 0.34s ease; }
+  @keyframes swapIn { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+  html.lite .cap-main.swap { animation: none; }
+  .cap-head { display: flex; align-items: center; gap: 12px; }
+  .cap-head .icon { margin: 0; }
+  .cap-head h3 { font-size: 1.15rem; }
+  .cap-head span { display: block; margin-top: 2px; font-size: 0.66rem; color: var(--gold); letter-spacing: 0.12em; text-transform: uppercase; }
+  .cap-desc { margin-top: 14px; color: var(--ink-2); font-size: 0.86rem; line-height: 1.9; }
+  .cap-points { display: grid; gap: 7px; margin-top: 14px; }
+  .cap-points li { position: relative; padding-left: 16px; font-size: 0.78rem; line-height: 1.7; color: var(--ink-2); }
+  .cap-points li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 6px; height: 6px; border-radius: 2px; background: var(--cyan); }
+  .cap-actors { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; }
+  .chip {
+    padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line);
+    font-size: 0.66rem; color: var(--muted);
+  }
+  .cap-nav { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+  .cap-nav .btn { width: 100%; }
+  .cap-dots { display: flex; gap: 6px; justify-content: center; padding: 0 0 16px; }
+  .cap-dot {
+    width: 6px; height: 6px; border-radius: 50%; border: 0;
+    background: var(--line-2); padding: 0;
+  }
+  .cap-dot.active { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+
+  /* ==================================================================
+     支撑机制
+     ================================================================== */
+  .mech-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .mech-card { padding: 22px; }
+  .mech-title { display: flex; align-items: center; gap: 10px; }
+  .mech-title .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+  .mech-title h3 { font-size: 0.98rem; }
+  .step-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .step-chip {
+    padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.03); font-size: 0.7rem; color: var(--ink-2);
+  }
+  html[data-theme="light"] .step-chip { background: rgba(255, 255, 255, 0.6); }
+  .step-chip.hot { border-color: rgba(242, 211, 138, 0.4); color: var(--gold); }
+  .memo-tree { margin-top: 14px; display: grid; gap: 6px; font-family: var(--mono); font-size: 0.7rem; color: var(--muted); }
+  .memo-tree span { padding: 5px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--line); }
+  html[data-theme="light"] .memo-tree span { background: rgba(255, 255, 255, 0.6); }
+  .handle-demo {
+    margin-top: 14px; padding: 12px; border-radius: 10px;
+    border: 1px dashed var(--line-2); background: rgba(125, 211, 252, 0.05);
+    font-family: var(--mono); font-size: 0.8rem; color: var(--cyan);
+  }
+  .handle-demo b { color: var(--gold); }
+  .create-flow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 14px; }
+  .create-flow span {
+    padding: 8px 6px; text-align: center; border-radius: 8px;
+    border: 1px solid var(--line); font-size: 0.7rem; color: var(--ink-2);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  html[data-theme="light"] .create-flow span { background: rgba(255, 255, 255, 0.6); }
+
+  /* ==================================================================
+     调度
+     ================================================================== */
+  .scheduler-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .priority { display: grid; gap: 10px; margin-top: 14px; }
+  .priority-row { display: grid; grid-template-columns: 76px 1fr 42px; gap: 10px; align-items: center; font-size: 0.74rem; color: var(--ink-2); }
+  .bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--grad); transition: width 1.1s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .priority-row .num { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); text-align: right; }
+  .priority.in .bar i { width: var(--w); }
+  html.lite .bar i { transition: none; }
+  .chain-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 14px; }
+  .chain {
+    padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.025);
+  }
+  html[data-theme="light"] .chain { background: rgba(255, 255, 255, 0.55); }
+  .chain-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .chain-top b { font-size: 0.8rem; }
+  .chain-top span { font-family: var(--mono); font-size: 0.6rem; color: var(--muted); }
+  .chain p { margin-top: 4px; color: var(--muted); font-size: 0.7rem; line-height: 1.6; }
+  .layer-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+  .layer {
+    padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.025);
+  }
+  html[data-theme="light"] .layer { background: rgba(255, 255, 255, 0.55); }
+  .layer b { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; font-size: 0.74rem; }
+  .layer b em { font-style: normal; font-family: var(--mono); font-size: 0.95rem; color: var(--gold); }
+  .layer p { margin-top: 5px; color: var(--muted); font-size: 0.66rem; line-height: 1.6; }
+  .loop-table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.72rem; }
+  .loop-table th, .loop-table td { padding: 7px 8px; text-align: left; border-bottom: 1px solid var(--line); }
+  .loop-table th { color: var(--muted); font-weight: 600; }
+  .loop-table td { color: var(--ink-2); }
+  .loop-table tr:last-child td { border-bottom: 0; }
+
+  /* ==================================================================
+     多端 + 远程桥接
+     ================================================================== */
+  .front-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .front {
+    padding: 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.025);
+  }
+  html[data-theme="light"] .front { background: rgba(255, 255, 255, 0.58); }
+  .front b { font-size: 0.82rem; }
+  .front p { margin-top: 5px; color: var(--muted); font-size: 0.7rem; line-height: 1.65; }
+  .relay-flow {
+    display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 8px; align-items: center;
+    margin-top: 16px; padding: 16px; border-radius: 12px;
+    border: 1px solid var(--line); background: rgba(125, 211, 252, 0.04);
+  }
+  .relay-node { text-align: center; padding: 8px; }
+  .relay-node b { display: block; font-size: 0.78rem; }
+  .relay-node span { display: block; margin-top: 3px; font-size: 0.64rem; color: var(--muted); }
+  .relay-node .ico {
+    width: 34px; height: 34px; margin: 0 auto 6px; border-radius: 10px;
+    display: grid; place-items: center; color: var(--cyan);
+    border: 1px solid rgba(125, 211, 252, 0.2); background: rgba(125, 211, 252, 0.08);
+  }
+  .relay-node .ico svg { width: 17px; height: 17px; }
+  .relay-link { position: relative; min-width: 36px; height: 1px; background: var(--line-2); overflow: hidden; }
+  .relay-link::after {
+    content: ""; position: absolute; top: -2px; left: -30%; width: 30%; height: 5px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    animation: dash 2.6s linear infinite;
+  }
+  @keyframes dash { to { left: 110%; } }
+  html.lite .relay-link::after { animation: none; left: 35%; }
+  .relay-panel { margin-top: 16px; padding: 20px; }
+  .relay-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .relay-live { display: inline-flex; align-items: center; gap: 8px; font-size: 0.76rem; color: var(--ink-2); }
+  .relay-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); box-shadow: 0 0 0 4px var(--line); }
+  .relay-live.on i { background: var(--green); box-shadow: 0 0 0 4px rgba(94, 224, 176, 0.14); }
+  .relay-live.bad i { background: var(--red); box-shadow: 0 0 0 4px rgba(255, 154, 154, 0.14); }
+  .relay-top .btn { margin-left: auto; }
+  .field { display: grid; gap: 6px; margin-top: 16px; }
+  .field label { font-size: 0.72rem; color: var(--muted); }
+  .input-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .input-row input {
+    flex: 1 1 240px; min-width: 0; height: 42px; padding: 0 12px;
+    border-radius: 10px; border: 1px solid var(--line-2);
+    background: var(--panel-2); color: var(--ink);
+    font-family: var(--mono); font-size: 0.82rem; outline: none;
+  }
+  .input-row input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.12); }
+  .relay-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .relay-result { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 16px; }
+  .result-cell { padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }
+  .result-cell span { display: block; font-size: 0.66rem; color: var(--muted); }
+  .result-cell b { display: block; margin-top: 5px; font-size: 0.84rem; font-weight: 600; }
+  .result-cell .room { font-family: var(--mono); font-size: 0.74rem; word-break: break-all; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px;
+    font-size: 0.66rem; font-weight: 600; border: 1px solid var(--line-2); color: var(--muted);
+  }
+  .badge.on { color: var(--green); border-color: var(--green); background: rgba(94, 224, 176, 0.10); }
+  .badge.off { color: var(--red); border-color: var(--red); background: rgba(255, 154, 154, 0.10); }
+  .relay-msg { margin-top: 10px; min-height: 20px; font-size: 0.76rem; line-height: 1.7; color: var(--ink-2); }
+  .relay-msg.ok { color: var(--green); }
+  .relay-msg.err { color: var(--red); }
+  .relay-msg.warn { color: var(--gold); }
+  .steps { display: grid; gap: 10px; margin-top: 16px; }
+  .step { display: grid; grid-template-columns: 28px 1fr; gap: 12px; padding: 15px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+  .step-no { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--grad); color: #07101f; font-size: 0.74rem; font-weight: 700; }
+  .step h3 { font-size: 0.86rem; }
+  .step p { margin-top: 5px; color: var(--ink-2); font-size: 0.78rem; line-height: 1.8; }
+  .code { position: relative; margin-top: 9px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel-2); }
+  .code pre { margin: 0; padding: 11px 46px 11px 12px; overflow-x: auto; font-family: var(--mono); font-size: 0.72rem; line-height: 1.75; color: var(--ink-2); white-space: pre; }
+  .copy { position: absolute; top: 7px; right: 7px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--muted); font-size: 0.66rem; }
+  .copy:hover { color: var(--cyan); border-color: var(--cyan); }
+  details.fold { margin-top: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); }
+  details.fold summary { padding: 11px 14px; cursor: pointer; font-size: 0.78rem; font-weight: 600; color: var(--ink-2); list-style: none; }
+  details.fold summary::-webkit-details-marker { display: none; }
+  details.fold summary::before { content: "＋ "; color: var(--cyan); }
+  details.fold[open] summary::before { content: "－ "; }
+  .fold-body { padding: 0 14px 14px; }
+  .fold-body p { color: var(--ink-2); font-size: 0.76rem; line-height: 1.85; }
+  .fold-body p + p { margin-top: 6px; }
+  .fold-body code { font-family: var(--mono); font-size: 0.72rem; color: var(--cyan); }
+
+  /* ==================================================================
+     文档册
+     ================================================================== */
+  .doc-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .doc-cover {
+    position: relative; text-align: left; padding: 16px 14px 14px;
+    border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+    color: inherit; overflow: hidden; min-height: 128px;
+    transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  .doc-cover:hover { transform: translateY(-3px); border-color: rgba(125, 211, 252, 0.4); box-shadow: var(--shadow-sm); }
+  .doc-cover .num { font-family: var(--mono); font-size: 0.64rem; color: var(--gold); letter-spacing: 0.1em; }
+  .doc-cover b { display: block; margin-top: 8px; font-size: 0.84rem; line-height: 1.5; }
+  .doc-cover .doc-line { display: block; margin-top: 6px; color: var(--muted); font-size: 0.68rem; line-height: 1.6; }
+  .doc-cover::after {
+    content: ""; position: absolute; right: -20px; bottom: -30px; width: 80px; height: 80px;
+    border-radius: 50%; background: radial-gradient(circle, rgba(125, 211, 252, 0.16), transparent 70%);
+  }
+  .doc-open-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+
+  /* 文档册弹层 */
+  .book-modal {
+    position: fixed; inset: 0; z-index: 100; display: none;
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .book-modal.open { display: flex; }
+  .book-backdrop { position: absolute; inset: 0; background: rgba(2, 4, 10, 0.78); }
+  .book {
+    position: relative; z-index: 1; width: min(760px, 100%); max-height: min(84vh, 820px);
+    display: flex; flex-direction: column;
+    border-radius: 18px; border: 1px solid var(--line-2);
+    background: var(--panel-2); box-shadow: var(--shadow);
+    transform: perspective(1200px) rotateY(-8deg) scale(0.96); opacity: 0;
+    transition: transform 0.32s ease, opacity 0.32s ease;
+  }
+  .book-modal.open .book { transform: none; opacity: 1; }
+  html.lite .book { transform: none; opacity: 1; transition: none; }
+  .book-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  .book-num { font-family: var(--mono); font-size: 0.7rem; color: var(--gold); letter-spacing: 0.12em; }
+  .book-head h3 { margin-top: 2px; font-size: 1.2rem; }
+  .book-head p { margin-top: 3px; color: var(--muted); font-family: var(--mono); font-size: 0.68rem; }
+  .book-close {
+    margin-left: auto; width: 30px; height: 30px; border-radius: 50%;
+    border: 1px solid var(--line-2); background: transparent; color: var(--muted);
+  }
+  .book-close:hover { color: var(--cyan); border-color: var(--cyan); }
+  .book-body { padding: 20px; overflow-y: auto; }
+  .book-body::-webkit-scrollbar { width: 6px; }
+  .book-body::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+  .book-one { font-size: 0.94rem; line-height: 1.8; color: var(--ink); }
+  .book-summary { margin-top: 10px; color: var(--ink-2); font-size: 0.82rem; line-height: 1.95; }
+  .book-sub { margin-top: 18px; font-size: 0.66rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--cyan); }
+  .book-points { display: grid; gap: 7px; margin-top: 8px; }
+  .book-points li { position: relative; padding-left: 16px; color: var(--ink-2); font-size: 0.78rem; line-height: 1.7; }
+  .book-points li::before { content: ""; position: absolute; left: 0; top: 0.55em; width: 6px; height: 6px; border-radius: 2px; background: var(--gold); }
+  .book-actors { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .book-failure { margin-top: 16px; padding: 12px 14px; border-radius: 10px; border-left: 3px solid var(--red); background: rgba(255, 154, 154, 0.07); color: var(--ink-2); font-size: 0.76rem; line-height: 1.75; }
+  .book-foot { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-top: 1px solid var(--line); }
+  .book-foot .btn { min-width: 76px; }
+  .book-dots { display: flex; gap: 5px; margin: 0 auto; }
+  .book-dot { width: 6px; height: 6px; border-radius: 50%; border: 0; padding: 0; background: var(--line-2); }
+  .book-dot.active { background: var(--cyan); box-shadow: 0 0 7px var(--cyan); }
+  .book-count { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+
+  /* ==================================================================
+     安全
+     ================================================================== */
+  .security-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .safe-card h3 { font-size: 0.88rem; }
+  .safe-card p { font-size: 0.76rem; }
+  .quick { margin-top: 14px; overflow-x: auto; }
+  .quick-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; min-width: 420px; }
+  .quick-table th, .quick-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); }
+  .quick-table th { color: var(--muted); font-weight: 600; }
+  .quick-table td { color: var(--ink-2); }
+  .quick-table td:first-child { white-space: nowrap; }
+  .quick-table tr:last-child td { border-bottom: 0; }
+
+  /* ==================================================================
+     页脚
+     ================================================================== */
+  footer.site-footer { padding: 40px 0 54px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; line-height: 1.9; }
+  footer.site-footer .shell { display: flex; flex-wrap: wrap; gap: 10px 24px; justify-content: space-between; align-items: center; }
+  .footer-mark { display: flex; align-items: center; gap: 8px; }
+  .footer-mark i { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+
+  /* ==================================================================
+     响应式
+     ================================================================== */
+  @media (max-width: 1000px) {
+    .hero-inner { grid-template-columns: 1fr; gap: 28px; }
+    .hero-side { max-width: 360px; }
+    .moon-wrap { width: 150px; height: 150px; right: 3%; top: 90px; opacity: 0.75; }
+    .constellation { width: 460px; height: 380px; opacity: 0.35; }
+    .grid-3, .security-grid { grid-template-columns: 1fr 1fr; }
+    .layer-grid, .front-grid { grid-template-columns: repeat(2, 1fr); }
+    .timeline-wrap { grid-template-columns: 1fr; }
+    .tl-side { position: static; }
+    .cap-body { grid-template-columns: 1fr; }
+    .cap-nav { flex-direction: row; }
+    .doc-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 720px) {
+    .shell { width: calc(100% - 28px); }
+    .chapter { padding: 58px 0; }
+    .hero { padding-top: 96px; min-height: 92vh; }
+    .hero h1 { font-size: clamp(2rem, 9vw, 2.8rem); }
+    .hero-sub { font-size: 0.88rem; }
+    .hero-side { display: none; }
+    .moon-wrap { width: 96px; height: 96px; right: -10px; top: 76px; opacity: 0.5; }
+    .orbit { inset: -18px; }
+    .constellation { display: none; }
+    .scroll-hint { display: none; }
+    .stats { grid-template-columns: repeat(2, 1fr); padding: 12px; }
+    .stat:nth-child(3) { border-left: 0; }
+    .stat:nth-child(n + 3) { padding-top: 12px; border-top: 1px solid var(--line); }
+    .grid-3, .security-grid, .persona-grid, .mech-grid, .scheduler-grid, .flash-panel { grid-template-columns: 1fr; }
+    .flash-side + .flash-side { border-left: 0; border-top: 1px solid var(--line); }
+    .mini-stats { grid-template-columns: repeat(3, 1fr); }
+    .layer-grid, .front-grid, .doc-grid { grid-template-columns: repeat(2, 1fr); }
+    .chain-grid { grid-template-columns: 1fr; }
+    .relay-flow { grid-template-columns: 1fr; gap: 4px; }
+    .relay-link { display: none; }
+    .relay-result { grid-template-columns: repeat(2, 1fr); }
+    .relay-top .btn { margin-left: 0; }
+    .create-flow { grid-template-columns: repeat(2, 1fr); }
+    .book { max-height: 90vh; }
+    .book-body { padding: 16px; }
+    .nav a.hide-mobile { display: none; }
+    .header-inner { min-height: 58px; gap: 8px; }
+    .brand-name small { display: none; }
+    .ghost-btn { display: none; }
+    .chapter-head p { font-size: 0.86rem; }
+  }
+  @media (max-width: 420px) {
+    .doc-grid, .layer-grid, .front-grid { grid-template-columns: 1fr; }
+    .mini-stats { grid-template-columns: 1fr; }
+    .btn { padding: 8px 13px; font-size: 0.8rem; }
+    .book-count { display: none; }
+    .book-foot { padding: 10px 12px; gap: 8px; }
+    .book-foot .btn { min-width: 64px; padding: 5px 8px; font-size: 0.7rem; }
+    .book-dots { gap: 4px; }
+    .book-dot { width: 5px; height: 5px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="bg" aria-hidden="true">
+  <div class="nebula"></div>
+  <div class="stars" id="stars"></div>
+  <div class="meteor m1"></div>
+  <div class="meteor m2"></div>
+</div>
+
+<div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+
+<header class="site-header" id="siteHeader">
+  <div class="shell header-inner">
+    <a class="brand" href="#top" aria-label="回到顶部">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">星月智能<small>LUNAR HARNESS FLASH</small></span>
+    </a>
+    <nav class="nav" aria-label="章节导航">
+      <a href="#about" data-nav="about">概览</a>
+      <a href="#persona" data-nav="persona">人格</a>
+      <a href="#flow" data-nav="flow" class="hide-mobile">对话</a>
+      <a href="#capabilities" data-nav="capabilities">能力</a>
+      <a href="#scheduler" data-nav="scheduler" class="hide-mobile">调度</a>
+      <a href="#relay" data-nav="relay">桥接</a>
+      <a href="#docs" data-nav="docs">文档册</a>
+    </nav>
+    <div class="header-actions">
+      <button class="ghost-btn" id="openBookTop" type="button">打开文档册</button>
+      <button class="icon-btn" id="themeBtn" type="button" aria-label="切换深浅色">☾</button>
+    </div>
+  </div>
+</header>
+
+<aside class="chapter-rail" id="chapterRail" aria-label="章节快速跳转">
+  <a href="#about" data-rail="about"><i></i><span>概览</span></a>
+  <a href="#persona" data-rail="persona"><i></i><span>人格</span></a>
+  <a href="#flow" data-rail="flow"><i></i><span>对话</span></a>
+  <a href="#capabilities" data-rail="capabilities"><i></i><span>能力</span></a>
+  <a href="#mechanics" data-rail="mechanics"><i></i><span>机制</span></a>
+  <a href="#scheduler" data-rail="scheduler"><i></i><span>调度</span></a>
+  <a href="#relay" data-rail="relay"><i></i><span>桥接</span></a>
+  <a href="#docs" data-rail="docs"><i></i><span>文档</span></a>
+  <a href="#security" data-rail="security"><i></i><span>安全</span></a>
+</aside>
+
+<main>
+  <!-- ================= 首屏 ================= -->
+  <section class="hero" id="top">
+    <svg class="constellation" viewBox="0 0 620 520" aria-hidden="true">
+      <path d="M80 360 L190 250 L300 300 L390 160 L520 210" />
+      <path d="M190 250 L240 120 L390 160" />
+      <path d="M300 300 L340 420 L470 370 L520 210" />
+      <circle cx="80" cy="360" r="2.5" /><circle cx="190" cy="250" r="2" />
+      <circle cx="300" cy="300" r="3" /><circle cx="390" cy="160" r="2" />
+      <circle cx="520" cy="210" r="2.5" /><circle cx="240" cy="120" r="2" />
+      <circle cx="340" cy="420" r="2" /><circle cx="470" cy="370" r="2" />
+    </svg>
+    <div class="moon-wrap" aria-hidden="true">
+      <div class="orbit"></div>
+      <div class="moon"></div>
+    </div>
+    <div class="shell hero-inner">
+      <div class="hero-copy">
+        <span class="eyebrow"><i></i>LUNAR HARNESS FLASH</span>
+        <h1>把 AI 留在自己家里<br><span class="grad">让手机随时回家</span></h1>
+        <p class="hero-sub">
+          一个跑在本机的 AI 智能体平台：模型推理、长期记忆、文件与媒体都在自己电脑上。
+          两位并行人格、七条编排链、一套常驻节拍，以及一条端到端加密的远程桥接。
+        </p>
+        <div class="hero-actions">
+          <a class="btn primary" href="#relay">配置远程桥接</a>
+          <a class="btn" href="#about">开始了解系统</a>
+          <button class="btn" id="openBookHero" type="button">翻阅十篇文档</button>
+        </div>
+        <div class="hero-tags">
+          <span class="tag">本地优先</span>
+          <span class="tag">不依赖云端账号</span>
+          <span class="tag">默认只监听回环</span>
+          <span class="tag">WSS + HTTPS 长轮询</span>
+          <span class="tag">Windows / Android</span>
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="mini-panel glow-card">
+          <span class="mini-label">SYSTEM POSITION</span>
+          <b>本地优先的 AI 智能体平台</b>
+          <p>本机推理 · 长期记忆 · 双人格 · 加密远程桥接</p>
+          <div class="mini-status" id="heroLiveRow"><i></i><span id="heroLive">正在检测中转…</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="scroll-hint">向下滚动 <i></i></div>
+  </section>
+
+  <div class="stats-strip">
+    <div class="shell">
+      <div class="stats glow-card">
+        <div class="stat"><b data-count="7">0</b><span>条编排链</span></div>
+        <div class="stat"><b data-count="1">0</b><span>套常驻节拍</span></div>
+        <div class="stat"><b data-count="35">0</b><span>个智能体 · 四层</span></div>
+        <div class="stat"><b data-count="10">0</b><span>篇系统文档</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 概览 ================= -->
+  <section class="chapter" id="about">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Overview</span>
+        <h2>三句话认识它</h2>
+        <p>不按代码目录介绍，只讲清楚：它是什么、谁在说话、能力之间怎么互相供料。</p>
+      </div>
+      <div class="grid-3">
+        <article class="card pillar reveal">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 11.5 12 4l9 7.5"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></svg></div>
+          <h3>本地优先</h3>
+          <p>模型推理、记忆、文件与媒体处理全部在本机完成，默认只监听 <span class="mono">127.0.0.1</span>，不把对话内容发往云端服务。</p>
+          <div class="hint">local-first · loopback · no cloud account</div>
+        </article>
+        <article class="card pillar reveal">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/></svg></div>
+          <h3>两位并行的人格</h3>
+          <p>「月华」负责人格、情绪、生活与长期记忆；「琉璃」负责配置调整、扩展包与本地工具。以「琉璃」或 <span class="mono">@琉璃</span> 开头时，路由层直接交给她。</p>
+          <div class="hint">dialogue · crystal · routing</div>
+        </article>
+        <article class="card pillar reveal">
+          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></div>
+          <h3>能力互相供料</h3>
+          <p>对话调用搜索、观影、绘画与文件操作；产物进入资源库，经历进入记忆，下一轮对话与生活又会用到这些积累。</p>
+          <div class="hint">input → schedule → artifact → memory</div>
+        </article>
+      </div>
+      <div class="flash-panel card reveal">
+        <div class="flash-side">
+          <h3>Flash 的取舍</h3>
+          <p>不是把缓存做到最高，而是在有限的显存与上下文预算下做取舍：优先保证记忆质量与功能覆盖，<b>允许牺牲前缀缓存命中率</b>。</p>
+          <div class="tag-row">
+            <span class="mini-tag">按需检索</span>
+            <span class="mini-tag">不整库注入</span>
+            <span class="mini-tag">先摘要后正文</span>
+            <span class="mini-tag">工具结果有长度上限</span>
+          </div>
+        </div>
+        <div class="flash-side">
+          <h3>为什么值得</h3>
+          <p>为了让记忆、人格状态、工具结果与路径快照进入有限空间，前缀会频繁变化，缓存复用被打断。代价是重复 prefill、首 token 变慢；收益是上下文里放的是当下最有用的信息。</p>
+          <div class="tag-row">
+            <span class="mini-tag">缓存命中率是成本指标</span>
+            <span class="mini-tag">上下文有效密度是目标</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 人格 ================= -->
+  <section class="chapter" id="persona">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Personas</span>
+        <h2>两个人的位置，不是两个账号</h2>
+        <p>月华与琉璃共用同一套服务与同一条聊天链路。被点名或以「@琉璃」开头时，路由层把这一轮直接交给琉璃；其余由月华承担。</p>
+      </div>
+      <div class="persona-grid">
+        <article class="card persona-card glow-card reveal">
+          <div class="persona-head">
+            <div class="persona-orb" aria-hidden="true"></div>
+            <div><b>月华</b><span>DIALOGUE · 对话主体</span></div>
+          </div>
+          <p>有人格、有情绪、有生活、有长期记忆的对话主体。人格不是「请扮演」临时生成的，而是由五层内容共同构成。</p>
+          <div class="layer-list">
+            <div class="layer-item"><b>01</b><span>固定角色提示词：身份、性格、说话方式、行为边界与外观</span></div>
+            <div class="layer-item"><b>02</b><span>追加设定：配置里补充的偏好与风格，逐行追加到提示词末尾</span></div>
+            <div class="layer-item"><b>03</b><span>当前状态：时间、心情、刚做过的事、愿望清单与情感标识</span></div>
+            <div class="layer-item"><b>04</b><span>最近对话：最近 48 条消息，只保留文本与资源句柄</span></div>
+            <div class="layer-item"><b>05</b><span>长期记忆：按话题检索相关片段，不整库注入</span></div>
+          </div>
+          <div class="mini-stats">
+            <div class="mini-stat"><b>11</b><span>种心情标签</span></div>
+            <div class="mini-stat"><b>48</b><span>条近期对话</span></div>
+            <div class="mini-stat"><b>-50~50</b><span>好感积分</span></div>
+          </div>
+        </article>
+        <article class="card persona-card crystal reveal">
+          <div class="persona-head">
+            <div class="persona-orb" aria-hidden="true"></div>
+            <div><b>琉璃</b><span>CRYSTAL · 独立人格</span></div>
+          </div>
+          <p>与月华并行，不是月华的下位，也不是月华的工具。结构更简单：没有复杂记忆库与 RAG，依靠角色提示词、配置工具与 LTPX 工具工作。</p>
+          <div class="layer-list">
+            <div class="layer-item"><b>01</b><span>配置调整：模型、语音、外观与人格追加设定</span></div>
+            <div class="layer-item"><b>02</b><span>扩展包：安装、启用、停用与页面助理</span></div>
+            <div class="layer-item"><b>03</b><span>本地工具：文件、归档、截图与桌面能力</span></div>
+            <div class="layer-item"><b>04</b><span>排障：读日志、查端口、确认服务状态</span></div>
+          </div>
+          <div class="route-note">月华没有任何委派给琉璃的工具；要琉璃处理时，由用户点名，而不是由月华转交。</div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 对话生命周期 ================= -->
+  <section class="chapter" id="flow">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Sequence</span>
+        <h2>一次对话的十个瞬间</h2>
+        <p>从消息入队到沉淀为记忆，中间隔着十次裁决。点击任意一步查看，或让它自动向前推进。</p>
+      </div>
+      <div class="timeline-wrap">
+        <div class="timeline card reveal">
+          <div class="tl-rail"><i id="tlFill"></i></div>
+          <div id="tlList"></div>
+        </div>
+        <aside class="tl-side card glow-card reveal">
+          <div class="tl-counter"><span id="tlNow">01</span><small> / 10</small></div>
+          <p id="tlHint">消息进入统一时序队列，多媒体先识别或转写，资源统一换成句柄。</p>
+          <button class="btn small" id="tlToggle" type="button">暂停自动播放</button>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 能力翻页 ================= -->
+  <section class="chapter" id="capabilities">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Capabilities</span>
+        <h2>八类能力，翻页查看</h2>
+        <p>它们不是八个孤立按钮，而是通过资源体系与记忆连成一条供料链。</p>
+      </div>
+      <div class="card explorer glow-card reveal">
+        <div class="cap-tabs" id="capTabs" role="tablist" aria-label="能力分类"></div>
+        <div class="cap-body">
+          <div class="cap-main" id="capPanel" role="tabpanel"></div>
+          <div class="cap-nav">
+            <button class="btn small" id="capPrev" type="button">← 上一页</button>
+            <button class="btn small primary" id="capNext" type="button">下一页 →</button>
+          </div>
+        </div>
+        <div class="cap-dots" id="capDots"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 支撑机制 ================= -->
+  <section class="chapter" id="mechanics">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Mechanics</span>
+        <h2>四条支撑机制</h2>
+        <p>说话、生活与创作之所以能互相供料，靠的是生活回合、记忆、资源句柄与创作骨架。</p>
+      </div>
+      <div class="mech-grid">
+        <article class="card mech-card reveal">
+          <div class="mech-title"><span class="dot" aria-hidden="true"></span><h3>一次生活回合</h3></div>
+          <p>空闲 Tick 到期或被写入强制事件时推进一轮：先做固定四步，再按权重抽一个事件。</p>
+          <div class="step-chips">
+            <span class="step-chip hot">愿望结算</span>
+            <span class="step-chip hot">心情</span>
+            <span class="step-chip hot">好感</span>
+            <span class="step-chip hot">记忆整理</span>
+          </div>
+          <div class="step-chips">
+            <span class="step-chip">观影</span>
+            <span class="step-chip">论坛</span>
+            <span class="step-chip">创作</span>
+            <span class="step-chip">发呆</span>
+          </div>
+          <p class="muted" style="margin-top:12px;font-size:0.72rem">愿望从 P0 排序、可设到期时间；结算反馈心情，长期只保留经历与合并后的记忆。</p>
+        </article>
+        <article class="card mech-card reveal">
+          <div class="mech-title"><span class="dot" aria-hidden="true"></span><h3>两条回忆路径</h3></div>
+          <p>长期记忆按发言人分区落盘，高相似记忆会被合并；回忆只取当下需要的片段。</p>
+          <div class="memo-tree">
+            <span>local_data/database/memory/</span>
+            <span>├─ &lt;发言人用户名&gt;/records.json</span>
+            <span>├─ EMOTIONAL_EXPRESSION/records.json</span>
+            <span>└─ UNCLASSIFIED_BACKBONE/records.json</span>
+          </div>
+          <div class="step-chips">
+            <span class="step-chip hot">联想查询</span>
+            <span class="step-chip hot">自动补全</span>
+          </div>
+        </article>
+        <article class="card mech-card reveal">
+          <div class="mech-title"><span class="dot" aria-hidden="true"></span><h3>资源句柄</h3></div>
+          <p>六类资源统一编号，引用大文档时先看目录与摘要，需要时再定向读取。</p>
+          <div class="handle-demo">@doc.03 → <b>#3.2</b> · @img.07 · @video.02</div>
+          <div class="step-chips">
+            <span class="step-chip">文档</span>
+            <span class="step-chip">图片</span>
+            <span class="step-chip">动图</span>
+            <span class="step-chip">视频</span>
+            <span class="step-chip">音频</span>
+            <span class="step-chip">链接</span>
+          </div>
+        </article>
+        <article class="card mech-card reveal">
+          <div class="mech-title"><span class="dot" aria-hidden="true"></span><h3>创作骨架</h3></div>
+          <p>绘画、音乐、演绎与自由创作共用同一条骨架；长任务可暂停、恢复、取消。</p>
+          <div class="create-flow">
+            <span>需求进入</span><span>规划</span><span>取材</span>
+            <span>执行</span><span>验收</span><span>归档</span>
+          </div>
+          <p class="muted" style="margin-top:12px;font-size:0.72rem">演绎会停下来等你确认分镜，确认后才继续绘制，而不是一键跑完。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 调度 ================= -->
+  <section class="chapter" id="scheduler">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Scheduler</span>
+        <h2>同一时刻，只做一件事</h2>
+        <p>链只回答「什么时候、按什么顺序、调哪个智能体」。所有需要分步推进的体系注册在同一个调度器上。</p>
+      </div>
+      <div class="scheduler-grid">
+        <article class="card priority reveal" id="priorityPanel">
+          <h3>优先级与常驻节拍</h3>
+          <div class="priority">
+            <div class="priority-row"><span>对话</span><span class="bar"><i style="--w:100%"></i></span><span class="num">300</span></div>
+            <div class="priority-row"><span>外部应答</span><span class="bar"><i style="--w:86.7%"></i></span><span class="num">260</span></div>
+            <div class="priority-row"><span>资源库创作</span><span class="bar"><i style="--w:73.3%"></i></span><span class="num">220</span></div>
+            <div class="priority-row"><span>演绎</span><span class="bar"><i style="--w:66.7%"></i></span><span class="num">200</span></div>
+            <div class="priority-row"><span>生活</span><span class="bar"><i style="--w:33.3%"></i></span><span class="num">100</span></div>
+          </div>
+          <p class="muted" style="margin-top:14px;font-size:0.72rem">同一条链不会并发推进；演绎与生活的长步骤在后台执行，不挡对话与外部请求。</p>
+          <div class="chain-grid">
+            <div class="chain"><div class="chain-top"><b>思维链</b><span>300</span></div><p>有新消息就应答；工具调用与会话状态。</p></div>
+            <div class="chain"><div class="chain-top"><b>搜索链</b><span>无 Tick</span></div><p>带来源的检索报告。</p></div>
+            <div class="chain"><div class="chain-top"><b>观影链</b><span>生活事件</span></div><p>观后感、评论与分享。</p></div>
+            <div class="chain"><div class="chain-top"><b>生活链</b><span>100</span></div><p>愿望、心情、好感与记忆整理。</p></div>
+            <div class="chain"><div class="chain-top"><b>演绎链</b><span>200</span></div><p>分镜文档 + 一组图片。</p></div>
+            <div class="chain"><div class="chain-top"><b>论坛链</b><span>事件/对话</span></div><p>互助回答与互动。</p></div>
+            <div class="chain"><div class="chain-top"><b>桌面链</b><span>仅人工</span></div><p>真实键鼠操作记录。</p></div>
+            <div class="chain"><div class="chain-top"><b>外部应答</b><span>260</span></div><p>兼容接口请求，空档期插入。</p></div>
+          </div>
+        </article>
+        <article class="card reveal">
+          <h3>智能体的四层</h3>
+          <p>35 个真实智能体按职责分层，让职责边界清晰、工具目录可控、模型入口唯一。</p>
+          <div class="layer-grid">
+            <div class="layer"><b>入口与人格<em>4</em></b><p>对话者、琉璃、回应者、通讯桥接</p></div>
+            <div class="layer"><b>生活、记忆与内容<em>13</em></b><p>愿望、记忆、论坛与观影角色</p></div>
+            <div class="layer"><b>技法与执行<em>15</em></b><p>绘画、音乐、文件、故事、文献</p></div>
+            <div class="layer"><b>高风险与外部操控<em>3</em></b><p>截图、桌面感知/规划/执行</p></div>
+          </div>
+          <h3 style="margin-top:20px">循环与失败监管</h3>
+          <table class="loop-table">
+            <thead><tr><th>循环</th><th>检测</th><th>处理</th></tr></thead>
+            <tbody>
+              <tr><td>文本重复</td><td>连续片段高度重复</td><td>中断本轮，必要时重试一次</td></tr>
+              <tr><td>工具循环</td><td>工具轮次达到上限</td><td>停止工具，用一轮无工具请求收尾</td></tr>
+              <tr><td>链空转</td><td>连续节拍无状态变化</td><td>生活自然结束；创作标记停滞</td></tr>
+              <tr><td>外部等待</td><td>工具长时间无回执</td><td>超时返回失败，不无限挂起</td></tr>
+            </tbody>
+          </table>
+          <p class="muted" style="margin-top:12px;font-size:0.72rem">唯一模型入口：只有 protocol/agentbase 能发起推理；链、引擎与执行体不持有模型请求。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 多端 + 桥接 ================= -->
+  <section class="chapter" id="relay">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Multi-surface &amp; Remote Bridge</span>
+        <h2>四块界面，一条加密回家的路</h2>
+        <p>消息终端、琉璃桌面、资源库与移动端各管一个场景；出门在外时，手机经这台中转站把请求送回电脑。</p>
+      </div>
+      <div class="front-grid reveal">
+        <div class="front"><b>月华消息终端</b><p>日常聊天、语音、截图、画板、文件与引用。</p></div>
+        <div class="front"><b>琉璃桌面</b><p>扩展包网格、记忆库、文件入口与设置。</p></div>
+        <div class="front"><b>资源库</b><p>文件树、预览、创作、演绎与归档。</p></div>
+        <div class="front"><b>移动端</b><p>轻量对话、语音、文件与历史查看；可走远程桥接。</p></div>
+      </div>
+
+      <div class="relay-flow reveal">
+        <div class="relay-node">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></div>
+          <b>手机端</b><span>Android · client</span>
+        </div>
+        <div class="relay-link" aria-hidden="true"></div>
+        <div class="relay-node">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="4"/></svg></div>
+          <b>中转站</b><span>只转发密文</span>
+        </div>
+        <div class="relay-link" aria-hidden="true"></div>
+        <div class="relay-node">
+          <div class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/></svg></div>
+          <b>电脑端</b><span>Go 服务 · server</span>
+        </div>
+      </div>
+
+      <div class="card relay-panel glow-card reveal">
+        <div class="relay-top">
+          <span class="relay-live" id="relayLive"><i aria-hidden="true"></i><span id="relayLiveText">正在检测中转状态…</span></span>
+          <button class="btn small" id="refreshLive" type="button">刷新</button>
+        </div>
+        <div class="field">
+          <label for="keyInput">身份密钥（只在浏览器本地派生，不会上传）</label>
+          <div class="input-row">
+            <input id="keyInput" type="password" autocomplete="off" spellcheck="false" placeholder="与电脑端 general.yaml 中一致的密钥，建议 16 位以上随机串">
+            <button class="btn primary" id="checkBtn" type="button">检测在线</button>
+            <button class="btn" id="handshakeBtn" type="button">握手测试</button>
+          </div>
+          <span class="muted" style="font-size:0.68rem">密钥只用于本地计算房间号；页面不会把它发送到服务器。</span>
+        </div>
+        <div class="relay-result">
+          <div class="result-cell"><span>房间标识</span><b class="room" id="roomOut">—</b></div>
+          <div class="result-cell"><span>电脑端</span><b><span class="badge" id="serverBadge">未检测</span></b></div>
+          <div class="result-cell"><span>手机端</span><b><span class="badge" id="clientBadge">未检测</span></b></div>
+          <div class="result-cell"><span>房间消息序号</span><b id="seqOut">—</b></div>
+        </div>
+        <p class="relay-msg" id="relayMsg" role="status"></p>
+      </div>
+
+      <div class="steps">
+        <div class="step reveal">
+          <span class="step-no">1</span>
+          <div>
+            <h3>电脑端：填入中转地址与身份密钥</h3>
+            <p>编辑 <span class="mono">local_data/config/general.yaml</span>，在 <span class="mono">system</span> 中加入下面两项，然后重启主程序。不需要开启 <span class="mono">allow_lan</span>。</p>
+            <div class="code">
+              <button class="copy" type="button" data-copy="jsonSnippet">复制</button>
+              <pre id="jsonSnippet">"remote_bridge_url": "wss://&lt;当前域名&gt;/relay/ws",
+"remote_bridge_key": "在此填写身份密钥"</pre>
+            </div>
+          </div>
+        </div>
+        <div class="step reveal">
+          <span class="step-no">2</span>
+          <div>
+            <h3>手机端：填写同一组配置</h3>
+            <p>打开 App 的连接设置，在「远程桥接（外网访问）」中填写同一个中转地址与身份密钥，保存并进入主界面。局域网地址可以留空。</p>
+            <div class="code">
+              <button class="copy" type="button" data-copy="relayUrlText">复制地址</button>
+              <pre id="relayUrlText">wss://&lt;当前域名&gt;/relay/ws</pre>
+            </div>
+          </div>
+        </div>
+        <div class="step reveal">
+          <span class="step-no">3</span>
+          <div>
+            <h3>验证：先在局域网，再切外网</h3>
+            <p>点上方「检测在线」或「握手测试」。电脑端在线后，手机会在外网保持聊天、语音、图片与视频能力；中转断开时自动重连，HTTP 由长轮询兜底。</p>
+          </div>
+        </div>
+      </div>
+
+      <details class="fold reveal">
+        <summary>协议细节（给排查问题的人）</summary>
+        <div class="fold-body">
+          <p><code>room = base64url(HKDF-SHA256(key, salt="lunar-remote-link-v1", info="room", 16))</code></p>
+          <p><code>enc = HKDF-SHA256(..., info="enc", 32)</code>，AES-256-GCM，随机 12 字节 nonce，AAD 绑定房间 / 方向 / 时间戳。</p>
+          <p>主通道是 <code>WSS /relay/ws</code>；不可用时退到 <code>POST /relay/send</code> 与 <code>GET /relay/poll</code> 长轮询。每个房间保留最近 200 条密文，供断线补拉。</p>
+          <p>多设备共用同一密钥时，每台手机有独立连接标识，电脑端按「标识 / 流」投递响应，互不干扰。</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ================= 文档册 ================= -->
+  <section class="chapter" id="docs">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Documents</span>
+        <h2>十篇文档，逐页翻阅</h2>
+        <p>每篇都回答一组具体问题：解决什么、什么时候触发、有哪些角色、失败会怎样。点击封面打开文档册，用方向键或按钮翻页。</p>
+      </div>
+      <div class="doc-grid reveal" id="docGrid"></div>
+      <div class="doc-open-row reveal">
+        <button class="btn primary" id="openBookFirst" type="button">从第一篇开始</button>
+        <span class="muted" style="font-size:0.72rem;align-self:center">支持键盘 ← → 翻页，Esc 关闭</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 安全 ================= -->
+  <section class="chapter" id="security">
+    <div class="shell">
+      <div class="chapter-head reveal">
+        <span class="kicker">Safety</span>
+        <h2>边界与运维速查</h2>
+        <p>默认不对外开放；需要外网时走桥接，而不是把服务端口直接映射到公网。</p>
+      </div>
+      <div class="security-grid">
+        <article class="card safe-card reveal"><h3>默认回环</h3><p>服务默认只监听 <span class="mono">127.0.0.1</span>；没有面向公网的账号体系。开放局域网需显式允许并自行承担风险。</p></article>
+        <article class="card safe-card reveal"><h3>端到端加密</h3><p>中转只转发密文，不持有密钥与明文；房间由身份密钥派生，多设备按连接标识隔离。</p></article>
+        <article class="card safe-card reveal"><h3>唯一模型入口</h3><p>所有推理经过 <span class="mono">protocol/agentbase</span>，并出现在推理实况里；链不拼请求、不解析流。</p></article>
+        <article class="card safe-card reveal"><h3>循环监管</h3><p>文本重复、工具循环、链空转、外部等待四类都有上限与收尾策略，不会无限重试。</p></article>
+        <article class="card safe-card reveal"><h3>失败与降级</h3><p>一个智能体失败不等于整条链失败；能续跑的续跑，不能继续的明确返回错误，不把失败伪装成成功。</p></article>
+        <article class="card safe-card reveal"><h3>数据与配置</h3><p><span class="mono">local_data/</span> 分目录管理：<span class="mono">cache</span> / <span class="mono">runtime</span> 可清理，<span class="mono">database</span> / <span class="mono">documents</span> / <span class="mono">multimedia</span> / <span class="mono">package</span> 不要随意删除。</p></article>
+      </div>
+      <div class="card quick reveal">
+        <table class="quick-table">
+          <thead><tr><th>项目</th><th>位置 / 值</th></tr></thead>
+          <tbody>
+            <tr><td>Web 服务</td><td class="mono">36789</td></tr>
+            <tr><td>模型服务</td><td class="mono">36790</td></tr>
+            <tr><td>HTTPS 代理</td><td class="mono">36794</td></tr>
+            <tr><td>通用配置</td><td class="mono">local_data/config/general.yaml</td></tr>
+            <tr><td>运行数据</td><td class="mono">local_data/</td></tr>
+            <tr><td>构建</td><td class="mono">.\build.ps1</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="shell">
+    <div class="footer-mark"><i aria-hidden="true"></i><span>『 星月智能 』Lunar Harness Flash · 展示与远程桥接</span></div>
+    <div>内容整理自 <span class="mono">portfolio</span>、<span class="mono">local_data/references 01–10</span> 与 <span class="mono">agents-architecture</span></div>
+  </div>
+</footer>
+
+<!-- ================= 文档册弹层 ================= -->
+<div class="book-modal" id="bookModal" role="dialog" aria-modal="true" aria-labelledby="bookTitle" aria-hidden="true">
+  <div class="book-backdrop" data-book-close></div>
+  <article class="book">
+    <header class="book-head">
+      <div>
+        <div class="book-num" id="bookNum">DOCUMENT 01</div>
+        <h3 id="bookTitle">系统全景</h3>
+        <p id="bookFile">01-系统全景.md</p>
+      </div>
+      <button class="book-close" id="bookClose" type="button" aria-label="关闭文档册">✕</button>
+    </header>
+    <div class="book-body" id="bookBody"></div>
+    <footer class="book-foot">
+      <button class="btn small" id="bookPrev" type="button">← 上一篇</button>
+      <div class="book-dots" id="bookDots"></div>
+      <span class="book-count" id="bookCount">01 / 10</span>
+      <button class="btn small primary" id="bookNext" type="button">下一篇 →</button>
+    </footer>
+  </article>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var LITE = document.documentElement.classList.contains('lite');
+  var $ = function (id) { return document.getElementById(id); };
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+
+  /* ==================================================================
+     数据
+     ================================================================== */
+  var ICONS = {
+    chat: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>',
+    moon: '<path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8z"/>',
+    life: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/>',
+    memory: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+    brush: '<path d="M4 20l7-7"/><path d="M14 4l6 6-9 9H5v-6z"/>',
+    tools: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    devices: '<rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 20h6"/><rect x="17" y="9" width="5" height="11" rx="1"/>',
+    layers: '<path d="M12 2 2 7l10 5 10-5-10-5z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>'
+  };
+
+  function icon(name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'
+      + (ICONS[name] || ICONS.layers) + '</svg>';
+  }
+
+  var TIMELINE = [
+    { t: '进入系统', d: '消息从月华消息终端、兼容接口或 QQ 桥接进入；文字、图片、文件、语音与视频片段走不同入口。' },
+    { t: '统一时序队列', d: '先按到达顺序排队，不直接调用模型；多媒体先识别或转写，资源统一换成句柄。' },
+    { t: '对话节拍就绪', d: '常驻调度器发现未读消息，按优先级让思维链推进一个原子步骤。' },
+    { t: '组装上下文', d: '角色提示词、追加设定、最近 48 条、当前状态与按需检索的长期记忆拼成一次请求。' },
+    { t: '判断与快速应答', d: '模型决定直接回答还是调用工具；长任务开始前先推一句简短旁白，避免长时间沉默。' },
+    { t: '工具与专项能力', d: '搜索、观影、绘画、文件操作或扩展包开始执行；长任务由 Tick 逐格推进，可暂停与恢复。' },
+    { t: '多模态回填', d: '图片描述、文档摘要、语音转写与关键帧回到上下文，模型看到的是统一文本与句柄。' },
+    { t: '主应答', d: '正文流式推送，需要时合成语音；工具结果回填后模型继续推理，直到不再调用工具或达到轮次上限。' },
+    { t: '回复返回', d: '消息标记已读，前端更新历史、语音队列与未读状态；正文、工具进度与推理实况互不阻塞。' },
+    { t: '回合收尾', d: '资料进入资源体系，经历进入记忆候选；空闲一段时间后，生活节拍开始。' }
+  ];
+
+  var CAPABILITIES = [
+    {
+      icon: 'chat', tag: 'Entry', title: '对话与人格',
+      desc: '文字、图片、文档、语音与视频进入统一时序队列；多媒体先识别或转写，资源统一换成句柄，模型看到的永远是一致的文本与句柄。',
+      points: ['快速应答是长任务开始前的旁白，主应答才是模型真实输出', '人格 = 固定角色 + 追加设定 + 当前状态 + 最近 48 条 + 长期记忆', '工具轮次上限 5 轮，之后还有 1 轮不带工具的收尾机会'],
+      actors: ['月华人格', '琉璃人格', '视觉理解', '文献解析', '语音转写']
+    },
+    {
+      icon: 'life', tag: 'Life', title: '生活与情绪',
+      desc: '没人说话时，它按自己的节奏过日子：空闲 Tick 到期或被写入强制事件时推进一轮，先做固定四步，再按权重抽一个事件。',
+      points: ['固定四步：愿望结算 → 心情 → 好感 → 记忆整理', '四类事件：观影、论坛、创作、发呆，受每日配额与节流约束', '愿望从 P0 排序、可设到期时间，结算结果反馈到心情'],
+      actors: ['生活链', '愿望管理', '记忆整理', '观影链', '故事创作']
+    },
+    {
+      icon: 'memory', tag: 'Memory', title: '记忆',
+      desc: '越过近期窗口的消息按发言人分区落盘；高相似记忆会合并，回忆时只取当下需要的片段，而不是整库注入。',
+      points: ['一条记录只有 id、正文、地址、时间、向量五个字段', '两条回忆路径：联想查询与自动上下文补全', '合并失败不静默覆盖，按策略保留或舍弃整组'],
+      actors: ['记忆标签', '记忆整合', '记忆融合', '记忆整理']
+    },
+    {
+      icon: 'link', tag: 'Resources', title: '资源与文件',
+      desc: '文档、图片、动图、视频、音频与链接统一编号成「@类型码.序号」，句柄还能锚定章节或行区间。',
+      points: ['引用大文档时先看目录与摘要，需要时再定向读取', '资源中枢按类型、关键词或记忆语义检索', '资料被回收后旧句柄失效，引用会返回未找到'],
+      actors: ['文献解析', '文件编辑', '归档操纵', '资源中枢', '视觉理解']
+    },
+    {
+      icon: 'brush', tag: 'Creation', title: '创作与演绎',
+      desc: '绘画、音乐、故事与分镜共用一条骨架：需求进入 → 规划 → 取材 → 执行 → 验收 → 归档。',
+      points: ['绘画依次生效：提示词、参考图、比例、超分', '音乐不是音频生成，而是按乐理生成 MIDI 事件再渲染', '演绎分阶段推进，会停下来等你确认分镜'],
+      actors: ['图像绘制', '音乐演奏', '分镜检索', '分镜拆解', '故事创作']
+    },
+    {
+      icon: 'tools', tag: 'External', title: '外部工具与扩展包',
+      desc: '联网检索、B 站观影、互助论坛、QQ 桥接、桌面操纵与 LTPX 扩展包，各自有明确的触发与边界。',
+      points: ['搜索链：搜索规划 → 抓取执行体 → 搜索摘要', '观影五角色：阅片 / 审查 / 观感 / 评论 / 分享，带预算', '桌面操纵只能控制台人工启动，对话一开始就自动停止'],
+      actors: ['搜索规划', '搜索摘要', '观影阅片', '通讯桥接', '互助论坛']
+    },
+    {
+      icon: 'devices', tag: 'Surfaces', title: '前端与多端',
+      desc: '消息终端、琉璃桌面、资源库、数据库与移动端各管一个场景；实时消息走 WebSocket，状态查询与上传走普通请求。',
+      points: ['推理实况、工具进度与最终回复并行展示，互不阻塞', '断线按退避重连，恢复后继续接收消息', '移动端可经远程桥接在外网使用'],
+      actors: ['消息终端', '琉璃桌面', '资源库', '移动端', 'WebSocket']
+    },
+    {
+      icon: 'layers', tag: 'Kernel', title: '调度与智能体分层',
+      desc: '七条链、一套单 Tick 调度、四层智能体，保证同一时刻只做一件事；长步骤放后台，不挡对话与外部请求。',
+      points: ['优先级 300 / 260 / 220 / 200 / 100', '同一条链不会并发推进，避免两个步骤同时改同一份状态', '唯一模型入口：只有 agentbase 能发起推理'],
+      actors: ['调度器', '思维链', '生活链', '演绎链', '智能体基座']
+    }
+  ];
+
+  var DOCS = [
+    {
+      num: '01', title: '系统全景', file: '01-系统全景.md',
+      oneLine: '本地优先的 AI 智能体平台：两位人格、一套调度，能力之间互相供料。',
+      summary: '系统跑在本机，默认只监听回环地址；月华是有人格、有情绪、有生活的对话主体，琉璃是与她并行的独立人格，负责配置调整与扩展包调用。能力不是孤立按钮：一次对话可能调用搜索、观影、绘画或文件操作，产出的资料与经历又进入资源体系与记忆，反过来影响下一次对话和生活。',
+      points: ['三句话定位：本机 AI 平台 / 双人格并行 / 能力互相供料', '被点名或以「@琉璃」开头的对话，在路由层直接交给琉璃', '常驻调度器在空闲时推进生活，避免同时做两件事', '框架取向 Flash：以缓存命中率换取上下文有效密度', '边界写死：本地优先，不依赖云端账号'],
+      actors: ['月华', '琉璃', '调度器', '思维链', '生活链', '资源中枢'],
+      failure: '无单独失败约定；本篇给出的是系统边界与设计取向。'
+    },
+    {
+      num: '02', title: '对话与人格', file: '02-对话与人格.md',
+      oneLine: '消息进统一队列，人格与上下文拼好后，决定直接回答还是交出任务。',
+      summary: '对话者组装人格、心情、好感、最近对话与长期记忆，再决定自己回答还是调用工具。长任务开始前会先给一句快速应答占位，主应答才是模型真实说出的内容。文字、图片、文档、语音与视频分别由不同智能体理解，工具结果回填后模型继续推理。',
+      points: ['快速应答是长任务开始前的旁白，主应答才是真实输出', '人格 = 固定角色提示词 + 追加设定 + 当前状态 + 最近对话 + 长期记忆', '心情与好感作为状态进入上下文，不当作独立提示词段', '多模态输入分派：视觉理解 / 文献解析 / 语音转写', '工具失败回填给模型，由模型解释、重试或换工具'],
+      actors: ['月华人格', '琉璃人格', '视觉理解', '文献解析', '语音转写', '通讯桥接'],
+      failure: '模型超时有限重试后返回错误；工具失败回填而不是中断整轮对话。'
+    },
+    {
+      num: '03', title: '生活与情绪', file: '03-生活与情绪.md',
+      oneLine: '没人说话时它也在过日子：固定四步，加四类生活事件。',
+      summary: '生活链在空闲 Tick 达到阈值、或被工具写入强制事件时推进一轮：先做固定四步——愿望结算、心情、好感、记忆整理，再按权重抽一个事件（观影、论坛、创作、发呆）。心愿带优先级与到期时间，结算结果反馈到心情，但长期只保留经历与合并后的记忆。',
+      points: ['触发条件：空闲 Tick 达到阈值，或工具写入强制事件', '固定四步：愿望结算 → 心情 → 好感 → 记忆整理', '四类事件按权重抽取，并受每日配额与节流约束', '愿望从 P0 开始排序、可设到期时间，结算反馈心情', '生活经历进入记忆，反过来影响下一次对话与创作'],
+      actors: ['生活链', '愿望管理', '记忆整理', '观影链', '故事创作'],
+      failure: '断点续跑：进程在事件中途退出，恢复后从断点继续而不是重来。'
+    },
+    {
+      num: '04', title: '记忆机制', file: '04-记忆机制.md',
+      oneLine: '按发言人分区落盘，相似记忆合并，回忆时按需检索。',
+      summary: '长期记忆按发言人分目录沉淀，一条消息在会话流转中进入记忆库；同一发言人下的高相似记忆会被整合成一条，合并失败时由策略决定保留或舍弃整组。回忆走两条路径：联想查询与自动上下文补全，都只取出当下需要的片段，而不是整库注入。',
+      points: ['按发言人分区存储，月华与用户各自独立', '记忆标签由记忆标签智能体生成，供检索使用', '相似记忆合并：记忆整合与记忆融合两层', '回忆两条路径：联想查询 / 自动上下文补全', '只取需要的片段，控制上下文体积'],
+      actors: ['记忆标签', '记忆整合', '记忆融合', '记忆整理', '资源中枢'],
+      failure: '合并失败不静默覆盖，按策略保留或舍弃整组，并在文档中写明取舍。'
+    },
+    {
+      num: '05', title: '资源与文件', file: '05-资源与文件.md',
+      oneLine: '每份资料一个句柄，引用大文档时先目录、后正文。',
+      summary: '文档、图片、动图、视频、音频与链接统一编号成「@类型码.序号」，句柄可进一步锚定章节或行区间。引用大文档时模型先看到目录与摘要，需要时再定向读取；资源中枢让它按类型、关键词或记忆语义自己查资料，而不是每次让你重新上传。',
+      points: ['句柄文法统一编号，原文与编号分离，保证不重复', '六类资源：文档 / 图片 / 动图 / 视频 / 音频 / 链接', '大文档先给目录与摘要，再按需定向抽取', '资源中枢：按类型、关键词或记忆语义检索', '文件、归档、代码执行与回滚各有专属智能体'],
+      actors: ['文献解析', '文件编辑', '归档操纵', '语句生成', '资源中枢', '视觉理解'],
+      failure: '资料被回收后旧句柄失效，引用会返回未找到而不是命中旧文件。'
+    },
+    {
+      num: '06', title: '创作与演绎', file: '06-创作与演绎.md',
+      oneLine: '需求 → 规划 → 取材 → 执行 → 验收 → 归档，四种创作共用一条骨架。',
+      summary: '绘画、音乐、演绎与自由创作共用同一条骨架。绘画把提示词、参考图、比例与超分拆到不同步骤；音乐不是音频生成，而是按乐理生成 MIDI 事件再渲染；演绎不是一键出片，中途会停下来让你确认分镜，确认后才继续绘制。',
+      points: ['共同骨架：需求进入 → 规划 → 取材 → 执行 → 验收 → 归档', '绘画：提示词组装 → 参考图 → 比例 → 超分依次生效', '音乐走 token 级补全，产出 MIDI 事件再渲染音频', '演绎分阶段推进，停机等待确认而不是自动跑完', '自由创作按领域直接交给故事创作或文件编辑'],
+      actors: ['图像绘制', '音乐演奏', '分镜检索', '分镜拆解', '故事创作', '文件编辑'],
+      failure: '长任务可暂停、恢复、取消；中断后从断点续跑，作品归档到资源库。'
+    },
+    {
+      num: '07', title: '外部工具与扩展包', file: '07-外部工具与扩展包.md',
+      oneLine: '联网、观影、论坛、QQ、桌面与扩展包，各自有明确的触发与边界。',
+      summary: '搜索没有独立节拍，由对话工具或生活事件同步触发，一次检索在时间预算内跑完；B 站观影是生活链里的一个事件，由阅片、审查、观感、评论、分享五个角色接力；论坛由生活事件或对话触发；QQ 走白名单与群触发概率；桌面操纵只能人工启动。',
+      points: ['搜索链：搜索规划 → 抓取执行体 → 搜索摘要', '观影五角色：阅片 / 审查 / 观感 / 评论 / 分享，带预算', '论坛：自动回复或只看不说，由参与判定决定', 'QQ：白名单 + 群触发概率，投递转成结构化发送指令', '桌面操纵不允许月华直接调用，只能控制台人工启动'],
+      actors: ['搜索规划', '搜索摘要', '观影阅片', '观影审查', '通讯桥接', '互助论坛'],
+      failure: '搜索超时按时间预算收尾；桌面在对话开始时自动停止；扩展包失败不影响主链。'
+    },
+    {
+      num: '08', title: '前端与多端', file: '08-前端与多端.md',
+      oneLine: '四块界面各司其职，实时连接与普通请求分开使用。',
+      summary: '月华消息终端负责对话，琉璃桌面负责配置与扩展执行，资源库承载资料与创作任务，移动端补上随手可用的入口。实时消息走 WebSocket，状态查询与文件上传走普通请求；推理实况、工具进度与最终回复能同时看到，互不阻塞。',
+      points: ['四块界面：消息终端 / 琉璃桌面 / 资源库 / 移动端', '实时通信用 WebSocket，状态查询与上传用 Fetch', '推理实况与最终回复并行展示，不互相等待', '断线自动重连，恢复后继续接收消息', '扩展包页面使用包内自有资源路径，不混用共享依赖'],
+      actors: ['月华消息终端', '琉璃桌面', '资源库', '移动端', 'WebSocket'],
+      failure: '断线按退避重连；页面打不开先查端口、静态资源路径与扩展包加载。'
+    },
+    {
+      num: '09', title: '调度与智能体分层', file: '09-调度与智能体分层.md',
+      oneLine: '七条链、一套节拍、四层智能体，保证同一时刻只做一件事。',
+      summary: '链只回答「什么时候、按什么顺序、调哪个智能体」。所有需要分步推进的体系注册在同一个调度器上，同一时刻只有一条主链执行一个原子步骤；演绎与生活的长步骤放后台，不挡对话与外部请求。当前代码注册的是四个体系：300 对话、260 响应、200 演绎、100 生活。',
+      points: ['七条链：思维 / 搜索 / 观影 / 生活 / 演绎 / 论坛 / 桌面', '当前注册 4 个体系：300 对话 / 260 响应 / 200 演绎 / 100 生活', '特许响应车道：对话阻塞在 LTPX 工具时只放行一个响应步骤', '唯一模型入口：链不拼请求、不解析流', '循环监管分四类：文本重复、工具循环、链空转、外部等待'],
+      actors: ['调度器', '思维链', '生活链', '演绎链', '智能体基座', '推理实况'],
+      failure: '一个智能体失败不等于整条链失败；能续跑的续跑，不能继续的明确返回错误。'
+    },
+    {
+      num: '10', title: '运行配置与安全', file: '10-运行配置与安全.md',
+      oneLine: '怎么跑起来、数据和模型放哪里，以及哪些能力不交给模型。',
+      summary: '系统需要本机环境与本地模型目录，编译后由控制台启动；默认只监听回环地址，开放局域网访问需要明确承担风险。模型、配置与数据分目录存放，安全边界写死：文件只读、数据库只读、桌面操纵隔离、QQ 白名单、扩展包隔离。',
+      points: ['默认监听回环，局域网访问需显式开启并评估风险', '模型、配置与数据分目录管理，改配置按需重启', '控制台按屏幕划分：对话、推理实况、调度、工具', '安全边界：文件只读、数据库只读、桌面隔离、QQ 白名单', '更新与回滚有固定顺序，排障先看运行日志与端口'],
+      actors: ['控制台', '配置', '模型目录', '数据目录', '日志'],
+      failure: '常见故障按端口占用、模型加载失败、静态资源路径三类排查。'
+    }
+  ];
+
+  /* ==================================================================
+     星场 / 主题 / 顶栏
+     ================================================================== */
+  function initStars() {
+    var host = $('stars');
+    if (!host) return;
+    // 移动端 / 低性能设备保留少量静态星点，不做逐颗闪烁动画
+    var count = LITE ? 18 : 54;
+    var frag = document.createDocumentFragment();
+    for (var i = 0; i < count; i++) {
+      var star = document.createElement('span');
+      var size = (Math.random() * 1.7 + 0.7).toFixed(1);
+      star.className = 'star' + (i % 13 === 0 ? ' bright' : '');
+      star.style.cssText = 'left:' + (Math.random() * 100).toFixed(2) + '%;top:' + (Math.random() * 100).toFixed(2)
+        + '%;width:' + size + 'px;height:' + size + 'px;--dur:' + (3 + Math.random() * 4).toFixed(1)
+        + 's;--delay:-' + (Math.random() * 8).toFixed(1) + 's;opacity:' + (0.18 + Math.random() * 0.6).toFixed(2);
+      frag.appendChild(star);
+    }
+    host.appendChild(frag);
+  }
+
+  function initTheme() {
+    var root = document.documentElement;
+    var btn = $('themeBtn');
+    function apply(theme) {
+      root.dataset.theme = theme;
+      if (btn) btn.textContent = theme === 'dark' ? '☾' : '☀';
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', theme === 'dark' ? '#04060d' : '#eef3fa');
+      try { localStorage.setItem('lunar-theme', theme); } catch (e) {}
+    }
+    apply(root.dataset.theme || 'dark');
+    if (btn) {
+      btn.addEventListener('click', function () {
+        apply(root.dataset.theme === 'dark' ? 'light' : 'dark');
+      });
+    }
+  }
+
+  function initHeader() {
+    var header = $('siteHeader');
+    var bar = $('progressBar');
+    var ticking = false;
+    function update() {
+      var doc = document.documentElement;
+      var max = doc.scrollHeight - doc.clientHeight;
+      var ratio = max > 0 ? doc.scrollTop / max : 0;
+      if (bar) bar.style.width = (ratio * 100).toFixed(2) + '%';
+      if (header) header.classList.toggle('scrolled', doc.scrollTop > 20);
+      ticking = false;
+    }
+    window.addEventListener('scroll', function () {
+      if (!ticking) {
+        ticking = true;
+        requestAnimationFrame(update);
+      }
+    }, { passive: true });
+    update();
+  }
+
+  /* ==================================================================
+     入场 / 数字 / 优先级
+     ================================================================== */
+  function animateCount(el) {
+    if (!el || el.dataset.done) return;
+    el.dataset.done = '1';
+    var target = Number(el.dataset.count || 0);
+    if (LITE) { el.textContent = target; return; }
+    var started = performance.now();
+    function frame(now) {
+      var p = Math.min(1, (now - started) / 950);
+      var eased = 1 - Math.pow(1 - p, 3);
+      el.textContent = Math.round(target * eased);
+      if (p < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function initReveal() {
+    var targets = document.querySelectorAll('.reveal, [data-count], #priorityPanel');
+    if (!('IntersectionObserver' in window) || LITE) {
+      targets.forEach(function (el) {
+        el.classList.add('in');
+        if (el.hasAttribute('data-count')) animateCount(el);
+      });
+      return;
+    }
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var el = entry.target;
+        el.classList.add('in');
+        if (el.hasAttribute('data-count')) animateCount(el);
+        var counters = el.querySelectorAll ? el.querySelectorAll('[data-count]') : [];
+        counters.forEach(animateCount);
+        observer.unobserve(el);
+      });
+    }, { threshold: 0.16 });
+    targets.forEach(function (el) { observer.observe(el); });
+  }
+
+  /* ==================================================================
+     对话时间轴
+     ================================================================== */
+  function initTimeline() {
+    var list = $('tlList');
+    var fill = $('tlFill');
+    var now = $('tlNow');
+    var hint = $('tlHint');
+    var toggle = $('tlToggle');
+    if (!list) return;
+
+    list.innerHTML = TIMELINE.map(function (item, index) {
+      return '<button class="tl-item" type="button" data-step="' + index + '">'
+        + '<span class="tl-no">' + pad(index + 1) + '</span>'
+        + '<span class="tl-body"><b>' + item.t + '</b><span class="tl-desc">' + item.d + '</span></span>'
+        + '</button>';
+    }).join('');
+
+    var items = Array.prototype.slice.call(list.querySelectorAll('.tl-item'));
+    var active = 0;
+    var userPaused = LITE;
+    var timer = 0;
+    var visible = true;
+
+    function render() {
+      items.forEach(function (el, index) { el.classList.toggle('active', index === active); });
+      if (fill) fill.style.height = (((active + 1) / TIMELINE.length) * 100).toFixed(1) + '%';
+      if (now) now.textContent = pad(active + 1);
+      if (hint) hint.textContent = TIMELINE[active].d;
+    }
+
+    function schedule() {
+      clearInterval(timer);
+      if (userPaused || LITE || !visible) return;
+      timer = setInterval(function () {
+        active = (active + 1) % TIMELINE.length;
+        render();
+      }, 4200);
+    }
+
+    function setStep(index) {
+      active = (index + TIMELINE.length) % TIMELINE.length;
+      render();
+      schedule();
+    }
+
+    items.forEach(function (el) {
+      el.addEventListener('click', function () {
+        setStep(Number(el.dataset.step));
+      });
+    });
+
+    if (toggle) {
+      toggle.textContent = userPaused ? '开始自动播放' : '暂停自动播放';
+      toggle.addEventListener('click', function () {
+        userPaused = !userPaused;
+        toggle.textContent = userPaused ? '开始自动播放' : '暂停自动播放';
+        schedule();
+      });
+    }
+
+    var section = $('flow');
+    if ('IntersectionObserver' in window && section) {
+      new IntersectionObserver(function (entries) {
+        visible = entries[0].isIntersecting;
+        schedule();
+      }, { threshold: 0.2 }).observe(section);
+    }
+
+    render();
+    schedule();
+  }
+
+  /* ==================================================================
+     能力翻页
+     ================================================================== */
+  function initCapabilities() {
+    var tabs = $('capTabs');
+    var panel = $('capPanel');
+    var dots = $('capDots');
+    var prev = $('capPrev');
+    var next = $('capNext');
+    if (!tabs || !panel) return;
+    var index = 0;
+
+    tabs.innerHTML = CAPABILITIES.map(function (item, i) {
+      return '<button class="cap-tab" type="button" role="tab" data-cap="' + i + '">' + item.title + '</button>';
+    }).join('');
+
+    dots.innerHTML = CAPABILITIES.map(function (item, i) {
+      return '<button class="cap-dot" type="button" data-cap="' + i + '" aria-label="第 ' + (i + 1) + ' 页"></button>';
+    }).join('');
+
+    function render(animate) {
+      var item = CAPABILITIES[index];
+      tabs.querySelectorAll('.cap-tab').forEach(function (el, i) {
+        el.classList.toggle('active', i === index);
+        el.setAttribute('aria-selected', i === index ? 'true' : 'false');
+      });
+      dots.querySelectorAll('.cap-dot').forEach(function (el, i) { el.classList.toggle('active', i === index); });
+      panel.innerHTML = '<div class="cap-head"><div class="icon">' + icon(item.icon) + '</div>'
+        + '<div><h3>' + item.title + '</h3><span>' + item.tag + '</span></div></div>'
+        + '<p class="cap-desc">' + item.desc + '</p>'
+        + '<ul class="cap-points">' + item.points.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul>'
+        + '<div class="cap-actors">' + item.actors.map(function (a) { return '<span class="chip">' + a + '</span>'; }).join('') + '</div>';
+      if (animate && !LITE) {
+        panel.classList.remove('swap');
+        void panel.offsetWidth;
+        panel.classList.add('swap');
+      }
+    }
+
+    function go(delta) {
+      index = (index + delta + CAPABILITIES.length) % CAPABILITIES.length;
+      render(true);
+    }
+
+    tabs.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-cap]');
+      if (!button) return;
+      index = Number(button.dataset.cap);
+      render(true);
+    });
+    dots.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-cap]');
+      if (!button) return;
+      index = Number(button.dataset.cap);
+      render(true);
+    });
+    if (prev) prev.addEventListener('click', function () { go(-1); });
+    if (next) next.addEventListener('click', function () { go(1); });
+
+    render(false);
+  }
+
+  /* ==================================================================
+     文档册
+     ================================================================== */
+  function initDocs() {
+    var grid = $('docGrid');
+    var modal = $('bookModal');
+    if (!grid || !modal) return;
+
+    grid.innerHTML = DOCS.map(function (doc, i) {
+      return '<button class="doc-cover" type="button" data-doc="' + i + '">'
+        + '<span class="num">DOC ' + doc.num + '</span><b>' + doc.title + '</b><span class="doc-line">' + doc.oneLine + '</span></button>';
+    }).join('');
+
+    var dots = $('bookDots');
+    dots.innerHTML = DOCS.map(function (doc, i) {
+      return '<button class="book-dot" type="button" data-doc="' + i + '" aria-label="第 ' + (i + 1) + ' 篇"></button>';
+    }).join('');
+
+    var index = 0;
+    var lastFocus = null;
+
+    function renderBook() {
+      var doc = DOCS[index];
+      $('bookNum').textContent = 'DOCUMENT ' + doc.num;
+      $('bookTitle').textContent = doc.title;
+      $('bookFile').textContent = doc.file;
+      $('bookBody').innerHTML = '<p class="book-one">' + doc.oneLine + '</p>'
+        + '<p class="book-summary">' + doc.summary + '</p>'
+        + '<div class="book-sub">关键机制</div>'
+        + '<ul class="book-points">' + doc.points.map(function (p) { return '<li>' + p + '</li>'; }).join('') + '</ul>'
+        + '<div class="book-sub">主要角色</div>'
+        + '<div class="book-actors">' + doc.actors.map(function (a) { return '<span class="chip">' + a + '</span>'; }).join('') + '</div>'
+        + '<div class="book-failure"><b>失败与降级：</b>' + doc.failure + '</div>';
+      $('bookCount').textContent = doc.num + ' / 10';
+      $('bookPrev').disabled = index === 0;
+      $('bookNext').disabled = index === DOCS.length - 1;
+      dots.querySelectorAll('.book-dot').forEach(function (el, i) { el.classList.toggle('active', i === index); });
+    }
+
+    function openBook(i) {
+      index = Math.max(0, Math.min(DOCS.length - 1, i));
+      lastFocus = document.activeElement;
+      renderBook();
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('locked');
+      $('bookClose').focus();
+    }
+
+    function closeBook() {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+      document.body.classList.remove('locked');
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    function go(delta) {
+      var next = index + delta;
+      if (next < 0 || next >= DOCS.length) return;
+      index = next;
+      renderBook();
+    }
+
+    grid.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-doc]');
+      if (button) openBook(Number(button.dataset.doc));
+    });
+    dots.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-doc]');
+      if (button) { index = Number(button.dataset.doc); renderBook(); }
+    });
+    $('bookPrev').addEventListener('click', function () { go(-1); });
+    $('bookNext').addEventListener('click', function () { go(1); });
+    $('bookClose').addEventListener('click', closeBook);
+    modal.addEventListener('click', function (event) {
+      if (event.target.hasAttribute('data-book-close')) closeBook();
+    });
+
+    ['openBookTop', 'openBookHero', 'openBookFirst'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.addEventListener('click', function () { openBook(0); });
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (!modal.classList.contains('open')) return;
+      if (event.key === 'Escape') closeBook();
+      else if (event.key === 'ArrowLeft') go(-1);
+      else if (event.key === 'ArrowRight') go(1);
+    });
+
+    // 移动端左右滑动翻页
+    var touchStartX = 0;
+    modal.addEventListener('touchstart', function (event) {
+      if (!modal.classList.contains('open') || !event.touches.length) return;
+      touchStartX = event.touches[0].clientX;
+    }, { passive: true });
+    modal.addEventListener('touchend', function (event) {
+      if (!modal.classList.contains('open') || !event.changedTouches.length) return;
+      var delta = event.changedTouches[0].clientX - touchStartX;
+      if (Math.abs(delta) > 56) go(delta < 0 ? 1 : -1);
+    }, { passive: true });
+
+    renderBook();
+  }
+
+  /* ==================================================================
+     远程桥接
+     ================================================================== */
+  function initRelay() {
+    var SALT = 'lunar-remote-link-v1';
+    var keyInput = $('keyInput');
+    var checkBtn = $('checkBtn');
+    var handshakeBtn = $('handshakeBtn');
+    var refreshLive = $('refreshLive');
+    var roomOut = $('roomOut');
+    var serverBadge = $('serverBadge');
+    var clientBadge = $('clientBadge');
+    var seqOut = $('seqOut');
+    var relayMsg = $('relayMsg');
+    var relayLive = $('relayLive');
+    var relayLiveText = $('relayLiveText');
+    var heroLive = $('heroLive');
+    var heroRow = $('heroLiveRow');
+    var currentRoom = '';
+    var statusTimer = 0;
+
+    function setMsg(text, kind) {
+      relayMsg.textContent = text || '';
+      relayMsg.className = 'relay-msg' + (kind ? ' ' + kind : '');
+    }
+
+    function setBadge(el, online, onText, offText) {
+      if (online === null) { el.className = 'badge'; el.textContent = '未检测'; }
+      else if (online) { el.className = 'badge on'; el.textContent = onText; }
+      else { el.className = 'badge off'; el.textContent = offText; }
+    }
+
+    function b64url(bytes) {
+      var binary = '';
+      for (var i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      }
+      return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    function wsBase() {
+      return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/relay/ws';
+    }
+
+    async function deriveRoom(secret) {
+      if (!window.crypto || !crypto.subtle) throw new Error('当前环境不支持 WebCrypto，请用 HTTPS 打开本页');
+      var enc = new TextEncoder();
+      var ikm = await crypto.subtle.importKey('raw', enc.encode(secret), 'HKDF', false, ['deriveBits']);
+      var bits = await crypto.subtle.deriveBits({
+        name: 'HKDF', hash: 'SHA-256',
+        salt: enc.encode(SALT), info: enc.encode('room')
+      }, ikm, 128);
+      return b64url(new Uint8Array(bits));
+    }
+
+    async function queryStatus(room) {
+      var res = await fetch('/relay/status?room=' + encodeURIComponent(room), { cache: 'no-store' });
+      var data = await res.json();
+      if (!data || !data.ok) throw new Error((data && data.error) || '状态查询失败');
+      return data;
+    }
+
+    function joinRoom(room) {
+      return new Promise(function (resolve, reject) {
+        var ws;
+        try { ws = new WebSocket(wsBase()); } catch (e) { reject(new Error('无法创建 WebSocket')); return; }
+        var timer = setTimeout(function () {
+          try { ws.close(); } catch (e) {}
+          reject(new Error('握手超时（8 秒）'));
+        }, 8000);
+        ws.onopen = function () { ws.send(JSON.stringify({ t: 'join', room: room, role: 'client' })); };
+        ws.onerror = function () { clearTimeout(timer); reject(new Error('WebSocket 连接失败')); };
+        ws.onmessage = function (event) {
+          if (typeof event.data !== 'string') return;
+          var msg;
+          try { msg = JSON.parse(event.data); } catch (e) { return; }
+          if (msg.t === 'joined') {
+            clearTimeout(timer);
+            resolve({ online: msg.online || {}, ws: ws });
+          } else if (msg.t === 'error') {
+            clearTimeout(timer);
+            reject(new Error(msg.error || '入房失败'));
+          }
+        };
+      });
+    }
+
+    function renderStatus(data) {
+      var online = (data && data.online) || {};
+      setBadge(serverBadge, !!online.server, '在线', '未上线');
+      setBadge(clientBadge, !!online.client, '已连接', '未连接');
+      seqOut.textContent = data && typeof data.now === 'number' ? String(data.now) : '—';
+    }
+
+    async function checkOnline(quiet) {
+      var secret = keyInput.value.trim();
+      if (!secret) { setMsg('请先填写身份密钥', 'warn'); return; }
+      if (!quiet) { checkBtn.disabled = true; setMsg('正在派生房间并查询…'); }
+      try {
+        var room = await deriveRoom(secret);
+        currentRoom = room;
+        roomOut.textContent = room;
+        try { sessionStorage.setItem('lunar-relay-key', secret); } catch (e) {}
+        var data = await queryStatus(room);
+        renderStatus(data);
+        if (!quiet) {
+          if (data.online && data.online.server) setMsg('电脑端在线，可以开始使用远程桥接。', 'ok');
+          else setMsg('房间已找到，但电脑端未上线：确认电脑端已启动，且两边的地址与密钥一致。', 'warn');
+        }
+        startAutoRefresh();
+      } catch (error) {
+        if (!quiet) {
+          setMsg(error.message || String(error), 'err');
+          setBadge(serverBadge, null);
+          setBadge(clientBadge, null);
+          seqOut.textContent = '—';
+        }
+      } finally {
+        if (!quiet) checkBtn.disabled = false;
+      }
+    }
+
+    async function handshake() {
+      var secret = keyInput.value.trim();
+      if (!secret) { setMsg('请先填写身份密钥', 'warn'); return; }
+      handshakeBtn.disabled = true;
+      setMsg('正在建立一次性 WebSocket 并验证入房…');
+      var ws = null;
+      try {
+        var room = await deriveRoom(secret);
+        currentRoom = room;
+        roomOut.textContent = room;
+        var started = performance.now();
+        var result = await joinRoom(room);
+        ws = result.ws;
+        var cost = Math.round(performance.now() - started);
+        renderStatus({ online: result.online, now: null });
+        if (result.online && result.online.server) setMsg('握手成功（' + cost + ' ms）：电脑端在线，端到端加密通道可用。', 'ok');
+        else setMsg('握手成功（' + cost + ' ms）：房间可用，但电脑端暂未上线。', 'warn');
+        try { sessionStorage.setItem('lunar-relay-key', secret); } catch (e) {}
+        startAutoRefresh();
+      } catch (error) {
+        setMsg('握手失败：' + (error.message || String(error)), 'err');
+      } finally {
+        if (ws) setTimeout(function () { try { ws.close(); } catch (e) {} }, 300);
+        handshakeBtn.disabled = false;
+      }
+    }
+
+    function startAutoRefresh() {
+      if (statusTimer) return;
+      statusTimer = setInterval(function () {
+        if (document.visibilityState !== 'visible' || !currentRoom) return;
+        queryStatus(currentRoom).then(renderStatus).catch(function () {});
+      }, 20000);
+    }
+
+    function loadRelayLive() {
+      fetch('/api/ping', { cache: 'no-store' })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          if (relayLive) relayLive.className = 'relay-live on';
+          if (relayLiveText) relayLiveText.textContent = '中转在线 · Node ' + data.node + ' · 房间 ' + data.rooms + ' · 连接 ' + data.peers;
+          if (heroLive) heroLive.textContent = '中转在线 · 连接 ' + data.peers;
+          if (heroRow) heroRow.classList.add('on');
+        })
+        .catch(function () {
+          if (relayLive) relayLive.className = 'relay-live bad';
+          if (relayLiveText) relayLiveText.textContent = '中转状态不可用';
+          if (heroLive) heroLive.textContent = '中转状态不可用';
+          if (heroRow) heroRow.classList.remove('on');
+        });
+    }
+
+    function fillSnippets() {
+      var host = location.host;
+      var scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+      var url = scheme + '://' + host + '/relay/ws';
+      var json = $('jsonSnippet');
+      var text = $('relayUrlText');
+      if (json) json.textContent = '"remote_bridge_url": "' + url + '",\n"remote_bridge_key": "在此填写身份密钥"';
+      if (text) text.textContent = url;
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+
+    document.addEventListener('click', function (event) {
+      var button = event.target.closest('[data-copy]');
+      if (!button) return;
+      var target = $(button.getAttribute('data-copy'));
+      if (!target) return;
+      copyText(target.textContent).then(function () {
+        var old = button.textContent;
+        button.textContent = '已复制';
+        setTimeout(function () { button.textContent = old; }, 1200);
+      }).catch(function () {
+        button.textContent = '复制失败';
+        setTimeout(function () { button.textContent = '复制'; }, 1200);
+      });
+    });
+
+    checkBtn.addEventListener('click', function () { checkOnline(false); });
+    handshakeBtn.addEventListener('click', handshake);
+    refreshLive.addEventListener('click', loadRelayLive);
+    keyInput.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter') checkOnline(false);
+    });
+
+    fillSnippets();
+    loadRelayLive();
+    try {
+      var saved = sessionStorage.getItem('lunar-relay-key');
+      if (saved) { keyInput.value = saved; checkOnline(true); }
+    } catch (e) {}
+  }
+
+  /* ==================================================================
+     章节高亮
+     ================================================================== */
+  function initChapters() {
+    var ids = ['about', 'persona', 'flow', 'capabilities', 'mechanics', 'scheduler', 'relay', 'docs', 'security'];
+    var navLinks = {};
+    var railLinks = {};
+    document.querySelectorAll('[data-nav]').forEach(function (el) { navLinks[el.dataset.nav] = el; });
+    document.querySelectorAll('[data-rail]').forEach(function (el) { railLinks[el.dataset.rail] = el; });
+    if (!('IntersectionObserver' in window)) return;
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var id = entry.target.id;
+        ids.forEach(function (key) {
+          if (navLinks[key]) navLinks[key].classList.toggle('active', key === id);
+          if (railLinks[key]) railLinks[key].classList.toggle('active', key === id);
+        });
+      });
+    }, { rootMargin: '-42% 0px -52% 0px', threshold: 0 });
+    ids.forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) observer.observe(el);
+    });
+  }
+
+  /* ==================================================================
+     启动
+     ================================================================== */
+  initStars();
+  initTheme();
+  initHeader();
+  initReveal();
+  initTimeline();
+  initCapabilities();
+  initDocs();
+  initRelay();
+  initChapters();
+})();
+</script>
+</body>
+</html>

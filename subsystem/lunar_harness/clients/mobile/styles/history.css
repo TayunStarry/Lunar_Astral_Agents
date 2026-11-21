@@ -1,0 +1,284 @@
+/* ============================================================
+ *  星月智能 · 移动端 — 群聊消息列表（QQNT 气泡）
+ *  结构：.history-item > .history-avatar + .history-body
+ *        .history-body > .history-meta + .history-bubble
+ * ============================================================ */
+
+/* ===== 滚动容器 ===== */
+.history-view {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--qq-bg-content);
+}
+
+.history-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
+	overscroll-behavior: contain;
+	padding: 10px 12px 14px;
+	scrollbar-width: none;
+}
+
+.history-scroll::-webkit-scrollbar {
+	width: 0;
+	height: 0;
+}
+
+/* 顶部状态行：加载更多 / 已到最早一条 / 空记录 */
+.history-status {
+	min-height: 20px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 6px;
+	font-size: 11px;
+	color: var(--qq-text-3);
+}
+
+.history-status:empty {
+	display: none;
+}
+
+.history-list {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+/* ===== 单条消息 ===== */
+.history-item {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	animation: history-in 0.18s var(--qq-ease) both;
+}
+
+@keyframes history-in {
+	from { opacity: 0; transform: translateY(4px); }
+	to { opacity: 1; transform: none; }
+}
+
+.history-avatar {
+	flex-shrink: 0;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--qq-bg-field);
+	box-shadow: inset 0 0 0 1px var(--qq-line);
+}
+
+.history-body {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 4px;
+	min-width: 0;
+	max-width: calc(100% - 46px);
+}
+
+/* 发送者 / 来源群聊 / 时间 */
+.history-meta {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+	font-size: 11px;
+	line-height: 1.4;
+	color: var(--qq-text-3);
+}
+
+.history-sender {
+	font-weight: 500;
+	color: var(--qq-text-2);
+}
+
+.history-source {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	max-width: 150px;
+	padding: 1px 6px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	font-size: 10px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.history-source i {
+	font-size: 9px;
+}
+
+.history-time {
+	color: var(--qq-text-3);
+	opacity: 0.85;
+}
+
+/* ===== 气泡 ===== */
+.history-bubble {
+	min-width: 0;
+	max-width: 100%;
+	padding: 9px 12px;
+	border-radius: var(--qq-r-lg);
+	border-top-left-radius: var(--qq-r-xs);
+	background: var(--qq-bubble-other);
+	border: 1px solid var(--qq-line);
+	box-shadow: var(--qq-shadow-1);
+	font-size: var(--qq-fs-body);
+	line-height: 1.6;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+.history-text {
+	margin: 0;
+}
+
+.history-text > :first-child { margin-top: 0; }
+.history-text > :last-child { margin-bottom: 0; }
+
+/* 用户原文保留换行与连续空格 */
+.history-text.is-plain {
+	white-space: pre-wrap;
+}
+
+/* 长文本 / 代码块 / 表格不撑破气泡，超出时横向滚动 */
+.history-text pre {
+	max-width: 100%;
+	padding: 10px 12px;
+	overflow-x: auto;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	font-size: 12px;
+	line-height: 1.55;
+}
+
+.history-text pre code {
+	padding: 0;
+	background: none;
+	font-size: inherit;
+}
+
+.history-text code {
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+.history-text img,
+.history-text video {
+	max-width: 100%;
+	height: auto;
+	border-radius: var(--qq-r-sm);
+}
+
+.history-text table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+	border-collapse: collapse;
+}
+
+.history-text blockquote {
+	margin: 6px 0;
+	padding-left: 10px;
+	border-left: 3px solid var(--qq-line-strong);
+	color: var(--qq-text-2);
+}
+
+.history-text ul,
+.history-text ol {
+	padding-left: 20px;
+}
+
+.history-media {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 6px;
+}
+
+/* 发送者本人：右对齐、渐变蓝气泡 */
+.history-item.is-user {
+	flex-direction: row-reverse;
+}
+
+.history-item.is-user .history-body {
+	align-items: flex-end;
+}
+
+.history-item.is-user .history-meta {
+	flex-direction: row;
+	justify-content: flex-end;
+	max-width: 100%;
+}
+
+.history-item.is-user .history-bubble {
+	border-radius: var(--qq-r-lg);
+	border-top-right-radius: var(--qq-r-xs);
+	border-color: transparent;
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	box-shadow: 0 2px 8px rgba(0, 120, 255, 0.22);
+}
+
+.history-item.is-user .history-bubble a {
+	color: var(--qq-accent-fg);
+	text-decoration: underline;
+}
+
+/* 用户气泡内的代码块 / 引用：改用浅色蒙层，保持白字可读 */
+.history-item.is-user .history-text pre,
+.history-item.is-user .history-text blockquote {
+	border-color: rgba(255, 255, 255, 0.36);
+	background: rgba(255, 255, 255, 0.16);
+	color: var(--qq-accent-fg);
+}
+
+/* 琉璃：淡紫描边，与月华区分 */
+.history-item.is-crystal .history-bubble {
+	border-color: rgba(150, 110, 255, 0.32);
+	background: var(--qq-crystal-bubble, #f7f3ff);
+}
+
+/* QQ 适配器转入的其他用户：白色气泡 + 更明确的描边，昵称前带来源 */
+.history-item.is-human .history-bubble {
+	border-color: var(--qq-line-strong);
+}
+
+.history-item.is-human .history-sender {
+	color: var(--qq-text-1);
+	font-weight: 600;
+}
+
+/* ===== 发送状态 ===== */
+.history-send-status {
+	font-size: 10px;
+	color: var(--qq-text-3);
+}
+
+.history-item.is-send-failed .history-send-status {
+	color: var(--qq-danger);
+}
+
+.history-item.is-send-pending .history-bubble {
+	opacity: 0.78;
+}
+
+/* ===== 深色主题 ===== */
+@media (prefers-color-scheme: dark) {
+	.history-item.is-crystal .history-bubble {
+		background: rgba(150, 110, 255, 0.16);
+		border-color: rgba(150, 110, 255, 0.4);
+	}
+
+	.history-item.is-user .history-bubble {
+		box-shadow: none;
+	}
+}

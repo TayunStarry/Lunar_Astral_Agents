@@ -1,0 +1,143 @@
+/* ============================================================
+ *  星月智能 · 移动端 — 人物渲染区（桌宠）
+ * ============================================================ */
+
+/* ===== 渲染区容器 ===== */
+.m-stage {
+	flex: 0 0 auto;
+	min-height: 0;
+	flex-direction: column;
+	position: relative;
+	background: var(--qq-bg-content-grad);
+	border-bottom: 1px solid var(--qq-line);
+}
+
+body[data-mode='chat'] .m-stage {
+	display: none;
+}
+
+.renderer-wrapper {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 8px;
+	overflow: hidden;
+}
+
+.renderer-container {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	border-radius: var(--qq-r-lg);
+	overflow: hidden;
+	background: var(--qq-bg-field);
+}
+
+#rendererFrame {
+	display: block;
+	width: 100%;
+	height: 100%;
+	border: none;
+}
+
+/* ============================================================
+ *  桌宠模式：透明背景 + 纯人物渲染 + 半透明输入框
+ * ============================================================ */
+
+body[data-mode='pet'] .m-stage {
+	display: flex;
+	flex: 1 1 auto;
+	height: auto;
+	border-bottom: none;
+	background: transparent;
+}
+
+body[data-mode='pet'] .renderer-wrapper {
+	padding: 0;
+}
+
+body[data-mode='pet'] .renderer-container {
+	border-radius: 0;
+	background: transparent;
+}
+
+body[data-mode='pet'] .app {
+	background: transparent;
+}
+
+body[data-mode='pet'] .input-container {
+	position: fixed;
+	left: 10px;
+	right: 10px;
+	bottom: calc(10px + var(--safe-bottom));
+	z-index: 70;
+	padding: 6px;
+	border: 1px solid rgba(255, 255, 255, 0.5);
+	border-radius: var(--qq-r-pill);
+	background: rgba(255, 255, 255, 0.42);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	box-shadow: 0 6px 24px rgba(15, 40, 70, 0.14);
+}
+
+body[data-mode='pet'] .input-wrapper {
+	min-height: 40px;
+	padding: 2px 2px 2px 8px;
+	border-radius: var(--qq-r-pill);
+	background: transparent;
+	border-color: transparent;
+}
+
+body[data-mode='pet'] .input-wrapper:focus-within {
+	background: rgba(255, 255, 255, 0.55);
+	border-color: transparent;
+}
+
+body[data-mode='pet'] .message-input {
+	padding: 8px 4px;
+	color: var(--qq-text-1);
+}
+
+body[data-mode='pet'] .btn-glass {
+	width: 34px;
+	height: 34px;
+	font-size: 14px;
+	color: var(--qq-text-2);
+}
+
+body[data-mode='pet'] .btn-send {
+	color: var(--qq-accent-fg);
+}
+
+body[data-mode='pet'] .qq-file-bubbles {
+	left: 4px;
+	right: 4px;
+	bottom: calc(100% + 8px);
+}
+
+/* ===== 深色主题下的桌宠输入悬浮条 ===== */
+@media (prefers-color-scheme: dark) {
+	body[data-mode='pet'] .input-container {
+		background: rgba(24, 28, 34, 0.46);
+		border-color: rgba(255, 255, 255, 0.14);
+		box-shadow: none;
+	}
+
+	body[data-mode='pet'] .input-wrapper:focus-within {
+		background: rgba(255, 255, 255, 0.1);
+	}
+
+	body[data-mode='pet'] .message-input {
+		color: #fff;
+	}
+
+	body[data-mode='pet'] .message-input::placeholder {
+		color: rgba(255, 255, 255, 0.55);
+	}
+
+	body[data-mode='pet'] .btn-glass {
+		color: rgba(255, 255, 255, 0.75);
+	}
+}

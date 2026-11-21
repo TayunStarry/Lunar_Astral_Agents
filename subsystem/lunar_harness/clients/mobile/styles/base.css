@@ -1,0 +1,399 @@
+/* ============================================================
+ *  星月智能 · 移动端 — 骨架与顶部群聊栏
+ * ============================================================ */
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html,
+body {
+	height: 100%;
+	margin: 0;
+}
+
+html {
+	background: var(--qq-bg-app);
+}
+
+body {
+	overflow: hidden;
+	background: var(--qq-bg-content-grad);
+	color: var(--qq-text-1);
+	font-family: var(--qq-font);
+	font-size: var(--qq-fs-body);
+	line-height: 1.55;
+	-webkit-font-smoothing: antialiased;
+	-webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+textarea {
+	font-family: inherit;
+}
+
+/* ===== 主容器 ===== */
+.app {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	height: 100dvh;
+	min-height: 0;
+	padding-top: var(--safe-top);
+	position: relative;
+}
+
+/* ===== 顶部群聊信息栏 ===== */
+.m-head {
+	flex-shrink: 0;
+	height: var(--m-head-h);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 0 12px 0 14px;
+	background: var(--qq-bg-panel);
+	border-bottom: 1px solid var(--qq-line);
+	z-index: 20;
+}
+
+.m-head-title {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.member-stack {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.member-stack .qq-avatar {
+	width: 28px;
+	height: 28px;
+	margin-left: -9px;
+	border: 2px solid var(--qq-bg-panel);
+}
+
+.member-stack .qq-avatar:first-child {
+	margin-left: 0;
+}
+
+.m-head-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.3;
+}
+
+.m-head-text b {
+	font-size: var(--qq-fs-headline);
+	font-weight: 600;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.m-head-text span {
+	font-size: 11px;
+	color: var(--qq-text-3);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.m-head-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-shrink: 0;
+}
+
+.m-head-tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-family: inherit;
+	text-decoration: none;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.m-head-tool:hover,
+.m-head-tool:active {
+	background: var(--qq-bg-field);
+	color: var(--qq-accent);
+}
+
+/* 聊天模式由顶部图标承担两态切换，当前态高亮 */
+.m-head-tool.active {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+/* 仅安卓容器内显示（由容器注入的 html.android 打开） */
+.android-only {
+	display: none;
+}
+
+.m-head-avatar {
+	flex-shrink: 0;
+}
+
+.m-head-avatar .qq-avatar {
+	width: 34px;
+	height: 34px;
+}
+
+/* ===== 两态切换条（仅桌宠模式下浮动显示） ===== */
+.mode-bar {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-around;
+	gap: 4px;
+	height: var(--m-bar-h);
+	padding: 0 10px;
+	background: var(--qq-bg-panel);
+	border-top: 1px solid var(--qq-line);
+	z-index: 22;
+}
+
+.mode-btn {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	flex: 1;
+	height: 42px;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: transparent;
+	color: var(--qq-text-3);
+	font-size: 10px;
+	cursor: pointer;
+	transition: color var(--qq-dur) var(--qq-ease), background var(--qq-dur) var(--qq-ease);
+}
+
+.mode-btn i {
+	font-size: 16px;
+}
+
+.mode-btn.active {
+	color: var(--qq-accent);
+	background: var(--qq-accent-soft);
+}
+
+/* 聊天模式的切换入口在顶部图标，底部切换条不占位 */
+body[data-mode='chat'] .mode-bar {
+	display: none;
+}
+
+/* ===== 模式可见性 ===== */
+body[data-mode='pet'] .history-view {
+	display: none;
+}
+
+/* ===== 桌宠模式：透明背景 + 悬浮控件 ===== */
+body[data-mode='pet'] {
+	background: transparent;
+}
+
+:root:has(body[data-mode='pet']),
+html:has(body[data-mode='pet']) {
+	background: transparent;
+}
+
+body[data-mode='pet'] .m-head {
+	display: none;
+}
+
+body[data-mode='pet'] .app {
+	padding-top: 0;
+}
+
+body[data-mode='pet'] .mode-bar {
+	position: fixed;
+	top: calc(10px + var(--safe-top));
+	right: 10px;
+	width: auto;
+	height: auto;
+	padding: 3px;
+	gap: 2px;
+	background: rgba(255, 255, 255, 0.34);
+	border: 1px solid rgba(255, 255, 255, 0.5);
+	border-radius: var(--qq-r-pill);
+	backdrop-filter: blur(6px);
+	z-index: 60;
+}
+
+body[data-mode='pet'] .mode-btn {
+	flex: none;
+	flex-direction: row;
+	gap: 4px;
+	width: 34px;
+	height: 30px;
+	border-radius: var(--qq-r-pill);
+	color: var(--qq-text-2);
+}
+
+body[data-mode='pet'] .mode-btn i {
+	font-size: 13px;
+}
+
+body[data-mode='pet'] .mode-btn span {
+	display: none;
+}
+
+body[data-mode='pet'] .mode-btn.active {
+	background: rgba(255, 255, 255, 0.85);
+	color: var(--qq-accent);
+	box-shadow: var(--qq-shadow-1);
+}
+
+/* 桌宠模式沿用深色判定的可读性：浅色底上保持深色文字 */
+@media (prefers-color-scheme: dark) {
+	body[data-mode='pet'] .mode-bar {
+		background: rgba(30, 34, 40, 0.42);
+		border-color: rgba(255, 255, 255, 0.14);
+	}
+
+	body[data-mode='pet'] .mode-btn.active {
+		background: rgba(255, 255, 255, 0.16);
+		color: #fff;
+	}
+}
+
+/* ===== 深色主题沿用系统偏好（与桌面端手动开关互不干扰） ===== */
+@media (prefers-color-scheme: dark) {
+	:root:not(.dark-mode) {
+		color-scheme: dark;
+	}
+
+	:root:not(.dark-mode) body {
+		background: var(--qq-bg-content-grad);
+	}
+}
+
+/* ===== 安卓返回键菜单：与主界面同一套玻璃面板与强调色 ===== */
+.m-menu {
+	width: min(320px, 100%);
+}
+
+.m-menu .qq-modal-head {
+	padding: 14px 16px 12px;
+}
+
+.m-menu-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.m-menu-logo {
+	flex-shrink: 0;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 15px;
+	box-shadow: var(--qq-shadow-1);
+}
+
+.m-menu-head-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	line-height: 1.3;
+}
+
+.m-menu-head-text b {
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+}
+
+.m-menu-head-text span {
+	font-size: 11px;
+	color: var(--qq-text-3);
+}
+
+.m-menu-body {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 8px 10px;
+}
+
+.m-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+	padding: 10px 10px;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: transparent;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: var(--qq-fs-body);
+	text-align: left;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+}
+
+.m-menu-item:hover,
+.m-menu-item:active {
+	background: var(--qq-bg-hover);
+}
+
+.m-menu-icon {
+	flex-shrink: 0;
+	width: 30px;
+	height: 30px;
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 13px;
+}
+
+.m-menu-chevron {
+	margin-left: auto;
+	font-size: 10px;
+	color: var(--qq-text-3);
+}
+
+.m-menu-item--danger {
+	color: var(--qq-danger);
+}
+
+.m-menu-item--danger .m-menu-icon {
+	background: rgba(255, 77, 79, 0.12);
+	color: var(--qq-danger);
+}
+
+.m-menu-item--danger .m-menu-chevron {
+	color: rgba(255, 77, 79, 0.55);
+}

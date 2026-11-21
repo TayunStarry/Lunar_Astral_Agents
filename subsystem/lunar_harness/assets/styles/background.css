@@ -1,0 +1,156 @@
+/* ============================================================
+ *  星月智能 · 共享背景层与背景设置控件
+ *
+ *  桌面端与移动端共同加载：
+ *   - 背景固定层 .lunar-bg 铺满窗口，内容面板经 body.has-bg 半透明化
+ *   - 背景设置控件（随机图 / 自选图）两端共用同一套结构
+ * ============================================================ */
+
+body {
+	--bg-scrim: rgba(244, 249, 255, 0.58);
+	--bg-glass: rgba(255, 255, 255, 0.76);
+}
+
+body.dark-mode,
+:root.dark-mode,
+[data-theme='dark'] {
+	--bg-scrim: rgba(10, 13, 18, 0.6);
+	--bg-glass: rgba(28, 32, 39, 0.78);
+}
+
+/* 仅移动端（body 带 data-mode）跟随系统深色 */
+@media (prefers-color-scheme: dark) {
+	body[data-mode] {
+		--bg-scrim: rgba(10, 13, 18, 0.6);
+		--bg-glass: rgba(28, 32, 39, 0.78);
+	}
+}
+
+/* ===== 背景层 ===== */
+.lunar-bg {
+	position: fixed;
+	inset: 0;
+	z-index: -1;
+	background-color: var(--qq-bg-app);
+	background-position: center;
+	background-repeat: no-repeat;
+	background-size: cover;
+	pointer-events: none;
+}
+
+.lunar-bg::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	background: var(--bg-scrim);
+}
+
+/* 桌宠模式沿用与其他模式相同的背景层，不再单独维护一套背景实现 */
+
+/* ===== 内容面板半透明化（桌面端 + 移动端） ===== */
+body.has-bg {
+	background: transparent;
+}
+
+body.has-bg .app,
+body.has-bg .chat,
+body.has-bg .message-area,
+body.has-bg .history-view {
+	background: transparent;
+}
+
+body.has-bg .rail,
+body.has-bg .chat-head,
+body.has-bg .chat-search,
+body.has-bg .composer,
+body.has-bg .m-head,
+body.has-bg .mode-bar,
+body.has-bg .input-container {
+	background: var(--bg-glass);
+	backdrop-filter: blur(14px);
+	-webkit-backdrop-filter: blur(14px);
+}
+
+/* ===== 背景设置控件 ===== */
+.bg-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.bg-sources {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+}
+
+.bg-source {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 8px 4px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease),
+		border-color var(--qq-dur) var(--qq-ease);
+}
+
+.bg-source i {
+	font-size: 13px;
+	color: var(--qq-text-3);
+	transition: color var(--qq-dur) var(--qq-ease);
+}
+
+.bg-source:hover {
+	background: var(--qq-bg-hover);
+	border-color: var(--qq-line-strong);
+}
+
+.bg-source.active {
+	border-color: var(--qq-accent-line);
+	background: var(--qq-accent-soft);
+	color: var(--qq-text-1);
+}
+
+.bg-source.active i {
+	color: var(--qq-accent);
+}
+
+.bg-hint {
+	margin: 0;
+	font-size: 11px;
+	line-height: 1.5;
+	color: var(--qq-text-3);
+}
+
+.bg-hint--error {
+	color: var(--qq-danger, #e5484d);
+}
+
+/* ===== 外观设置分区 ===== */
+.appearance-section {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.appearance-section + .appearance-section {
+	margin-top: 14px;
+	padding-top: 14px;
+	border-top: 1px solid var(--qq-line);
+}
+
+.appearance-title {
+	margin: 0;
+	color: var(--qq-text-3);
+	font-size: 11px;
+	font-weight: 500;
+	letter-spacing: 0.4px;
+}

@@ -1,0 +1,311 @@
+/* ============================================================
+ *  星月智能 · 数据库 — 行编辑表单与 SQL 控制台
+ * ============================================================ */
+
+/* ===== 行编辑表单 ===== */
+.form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 14px;
+}
+
+.form-grid .field.full {
+    grid-column: 1 / -1;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.field-label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.field-label code {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--text-primary);
+}
+
+.field-type {
+    font-family: var(--font-mono);
+    font-size: 0.68rem;
+    color: var(--text-muted);
+}
+
+.field-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.64rem;
+    font-weight: 700;
+}
+
+.field-badge.pk {
+    background: rgba(157, 107, 255, 0.14);
+    color: var(--accent-purple);
+}
+
+.field-badge.generated {
+    background: rgba(232, 161, 60, 0.14);
+    color: var(--accent-warm);
+}
+
+.field .text-input,
+.field .text-area {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+    line-height: 1.55;
+}
+
+.field .text-area {
+    min-height: 84px;
+    resize: vertical;
+}
+
+.field .text-input:focus,
+.field .text-area:focus,
+.sql-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field-help {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 0.68rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.checkbox {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.7rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    user-select: none;
+}
+
+.checkbox input {
+    accent-color: var(--accent);
+}
+
+.field-note {
+    padding: 8px 10px;
+    border: 1px dashed var(--panel-border);
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    line-height: 1.5;
+}
+
+.editor-error {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border: 1px solid rgba(220, 53, 69, 0.32);
+    border-radius: var(--radius-md);
+    background: var(--danger-soft);
+    color: var(--danger);
+    font-size: 0.78rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+/* ===== SQL 控制台 ===== */
+.sql-tabs {
+    display: inline-flex;
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 14px;
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
+}
+
+.sql-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 14px;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.sql-tab.active {
+    background: var(--glass-strong);
+    color: var(--accent);
+    font-weight: 700;
+    box-shadow: var(--shadow-glass);
+}
+
+.sql-tab:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.sql-hint {
+    margin: 0 0 10px;
+    font-size: 0.72rem;
+    line-height: 1.6;
+    color: var(--text-muted);
+}
+
+.sql-input {
+    width: 100%;
+    min-height: 150px;
+    padding: 12px;
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    resize: vertical;
+    outline: none;
+    transition: var(--transition);
+}
+
+.sql-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.sql-actions-left,
+.sql-actions-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.sql-status {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.sql-status.error {
+    color: var(--danger);
+}
+
+.sql-status.success {
+    color: var(--success);
+}
+
+.sql-result {
+    margin-top: 16px;
+    border-top: 1px solid var(--panel-separator);
+    padding-top: 14px;
+    min-height: 80px;
+}
+
+.sql-result-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+}
+
+.sql-result-wrap {
+    max-height: 320px;
+    overflow: auto;
+    border: 1px solid var(--panel-separator);
+    border-radius: var(--radius-md);
+}
+
+.sql-result-wrap .data-table th,
+.sql-result-wrap .data-table td {
+    font-size: 0.74rem;
+}
+
+.sql-message {
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--input-bg);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.sql-message.success {
+    color: var(--success);
+    background: rgba(32, 201, 151, 0.08);
+}
+
+.sql-message.error {
+    color: var(--danger);
+    background: var(--danger-soft);
+}
+
+.sql-warning {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(232, 161, 60, 0.32);
+    border-radius: var(--radius-md);
+    background: rgba(232, 161, 60, 0.10);
+    color: var(--warning);
+    font-size: 0.74rem;
+    line-height: 1.55;
+}
+
+.sql-preview {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--input-bg);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+/* ===== 响应式 ===== */
+@media (max-width: 720px) {
+    .form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .sql-actions {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .sql-result-wrap {
+        max-height: 260px;
+    }
+}

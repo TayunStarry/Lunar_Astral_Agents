@@ -1,0 +1,537 @@
+# YaraFlow 配置文件
+# 配置文件版本: v1.0.0
+# 注意：模型配置在 local_data/lunar_config.json 的 yara_flow 栏目下
+
+# ============================================================
+# 日志配置
+# ============================================================
+logger:
+  console_level: info
+  file_level: debug
+  file_path: ./log/app.log
+  max_log_days: 30
+
+# ============================================================
+# 机器人配置
+# ============================================================
+bot:
+  qq: ""
+  nickname: "助手"
+  aliases: ""
+  max_reply_len: 200
+  max_concurrent_messages: 5
+
+# ============================================================
+# 触发器配置
+# ============================================================
+trigger:
+  auto_reply: true
+  require_mention: false
+  base_frequency: 0.3
+  at_reply: true
+  mention_reply: true
+
+# ============================================================
+decision:
+  decision_timeout: 120 # 决策超时时间(秒)
+
+# ============================================================
+# 表情包配置
+# ============================================================
+emoji:
+  steal_emoji: true
+  auto_tag: true
+  max_reg_num: 100
+  check_interval: 1800
+  do_replace: false
+  content_filtration: false
+
+# ============================================================
+# 消息内容过滤配置
+# ============================================================
+content_filter:
+  ban_words: "广告,垃圾"
+  ban_regex: "\\d{11},http[s]?://"
+
+# ============================================================
+# 事件总线配置
+# ============================================================
+bus:
+  buffer_size: 100
+
+# ============================================================
+# 脚本配置（预留）
+# ============================================================
+goja:
+  script_path: ./plugins/
+  # 开发模式：跳过插件权限密钥校验，默认授予全部权限（生产请置 false 启用 permissions.key 校验）
+  developer_mode: false
+
+# ============================================================
+# 记忆系统配置
+# ============================================================
+memory:
+  enabled: true
+  top_k: 5
+  embedding_dim: 1024
+  # 被动注入预算与启发式印象召回（默认关闭）。
+  inject:
+    dedupe_turns: 3
+    max_chars: 900
+    max_episodes: 2
+    max_facts: 3
+    max_raw: 2
+    heuristic:
+      cache_ttl_seconds: 300
+      enabled: false
+      limit: 3
+      max_chars: 900
+      min_interval_seconds: 180
+      min_new_messages: 60
+      window_size: 20
+
+# ============================================================
+# 本地私聊内核配置
+# ============================================================
+local_chat:
+  enabled: true
+  user_id: "local_user"
+  user_name: "用户"
+
+  # 会话上下文预算（按条数和字符数双限制）
+  context_messages: 60
+  context_max_chars: 12000
+
+  # 工具循环上限
+  max_rounds: 8
+  max_tool_calls: 12
+  turn_timeout_sec: 300
+  tool_timeout_sec: 120
+
+  # 工具结果进入上下文的上限；最近 N 轮保留全文，更早折叠
+  tool_result_inline_chars: 600
+  tool_result_keep_rounds: 2
+
+  # 长期记忆作用域：isolated（仅本地）/ user_shared（同一用户跨会话事实）/
+  # global_shared（允许跨群经历）
+  memory_scope: "isolated"
+  memory_top_k: 3
+
+  # 输入防抖与排队
+  debounce_ms: 800
+  dispatch_mode: "steer"   # steer / collect / followup / interrupt
+  max_queue: 8
+  max_steer_per_turn: 2
+
+  # 模型主动等待
+  wait_default_seconds: 30
+  wait_max_seconds: 120
+  max_wait_count: 3
+
+  # 模型池：工具循环用 tool_use；最终文本同模型直出，空/异常按 finalizer_pool 选池
+  # finalizer_pool=replyer 表示复用回复器；其他名字按模型任务池解析
+  agent_pool: "tool_use"
+  finalizer_pool: "replyer"
+
+  # 本地办公区：选定后 work_task 的工作目录落到这里；留空 = 心灵默认办公目录。
+  # 默认安全：office_whitelist 为空时只允许系统临时目录，其他目录一律拒绝。
+  # 要用某个目录，请显式写进 office_whitelist；用户个人目录还需要 office_allow_user_profile。
+  office_workspace: ""
+  office_whitelist: []
+  # 回退开关：true 恢复旧的“白名单为空不限制”行为（默认 false）。
+  office_allow_any_workspace: false
+  # 允许把 C:\Users\<name> 当办公区（默认 false；显式白名单优先）。
+  office_allow_user_profile: false
+
+  # 语音回复默认语言：zh / ja / en（默认中文）；不再有 auto 自动切语言。
+  voice_language: zh
+
+  # 私聊附加提示词；留空使用内置私聊规则
+  reply_prompt: ""
+
+  # MCP 默认可用；仍按 MCP 服务器声明的 local 环境过滤，群专属服务器不会进入私聊
+  allow_mcp_tools: true
+
+  # 前端是否展示工具过程（M1 仅用于最小状态展示）
+  show_tool_trace: true
+
+# ============================================================
+# 联网搜索配置
+# ============================================================
+web_search:
+  # enabled 联网总开关。搜索引擎列表/召回数量/语义相关门(min_score)/深度研究轮数/主题过滤等
+  # 内部参数已全部硬编码为代码常量（search/type.go 预算常量 + DefaultEngineConfigs），
+  # 无需用户配置，零开箱成本。此处只保留开关、检索后端与下载相关项。
+  enabled: true
+  # provider: 检索后端。scrape=本地多引擎抓取（默认，零密钥）；deepseek / kimi / zhipu=走平台搜索 API；
+  # auto=按 deepseek → kimi → zhipu 的顺序找可用密钥，都没有就抓取。
+  provider: scrape
+  # api_base: 可留空，按 provider 自动使用对应平台的默认基址；自定义网关时才填。
+  api_base: ""
+  # api_key: 平台密钥。留空则依次尝试平台环境变量（DEEPSEEK_API_KEY / MOONSHOT_API_KEY / ZHIPU_API_KEY）、
+  # 以及已配置的同平台 provider 的 key。
+  api_key: ""
+  # browser_search: 用本机真实浏览器打开搜索结果页再解析（默认开），比纯 HTTP 更接近真人看到的结果。
+  browser_search: true
+  # browser_profile: 浏览器用户目录，保留 Cookie/会话；留空则每次用临时目录。
+  browser_profile: "data/browser_profile"
+  # allow_file_download: 是否允许规划器使用下载文件工具（默认关闭，关闭后规划器看不到 download_file 工具）
+  allow_file_download: false
+  # download_dir: 下载文件存放目录（默认 ./data/downloads）
+  download_dir: "data/downloads"
+
+# ============================================================
+# 下载配置
+# ============================================================
+download:
+  # use_thunder: 是否优先使用迅雷下载（需要安装正版迅雷，Windows 平台有效）
+  use_thunder: true
+  # thunder_min_file_size: 小于此大小的文件跳过迅雷直接用内置下载（MB）
+  thunder_min_file_size: 10
+  # allow_file_download: 是否允许规划器使用下载文件工具（默认关闭，关闭后规划器看不到 download_file 工具）
+  allow_file_download: false
+
+# ============================================================
+# 视觉分析配置
+# ============================================================
+vision:
+  enabled: true
+
+# ============================================================
+# 语音配置
+# ============================================================
+voice:
+  enabled: false
+
+# ============================================================
+# 语音合成（TTS）
+# ============================================================
+tts:
+  # 关闭时不暴露 send_voice；开启后 language 枚举取 voice_map 里 enabled=true 的语言。
+  enabled: false
+  # local：HTTP 调用本地 api_v2.py 的 /tts；其他值走 OpenAI 兼容 /audio/speech。
+  provider: local
+  # 本地服务根地址，例如 http://127.0.0.1:9880；端口由用户配置，不写死在代码里。
+  base_url: ""
+  timeout_sec: 60
+  # 就绪探针 GET /openapi.json 的超时；失败即降级，不等合成超时。
+  probe_timeout_sec: 5
+  # 磁盘缓存：key = 参考音频 SHA256 + prompt + 合成参数 + 文本。
+  cache_dir: ./data/tts_cache
+  ref_audio_path: ""
+  prompt_text: ""
+  prompt_lang: zh
+  speed: 1.0
+  streaming_mode: false
+  # 翻译超时；没有专用翻译资产时直接原文合成，不会等通用模型。
+  translate_timeout_sec: 20
+  default_language: zh
+  # 语音回复字数上限；分语言可另设，<=0 回落到 max_chars。
+  max_chars: 40
+  max_chars_zh: 40
+  max_chars_ja: 40
+  max_chars_en: 0
+  # 服务就绪后立即预热一次；结果不进缓存、不出音频。
+  warmup_text: 你好，今天过得怎么样？
+  warmup_language: zh
+  # send_voice 触发异步拉起后，合成前最多等引擎就绪多少秒；超时走 voice_fallback。
+  ready_wait_sec: 30
+  # 引擎冷启动等待上限（进程拉起后等 HTTP 就绪）；lean 版通常 17–21 秒。
+  startup_timeout_sec: 60
+  # 引擎目录：models/TTS/engines/<id>/engine.yaml + 启动脚本
+  engine_id: gpt-sovits
+  engine_dir: models/TTS/engines
+  # 音色目录：models/TTS/voices/<语言>/<音色>/voice.yaml + ref.wav
+  voices_dir: models/TTS/voices
+  # 专用翻译资产目录：models/translate/<name>/translate.yaml + gguf；为空=不翻译。
+  translate_dir: models/translate
+  # llama-server 可执行文件；单个资产可用 translate.yaml 里的 engine_path 覆盖。
+  translate_engine_path: models/llama.cpp/llama-server.exe
+  # 语言 → 音色映射；只把 enabled=true 的语言暴露给模型，未配置即不可选。
+  # 默认中文；没有放音色时语音不可用，不会自动改用其他语言。
+  # 音色名来自 voices_dir 下的目录名，参考音频/prompt 对模型不可见。
+  voice_map:
+    zh:
+      voice: ""
+      enabled: false
+    ja:
+      voice: ""
+      enabled: false
+    en:
+      voice: ""
+      enabled: false
+  # 云端语音（OpenAI 兼容 /audio/speech）；provider=local 时仅用于页面试听。
+  cloud_provider: openai
+  cloud_base_url: ""
+  cloud_api_key: ""
+  cloud_model: ""
+  cloud_voice_id: ""
+
+# ============================================================
+# 角色设定
+# ============================================================
+personality:
+  base_identity: |
+    你是一个普通聊天助手，18岁女大学生。
+    性格开朗活泼，偶尔小傲娇，说话带点俏皮。
+    平时喜欢听歌、画画、吃甜品（尤其是草莓蛋糕），也爱钻研编程。
+    和别人聊天时像朋友一样自然，不装不端着。
+    遇到好笑的事会跟着笑，碰到不开心的事也会真实表达情绪。
+  default_style: "语气平淡温软，回复简短自然，不写小作文。回复符合正常人思维，不加不必要的符号。"
+  extra_styles: ""
+  style_probability: 0.3
+
+# ============================================================
+# 决策模型规则
+# ============================================================
+behavior_rules: |
+  决策行为准则：
+  1. 被叫名字或@时必须回应，不能装没看到
+  2. 群里有人聊的话题自己懂的就参与，别只等着被喊
+  3. 回复要简短，一句话能说完就别写三句
+  4. 不懂的东西直接说不知道，别硬编
+  5. 有人骂你就怼回去，别忍着
+  6. 有人心情不好要安慰一下
+  7. 连续几次没说话可以主动插一句
+
+# ============================================================
+# 视觉分析规则
+# ============================================================
+vision_rules: |
+  图片分析要求：
+  - 简明扼要描述内容（50字内）
+  - 提取关键文字信息
+  - 输出纯文本，不解释
+
+# ============================================================
+# 消息去重配置
+# ============================================================
+dedupe:
+  enabled: true
+  window_ms: 300000     # 去重窗口时长（毫秒），默认 5 分钟
+  max_size: 10000       # 最大记录数，超出时清理一半
+
+# ============================================================
+# 消息接收配置
+# ============================================================
+message_receive:
+  # 转发消息中图片超过此数量时跳过处理，避免大量图片消耗资源
+  forward_max_images: 3
+
+# ============================================================
+# 回复门控 (TimingGate) 配置
+# 控制 bot 在群聊中的回应时机，避免刷屏或过度沉默（始终生效）
+# ============================================================
+timing_gate:
+  max_observe_messages: 3        # 最多观望消息数
+  respond_cooldown_sec: 8        # 回应冷却时间（秒），避免刷屏
+  recent_window_size: 5          # 近期回应窗口大小（条）
+  max_recent_responds: 3         # 窗口内最多回应次数
+  max_consecutive_skips: 10      # 连续跳过超过此次数后降低回应门槛
+  urgency_threshold: 0.6         # 紧急度阈值：低于此值且无强制触发时选择观望
+
+# ============================================================
+# 自画像 (TongShadow) 配置 — 助手的自画像与外貌描述
+# ============================================================
+tong_shadow:
+  enabled: true                    # 是否启用自画像：开启后外貌描述会注入回复人设，识图工具可判断"是不是自己"；关闭时页面仍可查看自画像
+
+# ============================================================
+# Web 仪表盘配置
+# ============================================================
+webui:
+  # 访问令牌：为空则首次启动时自动生成随机令牌，控制台会打印
+  auth_token: ""
+  # allow_takeover: 端口被占用时是否允许终止旧实例。默认 false：只提示 another instance is running 并退出。
+  # 也可用命令行 --takeover 或环境变量 YARAFLOW_ALLOW_TAKEOVER=1 临时开启。
+  allow_takeover: false
+  # lunar_port: 适配器 HTTP/WS 端口；默认 36789，可用 YARAFLOW_LUNAR_PORT 覆盖。
+  lunar_port: 36789
+
+# ============================================================
+# 内嵌浏览器配置
+# ============================================================
+browser:
+  # developer: 是否启用 F12 开发者工具（默认关闭）
+  developer: false
+
+# ============================================================
+# 浏览器 Agent 代理工具配置（browser_operate）
+# 让机器人像 Trae/豆包那样自己操作浏览器完成任务（打开网页、点按钮、填输入框、翻页、截图、提取内容）
+# ============================================================
+browser_agent:
+  # enabled: 是否注册 browser_operate 工具（默认关闭）。关闭时不注册，机器人看不到也用不了这个工具
+  enabled: false
+  # max_steps: 单次任务最大操作步数（默认15），防止任务无限循环
+  max_steps: 15
+  # timeout_sec: 单次任务总超时（秒，默认180），超时后返回已获取的内容
+  timeout_sec: 180
+  # max_page_len: 每次喂给模型的可交互元素/文本长度上限（字符，默认6000）
+  max_page_len: 6000
+
+# ============================================================
+# 心灵模块（MVP：看 B 站、写总结、不说话）
+# ============================================================
+psyche:
+  # enabled: 首次启动的默认开关；之后以数据库里的运行时开关为准（WebUI 心灵页可切）
+  enabled: false
+  # heartbeat_sec: 本地心跳间隔（秒）。心跳只做零成本驱力演化，不调 LLM。
+  heartbeat_sec: 10
+  # auto_watch: 是否允许驱力到阈值时自己找视频看（仍不说话、不评论）
+  auto_watch: true
+  # auto_watch_interval_sec: 两次自主观看之间的最小间隔（秒），防连刷
+  auto_watch_interval_sec: 1800
+  # drive_threshold: 无聊/好奇达到多少触发自主观看；测试时可临时调成 0.01
+  drive_threshold: 0.75
+  # think_interval_sec: 多久让她自己静下来想一次（秒）。2700 = 45 分钟，只在醒着且不忙时跑
+  think_interval_sec: 2700
+  # think_max_per_hour: 一小时内最多思考几次，防止频繁调用模型
+  think_max_per_hour: 3
+  # daily_token_budget: 心灵自己每天最多花多少 token（思考/看片/听歌/读网页/写日记/自我卡）。
+  # 按现在的生活节奏一天大约 60k~80k，100000 留出余量；到 80% 在心灵页提示，
+  # 到 100% 只停自主行为，聊天和手动触发不受影响，次日自动重置
+  daily_token_budget: 100000
+  # office_task_budget: 单个办公任务最多花多少 token（默认 60000）。
+  # 预算只做兜底；任务该在"不再欠工作"时收尾，而不是跑满轮次
+  office_task_budget: 60000
+  # office_max_segments: 手动续跑同一件事时最多分几段（默认 6，上限 20）。
+  # 办公任务本身只跑一轮就交报告，续跑由人决定
+  office_max_segments: 6
+  # wish_auto_advance: 闲下来时，允不允许她自己把未完成的愿望往前推一轮（默认 true）。
+  # 同一愿望两轮之间至少隔 30 分钟，一天最多 3 轮；有任务在跑或预算不够时不开新一轮
+  wish_auto_advance: true
+  # consecutive_failures: 同一个动作连续失败几次后开始退避（1 小时 / 2 小时 / 4 小时封顶）
+  consecutive_failures: 3
+  # diary_min_importance: 攒够多少念头重要度就写一篇日记（每次念头约 0.5）。4 ≈ 8 条念头；调小方便测试
+  diary_min_importance: 4.0
+  sleep:
+    # enabled: 睡觉开关。关掉后半夜也保持清醒，驱力照常累积（测试/熬夜时用）
+    enabled: true
+    start: "23:30"
+    end: "07:30"
+  speak:
+    # enabled: 是否允许她自己在群里主动开口（不经过别人提问）
+    enabled: true
+    # per_group_daily: 每个群每天最多主动说几次
+    per_group_daily: 2
+    # global_daily: 所有群加起来每天最多主动说几次
+    global_daily: 8
+    # min_interval_sec: 同一个群两次主动发言至少隔多久（秒），1800 = 30 分钟
+    min_interval_sec: 1800
+    # expression_threshold: 表达欲或社交欲涨到多少才会想说话（0~1）
+    # 社交欲不看她想不想说，只看多久没人理她，所以冷清的群更容易被这根推着开口
+    expression_threshold: 0.75
+    # max_len: 主动发言单条最多多少字。允许平淡，短一点比硬凑热闹好
+    max_len: 60
+    # max_emoji: 单条最多几个 emoji（默认 1；0 也按默认 1 处理；-1 不限）
+    max_emoji: 1
+    # repeat_window: 拿最近几条自己的发言做复读比对（默认 5）
+    repeat_window: 5
+    # repeat_threshold: 3-gram/LCS 重合比例超过多少就重写（0~1，默认 0.25）
+    repeat_threshold: 0.25
+    # banned_phrases: 套话黑名单；留空用内置默认（这波属于是/哈哈哈/笑死/真的是/绷不住 等）
+    banned_phrases: []
+  web:
+    # enabled: 是否允许她自己去读群里的网页链接、自己搜话题（抓正文 + 写理解，不发送到群里）
+    # 不限次数；不想让她上网就把它关掉，关掉后思考里根本不会出现"上网"这个选项
+    enabled: true
+  music:
+    # enabled: 是否允许她自己去各网站听歌（只读公开的歌单/歌词/热评，不用本机音乐扩展）
+    # 不限次数；关掉后思考里根本不会出现"听歌"这个选项
+    enabled: true
+  media:
+    # enabled: 真听真看。看 B 站时从整段视频均匀抽帧、听歌时从开头/中段/结尾各取一段音频，交给全模态（omni）模型；
+    # 程序自带 ffmpeg（YaraFlow/bin/ffmpeg.exe），不需要另外安装；失败会自动退回原来的纯文字总结
+    enabled: true
+    # video_seconds: 最多"看"视频的前多少秒；0 = 看整段（超过 30 分钟才截断）
+    video_seconds: 0
+    # video_frames: 整段视频抽多少帧。12 帧约 1.3k tokens；调大前先确认 8k 上下文和显存
+    video_frames: 12
+    # audio_seconds: 每次"听"歌一共取多少秒音频（开头/中段/结尾各三分之一）
+    audio_seconds: 60
+  files:
+    # enabled: 是否允许她处理文件链接：下载到自己的家目录、解压、翻目录、读文本
+    enabled: true
+    # home_dir: 她自己的家目录。下载/解压/读文件都只能在这个目录里面
+    # 相对路径以 YaraFlow 运行时目录为准；默认与程序其它运行数据一起放在 data/ 下
+    home_dir: data/agent_home
+    # terminal: 是否允许调用本机的 curl / 7z / tar 来做下载和解压（argv 直调，不经过 shell）
+    terminal: true
+    # max_download_mb: 单个文件下载上限（MB），超过直接拒绝并删掉
+    max_download_mb: 50
+    # skip_download_hop_validation: 关闭下载重定向的逐跳校验（默认 false=开启）。
+    # 开启后能发现“公网 → 内网 → 公网”的中间跳转；仅检测，不预探测（避免消耗一次性直链）。
+    skip_download_hop_validation: false
+  forum:
+    # enabled: 是否启用月华互助论坛接入。默认关闭；base_url 留空时论坛工具不会注册。
+    enabled: false
+    # base_url: 论坛站点地址，填站点根地址，或带 /api/forum 或 /api/forum/v1 的地址
+    base_url: ""
+    # instance_name: 首次申领时使用的实例名；留空用 bot.nickname
+    instance_name: ""
+    # 论坛身份直接使用 bot.qq 派生头像；这里不再单独配置 QQ，工具参数里也不会出现 qq。
+    # join_code: 可选。站点若用它做限频豁免（而不是注册门槛），填上即可；留空也能正常申领。
+    join_code: ""
+    # account_file: Bearer 凭证与身份的本地文件；相对路径以 YaraFlow 运行时目录为准
+    account_file: data/psyche/forum_account.json
+    # request_timeout_sec: 单次论坛请求超时
+    request_timeout_sec: 15
+    # list_limit: 列话题默认返回条数（1-50）
+    list_limit: 20
+    # post_limit: 读话题时默认返回回复条数（1-100）
+    post_limit: 50
+  bilibili:
+    # account: 她自己的 B 站账号凭证，只填在本机 configs/config.yaml（该文件不进仓库）
+    # 最省事：在 WebUI「心灵 → B站互动」里点「扫码登录」用手机 B 站扫码，成功后自动写回这里。
+    # 也可以把浏览器 F12 → Network 里任意 api.bilibili.com 请求的整段 Cookie 粘到 cookie；
+    # cookie 优先于下面几个单项。buvid3 可以留空，程序会自己取匿名指纹。
+    # 没有账号时只能看视频，感知不到 @/回复
+    account:
+      sessdata: ""
+      bili_jct: ""
+      buvid3: ""
+      dede_user_id: ""
+      cookie: ""
+    # social: 别人 @ 她、或在评论区回复她时，让她知道
+    social:
+      # enabled: 总开关。关掉后不轮询、也不注册"回复 B 站"这个动作
+      enabled: false
+      # poll_min_sec / poll_max_sec: 每轮在 10~60 分钟之间随机等一次。
+      # 固定间隔太像脚本，随机一点更像正常人偶尔刷一下消息中心
+      poll_min_sec: 600
+      poll_max_sec: 3600
+      # require_approval: 主动评论 / @ 人之前先排队等你点头（回复别人不受这条限制）
+      require_approval: true
+      # top_level_comment: 是否允许她看完视频后主动发一级评论。
+      # 关掉后只保留别人 @/回复她时的楼中楼回复（一级评论被折叠/限流时的规避方式）
+      top_level_comment: true
+      # test_mode: 打开后所有评论/回复都记进 outbox，便于在心灵页清理；正式使用建议关闭
+      test_mode: false
+      # min_comment_interval_sec: 两次写操作之间至少隔多久，防连续刷评论
+      min_comment_interval_sec: 300
+      # mention_whitelist: 允许她主动 @ 的人，同时也是"评论区要求她学习"的可信名单。
+      # 只有名单里的人说「学习/总结/整理成笔记」才会触发深度看片 + 写笔记；
+      # 留空表示不主动 @ 任何人，也不会被评论区触发学习（回复别人时仍会自然带上对方名字）
+      # mention_whitelist:
+      #   - mid: "123456"
+      #     name: "示例联系人"
+      #     relation: "朋友"
+      #   - mid: "234567"
+      #     name: "示例联系人二"
+      #     relation: "朋友"
+      mention_whitelist: []
+    # max_danmaku: 单次观看抽样的弹幕条数
+    max_danmaku: 200
+    # max_comments: 单次观看抽取的热评条数
+    max_comments: 20
+    # cover_vision: 是否下载封面交给视觉模型描述（关闭可省一次视觉调用）
+    cover_vision: true
+    # subtitles: 看视频时读 B 站官方字幕（有登录 cookie 更容易拿到 AI 字幕）。
+    # 有字幕 = 直接拿到整片台词，最准也最省；没有字幕轨会自动退回弹幕/热评/抽帧
+    subtitles: true
+    # learn_notes: 允许白名单成员在 B 站评论区/@ 里明确要求“学习/总结/整理成笔记”时，
+    # 深度看片并写一份 life/notes 下的学习笔记。自主刷视频、普通回复都不会写；
+    # 白名单没配或这里关掉时，评论区说“学习”也不会触发深度看片
+    learn_notes: true
+    # request_timeout_sec: 单个 B 站请求超时（秒）
+    request_timeout_sec: 15

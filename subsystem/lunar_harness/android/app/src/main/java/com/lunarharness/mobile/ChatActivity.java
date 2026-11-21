@@ -1,0 +1,1425 @@
+package com.lunarharness.mobile;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.ContentResolver;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.media.ThumbnailUtils;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.MediaController;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 原生消息界面（纯安卓，不含 WebView）。
+ *
+ * 数据链路与网页端完全一致：
+ * - 历史：GET /file/read/database/messages.json
+ * - 实时：/ws?channel=message-terminal
+ * - 发送：POST /write/message（文本前缀 + 图片 / 视频 / 文件信封）
+ * 所有请求经本地容器转发，因此局域网与远程桥接共用同一套实现。
+ */
+public final class ChatActivity extends Activity implements MessageAdapter.Listener {
+
+    private static final String TAG = "LunarChat";
+    private static final int REQUEST_PICK_IMAGE = 2001;
+    private static final int REQUEST_PICK_VIDEO = 2002;
+    private static final int REQUEST_PICK_FILE = 2003;
+    private static final int HISTORY_LIMIT = 120;
+    private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
+    /** 输入框光标前最近的 @ 提及 token。 */
+    private static final Pattern MENTION_TOKEN = Pattern.compile("(?:^|\\s)@([^\\s@]*)$");
+
+    private final ExecutorService io = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "lunar-chat-io");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    private final List<PendingAttachment> pending = new ArrayList<>();
+    private final Set<String> seenUserIds = new HashSet<>();
+
+    private LocalGateway gateway;
+    private MessageAdapter adapter;
+    private ListView listView;
+    private LinearLayout chipRow;
+    private HorizontalScrollView chipScroller;
+    private LinearLayout mentionMenu;
+    private EditText input;
+    private ImageView sendButton;
+    private TextView subtitle;
+    private TextView emptyView;
+    private LinearLayout emptyBox;
+
+    private RelayWs channel;
+    private boolean destroyed;
+    private long reconnectDelay = 2000;
+    private MediaPlayer player;
+    private File playingFile;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        gateway = LocalGateway.ensure(this);
+        buildUi();
+        adapter = new MessageAdapter(this, this);
+        listView.setAdapter(adapter);
+        // 头像以服务器映射为准：同步完成后重绘一组头像
+        Avatars.refresh(this, changed -> {
+            if (changed && !destroyed) adapter.invalidateAvatars();
+        });
+        loadHistory();
+        connectChannel();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        subtitle.setText(defaultSubtitle());
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        closeChannel();
+        stopAudio();
+        io.shutdownNow();
+        super.onDestroy();
+    }
+
+    // ==== 界面 ====
+
+    private void buildUi() {
+        LunarTheme.applyStatusBar(getWindow(), this);
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(LunarTheme.appBg(this));
+
+        ImageView wallpaper = new ImageView(this);
+        wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap background = LunarTheme.background(this, getResources().getDisplayMetrics().widthPixels);
+        if (background != null) wallpaper.setImageBitmap(background);
+        root.addView(wallpaper, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(this);
+        scrim.setBackground(LunarTheme.scrimDrawable(this));
+        root.addView(scrim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        root.addView(column, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        column.addView(buildHeader());
+        column.addView(buildList(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        column.addView(buildComposer());
+
+        setContentView(root);
+    }
+
+    private View buildHeader() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(LunarTheme.panelTranslucent(this));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 8));
+
+        header.addView(iconButton(Icons.Kind.BACK, LunarTheme.text1(this), v -> finish()));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = LunarTheme.dp(this, 8);
+        header.addView(titles, titleParams);
+
+        TextView title = new TextView(this);
+        title.setText("星月智能");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextColor(LunarTheme.text1(this));
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        titles.addView(title);
+
+        subtitle = new TextView(this);
+        subtitle.setText(defaultSubtitle());
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        subtitle.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = LunarTheme.dp(this, 1);
+        titles.addView(subtitle, subParams);
+
+        header.addView(iconButton(Icons.Kind.WINDOW, LunarTheme.text2(this),
+                v -> requestFloating()));
+        wrap.addView(header);
+
+        View hairline = new View(this);
+        hairline.setBackgroundColor(LunarTheme.line(this));
+        wrap.addView(hairline, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, LunarTheme.dp(this, 0.7f))));
+        return wrap;
+    }
+
+    /** 圆形图标按钮：40dp 触达区，图标四周留白，悬停色由系统 ripple 之外的分隔线承担。 */
+    private ImageView iconButton(Icons.Kind kind, int tint, View.OnClickListener listener) {
+        ImageView button = new ImageView(this);
+        button.setImageDrawable(Icons.get(this, kind, tint));
+        button.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 999));
+        int size = LunarTheme.dp(this, 40);
+        int padding = LunarTheme.dp(this, 11);
+        button.setPadding(padding, padding, padding, padding);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
+        params.leftMargin = LunarTheme.dp(this, 2);
+        button.setLayoutParams(params);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private View buildList() {
+        FrameLayout wrap = new FrameLayout(this);
+        listView = new ListView(this);
+        listView.setDivider(null);
+        listView.setDividerHeight(0);
+        listView.setClipToPadding(false);
+        listView.setPadding(0, LunarTheme.dp(this, 8), 0, LunarTheme.dp(this, 8));
+        listView.setSelector(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        listView.setCacheColorHint(Color.TRANSPARENT);
+        listView.setOnTouchListener((v, event) -> {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                hideKeyboard();
+                hideMentions();
+            }
+            return false;
+        });
+        wrap.addView(listView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        LinearLayout empty = new LinearLayout(this);
+        empty.setOrientation(LinearLayout.VERTICAL);
+        empty.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView emptyAvatar = new ImageView(this);
+        int avatarSize = LunarTheme.dp(this, 64);
+        emptyAvatar.setImageBitmap(LunarTheme.circle(
+                LunarTheme.memberAvatar(this, false), avatarSize));
+        empty.addView(emptyAvatar, new LinearLayout.LayoutParams(avatarSize, avatarSize));
+
+        emptyView = new TextView(this);
+        emptyView.setText("还没有聊天记录，说点什么吧");
+        emptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        emptyView.setTextColor(LunarTheme.text3(this));
+        emptyView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        emptyParams.topMargin = LunarTheme.dp(this, 12);
+        empty.addView(emptyView, emptyParams);
+
+        empty.setVisibility(View.GONE);
+        emptyBox = empty;
+        wrap.addView(empty, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        return wrap;
+    }
+
+    private View buildComposer() {
+        LinearLayout composer = new LinearLayout(this);
+        composer.setOrientation(LinearLayout.VERTICAL);
+        composer.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
+        composer.setBackgroundColor(LunarTheme.panelTranslucent(this));
+
+        // @ 提及候选：位于附件条与输入框之间，向上展开，不遮挡输入
+        mentionMenu = new LinearLayout(this);
+        mentionMenu.setOrientation(LinearLayout.VERTICAL);
+        mentionMenu.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 12,
+                LunarTheme.line(this)));
+        mentionMenu.setElevation(LunarTheme.dp(this, 3));
+        mentionMenu.setVisibility(View.GONE);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        menuParams.bottomMargin = LunarTheme.dp(this, 6);
+        composer.addView(mentionMenu, menuParams);
+
+        chipScroller = new HorizontalScrollView(this);
+        chipScroller.setHorizontalScrollBarEnabled(false);
+        chipScroller.setVisibility(View.GONE);
+
+        chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipRow.setPadding(0, 2, 0, 4);
+        chipScroller.addView(chipRow, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        composer.addView(chipScroller, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.BOTTOM);
+        bar.setPadding(LunarTheme.dp(this, 6), LunarTheme.dp(this, 5),
+                LunarTheme.dp(this, 6), LunarTheme.dp(this, 5));
+        bar.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 22,
+                LunarTheme.line(this)));
+        bar.setElevation(LunarTheme.dp(this, 2));
+        composer.addView(bar, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        ImageView attach = iconButton(Icons.Kind.PLUS, LunarTheme.accent(this),
+                v -> showAttachmentMenu());
+        attach.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 999));
+        attach.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 8), LunarTheme.dp(this, 8));
+        LinearLayout.LayoutParams attachParams = new LinearLayout.LayoutParams(
+                LunarTheme.dp(this, 34), LunarTheme.dp(this, 34));
+        attachParams.bottomMargin = LunarTheme.dp(this, 3);
+        bar.addView(attach, attachParams);
+
+        input = new EditText(this);
+        input.setHint("说点什么…  @ 可点名月华/琉璃");
+        input.setHintTextColor(LunarTheme.text3(this));
+        input.setTextColor(LunarTheme.text1(this));
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setBackground(null);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        input.setMaxLines(5);
+        input.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 7),
+                LunarTheme.dp(this, 6), LunarTheme.dp(this, 7));
+        bar.addView(input, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        sendButton = new ImageView(this);
+        sendButton.setImageDrawable(Icons.get(this, Icons.Kind.SEND, 0xFFFFFFFF));
+        sendButton.setBackground(LunarTheme.accentPill(this));
+        sendButton.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 10),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
+        sendButton.setAlpha(0.45f);
+        int sendSize = LunarTheme.dp(this, 37);
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(sendSize, sendSize);
+        sendParams.leftMargin = LunarTheme.dp(this, 4);
+        sendParams.bottomMargin = LunarTheme.dp(this, 2);
+        sendButton.setLayoutParams(sendParams);
+        sendButton.setOnClickListener(v -> send());
+        bar.addView(sendButton);
+
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence text, int start, int count, int after) {
+                // 无需处理
+            }
+
+            @Override
+            public void onTextChanged(CharSequence text, int start, int before, int count) {
+                // 无需处理
+            }
+
+            @Override
+            public void afterTextChanged(Editable editable) {
+                refreshSendState();
+                syncMentions();
+            }
+        });
+        return composer;
+    }
+
+    private void refreshSendState() {
+        boolean hasContent = input.getText().length() > 0 || !pending.isEmpty();
+        sendButton.setAlpha(hasContent ? 1f : 0.45f);
+    }
+
+    // ==== @ 提及 ====
+
+    private void syncMentions() {
+        int caret = input.getSelectionStart();
+        String text = input.getText().toString();
+        if (caret < 0 || caret > text.length()) {
+            hideMentions();
+            return;
+        }
+        Matcher matcher = MENTION_TOKEN.matcher(text.substring(0, caret));
+        if (!matcher.find()) {
+            hideMentions();
+            return;
+        }
+        String query = matcher.group(1);
+        showMentions(query, caret);
+    }
+
+    private void showMentions(String query, int caret) {
+        String[][] members = {
+                {"月华", "姐姐 · 主理人"},
+                {"琉璃", "妹妹 · 领航员"}
+        };
+        mentionMenu.removeAllViews();
+        int shown = 0;
+        for (String[] member : members) {
+            if (!query.isEmpty() && !member[0].contains(query)) continue;
+            mentionMenu.addView(mentionRow(member[0], member[1], caret, query));
+            shown++;
+        }
+        if (shown == 0) {
+            hideMentions();
+            return;
+        }
+        mentionMenu.setVisibility(View.VISIBLE);
+    }
+
+    private View mentionRow(String name, String title, int caret, String query) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(LunarTheme.dp(this, 12), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 8));
+
+        ImageView avatar = new ImageView(this);
+        int size = LunarTheme.dp(this, 24);
+        avatar.setImageBitmap(LunarTheme.circle(
+                LunarTheme.memberAvatar(this, "琉璃".equals(name)), size));
+        row.addView(avatar, new LinearLayout.LayoutParams(size, size));
+
+        TextView label = new TextView(this);
+        label.setText("@" + name);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        label.setTextColor(LunarTheme.text1(this));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelParams.leftMargin = LunarTheme.dp(this, 8);
+        row.addView(label, labelParams);
+
+        TextView hint = new TextView(this);
+        hint.setText(title);
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        hint.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.leftMargin = LunarTheme.dp(this, 8);
+        row.addView(hint, hintParams);
+
+        row.setOnClickListener(v -> insertMention(name, caret, query));
+        return row;
+    }
+
+    private void insertMention(String name, int caret, String query) {
+        Editable editable = input.getText();
+        int start = Math.max(0, caret - query.length() - 1);
+        String insert = "@" + name + " ";
+        editable.replace(start, Math.min(caret, editable.length()), insert);
+        input.setSelection(Math.min(editable.length(), start + insert.length()));
+        hideMentions();
+        input.requestFocus();
+    }
+
+    private void hideMentions() {
+        if (mentionMenu == null) return;
+        mentionMenu.setVisibility(View.GONE);
+        mentionMenu.removeAllViews();
+    }
+
+    private String defaultSubtitle() {
+        return "月华 / 琉璃 / " + UserConfig.getUserName(this);
+    }
+
+    private TextView body(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        view.setTextColor(LunarTheme.text3(this));
+        view.setLineSpacing(LunarTheme.dp(this, 2), 1f);
+        return view;
+    }
+
+    private View divider() {
+        View line = new View(this);
+        line.setBackgroundColor(LunarTheme.line(this));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, LunarTheme.dp(this, 0.7f)));
+        params.topMargin = LunarTheme.dp(this, 2);
+        params.bottomMargin = LunarTheme.dp(this, 2);
+        line.setLayoutParams(params);
+        return line;
+    }
+
+    // ==== 历史 ====
+
+    private void loadHistory() {
+        io.execute(() -> {
+            List<ChatMessage> history = new ArrayList<>();
+            String error = "";
+            try {
+                String body = gateway.getString("/file/read/database/messages.json");
+                JSONArray array = new JSONArray(body);
+                int start = Math.max(0, array.length() - HISTORY_LIMIT);
+                for (int index = start; index < array.length(); index++) {
+                    JSONObject record = array.optJSONObject(index);
+                    if (record == null) continue;
+                    ChatMessage message = ChatMessage.fromRecord(record);
+                    if (message.id.isEmpty()) message.id = "history-" + index;
+                    history.add(message);
+                }
+            } catch (IOException | JSONException e) {
+                error = e.getMessage() == null ? "历史记录读取失败" : e.getMessage();
+                Log.w(TAG, "历史记录读取失败", e);
+            }
+            final List<ChatMessage> loaded = history;
+            final String failure = error;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                mergeHistory(loaded);
+                if (!failure.isEmpty() && adapter.getCount() == 0) {
+                    subtitle.setText("历史记录读取失败");
+                }
+            });
+        });
+    }
+
+    /** 服务端记录与本地实时记录合并：同一内容 + 相近时间视为同一条。 */
+    private void mergeHistory(List<ChatMessage> history) {
+        List<ChatMessage> live = new ArrayList<>(adapter.items());
+        List<ChatMessage> merged = new ArrayList<>(history);
+        for (ChatMessage item : live) {
+            boolean covered = false;
+            for (ChatMessage record : history) {
+                if (record.dedupeKey().equals(item.dedupeKey())
+                        && Math.abs(record.timestamp - item.timestamp) <= 120000) {
+                    covered = true;
+                    break;
+                }
+            }
+            if (!covered) merged.add(item);
+        }
+        adapter.submit(merged);
+        updateEmpty();
+        scrollToBottom();
+    }
+
+    private void updateEmpty() {
+        if (emptyBox == null) return;
+        emptyBox.setVisibility(adapter.getCount() == 0 ? View.VISIBLE : View.GONE);
+    }
+
+    // ==== 实时通道 ====
+
+    private void connectChannel() {
+        if (destroyed || channel != null) return;
+        String url = gateway.wsUrl("/ws?channel=message-terminal");
+        if (url == null) {
+            scheduleReconnect();
+            return;
+        }
+        RelayWs[] holder = new RelayWs[1];
+        RelayWs client = new RelayWs(url, new RelayWs.Listener() {
+            @Override
+            public void onOpen(RelayWs connection) {
+                runOnUiThread(() -> reconnectDelay = 2000);
+            }
+
+            @Override
+            public void onText(String text) {
+                // 读线程回调：消息与界面更新统一回到主线程
+                runOnUiThread(() -> handleFrame(text));
+            }
+
+            @Override
+            public void onClosed(String reason) {
+                runOnUiThread(() -> {
+                    if (channel == holder[0]) channel = null;
+                    scheduleReconnect();
+                });
+            }
+        }, FRAME_MAX_BYTES);
+        holder[0] = client;
+        // 握手会经过本地容器转发到后端，不能占用主线程
+        channel = client;
+        Thread connector = new Thread(() -> {
+            try {
+                client.connect();
+            } catch (IOException e) {
+                Log.w(TAG, "实时通道连接失败：" + e.getMessage());
+                runOnUiThread(() -> {
+                    if (channel == client) channel = null;
+                    scheduleReconnect();
+                });
+            }
+        }, "lunar-chat-ws");
+        connector.setDaemon(true);
+        connector.start();
+    }
+
+    private void closeChannel() {
+        RelayWs current = channel;
+        channel = null;
+        if (current != null) current.close();
+    }
+
+    private void scheduleReconnect() {
+        if (destroyed) return;
+        long delay = reconnectDelay;
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        listView.postDelayed(this::connectChannel, delay);
+    }
+
+    private void handleFrame(String text) {
+        try {
+            JSONObject frame = new JSONObject(text);
+            String type = frame.optString("type", "");
+            JSONObject data = frame.optJSONObject("data");
+            switch (type) {
+                case "context":
+                    handleContext(data);
+                    break;
+                case "image":
+                    handleImage(data);
+                    break;
+                case "user_message":
+                    handleUserEcho(data);
+                    break;
+                case "agent_status":
+                    handleAgentStatus(data);
+                    break;
+                case "engine":
+                    // 人物状态经 engine 帧下发：{type:"engine", data:{type:"agent_status", payload:{state}}}
+                    if (data != null && "agent_status".equals(data.optString("type"))) {
+                        handleAgentStatus(data.optJSONObject("payload"));
+                    }
+                    break;
+                default:
+                    break;
+            }
+        } catch (JSONException e) {
+            Log.w(TAG, "实时消息解析失败", e);
+        }
+    }
+
+    private void handleContext(JSONObject data) {
+        if (data == null) return;
+        String subType = data.optString("type", "text");
+        boolean auto = data.optBoolean("auto", false);
+        if ("music".equals(subType)) {
+            ChatMessage music = ChatMessage.music(data);
+            appendLive(music);
+            return;
+        }
+        String content = data.optString("content", "");
+        String audio = data.optString("audio", "");
+        if (content.isEmpty() && audio.isEmpty()) return;
+        ChatMessage message = ChatMessage.assistantText(content, data.optString("sender", ""), audio, auto);
+        appendLive(message);
+        if (!audio.isEmpty()) playAudio(audio);
+        if (!auto) {
+            subtitle.setText(defaultSubtitle());
+        }
+    }
+
+    private void handleImage(JSONObject data) {
+        if (data == null) return;
+        JSONArray images = data.optJSONArray("images");
+        if (images == null) return;
+        boolean sticker = data.optBoolean("sticker", false);
+        for (int index = 0; index < images.length(); index++) {
+            String raw = images.optString(index, "");
+            if (raw.isEmpty()) continue;
+            appendLive(ChatMessage.image(resolveMediaUrl(raw), sticker ? "表情包" : "图片", sticker));
+        }
+    }
+
+    private void handleUserEcho(JSONObject data) {
+        if (data == null) return;
+        ChatMessage echo = ChatMessage.userEcho(data);
+        String id = data.optString("id", "");
+        if (!id.isEmpty() && seenUserIds.contains(id)) return;
+        if (!id.isEmpty()) seenUserIds.add(id);
+        // 自己刚发出的乐观消息：用服务端记录替换，避免出现两条
+        List<ChatMessage> items = adapter.items();
+        for (int index = items.size() - 1; index >= 0; index--) {
+            ChatMessage item = items.get(index);
+            if (!"user".equals(item.role)) continue;
+            if (!item.id.isEmpty()) continue;
+            if (!item.content.equals(echo.content)) continue;
+            if (Math.abs(item.timestamp - echo.timestamp) > 120000) continue;
+            item.id = echo.id;
+            item.sender = echo.sender;
+            item.status = "";
+            adapter.notifyDataSetChanged();
+            return;
+        }
+        appendLive(echo);
+    }
+
+    private void handleAgentStatus(JSONObject data) {
+        String state = data == null ? "" : data.optString("state", data.optString("status", ""));
+        if (state.isEmpty()) return;
+        switch (state) {
+            case "idle":
+                subtitle.setText(defaultSubtitle());
+                break;
+            case "thinking":
+                subtitle.setText("思考中…");
+                break;
+            case "message":
+                subtitle.setText("正在回复…");
+                break;
+            case "drawing":
+                subtitle.setText("绘画中…");
+                break;
+            case "searching":
+                subtitle.setText("搜索中…");
+                break;
+            case "coding":
+                subtitle.setText("写代码…");
+                break;
+            case "music":
+                subtitle.setText("演奏中…");
+                break;
+            case "watching":
+                subtitle.setText("看视频…");
+                break;
+            case "reading":
+                subtitle.setText("阅读中…");
+                break;
+            case "screenshot":
+                subtitle.setText("截图中…");
+                break;
+            case "storyboard":
+                subtitle.setText("分镜中…");
+                break;
+            default:
+                subtitle.setText(defaultSubtitle());
+                break;
+        }
+    }
+
+    private void appendLive(ChatMessage message) {
+        if (message.isEmpty()) return;
+        adapter.append(message);
+        updateEmpty();
+        scrollToBottom();
+    }
+
+    private void scrollToBottom() {
+        listView.post(() -> {
+            if (adapter.getCount() > 0) {
+                listView.setSelection(adapter.getCount() - 1);
+            }
+        });
+    }
+
+    // ==== 发送 ====
+
+    /**
+     * 附件选择：与整体设计语言一致的底部卡片。
+     *
+     * 不使用系统 AlertDialog（方角、灰底、间距不可控），
+     * 改为半透明遮罩 + 顶部圆角面板 + 图标行，和设置页卡片同一套令牌。
+     */
+    private void showAttachmentMenu() {
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(LunarTheme.dp(this, 18), LunarTheme.dp(this, 16),
+                LunarTheme.dp(this, 18), LunarTheme.dp(this, 16));
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(LunarTheme.panel(this));
+        float radius = LunarTheme.dp(this, 18);
+        background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        sheet.setBackground(background);
+
+        TextView title = new TextView(this);
+        title.setText("添加附件");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTextColor(LunarTheme.text1(this));
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        sheet.addView(title);
+
+        TextView subtitle = body("选择要发送的内容类型");
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = LunarTheme.dp(this, 3);
+        subtitleParams.bottomMargin = LunarTheme.dp(this, 10);
+        sheet.addView(subtitle, subtitleParams);
+
+        sheet.addView(attachmentOption(Icons.Kind.IMAGE, "图片", "从相册选择，可多选",
+                REQUEST_PICK_IMAGE, "image/*", true, dialog));
+        sheet.addView(divider());
+        sheet.addView(attachmentOption(Icons.Kind.PLAY, "视频", "发送本地视频",
+                REQUEST_PICK_VIDEO, "video/*", true, dialog));
+        sheet.addView(divider());
+        sheet.addView(attachmentOption(Icons.Kind.FILE, "文件", "任意文档、压缩包或音频",
+                REQUEST_PICK_FILE, "*/*", false, dialog));
+
+        TextView cancel = new TextView(this);
+        cancel.setText("取消");
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cancel.setTextColor(LunarTheme.text2(this));
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 12));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LunarTheme.dp(this, 44));
+        cancelParams.topMargin = LunarTheme.dp(this, 8);
+        sheet.addView(cancel, cancelParams);
+
+        dialog.setContentView(sheet);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(0.35f);
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private View attachmentOption(Icons.Kind kind, String title, String hint,
+                                  int requestCode, String type, boolean multiple, Dialog dialog) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(LunarTheme.dp(this, 56));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(Icons.get(this, kind, LunarTheme.accent(this)));
+        icon.setBackground(LunarTheme.accentSoftPill(this));
+        int size = LunarTheme.dp(this, 38);
+        int padding = LunarTheme.dp(this, 9);
+        icon.setPadding(padding, padding, padding, padding);
+        row.addView(icon, new LinearLayout.LayoutParams(size, size));
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = LunarTheme.dp(this, 12);
+        row.addView(text, textParams);
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        name.setTextColor(LunarTheme.text1(this));
+        text.addView(name);
+
+        TextView description = body(hint);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        descriptionParams.topMargin = LunarTheme.dp(this, 1);
+        text.addView(description, descriptionParams);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setImageDrawable(Icons.get(this, Icons.Kind.CHEVRON, LunarTheme.text3(this)));
+        int chevronSize = LunarTheme.dp(this, 16);
+        row.addView(chevron, new LinearLayout.LayoutParams(chevronSize, chevronSize));
+
+        row.setOnClickListener(v -> {
+            dialog.dismiss();
+            Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.setType(type);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            if (multiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(Intent.createChooser(intent, "选择附件"), requestCode);
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "没有可用的文件选择器", Toast.LENGTH_SHORT).show();
+            }
+        });
+        return row;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_IMAGE && requestCode != REQUEST_PICK_VIDEO
+                && requestCode != REQUEST_PICK_FILE) {
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null) {
+            for (int index = 0; index < data.getClipData().getItemCount(); index++) {
+                uris.add(data.getClipData().getItemAt(index).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        for (Uri uri : uris) prepareAttachment(uri);
+    }
+
+    private void prepareAttachment(Uri uri) {
+        io.execute(() -> {
+            try {
+                ContentResolver resolver = getContentResolver();
+                String name = "附件";
+                long size = 0;
+                String mime = resolver.getType(uri);
+                try (Cursor cursor = resolver.query(uri, null, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        int sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE);
+                        if (nameIndex >= 0) name = cursor.getString(nameIndex);
+                        if (sizeIndex >= 0) size = cursor.getLong(sizeIndex);
+                    }
+                }
+                if (name == null || name.isEmpty()) name = "附件";
+                if (mime == null || mime.isEmpty() || "application/octet-stream".equals(mime)) {
+                    // 部分选择器只给通用类型，按扩展名补全，避免图片被当成普通文件
+                    mime = mimeOf(name);
+                }
+                File cache = new File(getCacheDir(), "attach-" + System.currentTimeMillis()
+                        + "-" + name.replaceAll("[^A-Za-z0-9._-]", "_"));
+                try (InputStream in = resolver.openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(cache)) {
+                    if (in == null) throw new IOException("无法读取附件");
+                    byte[] buffer = new byte[16 * 1024];
+                    int count;
+                    while ((count = in.read(buffer)) >= 0) out.write(buffer, 0, count);
+                }
+                if (size <= 0) size = cache.length();
+                String kind = mime.startsWith("image/") ? "image"
+                        : mime.startsWith("video/") ? "video" : "file";
+                Bitmap thumbnail = null;
+                try {
+                    if ("image".equals(kind)) {
+                        thumbnail = decodeThumbnail(cache);
+                    } else if ("video".equals(kind)) {
+                        thumbnail = ThumbnailUtils.createVideoThumbnail(cache.getAbsolutePath(),
+                                MediaStore.Images.Thumbnails.MINI_KIND);
+                    }
+                    thumbnail = LunarTheme.centerCropSquare(thumbnail, 160);
+                } catch (Exception | OutOfMemoryError ignored) {
+                    // 缩略图只是预览增强，生成失败时用类型图标代替
+                }
+                PendingAttachment attachment = new PendingAttachment(
+                        cache, name, mime, size, kind, thumbnail);
+                runOnUiThread(() -> {
+                    pending.add(attachment);
+                    renderChips();
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "读取附件失败", e);
+                runOnUiThread(() -> Toast.makeText(this, "读取附件失败", Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    /**
+     * 待发送附件预览：输入框上方的悬浮卡片。
+     *
+     * 图片 / 视频显示缩略图，文件显示类型图标与扩展名；右上角单独移除。
+     */
+    private void renderChips() {
+        chipRow.removeAllViews();
+        boolean empty = pending.isEmpty();
+        chipScroller.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (empty) {
+            refreshSendState();
+            return;
+        }
+        int previewSize = LunarTheme.dp(this, 66);
+        for (PendingAttachment attachment : new ArrayList<>(pending)) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setGravity(Gravity.CENTER_HORIZONTAL);
+
+            FrameLayout preview = new FrameLayout(this);
+            preview.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 12));
+            preview.setClipToOutline(true);
+
+            if (attachment.thumbnail != null) {
+                ImageView image = new ImageView(this);
+                image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                image.setImageBitmap(attachment.thumbnail);
+                preview.addView(image, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            } else {
+                LinearLayout placeholder = new LinearLayout(this);
+                placeholder.setOrientation(LinearLayout.VERTICAL);
+                placeholder.setGravity(Gravity.CENTER);
+                ImageView icon = new ImageView(this);
+                Icons.Kind kind = "video".equals(attachment.kind)
+                        ? Icons.Kind.PLAY
+                        : "image".equals(attachment.kind) ? Icons.Kind.IMAGE : Icons.Kind.FILE;
+                icon.setImageDrawable(Icons.get(this, kind, LunarTheme.accent(this)));
+                int iconSize = LunarTheme.dp(this, 22);
+                placeholder.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+                String ext = extensionOf(attachment.name).toUpperCase(Locale.ROOT);
+                if (!ext.isEmpty()) {
+                    TextView label = new TextView(this);
+                    label.setText(ext);
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+                    label.setTextColor(LunarTheme.text3(this));
+                    label.setGravity(Gravity.CENTER);
+                    LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    labelParams.topMargin = LunarTheme.dp(this, 2);
+                    placeholder.addView(label, labelParams);
+                }
+                preview.addView(placeholder, new FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            }
+
+            TextView remove = new TextView(this);
+            remove.setText("×");
+            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            remove.setTextColor(0xFFFFFFFF);
+            remove.setGravity(Gravity.CENTER);
+            remove.setBackground(LunarTheme.round(this, 0xB3000000, 999));
+            FrameLayout.LayoutParams removeParams = new FrameLayout.LayoutParams(
+                    LunarTheme.dp(this, 18), LunarTheme.dp(this, 18),
+                    Gravity.TOP | Gravity.END);
+            removeParams.topMargin = LunarTheme.dp(this, 3);
+            removeParams.rightMargin = LunarTheme.dp(this, 3);
+            preview.addView(remove, removeParams);
+            remove.setOnClickListener(v -> {
+                pending.remove(attachment);
+                attachment.file.delete();
+                attachment.thumbnail = null;
+                renderChips();
+            });
+
+            card.addView(preview, new LinearLayout.LayoutParams(previewSize, previewSize));
+
+            TextView name = new TextView(this);
+            name.setText(attachment.name);
+            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            name.setTextColor(LunarTheme.text3(this));
+            name.setGravity(Gravity.CENTER);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            name.setMaxWidth(previewSize);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                    LunarTheme.dp(this, 70), LinearLayout.LayoutParams.WRAP_CONTENT);
+            nameParams.topMargin = LunarTheme.dp(this, 4);
+            card.addView(name, nameParams);
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.rightMargin = LunarTheme.dp(this, 10);
+            chipRow.addView(card, params);
+        }
+        refreshSendState();
+    }
+
+    private void send() {
+        String text = input.getText().toString().trim();
+        if (text.isEmpty() && pending.isEmpty()) return;
+        final List<PendingAttachment> batch = new ArrayList<>(pending);
+        pending.clear();
+        renderChips();
+        input.setText("");
+        hideMentions();
+        refreshSendState();
+        hideKeyboard();
+
+        ChatMessage local = new ChatMessage();
+        local.role = "user";
+        local.content = text;
+        local.timestamp = System.currentTimeMillis();
+        local.status = "sending";
+        local.resolveIdentity(UserConfig.getUserName(this));
+        adapter.append(local);
+        updateEmpty();
+        scrollToBottom();
+
+        io.execute(() -> {
+            try {
+                JSONArray content = new JSONArray();
+                content.put(new JSONObject().put("type", "text")
+                        .put("text", UserConfig.prefix(ChatActivity.this) + text));
+                List<ChatMessage.Attachment> uploaded = new ArrayList<>();
+                for (PendingAttachment attachment : batch) {
+                    Uploaded result = upload(attachment);
+                    content.put(result.envelope);
+                    ChatMessage.Attachment shown = new ChatMessage.Attachment();
+                    shown.type = result.family;
+                    shown.src = result.url;
+                    shown.label = result.name;
+                    shown.size = result.size;
+                    uploaded.add(shown);
+                }
+                JSONObject body = new JSONObject();
+                body.put("messages", new JSONArray().put(
+                        new JSONObject().put("role", "user").put("content", content)));
+                gateway.postJson("/write/message", body.toString());
+                runOnUiThread(() -> {
+                    local.status = "";
+                    local.attachments.addAll(uploaded);
+                    adapter.notifyDataSetChanged();
+                    scrollToBottom();
+                });
+            } catch (Exception e) {
+                Log.w(TAG, "消息发送失败", e);
+                runOnUiThread(() -> {
+                    local.status = "failed";
+                    adapter.notifyDataSetChanged();
+                    Toast.makeText(ChatActivity.this, "发送失败：" + readable(e), Toast.LENGTH_SHORT).show();
+                });
+            } finally {
+                for (PendingAttachment attachment : batch) {
+                    //noinspection ResultOfMethodCallIgnored
+                    attachment.file.delete();
+                }
+            }
+        });
+    }
+
+    private Uploaded upload(PendingAttachment attachment) throws Exception {
+        String hash = sha256(attachment.file);
+        String ext = extensionOf(attachment.name);
+        boolean image = attachment.mime.startsWith("image/");
+        boolean video = attachment.mime.startsWith("video/");
+        boolean animated = image && (ext.equals("gif") || ext.equals("apng"));
+        String folder = image || video ? "multimedia/" : "documents/";
+        String relPath = folder + hash + (ext.isEmpty() ? "" : "." + ext);
+        String response = gateway.postFile("/file/write", attachment.file, relPath);
+        String finalPath = relPath;
+        try {
+            finalPath = new JSONObject(response).optString("rel_path", relPath);
+        } catch (JSONException ignored) {
+            // 响应不是 JSON 时按约定路径读取
+        }
+        String url = "/file/read/" + finalPath;
+        JSONObject ref = new JSONObject();
+        ref.put("source", "client_upload");
+        ref.put("url", url);
+        ref.put("mime", attachment.mime);
+        ref.put("name", attachment.name);
+
+        Uploaded result = new Uploaded();
+        result.url = url;
+        result.name = attachment.name;
+        result.size = attachment.size;
+        if (image) {
+            result.family = "image";
+            String type = animated ? "image_animated" : "image_static";
+            result.envelope = new JSONObject().put("type", type).put(type, ref);
+        } else if (video) {
+            result.family = "video";
+            result.envelope = new JSONObject().put("type", "video").put("video", ref);
+        } else {
+            result.family = "file";
+            ref.put("bytes", attachment.size);
+            result.envelope = new JSONObject().put("type", "file").put("file", ref);
+        }
+        return result;
+    }
+
+    // ==== 播放与预览 ====
+
+    private void playAudio(String audio) {
+        if (audio == null || audio.isEmpty()) return;
+        io.execute(() -> {
+            try {
+                MediaPlayer next = new MediaPlayer();
+                next.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build());
+                File temp = null;
+                if (audio.startsWith("data:")) {
+                    temp = writeBase64(audio.substring(audio.indexOf(',') + 1));
+                    next.setDataSource(temp.getAbsolutePath());
+                } else if (audio.startsWith("/") || audio.startsWith("http")) {
+                    next.setDataSource(gateway.url(audio));
+                } else {
+                    temp = writeBase64(audio);
+                    next.setDataSource(temp.getAbsolutePath());
+                }
+                File finalTemp = temp;
+                // 监听器必须在 prepareAsync 之前挂好：异步准备可能先于赋值完成回调
+                next.setOnPreparedListener(MediaPlayer::start);
+                next.setOnCompletionListener(completed -> stopPlayer(completed, finalTemp));
+                next.setOnErrorListener((failed, what, extra) -> {
+                    stopPlayer(failed, finalTemp);
+                    return true;
+                });
+                runOnUiThread(() -> {
+                    stopAudio();
+                    player = next;
+                    playingFile = finalTemp;
+                });
+                next.prepareAsync();
+            } catch (Exception e) {
+                Log.w(TAG, "语音播放失败", e);
+            }
+        });
+    }
+
+    private void stopPlayer(MediaPlayer target, File file) {
+        try {
+            target.release();
+        } catch (RuntimeException ignored) {
+            // 已释放
+        }
+        runOnUiThread(() -> {
+            if (player == target) {
+                player = null;
+                playingFile = null;
+            }
+            if (file != null) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        });
+    }
+
+    private synchronized void stopAudio() {
+        MediaPlayer current = player;
+        player = null;
+        if (current != null) {
+            try {
+                current.stop();
+            } catch (RuntimeException ignored) {
+                // 未开始播放
+            }
+            try {
+                current.release();
+            } catch (RuntimeException ignored) {
+                // 已释放
+            }
+        }
+        File file = playingFile;
+        playingFile = null;
+        if (file != null) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
+    }
+
+    private File writeBase64(String encoded) throws IOException {
+        byte[] bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+        File file = File.createTempFile("tts-", ".wav", getCacheDir());
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(bytes);
+        }
+        return file;
+    }
+
+    @Override
+    public void onImage(String url, String label) {
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(0xEE000000);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        container.addView(image, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        MediaLoader.loadAsync(url, getResources().getDisplayMetrics().widthPixels,
+                bitmap -> runOnUiThread(() -> image.setImageBitmap(bitmap)));
+        container.setOnClickListener(v -> dialog.dismiss());
+        dialog.setContentView(container);
+        dialog.show();
+    }
+
+    @Override
+    public void onVideo(String url) {
+        String target = gateway.url(url);
+        if (target == null) return;
+        Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(Color.BLACK);
+        VideoView video = new VideoView(this);
+        MediaController controller = new MediaController(this);
+        controller.setAnchorView(video);
+        video.setMediaController(controller);
+        video.setVideoURI(Uri.parse(target));
+        video.setOnCompletionListener(mediaPlayer -> dialog.dismiss());
+        container.addView(video, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        container.setOnClickListener(v -> dialog.dismiss());
+        dialog.setContentView(container);
+        dialog.show();
+        video.start();
+    }
+
+    @Override
+    public void onAudio(String audio) {
+        playAudio(audio);
+    }
+
+    // ==== 小工具 ====
+
+    private void requestFloating() {
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            intent.putExtra(MainActivity.EXTRA_ENTER_FLOATING, true);
+            startActivity(intent);
+            finish();
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法进入悬浮窗", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void hideKeyboard() {
+        InputMethodManager manager =
+                (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.hideSoftInputFromWindow(input.getWindowToken(), 0);
+    }
+
+    private String resolveMediaUrl(String raw) {
+        if (raw.startsWith("data:") || raw.startsWith("http") || raw.startsWith("/")) return raw;
+        return "/file/read/" + raw.replaceAll("^\\.?/", "");
+    }
+
+    /** 本地图片缩略图：只按预览尺寸采样，避免把整张原图读进内存。 */
+    private static Bitmap decodeThumbnail(File file) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        int sample = 1;
+        while (bounds.outWidth / (sample * 2) >= 320) sample *= 2;
+        options.inSampleSize = sample;
+        return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+    }
+
+    private static String sha256(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = in.read(buffer)) >= 0) {
+                digest.update(buffer, 0, count);
+            }
+        }
+        byte[] result = digest.digest();
+        StringBuilder builder = new StringBuilder(result.length * 2);
+        for (byte value : result) {
+            builder.append(String.format(Locale.ROOT, "%02x", value));
+        }
+        return builder.substring(0, 16);
+    }
+
+    private static String extensionOf(String name) {
+        int dot = name.lastIndexOf('.');
+        return dot >= 0 && dot < name.length() - 1
+                ? name.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
+    }
+
+    private static String mimeOf(String name) {
+        String ext = extensionOf(name);
+        switch (ext) {
+            case "jpg":
+            case "jpeg":
+                return "image/jpeg";
+            case "png":
+                return "image/png";
+            case "gif":
+                return "image/gif";
+            case "webp":
+                return "image/webp";
+            case "mp4":
+                return "video/mp4";
+            case "mov":
+                return "video/quicktime";
+            case "mp3":
+                return "audio/mpeg";
+            case "wav":
+                return "audio/wav";
+            case "md":
+                return "text/markdown";
+            case "txt":
+                return "text/plain";
+            case "json":
+                return "application/json";
+            case "pdf":
+                return "application/pdf";
+            default:
+                return "application/octet-stream";
+        }
+    }
+
+    private static String readable(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
+    }
+
+    private static final class PendingAttachment {
+        final File file;
+        final String name;
+        final String mime;
+        final long size;
+        final String kind;
+        Bitmap thumbnail;
+
+        PendingAttachment(File file, String name, String mime, long size,
+                          String kind, Bitmap thumbnail) {
+            this.file = file;
+            this.name = name;
+            this.mime = mime;
+            this.size = size;
+            this.kind = kind;
+            this.thumbnail = thumbnail;
+        }
+    }
+
+    private static final class Uploaded {
+        String url = "";
+        String name = "";
+        String family = "file";
+        long size;
+        JSONObject envelope;
+    }
+}

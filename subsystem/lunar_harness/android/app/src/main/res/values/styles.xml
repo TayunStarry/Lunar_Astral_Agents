@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 与 WebUI 浅色底一致的窗口底色，避免启动瞬间白闪 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#EEF6FD</item>
+        <item name="android:statusBarColor">#EEF6FD</item>
+        <item name="android:navigationBarColor">#EEF6FD</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

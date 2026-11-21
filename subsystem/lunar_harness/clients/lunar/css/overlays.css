@@ -1,0 +1,384 @@
+/* ============================================================
+ *  星月智能 · 消息终端（桌面端）— 截图预览 / 画板覆盖层
+ * ============================================================ */
+
+/* ===== 截图预览 ===== */
+.capture-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 3200;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background: var(--qq-bg-mask);
+}
+
+.capture-modal.active {
+	display: flex;
+}
+
+.capture-modal-content {
+	width: min(720px, 100%);
+	max-height: 88vh;
+	display: flex;
+	flex-direction: column;
+	background: var(--qq-bg-elevated);
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-lg);
+	box-shadow: var(--qq-shadow-3);
+	overflow: hidden;
+}
+
+.capture-modal-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 14px;
+	border-bottom: 1px solid var(--qq-line);
+}
+
+.capture-modal-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+}
+
+.capture-modal-title i {
+	color: var(--qq-accent);
+}
+
+.capture-modal-close {
+	width: 28px;
+	height: 28px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	cursor: pointer;
+}
+
+.capture-modal-close:hover {
+	background: var(--qq-bg-hover);
+}
+
+.capture-modal-preview {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 14px;
+	background: var(--qq-bg-content);
+	overflow: auto;
+}
+
+.capture-modal-preview img {
+	max-width: 100%;
+	max-height: 52vh;
+	border-radius: var(--qq-r-md);
+	box-shadow: var(--qq-shadow-1);
+}
+
+.capture-modal-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 14px;
+	border-top: 1px solid var(--qq-line);
+}
+
+.capture-action-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 32px;
+	padding: 0 14px;
+	border: 1px solid var(--qq-line-strong);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	cursor: pointer;
+}
+
+.capture-action-btn:hover {
+	border-color: var(--qq-accent-line);
+	color: var(--qq-accent);
+}
+
+.capture-action-btn.primary {
+	border-color: transparent;
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+}
+
+/* ===== 画板 ===== */
+.drawboard-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 3300;
+	display: none;
+	background: var(--qq-bg-mask);
+	padding: 20px;
+}
+
+.drawboard-overlay.active {
+	display: flex;
+}
+
+.drawboard {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	background: var(--qq-bg-panel);
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-lg);
+	box-shadow: var(--qq-shadow-3);
+	overflow: hidden;
+}
+
+.drawboard-header {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--qq-line);
+}
+
+.drawboard-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+}
+
+.drawboard-title i {
+	color: var(--qq-accent);
+}
+
+.drawboard-header-actions {
+	margin-left: auto;
+	display: flex;
+	gap: 6px;
+}
+
+.drawboard-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 30px;
+	padding: 0 10px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.drawboard-btn:hover {
+	border-color: var(--qq-accent-line);
+	color: var(--qq-accent);
+}
+
+.drawboard-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--qq-line);
+	background: var(--qq-bg-list);
+	flex-wrap: wrap;
+}
+
+.drawboard-tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 1px solid transparent;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.drawboard-tool:hover {
+	background: var(--qq-bg-hover);
+}
+
+.drawboard-tool.active {
+	border-color: var(--qq-accent-line);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+.drawboard-tool:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.drawboard-colorbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 14px;
+	border-bottom: 1px solid var(--qq-line);
+	flex-wrap: wrap;
+}
+
+.drawboard-color {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	border: 2px solid var(--qq-bg-panel);
+	box-shadow: 0 0 0 1px var(--qq-line-strong);
+	cursor: pointer;
+	transition: transform var(--qq-dur) var(--qq-ease);
+}
+
+.drawboard-color:hover {
+	transform: scale(1.1);
+}
+
+.drawboard-color.active {
+	box-shadow: 0 0 0 2px var(--qq-accent);
+}
+
+.drawboard-size-sep {
+	width: 1px;
+	height: 18px;
+	margin: 0 4px;
+	background: var(--qq-line-strong);
+}
+
+.drawboard-size {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 26px;
+	height: 24px;
+	padding: 0 6px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-sm);
+	color: var(--qq-text-2);
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.drawboard-size.active {
+	border-color: var(--qq-accent-line);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+.drawboard-canvas-wrap {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	margin: 12px 14px;
+	border: 1px dashed var(--qq-line-strong);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	overflow: hidden;
+}
+
+.drawboard-canvas-wrap canvas {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+
+.drawboard-canvas-wrap canvas#drawboardPreview {
+	pointer-events: none;
+}
+
+.drawboard-placeholder {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	color: var(--qq-text-3);
+	font-size: 13px;
+	pointer-events: none;
+}
+
+.drawboard-placeholder i {
+	font-size: 28px;
+	opacity: 0.4;
+}
+
+.drawboard-placeholder p {
+	margin: 0;
+}
+
+.drawboard-canvas-wrap.has-image .drawboard-placeholder {
+	display: none;
+}
+
+.drawboard-footer {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	padding: 10px 14px 14px;
+	border-top: 1px solid var(--qq-line);
+}
+
+.drawboard-input {
+	flex: 1;
+	min-height: 36px;
+	max-height: 120px;
+	padding: 8px 10px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	line-height: 1.5;
+	resize: none;
+	outline: none;
+}
+
+.drawboard-input:focus {
+	border-color: var(--qq-accent-line);
+}
+
+.drawboard-send {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 36px;
+	height: 36px;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	cursor: pointer;
+}
+
+.drawboard-send:hover {
+	filter: brightness(1.05);
+}
+
+@media (max-width: 720px) {
+	.drawboard-overlay,
+	.capture-modal {
+		padding: 8px;
+	}
+}

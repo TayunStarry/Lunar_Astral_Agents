@@ -1,0 +1,144 @@
+package memory
+
+// type.go 记忆库类型定义。
+
+import (
+	"net/http"
+	"sync"
+)
+
+// Record 一条落盘记忆。
+//
+// 归属完全由所在目录决定（用户名原文、EMOTIONAL_EXPRESSION 或 UNCLASSIFIED_BACKBONE），
+// 记录内不再保存分区字段。
+type Record struct {
+	ID        string    `json:"id"`
+	Content   string    `json:"content,omitempty"`
+	URL       string    `json:"url,omitempty"`
+	Timestamp int64     `json:"timestamp"`
+	Embedding []float32 `json:"embedding,omitempty"`
+}
+
+// partitionedRecord 内部排序单元：记录 + 所在分区名（由目录名派生，不落盘）。
+type partitionedRecord struct {
+	Partition string
+	Record    Record
+}
+
+// Entry 检索结果条目。
+type Entry struct {
+	ID         string
+	Namespace  string
+	Content    string
+	URL        string
+	Timestamp  int64
+	Similarity float32
+}
+
+// UserMemories 单个聊天对象的检索结果（条目已按时间升序）。
+type UserMemories struct {
+	UserName string
+	Entries  []Entry
+}
+
+// CompletionResult 自动上下文补全结果。
+type CompletionResult struct {
+	PerUser []UserMemories
+	Global  []Entry
+}
+
+// EmojiMatch 表情包匹配结果。
+type EmojiMatch struct {
+	URL         string
+	Description string
+	Similarity  float32
+}
+
+// MigrateReport 启动迁移报告。
+type MigrateReport struct {
+	AlreadyDone      bool     `json:"already_done"`
+	Partitions       []string `json:"partitions"`
+	RecordCount      int      `json:"record_count"`
+	Version          int      `json:"version"`
+	EmbeddingRebuilt bool     `json:"embedding_rebuilt"`
+	EmbeddingUpdated int      `json:"embedding_updated"`
+}
+
+// RebuildReport 全量向量重建报告。
+type RebuildReport struct {
+	Model   string `json:"model"`
+	Total   int    `json:"total"`
+	Updated int    `json:"updated"`
+	Skipped int    `json:"skipped"`
+	Failed  int    `json:"failed"`
+}
+
+// ConsolidationItem 生活链整理读取的条目（带向量，供相似度分组）。
+type ConsolidationItem struct {
+	ID        string
+	Namespace string
+	Content   string
+	Timestamp int64
+	Embedding []float32
+}
+
+// Collection 记忆集合概览（内容管理界面使用）。
+type Collection struct {
+	Name      string `json:"name"`
+	Count     int    `json:"count"`
+	CreatedAt int64  `json:"created_at"`
+}
+
+// ManagedRecord 集合内单条记忆（不含向量，避免把大数组带出存储层）。
+type ManagedRecord struct {
+	ID        string `json:"id"`
+	Content   string `json:"content,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Timestamp int64  `json:"timestamp"`
+}
+
+// collectionMeta 集合元数据（每个分区目录内的 collection.json）。
+// 只记录创建时间；集合归属仍由目录名决定，不在这里重复保存名称。
+type collectionMeta struct {
+	CreatedAt int64 `json:"created_at"`
+}
+
+// Store 记忆库实例。
+type Store struct {
+	baseDir     string
+	mu          sync.RWMutex
+	records     map[string][]Record
+	initialized bool
+	httpClient  *http.Client
+}
+
+// layoutMarker 启动迁移标记文件内容。
+type layoutMarker struct {
+	Version     int      `json:"version"`
+	MigratedAt  int64    `json:"migrated_at"`
+	Partitions  []string `json:"partitions"`
+	RecordCount int      `json:"record_count"`
+}
+
+// embeddingMarker 向量重建完成标记：模型名变化或出现缺向量的记录时重新触发。
+type embeddingMarker struct {
+	Model       string `json:"model"`
+	UpdatedAt   int64  `json:"updated_at"`
+	RecordCount int    `json:"record_count"`
+}
+
+// legacyDocument 旧版分片里的文档结构（只保留迁移需要的字段）。
+type legacyDocument struct {
+	ID           string `json:"id"`
+	Type         string `json:"type,omitempty"`
+	Content      string `json:"content,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Timestamp    int64  `json:"timestamp,omitempty"`
+	LegacyPrefix string `json:"legacy_prefix,omitempty"`
+}
+
+// legacyEmbedding 旧版向量分片条目。
+type legacyEmbedding struct {
+	ID        string    `json:"id"`
+	Embedding []float32 `json:"embedding"`
+}

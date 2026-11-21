@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>『 星月智能 』智能翻译</title>
+    <link rel="stylesheet" href="/reliance/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="script.js"></script>
+</head>
+<body>
+    <div class="background"></div>
+    <div class="glass-effect"></div>
+
+    <!-- 主布局：左右全高面板 -->
+    <main class="main-layout">
+        <!-- 左侧：输入面板 -->
+        <section class="panel input-panel" id="inputPanel">
+            <header class="panel-header">
+                <span class="panel-title"><i class="fas fa-pen-to-square"></i> 输入文本</span>
+                <div class="panel-header-right">
+                    <button id="btnClear" class="btn-glass btn-sm btn-clear" title="清空输入框">
+                        <i class="fas fa-trash-alt"></i> 清空
+                    </button>
+                    <span class="char-count" id="charCount">0 字</span>
+                </div>
+            </header>
+            <div class="panel-body" id="inputBody">
+                <div class="page-drop-zone" id="dropZone">
+                    <textarea id="inputText" class="page-textarea" placeholder="在此输入待翻译文本，或拖入文本文件..." autocomplete="off" spellcheck="false"></textarea>
+                    <div class="drop-overlay" id="dropOverlay">
+                        <i class="fas fa-cloud-upload-alt"></i>
+                        <span>释放文件以导入</span>
+                    </div>
+                </div>
+            </div>
+            <footer class="panel-footer" id="inputFooter" style="display:none;">
+                <button class="btn-page" id="inputFirst" title="首页"><i class="fas fa-angle-double-left"></i></button>
+                <button class="btn-page" id="inputPrev" title="上一页"><i class="fas fa-chevron-left"></i></button>
+                <span class="page-info" id="inputPageInfo">第 1/1 页</span>
+                <button class="btn-page" id="inputNext" title="下一页"><i class="fas fa-chevron-right"></i></button>
+                <button class="btn-page" id="inputLast" title="末页"><i class="fas fa-angle-double-right"></i></button>
+            </footer>
+        </section>
+
+        <!-- 右侧：输出面板 -->
+        <section class="panel output-panel" id="outputPanel">
+            <header class="panel-header">
+                <span class="panel-title"><i class="fas fa-eye"></i> 翻译结果</span>
+                <div class="panel-header-right">
+                    <span class="char-count" id="outputCharCount">0 字</span>
+                    <button id="btnCopy" class="btn-glass btn-sm" title="复制全部翻译结果">
+                        <i class="fas fa-copy"></i> 复制
+                    </button>
+                </div>
+            </header>
+            <div class="panel-body" id="outputBody">
+                <div class="output-loading" id="outputLoading" style="display:none;">
+                    <div class="spinner"></div>
+                    <p id="loadingText">正在翻译中...</p>
+                </div>
+                <div class="output-empty" id="outputEmpty">
+                    <i class="fas fa-comment-dots"></i>
+                    <p>翻译结果将在此处显示</p>
+                </div>
+                <pre class="page-content" id="outputText" style="display:none;"></pre>
+                <div class="output-error" id="outputError" style="display:none;"></div>
+            </div>
+            <footer class="panel-footer" id="outputFooter" style="display:none;">
+                <button class="btn-page" id="outputFirst" title="首页"><i class="fas fa-angle-double-left"></i></button>
+                <button class="btn-page" id="outputPrev" title="上一页"><i class="fas fa-chevron-left"></i></button>
+                <span class="page-info" id="outputPageInfo">第 1/1 页</span>
+                <button class="btn-page" id="outputNext" title="下一页"><i class="fas fa-chevron-right"></i></button>
+                <button class="btn-page" id="outputLast" title="末页"><i class="fas fa-angle-double-right"></i></button>
+            </footer>
+        </section>
+    </main>
+
+    <!-- 底边栏触发按钮 -->
+    <button class="toolbar-toggle" id="toolbarToggle" title="展开功能面板">
+        <i class="fas fa-chevron-up"></i>
+    </button>
+
+    <!-- 底部工具栏（从下方弹出） -->
+    <aside class="toolbar" id="toolbar">
+        <div class="toolbar-inner">
+            <!-- 翻译操作卡片 -->
+            <div class="tb-card tb-card--action">
+                <button id="btnTranslate" class="btn-glass btn-glass-primary btn-cta">
+                    <i class="fas fa-language"></i> 开始翻译
+                </button>
+                <div class="tb-card-divider"></div>
+                <label class="tb-card-label"><i class="fas fa-exchange-alt"></i> 翻译模式</label>
+                <div class="mode-toggle-group">
+                    <button class="mode-btn active" data-mode="full" id="modeFull">
+                        <i class="fas fa-file-lines"></i> 全文
+                    </button>
+                    <button class="mode-btn" data-mode="line" id="modeLine">
+                        <i class="fas fa-list-ul"></i> 逐行
+                    </button>
+                </div>
+                <div class="tb-card-divider"></div>
+                <label class="tb-card-label"><i class="fas fa-globe"></i> 目标语言</label>
+                <select id="targetLang" class="glass-select">
+                    <option value="auto" selected>中英互译</option>
+                    <option value="English">英文</option>
+                    <option value="Chinese">中文</option>
+                    <option value="Japanese">日文</option>
+                    <option value="Korean">韩文</option>
+                    <option value="French">法文</option>
+                    <option value="German">德文</option>
+                    <option value="Spanish">西班牙文</option>
+                    <option value="Russian">俄文</option>
+                    <option value="Arabic">阿拉伯文</option>
+                    <option value="Portuguese">葡萄牙文</option>
+                    <option value="Italian">意大利文</option>
+                    <option value="Thai">泰文</option>
+                    <option value="Vietnamese">越南文</option>
+                </select>
+            </div>
+
+            <!-- 颜色风格卡片 -->
+            <div class="tb-card tb-card--color">
+                <label class="tb-card-label"><i class="fas fa-palette"></i> 颜色风格</label>
+                <div class="color-swatches" id="colorSwatches">
+                    <button class="color-swatch active" data-color="default" title="默认风格">
+                        <span class="color-dot" style="background:#6c9bcf;"></span>
+                        <span>默认</span>
+                    </button>
+                    <button class="color-swatch" data-color="light-green" title="浅绿风格">
+                        <span class="color-dot" style="background:#4caf50;"></span>
+                        <span>浅绿</span>
+                    </button>
+                    <button class="color-swatch" data-color="light-blue" title="浅蓝风格">
+                        <span class="color-dot" style="background:#42a5f5;"></span>
+                        <span>浅蓝</span>
+                    </button>
+                    <button class="color-swatch" data-color="purple" title="紫色风格">
+                        <span class="color-dot" style="background:#9c27b0;"></span>
+                        <span>紫色</span>
+                    </button>
+                    <button class="color-swatch" data-color="orange" title="橙色风格">
+                        <span class="color-dot" style="background:#ff9800;"></span>
+                        <span>橙色</span>
+                    </button>
+                    <button class="color-swatch" data-color="pink" title="粉色风格">
+                        <span class="color-dot" style="background:#e91e63;"></span>
+                        <span>粉色</span>
+                    </button>
+                    <button class="color-swatch" data-color="cyan" title="青色风格">
+                        <span class="color-dot" style="background:#00bcd4;"></span>
+                        <span>青色</span>
+                    </button>
+                    <button class="color-swatch" data-color="teal" title="青绿风格">
+                        <span class="color-dot" style="background:#009688;"></span>
+                        <span>青绿</span>
+                    </button>
+                    <button class="color-swatch" data-color="gold" title="金色风格">
+                        <span class="color-dot" style="background:#ffc107;"></span>
+                        <span>金色</span>
+                    </button>
+                    <button class="color-swatch" data-color="indigo" title="靛蓝风格">
+                        <span class="color-dot" style="background:#3f51b5;"></span>
+                        <span>靛蓝</span>
+                    </button>
+                    <button class="color-swatch" data-color="dark-blue" title="深蓝风格">
+                        <span class="color-dot" style="background:#1a237e;"></span>
+                        <span>深蓝</span>
+                    </button>
+                    <button class="color-swatch" data-color="dark-green" title="深绿风格">
+                        <span class="color-dot" style="background:#1b5e20;"></span>
+                        <span>深绿</span>
+                    </button>
+                </div>
+                <div class="tb-card-divider"></div>
+                <button id="themeToggle" class="btn-glass btn-full" title="切换深色/浅色模式">
+                    <i class="fas fa-moon"></i>
+                    <span id="themeLabel">深色模式</span>
+                </button>
+            </div>
+
+            <!-- 译名词库卡片 -->
+            <div class="tb-card tb-card--glossary">
+                <label class="tb-card-label">
+                    <i class="fas fa-book"></i> 译名词库 <span class="glossary-count" id="glossaryCount">0</span>
+                </label>
+                <div class="glossary-add-row">
+                    <input type="text" id="glossaryKey" class="glossary-input" placeholder="术语/Key" autocomplete="off">
+                    <span class="glossary-arrow"><i class="fas fa-arrow-right"></i></span>
+                    <input type="text" id="glossaryValue" class="glossary-input" placeholder="推荐译名" autocomplete="off">
+                    <button id="glossaryAdd" class="btn-glass btn-glass-primary btn-sm" title="添加">
+                        <i class="fas fa-plus"></i>
+                    </button>
+                </div>
+                <div class="glossary-list" id="glossaryList">
+                    <div class="glossary-empty" id="glossaryEmpty">
+                        <i class="fas fa-inbox"></i>
+                        <span>暂无词条，添加后自动存入知识库</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 样式转换卡片 -->
+            <div class="tb-card tb-card--styles" id="styleGroup">
+                <label class="tb-card-label"><i class="fas fa-text-height"></i> 样式转换</label>
+                <div class="style-buttons-grid" id="styleButtonsGrid">
+                    <button class="btn-glass btn-style" data-style="upper">全大写</button>
+                    <button class="btn-glass btn-style" data-style="lower">全小写</button>
+                    <button class="btn-glass btn-style" data-style="capitalize">首字母大写</button>
+                    <button class="btn-glass btn-style" data-style="uncapitalize">首字母小写</button>
+                    <button class="btn-glass btn-style" data-style="space_to_underscore">空格→下划线</button>
+                    <button class="btn-glass btn-style" data-style="underscore_space_to_camel">→驼峰</button>
+                    <button class="btn-glass btn-style" data-style="camel_to_underscore">驼峰→下划线</button>
+                    <button class="btn-glass btn-style" data-style="camel_to_space">驼峰→空格</button>
+                    <button class="btn-glass btn-style" data-style="space_to_hyphen">空格→中横线</button>
+                    <button class="btn-glass btn-style" data-style="underscore_to_hyphen">下划线→中横线</button>
+                    <button class="btn-glass btn-style" data-style="hyphen_to_underscore">中横线→下划线</button>
+                    <button class="btn-glass btn-style" data-style="underscore_to_space">下划线→空格</button>
+                    <button class="btn-glass btn-style" data-style="underscore_to_dot">下划线→小数点</button>
+                    <button class="btn-glass btn-style" data-style="dot_to_underscore">小数点→下划线</button>
+                </div>
+                <div class="style-placeholder" id="stylePlaceholder" style="display:none;">
+                    <i class="fas fa-info-circle"></i> 文本超过500字，样式转换已隐藏
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Toast -->
+    <div id="toast" class="toast"></div>
+</body>
+</html>

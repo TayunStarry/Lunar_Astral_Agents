@@ -1,0 +1,141 @@
+package prompts
+
+import (
+	"strings"
+	"testing"
+)
+
+// prompts_test.go 验证基础人设只有一份：各链通过 {base-persona} 引用
+// dialogueRole.md 的「我是谁」段落，且不携带对话场景独有的占位符。
+
+func TestBasePersonaInjectedIntoChains(t *testing.T) {
+	consumers := []string{
+		"lifeRole.md",
+		"storyboardPlanner.md",
+		"diaryWrite.md",
+	}
+	for _, name := range consumers {
+		data, err := Read(name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		text := string(data)
+		if strings.Contains(text, BasePersonaPlaceholder) {
+			t.Fatalf("%s 仍残留 %s 占位符", name, BasePersonaPlaceholder)
+		}
+		if !strings.Contains(text, "俏皮自信") {
+			t.Fatalf("%s 未注入基础人设", name)
+		}
+	}
+}
+
+func TestBasePersonaSingleSource(t *testing.T) {
+	persona := BasePersona()
+	for _, fragment := range []string{"名字：月华", "俏皮自信", "家人"} {
+		if !strings.Contains(persona, fragment) {
+			t.Fatalf("基础人设缺少 %q: %s", fragment, persona)
+		}
+	}
+	if strings.Contains(persona, "当前位置") {
+		t.Fatalf("基础人设不应包含对话场景的当前位置: %s", persona)
+	}
+}
+
+// TestSharedResourcesInjected 资源句柄说明只有一份：人格提示词统一引用 sharedResources。
+//
+// 展开后 `### 记忆与资料` 必须落在 `## 任务分流` 段内（属于任务分支），
+// `## 资源句柄` 则是它之后的独立顶级节；共享文件里不掺运行时信息。
+func TestSharedResourcesInjected(t *testing.T) {
+	for _, name := range []string{"dialogueRole.md", "crystalRole.md"} {
+		data, err := Read(name)
+		if err != nil {
+			t.Fatalf("读取 %s 失败: %v", name, err)
+		}
+		text := string(data)
+		if strings.Contains(text, SharedResourcesPlaceholder) {
+			t.Fatalf("%s 仍残留 %s 占位符", name, SharedResourcesPlaceholder)
+		}
+		if strings.Contains(text, "### 记忆检索") {
+			t.Fatalf("%s 仍单独列出记忆检索小节", name)
+		}
+		taskIdx := strings.Index(text, "## 任务分流")
+		memoryIdx := strings.Index(text, "### 记忆与资料：`fetch_resources`")
+		handleIdx := strings.Index(text, "## 资源句柄")
+		if taskIdx < 0 || memoryIdx < taskIdx {
+			t.Fatalf("%s 的「### 记忆与资料」不在「## 任务分流」段内", name)
+		}
+		if handleIdx < memoryIdx {
+			t.Fatalf("%s 的「## 资源句柄」不在「### 记忆与资料」之后", name)
+		}
+		if !strings.Contains(text[memoryIdx:handleIdx], "### 记忆与资料") ||
+			strings.Contains(text[memoryIdx:handleIdx], "\n## ") {
+			t.Fatalf("%s 的「### 记忆与资料」与「## 资源句柄」之间混入了其它顶级节", name)
+		}
+	}
+	shared := SharedResources()
+	for _, fragment := range []string{"`list`：", "`memory`：`query` 填 1-4 种自然语言表述", "`handle`：", "`path`：", "月华专属"} {
+		if !strings.Contains(shared, fragment) {
+			t.Fatalf("共享片段缺少 %q", fragment)
+		}
+	}
+	if strings.Contains(shared, "当前位置") || strings.Contains(shared, "现在的时间") {
+		t.Fatalf("运行时信息不应写进共享提示词文件: %s", shared)
+	}
+}
+
+// TestViewerPromptsStructure 观影链提示词统一用 # 标题与 ## 分节，并保留工具与占位符约定。
+//
+// 只钉结构与关键标记，不钉具体措辞。
+func TestViewerPromptsStructure(t *testing.T) {
+	all := []string{
+		"viewerRemark.md",
+		"viewerCriticInbox.md",
+		"viewerCriticMemory.md",
+		"viewerShareDynamic.md",
+		"viewerShareComment.md",
+		"viewerScreeningImpress.md",
+		"viewerScreeningQuick.md",
+		"viewerScreeningDirect.md",
+		"viewerScreeningKeywords.md",
+		"viewerCensorReview.md",
+	}
+	for _, name := range all {
+		text := mustReadPrompt(t, name)
+		if !strings.HasPrefix(text, "# ") || !strings.Contains(text, "## ") {
+			t.Fatalf("%s 应使用 # 标题与 ## 分节", name)
+		}
+	}
+
+	tools := map[string]string{
+		"viewerRemark.md":           "submit_remark",
+		"viewerScreeningImpress.md": "submit_impression",
+		"viewerCensorReview.md":     "submit_review",
+	}
+	for name, tool := range tools {
+		if !strings.Contains(mustReadPrompt(t, name), tool) {
+			t.Fatalf("%s 缺少工具约定 %s", name, tool)
+		}
+	}
+
+	inbox := mustReadPrompt(t, "viewerCriticInbox.md")
+	if strings.Count(inbox, "{scene}") != 1 {
+		t.Fatalf("viewerCriticInbox.md 必须恰好包含一个 {scene}，实际 %d", strings.Count(inbox, "{scene}"))
+	}
+
+	keywords := mustReadPrompt(t, "viewerScreeningKeywords.md")
+	for _, placeholder := range []string{"{defaultsLine}{moodLine}", "{memory}"} {
+		if !strings.Contains(keywords, placeholder) {
+			t.Fatalf("viewerScreeningKeywords.md 缺少占位符 %s", placeholder)
+		}
+	}
+}
+
+// mustReadPrompt 读取提示词，失败即终止测试。
+func mustReadPrompt(t *testing.T, name string) string {
+	t.Helper()
+	data, err := Read(name)
+	if err != nil {
+		t.Fatalf("读取 %s 失败: %v", name, err)
+	}
+	return string(data)
+}

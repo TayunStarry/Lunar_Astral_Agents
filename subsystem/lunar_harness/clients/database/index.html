@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>『 星月智能 』数据库</title>
+    <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="styles/cards.css">
+    <link rel="stylesheet" href="styles/editor.css">
+    <script type="module" src="js/app.js"></script>
+</head>
+
+<body>
+    <div class="background"></div>
+    <div class="glass-effect"></div>
+
+    <div class="app-shell">
+        <!-- ==== 顶栏 ==== -->
+        <header class="app-header">
+            <div class="brand">
+                <span class="brand-icon"><i class="fas fa-database"></i></span>
+                <div class="brand-text">
+                    <span class="brand-name">数据库</span>
+                    <span class="brand-sub">数据表管理</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button id="theme-btn" class="icon-btn" type="button" title="切换深色模式">
+                    <i class="fas fa-circle-half-stroke"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- ==== 一级界面：数据库文件 ==== -->
+        <main id="view-databases" class="panel view active">
+            <header class="panel-header">
+                <div class="panel-title">
+                    <h1>数据库文件</h1>
+                    <span id="database-count" class="count-badge">0</span>
+                </div>
+                <button id="refresh-databases" class="btn primary" type="button">
+                    <i class="fas fa-rotate"></i><span>刷新</span>
+                </button>
+            </header>
+            <div class="panel-body">
+                <div id="database-loading" class="loading-state">
+                    <span class="spinner"></span><span>正在读取数据库目录…</span>
+                </div>
+                <div id="database-grid" class="database-grid hidden"></div>
+                <div id="database-empty" class="empty-state hidden">
+                    <i class="fas fa-database"></i>
+                    <p>还没有数据库文件</p>
+                    <span>把 .db / .sqlite / .sqlite3 文件放进 local_data/database 后点击刷新。</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- ==== 二级界面：表与数据 ==== -->
+        <main id="view-workspace" class="panel view">
+            <header class="panel-header">
+                <div class="panel-title">
+                    <button id="back-btn" class="icon-btn" type="button" title="返回数据库列表">
+                        <i class="fas fa-arrow-left"></i>
+                    </button>
+                    <h1 id="workspace-title">数据库</h1>
+                    <span id="workspace-path" class="path-chip"></span>
+                </div>
+                <div class="header-actions workspace-actions">
+                    <button id="add-row-btn" class="btn primary" type="button">
+                        <i class="fas fa-plus"></i><span>新增行</span>
+                    </button>
+                    <button id="sql-console-btn" class="btn" type="button">
+                        <i class="fas fa-terminal"></i><span>SQL 控制台</span>
+                    </button>
+                </div>
+            </header>
+            <div class="panel-body workspace-body">
+                <aside class="table-sidebar">
+                    <div class="sidebar-head">
+                        <span>表与视图</span>
+                        <span id="table-count" class="count-badge">0</span>
+                    </div>
+                    <div id="table-list" class="table-list"></div>
+                    <div id="schema-panel" class="schema-panel">
+                        <div class="sidebar-placeholder">选择一张表查看结构</div>
+                    </div>
+                </aside>
+
+                <section class="data-area">
+                    <div class="data-toolbar">
+                        <div class="data-summary">
+                            <strong id="table-title">—</strong>
+                            <span id="table-meta"></span>
+                        </div>
+                        <label class="page-size">
+                            每页
+                            <select id="page-size">
+                                <option value="25">25 行</option>
+                                <option value="50">50 行</option>
+                                <option value="100" selected>100 行</option>
+                                <option value="200">200 行</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div id="data-loading" class="loading-state hidden">
+                        <span class="spinner"></span><span>正在读取表数据…</span>
+                    </div>
+                    <div id="data-empty" class="empty-state hidden">
+                        <i class="fas fa-table"></i>
+                        <p>这张表没有数据</p>
+                        <span>可以点击「新增行」录入第一条记录。</span>
+                    </div>
+                    <div id="data-table-wrap" class="data-table-wrap hidden">
+                        <table id="data-table" class="data-table"></table>
+                    </div>
+                    <div id="data-pager" class="pager hidden"></div>
+                </section>
+            </div>
+        </main>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+</body>
+
+</html>

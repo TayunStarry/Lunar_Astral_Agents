@@ -1,0 +1,420 @@
+/* ============================================================
+ *  星月智能 · 消息终端（桌面端）— 管理抽屉 / 提示 / 拖拽 / 成员头像
+ * ============================================================ */
+
+/* ===== 群成员头像堆叠 ===== */
+.member-stack {
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	padding-left: 2px;
+}
+
+.member-stack .qq-avatar {
+	width: 30px;
+	height: 30px;
+	margin-left: -8px;
+	border: 2px solid var(--qq-bg-panel);
+	border-radius: 50%;
+	box-shadow: none;
+}
+
+.member-stack .qq-avatar:first-child {
+	margin-left: 0;
+}
+
+.member-stack--sm .qq-avatar {
+	width: 26px;
+	height: 26px;
+}
+
+/* ===== 统一设置面板（右侧滑入） ===== */
+.settings-drawer {
+	position: fixed;
+	inset: 0;
+	z-index: 120;
+	pointer-events: none;
+}
+
+.settings-backdrop {
+	position: absolute;
+	inset: 0;
+	background: var(--qq-bg-mask, rgba(23, 33, 43, 0.28));
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity 0.2s var(--qq-ease);
+}
+
+body.settings-open .settings-backdrop {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.corner-content {
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 300px;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+	padding: 16px 14px 20px;
+	background: var(--qq-bg-panel);
+	border-left: 1px solid var(--qq-line);
+	box-shadow: var(--qq-shadow-2);
+	transform: translateX(100%);
+	transition: transform 0.2s var(--qq-ease);
+	pointer-events: auto;
+	overflow-y: auto;
+}
+
+.corner-content.open {
+	transform: none;
+}
+
+/* ---- 面板标题 ---- */
+.settings-head {
+	flex-shrink: 0;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 2px 4px 4px;
+}
+
+.settings-head b {
+	font-size: var(--qq-fs-headline);
+	font-weight: 600;
+}
+
+/* ---- 分组 ---- */
+.settings-group {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.settings-title {
+	padding: 4px 8px 6px;
+	color: var(--qq-text-3);
+	font-size: 11px;
+	letter-spacing: 0.4px;
+}
+
+/* ---- 设置行 ---- */
+.settings-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 9px 10px;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: transparent;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.settings-row:hover {
+	background: var(--qq-bg-hover);
+}
+
+.settings-row.active {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+.settings-row:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.settings-row:disabled:hover {
+	background: transparent;
+}
+
+.settings-row i {
+	width: 16px;
+	text-align: center;
+	color: var(--qq-text-3);
+}
+
+.settings-row:hover i,
+.settings-row.active i {
+	color: var(--qq-accent);
+}
+
+.settings-row-count {
+	margin-left: auto;
+	min-width: 20px;
+	padding: 1px 6px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+	text-align: center;
+}
+
+/* ---- 人物显示位置：关闭 / 页面 / 桌面（三选一） ---- */
+.settings-seg {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+	padding: 0 4px 6px;
+}
+
+.settings-seg-item {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	padding: 8px 4px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	transition: border-color var(--qq-dur) var(--qq-ease),
+		background var(--qq-dur) var(--qq-ease),
+		color var(--qq-dur) var(--qq-ease);
+}
+
+.settings-seg-item i {
+	font-size: 14px;
+	color: var(--qq-text-3);
+	transition: color var(--qq-dur) var(--qq-ease);
+}
+
+.settings-seg-item:hover {
+	border-color: var(--qq-line-strong);
+}
+
+.settings-seg-item.active {
+	border-color: var(--qq-accent-line);
+	background: var(--qq-accent-soft);
+	color: var(--qq-text-1);
+}
+
+.settings-seg-item.active i {
+	color: var(--qq-accent);
+}
+
+/* ---- 人物引擎 / 人物显示的小标题 ---- */
+.settings-subtitle {
+	margin: 10px 4px 0;
+	font-size: 11px;
+	color: var(--qq-text-3);
+}
+
+/* ---- 消息类型显示：三列均分按钮 ---- */
+.tab-chips {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 6px;
+	padding: 0 4px;
+}
+
+.tab-chips .tab {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 8px 4px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease), border-color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.tab-chips .tab:hover {
+	background: var(--qq-bg-hover);
+	border-color: var(--qq-line-strong);
+	color: var(--qq-text-1);
+}
+
+.tab-chips .tab.active {
+	background: var(--qq-accent-soft);
+	border-color: var(--qq-accent-line);
+	color: var(--qq-text-1);
+}
+
+/* ---- 用户发言列表 ---- */
+.user-jump-panel {
+	margin-top: 6px;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.user-jump-panel[hidden] {
+	display: none;
+}
+
+.user-jump-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 6px 8px;
+	color: var(--qq-text-3);
+	font-size: 11px;
+}
+
+.user-jump-list {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	max-height: 320px;
+	overflow-y: auto;
+}
+
+.user-jump-item {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 8px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.user-jump-item:hover {
+	background: var(--qq-accent-soft);
+	color: var(--qq-text-1);
+}
+
+.user-jump-time {
+	flex-shrink: 0;
+	font-family: var(--qq-font-mono);
+	font-size: 10px;
+	color: var(--qq-text-3);
+}
+
+.user-jump-summary {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.user-jump-empty {
+	padding: 12px 8px;
+	color: var(--qq-text-3);
+	font-size: 12px;
+}
+
+/* ===== 空态隐藏 ===== */
+.empty-state.hidden {
+	display: none;
+}
+
+/* ===== Toast ===== */
+.toast-container {
+	position: fixed;
+	top: 18px;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	z-index: 4000;
+	pointer-events: none;
+}
+
+.toast {
+	display: flex;
+	align-items: center;
+	padding: 8px 16px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-tooltip);
+	color: #fff;
+	font-size: 13px;
+	line-height: 1.5;
+	box-shadow: var(--qq-shadow-2);
+	animation: toastIn 0.18s var(--qq-ease);
+	pointer-events: auto;
+	max-width: min(420px, calc(100vw - 40px));
+	word-break: break-word;
+}
+
+.toast.leaving {
+	opacity: 0;
+	transform: translateY(-6px);
+	transition: opacity 0.18s var(--qq-ease), transform 0.18s var(--qq-ease);
+}
+
+@keyframes toastIn {
+	from { opacity: 0; transform: translateY(-6px); }
+	to { opacity: 1; transform: none; }
+}
+
+/* ===== 拖拽上传遮罩 ===== */
+.drag-overlay {
+	position: fixed;
+	inset: 0;
+	z-index: 3500;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	background: var(--qq-accent-soft-2);
+	backdrop-filter: none;
+}
+
+.drag-overlay.visible {
+	display: flex;
+}
+
+.drag-overlay-content {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	padding: 34px 46px;
+	border: 2px dashed var(--qq-accent);
+	border-radius: var(--qq-r-xl);
+	background: var(--qq-bg-panel);
+	color: var(--qq-accent);
+	box-shadow: var(--qq-shadow-2);
+}
+
+.drag-overlay-content i {
+	font-size: 32px;
+}
+
+.drag-overlay-content p {
+	margin: 0;
+	font-size: 14px;
+	color: var(--qq-text-1);
+}
+
+/* ===== 头像弹窗状态文案 ===== */
+.qq-avatar-status {
+	margin: 0;
+	min-height: 16px;
+	color: var(--qq-text-2);
+	font-size: 12px;
+	text-align: center;
+}
+
+.qq-avatar-status.is-error {
+	color: var(--qq-danger);
+}

@@ -1,0 +1,9 @@
+{
+	"min_delay_seconds": 5,
+	"max_delay_seconds": 15,
+	"items": [
+		"D:\\Trae CN\\Trae CN.exe",
+		"D:\\NapCat.Shell.Windows.OneKey\\NapCat.41785.Shell\\napcat.bat",
+		"D:\\Lunar_Astral_Agents\\Lunar_Astral_Agents.exe"
+	]
+}

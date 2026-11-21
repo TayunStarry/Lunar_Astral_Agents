@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>星月智能 · 模型文件下载指南</title>
+<style>
+  :root {
+    --bg: #0b0f1a;
+    --panel: #121829;
+    --panel-2: #171f33;
+    --line: #263149;
+    --text: #e8edf7;
+    --muted: #9aa8c0;
+    --accent: #7aa2ff;
+    --accent-2: #62d4c4;
+    --warn: #f0b95b;
+    --code: #0d1220;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1100px 520px at 12% -10%, rgba(122,162,255,.16), transparent 60%),
+      radial-gradient(900px 480px at 92% 0%, rgba(98,212,196,.12), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    line-height: 1.7;
+  }
+  main { width: min(1080px, calc(100% - 40px)); margin: 0 auto; padding: 48px 0 72px; }
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 28px;
+    align-items: center;
+    padding: 34px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: linear-gradient(160deg, rgba(122,162,255,.10), rgba(18,24,41,.92) 42%);
+  }
+  .kicker { margin: 0 0 6px; font-size: 12px; letter-spacing: .24em; color: var(--accent-2); }
+  h1 { margin: 0 0 12px; font-size: 34px; line-height: 1.25; }
+  .lead { margin: 0; color: var(--muted); font-size: 15px; }
+  .lead code, td code, .note code { color: var(--accent); background: var(--code); padding: 2px 6px; border-radius: 5px; font-size: .92em; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+  .links a {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 9px 14px; border-radius: 999px;
+    border: 1px solid rgba(122,162,255,.45);
+    background: rgba(122,162,255,.12);
+    color: var(--text); text-decoration: none; font-size: 14px;
+  }
+  .links a:hover { background: rgba(122,162,255,.24); }
+  .hero-art { width: 100%; height: auto; }
+  section {
+    margin-top: 26px; padding: 26px 28px;
+    border: 1px solid var(--line); border-radius: 18px; background: var(--panel);
+  }
+  h2 { margin: 0 0 14px; font-size: 21px; }
+  h2 span { color: var(--accent); margin-right: 8px; }
+  p { margin: 0 0 12px; color: var(--muted); }
+  .tree {
+    margin: 0; padding: 18px 20px; overflow-x: auto;
+    background: var(--code); border: 1px solid var(--line); border-radius: 12px;
+    color: #cfe0ff; font-family: Consolas, "Cascadia Mono", monospace; font-size: 13.5px; line-height: 1.75;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+  th:first-child { border-top-left-radius: 10px; }
+  th:last-child { border-top-right-radius: 10px; }
+  td:first-child { width: 34%; }
+  td:nth-child(2) { width: 26%; }
+  tr:last-child td { border-bottom: none; }
+  .tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.req { color: var(--accent-2); border-color: rgba(98,212,196,.45); }
+  .tag.opt { color: var(--warn); border-color: rgba(240,185,91,.45); }
+  .note { border-color: rgba(240,185,91,.35); background: linear-gradient(160deg, rgba(240,185,91,.08), var(--panel) 45%); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .mini { padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); }
+  .mini h3 { margin: 0 0 6px; font-size: 15px; }
+  .mini p { margin: 0; font-size: 13.5px; }
+  ul { margin: 0 0 6px; padding-left: 20px; color: var(--muted); }
+  li { margin: 4px 0; }
+  footer { margin-top: 28px; text-align: center; color: var(--muted); font-size: 12.5px; }
+  @media (max-width: 760px) {
+    .hero { grid-template-columns: 1fr; padding: 24px; }
+    .hero-art { max-width: 220px; }
+    .grid2 { grid-template-columns: 1fr; }
+    main { width: calc(100% - 24px); padding-top: 28px; }
+    section { padding: 20px; }
+    td:first-child, td:nth-child(2) { width: auto; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <p class="kicker">LUNAR ASTRAL AGENTS · 首次启动引导</p>
+      <h1>模型文件下载指南</h1>
+      <p class="lead">
+        启动时没有找到 <code>local_data/models</code>，程序已经建好空的目录骨架。
+        按下面的清单从官网下载模型，放进对应文件夹后重启程序即可。
+      </p>
+      <div class="links">
+        <a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noopener">llama.cpp Releases</a>
+        <a href="https://github.com/leejet/stable-diffusion.cpp/releases" target="_blank" rel="noopener">stable-diffusion.cpp Releases</a>
+        <a href="https://www.modelscope.cn/models" target="_blank" rel="noopener">ModelScope 模型库</a>
+      </div>
+    </div>
+    <svg class="hero-art" viewBox="0 0 260 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="模型文件下载到本地目录">
+      <defs>
+        <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color="#7aa2ff" stop-opacity=".9"/>
+          <stop offset="1" stop-color="#62d4c4" stop-opacity=".75"/>
+        </linearGradient>
+      </defs>
+      <circle cx="130" cy="66" r="46" fill="none" stroke="url(#g1)" stroke-width="1.5" stroke-dasharray="4 6"/>
+      <path d="M112 55h36a10 10 0 0 1 10 10v4h4a14 14 0 0 1 0 28h-58a14 14 0 0 1 0-28h4v-4a10 10 0 0 1 10-10z" fill="rgba(122,162,255,.14)" stroke="url(#g1)" stroke-width="1.6"/>
+      <path d="M130 70v26m0 0-9-9m9 9 9-9" fill="none" stroke="#e8edf7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M58 138h144l-14 34H72z" fill="rgba(98,212,196,.12)" stroke="url(#g1)" stroke-width="1.4"/>
+      <path d="M58 138l14-12h116l14 12" fill="none" stroke="url(#g1)" stroke-width="1.4"/>
+      <path d="M86 152h88M92 162h76" stroke="#9aa8c0" stroke-width="1.2" stroke-linecap="round"/>
+    </svg>
+  </header>
+
+  <section>
+    <h2><span>01</span>目录结构</h2>
+    <p>所有模型都放在程序根目录的 <code>local_data/models</code> 下。目录名区分大小写，请照抄。</p>
+    <pre class="tree">local_data/
+└─ models/
+   ├─ models.ini                    ← 模型清单（随发行包提供，文件名必须与它一致）
+   ├─ llama.cpp/                    ← llama-server.exe 与运行库
+   ├─ stable_diffusion.cpp/         ← sd-cli.exe 与运行库
+   ├─ primary_reasoning/            ← 主对话模型 + 草稿模型 + 多模态投影
+   ├─ light_reasoning/              ← 轻量检索 / 摘要模型
+   ├─ text_embedding/               ← 记忆库嵌入模型
+   ├─ audio_transcriber/            ← 语音识别模型
+   ├─ music_generation/             ← 音乐生成模型 + fluidsynth + 音色库
+   ├─ painter/                      ← 绘图扩散模型 / VAE / 提示词精炼 / 超分
+   ├─ broadcaster/                  ← 语音合成模型、词典与引擎 DLL
+   ├─ bedrock/                      ← 月岩人物渲染资源（可选）
+   ├─ live2d/                       ← Live2D 人物资源（可选）
+   ├─ webm/                         ← 动图人物资源（可选）
+   └─ gif/                          ← 动图人物资源（可选）</pre>
+  </section>
+
+  <section>
+    <h2><span>02</span>推理运行时</h2>
+    <p>先下载两个运行时压缩包，解压后把可执行文件和同目录的 DLL 一起复制进去。</p>
+    <table>
+      <thead><tr><th>文件</th><th>放到</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>llama-server.exe</code> 及同目录 DLL</td>
+          <td><code>models/llama.cpp/</code></td>
+          <td>来自 llama.cpp Releases，选 Windows x64 构建；CUDA / Vulkan 版本按本机显卡选择。<span class="tag req">必需</span></td>
+        </tr>
+        <tr>
+          <td><code>sd-cli.exe</code> 及同目录 DLL</td>
+          <td><code>models/stable_diffusion.cpp/</code></td>
+          <td>来自 stable-diffusion.cpp Releases，用于绘图。<span class="tag req">必需</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span>03</span>对话、记忆与语音识别模型</h2>
+    <p>这些 GGUF 文件与 <code>models.ini</code> 中的路径一一对应。文件名不一致时请改名，或同步修改 models.ini。</p>
+    <table>
+      <thead><tr><th>文件</th><th>放到</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td><code>gemma-4-12B-it-qat-UD-Q4_K_XL.gguf</code></td><td><code>models/primary_reasoning/</code></td><td>主对话模型（多模态）<span class="tag req">必需</span></td></tr>
+        <tr><td><code>mtp-gemma-4-12B-it.gguf</code></td><td><code>models/primary_reasoning/</code></td><td>推测解码草稿模型</td></tr>
+        <tr><td><code>mmproj-BF16.gguf</code></td><td><code>models/primary_reasoning/</code></td><td>多模态投影模型</td></tr>
+        <tr><td><code>Qwen3-0.6B-UD-Q4_K_XL.gguf</code></td><td><code>models/light_reasoning/</code></td><td>检索词提炼、网页摘要、文献扫描</td></tr>
+        <tr><td><code>Qwen3-Embedding-0.6B-Q8_0.gguf</code></td><td><code>models/text_embedding/</code></td><td>记忆库向量嵌入</td></tr>
+        <tr><td><code>Qwen3-ASR-0.6B-Q8_0.gguf</code></td><td><code>models/audio_transcriber/</code></td><td>语音识别</td></tr>
+        <tr><td><code>mmproj-Qwen3-ASR-0.6B-Q8_0.gguf</code></td><td><code>models/audio_transcriber/</code></td><td>语音识别投影模型</td></tr>
+        <tr><td><code>midi-llm-1b-q4_k_m.gguf</code></td><td><code>models/music_generation/</code></td><td>音乐旋律生成</td></tr>
+        <tr><td><code>fluidsynth.exe</code></td><td><code>models/music_generation/fluidsynth/</code></td><td>MIDI 渲染器</td></tr>
+        <tr><td><code>general.sf2</code></td><td><code>models/music_generation/soundfonts/</code></td><td>演奏音色库</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span>04</span>绘图模型</h2>
+    <p>绘图需要在 <code>painter.yaml</code> 里选一套方案；默认方案引用的文件如下。</p>
+    <table>
+      <thead><tr><th>文件</th><th>放到</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td><code>qwen-image-2.1-Q4_K_M.gguf</code></td><td><code>models/painter/</code></td><td>扩散主模型<span class="tag req">必需</span></td></tr>
+        <tr><td><code>Qwen3-VL-8B-Instruct-Q4_K_M.gguf</code></td><td><code>models/painter/</code></td><td>提示词精炼模型<span class="tag req">必需</span></td></tr>
+        <tr><td><code>qwen_image_2.1_vae_bf16.safetensors</code></td><td><code>models/painter/</code></td><td>变分模型（VAE）<span class="tag req">必需</span></td></tr>
+        <tr><td><code>4x-AnimeSharp.pth</code></td><td><code>models/painter/</code></td><td>4 倍超分辨率<span class="tag opt">可选</span></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span>05</span>语音合成（TTS）</h2>
+    <p>三套引擎共用 <code>models/broadcaster/</code>。不用的引擎可以只放它自己的模型。</p>
+    <div class="grid2">
+      <div class="mini">
+        <h3>模型与词典</h3>
+        <ul>
+          <li><code>qwen3-tts-0.6b-q8_0.gguf</code> + <code>qwen3-tts-tokenizer-f16.gguf</code>（Qwen）</li>
+          <li><code>omnivoice-base-Q8_0.gguf</code> + <code>omnivoice-tokenizer-F32.gguf</code>（OmniVoice）</li>
+          <li><code>Kokoro-82M-v1.1-zh.onnx</code> + <code>tokenizer.json</code> + <code>pronunciation_dict.json</code>（Kokoro）</li>
+          <li><code>voices/</code>、<code>espeak/</code> 两个资源目录</li>
+        </ul>
+      </div>
+      <div class="mini">
+        <h3>引擎与运行库 DLL</h3>
+        <ul>
+          <li><code>qwen3tts.dll</code>、<code>omnivoice.dll</code>（程序自编译）</li>
+          <li><code>onnxruntime.dll</code>（Kokoro）</li>
+          <li><code>vulkan-1.dll</code>、<code>libgomp-1.dll</code>、<code>libwinpthread-1.dll</code></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span>06</span>人物渲染资源（可选）</h2>
+    <table>
+      <thead><tr><th>资源</th><th>放到</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>manifest.json</code> 及模型文件</td><td><code>models/bedrock/</code></td><td>月岩（Bedrock）渲染</td></tr>
+        <tr><td><code>setting.json</code> 及模型文件</td><td><code>models/live2d/</code></td><td>Live2D 渲染</td></tr>
+        <tr><td>WebM 动画文件</td><td><code>models/webm/</code></td><td>动图渲染</td></tr>
+        <tr><td>GIF / APNG / WebP 文件</td><td><code>models/gif/</code></td><td>动图渲染回退</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="note">
+    <h2>放好之后</h2>
+    <p>确认文件已经解压（不要保留压缩包），并且目录层级与上面的结构一致，然后重启「星月智能」。程序会在启动时自动加载模型。</p>
+    <p>如果下载到的是其他量化版本，请把文件名改成 <code>models.ini</code> 中写的名字；也可以直接修改 <code>models.ini</code> 里的 <code>model</code> 路径。</p>
+    <p><code>models.ini</code> 由发行包提供、不随模型下载；若它也丢失了，请从发行包或更新包中恢复，否则 llama.cpp 无法按方案加载模型。</p>
+  </section>
+
+  <footer>星月智能 · Lunar Harness · 本页由程序首次启动时生成，可随时删除，删除后不会自动重建。</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,79 @@
+# 星月智能 · 绘图配置（扁平结构）
+# 顶层 sd_* 等为扩散参数；其余对象键均视为模型方案，方案名可直接增删。
+
+# 是否允许运行扩散生成
+allow_diffusion: true
+
+# 默认启用的方案键名；null 时取排序后的第一个方案
+default_scheme: quality
+
+# 画图前显存守卫开关
+image_vram_guard: true
+
+# 画图显存守卫阈值（MiB）
+image_vram_guard_mib: 8192
+
+# 图生图提示词引导系数覆盖值（≤0 表示不覆盖）
+img2img_cfg: null
+
+# 图生图按参考图比例推导尺寸时的总像素预算上限（百万像素）
+pixel_budget_mp: null
+
+# 模型方案（键名即方案名，可自行增删）：扩散模型、变分模型与提示词分析模型必须成套匹配
+quality:
+  # 扩散模型文件路径
+  diffusion_model: ./local_data/models/painter/qwen-image-2.1-Q4_K_M.gguf
+  # 方案显示名；空则用方案键名
+  label: 质量优先
+  # 提示词精炼模型文件路径
+  prompt_analysis_model: ./local_data/models/painter/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+  # 多模态提示分析模型路径（可空）
+  prompt_mmproj_model: null
+  # 4x 超分辨率模型路径（可空）
+  real_esrgan_model: ./local_data/models/painter/4x-AnimeSharp.pth
+  # 方案推荐步数；0 沿用 sd_steps
+  steps: 40
+  # 变分模型（VAE）文件路径
+  variational_model: ./local_data/models/painter/qwen_image_2.1_vae_bf16.safetensors
+
+# 扩散模型启用 flash attention
+sd_diffusion_fa: true
+
+# Flow shift；0 表示自动
+sd_flow_shift: 0
+
+# 默认图片边长（像素）
+sd_image_size: 1024
+
+# 显存预算（GiB，字符串写法如 "9"；null 自动决策）
+sd_max_vram: null
+
+# sd.cpp 权重内存卸载模式：auto / always / off
+sd_offload_to_cpu: always
+
+# 采样器；auto 由 sd.cpp 按模型选择
+sd_sampler: auto
+
+# 调度器；auto 由 sd.cpp 按模型选择
+sd_scheduler: auto
+
+# 默认采样步数（方案内 steps 为 0 时使用）
+sd_steps: 40
+
+# 提示词编码模型放到 CPU 运行，省显存
+sd_te_on_cpu: true
+
+# VAE 解码后端：auto（放不进显存就转 CPU）/ gpu / cpu；null 用默认
+sd_vae_backend: null
+
+# VAE 使用 GPU direct conv；null 用默认
+sd_vae_conv_direct: null
+
+# VAE 分片重叠比例（0 用默认 0.5）
+sd_vae_tile_overlap: 0
+
+# VAE 分片尺寸（如 64x64；null 用默认 32x32）
+sd_vae_tile_size: null
+
+# VAE 分片解码：off / always / auto
+sd_vae_tiling: "off"

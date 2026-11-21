@@ -1,0 +1,1565 @@
+package com.lunarharness.mobile;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.text.InputType;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.util.Locale;
+
+/**
+ * 星月智能 Android 主界面。
+ *
+ * 纯原生实现，不再内嵌 WebView 与任何人物渲染引擎：
+ * - 启动默认直接进入悬浮窗（人物渲染只由悬浮窗负责）；
+ * - 主页面是原生参数设置页，视觉与聊天页共用 QQNT 令牌与本地壁纸；
+ * - 聊天窗口是独立的原生消息界面（{@link ChatActivity}）。
+ */
+public final class MainActivity extends Activity {
+
+    /** 聊天页「悬浮」入口：回到本页并直接进入悬浮窗。 */
+    static final String EXTRA_ENTER_FLOATING = "enter_floating";
+
+    private static final String TAG = "LunarMobile";
+    private static final int REQUEST_AUDIO_PERMISSION = 1002;
+    private static final int REQUEST_QR_SCAN = 1003;
+    private static final int REQUEST_SCREEN_CAPTURE = 1005;
+    private static final int REQUEST_SETTINGS_CAMERA = 1007;
+    private static final int REQUEST_NOTIFICATIONS = 1008;
+    private static final int REQUEST_AVATAR = 1009;
+    private static final int REQUEST_WALLPAPER = 1010;
+
+    private FrameLayout root;
+    private ImageView wallpaper;
+    private ScrollView scroll;
+    private LinearLayout content;
+    private TextView connectionBanner;
+    private LocalGateway gateway;
+
+    private EditText nameInput;
+    private ImageView avatarView;
+    private ImageView heroAvatar;
+    private TextView identityStatus;
+    private EditText backendInput;
+    private EditText relayInput;
+    private EditText relayKeyInput;
+    private TextView connectionStatus;
+    private TextView micStatus;
+    private TextView overlayStatus;
+    private TextView cameraStatus;
+    private TextView notificationStatus;
+    private LinearLayout backgroundRow;
+
+    private FloatingVoiceWindow floatingWindow;
+    private FloatingSession session;
+    private boolean floatingMode;
+    /** 等待用户授予悬浮窗权限后自动进入悬浮模式。 */
+    private boolean pendingFloatingRequest;
+    /** 刚进入悬浮窗、尚未真正退到后台：避免 onResume 立刻把悬浮模式关掉。 */
+    private boolean floatingLaunchPending;
+    /** 等待麦克风授权后开始原生语音通话。 */
+    private boolean pendingVoiceStart;
+    /** 屏幕截图授权期间临时阻止 onResume 退出悬浮模式。 */
+    private boolean suppressFloatingExit;
+    private int projectionResultCode;
+    private Intent projectionData;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        CrashLog.install(this);
+        LunarTheme.applyStatusBar(getWindow(), this);
+        gateway = LocalGateway.ensure(this);
+        RemoteBridge.get().refresh(this);
+        buildUi();
+
+        if (isConfigured() && Settings.canDrawOverlays(this)) {
+            startFloating();
+        } else if (isConfigured()) {
+            Toast.makeText(this, "请允许「显示在其他应用上层」，之后可在设置页进入悬浮窗",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean isConfigured() {
+        return !BackendConfig.get(this).isEmpty() || BackendConfig.remoteEnabled(this);
+    }
+
+    // ==== 界面 ====
+
+    private void buildUi() {
+        root = new FrameLayout(this);
+        root.setBackgroundColor(LunarTheme.appBg(this));
+        setContentView(root);
+
+        wallpaper = new ImageView(this);
+        wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        root.addView(wallpaper, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        View scrim = new View(this);
+        scrim.setBackground(LunarTheme.scrimDrawable(this));
+        root.addView(scrim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        root.addView(scroll, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 20),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 28));
+        scroll.addView(content);
+
+        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        heroParams.bottomMargin = LunarTheme.dp(this, 12);
+        content.addView(buildTitle(), heroParams);
+        addCard(buildIdentityCard());
+        addCard(buildConnectionCard());
+        addCard(buildSystemCard());
+        addCard(buildFloatingCard());
+        addCard(buildAppearanceCard());
+        addCard(buildGuideCard());
+        content.addView(buildFooter());
+
+        createConnectionBanner();
+        applyWallpaper();
+        refreshIdentity();
+        refreshConnection();
+        refreshPermissions();
+    }
+
+    private void addCard(View view) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = LunarTheme.dp(this, 12);
+        content.addView(view, params);
+    }
+
+    private View buildTitle() {
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 14),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 14));
+        hero.setBackground(LunarTheme.roundStroke(this, LunarTheme.panelTranslucent(this), 16,
+                LunarTheme.line(this)));
+        hero.setElevation(LunarTheme.dp(this, 1));
+
+        ImageView avatar = new ImageView(this);
+        int size = LunarTheme.dp(this, 48);
+        avatar.setImageBitmap(LunarTheme.circle(LunarTheme.memberAvatar(this, false), size));
+        heroAvatar = avatar;
+        hero.addView(avatar, new LinearLayout.LayoutParams(size, size));
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = LunarTheme.dp(this, 12);
+        hero.addView(text, textParams);
+
+        TextView title = new TextView(this);
+        title.setText("星月智能");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        title.setTextColor(LunarTheme.text1(this));
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        text.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("设置 · 人物只在悬浮窗渲染");
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        subtitle.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = LunarTheme.dp(this, 2);
+        text.addView(subtitle, subParams);
+
+        TextView version = new TextView(this);
+        version.setText("1.0.0");
+        version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        version.setTextColor(LunarTheme.accent(this));
+        version.setPadding(LunarTheme.dp(this, 9), LunarTheme.dp(this, 4),
+                LunarTheme.dp(this, 9), LunarTheme.dp(this, 4));
+        version.setBackground(LunarTheme.accentSoftPill(this));
+        hero.addView(version);
+        return hero;
+    }
+
+    private LinearLayout card(String title) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 14),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 16));
+        card.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 16,
+                LunarTheme.line(this)));
+        card.setElevation(LunarTheme.dp(this, 1));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headParams.bottomMargin = LunarTheme.dp(this, 12);
+        card.addView(head, headParams);
+
+        View dot = new View(this);
+        dot.setBackground(Icons.dot(this, LunarTheme.accent(this), LunarTheme.dp(this, 6)));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
+                LunarTheme.dp(this, 6), LunarTheme.dp(this, 6));
+        dotParams.rightMargin = LunarTheme.dp(this, 7);
+        head.addView(dot, dotParams);
+
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        heading.setTextColor(LunarTheme.text2(this));
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        heading.setLetterSpacing(0.06f);
+        head.addView(heading);
+        return card;
+    }
+
+    private TextView body(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        view.setTextColor(LunarTheme.text3(this));
+        view.setLineSpacing(LunarTheme.dp(this, 3), 1f);
+        return view;
+    }
+
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        view.setTextColor(LunarTheme.text2(this));
+        view.setPadding(LunarTheme.dp(this, 1), 0, 0, LunarTheme.dp(this, 5));
+        return view;
+    }
+
+    private TextView pill(String label, boolean primary) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(LunarTheme.dp(this, 15), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 15), LunarTheme.dp(this, 8));
+        if (primary) {
+            button.setTextColor(Color.WHITE);
+            button.setBackground(LunarTheme.accentPill(this));
+        } else {
+            button.setTextColor(LunarTheme.text1(this));
+            button.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 999,
+                    LunarTheme.line(this)));
+        }
+        return button;
+    }
+
+    private EditText field(String hint, String value) {
+        EditText input = new EditText(this);
+        input.setHint(hint);
+        input.setHintTextColor(LunarTheme.text3(this));
+        input.setTextColor(LunarTheme.text1(this));
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        input.setBackground(LunarTheme.roundStroke(this, LunarTheme.fieldBg(this), 12,
+                LunarTheme.line(this)));
+        input.setPadding(LunarTheme.dp(this, 13), LunarTheme.dp(this, 11),
+                LunarTheme.dp(this, 13), LunarTheme.dp(this, 11));
+        input.setText(value == null ? "" : value);
+        return input;
+    }
+
+    /** 带标题的输入项，统一间距与层级。 */
+    private void addLabeledField(LinearLayout card, String title, EditText field, boolean first) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        if (!first) block.setPadding(0, LunarTheme.dp(this, 12), 0, 0);
+        block.addView(label(title));
+        block.addView(field, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(block);
+    }
+
+    /** 标题 + 说明 + 右侧开关，保证所有开关停在同一列。 */
+    private void addSwitchRow(LinearLayout card, String title, String hint,
+                              boolean checked, android.widget.CompoundButton.OnCheckedChangeListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(LunarTheme.dp(this, 48));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.addView(row, rowParams);
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        row.addView(text, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        name.setTextColor(LunarTheme.text1(this));
+        text.addView(name);
+
+        TextView description = body(hint);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        descriptionParams.topMargin = LunarTheme.dp(this, 1);
+        text.addView(description, descriptionParams);
+
+        Switch toggle = new Switch(this);
+        toggle.setChecked(checked);
+        toggle.setOnCheckedChangeListener(listener);
+        int accent = LunarTheme.accent(this);
+        int trackOn = Icons.withAlpha(accent, 0x66);
+        int trackOff = Icons.withAlpha(LunarTheme.text3(this), 0x44);
+        android.content.res.ColorStateList thumbColors =
+                new android.content.res.ColorStateList(
+                        new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                        new int[]{accent, 0xFFFFFFFF});
+        android.content.res.ColorStateList trackColors =
+                new android.content.res.ColorStateList(
+                        new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                        new int[]{trackOn, trackOff});
+        toggle.setThumbTintList(thumbColors);
+        toggle.setTrackTintList(trackColors);
+        row.addView(toggle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** 分隔线：卡片内部行之间使用，避免整页都是大块留白。 */
+    private View divider() {
+        View line = new View(this);
+        line.setBackgroundColor(LunarTheme.line(this));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, LunarTheme.dp(this, 0.7f)));
+        params.topMargin = LunarTheme.dp(this, 12);
+        params.bottomMargin = LunarTheme.dp(this, 12);
+        line.setLayoutParams(params);
+        return line;
+    }
+
+    /** 可点击行：标题 + 说明 + 右侧箭头，用于入口与危险操作。 */
+    private View actionRow(String title, String hint, boolean danger, View.OnClickListener listener) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(LunarTheme.dp(this, 50));
+        row.setOnClickListener(listener);
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        row.addView(text, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        name.setTextColor(danger ? LunarTheme.danger(this) : LunarTheme.text1(this));
+        text.addView(name);
+
+        TextView description = body(hint);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        descriptionParams.topMargin = LunarTheme.dp(this, 1);
+        text.addView(description, descriptionParams);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setImageDrawable(Icons.get(this, Icons.Kind.CHEVRON,
+                danger ? LunarTheme.danger(this) : LunarTheme.text3(this)));
+        int size = LunarTheme.dp(this, 18);
+        row.addView(chevron, new LinearLayout.LayoutParams(size, size));
+        return row;
+    }
+
+    // ==== 身份 ====
+
+    private View buildIdentityCard() {
+        LinearLayout card = card("我的身份");
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(row);
+
+        avatarView = new ImageView(this);
+        avatarView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarView.setContentDescription("我的头像");
+        avatarView.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 999,
+                LunarTheme.line(this)));
+        int inset = LunarTheme.dp(this, 3);
+        avatarView.setPadding(inset, inset, inset, inset);
+        avatarView.setOnClickListener(v -> pickAvatar());
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(
+                LunarTheme.dp(this, 64), LunarTheme.dp(this, 64));
+        avatarParams.rightMargin = LunarTheme.dp(this, 14);
+        row.addView(avatarView, avatarParams);
+
+        LinearLayout nameColumn = new LinearLayout(this);
+        nameColumn.setOrientation(LinearLayout.VERTICAL);
+        row.addView(nameColumn, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        nameColumn.addView(label("我的称呼"));
+        nameInput = field("称呼", UserConfig.getUserName(this));
+        nameInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        nameInput.setHint("用于对话与消息气泡");
+        nameColumn.addView(nameInput);
+
+        card.addView(divider());
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(actions, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        addActionButton(actions, "保存称呼", true, v -> saveUserName());
+        addActionButton(actions, "更换头像", false, v -> pickAvatar());
+        addActionButton(actions, "聊天窗口", false, v -> openChatWindow());
+
+        identityStatus = body("");
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = LunarTheme.dp(this, 10);
+        card.addView(identityStatus, statusParams);
+
+        TextView warning = body("聊天窗口会按需拉取历史、TTS 与图片资源，流量高于纯悬浮窗。");
+        LinearLayout.LayoutParams warningParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        warningParams.topMargin = LunarTheme.dp(this, 6);
+        card.addView(warning, warningParams);
+        return card;
+    }
+
+    /** 身份卡片里三个等宽按钮，保证与「保存称呼 / 更换头像」平齐。 */
+    private void addActionButton(LinearLayout row, String label, boolean primary,
+                                 View.OnClickListener listener) {
+        TextView button = pill(label, primary);
+        button.setSingleLine(true);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (row.getChildCount() > 0) params.leftMargin = LunarTheme.dp(this, 8);
+        button.setLayoutParams(params);
+        button.setOnClickListener(listener);
+        row.addView(button);
+    }
+
+    private void refreshIdentity() {
+        String name = UserConfig.getUserName(this);
+        avatarView.setImageBitmap(LunarTheme.userAvatar(this, name, LunarTheme.dp(this, 64) * 2));
+        if (heroAvatar != null) {
+            int size = LunarTheme.dp(this, 48);
+            heroAvatar.setImageBitmap(LunarTheme.circle(LunarTheme.memberAvatar(this, false), size));
+        }
+        if (nameInput != null && !nameInput.hasFocus()) nameInput.setText(name);
+    }
+
+    private void saveUserName() {
+        String value = nameInput.getText().toString().trim();
+        UserConfig.setUserName(this, value);
+        refreshIdentity();
+        identityStatus.setText("称呼已保存，聊天与悬浮窗同步生效");
+        Toast.makeText(this, "称呼已保存", Toast.LENGTH_SHORT).show();
+        // 称呼换了就立即按新名字拉一次头像映射，避免继续显示上一个称呼的头像
+        Avatars.resetThrottle();
+        Avatars.refresh(this, changed -> {
+            if (changed && !isFinishing()) refreshIdentity();
+        });
+    }
+
+    private void pickAvatar() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(intent, "选择头像"), REQUEST_AVATAR);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "没有可用的图片选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleAvatarResult(Intent data) {
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null) return;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("无法读取图片");
+            Bitmap bitmap = BitmapFactory.decodeStream(in);
+            Bitmap squared = LunarTheme.centerCropSquare(bitmap, 160);
+            if (squared == null) throw new IOException("图片解码失败");
+            String name = UserConfig.getUserName(this);
+            if (!UserConfig.saveAvatar(this, name, squared)) throw new IOException("头像保存失败");
+            refreshIdentity();
+            identityStatus.setText("头像已保存，正在同步到其它端…");
+            uploadAvatar();
+        } catch (Exception e) {
+            identityStatus.setText("头像保存失败：" + readable(e));
+        }
+    }
+
+    /** 头像写入后端「用户名 → 地址」映射，让其它端显示同一张图。 */
+    private void uploadAvatar() {
+        final String name = UserConfig.getUserName(this);
+        final Bitmap bitmap = UserConfig.loadAvatar(this, name);
+        if (bitmap == null) return;
+        new Thread(() -> {
+            try {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
+                byte[] bytes = out.toByteArray();
+                String hash = sha256Hex(bytes);
+                String response = gateway.postFile("/file/write", bytes,
+                        "avatars/" + hash + ".jpg");
+                String relPath = "avatars/" + hash + ".jpg";
+                try {
+                    relPath = new org.json.JSONObject(response).optString("rel_path", relPath);
+                } catch (org.json.JSONException ignored) {
+                    // 响应不是 JSON 时按约定路径读取
+                }
+                String url = "/file/read/" + relPath;
+                org.json.JSONObject body = new org.json.JSONObject();
+                body.put("name", name);
+                body.put("url", url);
+                gateway.requestJson("/avatar/users", "PUT", body.toString());
+                UserConfig.setAvatarRemote(MainActivity.this, name, url);
+                runOnUiThread(() -> identityStatus.setText("头像已同步，其它端会显示同一张图"));
+            } catch (Exception e) {
+                runOnUiThread(() -> identityStatus.setText("头像已保存到本机，同步失败：" + readable(e)));
+            }
+        }, "lunar-avatar").start();
+    }
+
+    // ==== 连接 ====
+
+    private View buildConnectionCard() {
+        LinearLayout card = card("远程服务");
+
+        backendInput = field("例如 192.168.1.8:36794", BackendConfig.get(this));
+        addLabeledField(card, "局域网地址", backendInput, true);
+
+        relayInput = field("例如 wss://example.com/relay/ws", BackendConfig.getRelay(this));
+        addLabeledField(card, "远程桥接地址", relayInput, false);
+
+        relayKeyInput = field("与电脑端一致的身份密钥", BackendConfig.getRelayKey(this));
+        addLabeledField(card, "身份密钥", relayKeyInput, false);
+
+        card.addView(divider());
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.START);
+        card.addView(actions);
+
+        TextView save = pill("保存", true);
+        save.setOnClickListener(v -> saveConnection());
+        actions.addView(save);
+
+        TextView test = pill("测试连接", false);
+        LinearLayout.LayoutParams testParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        testParams.leftMargin = LunarTheme.dp(this, 8);
+        test.setLayoutParams(testParams);
+        test.setOnClickListener(v -> testConnection());
+        actions.addView(test);
+
+        TextView scan = pill("扫码", false);
+        LinearLayout.LayoutParams scanParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        scanParams.leftMargin = LunarTheme.dp(this, 8);
+        scan.setLayoutParams(scanParams);
+        scan.setOnClickListener(v -> {
+            try {
+                startActivityForResult(new Intent(this, QrScanActivity.class), REQUEST_QR_SCAN);
+            } catch (RuntimeException e) {
+                Toast.makeText(this, "无法启动相机", Toast.LENGTH_SHORT).show();
+            }
+        });
+        actions.addView(scan);
+
+        connectionStatus = body("");
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = LunarTheme.dp(this, 12);
+        card.addView(connectionStatus, statusParams);
+        return card;
+    }
+
+    private void refreshConnection() {
+        if (connectionStatus == null) return;
+        if (BackendConfig.remoteEnabled(this)) {
+            String text = RemoteBridge.get().statusText(this);
+            connectionStatus.setText("● " + text);
+            connectionStatus.setTextColor(text.contains("在线")
+                    ? LunarTheme.success(this) : LunarTheme.text3(this));
+            return;
+        }
+        String backend = BackendConfig.get(this);
+        if (!backend.isEmpty()) {
+            connectionStatus.setText("● 局域网模式：" + backend);
+            connectionStatus.setTextColor(LunarTheme.text3(this));
+            return;
+        }
+        connectionStatus.setText("● 尚未配置连接");
+        connectionStatus.setTextColor(LunarTheme.text3(this));
+    }
+
+    private void saveConnection() {
+        try {
+            String target = BackendConfig.normalize(backendInput.getText().toString());
+            String relay = BackendConfig.normalizeRelay(relayInput.getText().toString());
+            String key = relayKeyInput.getText().toString().trim();
+            String error = validate(target, relay, key);
+            if (error != null) {
+                connectionStatus.setText("● " + error);
+                connectionStatus.setTextColor(LunarTheme.danger(this));
+                return;
+            }
+            BackendConfig.set(this, target);
+            BackendConfig.setRelay(this, relay);
+            BackendConfig.setRelayKey(this, key);
+            connectionStatus.setText("● 已保存，正在应用连接…");
+            connectionStatus.setTextColor(LunarTheme.text3(this));
+            refreshConnection();
+            // 重连只做网络切换，放到后台线程，避免任何阻塞落到主线程
+            new Thread(() -> {
+                try {
+                    RemoteBridge.get().refresh(MainActivity.this);
+                } catch (Throwable e) {
+                    Log.e(TAG, "远程桥接重连失败", e);
+                }
+            }, "lunar-relay-save").start();
+            Toast.makeText(this, "连接设置已保存", Toast.LENGTH_SHORT).show();
+        } catch (Throwable e) {
+            // 保存失败必须留在设置页可见，不能让整页闪退
+            Log.e(TAG, "保存连接设置失败", e);
+            connectionStatus.setText("● 保存失败：" + readable(new Exception(e)));
+            connectionStatus.setTextColor(LunarTheme.danger(this));
+        }
+    }
+
+    private void testConnection() {
+        String target = BackendConfig.normalize(backendInput.getText().toString());
+        String relay = BackendConfig.normalizeRelay(relayInput.getText().toString());
+        String key = relayKeyInput.getText().toString().trim();
+        String error = validate(target, relay, key);
+        if (error != null) {
+            connectionStatus.setText(error);
+            return;
+        }
+        connectionStatus.setText("正在测试…");
+        if (!relay.isEmpty() && !key.isEmpty()) {
+            RemoteBridge.probe(relay, key, (ok, detail) -> runOnUiThread(() -> {
+                connectionStatus.setText(detail);
+                connectionStatus.setTextColor(ok ? LunarTheme.success(this) : LunarTheme.danger(this));
+            }));
+            return;
+        }
+        BackendProbe.run(target, (reachable, detail) -> runOnUiThread(() -> {
+            connectionStatus.setText(detail);
+            connectionStatus.setTextColor(reachable ? LunarTheme.success(this) : LunarTheme.danger(this));
+        }));
+    }
+
+    private static String validate(String backend, String relay, String key) {
+        if (backend.isEmpty() && (relay.isEmpty() || key.isEmpty())) {
+            return "请填写局域网地址，或同时填写远程桥接地址与身份密钥";
+        }
+        if (relay.isEmpty() != key.isEmpty()) {
+            return "远程桥接地址与身份密钥需要同时填写";
+        }
+        if (!relay.isEmpty() && !relay.startsWith("ws://") && !relay.startsWith("wss://")) {
+            return "远程桥接地址格式不正确，例如 wss://example.com/relay/ws";
+        }
+        return null;
+    }
+
+    // ==== 权限 ====
+
+    private View buildSystemCard() {
+        LinearLayout card = card("系统");
+        micStatus = permissionRow(card, "麦克风", "语音通话使用", "mic");
+        card.addView(divider());
+        overlayStatus = permissionRow(card, "悬浮窗", "显示人物与语音面板", "overlay");
+        card.addView(divider());
+        cameraStatus = permissionRow(card, "相机", "扫码连接使用", "camera");
+        card.addView(divider());
+        notificationStatus = permissionRow(card, "通知", "语音与截屏前台服务", "notification");
+        card.addView(divider());
+        card.addView(actionRow("系统应用设置", "权限、通知与电池优化",
+                false, v -> openAppSettings()));
+        card.addView(divider());
+        card.addView(actionRow("退出应用", "保留本地配置，结束当前进程",
+                true, v -> finishAffinity()));
+        return card;
+    }
+
+    private TextView permissionRow(LinearLayout card, String title, String hint, String kind) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(LunarTheme.dp(this, 46));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        card.addView(row, rowParams);
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        row.addView(text, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        name.setTextColor(LunarTheme.text1(this));
+        text.addView(name);
+
+        TextView description = body(hint);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        descriptionParams.topMargin = LunarTheme.dp(this, 1);
+        text.addView(description, descriptionParams);
+
+        TextView status = new TextView(this);
+        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.rightMargin = LunarTheme.dp(this, 10);
+        row.addView(status, statusParams);
+
+        TextView action = new TextView(this);
+        action.setText("去允许");
+        action.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        action.setTextColor(LunarTheme.accent(this));
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(LunarTheme.dp(this, 4), LunarTheme.dp(this, 6),
+                LunarTheme.dp(this, 4), LunarTheme.dp(this, 6));
+        action.setOnClickListener(v -> {
+            if (isPermissionGranted(kind)) openAppSettings();
+            else requestPermission(kind);
+        });
+        row.addView(action);
+        return status;
+    }
+
+    private boolean isPermissionGranted(String kind) {
+        switch (kind) {
+            case "mic":
+                return hasPermission(Manifest.permission.RECORD_AUDIO);
+            case "overlay":
+                return Settings.canDrawOverlays(this);
+            case "camera":
+                return hasPermission(Manifest.permission.CAMERA);
+            case "notification":
+                return notificationsGranted();
+            default:
+                return false;
+        }
+    }
+
+    private void refreshPermissions() {
+        if (micStatus == null) return;
+        boolean mic = hasPermission(Manifest.permission.RECORD_AUDIO);
+        boolean overlay = Settings.canDrawOverlays(this);
+        boolean camera = hasPermission(Manifest.permission.CAMERA);
+        boolean notifications = notificationsGranted();
+        updatePermissionLabel(micStatus, mic);
+        updatePermissionLabel(overlayStatus, overlay);
+        updatePermissionLabel(cameraStatus, camera);
+        updatePermissionLabel(notificationStatus, notifications);
+    }
+
+    private void updatePermissionLabel(TextView view, boolean granted) {
+        view.setText(granted ? "● 已允许" : "● 未允许");
+        view.setTextColor(granted ? LunarTheme.success(this) : LunarTheme.danger(this));
+    }
+
+    private void requestPermission(String kind) {
+        switch (kind) {
+            case "mic":
+                if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                            REQUEST_AUDIO_PERMISSION);
+                }
+                break;
+            case "overlay":
+                requestOverlayPermission();
+                break;
+            case "camera":
+                if (!hasPermission(Manifest.permission.CAMERA)) {
+                    requestPermissions(new String[]{Manifest.permission.CAMERA},
+                            REQUEST_SETTINGS_CAMERA);
+                }
+                break;
+            case "notification":
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && !hasPermission(Manifest.permission.POST_NOTIFICATIONS)) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            REQUEST_NOTIFICATIONS);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void requestOverlayPermission() {
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "当前系统不支持悬浮窗", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openAppSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法打开应用设置页", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean hasPermission(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean notificationsGranted() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
+                || hasPermission(Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    // ==== 悬浮窗设置 ====
+
+    private View buildFloatingCard() {
+        LinearLayout card = card("悬浮窗");
+
+        // 输入框不再提供开关：关掉它会让面板里的「文本对话」失去意义，因此输入框常驻
+        addSwitchRow(card, "显示发送按钮", "关闭后仍可输入，按键盘回车发送",
+                UserConfig.floatSendVisible(this), (button, checked) -> {
+                    UserConfig.setFloatSendVisible(this, checked);
+                    refreshFloatingComponents();
+                });
+
+        card.addView(divider());
+
+        TextView enter = pill("进入悬浮窗", true);
+        enter.setOnClickListener(v -> startFloating());
+        card.addView(enter, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView hint = body("长按人物打开面板，双击截图，拖动可移动位置。悬浮窗只负责人物与语音，消息记录在聊天窗口。");
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = LunarTheme.dp(this, 10);
+        card.addView(hint, hintParams);
+        return card;
+    }
+
+    private void refreshFloatingComponents() {
+        if (floatingWindow != null) floatingWindow.refreshComponents();
+    }
+
+    // ==== 外观 ====
+
+    private View buildAppearanceCard() {
+        LinearLayout card = card("外观");
+
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        backgroundRow = new LinearLayout(this);
+        backgroundRow.setOrientation(LinearLayout.HORIZONTAL);
+        scroller.addView(backgroundRow, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(scroller, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        renderWallpapers();
+
+        TextView hint = body("安装包只内置默认壁纸；点「添加」可从相册导入自己的壁纸，"
+                + "图片保存在本机，离线可用且不消耗桥接流量。");
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = LunarTheme.dp(this, 10);
+        card.addView(hint, hintParams);
+        return card;
+    }
+
+    private void renderWallpapers() {
+        backgroundRow.removeAllViews();
+        backgroundRow.addView(wallpaperItem("", "默认", false));
+        java.util.List<String> customs = UserConfig.wallpapers(this);
+        for (int index = 0; index < customs.size(); index++) {
+            backgroundRow.addView(wallpaperItem(customs.get(index), "壁纸 " + (index + 1), true));
+        }
+        backgroundRow.addView(wallpaperAddTile());
+    }
+
+    private View wallpaperItem(String key, String labelText, boolean deletable) {
+        boolean selected = key.equals(UserConfig.getBackgroundKey(this));
+        int width = LunarTheme.dp(this, 62);
+        int height = LunarTheme.dp(this, 88);
+
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        FrameLayout frame = new FrameLayout(this);
+        int border = Math.max(1, LunarTheme.dp(this, 1));
+        frame.setPadding(border, border, border, border);
+        frame.setBackground(selected
+                ? LunarTheme.roundStroke(this, LunarTheme.panel(this), 11, LunarTheme.accent(this))
+                : LunarTheme.round(this, LunarTheme.fieldBg(this), 11));
+        frame.setClipToOutline(true);
+
+        ImageView preview = new ImageView(this);
+        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        Bitmap thumb = key.isEmpty()
+                ? LunarTheme.assetBitmap(this, LunarTheme.DEFAULT_BACKGROUND_ASSET, LunarTheme.dp(this, 180))
+                : UserConfig.loadWallpaper(this, key, LunarTheme.dp(this, 180));
+        if (thumb != null) preview.setImageBitmap(thumb);
+        frame.addView(preview, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (deletable) {
+            TextView remove = new TextView(this);
+            remove.setText("×");
+            remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            remove.setTextColor(0xFFFFFFFF);
+            remove.setGravity(Gravity.CENTER);
+            remove.setBackground(LunarTheme.round(this, 0xB3000000, 999));
+            FrameLayout.LayoutParams removeParams = new FrameLayout.LayoutParams(
+                    LunarTheme.dp(this, 17), LunarTheme.dp(this, 17),
+                    Gravity.TOP | Gravity.END);
+            removeParams.topMargin = LunarTheme.dp(this, 3);
+            removeParams.rightMargin = LunarTheme.dp(this, 3);
+            remove.setOnClickListener(v -> {
+                UserConfig.deleteWallpaper(this, key);
+                renderWallpapers();
+                applyWallpaper();
+            });
+            frame.addView(remove, removeParams);
+        }
+
+        item.addView(frame, new LinearLayout.LayoutParams(width, height));
+
+        TextView label = new TextView(this);
+        label.setText(labelText);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextColor(selected ? LunarTheme.accent(this) : LunarTheme.text3(this));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelParams.topMargin = LunarTheme.dp(this, 5);
+        item.addView(label, labelParams);
+
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.rightMargin = LunarTheme.dp(this, 10);
+        item.setLayoutParams(params);
+        item.setOnClickListener(v -> {
+            UserConfig.setBackgroundKey(this, key);
+            renderWallpapers();
+            applyWallpaper();
+        });
+        return item;
+    }
+
+    private View wallpaperAddTile() {
+        int width = LunarTheme.dp(this, 62);
+        int height = LunarTheme.dp(this, 88);
+
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        FrameLayout frame = new FrameLayout(this);
+        frame.setBackground(LunarTheme.roundStroke(this, LunarTheme.fieldBg(this), 11,
+                LunarTheme.line(this)));
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(Icons.get(this, Icons.Kind.PLUS, LunarTheme.accent(this)));
+        int iconSize = LunarTheme.dp(this, 22);
+        frame.addView(icon, new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER));
+        item.addView(frame, new LinearLayout.LayoutParams(width, height));
+
+        TextView label = new TextView(this);
+        label.setText("添加");
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        label.setTextColor(LunarTheme.accent(this));
+        LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelParams.topMargin = LunarTheme.dp(this, 5);
+        item.addView(label, labelParams);
+
+        item.setOnClickListener(v -> pickWallpaper());
+        return item;
+    }
+
+    private void pickWallpaper() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(intent, "选择壁纸"), REQUEST_WALLPAPER);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "没有可用的图片选择器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void importWallpaper(Intent data) {
+        Uri uri = data == null ? null : data.getData();
+        if (uri == null) return;
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("无法读取图片");
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 1600) sample *= 2;
+            options.inSampleSize = sample;
+            Bitmap bitmap;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) throw new IOException("无法读取图片");
+                bitmap = BitmapFactory.decodeStream(in, null, options);
+            }
+            if (bitmap == null) throw new IOException("图片解码失败");
+            String key = UserConfig.importWallpaper(this, bitmap);
+            bitmap.recycle();
+            if (key.isEmpty()) throw new IOException("壁纸保存失败");
+            UserConfig.setBackgroundKey(this, key);
+            renderWallpapers();
+            applyWallpaper();
+            Toast.makeText(this, "壁纸已添加并应用", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "壁纸导入失败：" + readable(e), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void applyWallpaper() {
+        if (wallpaper == null) return;
+        Bitmap bitmap = LunarTheme.background(this, getResources().getDisplayMetrics().widthPixels);
+        if (bitmap != null) wallpaper.setImageBitmap(bitmap);
+    }
+
+    // ==== 聊天入口 ====
+
+    private void openChatWindow() {
+        if (!isConfigured()) {
+            Toast.makeText(this, "请先填写远程服务地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            startActivity(new Intent(this, ChatActivity.class));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法打开聊天窗口", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ==== 使用指南 ====
+
+    private View buildGuideCard() {
+        LinearLayout card = card("使用指南");
+        String[] steps = {
+                "在「远程服务」填写局域网地址，或填写远程桥接地址与身份密钥，保存后测试连接。",
+                "在「系统」中允许麦克风、悬浮窗与通知；相机仅扫码时需要。",
+                "点「进入悬浮窗」：人物只在这里渲染，长按打开面板，双击截图。",
+                "面板里可以调整大小、返回本页、开启语音通话与文本对话。",
+                "在「我的身份」中打开「聊天窗口」，查看完整历史、图片与语音。",
+                "称呼保存在本机；头像从服务器映射拉取并缓存，壁纸全部来自安装包。"
+        };
+        for (int index = 0; index < steps.length; index++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.TOP);
+
+            TextView badge = new TextView(this);
+            badge.setText(String.valueOf(index + 1));
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            badge.setTextColor(LunarTheme.accent(this));
+            badge.setGravity(Gravity.CENTER);
+            badge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            badge.setBackground(LunarTheme.accentSoftPill(this));
+            LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(
+                    LunarTheme.dp(this, 22), LunarTheme.dp(this, 22));
+            badgeParams.topMargin = LunarTheme.dp(this, 1);
+            badgeParams.rightMargin = LunarTheme.dp(this, 10);
+            row.addView(badge, badgeParams);
+
+            TextView step = body(steps[index]);
+            row.addView(step, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (index > 0) params.topMargin = LunarTheme.dp(this, 8);
+            card.addView(row, params);
+        }
+        return card;
+    }
+
+    private View buildFooter() {
+        TextView version = body("星月智能 Android 1.0.0 · 纯原生");
+        version.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = LunarTheme.dp(this, 8);
+        version.setLayoutParams(params);
+        return version;
+    }
+
+    // ==== 顶部连接提示 ====
+
+    private void createConnectionBanner() {
+        connectionBanner = new TextView(this);
+        connectionBanner.setTextColor(0xFFFFFFFF);
+        connectionBanner.setBackgroundColor(0xF2B3261E);
+        connectionBanner.setTextSize(12);
+        connectionBanner.setPadding(LunarTheme.dp(this, 12), LunarTheme.dp(this, 12),
+                LunarTheme.dp(this, 12), LunarTheme.dp(this, 12));
+        connectionBanner.setVisibility(View.GONE);
+        connectionBanner.setOnClickListener(v -> probeBackend());
+        root.addView(connectionBanner, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP));
+    }
+
+    private void probeBackend() {
+        if (connectionBanner == null) return;
+        if (BackendConfig.remoteEnabled(this)) {
+            connectionBanner.setVisibility(View.VISIBLE);
+            connectionBanner.setText(RemoteBridge.get().statusText(this));
+            connectionBanner.postDelayed(() -> {
+                if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
+            }, 6000);
+            return;
+        }
+        String backendUrl = BackendConfig.get(this);
+        if (backendUrl.isEmpty()) return;
+        connectionBanner.setVisibility(View.VISIBLE);
+        connectionBanner.setText("正在连接 " + backendUrl + " …");
+        BackendProbe.run(backendUrl, (reachable, detail) -> runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || connectionBanner == null) return;
+            if (reachable) {
+                connectionBanner.setVisibility(View.GONE);
+                return;
+            }
+            connectionBanner.setText(detail);
+            connectionBanner.setVisibility(View.VISIBLE);
+            connectionBanner.postDelayed(() -> {
+                if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
+            }, 8000);
+        }));
+    }
+
+    // ==== 悬浮窗 ====
+
+    private void startFloating() {
+        if (floatingMode || isFinishing()) return;
+        if (!isConfigured()) {
+            Toast.makeText(this, "请先在设置页填写远程服务地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            pendingFloatingRequest = true;
+            requestOverlayPermission();
+            Toast.makeText(this, "请允许「显示在其他应用上层」，返回后自动进入悬浮模式",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        pendingFloatingRequest = false;
+        floatingMode = true;
+        floatingLaunchPending = true;
+        if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
+
+        session = new FloatingSession(this, new SessionHost());
+        floatingWindow = new FloatingVoiceWindow(this, new WindowListener());
+        try {
+            floatingWindow.show();
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "悬浮窗启动失败，请检查悬浮窗权限", Toast.LENGTH_LONG).show();
+            exitFloatingMode(false);
+            return;
+        }
+        floatingWindow.setVoiceActive(false);
+        session.start();
+        Toast.makeText(this, "长按人物打开悬浮设置，双击截图，拖动可移动位置",
+                Toast.LENGTH_LONG).show();
+        root.post(() -> moveTaskToBack(true));
+    }
+
+    private void exitFloatingMode(boolean bringToFront) {
+        if (!floatingMode) return;
+        releaseFloating();
+        if (bringToFront) {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(intent);
+        }
+    }
+
+    private void releaseFloating() {
+        floatingMode = false;
+        floatingLaunchPending = false;
+        suppressFloatingExit = false;
+        if (session != null) {
+            session.stop();
+            session = null;
+        }
+        if (floatingWindow != null) {
+            floatingWindow.hide();
+            floatingWindow = null;
+        }
+        stopService(new Intent(this, VoiceForegroundService.class));
+        stopService(new Intent(this, ScreenCaptureService.class));
+    }
+
+    private final class WindowListener implements FloatingVoiceWindow.Listener {
+        @Override
+        public void onToggleVoice() {
+            toggleVoiceCall();
+        }
+
+        @Override
+        public void onCaptureScreen() {
+            captureScreen();
+        }
+
+        @Override
+        public void onReturnApp() {
+            exitFloatingMode(true);
+        }
+
+        @Override
+        public boolean onSendText(String text) {
+            FloatingSession current = session;
+            return current != null && current.sendText(text);
+        }
+    }
+
+    private final class SessionHost implements FloatingSession.Host {
+        @Override
+        public String localBaseUrl() {
+            return gateway == null ? null : gateway.baseUrl();
+        }
+
+        @Override
+        public void onState(String state) {
+            FloatingVoiceWindow window = floatingWindow;
+            if (window == null) return;
+            window.updateState(state);
+            FloatingSession current = session;
+            window.setVoiceActive(current != null && current.isVoiceEnabled());
+            if ("off".equals(state) || "error".equals(state)) {
+                stopService(new Intent(MainActivity.this, VoiceForegroundService.class));
+            }
+        }
+
+        @Override
+        public void onAgentState(String state) {
+            FloatingVoiceWindow window = floatingWindow;
+            if (window != null) window.showAgentState(state);
+        }
+    }
+
+    private void toggleVoiceCall() {
+        FloatingSession current = session;
+        FloatingVoiceWindow window = floatingWindow;
+        if (current == null || window == null) return;
+        if (current.isVoiceEnabled()) {
+            current.toggleVoice();
+            window.setVoiceActive(false);
+            return;
+        }
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            pendingVoiceStart = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQUEST_AUDIO_PERMISSION);
+            return;
+        }
+        startVoiceCall();
+    }
+
+    private void startVoiceCall() {
+        FloatingSession current = session;
+        FloatingVoiceWindow window = floatingWindow;
+        if (current == null || current.isVoiceEnabled()) return;
+        startVoiceService();
+        current.toggleVoice();
+        if (window != null) window.setVoiceActive(true);
+    }
+
+    private void startVoiceService() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(new Intent(this, VoiceForegroundService.class));
+            } else {
+                startService(new Intent(this, VoiceForegroundService.class));
+            }
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "麦克风前台服务启动失败", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ==== 截屏 ====
+
+    private void captureScreen() {
+        FloatingVoiceWindow window = floatingWindow;
+        if (window != null) window.showScreenshot();
+        if (projectionData != null) {
+            beginCapture(projectionResultCode, projectionData);
+            return;
+        }
+        MediaProjectionManager manager =
+                (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (manager == null) {
+            Toast.makeText(this, "当前系统不支持屏幕截图", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        suppressFloatingExit = true;
+        try {
+            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_CAPTURE);
+        } catch (RuntimeException e) {
+            suppressFloatingExit = false;
+            Toast.makeText(this, "无法发起截屏授权", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void beginCapture(int resultCode, Intent data) {
+        ScreenCaptureService.setCallback(this::handleCaptureResult);
+        FloatingVoiceWindow window = floatingWindow;
+        if (window != null) window.setVisible(false);
+        final Intent capture = ScreenCaptureService.createIntent(this, resultCode, data)
+                .setAction(ScreenCaptureService.ACTION_CAPTURE);
+        root.postDelayed(() -> {
+            try {
+                if (ScreenCaptureService.isReady()) {
+                    startService(new Intent(this, ScreenCaptureService.class)
+                            .setAction(ScreenCaptureService.ACTION_CAPTURE));
+                } else {
+                    startForegroundService(capture);
+                }
+            } catch (RuntimeException e) {
+                ScreenCaptureService.setCallback(null);
+                FloatingVoiceWindow current = floatingWindow;
+                if (current != null) current.setVisible(true);
+                Toast.makeText(this, "截屏服务启动失败", Toast.LENGTH_SHORT).show();
+            }
+        }, 220);
+    }
+
+    private void handleCaptureResult(String dataUrl) {
+        FloatingVoiceWindow current = floatingWindow;
+        if (current != null) {
+            current.setVisible(true);
+            current.showScreenshot();
+        }
+        if (dataUrl == null) {
+            projectionData = null;
+            Toast.makeText(this, "截屏失败，请再双击一次重新授权", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        byte[] jpeg;
+        try {
+            int comma = dataUrl.indexOf(',');
+            jpeg = android.util.Base64.decode(comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl,
+                    android.util.Base64.DEFAULT);
+        } catch (IllegalArgumentException e) {
+            Toast.makeText(this, "截屏数据异常", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        FloatingSession active = session;
+        if (active == null) {
+            Toast.makeText(this, "悬浮窗已退出，无法发送截图", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        active.sendScreenshot(jpeg);
+    }
+
+    private void prepareScreenCapture() {
+        final Intent prepare = ScreenCaptureService.createIntent(
+                        this, projectionResultCode, projectionData)
+                .setAction(ScreenCaptureService.ACTION_PREPARE);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(prepare);
+            } else {
+                startService(prepare);
+            }
+        } catch (RuntimeException e) {
+            projectionData = null;
+        }
+    }
+
+    private void returnToBackground() {
+        root.postDelayed(() -> moveTaskToBack(true), 260);
+        root.postDelayed(() -> suppressFloatingExit = false, 1000);
+    }
+
+    // ==== 生命周期 ====
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
+            intent.removeExtra(EXTRA_ENTER_FLOATING);
+            root.post(this::startFloating);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (floatingMode) {
+            exitFloatingMode(true);
+            return;
+        }
+        finish();
+    }
+
+    @Override
+    protected void onPause() {
+        floatingLaunchPending = false;
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingFloatingRequest) {
+            pendingFloatingRequest = false;
+            if (Settings.canDrawOverlays(this) && isConfigured()) {
+                root.post(this::startFloating);
+            } else if (isConfigured()) {
+                Toast.makeText(this, "悬浮窗权限尚未授予，可在设置页重新进入", Toast.LENGTH_SHORT).show();
+            }
+        } else if (floatingMode && !suppressFloatingExit && !floatingLaunchPending) {
+            exitFloatingMode(false);
+        }
+        refreshPermissions();
+        refreshConnection();
+        refreshIdentity();
+        // 头像以服务器映射为准：后台拉取一次，命中变化后再刷新界面
+        Avatars.refresh(this, changed -> {
+            if (changed && !isFinishing() && !isDestroyed()) refreshIdentity();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        releaseFloating();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        boolean granted = results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == REQUEST_AUDIO_PERMISSION) {
+            boolean startVoice = pendingVoiceStart;
+            pendingVoiceStart = false;
+            if (!granted) {
+                new AlertDialog.Builder(this)
+                        .setTitle("麦克风权限未开启")
+                        .setMessage("语音对话需要麦克风权限，请在「权限 → 麦克风」中允许后重试。")
+                        .setPositiveButton("去设置", (dialog, which) -> openAppSettings())
+                        .setNegativeButton("取消", null)
+                        .show();
+            } else if (startVoice) {
+                startVoiceCall();
+            }
+        }
+        refreshPermissions();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_AVATAR) {
+            if (resultCode == RESULT_OK && data != null) handleAvatarResult(data);
+            return;
+        }
+        if (requestCode == REQUEST_WALLPAPER) {
+            if (resultCode == RESULT_OK && data != null) importWallpaper(data);
+            return;
+        }
+        if (requestCode == REQUEST_SCREEN_CAPTURE) {
+            if (resultCode != RESULT_OK || data == null) {
+                Toast.makeText(this, "已取消截屏", Toast.LENGTH_SHORT).show();
+                returnToBackground();
+                return;
+            }
+            projectionResultCode = resultCode;
+            projectionData = data;
+            prepareScreenCapture();
+            returnToBackground();
+            Toast.makeText(this, "截屏授权已记录，之后双击人物可直接截取当前屏幕",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (requestCode == REQUEST_QR_SCAN) {
+            if (resultCode == RESULT_OK && data != null) {
+                String scanned = data.getStringExtra(QrScanActivity.EXTRA_RESULT);
+                if (scanned != null && !scanned.trim().isEmpty()) {
+                    String normalized = BackendConfig.normalize(scanned);
+                    backendInput.setText(normalized.isEmpty() ? scanned : normalized);
+                    connectionStatus.setText("已扫码填入局域网地址，记得保存");
+                }
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    // ==== 工具 ====
+
+    private static String sha256Hex(byte[] data) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+        StringBuilder builder = new StringBuilder(digest.length * 2);
+        for (byte value : digest) {
+            builder.append(String.format(Locale.ROOT, "%02x", value));
+        }
+        return builder.substring(0, 16);
+    }
+
+    private static String readable(Exception error) {
+        String message = error.getMessage();
+        return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
+    }
+}

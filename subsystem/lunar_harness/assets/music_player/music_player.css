@@ -1,0 +1,276 @@
+/* ============================================================
+   星月智能 · 共享音乐播放器样式（桌面端与移动端同一套视觉语言）
+   ============================================================ */
+
+.lunar-music-card {
+    --lunar-music-accent: var(--accent-color, #9d6bff);
+    --lunar-music-ink: var(--text-primary, #eef1ff);
+    --lunar-music-muted: var(--text-secondary, rgba(238, 241, 255, 0.68));
+    display: block;
+    margin: 8px 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-lg, 1rem);
+    background: var(--assistant-bubble, var(--glass-bg));
+    border: 1px solid var(--bubble-border, var(--glass-border));
+    box-shadow: var(--bubble-shadow, var(--shadow, none));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-sizing: border-box;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.lunar-music-card.is-clickable {
+    cursor: pointer;
+}
+
+.lunar-music-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* 封面：朴素低对比单色底，与标题区垂直居中 */
+.lunar-music-cover {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    display: inline-grid;
+    place-items: center;
+    border-radius: calc(var(--radius-lg, 1rem) - 6px);
+    border: 1px solid var(--bubble-border, var(--glass-border));
+    color: var(--lunar-music-muted);
+    font-size: 0.9rem;
+    background: var(--panel-header-bg, rgba(255, 255, 255, 0.08));
+}
+
+.lunar-music-main {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lunar-music-title {
+    min-width: 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+    color: var(--lunar-music-ink);
+}
+
+.lunar-music-title span {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* 收起/展开按钮：沿用卡片玻璃层，28×28 触控目标 */
+.lunar-music-collapse {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0;
+    border: 1px solid var(--glass-border);
+    border-radius: calc(var(--radius-lg, 1rem) - 8px);
+    background: transparent;
+    color: var(--lunar-music-muted);
+    font-size: 0.68rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lunar-music-collapse:hover {
+    background: var(--panel-header-bg, rgba(255, 255, 255, 0.08));
+    color: var(--lunar-music-ink);
+}
+
+.lunar-music-summary {
+    margin-top: 2px;
+    font-size: 0.66rem;
+    line-height: 1.35;
+    letter-spacing: 0.01em;
+    color: var(--lunar-music-muted);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.lunar-music-player {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+}
+
+/* 播放键：描边按钮，与主页面按钮风格一致 */
+.lunar-music-toggle {
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--glass-border);
+    border-radius: 50%;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--lunar-music-ink);
+    font-size: 0.82rem;
+    background: var(--glass-bg);
+    transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.lunar-music-toggle:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: var(--lunar-music-accent);
+    color: var(--lunar-music-accent);
+}
+
+.lunar-music-toggle:active:not(:disabled) {
+    transform: translateY(0) scale(0.98);
+}
+
+.lunar-music-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.lunar-music-wave {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 30px;
+    cursor: pointer;
+    border-radius: calc(var(--radius-lg, 1rem) - 8px);
+    background: transparent;
+    overflow: hidden;
+    touch-action: none;
+}
+
+.lunar-music-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.lunar-music-state {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0 10px;
+    text-align: center;
+    font-size: 0.68rem;
+    letter-spacing: 0.02em;
+    color: var(--lunar-music-muted);
+    pointer-events: none;
+}
+
+.lunar-music-card[data-state="loading"] .lunar-music-state,
+.lunar-music-card[data-state="audio-error"] .lunar-music-state,
+.lunar-music-card[data-state="empty"] .lunar-music-state {
+    display: flex;
+}
+
+.lunar-music-card[data-state="loading"] .lunar-music-canvas,
+.lunar-music-card[data-state="audio-error"] .lunar-music-canvas,
+.lunar-music-card[data-state="empty"] .lunar-music-canvas {
+    opacity: 0.35;
+}
+
+.lunar-music-notice {
+    margin-top: 5px;
+    font-size: 0.64rem;
+    line-height: 1.4;
+    color: var(--lunar-music-muted);
+    opacity: 0.8;
+}
+
+.lunar-music-times {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+    font-size: 0.6rem;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.04em;
+    color: var(--lunar-music-muted);
+}
+
+/* 折叠为迷你条：封面 + 歌名 + 播放键 + 展开按钮，保留同一播放器实例 */
+.lunar-music-card.is-collapsed {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 44px 8px 10px;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-head {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-cover {
+    width: 30px;
+    height: 30px;
+    border-radius: calc(var(--radius-lg, 1rem) - 10px);
+    font-size: 0.7rem;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-summary,
+.lunar-music-card.is-collapsed .lunar-music-times,
+.lunar-music-card.is-collapsed .lunar-music-notice,
+.lunar-music-card.is-collapsed .lunar-music-wave {
+    display: none;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-player {
+    flex: 0 0 auto;
+    margin-top: 0;
+    gap: 0;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-toggle {
+    width: 30px;
+    height: 30px;
+}
+
+.lunar-music-card.is-collapsed .lunar-music-collapse {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+/* 移动端窄屏：按比例压缩，不改变结构 */
+@media (max-width: 768px) {
+    .lunar-music-card {
+        padding: 10px 12px;
+    }
+
+    .lunar-music-cover {
+        width: 38px;
+        height: 38px;
+        font-size: 0.8rem;
+    }
+
+    .lunar-music-title {
+        font-size: 0.86rem;
+    }
+
+    .lunar-music-toggle {
+        width: 34px;
+        height: 34px;
+    }
+
+    .lunar-music-wave {
+        height: 26px;
+    }
+}

@@ -1,0 +1,216 @@
+package com.lunarharness.mobile;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 一条聊天记录。
+ *
+ * 字段与后端 database/messages.json 的 CachedMessage 一一对应，
+ * 实时推送（user_message / context / image）也只落到同一结构上，
+ * 因此历史与实时消息可以用同一套去重键对齐。
+ */
+final class ChatMessage {
+
+    /** 内容前缀：[群聊: X][用户: Y]: 正文；与网页端 parseSenderPrefix 规则一致。 */
+    private static final Pattern SENDER_PREFIX = Pattern.compile(
+            "^\\s*(?:\\[群聊[:：]\\s*([^\\]]*)\\])?\\s*\\[用户[:：]\\s*([^\\]]*)\\]\\s*[:：]\\s*");
+    private static final Pattern THINK_BLOCK = Pattern.compile("<think>[\\s\\S]*?</think>", Pattern.CASE_INSENSITIVE);
+
+    static final class Attachment {
+        String type = "";
+        String src = "";
+        String label = "";
+        String handle = "";
+        String text = "";
+        long size;
+    }
+
+    String id = "";
+    String role = "assistant";
+    String sender = "";
+    String sourceGroup = "";
+    String content = "";
+    String imageSrc = "";
+    String imageLabel = "";
+    String videoSrc = "";
+    String audio = "";
+    String musicTitle = "";
+    String musicSummary = "";
+    double musicDuration;
+    String fileRef = "";
+    String fileLabel = "";
+    long timestamp;
+    String status = "";
+    final List<String> categories = new ArrayList<>();
+    final List<Attachment> attachments = new ArrayList<>();
+
+    /** 展示身份：月华 / 琉璃 / 自己 / 其他用户名。 */
+    String displayName = "月华";
+    /** lunar / crystal / self / human。 */
+    String kind = "lunar";
+
+    static ChatMessage fromRecord(JSONObject record) {
+        ChatMessage message = new ChatMessage();
+        if (record == null) return message;
+        message.id = record.optString("id", "");
+        message.role = "user".equals(record.optString("role")) ? "user" : "assistant";
+        message.sender = record.optString("sender", "");
+        message.rawContent = record.optString("content", "");
+        message.imageSrc = record.optString("imageSrc", "");
+        message.imageLabel = record.optString("imageLabel", "");
+        message.audio = record.optString("audio", "");
+        message.musicTitle = record.optString("musicTitle", "");
+        message.musicSummary = record.optString("musicSummary", "");
+        message.musicDuration = record.optDouble("musicDuration", 0);
+        message.fileRef = record.optString("fileRef", "");
+        message.fileLabel = record.optString("fileLabel", "");
+        message.timestamp = record.optLong("timestamp", 0);
+        message.status = record.optString("status", "");
+        readCategories(record.optJSONArray("categories"), message.categories);
+        readAttachments(record.optJSONArray("attachments"), message);
+        message.applyPrefixes();
+        return message;
+    }
+
+    /** 仅在未经过前缀解析时保留的原始正文。 */
+    private String rawContent = "";
+
+    static ChatMessage assistantText(String text, String sender, String audio, boolean auto) {
+        ChatMessage message = new ChatMessage();
+        message.role = "assistant";
+        message.sender = sender == null ? "" : sender;
+        message.rawContent = text == null ? "" : text;
+        message.audio = audio == null ? "" : audio;
+        message.timestamp = System.currentTimeMillis();
+        if (!auto) message.categories.add("final");
+        message.applyPrefixes();
+        return message;
+    }
+
+    static ChatMessage userEcho(JSONObject data) {
+        ChatMessage message = fromRecord(data);
+        message.role = "user";
+        return message;
+    }
+
+    static ChatMessage image(String url, String label, boolean sticker) {
+        ChatMessage message = new ChatMessage();
+        message.role = "assistant";
+        message.imageSrc = url;
+        message.imageLabel = label == null || label.isEmpty() ? (sticker ? "表情包" : "图片") : label;
+        message.categories.add("image");
+        message.timestamp = System.currentTimeMillis();
+        message.applyPrefixes();
+        return message;
+    }
+
+    static ChatMessage music(JSONObject data) {
+        ChatMessage message = new ChatMessage();
+        message.role = "assistant";
+        message.sender = data.optString("sender", "");
+        message.musicTitle = data.optString("title", "月华演奏曲");
+        message.musicSummary = data.optString("summary", "");
+        message.musicDuration = data.optDouble("duration", 0);
+        message.audio = data.optString("audio", "");
+        message.categories.add("music");
+        message.timestamp = System.currentTimeMillis();
+        message.applyPrefixes();
+        return message;
+    }
+
+    private static void readCategories(JSONArray array, List<String> target) {
+        if (array == null) return;
+        for (int index = 0; index < array.length(); index++) {
+            String value = array.optString(index, "");
+            if (!value.isEmpty()) target.add(value);
+        }
+    }
+
+    private static void readAttachments(JSONArray array, ChatMessage message) {
+        if (array == null) return;
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject item = array.optJSONObject(index);
+            if (item == null) continue;
+            Attachment attachment = new Attachment();
+            attachment.type = item.optString("type", "");
+            attachment.src = item.optString("src", "");
+            attachment.label = item.optString("label", "");
+            attachment.handle = item.optString("handle", "");
+            attachment.text = item.optString("text", "");
+            attachment.size = item.optLong("size", 0);
+            if (!attachment.type.isEmpty()) message.attachments.add(attachment);
+        }
+    }
+
+    /** 去掉群聊 / 用户 / 助手自称前缀与思考块，并解析发言人。 */
+    private void applyPrefixes() {
+        String raw = rawContent == null ? "" : rawContent;
+        String senderName = sender;
+        String group = "";
+        Matcher matcher = SENDER_PREFIX.matcher(raw);
+        if (matcher.find()) {
+            if (matcher.group(1) != null) group = matcher.group(1).trim();
+            String captured = matcher.group(2);
+            if (senderName.isEmpty() && captured != null) senderName = captured.trim();
+            raw = raw.substring(matcher.end());
+        }
+        if (!"user".equals(role)) {
+            for (String member : new String[]{"月华", "琉璃"}) {
+                String prefix = member + "：";
+                if (raw.startsWith(prefix)) {
+                    raw = raw.substring(prefix.length());
+                    break;
+                }
+                String asciiPrefix = member + ":";
+                if (raw.startsWith(asciiPrefix)) {
+                    raw = raw.substring(asciiPrefix.length());
+                    break;
+                }
+            }
+            raw = THINK_BLOCK.matcher(raw).replaceAll("");
+        }
+        this.sender = senderName;
+        this.sourceGroup = group;
+        this.content = raw.trim();
+    }
+
+    /** 与网页端一致的去重键：角色 + 发送者 + 正文 + 媒体地址。 */
+    String dedupeKey() {
+        String media = !audio.isEmpty() ? audio
+                : !imageSrc.isEmpty() ? imageSrc
+                : !videoSrc.isEmpty() ? videoSrc
+                : !musicTitle.isEmpty() ? musicTitle
+                : fileRef;
+        return role + "\u0000" + sender + "\u0000" + content + "\u0000" + media;
+    }
+
+    /** 是否已经具备可渲染的内容。 */
+    boolean isEmpty() {
+        return content.isEmpty() && imageSrc.isEmpty() && videoSrc.isEmpty()
+                && attachments.isEmpty() && audio.isEmpty() && musicTitle.isEmpty()
+                && fileRef.isEmpty();
+    }
+
+    /** 按当前称呼解析展示身份与头像归属。 */
+    void resolveIdentity(String selfName) {
+        String name = !sender.isEmpty()
+                ? sender
+                : ("assistant".equals(role) ? "月华" : (selfName == null || selfName.isEmpty() ? "我" : selfName));
+        displayName = name;
+        if ("月华".equals(name)) {
+            kind = "lunar";
+        } else if ("琉璃".equals(name)) {
+            kind = "crystal";
+        } else if (name.equals(selfName == null || selfName.isEmpty() ? "我" : selfName)) {
+            kind = "self";
+        } else {
+            kind = "human";
+        }
+    }
+}

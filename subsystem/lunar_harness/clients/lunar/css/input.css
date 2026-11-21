@@ -1,0 +1,348 @@
+/* ============================================================
+ *  星月智能 · 消息终端（桌面端）— 输入区
+ * ============================================================ */
+
+.composer {
+	position: relative;
+	flex-shrink: 0;
+	padding: 8px 16px 12px;
+	border-top: 1px solid var(--qq-line);
+	background: var(--qq-bg-panel);
+	transition: padding-left var(--qq-dur) var(--qq-ease);
+}
+
+.composer-hint {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 0 4px 5px;
+	color: var(--qq-text-3);
+	font-size: 11px;
+	user-select: none;
+}
+
+.composer-hint i {
+	font-size: 10px;
+	color: var(--qq-accent);
+}
+
+.composer-row {
+	display: flex;
+	align-items: flex-end;
+	gap: 8px;
+	padding: 6px 6px 6px 8px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-lg);
+	background: var(--qq-bg-input);
+	transition: border-color var(--qq-dur) var(--qq-ease), box-shadow var(--qq-dur) var(--qq-ease);
+}
+
+.composer-row:focus-within {
+	border-color: var(--qq-accent-line);
+	box-shadow: 0 0 0 3px var(--qq-accent-soft);
+}
+
+.composer-tools {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+	padding-bottom: 2px;
+}
+
+.composer-tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-3);
+	font-size: 14px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+}
+
+.composer-tool:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-accent);
+}
+
+.composer-tool.recording {
+	background: rgba(255, 77, 79, 0.12);
+	color: var(--qq-danger);
+	animation: recordingPulse 1.1s ease-in-out infinite;
+}
+
+/* 等待月华回应 / TTS 播放结束：禁用收音时的提示态 */
+.composer-tool.waiting {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	animation: recordingPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes recordingPulse {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.55; }
+}
+
+.message-input {
+	flex: 1;
+	min-width: 0;
+	max-height: 168px;
+	padding: 6px 4px;
+	border: none;
+	background: transparent;
+	color: var(--qq-text-1);
+	font-size: var(--qq-fs-body);
+	line-height: 1.6;
+	resize: none;
+	outline: none;
+	overflow-y: auto;
+	scrollbar-width: thin;
+}
+
+.message-input::placeholder {
+	color: var(--qq-text-3);
+}
+
+.send-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	flex-shrink: 0;
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+	font-size: 14px;
+	cursor: pointer;
+	transition: filter var(--qq-dur) var(--qq-ease), opacity var(--qq-dur) var(--qq-ease);
+}
+
+.send-button:hover {
+	filter: brightness(1.05);
+}
+
+.send-button:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+/* ===== @ 提及菜单 ===== */
+.mention-menu {
+	position: absolute;
+	left: 20px;
+	bottom: calc(100% - 6px);
+	z-index: 40;
+	width: 220px;
+	padding: 4px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-elevated);
+	box-shadow: var(--qq-shadow-2);
+}
+
+.mention-menu[hidden] {
+	display: none;
+}
+
+.mention-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 7px 9px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.mention-item:hover,
+.mention-item.active {
+	background: var(--qq-accent-soft);
+}
+
+.mention-at {
+	color: var(--qq-accent);
+	font-weight: 600;
+}
+
+.mention-name {
+	font-weight: 500;
+}
+
+.mention-title {
+	margin-left: auto;
+	color: var(--qq-text-3);
+	font-size: 11px;
+}
+
+/* ===== 引用托盘 ===== */
+.quote-tray {
+	margin-bottom: 6px;
+	padding: 8px 10px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+}
+
+.quote-tray-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 5px;
+	color: var(--qq-text-2);
+	font-size: 12px;
+}
+
+.quote-tray-clear {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border: none;
+	border-radius: var(--qq-r-pill);
+	background: transparent;
+	color: var(--qq-text-3);
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.quote-tray-clear:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-danger);
+}
+
+.quote-tray-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.quote-chip {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	max-width: 320px;
+	padding: 5px 6px 5px 10px;
+	border-left: 3px solid var(--qq-accent);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-bg-panel);
+	font-size: 12px;
+}
+
+.quote-chip-sender {
+	flex-shrink: 0;
+	color: var(--qq-accent);
+	font-weight: 600;
+}
+
+.quote-chip-text {
+	min-width: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	color: var(--qq-text-2);
+}
+
+.quote-chip-remove {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--qq-text-3);
+	font-size: 10px;
+	cursor: pointer;
+}
+
+.quote-chip-remove:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-danger);
+}
+
+/* ===== 待发送附件 ===== */
+/* 气泡本体与浮动定位由 assets/styles/qqnt.css 的 .qq-file-bubbles / .qq-file-bubble 提供；
+   下面只保留文件引用胶囊复用的移除按钮。 */
+
+.pending-attachment-remove {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 18px;
+	height: 18px;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.5);
+	color: #fff;
+	font-size: 9px;
+	cursor: pointer;
+}
+
+/* ===== 文件引用胶囊 ===== */
+.file-refs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.file-refs[hidden] {
+	display: none;
+}
+
+.file-ref-pill,
+.file-ref-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 9px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.file-ref-name,
+.file-ref-chip-name {
+	max-width: 200px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.file-ref-chip-remove {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	border: none;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	font-size: 9px;
+	cursor: pointer;
+}

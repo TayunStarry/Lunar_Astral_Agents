@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<meta name="theme-color" content="#eef6fd">
+	<title>『 星月智能 』前端群聊</title>
+	<script>
+		// 响应式布局：页面尺寸恢复大屏时，自动切回电脑端 UI
+		(function () {
+			var MOBILE_BREAKPOINT = 768;
+			function checkViewport() {
+				if (window.innerWidth > MOBILE_BREAKPOINT) {
+					window.removeEventListener('resize', checkViewport);
+					window.location.replace('/');
+				}
+			}
+			checkViewport();
+			window.addEventListener('resize', checkViewport);
+		})();
+	</script>
+	<!-- 标准样式库 -->
+	<link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+	<link rel="stylesheet" href="/assets/multimedia_preview/styles.css">
+	<link rel="stylesheet" href="/assets/music_player/music_player.css">
+	<!-- 共享样式：设计令牌 + 组件 + 消息内容块 -->
+	<link rel="stylesheet" href="/assets/styles/tokens.css">
+	<link rel="stylesheet" href="/assets/styles/qqnt.css">
+	<link rel="stylesheet" href="/assets/styles/message-view.css">
+	<link rel="stylesheet" href="/assets/styles/background.css">
+	<!-- 标准脚本库 -->
+	<script src="/assets/multimedia_preview/script.js"></script>
+	<!-- 共享音乐播放器（后端推送音频 + 波形显示） -->
+	<script src="/assets/music_player/music_player.js"></script>
+	<!-- 项目私有样式 -->
+	<link rel="stylesheet" href="styles/variables.css">
+	<link rel="stylesheet" href="styles/base.css">
+	<link rel="stylesheet" href="styles/history.css">
+	<link rel="stylesheet" href="styles/input-area.css">
+	<link rel="stylesheet" href="styles/stage.css">
+	<!-- Markdown 渲染（与桌面端共用同一份依赖） -->
+	<script src="/assets/marked.min.js"></script>
+	<!-- 项目私有脚本 -->
+	<script src="./scripts/app.js" type="module"></script>
+</head>
+
+<body data-mode="chat">
+	<!-- 主容器：两种状态（聊天 / 桌宠）由 body[data-mode] 驱动 -->
+	<div class="app" id="mainContainerPanel" data-view="chat">
+		<!-- 顶部群聊信息栏 -->
+		<header class="m-head" id="mobileHeader">
+			<div class="m-head-title">
+				<div class="member-stack" aria-hidden="true">
+					<img class="qq-avatar" src="/assets/icon/icon_lunar.ico" alt="月华">
+					<img class="qq-avatar" src="/assets/icon/icon_crystal.ico" alt="琉璃">
+					<img class="qq-avatar" id="groupSelfAvatar" alt="我">
+				</div>
+				<div class="m-head-text">
+					<b>星月智能</b>
+					<span id="headStatus">3 人 · 月华 / 琉璃 / 我</span>
+				</div>
+			</div>
+			<div class="m-head-actions">
+				<button class="m-head-tool" type="button" data-mode="chat" title="聊天">
+					<i class="fas fa-comment"></i>
+				</button>
+				<button class="m-head-tool" type="button" data-mode="pet" title="桌宠">
+					<i class="fas fa-cat"></i>
+				</button>
+				<button class="m-head-tool android-only" type="button" id="floatingBtn" title="悬浮窗语音">
+					<i class="fas fa-window-restore"></i>
+				</button>
+				<button class="m-head-tool" id="backgroundBtn" type="button" title="外观设置">
+					<i class="fas fa-palette"></i>
+				</button>
+				<button class="m-head-avatar qq-avatar-btn" id="userAvatarBtn" type="button" title="更换我的头像">
+					<img class="qq-avatar qq-avatar--sm" id="userAvatarImg" alt="我的头像">
+				</button>
+			</div>
+		</header>
+
+		<!-- 人物渲染区：仅桌宠模式显示；聊天模式下隐藏但不卸载 iframe -->
+		<div class="m-stage" id="stageView">
+			<div class="renderer-wrapper" id="rendererWrapper">
+				<div class="renderer-container" id="rendererContainer">
+					<iframe id="rendererFrame"
+						data-src="/assets/lunar.rendering_engine/index.html?channel=lunar-astral-renderer&bus=0"
+						data-src-atlas="/assets/lunar.atlas_engine/index.html?channel=lunar-astral-renderer&bus=0"
+						data-src-live2d="/assets/lunar.live2d_engine/index.html?channel=lunar-astral-renderer&bus=0"
+						data-src-gif="/assets/lunar.gif_engine/index.html?channel=lunar-astral-renderer&bus=0"
+						allow="autoplay" title="月华人物引擎"></iframe>
+				</div>
+			</div>
+		</div>
+
+		<!-- 聊天 / 文本输出区 -->
+		<section class="history-view" id="historyView" aria-label="聊天记录" aria-hidden="false">
+			<div class="history-scroll" id="historyScroll">
+				<div class="history-status" id="historyStatus"></div>
+				<div class="history-list" id="historyList"></div>
+			</div>
+		</section>
+
+		<!-- 两态切换：聊天模式由顶部图标承担，该切换条仅在桌宠模式下浮动显示 -->
+		<nav class="mode-bar" id="modeBar" aria-label="界面状态">
+			<button class="mode-btn active" type="button" data-mode="chat">
+				<i class="fas fa-comment"></i><span>聊天</span>
+			</button>
+			<button class="mode-btn" type="button" data-mode="pet">
+				<i class="fas fa-cat"></i><span>桌宠</span>
+			</button>
+		</nav>
+
+		<!-- 底部输入区 -->
+		<div class="input-container" id="inputContainer">
+			<div class="qq-file-bubbles" id="filePreviewArea"></div>
+			<div class="mention-menu" id="mentionMenu" hidden></div>
+			<div class="input-wrapper">
+				<button class="btn-glass btn-voice" id="voiceBtn" title="开启连续语音对话">
+					<i class="fas fa-microphone"></i>
+				</button>
+				<textarea class="message-input" id="messageInput" placeholder="说点什么…（@ 可点名）" rows="1"
+					enterkeyhint="send" autocomplete="off"></textarea>
+				<input type="file" id="fileInput" multiple accept="*/*" hidden>
+				<button class="btn-glass btn-file" id="fileImportBtn" title="导入文件">
+					<i class="fas fa-paperclip"></i>
+				</button>
+				<button class="btn-glass btn-send" id="sendButton" title="消息发送" hidden>
+					<i class="fas fa-paper-plane"></i>
+				</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- 通用悬浮消息组件 -->
+	<div class="toast-container" id="toastContainer"></div>
+	<!-- 错误提示条 -->
+	<div class="error-toast" id="errorToast"></div>
+</body>
+
+</html>

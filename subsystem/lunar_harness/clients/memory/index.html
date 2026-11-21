@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>『 星月智能 』记忆库</title>
+    <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="styles/base.css">
+    <link rel="stylesheet" href="styles/cards.css">
+    <link rel="stylesheet" href="styles/editor.css">
+    <script type="module" src="js/app.js"></script>
+</head>
+
+<body>
+    <div class="background"></div>
+    <div class="glass-effect"></div>
+
+    <div class="app-shell">
+        <!-- ==== 顶栏 ==== -->
+        <header class="app-header">
+            <div class="brand">
+                <span class="brand-icon"><i class="fas fa-brain"></i></span>
+                <div class="brand-text">
+                    <span class="brand-name">记忆库</span>
+                    <span class="brand-sub">记忆内容管理</span>
+                </div>
+            </div>
+            <div class="header-actions">
+                <button id="refresh-btn" class="icon-btn" type="button" title="刷新">
+                    <i class="fas fa-rotate"></i>
+                </button>
+                <button id="theme-btn" class="icon-btn" type="button" title="切换深色模式">
+                    <i class="fas fa-circle-half-stroke"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- ==== 初级界面：记忆集合卡片 ==== -->
+        <main id="view-collections" class="panel view active">
+            <header class="panel-header">
+                <div class="panel-title">
+                    <h1>记忆集合</h1>
+                    <span id="collection-count" class="count-badge">0</span>
+                </div>
+                <button id="new-collection-btn" class="btn primary" type="button">
+                    <i class="fas fa-plus"></i><span>新建集合</span>
+                </button>
+            </header>
+            <div class="panel-body">
+                <div id="collection-loading" class="loading-state">
+                    <span class="spinner"></span><span>正在加载集合…</span>
+                </div>
+                <div id="collection-grid" class="collection-grid hidden"></div>
+                <div id="collection-empty" class="empty-state hidden">
+                    <i class="fas fa-folder-open"></i>
+                    <p>还没有记忆集合</p>
+                    <span>点击右上角「新建集合」，为记忆建立一个可管理的容器。</span>
+                </div>
+            </div>
+        </main>
+
+        <!-- ==== 次级界面：集合内条目 ==== -->
+        <main id="view-entries" class="panel view">
+            <header class="panel-header">
+                <div class="panel-title">
+                    <button id="back-btn" class="icon-btn" type="button" title="返回集合列表">
+                        <i class="fas fa-arrow-left"></i>
+                    </button>
+                    <h1 id="entries-title">集合</h1>
+                    <span id="entry-count" class="count-badge">0</span>
+                </div>
+                <button id="new-entry-btn" class="btn primary" type="button">
+                    <i class="fas fa-plus"></i><span>新增条目</span>
+                </button>
+            </header>
+            <div class="panel-body">
+                <div id="entry-loading" class="loading-state hidden">
+                    <span class="spinner"></span><span>正在加载条目…</span>
+                </div>
+                <div id="entry-grid" class="entry-grid hidden"></div>
+                <div id="entry-empty" class="empty-state hidden">
+                    <i class="fas fa-inbox"></i>
+                    <p>这个集合还没有条目</p>
+                    <span>点击「新增条目」，录入一段文本或上传一张图片。</span>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+</body>
+
+</html>

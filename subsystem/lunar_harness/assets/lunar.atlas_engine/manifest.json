@@ -1,0 +1,169 @@
+{
+  "assetBase": "atlas/",
+  "idle": {
+    "views": [
+      { "id": "front", "frame": "idle_S/default.webp", "blink": "idle_S/blink.webp", "weight": 0.3 },
+      { "id": "leftFront", "frame": "idle_SW/default.webp", "blink": "idle_SW/blink.webp", "weight": 0.18 },
+      { "id": "rightFront", "frame": "idle_SE/default.webp", "blink": "idle_SE/blink.webp", "weight": 0.18 },
+      { "id": "left", "frame": "idle_W/default.webp", "blink": "idle_W/blink.webp", "weight": 0.13 },
+      { "id": "right", "frame": "idle_E/default.webp", "blink": "idle_E/blink.webp", "weight": 0.13 }
+    ],
+    "activities": {
+      "chance": 0.25,
+      "group": "idle"
+    }
+  },
+  "groups": {
+    "idle": [
+      "idle_event/music.webp",
+      "idle_event/cake.webp",
+      "idle_event/burger.webp",
+      "idle_event/drink.webp",
+      "idle_event/sing.webp",
+      "idle_event/watermelon.webp",
+      "idle_event/chess.webp",
+      "idle_event/fruit_tea.webp",
+      "idle_event/hopscotch.webp",
+      "idle_event/mahjong.webp",
+      "idle_event/noodles.webp",
+      "idle_event/playing_cards.webp",
+      "idle_event/string_figure.webp",
+      "idle_event/swing.webp"
+    ],
+    "think": [
+      "think_event/pondering.webp",
+      "think_event/daydream.webp",
+      "think_event/inspiration.webp"
+    ],
+    "write": [
+      "write_event/writing.webp",
+      "write_event/notebook.webp",
+      "write_event/diary.webp"
+    ],
+    "draw": [
+      "draw_event/drawing.webp",
+      "draw_event/storyboard.webp",
+      "draw_event/comic.webp"
+    ],
+    "watch": [
+      "watch_event/photo.webp",
+      "watch_event/video.webp",
+      "watch_event/movie.webp"
+    ],
+    "network": [
+      "network_event/laptop.webp",
+      "network_event/browsing.webp",
+      "network_event/tablet.webp",
+      "network_event/hologram.webp"
+    ],
+    "reply": [
+      "reply_event/phone.webp",
+      "reply_event/sitting.webp",
+      "reply_event/tablet.webp"
+    ],
+    "screenshot": [
+      "screenshot_event/camera.webp",
+      "screenshot_event/framing.webp"
+    ],
+    "nap": [
+      "nap_event/dozing.webp",
+      "nap_event/sleeping.webp",
+      "nap_event/yawn.webp"
+    ],
+    "food": [
+      "idle_event/cake.webp",
+      "idle_event/burger.webp",
+      "idle_event/drink.webp",
+      "idle_event/watermelon.webp"
+    ],
+    "read": [
+      "read.webp"
+    ],
+    "music": [
+      "music.webp"
+    ],
+    "forum": [
+      "forum.webp"
+    ],
+    "lifted": [
+      "lifted.webp"
+    ]
+  },
+  "walk": {
+    "chance": 0.3,
+    "frames": 4,
+    "frameMs": 250,
+    "distanceRatio": 0.65,
+    "minDistanceRatio": 0.5,
+    "directions": [
+      {
+        "id": "S",
+        "dx": 0,
+        "dy": 1,
+        "frames": ["walk_S/S_1.webp", "walk_S/S_2.webp"]
+      },
+      {
+        "id": "SW",
+        "dx": -0.7071,
+        "dy": 0.7071,
+        "frames": ["walk_SW/SW_1.webp", "walk_SW/SW_2.webp", "walk_SW/SW_3.webp"]
+      },
+      {
+        "id": "W",
+        "dx": -1,
+        "dy": 0,
+        "frames": ["walk_W/W_1.webp", "walk_W/W_2.webp", "walk_W/W_3.webp", "walk_W/W_4.webp"]
+      },
+      {
+        "id": "NW",
+        "dx": -0.7071,
+        "dy": -0.7071,
+        "frames": ["walk_NW/NW_1.webp", "walk_NW/NW_2.webp"]
+      },
+      {
+        "id": "N",
+        "dx": 0,
+        "dy": -1,
+        "frames": ["walk_N/N_1.webp", "walk_N/N_2.webp", "walk_N/N_3.webp"]
+      },
+      {
+        "id": "NE",
+        "dx": 0.7071,
+        "dy": -0.7071,
+        "frames": ["walk_NE/NE_1.webp", "walk_NE/NE_2.webp", "walk_NE/NE_3.webp", "walk_NE/NE_4.webp"]
+      },
+      {
+        "id": "E",
+        "dx": 1,
+        "dy": 0,
+        "frames": ["walk_E/E_1.webp", "walk_E/E_2.webp", "walk_E/E_3.webp", "walk_E/E_4.webp"]
+      },
+      {
+        "id": "SE",
+        "dx": 0.7071,
+        "dy": 0.7071,
+        "frames": ["walk_SE/SE_1.webp", "walk_SE/SE_2.webp"]
+      }
+    ]
+  },
+  "actions": {
+    "thinking": { "group": "think", "label": "思考中" },
+    "dazing": { "group": "think", "label": "发呆" },
+    "message": { "group": "reply", "label": "发消息" },
+    "drawing": { "group": "draw", "label": "绘画中" },
+    "storyboard": { "group": "draw", "label": "分镜中" },
+    "searching": { "group": "network", "label": "搜索中" },
+    "screenshot": { "group": "screenshot", "label": "截图中" },
+    "sysop": { "group": "network", "label": "操作中" },
+    "coding": { "group": "write", "label": "写代码" },
+    "diary": { "group": "write", "label": "写日记" },
+    "watching": { "group": "watch", "label": "看视频" },
+    "napping": { "group": "nap", "label": "小憩" },
+    "reading": { "group": "read", "label": "阅读中" },
+    "eating": { "group": "food", "label": "吃东西" },
+    "music": { "group": "music", "label": "演奏中" },
+    "forum": { "group": "forum", "label": "逛论坛" },
+    "lifted": { "group": "lifted", "label": "移动中" }
+  }
+}
+  

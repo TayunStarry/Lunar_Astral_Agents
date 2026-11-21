@@ -1,0 +1,23 @@
+{
+	"folders": [
+		{
+			"name": "Lunar_Astral_Agents",
+			"path": "."
+		},
+		{
+			"name": "models",
+			"path": "../Chat_AI_Case/lmstudio/models"
+		},
+		{
+			"path": "C:/Users/196530/Downloads/DeepSeeek项目"
+		}
+	],
+	"settings": {
+		"powershell.cwd": "Lunar_Astral_Agents",
+		"npm-scripts.showStartNotification": false,
+		"java.configuration.updateBuildConfiguration": "interactive"
+	},
+	"trae": {
+		"workspaceId": "b4fd306142787a2bbdf49df57b0544c0"
+	}
+}

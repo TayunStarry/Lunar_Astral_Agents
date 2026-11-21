@@ -1,0 +1,127 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"time"
+
+	"LunarSubsystem/LunarHarness/app"
+	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/console"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/sound"
+	"LunarSubsystem/LunarHarness/server"
+)
+
+// main 程序唯一入口（Windows 上只有控制台形态）：
+// 先做单实例闸门，再接管 stdout 日志管线，随后走标准装配流程，
+// 最后以全屏 TUI 控制台承载日志视图、运行状态、智能体实况与运维功能，
+// 并由控制台代为打开前端群聊窗口（开发者模式下不自动弹出，窗口全关不退出控制台）。
+//
+// 框架定位是 Lunar Harness Flash：简单、快速、轻量。在有限显存与上下文预算下，
+// 优先保证记忆质量与功能覆盖，允许牺牲前缀缓存命中率——上下文里只放当下最有用的
+// 内容，而不是为了缓存复用常驻无关内容；代价是重复 prefill 与首 token 变慢。
+func main() {
+	flag.Parse()
+
+	// 单实例闸门：必须在装配任何子系统之前。
+	// Windows 允许同一端口被多个套接字绑定（Go 不再设置 SO_EXCLUSIVEADDRUSE），
+	// 重复启动时两个实例会同时「监听成功」——后启动者接管 HTTP 端口、两边各自拉起模型服务
+	// 并互抢端口，表现为「前端 404 → 前后端一起崩溃退出」，且因为没有可见提示而被当成崩溃。
+	ln, err := server.ListenInstance(config.BasicPort, config.AllowLAN)
+	if err != nil {
+		exitVisible(err.Error() + "\n  已有一个「星月智能」在运行：请勿重复启动。\n" +
+			"  如需并存多个实例，请用 -basic-port 指定不同端口。")
+	}
+	// 预绑定监听器交由 HTTP 服务复用（避免预检与正式绑定之间的竞态窗口）
+	server.SetPreboundListener(ln)
+
+	// 日志管线安装必须最早期：接管 stdout/stderr，启动期日志不逃逸到终端
+	console.Install()
+
+	// 构建版本号注入控制台：运行状态屏显示本次编译产物的版本。
+	// 自述文档里的版本是「年.第几天.时分」（如 2026.319.1031），直接显示既不可读
+	// 又与更新包的 tag 不同源；这里统一转成 vYYYY.MM.DD-HHMM 再交给控制台。
+	console.SetBuildVersion(beaconTag(server.DocsVersion()))
+
+	// 版本信标：启动时把本次构建版本写到 local_data/config/version.json。
+	// 这是主程序唯一与更新相关的动作——更新器只读该文件判断当前版本，
+	// 下载 / 安装 / 回滚全部由 subsystem/update_applier 独立完成。
+	if err := writeVersionBeacon(server.DocsVersion()); err != nil {
+		logger.Info("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
+	}
+
+	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置，并拦住会与自身服务撞车的端口。
+	// 实测教训：代理屏曾把「代理端口」提示写死为 36790——那正是模型服务端口（BasicPort+1）。
+	// 用户照提示填写后，HTTPS 代理（Windows 允许多端口绑定）接管了模型服务端口，程序自身
+	// 发往模型的请求打到 TLS 代理上，报 TLS 握手错误/连接重置/嵌入请求 EOF，连锁导致记忆库失败。
+	console.SetProxyDefaults(config.BasicPort, config.ProxyPort, map[int]string{
+		config.BasicPort: "Web 服务（前端与 API）",
+		config.ModelPort: "模型服务（llama-server）",
+	})
+
+	// HTTPS 桥接自动启动：由 system.auto_https_proxy 控制（默认关闭）。
+	// 开启后控制台首帧即用默认参数（BasicPort / ProxyPort / 首个本机 IP）启动代理，
+	// 代理屏仍可随时手动停止或改参数重启。
+	console.SetAutoProxyStart(config.AutoHTTPSProxy)
+
+	// 装配各子系统（传输层 / 人格层 / 引擎层 / HTTP 服务；日志经管线进入 TUI 视图）
+	app.Assemble()
+
+	// 前端管理钩子：在线探针与窗口唤起器注入 TUI 管理屏
+	app.WireTUIFrontendHooks()
+	app.WireTUIMaintenanceHook()
+
+	// 数据导出钩子：控制台「数据导出」屏据此把原始日志 / 智能体上下文落盘
+	app.WireTUIDataDumpHooks()
+
+	// 控制台观测与人工入口钩子：工具列表、核心智能实况计量、桌面操纵入口
+	app.WireTUIEngineHooks()
+
+	// 打开前端群聊窗口（/）。资源库与琉璃应用界面不再由后端启动，统一由前端按需打开。
+	// 开发者模式（system.developer 或 --developer）下**不主动弹出前端**：
+	// 调试时只看控制台即可，避免窗口抢占焦点、遮挡日志；
+	// 需要看页面时仍可在「运行状态」屏的前端窗口区块手动唤起（入口键 1）。
+	if config.Developer {
+		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口（可在控制台「运行状态」按 1 手动唤起）")
+	} else {
+		app.OpenFrontendChat()
+	}
+
+	// TUI 全屏控制台：阻塞直至用户退出（主菜单 x / Ctrl+C / 中断信号）
+	if err := console.Run(); err != nil {
+		logger.Error("LunarHarness", "TUI 控制台异常退出: %v", err)
+	}
+
+	// 控制台退出后优雅关闭全部子系统
+	app.GracefulShutdown("TUI 控制台已退出")
+
+	// 确保进程彻底退出（Windows 上 WebView2 COM 可能残留引用）
+	os.Exit(0)
+}
+
+// exitVisible 打印启动期致命错误并退出。
+//
+// 两条硬要求：
+//  1. 必须在 console.Install() **之前**调用——此后 stdout/stderr 会被日志管线接管，
+//     写出去的内容只会进 TUI 的环形缓冲，在控制台界面上永远看不到（这正是"窗口一闪
+//     就没了、完全不知道发生了什么"的成因）；
+//  2. 双击启动时控制台会随进程退出而关闭，因此要留出阅读时间，否则再清楚的原因也读不到。
+func exitVisible(msg string) {
+	fmt.Fprintf(os.Stderr, "\n[星月智能] 启动失败：%s\n\n", msg)
+	fmt.Fprintln(os.Stderr, "（本窗口将在 15 秒后自动关闭，按回车立即退出）")
+	// 端口被占用等服务级启动失败：日志管线尚未安装，直接同步播放失败音效
+	sound.FailureBlocking()
+	done := make(chan struct{})
+	go func() {
+		b := make([]byte, 1)
+		_, _ = os.Stdin.Read(b)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+	}
+	os.Exit(1)
+}

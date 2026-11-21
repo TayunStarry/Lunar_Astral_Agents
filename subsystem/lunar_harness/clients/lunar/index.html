@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>『 星月智能 』前端群聊</title>
+    <script>
+        // 响应式布局：页面尺寸达到小屏阈值时，自动切换至手机端适配 UI
+        (function () {
+            var MOBILE_BREAKPOINT = 768;
+            function checkViewport() {
+                if (window.innerWidth <= MOBILE_BREAKPOINT) {
+                    window.removeEventListener('resize', checkViewport);
+                    window.location.replace('/mobile/');
+                }
+            }
+            checkViewport();
+            window.addEventListener('resize', checkViewport);
+        })();
+    </script>
+    <!-- 标准样式库 -->
+    <link rel="stylesheet" href="/assets/multimedia_preview/styles.css">
+    <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="/assets/highlight/styles/github.css">
+    <link rel="stylesheet" href="/assets/music_player/music_player.css">
+    <!-- 统一设计令牌与共享组件（三端共用） -->
+    <link rel="stylesheet" href="/assets/styles/tokens.css">
+    <link rel="stylesheet" href="/assets/styles/qqnt.css">
+    <link rel="stylesheet" href="/assets/styles/message-view.css">
+    <link rel="stylesheet" href="/assets/styles/background.css">
+    <!-- 项目私有样式 -->
+    <link rel="stylesheet" href="css/layout.css">
+    <link rel="stylesheet" href="css/messages.css">
+    <link rel="stylesheet" href="css/input.css">
+    <link rel="stylesheet" href="css/controls.css">
+    <link rel="stylesheet" href="css/overlays.css">
+</head>
+
+<body>
+    <div class="app" id="appContainer">
+        <!-- ==== 最左侧导航栏：头像 / 入口 / 功能按钮 / 设置 ==== -->
+        <aside class="rail">
+            <button class="rail-user qq-avatar-btn" id="userAvatarBtn" type="button" title="点击更换我的头像">
+                <img class="qq-avatar qq-avatar--lg" id="userAvatarImg" alt="我的头像">
+            </button>
+
+            <nav class="rail-nav" aria-label="快捷入口">
+                <button class="rail-tool active" type="button" title="消息" aria-current="page">
+                    <i class="fas fa-comment-dots"></i>
+                </button>
+                <div class="rail-sep"></div>
+                <button class="rail-tool" data-surface="library" type="button" title="资源库">
+                    <i class="fas fa-layer-group"></i>
+                </button>
+                <button class="rail-tool" data-surface="memory" type="button" title="记忆库">
+                    <i class="fas fa-brain"></i>
+                </button>
+                <button class="rail-tool" data-surface="database" type="button" title="数据库">
+                    <i class="fas fa-database"></i>
+                </button>
+                <button class="rail-tool" data-surface="crystal" type="button" title="琉璃应用">
+                    <i class="fas fa-cubes"></i>
+                </button>
+                <div class="rail-sep"></div>
+                <button class="rail-tool active" id="voiceToggleBtn" type="button" aria-pressed="true" title="自动播放语音：开">
+                    <i class="fas fa-volume-up"></i>
+                </button>
+                <button class="rail-tool" id="searchToggleBtn" type="button" aria-expanded="false" title="搜索聊天信息">
+                    <i class="fas fa-search"></i>
+                </button>
+            </nav>
+
+            <div class="rail-foot">
+                <button class="rail-tool" id="cornerToggle" type="button" title="打开设置">
+                    <i class="fas fa-sliders"></i>
+                </button>
+            </div>
+        </aside>
+
+        <!-- ==== 对话主区 ==== -->
+        <section class="chat">
+            <header class="chat-head">
+                <div class="chat-peer">
+                    <div class="member-stack" id="groupAvatarStack" title="群成员：月华 / 琉璃 / 我">
+                        <img class="qq-avatar" src="/assets/icon/icon_lunar.ico" alt="月华">
+                        <img class="qq-avatar" src="/assets/icon/icon_crystal.ico" alt="琉璃">
+                        <img class="qq-avatar" id="groupSelfAvatar" alt="我">
+                    </div>
+                    <div class="chat-peer-meta">
+                        <span class="chat-peer-name">星月智能</span>
+                        <span class="chat-peer-status"><i class="qq-dot"></i> 3 人 · 月华 / 琉璃 / 我</span>
+                    </div>
+                </div>
+            </header>
+
+            <!-- 搜索条：默认收起，点击左侧导航栏搜索按钮展开 -->
+            <div class="chat-search" id="chatSearchBar" hidden>
+                <div class="search-box">
+                    <i class="fas fa-search search-icon"></i>
+                    <input id="searchInput" class="search-input" type="text" placeholder="搜索消息…" autocomplete="off" />
+                    <span class="search-count" id="searchCount" hidden></span>
+                    <button class="search-nav-btn" id="searchPrev" type="button" title="上一个匹配" hidden><i class="fas fa-chevron-up"></i></button>
+                    <button class="search-nav-btn" id="searchNext" type="button" title="下一个匹配" hidden><i class="fas fa-chevron-down"></i></button>
+                    <button class="search-clear" id="searchClear" type="button" title="清除搜索" hidden><i class="fas fa-times"></i></button>
+                </div>
+            </div>
+
+            <main class="message-area qq-scroll" id="messageArea" role="log" aria-live="polite">
+                <div class="empty-state" id="emptyState">
+                    <i class="fas fa-comment-dots"></i>
+                    <p class="empty-state-text">还没有消息</p>
+                    <p class="empty-state-subtext">连接后会在这里实时显示月华的回应</p>
+                </div>
+            </main>
+
+            <footer class="composer">
+                <div class="quote-tray" id="quoteTray" hidden>
+                    <div class="quote-tray-header">
+                        <span id="quoteTrayTitle"><i class="fas fa-quote-left"></i> 引用消息</span>
+                        <button class="quote-tray-clear" id="quoteClearBtn" type="button" title="清空全部引用">
+                            <i class="fas fa-times"></i> 清空
+                        </button>
+                    </div>
+                    <div class="quote-tray-list" id="quoteTrayList"></div>
+                </div>
+                <div class="qq-file-bubbles" id="pendingAttachments" hidden></div>
+                <div class="file-refs" id="fileRefChips" hidden></div>
+
+                <div class="mention-menu" id="mentionMenu" hidden></div>
+                <div class="composer-hint"><i class="fas fa-at"></i> 输入 @ 可点名 月华 / 琉璃</div>
+
+                <div class="composer-row">
+                    <div class="composer-tools">
+                        <button class="composer-tool" id="voiceBtn" type="button" title="语音输入">
+                            <i class="fas fa-microphone"></i>
+                        </button>
+                        <button class="composer-tool" id="attachBtn" type="button" title="添加文件（图片 / 视频 / 文本）">
+                            <i class="fas fa-paperclip"></i>
+                        </button>
+                        <button class="composer-tool" id="captureBtn" type="button" title="全屏截图">
+                            <i class="fas fa-camera"></i>
+                        </button>
+                        <button class="composer-tool" id="openDrawboardBtn" type="button" title="打开画板">
+                            <i class="fas fa-palette"></i>
+                        </button>
+                        <input type="file" id="fileInput" multiple accept="*/*" hidden />
+                    </div>
+                    <textarea id="messageInput" class="message-input" placeholder="输入消息…（Enter 发送，Shift+Enter 换行）" rows="1"></textarea>
+                    <button id="sendButton" class="send-button" type="button" title="发送消息">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </div>
+            </footer>
+        </section>
+
+        <!-- ==== 人物模型渲染浮层（无背景无边框，仅显示人物；整块可拖拽） ==== -->
+        <div class="renderer-float" id="rendererFloat" aria-hidden="false">
+            <iframe class="renderer-frame" id="rendererFrame"
+                data-src="/assets/lunar.rendering_engine/index.html?channel=message-terminal-renderer&bus=0"
+                data-src-atlas="/assets/lunar.atlas_engine/index.html?channel=message-terminal-renderer&bus=0"
+                data-src-live2d="/assets/lunar.live2d_engine/index.html?channel=message-terminal-renderer&bus=0"
+                data-src-gif="/assets/lunar.gif_engine/index.html?channel=message-terminal-renderer&bus=0"
+                allow="autoplay" title="月华人物引擎"></iframe>
+            <!-- 透明拖拽层：iframe 内部的指针事件不会冒泡到父页面，靠这一层承载整块拖动 -->
+            <div class="renderer-float-drag" aria-hidden="true"></div>
+        </div>
+
+        <!-- ==== 统一设置面板：背景 / 消息类型显示 / 功能设置 ==== -->
+        <div class="settings-drawer" id="settingsDrawer" aria-hidden="true">
+            <div class="settings-backdrop" id="settingsBackdrop"></div>
+            <div class="corner-content" id="cornerContent" role="dialog" aria-label="设置">
+                <header class="settings-head">
+                    <b>设置</b>
+                    <button class="qq-iconbtn" id="settingsCloseBtn" type="button" title="关闭设置">
+                        <i class="fas fa-xmark"></i>
+                    </button>
+                </header>
+
+                <section class="settings-group">
+                    <div class="settings-title">背景</div>
+                    <div id="backgroundPanel"></div>
+                </section>
+
+                <section class="settings-group">
+                    <div class="settings-title">人物显示</div>
+                    <div class="settings-seg" id="characterModeSeg" role="radiogroup" aria-label="人物显示位置">
+                        <button class="settings-seg-item" type="button" data-mode="off" role="radio" aria-checked="false" title="不显示人物">
+                            <i class="fas fa-eye-slash"></i><span>关闭</span>
+                        </button>
+                        <button class="settings-seg-item" type="button" data-mode="page" role="radio" aria-checked="false" title="人物显示在聊天页面内">
+                            <i class="fas fa-window-maximize"></i><span>页面</span>
+                        </button>
+                        <button class="settings-seg-item" type="button" data-mode="desktop" role="radio" aria-checked="false" title="人物显示为桌面悬浮窗">
+                            <i class="fas fa-desktop"></i><span>桌面</span>
+                        </button>
+                    </div>
+                    <div class="settings-subtitle">人物引擎</div>
+                    <div class="settings-seg" id="rendererChoices" role="radiogroup" aria-label="人物引擎"></div>
+                </section>
+
+                <section class="settings-group">
+                    <div class="settings-title">消息类型显示</div>
+                    <div class="tab-chips" id="tabBar" role="tablist" aria-label="消息分类">
+                        <button class="tab active" data-tab="all" role="tab"><i class="fas fa-layer-group"></i>全部</button>
+                        <button class="tab" data-tab="text" role="tab"><i class="fas fa-align-left"></i>文本</button>
+                        <button class="tab" data-tab="image" role="tab"><i class="fas fa-image"></i>图片</button>
+                        <button class="tab" data-tab="voice" role="tab"><i class="fas fa-volume-high"></i>语音</button>
+                        <button class="tab" data-tab="music" role="tab"><i class="fas fa-music"></i>音乐</button>
+                    </div>
+                </section>
+
+                <section class="settings-group">
+                    <div class="settings-title">功能设置</div>
+                    <button class="settings-row" id="themeToggle" type="button" title="切换主题">
+                        <i class="fas fa-moon"></i><span>深色模式</span>
+                    </button>
+                    <button class="settings-row" id="jumpUserBtn" type="button" title="跳转到用户发言">
+                        <i class="fas fa-user"></i><span>跳转到用户发言</span>
+                        <span class="settings-row-count" id="jumpUserCount">0</span>
+                    </button>
+                    <div class="user-jump-panel" id="userJumpPanel" hidden>
+                        <div class="user-jump-header"><i class="fas fa-user"></i> 用户发言</div>
+                        <div class="user-jump-list" id="userJumpList"></div>
+                    </div>
+                    <button class="settings-row" id="scrollTopBtn" type="button" title="滚动到顶部">
+                        <i class="fas fa-angles-up"></i><span>回到顶部</span>
+                    </button>
+                    <button class="settings-row" id="scrollBottomBtn" type="button" title="滚动到底部">
+                        <i class="fas fa-angles-down"></i><span>回到底部</span>
+                    </button>
+                </section>
+            </div>
+        </div>
+
+        <!-- 通知容器 -->
+        <div class="toast-container" id="toastContainer" aria-live="assertive"></div>
+        <!-- 拖拽遮罩 -->
+        <div class="drag-overlay" id="dragOverlay" aria-hidden="true">
+            <div class="drag-overlay-content">
+                <i class="fas fa-cloud-upload-alt"></i>
+                <p>释放文件到消息列表</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 截图选择模态框 -->
+    <div class="capture-modal" id="captureModal" aria-hidden="true">
+        <div class="capture-modal-content">
+            <div class="capture-modal-header">
+                <span class="capture-modal-title"><i class="fas fa-camera"></i> 截图预览</span>
+                <button class="capture-modal-close" id="captureCloseBtn" type="button" title="关闭">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+            <div class="capture-modal-preview">
+                <img id="capturePreviewImg" alt="截图预览" />
+            </div>
+            <div class="capture-modal-actions">
+                <button class="capture-action-btn" id="captureToSendBtn" type="button" title="作为待发送图片">
+                    <i class="fas fa-paper-plane"></i> 待发送
+                </button>
+                <button class="capture-action-btn primary" id="captureToDrawboardBtn" type="button" title="送到画板">
+                    <i class="fas fa-palette"></i> 画板
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 画板页（全屏覆盖层） -->
+    <div class="drawboard-overlay" id="drawboardOverlay" aria-hidden="true">
+        <div class="drawboard">
+            <div class="drawboard-header">
+                <span class="drawboard-title"><i class="fas fa-palette"></i> 画板</span>
+                <div class="drawboard-header-actions">
+                    <button class="drawboard-btn" id="importBgBtn" type="button" title="导入背景图">
+                        <i class="fas fa-image"></i> 背景
+                    </button>
+                    <button class="drawboard-btn" id="clearDrawBtn" type="button" title="清空画板">
+                        <i class="fas fa-eraser"></i> 清空
+                    </button>
+                    <button class="drawboard-btn" id="closeDrawboardBtn" type="button" title="关闭">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <input type="file" id="bgFileInput" accept="image/*" hidden />
+            </div>
+
+            <div class="drawboard-toolbar">
+                <button class="drawboard-tool" data-tool="draw" type="button" title="画笔"><i class="fas fa-pencil-alt"></i></button>
+                <button class="drawboard-tool" data-tool="line" type="button" title="直线"><i class="fas fa-grip-lines-vertical"></i></button>
+                <button class="drawboard-tool" data-tool="rect" type="button" title="矩形"><i class="fas fa-vector-square"></i></button>
+                <button class="drawboard-tool" data-tool="circle" type="button" title="圆形"><i class="far fa-circle"></i></button>
+                <button class="drawboard-tool" data-tool="arrow" type="button" title="箭头"><i class="fas fa-long-arrow-alt-right"></i></button>
+                <button class="drawboard-tool" data-tool="text" type="button" title="文本"><i class="fas fa-font"></i></button>
+                <button class="drawboard-tool" id="undoDrawBtn" type="button" title="撤销" disabled><i class="fas fa-undo"></i></button>
+            </div>
+
+            <div class="drawboard-colorbar">
+                <div class="drawboard-color" data-color="#e74c3c" style="background:#e74c3c"></div>
+                <div class="drawboard-color" data-color="#3498db" style="background:#3498db"></div>
+                <div class="drawboard-color" data-color="#2ecc71" style="background:#2ecc71"></div>
+                <div class="drawboard-color" data-color="#f1c40f" style="background:#f1c40f"></div>
+                <div class="drawboard-color" data-color="#9b59b6" style="background:#9b59b6"></div>
+                <div class="drawboard-color" data-color="#ffffff" style="background:#ffffff"></div>
+                <div class="drawboard-color" data-color="#000000" style="background:#000000"></div>
+                <span class="drawboard-size-sep"></span>
+                <div class="drawboard-size" data-size="4">S</div>
+                <div class="drawboard-size" data-size="8">M</div>
+                <div class="drawboard-size" data-size="16">L</div>
+                <div class="drawboard-size" data-size="24">XL</div>
+            </div>
+
+            <div class="drawboard-canvas-wrap" id="drawboardCanvasWrap">
+                <canvas id="drawboardBg"></canvas>
+                <canvas id="drawboardLayer"></canvas>
+                <canvas id="drawboardPreview"></canvas>
+                <div class="drawboard-placeholder" id="drawboardPlaceholder">
+                    <i class="fas fa-image"></i>
+                    <p>点击「背景」导入图片，或直接在画布上绘制</p>
+                </div>
+            </div>
+
+            <div class="drawboard-footer">
+                <textarea id="drawboardInput" class="drawboard-input" placeholder="描述这幅画面 / 想对 AI 说什么… (Enter 发送)" rows="1"></textarea>
+                <button id="drawboardSendBtn" class="drawboard-send" type="button" title="发送给 AI">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 标准脚本库 -->
+    <script src="/assets/marked.min.js"></script>
+    <script src="/assets/echarts.min.js"></script>
+    <script src="/assets/highlight/highlight.min.js"></script>
+    <script src="/assets/multimedia_preview/script.js"></script>
+    <!-- 共享音乐播放器（后端推送音频 + 波形显示） -->
+    <script src="/assets/music_player/music_player.js"></script>
+    <!-- Mermaid 流程图库 -->
+    <script src="/assets/mermaid.min.js"></script>
+    <!-- 项目私有脚本 -->
+    <script type="module" src="/assets/desktop.js"></script>
+    <!-- 共享层就绪守卫：必须先于所有依赖 window.LunarShared 的脚本 -->
+    <script defer src="js/shared-boot.js"></script>
+    <script defer src="js/config.js"></script>
+    <script defer src="js/utils.js"></script>
+    <script defer src="js/audio.js"></script>
+    <script defer src="js/voice-record.js"></script>
+    <script defer src="js/file-upload.js"></script>
+    <script defer src="js/markdown.js"></script>
+    <script defer src="js/message-blocks.js"></script>
+    <script defer src="js/render.js"></script>
+    <script defer src="js/quote.js"></script>
+    <script defer src="js/messages.js"></script>
+    <script defer src="js/websocket.js"></script>
+    <script defer src="js/filter-search.js"></script>
+    <script defer src="js/send.js"></script>
+    <script defer src="js/pending.js"></script>
+    <script defer src="js/preferences.js"></script>
+    <script defer src="js/avatar.js"></script>
+    <script defer src="js/mentions.js"></script>
+    <script defer src="js/drawboard.js"></script>
+    <script defer src="js/drawboard-draw.js"></script>
+    <script defer src="js/drawboard-send.js"></script>
+    <script defer src="js/capture.js"></script>
+    <script defer src="js/settings.js"></script>
+    <script defer src="js/navigation.js"></script>
+    <script defer src="js/main.js"></script>
+</body>
+
+</html>
