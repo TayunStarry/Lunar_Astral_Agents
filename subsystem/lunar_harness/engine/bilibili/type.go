@@ -5,7 +5,30 @@ package bilibili
 // 本包只负责接口协议：请求组装、参数与签名、分页、响应解包与字段映射。
 // 选片、打分、审核、提示词与人设、入队与状态推进等业务判断留在 chain/viewer。
 
-import "time"
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// FlexibleID 兼容 B 站部分接口把数字 ID 序列化为字符串（如 member.mid）。
+type FlexibleID int64
+
+// UnmarshalJSON 同时接受 JSON 数字与字符串形式的 ID。
+func (id *FlexibleID) UnmarshalJSON(data []byte) error {
+	text := strings.Trim(strings.TrimSpace(string(data)), `"`)
+	if text == "" || text == "null" {
+		*id = 0
+		return nil
+	}
+	parsed, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		return fmt.Errorf("解析 ID 失败: %w", err)
+	}
+	*id = FlexibleID(parsed)
+	return nil
+}
 
 // Fetcher 是已登录 B 站页面上下文里的请求通道。
 //

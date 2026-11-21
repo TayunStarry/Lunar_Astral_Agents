@@ -89,8 +89,8 @@ func SubReplies(f Fetcher, typ int, oid, root string, ps int) ([]Comment, error)
 		Data struct {
 			Replies []struct {
 				Member struct {
-					Uname string `json:"uname"`
-					Mid   int64  `json:"mid"`
+					Uname string     `json:"uname"`
+					Mid   FlexibleID `json:"mid"`
 				} `json:"member"`
 				Content struct {
 					Message string `json:"message"`
@@ -108,7 +108,7 @@ func SubReplies(f Fetcher, typ int, oid, root string, ps int) ([]Comment, error)
 	for _, reply := range resp.Data.Replies {
 		out = append(out, Comment{
 			User:    strings.TrimSpace(reply.Member.Uname),
-			Mid:     reply.Member.Mid,
+			Mid:     int64(reply.Member.Mid),
 			Content: reply.Content.Message,
 		})
 	}

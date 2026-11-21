@@ -5,7 +5,26 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
+
+// repoLabel 更新通道显示名（owner/repo）
+func repoLabel(cfg *ReleaseConfig) string {
+	if cfg == nil {
+		return "未配置"
+	}
+	owner := strings.TrimSpace(cfg.GiteeOwner)
+	repo := strings.TrimSpace(cfg.GiteeRepo)
+	switch {
+	case owner == "" && repo == "":
+		return "未配置"
+	case owner == "":
+		return repo
+	case repo == "":
+		return owner
+	}
+	return owner + "/" + repo
+}
 
 // defaultExcludePatterns 更新包默认排除清单（日志、临时文件、版本库与构建产物）。
 var defaultExcludePatterns = []string{

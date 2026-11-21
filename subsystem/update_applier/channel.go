@@ -39,8 +39,8 @@ func isUpdateRelease(r GiteeRelease) bool {
 // parseDeclaredSHAs 从发行说明解析「附件名 → SHA-256」映射。
 // 约定格式：
 //
-//	- lunar_updatepack_x.7z.001（95.0 MB）
-//	  SHA-256: <hex>
+//   - lunar_updatepack_x.7z.001（95.0 MB）
+//     SHA-256: <hex>
 func parseDeclaredSHAs(body string) map[string]string {
 	out := make(map[string]string)
 	current := ""

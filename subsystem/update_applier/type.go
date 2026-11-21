@@ -171,19 +171,20 @@ type uiKeyHint struct {
 	Label string
 }
 
-// uiNavRow 侧栏的一行：idx>=0 指向屏幕，idx<0 表示分组标题（group 有效）
-type uiNavRow struct {
-	idx   int
-	group string
-}
-
 // uiLogLine 界面日志行
 type uiLogLine struct {
 	At   time.Time
 	Text string
 }
 
-// uiInstallState 下载安装屏的状态
+// uiConfirm 需要用户确认的危险动作
+type uiConfirm struct {
+	Kind   string // install / quit
+	Title  string
+	Detail string
+}
+
+// uiInstallState 下载安装任务的状态
 type uiInstallState struct {
 	Stage         string
 	Detail        string
@@ -197,8 +198,6 @@ type uiInstallState struct {
 	VerifyResult  string
 	Err           error
 	StartedAt     time.Time
-	Pending       bool   // 等待二次确认（降级/重装）
-	PendingReason string // 二次确认原因
 }
 
 // uiUploadVolume 打包上传屏的单个分卷状态
@@ -224,23 +223,29 @@ type uiPublishState struct {
 	StartedAt time.Time
 }
 
-// uiModel bubbletea 模型
+// uiModel bubbletea 模型：单屏「状态 + 操作 + 任务 + 日志」
 type uiModel struct {
 	width  int
 	height int
 	root   string
 	cfg    *ReleaseConfig
 
-	screen   int // 当前屏
-	cursor   int // 侧栏游标
-	showHelp bool
-	quit     bool
+	focus  int // focusActions / focusLogs
+	action int // 当前操作项
+
+	pickerOpen     bool // 版本选择器
+	pickerIdx      int
+	editingVersion bool // 版本号输入
+	editUpload     bool // 输入完成后是否上传
+	versionInput   string
+	confirm        *uiConfirm
+	showHelp       bool
 
 	curVersion string
 	state      *State
 
 	releases   []UpdateRelease
-	relIdx     int
+	relIdx     int // 安装目标在 releases 中的下标（-1 表示未选）
 	relErr     error
 	relLoading bool
 
@@ -250,24 +255,20 @@ type uiModel struct {
 	logs      []uiLogLine
 	logFollow bool
 	logSeq    int64 // 已读到的内存日志游标（按 Seq 补读，不依赖通道）
+	logOffset int
 
-	busy      string
 	notice    string
 	noticeErr bool
 	noticeAt  time.Time
 	startAt   time.Time
 
-	confirmQuit bool
-	events      chan any
+	events chan any
 
-	// 主程序存活判定（每秒刷新，总览与安装等待共用同一判定）
+	// 主程序存活判定（每秒刷新，与安装等待段共用同一判定）
 	progTargets []string
 	progMissing []string
 	progPids    []int
 	progErr     error
-
-	// 日志滚动（Ctrl+U/Ctrl+D 翻页；follow 为真时贴底）
-	logOffset int
 }
 
 // ==== TUI 异步消息 ====
@@ -338,26 +339,3 @@ type GiteeRepoInfo struct {
 
 // msgTick 定时刷新（时钟与提示过期）
 type msgTick struct{}
-
-// uiFrame 屏幕骨架：标题栏 / 定高内容区 / 键位栏
-type uiFrame struct {
-	width, height int
-	brand         string
-	crumbs        string
-	title         string
-	context       string
-	extra         string
-	keys          []uiKeyHint
-	status        string
-	navW          int
-	navFn         func(width, height int) []string
-}
-
-// uiRowBuilder 定宽行组装器：左片段靠左、右片段靠右，中间自动填充
-type uiRowBuilder struct {
-	width    int
-	selected bool
-	left     []string
-	right    []string
-	sep      int
-}

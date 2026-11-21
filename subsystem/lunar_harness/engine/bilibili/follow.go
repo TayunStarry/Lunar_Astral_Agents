@@ -21,8 +21,8 @@ func SpecialFollows(f Fetcher) ([]MentionTarget, error) {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
 		Data    []struct {
-			Mid   int64  `json:"mid"`
-			Uname string `json:"uname"`
+			Mid   FlexibleID `json:"mid"`
+			Uname string     `json:"uname"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(raw), &resp); err != nil {
@@ -34,10 +34,10 @@ func SpecialFollows(f Fetcher) ([]MentionTarget, error) {
 	out := make([]MentionTarget, 0, len(resp.Data))
 	for _, user := range resp.Data {
 		name := strings.TrimSpace(user.Uname)
-		if name == "" || user.Mid <= 0 {
+		if name == "" || int64(user.Mid) <= 0 {
 			continue
 		}
-		out = append(out, MentionTarget{Name: name, UID: user.Mid})
+		out = append(out, MentionTarget{Name: name, UID: int64(user.Mid)})
 	}
 	return out, nil
 }

@@ -8,6 +8,40 @@ import (
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 )
 
+// TestNormalizeRecordKeepsAudioTranscript 重启载入缓存时保留音频附件的句柄与转写文本。
+//
+// 回归场景：语音消息正文为空，转写只存在附件 text 里；载入时丢掉这两个字段，
+// 历史语音会显示「没有可用的转写文本」，并在下次写盘时把转写永久抹掉。
+func TestNormalizeRecordKeepsAudioTranscript(t *testing.T) {
+	record := normalizeRecord(map[string]any{
+		"id":         "1a1feb8abf5dlbe6q",
+		"role":       RoleUser,
+		"categories": []any{"voice"},
+		"content":    "",
+		"sender":     "钛宇星光阁",
+		"attachments": []any{map[string]any{
+			"type":   "audio",
+			"label":  "语音",
+			"handle": "@A.3",
+			"text":   "【语音转写】我喜欢长按选文字的功能",
+		}},
+		"timestamp": float64(1795274877941),
+	})
+	if record == nil {
+		t.Fatal("应生成消息记录")
+	}
+	if len(record.Attachments) != 1 {
+		t.Fatalf("附件数不正确: 期望 1，实得 %d", len(record.Attachments))
+	}
+	att := record.Attachments[0]
+	if att.Handle != "@A.3" {
+		t.Fatalf("音频句柄丢失: %q", att.Handle)
+	}
+	if att.Text != "【语音转写】我喜欢长按选文字的功能" {
+		t.Fatalf("转写文本丢失: %q", att.Text)
+	}
+}
+
 // TestBuildUserRecordAttachmentLabel 图片 / 视频附件标签固定为类型名。
 //
 // 回归场景：QQ 图传的图片引用是 data URI，按地址末段取名字会把 base64 尾巴

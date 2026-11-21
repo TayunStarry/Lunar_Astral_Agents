@@ -63,7 +63,9 @@ const desktopVoiceChat = window.LunarShared ? new window.LunarShared.VoiceChatMa
                 { type: 'text', text: buildUserNamePrefix() },
                 audioBlock
             ];
-        const result = await sendMessages([{ role: 'user', content: voiceContent }]);
+        // 带上本地消息 ID：服务端按同一 ID 落库并广播 user_message，
+        // 前端据此就地替换本地气泡，避免同一条语音出现两个气泡。
+        const result = await sendMessages([{ id: voiceMessageId, role: 'user', content: voiceContent }]);
         applyAudioHandlesToMessage(voiceMessageId, result && result.handles);
         clearQuotedMessages();
         return true;

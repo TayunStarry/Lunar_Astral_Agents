@@ -256,4 +256,3 @@ func TestPublishUploadFailureSurfaces(t *testing.T) {
 		}
 	}
 }
-

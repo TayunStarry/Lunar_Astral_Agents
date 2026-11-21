@@ -1,4 +1,0 @@
-go 1.26
-
-use .
-use ./internal/search

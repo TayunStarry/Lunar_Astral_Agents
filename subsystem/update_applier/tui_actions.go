@@ -1,6 +1,6 @@
 package main
 
-// ==== TUI 异步动作 ====
+// ==== 更新器 TUI 异步动作 ====
 //
 // 下载安装与打包上传都在 bubbletea 的命令协程里执行：
 //   - 进度通过 events 通道回送（不阻塞界面，通道满时丢弃中间帧）；
@@ -48,7 +48,7 @@ func (m *uiModel) startInstall() tea.Cmd {
 	events := m.events
 	cur := m.curVersion
 	timeout := time.Duration(*waitTimeout) * time.Second
-	if len(m.releases) == 0 {
+	if len(m.releases) == 0 || m.relIdx < 0 || m.relIdx >= len(m.releases) {
 		return func() tea.Msg { return msgInstallDone{Err: errors.New("没有可安装的版本")} }
 	}
 	rel := m.releases[m.relIdx]
@@ -173,18 +173,13 @@ func runInstall(root string, cfg *ReleaseConfig, rel *UpdateRelease, cur string,
 	return "安装完成；未找到主程序文件，请手动启动", nil
 }
 
-// publishMode 当前是否执行「打包并上传」（否则只打包到本地 dist）
-func publishMode() bool {
-	return *publishNow || !*packOnly
-}
-
-// startPublish 打包并上传（或按配置仅打包）
-func (m *uiModel) startPublish() tea.Cmd {
+// startPublish 打包；upload 为真时同时上传到 Gitee Release
+func (m *uiModel) startPublish(upload bool) tea.Cmd {
 	root := m.root
 	cfg := m.cfg
 	events := m.events
 	version := m.publish.Version
-	publish := publishMode()
+	m.editUpload = upload
 	m.publish.Busy = true
 	m.publish.Stage = "manifest"
 	m.publish.Detail = "准备中"
@@ -196,7 +191,7 @@ func (m *uiModel) startPublish() tea.Cmd {
 	m.publish.StartedAt = time.Now()
 
 	mode := "打包并上传"
-	if !publish {
+	if !upload {
 		mode = "仅打包（不上传）"
 	}
 	volMB, level := 0, 0
@@ -225,7 +220,7 @@ func (m *uiModel) startPublish() tea.Cmd {
 			res *PackResult
 			err error
 		)
-		if publish {
+		if upload {
 			res, err = PublishUpdate(context.Background(), root, cfg, version, report)
 		} else {
 			outDir := filepath.Join(updateRoot(root), "dist")
@@ -241,7 +236,7 @@ func (m *uiModel) startPublish() tea.Cmd {
 }
 
 // refreshProgramState 重新判定主程序存活。
-// 总览状态与安装等待段共用这一份判定，避免「界面显示运行中、安装却直接覆盖」这类分叉。
+// 状态行与安装等待段共用这一份判定，避免「界面显示运行中、安装却直接覆盖」这类分叉。
 func (m *uiModel) refreshProgramState() {
 	m.progTargets, m.progMissing = mainProgramTargets(m.root, m.cfg)
 	m.progPids = nil
@@ -260,7 +255,7 @@ func (m *uiModel) refreshProgramState() {
 }
 
 // waitProgramsExit 等待配置中的主程序进程全部退出。
-// 判定与总览状态同源（exe 完整路径 + PID 存活），不再依赖文件占用——
+// 判定与状态行同源（exe 完整路径 + PID 存活），不再依赖文件占用——
 // 后者会把同目录的更新器自身当成主程序，造成空等或误跳过。
 func waitProgramsExit(root string, cfg *ReleaseConfig, timeout time.Duration) error {
 	targets, _ := mainProgramTargets(root, cfg)

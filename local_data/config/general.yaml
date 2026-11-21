@@ -45,6 +45,10 @@ system:
   loop_segment_runes: 128
   # 重复输出检测：平均相似度阈值（0~1，默认 0.65）
   loop_similarity: 0.65
+  # 远程桥接身份密钥；同时用于派生房间号与端到端加密密钥
+  remote_bridge_key: null
+  # 远程桥接中转地址（wss://…）；与 remote_bridge_key 同时填写才启用
+  remote_bridge_url: null
 
 # 月华语音合成：引擎选择与统一效果参数
 tts:

@@ -22,8 +22,8 @@ func FetchVideo(bvid string) (Video, error) {
 			Duration int    `json:"duration"`
 			Pubdate  int64  `json:"pubdate"`
 			Owner    struct {
-				Mid  int64  `json:"mid"`
-				Name string `json:"name"`
+				Mid  FlexibleID `json:"mid"`
+				Name string     `json:"name"`
 			} `json:"owner"`
 			Stat struct {
 				View    int64 `json:"view"`
@@ -48,7 +48,7 @@ func FetchVideo(bvid string) (Video, error) {
 		Cid:         resp.Data.Cid,
 		Title:       resp.Data.Title,
 		Owner:       resp.Data.Owner.Name,
-		OwnerMid:    resp.Data.Owner.Mid,
+		OwnerMid:    int64(resp.Data.Owner.Mid),
 		Duration:    resp.Data.Duration,
 		URL:         "https://www.bilibili.com/video/" + bvid,
 		Desc:        resp.Data.Desc,

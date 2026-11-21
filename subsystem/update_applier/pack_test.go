@@ -159,4 +159,3 @@ func TestCompareTagNaturalAndRelation(t *testing.T) {
 		t.Fatal("未知版本应返回 unknown")
 	}
 }
-

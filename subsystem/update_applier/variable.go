@@ -78,59 +78,48 @@ const (
 	uiBrand = "星月智能 · 更新器"
 	// uiLogLimit 内存日志环形缓冲上限
 	uiLogLimit = 500
-	// uiNoticeTTL 标题栏结果提示保留时长
+	// uiNoticeTTL 结果提示保留时长
 	uiNoticeTTL = 8 * time.Second
-	// logRingLimit 内存日志缓冲行数（界面补读上限，与界面日志行数一致）
+	// logRingLimit 内存日志缓冲行数（界面补读上限）
 	logRingLimit = uiLogLimit
-	// uiFrameMinWidth / uiFrameMinHeight 框体可渲染的最小终端尺寸
-	uiFrameMinWidth  = 56
-	uiFrameMinHeight = 14
-	// uiSizePollInterval 终端尺寸轮询间隔（Windows 上 bubbletea 不会主动上报缩放）
+	// uiFrameMinWidth / uiFrameMinHeight 可交互的最小终端尺寸
+	// 高度 = 标题 4 行 + 操作 9 行 + 任务 5 行 + 日志 5 行（含面板边框）+ 键位栏 1 行
+	uiFrameMinWidth  = 52
+	uiFrameMinHeight = 24
+	// uiSizePollInterval 终端尺寸轮询间隔（Windows 上 bubbletea 不主动上报缩放）
 	uiSizePollInterval = 250 * time.Millisecond
+	// uiLogPaneMin 日志区最少行数
+	uiLogPaneMin = 3
 )
 
-// 屏索引（同时作为侧栏顺序）
+// 焦点区域
 const (
-	screenOverview = iota
-	screenReleases
-	screenInstall
-	screenPublish
-	screenLogs
-	screenCount
+	focusActions = iota
+	focusLogs
 )
 
-// screenNames 侧栏与标题栏使用的屏名
-var screenNames = [screenCount]string{"总览", "版本列表", "下载安装", "打包上传", "日志"}
+// 操作项（单屏菜单顺序）
+const (
+	actionCheck = iota
+	actionInstall
+	actionPick
+	actionPublish
+	actionPack
+	actionOpenLog
+	actionQuit
+	actionCount
+)
 
-// screenKeys 侧栏与帮助页使用的快捷键标记
-var screenKeys = [screenCount]string{"1", "2", "3", "4", "5"}
-
-// screenGroups 侧栏分组（与主控制台侧栏同样按组插入标题）
-var screenGroups = [screenCount]string{"概览", "更新", "更新", "更新", "系统"}
-
-// uiGlobalKeys 全局键位：与主控制台 engine/console 的 globalKeys 逐条对齐，
-// 底栏与帮助页共用这一份数据，避免两处失配。
-var uiGlobalKeys = []uiKeyHint{
-	{"↑/↓ k/j", "移动选择"},
-	{"PgUp/PgDn", "快速换页（切上一屏 / 下一屏）"},
-	{"Ctrl+U/Ctrl+D", "屏内翻页（日志 / 列表）"},
-	{"Home/End g/G", "跳到首 / 尾"},
-	{"Enter", "确认 / 进入"},
-	{"Esc", "返回总览"},
-	{"[ / ]", "按侧栏顺序切上一屏 / 下一屏"},
-	{"1-5", "直达对应屏"},
-	{"?", "键位帮助"},
-	{"X", "退出程序（大小写均可，输入框聚焦时让位）"},
-	{"Ctrl+C", "强制退出程序"},
+// actionNames 操作菜单文案
+var actionNames = [actionCount]string{
+	"检查更新",
+	"下载并安装",
+	"选择版本",
+	"打包并上传",
+	"仅打包（不上传）",
+	"打开日志目录",
+	"退出",
 }
-
-// 侧栏显示条件：与主控制台一致，窄终端收起，避免挤占内容区
-const (
-	uiNavShowFrom  = 96
-	uiNavMinHeight = 10
-	uiNavWidthMin  = 18
-	uiNavWidthMax  = 26
-)
 
 // installStage* 安装流水线阶段（界面展示用，与事务阶段区分）
 const (
@@ -148,23 +137,6 @@ const (
 	stageRolledBack = "rolled_back"
 	stageFailed     = "failed"
 )
-
-// installSteps 安装流水线步骤（九阶段）
-var installSteps = []string{"查询", "下载", "校验分卷", "解压", "清单校验", "等待退出", "备份", "覆盖", "完成"}
-
-// installStepIndex 安装阶段 → 流水线步骤下标（-1 表示未开始）
-var installStepIndex = map[string]int{
-	stageChecking:   0,
-	stageDownload:   1,
-	stageArchive:    2,
-	stageExtracting: 3,
-	stageManifest:   4,
-	stageWaiting:    5,
-	stagePrepared:   6,
-	stageBackup:     6,
-	stageApplying:   7,
-	stageCommitted:  8,
-}
 
 // defaultTarget 程序根目录默认值：更新器与主程序同层编译，取自身所在目录
 func defaultTarget() string {

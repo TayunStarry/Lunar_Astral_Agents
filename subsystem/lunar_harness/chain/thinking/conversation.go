@@ -478,10 +478,15 @@ func normalizeRecord(raw map[string]any) *CachedMessage {
 			if !ok {
 				continue
 			}
+			// 音频附件的句柄与转写文本必须一并还原：
+			// 少了它们，重启后历史语音既无法显示转写，也无法在下一轮重放给模型，
+			// 而且随后的整表回写会把这两个字段从缓存文件里彻底抹掉。
 			record.Attachments = append(record.Attachments, CachedAttachment{
-				Type:  stringArg(entry, "type"),
-				Src:   stringArg(entry, "src"),
-				Label: stringArg(entry, "label"),
+				Type:   stringArg(entry, "type"),
+				Src:    stringArg(entry, "src"),
+				Label:  stringArg(entry, "label"),
+				Handle: stringArg(entry, "handle"),
+				Text:   stringArg(entry, "text"),
 			})
 		}
 	}

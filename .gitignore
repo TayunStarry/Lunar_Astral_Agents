@@ -59,7 +59,6 @@ local_data/audios/
 local_data/unknown/
 subsystem/**/local_data/
 portfolio/
-bridge_probe/
 deepdemos.*
 icon/
 run_tts.ps1

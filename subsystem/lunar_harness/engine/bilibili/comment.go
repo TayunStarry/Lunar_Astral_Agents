@@ -13,8 +13,8 @@ import (
 // rawComment 评论接口的响应条目。
 type rawComment struct {
 	Member struct {
-		Uname string `json:"uname"`
-		Mid   int64  `json:"mid"`
+		Uname string     `json:"uname"`
+		Mid   FlexibleID `json:"mid"`
 	} `json:"member"`
 	Content struct {
 		Message string `json:"message"`
@@ -60,7 +60,7 @@ func CommentsOnPage(f Fetcher, typ int, oid int64, page, ps int, byTime bool) ([
 		if strings.TrimSpace(r.Content.Message) == "" {
 			continue
 		}
-		out = append(out, Comment{User: r.Member.Uname, Mid: r.Member.Mid, Content: r.Content.Message, Like: r.Like})
+		out = append(out, Comment{User: r.Member.Uname, Mid: int64(r.Member.Mid), Content: r.Content.Message, Like: r.Like})
 	}
 	return out, nil
 }
@@ -138,7 +138,7 @@ func highLikeCommentPage(aid int64, page, pageSize int) []Comment {
 		}
 		out = append(out, Comment{
 			User:    strings.TrimSpace(item.Member.Uname),
-			Mid:     item.Member.Mid,
+			Mid:     int64(item.Member.Mid),
 			Content: truncateRunes(content, commentMessageMaxRunes),
 			Like:    item.Like,
 		})

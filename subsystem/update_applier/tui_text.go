@@ -7,6 +7,7 @@ package main
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -198,6 +199,19 @@ func minInt(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// dashIfEmpty 空值显示为 "-"
+func dashIfEmpty(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "-"
+	}
+	return value
+}
+
+// baseName 文件路径取文件名
+func baseName(path string) string {
+	return filepath.Base(path)
 }
 
 // humanSize 字节数人性化
