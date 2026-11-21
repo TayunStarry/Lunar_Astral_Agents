@@ -410,7 +410,7 @@ func (m *uiModel) statusBody(width, height int) []string {
 		rows = append(rows, kvLine("上次安装", dimStyle.Render("暂无记录"), width))
 	}
 	rows = append(rows, kvLine("运行时长", dimStyle.Render(time.Since(m.startAt).Round(time.Second).String()), width))
-	if height >= 7 {
+	if height >= 7 && m.root != "" {
 		rows = append(rows, kvLine("工作目录", faintStyle.Render(m.root), width))
 	}
 	return rows
@@ -494,8 +494,8 @@ func (m *uiModel) taskBody(width, height int) []string {
 		label := cursorStyle.Render("◆ " + mode + " · " + publishStageLabel(m.publish.Stage))
 		pct := dimStyle.Render(fmt.Sprintf("%d%%", m.publish.Percent))
 		rows = append(rows, fitWidth(label+"   "+pct, width))
-		rows = append(rows, fitWidth(progressBar(m.publish.Percent, maxInt(6, width-2)), width))
-		rows = appendWrapped(rows, m.publish.Detail, width, maxInt(0, height-3), dimStyle)
+		rows = append(rows, fitWidth(progressBar(m.publish.Percent, minInt(48, maxInt(6, width-2))), width))
+		rows = appendWrapped(rows, m.publish.Detail, width, maxInt(0, height-len(rows)), dimStyle)
 		if summary := m.volumeSummary(); summary != "" && len(rows) < height {
 			rows = append(rows, fitWidth(dimStyle.Render(summary), width))
 		}
@@ -506,7 +506,10 @@ func (m *uiModel) taskBody(width, height int) []string {
 		label := cursorStyle.Render("◆ 安装 · " + installStageLabel(m.install.Stage))
 		pct := dimStyle.Render(fmt.Sprintf("%d%%", m.install.Percent))
 		rows = append(rows, fitWidth(label+"   "+pct, width))
-		rows = append(rows, fitWidth(progressBar(m.install.Percent, maxInt(6, width-2)), width))
+		rows = append(rows, fitWidth(progressBar(m.install.Percent, minInt(48, maxInt(6, width-2))), width))
+		if height >= 5 && len(rows) < height {
+			rows = append(rows, m.installPipeline(width))
+		}
 
 		detail := m.install.Detail
 		if m.install.DownloadTotal > 0 {
@@ -515,7 +518,7 @@ func (m *uiModel) taskBody(width, height int) []string {
 		if m.install.FilesTotal > 0 {
 			detail += fmt.Sprintf(" · 文件 %d/%d", m.install.FilesDone, m.install.FilesTotal)
 		}
-		rows = appendWrapped(rows, detail, width, maxInt(0, height-3), dimStyle)
+		rows = appendWrapped(rows, detail, width, maxInt(0, height-len(rows)), dimStyle)
 		if m.install.VerifyResult != "" && len(rows) < height {
 			rows = append(rows, fitWidth(okStyle.Render("✓ "+m.install.VerifyResult), width))
 		}
@@ -552,9 +555,54 @@ func (m *uiModel) taskBody(width, height int) []string {
 		rows = append(rows, fitWidth(dimStyle.Render("尚未检查更新"), width))
 	}
 	if len(rows) < height {
+		rows = append(rows, m.installPipeline(width))
+	}
+	if len(rows) < height {
 		rows = append(rows, fitWidth(faintStyle.Render("↑/↓ 选择操作 · Enter 执行 · Tab 查看日志"), width))
 	}
 	return capRows(rows, height)
+}
+
+// installPipeline 安装流程指示：已过阶段绿、当前阶段高亮、未到阶段灰
+func (m *uiModel) installPipeline(width int) string {
+	stages := []string{"查询", "下载", "解压", "校验", "等待", "写入"}
+	current := installStageIndex(m.install.Stage)
+	parts := make([]string, 0, len(stages)*2)
+	for i, stage := range stages {
+		switch {
+		case current < 0:
+			parts = append(parts, dimStyle.Render(stage))
+		case i < current:
+			parts = append(parts, okStyle.Render(stage))
+		case i == current:
+			parts = append(parts, cursorStyle.Render("["+stage+"]"))
+		default:
+			parts = append(parts, faintStyle.Render(stage))
+		}
+		if i < len(stages)-1 {
+			parts = append(parts, faintStyle.Render(" → "))
+		}
+	}
+	return fitWidth(dimStyle.Render("流程 ")+strings.Join(parts, ""), width)
+}
+
+// installStageIndex 把安装阶段映射到流程指示的序号（-1 表示尚未开始）
+func installStageIndex(stage string) int {
+	switch stage {
+	case stageChecking:
+		return 0
+	case stageDownload:
+		return 1
+	case stageArchive, stageExtracting:
+		return 2
+	case stageManifest:
+		return 3
+	case stageWaiting, stagePrepared:
+		return 4
+	case stageBackup, stageApplying, stageCommitted:
+		return 5
+	}
+	return -1
 }
 
 // publishStageLabel 打包阶段中文名
@@ -804,10 +852,7 @@ func (m *uiModel) helpPanel(width, height int) []string {
 	}
 
 	rows := make([]string, 0, 24)
-	for i, sec := range sections {
-		if i > 0 {
-			rows = append(rows, "")
-		}
+	for _, sec := range sections {
 		rows = append(rows, panelTitleStyle.Render(sec.Title))
 		for _, hint := range sec.Hints {
 			key := fmt.Sprintf("  %-16s", hint.Key)
