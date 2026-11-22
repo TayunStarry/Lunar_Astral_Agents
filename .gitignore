@@ -58,6 +58,8 @@ local_data/database/
 local_data/audios/
 local_data/unknown/
 subsystem/**/local_data/
+# 更新器工作区：单实例锁、事务日志、下载/解压/备份均为运行时产物
+.update/
 portfolio/
 deepdemos.*
 icon/
