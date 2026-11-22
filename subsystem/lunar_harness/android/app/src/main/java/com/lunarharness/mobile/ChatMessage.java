@@ -1,6 +1,7 @@
 package com.lunarharness.mobile;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
@@ -212,5 +213,50 @@ final class ChatMessage {
         } else {
             kind = "human";
         }
+    }
+
+    /**
+     * 序列化为本地历史缓存记录（字段与 database/messages.json 对齐）。
+     *
+     * 只保留界面会用到的字段；未发送成功的临时状态不写盘，
+     * 避免下次打开时出现「发送中…」的僵尸气泡。
+     */
+    JSONObject toRecord() {
+        JSONObject record = new JSONObject();
+        try {
+            record.put("id", id);
+            record.put("role", role);
+            JSONArray categoryArray = new JSONArray();
+            for (String category : categories) categoryArray.put(category);
+            record.put("categories", categoryArray);
+            record.put("content", content);
+            if (!sender.isEmpty()) record.put("sender", sender);
+            if (!attachments.isEmpty()) {
+                JSONArray array = new JSONArray();
+                for (Attachment attachment : attachments) {
+                    JSONObject item = new JSONObject();
+                    item.put("type", attachment.type);
+                    item.put("src", attachment.src);
+                    item.put("label", attachment.label);
+                    if (!attachment.handle.isEmpty()) item.put("handle", attachment.handle);
+                    if (!attachment.text.isEmpty()) item.put("text", attachment.text);
+                    if (attachment.size > 0) item.put("size", attachment.size);
+                    array.put(item);
+                }
+                record.put("attachments", array);
+            }
+            if (!imageSrc.isEmpty()) record.put("imageSrc", imageSrc);
+            if (!imageLabel.isEmpty()) record.put("imageLabel", imageLabel);
+            if (!audio.isEmpty()) record.put("audio", audio);
+            if (!musicTitle.isEmpty()) record.put("musicTitle", musicTitle);
+            if (!musicSummary.isEmpty()) record.put("musicSummary", musicSummary);
+            if (musicDuration > 0) record.put("musicDuration", musicDuration);
+            if (!fileRef.isEmpty()) record.put("fileRef", fileRef);
+            if (!fileLabel.isEmpty()) record.put("fileLabel", fileLabel);
+            record.put("timestamp", timestamp);
+        } catch (JSONException ignored) {
+            // 字段都是字符串/数字，正常不会失败；失败时返回已写入的部分
+        }
+        return record;
     }
 }

@@ -18,11 +18,15 @@ import android.widget.TextView;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 消息列表渲染（QQNT 视觉）。
@@ -57,6 +61,10 @@ final class MessageAdapter extends BaseAdapter {
     private String userAvatarName = "";
     private long userAvatarStamp = -1;
     private final Map<String, Bitmap> humanAvatars = new HashMap<>();
+    /** Markdown 渲染结果按消息实例缓存：滚动复用时不重复解析 span。 */
+    private final Map<ChatMessage, CharSequence> markdownCache = new IdentityHashMap<>();
+    /** 新到达的消息首次绑定时做一次淡入上浮，之后复用不再重播。 */
+    private final Set<ChatMessage> entrance = Collections.newSetFromMap(new IdentityHashMap<>());
 
     MessageAdapter(Context context, Listener listener) {
         this.context = context;
@@ -69,13 +77,18 @@ final class MessageAdapter extends BaseAdapter {
 
     void submit(List<ChatMessage> messages) {
         items.clear();
+        markdownCache.clear();
+        entrance.clear();
         if (messages != null) items.addAll(messages);
         notifyDataSetChanged();
+        prefetch(messages);
     }
 
     void append(ChatMessage message) {
         items.add(message);
+        entrance.add(message);
         notifyDataSetChanged();
+        prefetch(Collections.singletonList(message));
     }
 
     List<ChatMessage> items() {
@@ -134,6 +147,10 @@ final class MessageAdapter extends BaseAdapter {
                     LunarTheme.dp(context, 12), LunarTheme.dp(context, 7));
         }
         row.setGravity(Gravity.TOP | (self ? Gravity.END : Gravity.START));
+        // 复用的行可能还挂着上一条消息的入场动画：先复位，避免带着半透明状态重新绑定
+        row.animate().cancel();
+        row.setAlpha(1f);
+        row.setTranslationY(0f);
 
         ImageView avatar = new ImageView(context);
         LinearLayout.LayoutParams avatarParams =
@@ -168,7 +185,7 @@ final class MessageAdapter extends BaseAdapter {
             TextView text = new TextView(context);
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             text.setTextColor(self ? 0xFFFFFFFF : LunarTheme.bubbleOtherText(context));
-            text.setText(self ? message.content : Markdown.format(context, message.content, false));
+            text.setText(self ? message.content : formattedBody(message));
             text.setLineSpacing(LunarTheme.dp(context, 4), 1f);
             text.setTextIsSelectable(true);
             text.setMaxWidth(maxBubbleWidth - LunarTheme.dp(context, 26));
@@ -220,6 +237,11 @@ final class MessageAdapter extends BaseAdapter {
             row.addView(avatar);
             row.addView(body);
         }
+        if (entrance.remove(message)) {
+            row.setAlpha(0f);
+            row.setTranslationY(LunarTheme.dp(context, 8));
+            row.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        }
         return row;
     }
 
@@ -270,14 +292,52 @@ final class MessageAdapter extends BaseAdapter {
         }
     }
 
+    // ==== 预取与缓存 ====
+
+    private CharSequence formattedBody(ChatMessage message) {
+        CharSequence cached = markdownCache.get(message);
+        if (cached == null) {
+            cached = Markdown.format(context, message.content, false);
+            markdownCache.put(message, cached);
+        }
+        return cached;
+    }
+
+    /** 提前拉取图片缩略图：列表绑定阶段即可拿到真实尺寸，滚动时不再临时撑高。 */
+    private void prefetch(List<ChatMessage> messages) {
+        if (messages == null || messages.isEmpty()) return;
+        Set<String> urls = new LinkedHashSet<>();
+        int side = imageThumbSide();
+        for (ChatMessage message : messages) collectThumbUrls(message, side, urls);
+        if (urls.isEmpty()) return;
+        int width = imageWidth();
+        for (String url : urls) MediaLoader.preload(url, width, null);
+    }
+
+    /** 收集一条消息里需要展示的图片缩略图地址（正文图与附件图）。 */
+    static void collectThumbUrls(ChatMessage message, int side, Set<String> out) {
+        if (message == null) return;
+        if (!message.imageSrc.isEmpty()) {
+            out.add(MediaUrls.thumbnail(resolveMediaUrl(message.imageSrc), side));
+        }
+        for (ChatMessage.Attachment attachment : message.attachments) {
+            if ("image".equals(attachment.type) && !attachment.src.isEmpty()) {
+                out.add(MediaUrls.thumbnail(resolveMediaUrl(attachment.src), side));
+            }
+        }
+    }
+
     // ==== 媒体 ====
 
     private void addImage(LinearLayout bubble, String rawUrl, String label, boolean self) {
         final String url = resolveMediaUrl(rawUrl);
-        int width = maxBubbleWidth - LunarTheme.dp(context, 26);
-        int placeholderHeight = Math.round(width * 0.62f);
-        int thumbSide = Math.max(120, Math.min(width, 720));
-        final String thumbUrl = MediaUrls.thumbnail(url, thumbSide);
+        int width = imageWidth();
+        final String thumbUrl = MediaUrls.thumbnail(url, imageThumbSide());
+        // 预取或上次绑定已经知道真实宽高：直接按最终比例占位，图片到达时不再撑高列表
+        int[] known = MediaLoader.knownSize(thumbUrl);
+        final boolean instant = known != null;
+        int height = known != null ? imageHeight(width, known[0], known[1])
+                : Math.round(width * 0.62f);
 
         FrameLayout frame = new FrameLayout(context);
         frame.setBackground(LunarTheme.round(context, LunarTheme.fieldBg(context), 12));
@@ -297,7 +357,7 @@ final class MessageAdapter extends BaseAdapter {
         frame.addView(placeholder, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, placeholderHeight);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(width, height);
         params.topMargin = LunarTheme.dp(context, 4);
         bubble.addView(frame, params);
 
@@ -305,38 +365,64 @@ final class MessageAdapter extends BaseAdapter {
         // 列表只拉缩略图；点开后才按原图地址加载全尺寸
         frame.setOnClickListener(v -> listener.onImage(url, caption));
 
-        MediaLoader.loadAsync(thumbUrl, width, (drawable, imageWidth, imageHeight) -> frame.post(() -> {
+        MediaLoader.loadAsync(thumbUrl, width, (drawable, decodedWidth, decodedHeight) -> frame.post(() -> {
             if (!thumbUrl.equals(frame.getTag())) return;
             if (drawable == null && !thumbUrl.equals(url)) {
                 // 缩略图端点不可用时回退原图，避免旧服务端上图片直接空白
                 frame.setTag(url);
                 MediaLoader.loadAsync(url, width, (full, fullWidth, fullHeight) -> frame.post(() -> {
                     if (!url.equals(frame.getTag())) return;
-                    applyImage(frame, image, placeholder, width, full, fullWidth, fullHeight);
+                    applyImage(frame, image, placeholder, width, full, fullWidth, fullHeight, false);
                 }));
                 return;
             }
-            applyImage(frame, image, placeholder, width, drawable, imageWidth, imageHeight);
+            applyImage(frame, image, placeholder, width, drawable,
+                    decodedWidth, decodedHeight, instant);
         }));
     }
 
     /** 图片加载完成后按比例展开气泡，并启动 GIF / 动态 WebP。 */
     private void applyImage(FrameLayout frame, ImageView image, TextView placeholder,
-                            int width, Drawable drawable, int imageWidth, int imageHeight) {
+                            int width, Drawable drawable, int decodedWidth, int decodedHeight,
+                            boolean instant) {
         if (drawable == null) {
             placeholder.setText("图片加载失败");
             return;
         }
-        int safeWidth = Math.max(1, imageWidth);
-        int height = Math.min(maxImageHeight,
-                Math.max(LunarTheme.dp(context, 72),
-                        Math.round(width * imageHeight / (float) safeWidth)));
+        int height = imageHeight(width, decodedWidth, decodedHeight);
         ViewGroup.LayoutParams current = frame.getLayoutParams();
-        current.height = height;
-        frame.setLayoutParams(current);
+        if (current.height != height) {
+            current.height = height;
+            frame.setLayoutParams(current);
+        }
         image.setImageDrawable(drawable);
+        if (instant) {
+            image.setAlpha(1f);
+        } else {
+            // 首次解码完成时淡入，避免硬切；已预热的图片直接显示，不重复闪烁
+            image.setAlpha(0f);
+            image.animate().alpha(1f).setDuration(160).start();
+        }
         MediaLoader.startIfAnimated(drawable);
         placeholder.setVisibility(View.GONE);
+    }
+
+    /** 列表内图片的展示宽度（气泡减去内边距）。 */
+    int imageWidth() {
+        return maxBubbleWidth - LunarTheme.dp(context, 26);
+    }
+
+    /** 缩略图请求长边：与展示宽度一致，避免下载后再大幅缩放。 */
+    int imageThumbSide() {
+        int width = imageWidth();
+        return Math.max(120, Math.min(width, 720));
+    }
+
+    private int imageHeight(int width, int sourceWidth, int sourceHeight) {
+        int safeWidth = Math.max(1, sourceWidth);
+        return Math.min(maxImageHeight,
+                Math.max(LunarTheme.dp(context, 72),
+                        Math.round(width * sourceHeight / (float) safeWidth)));
     }
 
     private void addVideo(LinearLayout bubble, String rawUrl) {

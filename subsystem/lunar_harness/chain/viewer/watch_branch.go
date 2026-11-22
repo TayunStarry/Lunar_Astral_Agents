@@ -11,7 +11,7 @@ package viewer
 // 独立搜索一支视频、下载入队，本次直接看这一支；失败才回退到待看列表。
 // 观看开始时打开对应视频页，评论发布复用同一个浏览器窗口。
 //
-// 生活链权重分支与对话者工具触发都调用 WatchNextSegment，不复制第二份实现。
+// 生活事件分支与对话者工具触发都调用 WatchNextSegment，不复制第二份实现。
 
 import (
 	"context"
@@ -76,7 +76,7 @@ func (o WatchOutcome) RecordText() string {
 }
 
 // WatchNextSegment 看一个待看片段并把评论发到原视频评论区。
-// 生活链权重分支与工具触发共用这一条路径。
+// 生活事件分支与工具触发共用这一条路径。
 func WatchNextSegment(ctx context.Context, instruction string) (WatchOutcome, error) {
 	agentstatus.Push(agentstatus.Watching)
 	defer agentstatus.Clear(agentstatus.Watching)

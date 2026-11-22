@@ -264,8 +264,8 @@ func ClearLogs(source LogSource) {
 
 // pushScrubbedLog 清洗后入缓冲：正文可能被 `\r` 拆成多行，则逐行入缓冲。
 //
-// 供 TUI 内部自产日志（终端尺寸变化、字形校准摘要）使用——这类正文同样应走
-// 同一套清洗口径，避免"管线入口洗了、别的入口没洗"的两套标准。
+// 供 TUI 内部自产日志（如字形校准摘要）使用——这类正文同样应走同一套清洗口径，
+// 避免"管线入口洗了、别的入口没洗"的两套标准。
 func pushScrubbedLog(source LogSource, level, module, sub, text string) {
 	for _, line := range scrubLogText(text) {
 		pushLog(LogLine{

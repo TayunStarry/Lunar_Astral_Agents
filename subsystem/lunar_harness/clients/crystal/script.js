@@ -291,7 +291,7 @@ function buildPageCard(page) {
     card.innerHTML = `
         ${displayTag ? `<span class="card-tag${tagModifier ? ' ' + tagModifier : ''}">${displayTag}</span>` : ''}
         <div class="icon">
-            <img src="${page.icon || '/favicon.ico'}" alt="${page.title}" draggable="false" onerror="this.onerror=null;this.src='/favicon.ico'">
+            <img src="${page.icon || '/assets/icon/icon_crystal.ico'}" alt="${page.title}" draggable="false" onerror="this.onerror=null;this.src='/assets/icon/icon_crystal.ico'">
         </div>
         <h3>${page.title}</h3>
         <button class="card-gear" title="设置"><i class="fas fa-cog"></i></button>

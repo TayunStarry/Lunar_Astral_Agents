@@ -60,7 +60,7 @@ func TestEnsureConfigFiles(t *testing.T) {
 	if err := EnsureConfigFiles(dir); err != nil {
 		t.Fatalf("补齐配置文件失败: %v", err)
 	}
-	for _, name := range []string{"general", "painter", "archive", "labels", "layout", "bilibili", "forum", "napcat", "user_avatars", "release"} {
+	for _, name := range []string{"general", "painter", "archive", "labels", "layout", "bilibili", "forum", "napcat", "user", "release"} {
 		if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err != nil {
 			t.Fatalf("缺少默认配置文件 %s.yaml: %v", name, err)
 		}

@@ -18,7 +18,7 @@ import (
 
 // assembleCrystal 装配琉璃人格格：知识库/记忆库、LTPX 协调与前端总线消费。
 func assembleCrystal() error {
-	// ==== 头像映射与头像图（config/user_avatars.yaml + avatars/ 专用目录） ====
+	// ==== 头像映射与头像图（config/user.yaml 的 avatars 段 + avatars/ 专用目录） ====
 	// 必须先于句柄库 GC：把映射里遗留的内容仓库头像图迁出可回收范围，
 	// 否则启动结算可能把它们当成无引用媒体清退。
 	if err := avatar.EnsureReady(); err != nil {

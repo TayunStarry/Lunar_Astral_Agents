@@ -336,7 +336,7 @@ func chatWindowSpec() browser.DesktopWindowSpec {
 		Title:    "[星月智能] : 前端群聊",
 		Width:    chatWindowWidth,
 		Height:   chatWindowHeight,
-		IconPath: windowIconPath(assets.IconLunar),
+		IconPath: windowIconPath(assets.IconDefault),
 		// 缩到移动端尺寸时置顶，避免被其它程序遮挡（桌面宠物式常驻）
 		StickyWhenNarrow: true,
 	}

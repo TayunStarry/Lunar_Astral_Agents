@@ -59,17 +59,14 @@ function setupVoiceToggle() {
 // 称呼的编辑入口已统一到头像弹窗；这里只读取缓存并在弹窗保存后同步。
 const desktopUserName = window.LunarShared ? new window.LunarShared.UserName() : null;
 
-// 称呼写入后端用户档案：桌面悬浮窗用它构造消息前缀，切换用户后必须立即跟随。
+// 称呼写入统一用户配置（config/user.yaml 的 profile 段）：桌面悬浮窗用它构造消息前缀，
+// 切换用户后必须立即跟随；头像映射与悬浮窗尺寸都在同一文件，但由各自端点维护。
 function syncUserProfile(name) {
     if (!name) return;
-    fetch('/config/write/user_profile', {
+    fetch('/user/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            version: 1,
-            name,
-            updated_at: Math.floor(Date.now() / 1000),
-        }),
+        body: JSON.stringify({ name }),
     }).catch(() => {
         // 档案写入失败不影响聊天：悬浮窗沿用上一次成功写入的称呼
     });

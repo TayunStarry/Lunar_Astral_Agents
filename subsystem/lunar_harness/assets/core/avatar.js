@@ -4,13 +4,13 @@
  * 职责：
  * - 群聊成员与头像来源（月华 / 琉璃 / 用户 / QQ 外部用户）
  * - 用户自定义头像：选择图片 → 压缩为 160px 方图 → 上传到本地文件 →
- *   写回后端「用户名 → 图片地址」映射（local_data/config/user_avatars.yaml）
+ *   写回后端「用户名 → 图片地址」映射（local_data/config/user.yaml 的 avatars 段）
  * - 默认头像“让月华绘制”：调用本项目 36789 端口的扩散生成入口（/generate + /generate/wait）
  * - 统一头像选择弹窗（QQNT 风格，三端复用），用户称呼也在这里设置
  *
  * 说明：称呼与本地头像缓存都属于当前浏览器（桌面布局与移动布局共用一份），
  * 切换布局不换身份；头像地址按用户名全局映射，同名多端同一张图。
- * 绘制入口是真实后端能力，受 config.AllowDiffusion 控制，未启用或队列繁忙时明确返回错误。
+ * 绘制入口是真实后端能力，队列繁忙时明确返回错误。
  */
 import { readUserName, saveUserName } from './username.js';
 import { writeHashedFile } from './files.js';
@@ -20,7 +20,7 @@ const MAX_EDGE = 160;
 
 /** 成员定义：默认头像使用后端内嵌图标（assets/icons 经 go:embed 提供，前端不再保留副本） */
 export const MEMBERS = [
-	{ id: 'lunar', name: '月华', title: '姐姐 · 主理人', avatar: '/assets/icon/icon_lunar.ico' },
+	{ id: 'lunar', name: '月华', title: '姐姐 · 主理人', avatar: '/assets/icon/icon.ico' },
 	{ id: 'crystal', name: '琉璃', title: '妹妹 · 领航员', avatar: '/assets/icon/icon_crystal.ico' }
 ];
 
@@ -247,7 +247,7 @@ async function readableError(response) {
 	}
 }
 
-/* ===== 后端头像映射（local_data/config/user_avatars.yaml） ===== */
+/* ===== 后端头像映射（local_data/config/user.yaml 的 avatars 段） ===== */
 
 /** 映射端点：GET 读取 / PUT 写入 / DELETE 删除（见 engine/persistence/httpapi/user_avatars.go） */
 const AVATAR_MAP_ENDPOINT = '/avatar/users';
@@ -285,7 +285,7 @@ function applyAvatarMap(source) {
 /**
  * 读取后端「用户名 → 头像地址」映射（同一页面默认只请求一次）
  *
- * 映射由 local_data/config/user_avatars.yaml 定义，手机与电脑读到同一份，
+ * 映射由 local_data/config/user.yaml 的 avatars 段定义，手机与电脑读到同一份，
  * 因此同一个用户名在三端展示同一张头像。没有定义的用户名不进入映射，
  * 展示时仍走原有的首字头像 / 群成员图标。
  *
@@ -365,7 +365,7 @@ loadAvatarMap();
 /**
  * 解析一条消息的展示身份
  *
- * 头像顺序：后端映射（user_avatars.yaml）定义优先；未定义的群成员用内嵌图标，
+ * 头像顺序：后端映射（user.yaml 的 avatars 段）定义优先；未定义的群成员用内嵌图标，
  * 自己用本地自选 / 绘制头像，其他用户名回落到首字头像。
  *
  * @param {{role?:string, sender?:string, content?:string}} message

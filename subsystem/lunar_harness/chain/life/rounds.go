@@ -7,7 +7,7 @@ package life
 //  2. viewer.EnsureWatchlist
 //  3. viewer.AutoRespondOnBilibili
 //  4. MutualForum.AutoRespondUnread
-//  5. 权重选择，进入 看视频 / 逛论坛 / 创作 等分支
+//  5. 事件判定：50% 发呆，否则直接执行唯一事件或交给「生活选择」智能体挑选
 //
 // 一次 Tick 只推进一个阶段：阶段之间天然是让出点，用户消息到达时对话链优先回应；
 // 第 2~4 步是机会性维护，任一步失败或条件不满足都只记录，不中断后续阶段。
@@ -21,6 +21,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/MutualForum"
 	"LunarSubsystem/LunarHarness/chain/viewer"
+	"LunarSubsystem/LunarHarness/engine/activity"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
@@ -48,7 +49,7 @@ func advanceRound(ctx context.Context, now time.Time) error {
 			Status: statusFromFailures(failures),
 			Detail: detailFromFailures(failures),
 		})
-		setActivity(fixedStepActivity(failures))
+		setActivity(activity.KindLifeFixed, fixedStepActivity(failures))
 		setRoundStage(roundStageWatchlist)
 	case roundStageWatchlist:
 		recordRoundStage(runWatchlistStage(ctx))
@@ -60,7 +61,7 @@ func advanceRound(ctx context.Context, now time.Time) error {
 		recordRoundStage(runForumReplyStage(ctx))
 		setRoundStage(roundStagePick)
 	case roundStagePick:
-		recordRoundStage(RoundStep{Name: roundStagePick, Status: roundStatusOK, Detail: "进入权重选择"})
+		recordRoundStage(RoundStep{Name: roundStagePick, Status: roundStatusOK, Detail: "进入事件判定"})
 		return startEventFromPick(ctx, now)
 	default:
 		mu.Lock()
@@ -88,7 +89,7 @@ func runWatchlistStage(ctx context.Context) RoundStep {
 		step.Detail = fmt.Sprintf("候选 %d，过审 %d，入队 %d，下载 %d", res.Candidates, res.Approved, res.Enqueued, res.Downloaded)
 		okText = watchlistActivityText(res)
 	}
-	setActivity(stageActivity(step, okText))
+	setActivity(step.Name, stageActivity(step, okText))
 	return step
 }
 
@@ -109,7 +110,7 @@ func runBiliReplyStage(ctx context.Context) RoundStep {
 			res.At.Replied, res.Video.Replied, res.Dynamic.Replied)
 		okText = viewer.AutoRespondActivityText(res)
 	}
-	setActivity(stageActivity(step, okText))
+	setActivity(step.Name, stageActivity(step, okText))
 	return step
 }
 
@@ -139,7 +140,7 @@ func runForumReplyStage(ctx context.Context) RoundStep {
 	if err != nil {
 		logger.Warn(Module, "[生活] 论坛自动回应失败，继续后续步骤: %v", err)
 	}
-	setActivity(stageActivity(step, MutualForum.ReplyActivityText(res)))
+	setActivity(step.Name, stageActivity(step, MutualForum.ReplyActivityText(res)))
 	return step
 }
 

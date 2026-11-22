@@ -21,7 +21,8 @@ func currentGlobalMessage() RuntimeGlobalMessage {
 
 // buildRuntimeGlobalMessage 按 Markdown 分节渲染运行时消息。
 //
-// 三行状态固定为「现在的时间 / 月华的心情 / 刚才在干啥」，取值来源不变；
+// 状态固定为「现在的时间 / 月华的心情」，活动按事件类型分条列出：
+// 只有当天真正执行过的事件类型才出现，没执行的类型不占位、不显示。
 // 愿望清单节沿用 wishchain.FormatList 的文案，执念存在时作为独立一节追加。
 func buildRuntimeGlobalMessage() PostMessage {
 	message := currentGlobalMessage()
@@ -31,9 +32,16 @@ func buildRuntimeGlobalMessage() PostMessage {
 	builder.WriteString("- 月华的心情: ")
 	builder.WriteString(emptyAsText(message.MoodLabel, "开心"))
 	builder.WriteString("\n")
-	builder.WriteString("- 刚才在干啥: ")
-	builder.WriteString(activity.Current())
-	builder.WriteString("\n")
+	if entries := activity.Entries(); len(entries) > 0 {
+		builder.WriteString("\n## 刚才在做什么\n")
+		for _, entry := range entries {
+			builder.WriteString("- ")
+			builder.WriteString(entry.Label)
+			builder.WriteString("：")
+			builder.WriteString(entry.Text)
+			builder.WriteString("\n")
+		}
+	}
 	builder.WriteString("\n## 愿望清单\n")
 	builder.WriteString(wishListSection())
 	if obsession := obsessionText(); obsession != "" {

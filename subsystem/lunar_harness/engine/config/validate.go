@@ -18,7 +18,7 @@ import (
 var generalSectionFields = map[string]map[string]bool{
 	"system": fieldSet(
 		"developer", "allow_lan", "auto_https_proxy",
-		"chat_vram_guard", "chat_vram_guard_mib", "chat_vram_guard_interval",
+		"chat_vram_guard", "chat_vram_guard_mib",
 		"character_renderer",
 		"loop_node_runes", "loop_segment_runes", "loop_similarity",
 	),
@@ -41,7 +41,6 @@ var generalSectionFields = map[string]map[string]bool{
 
 // painterDiffusionKeys painter.yaml 顶层扩散参数键（与 isPainterDiffusionKey 同源）。
 var painterDiffusionKeys = fieldSet(
-	"allow_diffusion",
 	"image_vram_guard", "image_vram_guard_mib",
 	"sd_offload_to_cpu", "sd_te_on_cpu",
 	"sd_vae_tiling", "sd_vae_tile_size", "sd_vae_tile_overlap",
@@ -139,9 +138,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	}
 	if cfg.System.ChatVRAMGuardMiB != nil && *cfg.System.ChatVRAMGuardMiB <= 0 {
 		return fmt.Errorf("system.chat_vram_guard_mib 必须大于 0，当前 %d", *cfg.System.ChatVRAMGuardMiB)
-	}
-	if cfg.System.ChatVRAMGuardInterval != nil && *cfg.System.ChatVRAMGuardInterval <= 0 {
-		return fmt.Errorf("system.chat_vram_guard_interval 必须大于 0，当前 %d", *cfg.System.ChatVRAMGuardInterval)
 	}
 	if cfg.System.LoopNodeRunes != nil && *cfg.System.LoopNodeRunes <= 0 {
 		return fmt.Errorf("system.loop_node_runes 必须大于 0，当前 %d", *cfg.System.LoopNodeRunes)

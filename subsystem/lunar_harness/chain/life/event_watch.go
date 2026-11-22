@@ -2,7 +2,7 @@ package life
 
 // event_watch.go 看视频分支：取一个已下载未看的片段，理解画面、留观感评论、更新状态。
 //
-// 生活链权重分支与对话者工具触发都落到这一个事件，事件内部调用
+// 生活事件分支与对话者工具触发都落到这一个事件，事件内部调用
 // viewer.WatchNextSegment，不复制第二份实现。
 
 import (
@@ -20,7 +20,6 @@ type watchEvent struct{ params eventParams }
 func newWatchEvent() Event { return &watchEvent{params: paramsOf("watch")} }
 
 func (e *watchEvent) ID() string       { return "watch" }
-func (e *watchEvent) Weight() int      { return e.params.Weight }
 func (e *watchEvent) DailyQuota() int  { return e.params.Quota }
 func (e *watchEvent) NewRun() EventRun { return &watchRun{} }
 

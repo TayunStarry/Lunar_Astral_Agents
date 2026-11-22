@@ -266,7 +266,7 @@ final class LunarTheme {
         }
         String path = crystal
                 ? "web/assets/icon/icon_crystal.ico"
-                : "web/assets/icon/icon_lunar.ico";
+                : "web/assets/icon/icon.ico";
         Bitmap png = decodeIcoPng(context, path);
         return png != null ? png : initialAvatar(crystal ? "琉" : "月", 96);
     }

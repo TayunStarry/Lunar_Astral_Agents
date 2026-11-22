@@ -99,3 +99,13 @@ type userAvatarMapData struct {
 	Avatars map[string]string `json:"avatars"`
 	Count   int               `json:"count"`
 }
+
+// userProfileRequest 用户称呼写入请求
+type userProfileRequest struct {
+	Name string `json:"name"`
+}
+
+// userProfileData 用户称呼响应
+type userProfileData struct {
+	Name string `json:"name"`
+}

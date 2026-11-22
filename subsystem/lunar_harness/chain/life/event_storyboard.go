@@ -1,6 +1,6 @@
 package life
 
-// event_storyboard.go 演绎事件：生活系统或月华命令触发后，下一 Tick 跳过权重选择，
+// event_storyboard.go 演绎事件：生活系统或月华命令触发后，下一 Tick 优先执行，
 // 直接把故事提交给演绎链；生活/命令触发不做人工审查，规划完成即开始分镜合成。
 
 import (
@@ -18,7 +18,6 @@ type storyboardEvent struct{ params eventParams }
 func newStoryboardEvent() Event { return &storyboardEvent{params: paramsOf("storyboard")} }
 
 func (e *storyboardEvent) ID() string       { return "storyboard" }
-func (e *storyboardEvent) Weight() int      { return e.params.Weight }
 func (e *storyboardEvent) DailyQuota() int  { return e.params.Quota }
 func (e *storyboardEvent) NewRun() EventRun { return &storyboardRun{} }
 
@@ -53,7 +52,6 @@ func (r *storyboardRun) Next(ctx context.Context, _ Env) (EventStep, error) {
 		title = "一段故事"
 	}
 	summary := activity.PerformTitle(title, activity.DetailContent)
-	activity.Set(summary)
 	// 提交与完整产物的详细上下文由演绎链统一写入「月华·演绎」记忆库。
 	return EventStep{
 		Done:   true,

@@ -19,7 +19,6 @@ type forumEvent struct{ params eventParams }
 func newForumEvent() Event { return &forumEvent{params: paramsOf("forum")} }
 
 func (e *forumEvent) ID() string       { return "forum" }
-func (e *forumEvent) Weight() int      { return e.params.Weight }
 func (e *forumEvent) DailyQuota() int  { return e.params.Quota }
 func (e *forumEvent) NewRun() EventRun { return &forumRun{} }
 
@@ -88,7 +87,6 @@ func (r *forumRun) Next(ctx context.Context, _ Env) (EventStep, error) {
 	if strings.TrimSpace(r.activity) == "" {
 		r.activity = activity.WatchTitle("互助论坛")
 	}
-	setActivity(r.activity)
 	return EventStep{
 		Done:   true,
 		Record: r.activity,

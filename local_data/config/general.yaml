@@ -33,8 +33,6 @@ system:
   character_renderer: atlas
   # 聊天显存守卫：可用显存不足时卸载本地模型释放 KV 缓存
   chat_vram_guard: true
-  # 每 N 次应答检查一次显存
-  chat_vram_guard_interval: 16
   # 显存守卫触发阈值（MiB）
   chat_vram_guard_mib: 1024
   # 开发者模式：输出调试日志

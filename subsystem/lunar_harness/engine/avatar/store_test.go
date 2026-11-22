@@ -1,7 +1,7 @@
 package avatar
 
 // store_test.go 头像映射的读写契约：缺失文件按空表、损坏文件备份后继续、
-// 并发写入不丢条目。
+// 并发写入不丢条目。映射落在统一用户配置 config/user.yaml 的 avatars 段。
 
 import (
 	"encoding/json"
@@ -12,16 +12,17 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/userconfig"
 )
 
-// useTempLocalData 把 local_data 指到临时目录，并清空目录覆盖，返回根目录。
+// useTempLocalData 把 local_data 指到临时目录并返回根目录。
 func useTempLocalData(t *testing.T) string {
 	t.Helper()
 	base := t.TempDir()
-	oldLocalDir, oldOverride := config.LocalDir, dirOverride
-	config.LocalDir, dirOverride = base, ""
+	oldLocalDir := config.LocalDir
+	config.LocalDir = base
 	t.Cleanup(func() {
-		config.LocalDir, dirOverride = oldLocalDir, oldOverride
+		config.LocalDir = oldLocalDir
 	})
 	return base
 }
@@ -35,8 +36,8 @@ func TestMissingFileIsEmpty(t *testing.T) {
 	if len(avatars) != 0 {
 		t.Fatalf("缺失文件应返回空表，实际 %d 条", len(avatars))
 	}
-	if _, err := os.Stat(Path()); !os.IsNotExist(err) {
-		t.Fatalf("只读操作不应创建映射文件")
+	if _, err := os.Stat(userconfig.Path()); !os.IsNotExist(err) {
+		t.Fatalf("只读操作不应创建配置文件")
 	}
 }
 
@@ -52,23 +53,23 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("写入失败: %v", err)
 	}
 
-	raw, err := os.ReadFile(Path())
+	raw, err := os.ReadFile(userconfig.Path())
 	if err != nil {
-		t.Fatalf("映射文件未落盘: %v", err)
+		t.Fatalf("配置文件未落盘: %v", err)
 	}
 	jsonData, err := config.YAMLToJSON(raw)
 	if err != nil {
-		t.Fatalf("映射文件不是合法 YAML: %v", err)
+		t.Fatalf("配置文件不是合法 YAML: %v", err)
 	}
-	var book Book
-	if err := json.Unmarshal(jsonData, &book); err != nil {
-		t.Fatalf("映射文件结构不正确: %v", err)
+	var doc userconfig.Document
+	if err := json.Unmarshal(jsonData, &doc); err != nil {
+		t.Fatalf("配置文件结构不正确: %v", err)
 	}
-	if book.Version != BookVersion || book.UpdatedAt <= 0 {
-		t.Fatalf("映射文件缺少版本或时间戳: %+v", book)
+	if doc.Avatars.Version != userconfig.DocumentVersion || doc.Avatars.UpdatedAt <= 0 {
+		t.Fatalf("头像段缺少版本或时间戳: %+v", doc.Avatars)
 	}
-	if book.Avatars["月华"] != "/file/read/multimedia/avatar-lunar.jpg" {
-		t.Fatalf("映射内容不符: %+v", book.Avatars)
+	if doc.Avatars.Entries["月华"] != "/file/read/multimedia/avatar-lunar.jpg" {
+		t.Fatalf("映射内容不符: %+v", doc.Avatars.Entries)
 	}
 
 	avatars, err := List()
@@ -92,7 +93,7 @@ func TestCorruptFileQuarantined(t *testing.T) {
 	if err := EnsureReady(); err != nil {
 		t.Fatalf("初始化配置目录失败: %v", err)
 	}
-	if err := os.WriteFile(Path(), []byte("{ 这不是 JSON"), 0644); err != nil {
+	if err := os.WriteFile(userconfig.Path(), []byte("{ 这不是 YAML"), 0644); err != nil {
 		t.Fatalf("写入损坏文件失败: %v", err)
 	}
 	avatars, err := List()
@@ -102,13 +103,13 @@ func TestCorruptFileQuarantined(t *testing.T) {
 	if len(avatars) != 0 {
 		t.Fatalf("损坏文件应按空表返回，实际 %d 条", len(avatars))
 	}
-	entries, err := os.ReadDir(Dir())
+	entries, err := os.ReadDir(config.ConfigDir())
 	if err != nil {
 		t.Fatalf("读取配置目录失败: %v", err)
 	}
 	backedUp := false
 	for _, entry := range entries {
-		if strings.HasPrefix(entry.Name(), FileName+corruptMarker) {
+		if strings.HasPrefix(entry.Name(), userconfig.FileName+".corrupt-") {
 			backedUp = true
 		}
 	}
@@ -163,33 +164,24 @@ func TestConcurrentWrites(t *testing.T) {
 	if len(avatars) != total {
 		t.Fatalf("并发写入丢条目：期望 %d，实际 %d", total, len(avatars))
 	}
-	raw, err := os.ReadFile(Path())
-	if err != nil {
+	if _, err := os.ReadFile(userconfig.Path()); err != nil {
 		t.Fatalf("并发写入后文件缺失: %v", err)
-	}
-	jsonData, err := config.YAMLToJSON(raw)
-	if err != nil {
-		t.Fatalf("并发写入后文件损坏: %v", err)
-	}
-	var book Book
-	if err := json.Unmarshal(jsonData, &book); err != nil {
-		t.Fatalf("并发写入后文件损坏: %v", err)
 	}
 }
 
 func TestValidate(t *testing.T) {
-	if err := Validate([]byte(`{"version":1,"avatars":{"月华":"/a.jpg"}}`)); err != nil {
-		t.Fatalf("合法映射应通过校验: %v", err)
+	if err := userconfig.Validate([]byte(`{"avatars":{"entries":{"月华":"/a.jpg"}},"desktoppet":{"size":168}}`)); err != nil {
+		t.Fatalf("合法配置应通过校验: %v", err)
 	}
 	cases := []string{
 		`不是 JSON`,
-		`{"version":1}`,
-		`{"version":1,"avatars":{" ":"/a.jpg"}}`,
-		`{"version":1,"avatars":{"月华":"  "}}`,
+		`{"avatars":{"entries":{" ":"/a.jpg"}}}`,
+		`{"avatars":{"entries":{"月华":"  "}}}`,
+		`{"desktoppet":{"size":-1}}`,
 	}
 	for _, raw := range cases {
-		if err := Validate([]byte(raw)); err == nil {
-			t.Fatalf("非法映射应被拒绝: %s", raw)
+		if err := userconfig.Validate([]byte(raw)); err == nil {
+			t.Fatalf("非法配置应被拒绝: %s", raw)
 		}
 	}
 }

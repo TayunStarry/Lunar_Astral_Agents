@@ -72,7 +72,7 @@ func defaultWatchDeps() watchDeps {
 		},
 		removeClip:     discardWatchedClip,
 		countCompleted: viewerstore.CountCompletedVideos,
-		setActivity:    activity.Set,
+		setActivity:    func(text string) { activity.Set(activity.KindWatch, text) },
 		recordMemory:   storeWatchMemory,
 		milestone:      postStageDynamic,
 	}

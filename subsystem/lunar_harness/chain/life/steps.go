@@ -80,7 +80,7 @@ func updateAffectionStep(ctx context.Context) error {
 
 // mergePendingMemories 固定步骤四：扫描全库聊天记录，把高相似记录合并成一条或多条。
 //
-// 没有可合并的相似组时立即返回，不产生模型调用；记忆整理不再是权重事件，
+// 没有可合并的相似组时立即返回，不产生模型调用；记忆整理不是可挑选事件，
 // 这里是它唯一的入口，每回合固定步骤只会调用一次。
 func mergePendingMemories(ctx context.Context) error {
 	return memoryMergeRunHook(ctx)
@@ -104,7 +104,10 @@ func runMemoryBatches(ctx context.Context) error {
 		if step.Done {
 			if step.Record != "" {
 				mu.Lock()
-				state.LastRecord = step.Record
+				if state.LastRecords == nil {
+					state.LastRecords = map[string]string{}
+				}
+				state.LastRecords["memory"] = step.Record
 				saveStateLocked()
 				mu.Unlock()
 			}

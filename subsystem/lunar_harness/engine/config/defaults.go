@@ -11,7 +11,7 @@ import "strings"
 // EditableConfigNames 可被前端 / 智能体读取与写回的配置文件名（不含扩展名）。
 var EditableConfigNames = []string{
 	"general", "painter", "archive", "layout", "labels",
-	"bilibili", "forum", "napcat", "user_avatars", "user_profile", "release",
+	"bilibili", "forum", "napcat", "user", "release",
 }
 
 // IsEditableConfig 判断配置名是否在白名单内。
@@ -35,18 +35,17 @@ func trimConfigName(name string) string {
 
 // defaultTemplates 默认配置文件内容（缺失时原样写入）。
 var defaultTemplates = map[string]string{
-	"general":      generalTemplate,
-	"painter":      painterTemplate,
-	"archive":      archiveTemplate,
-	"layout":       "[]\n",
-	"labels":       labelsTemplate,
-	"bilibili":     bilibiliTemplate,
-	"forum":        forumTemplate,
-	"napcat":       napcatTemplate,
-	"user_avatars": userAvatarsTemplate,
-	"user_profile": userProfileTemplate,
-	"release":      releaseTemplate,
-	"remote":       remoteTemplate,
+	"general":  generalTemplate,
+	"painter":  painterTemplate,
+	"archive":  archiveTemplate,
+	"layout":   "[]\n",
+	"labels":   labelsTemplate,
+	"bilibili": bilibiliTemplate,
+	"forum":    forumTemplate,
+	"napcat":   napcatTemplate,
+	"user":     userTemplate,
+	"release":  releaseTemplate,
+	"remote":   remoteTemplate,
 }
 
 // defaultDocuments 由模板转换得到的默认文档（用于补齐缺失配置项）。
@@ -77,7 +76,6 @@ system:
   auto_https_proxy: false
   character_renderer: atlas
   chat_vram_guard: true
-  chat_vram_guard_interval: 16
   chat_vram_guard_mib: 1024
   developer: false
   loop_node_runes: 1024
@@ -106,8 +104,7 @@ web_search:
   text_total_chars: 60000
 `
 
-const painterTemplate = `allow_diffusion: true
-default_scheme: null
+const painterTemplate = `default_scheme: null
 image_vram_guard: true
 image_vram_guard_mib: 8192
 img2img_cfg: null
@@ -193,8 +190,6 @@ vision_cache_cap_mb: 视觉副本缓存池上限(MB)
 append_settings: 追加设定(每项一行,附加到提示词末尾)
 chat_vram_guard: 聊天显存守卫
 chat_vram_guard_mib: 聊天显存守卫阈值(MiB)
-chat_vram_guard_interval: 显存守卫应答间隔
-allow_diffusion: 允许扩散
 image_vram_guard: 画图前显存守卫
 image_vram_guard_mib: 画图显存守卫阈值(MiB)
 sd_offload_to_cpu: 绘图权重内存卸载(auto/always/off)
@@ -285,14 +280,16 @@ bridging_type: napcat
 bridging_users: []
 `
 
-const userAvatarsTemplate = `avatars: {}
-updated_at: 0
-version: 1
-`
-
-const userProfileTemplate = `name: null
-updated_at: null
-version: 1
+const userTemplate = `profile:
+  name: null
+  updated_at: null
+  version: 1
+avatars:
+  entries: {}
+  updated_at: 0
+  version: 1
+desktoppet:
+  size: 0
 `
 
 const releaseTemplate = `backup_keep: 3

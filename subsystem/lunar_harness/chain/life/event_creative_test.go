@@ -17,7 +17,7 @@ func TestCreativeInstructionMarksOwnState(t *testing.T) {
 	run := &creativeRun{}
 	env := Env{
 		MoodLabel:    "开心",
-		LastRecord:   "发呆中",
+		LastRecords:  map[string]string{"daze": "发呆中"},
 		LastUserText: "继续深化上一轮的创作",
 	}
 	if err := run.Start(context.Background(), env); err != nil {
@@ -92,7 +92,7 @@ func TestCreativeInstructionContinuesPreviousProject(t *testing.T) {
 	saveCreationState("写个小说", "documents/雨夜旧书店", []string{"@D.001", "@I.002"}, 1)
 
 	run := &creativeRun{}
-	if err := run.Start(context.Background(), Env{MoodLabel: "开心", LastRecord: "发呆中"}); err != nil {
+	if err := run.Start(context.Background(), Env{MoodLabel: "开心", LastRecords: map[string]string{"daze": "发呆中"}}); err != nil {
 		t.Fatalf("准备创作失败: %v", err)
 	}
 	instruction := run.data.Instruction

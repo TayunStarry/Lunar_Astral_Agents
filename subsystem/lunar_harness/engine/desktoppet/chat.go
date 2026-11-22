@@ -14,25 +14,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"gopkg.in/yaml.v3"
+	"LunarSubsystem/LunarHarness/engine/userconfig"
 )
 
 // userPrefix 发送给月华的用户名前缀（与 QQ 适配器入站格式一致）。
 func userPrefix() string {
-	name := ""
-	path := filepath.Join(config.LocalDir, "config", "user_profile.yaml")
-	if data, err := os.ReadFile(path); err == nil {
-		var doc userProfileDoc
-		if yaml.Unmarshal(data, &doc) == nil {
-			name = strings.TrimSpace(doc.Name)
-		}
-	}
+	name := userconfig.ProfileName()
 	if name == "" {
 		name = defaultUserName
 	}

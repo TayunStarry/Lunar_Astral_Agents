@@ -9,7 +9,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/persistence"
 )
 
-// RequestEvent 登记一次强制生活事件：下一 Tick 跳过权重选择，直接执行指定事件。
+// RequestEvent 登记一次强制生活事件：下一 Tick 优先执行指定事件。
 // handles 为工具触发时携带的资源句柄。
 func RequestEvent(eventID, instruction string, handles []string) bool {
 	eventID = strings.TrimSpace(eventID)
@@ -26,7 +26,7 @@ func RequestEvent(eventID, instruction string, handles []string) bool {
 	state.PendingInstruction = strings.TrimSpace(instruction)
 	state.PendingHandles = cleanEventHandles(handles)
 	saveStateLocked()
-	logger.Info(Module, "[生活] 已登记强制事件 %s，下一 Tick 跳过权重选择", eventID)
+	logger.Info(Module, "[生活] 已登记强制事件 %s，下一 Tick 优先执行", eventID)
 	return true
 }
 
@@ -66,10 +66,10 @@ func Init() {
 		saveStateLocked()
 	}
 	used := state.Used
-	lastRecord := state.LastRecord
+	lastRecords := state.LastRecords
 	active := state.Active
 	mu.Unlock()
-	logger.Info(Module, "[生活] 初始化完成，今日额度=%v，上次记录=%s", used, lastRecord)
+	logger.Info(Module, "[生活] 初始化完成，今日额度=%v，上次记录=%v", used, lastRecords)
 	if active != nil {
 		logger.Info(Module, "[生活] 发现未完成事件 %s，将在空闲 Tick 续跑", active.Event)
 	}
@@ -103,7 +103,11 @@ func LastRoundSummary() (RoundSummary, bool) {
 func Snapshot() LifeSnapshot {
 	mu.Lock()
 	defer mu.Unlock()
-	out := LifeSnapshot{LastRecord: state.LastRecord, WishSummary: state.WishSummary}
+	records := make(map[string]string, len(state.LastRecords))
+	for kind, text := range state.LastRecords {
+		records[kind] = text
+	}
+	out := LifeSnapshot{LastRecords: records, WishSummary: state.WishSummary}
 	if state.Active != nil {
 		out.ActiveEvent = state.Active.Event
 	}
@@ -118,13 +122,13 @@ func IdleThreshold() int {
 func loadStateLocked() {
 	raw, ok := persistence.ReadFileBytes(stateFile)
 	if !ok {
-		state = State{Version: 1, Used: map[string]int{}}
+		state = State{Version: 1, Used: map[string]int{}, LastRecords: map[string]string{}}
 		return
 	}
 	var saved State
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		logger.Warn(Module, "[生活] 状态文件损坏，使用默认状态: %v", err)
-		state = State{Version: 1, Used: map[string]int{}}
+		state = State{Version: 1, Used: map[string]int{}, LastRecords: map[string]string{}}
 		return
 	}
 	if saved.Version == 0 {
@@ -132,6 +136,9 @@ func loadStateLocked() {
 	}
 	if saved.Used == nil {
 		saved.Used = map[string]int{}
+	}
+	if saved.LastRecords == nil {
+		saved.LastRecords = map[string]string{}
 	}
 	state = saved
 }
@@ -157,14 +164,11 @@ func ensureDateLocked() {
 	}
 	state.Date = today
 	state.Used = map[string]int{}
+	state.LastRecords = map[string]string{}
 	saveStateLocked()
-	logger.Info(Module, "[生活] 跨日，事件额度已清零")
+	logger.Info(Module, "[生活] 跨日，事件额度与生活记录已清零")
 }
 
 func usedLocked(event string) int {
 	return state.Used[event]
-}
-
-func recordLocked(record string) {
-	state.LastRecord = record
 }

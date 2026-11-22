@@ -2,11 +2,9 @@ package assets
 
 // ==== 内嵌图标名（相对 embed 文件系统的 icons 目录） ====
 const (
-	// IconDefault 通用窗口图标
+	// IconDefault 月华头像：服务端 exe / 安卓 APK 的应用图标，同时用于所有 Web 应用窗口
 	IconDefault = "icon.ico"
-	// IconLunar 月华（前端群聊）窗口图标
-	IconLunar = "icon_lunar.ico"
-	// IconCrystal 琉璃桌面窗口图标
+	// IconCrystal 琉璃头像：琉璃桌面窗口与桌面应用图标
 	IconCrystal = "icon_crystal.ico"
 )
 

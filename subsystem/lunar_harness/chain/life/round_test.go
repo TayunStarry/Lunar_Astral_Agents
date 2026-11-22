@@ -67,9 +67,10 @@ func TestRoundFixedOrder(t *testing.T) {
 		order = append(order, "branch")
 		return viewer.WatchOutcome{Triggered: true, BV: "BV1xx", Title: "测试视频", SegmentIndex: 1, SegmentTotal: 2}, nil
 	}
-	oldRand := pickRandHook
-	t.Cleanup(func() { pickRandHook = oldRand })
-	pickRandHook = func(int) int { return 40 } // 命中 watch（daze 40 之后）
+	oldRand := randHook
+	t.Cleanup(func() { randHook = oldRand })
+	randHook = func(int) int { return dazeChance } // 不发呆
+	chooseLifeEventHook = func(context.Context, ChoiceRequest) (string, error) { return "watch", nil }
 
 	if err := stepWholeRound(t); err != nil {
 		t.Fatal(err)
@@ -119,9 +120,9 @@ func TestRoundMaintenanceFailureDoesNotStop(t *testing.T) {
 		order = append(order, "forum")
 		return MutualForum.Summary{PageOpen: true, Pending: 2, Responded: 2}, nil
 	}
-	oldRand := pickRandHook
-	t.Cleanup(func() { pickRandHook = oldRand })
-	pickRandHook = func(int) int { return 0 } // 落到发呆，避免依赖未就绪的外部流程
+	oldRand := randHook
+	t.Cleanup(func() { randHook = oldRand })
+	randHook = func(int) int { return 0 } // 落到发呆，避免依赖未就绪的外部流程
 
 	if err := stepWholeRound(t); err != nil {
 		t.Fatal(err)
@@ -198,7 +199,7 @@ func TestWatchBranchSharesToolPath(t *testing.T) {
 		t.Fatalf("工具触发应走同一看视频实现并携带指令，实际 %q", gotInstruction)
 	}
 	mu.Lock()
-	record := state.LastRecord
+	record := state.LastRecords["watch"]
 	mu.Unlock()
 	if !strings.Contains(record, "对话者点名的视频") || !strings.Contains(record, "月华刚刚") {
 		t.Fatalf("生活记录应来自看视频结果，实际 %q", record)

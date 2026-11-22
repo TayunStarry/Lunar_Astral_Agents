@@ -9,7 +9,7 @@ import (
 // TestIconPathExtractsEmbeddedIcons 内嵌图标必须能独立于源码目录解出可用文件：
 // 发布版只有可执行文件，这条路径一旦破坏，窗口就会没有图标。
 func TestIconPathExtractsEmbeddedIcons(t *testing.T) {
-	for _, name := range []string{IconDefault, IconLunar, IconCrystal} {
+	for _, name := range []string{IconDefault, IconCrystal} {
 		path, err := IconPath(name)
 		if err != nil {
 			t.Fatalf("解出内嵌图标 %s 失败: %v", name, err)

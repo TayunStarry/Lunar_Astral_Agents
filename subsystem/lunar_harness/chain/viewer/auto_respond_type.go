@@ -134,7 +134,7 @@ func defaultAutoRespondDeps() autoRespondDeps {
 		loadQueue:    loadRespondQueue,
 		saveQueue:    saveRespondQueue,
 		maxAttempts:  autoRespondMaxAttempts,
-		setActivity:  activity.Set,
+		setActivity:  func(text string) { activity.Set(activity.KindBiliReply, text) },
 		recordMemory: storeWatchMemory,
 	}
 }

@@ -38,18 +38,21 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/window/open", Handler: WindowOpenHandler, Method: "POST", Description: "打开前端窗口（id: chat/crystal/library/memory/database/float）"},
 	{Path: "/window/close", Handler: WindowCloseHandler, Method: "POST", Description: "关闭前端窗口（id: crystal/library/memory/database/float；chat 为主窗口不支持关闭）"},
 	{Path: "/renderer/options", Handler: RendererOptionsHandler, Method: "GET", Description: "人物渲染引擎可用列表（atlas/bedrock/live2d/gif，仅返回本机已具备模型资源的引擎）"},
-	{Path: "/config/read/", Handler: ConfigReadHandler, Method: "GET", Description: "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user_avatars/user_profile/release）"},
+	{Path: "/config/read/", Handler: ConfigReadHandler, Method: "GET", Description: "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）"},
 	{Path: "/config/write/", Handler: ConfigWriteHandler, Method: "POST", Description: "覆盖写入配置文件（JSON 转 YAML，写入前按结构校验）"},
 
 	// ==================== 消息队列 ====================
 	{Path: "/write/message", Handler: messageBatchHandler, Method: "POST", Description: "消息写入队列（文本/六类内容信封数组）"},
+	{Path: "/chat/history", Handler: file.ChatHistoryHandler, Method: "GET", Description: "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）"},
 	{Path: "/media/video-platform-hosts", Handler: mediaPlatformHostsHandler, Method: "GET", Description: "共享视频平台域名表（前端抽取 webpage 信封时声明 web_video 的唯一来源）"},
 
 	// ==================== 应用与资源 ====================
 	// 文档生成器只解析字面量路径，此处与 AssetsIconPrefix 保持一致
 	{Path: "/assets/icon/", Handler: AssetIconHandler, Method: "GET", Description: "内嵌图标资源（群成员默认头像，与窗口图标同源）"},
+	{Path: "/favicon.ico", Handler: FaviconHandler, Method: "GET", Description: "站点默认图标（月华；兜住浏览器对根路径的自动请求）"},
 	{Path: "/avatar/defaults", Handler: image.AvatarDefaultsHandler, Method: "GET", Description: "头像绘制默认正/负面提示词（读取 prompts/avatarPortrait.md）"},
-	{Path: "/avatar/users", Handler: file.UserAvatarsHandler, Method: "ANY", Description: "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）"},
+	{Path: "/avatar/users", Handler: file.UserAvatarsHandler, Method: "ANY", Description: "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）"},
+	{Path: "/user/profile", Handler: file.UserProfileHandler, Method: "ANY", Description: "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）"},
 	{Path: "/background", Handler: file.RandomBackgroundHandler, Method: "GET", Description: "随机背景图片（内嵌 assets/background 图库）"},
 	{Path: "/load/application", Handler: ltpxhost.LoadApplicationHandler, Method: "POST", Description: "加载应用"},
 

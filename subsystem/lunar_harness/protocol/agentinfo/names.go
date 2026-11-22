@@ -85,6 +85,10 @@ const (
 	NameDiaryWriter = "日记书写"
 	// NameMemoryCondenser 记忆精简
 	NameMemoryCondenser = "记忆精简"
+	// NameLifeChooser 生活选择
+	NameLifeChooser = "生活选择"
+	// NameLifeSpeaker 生活发言
+	NameLifeSpeaker = "生活发言"
 )
 
 // 人格说话人名：用于正式发言前缀与前端 Sender，区别于上面的实况显示名。
@@ -136,6 +140,8 @@ var DisplayNames = map[string]string{
 	"audio_transcriber": NameAudioTranscriber,
 	"diary_writer":      NameDiaryWriter,
 	"memory_condenser":  NameMemoryCondenser,
+	"life_chooser":      NameLifeChooser,
+	"life_speaker":      NameLifeSpeaker,
 }
 
 // Name 返回智能体显示名；未登记的 ID 原样返回，便于调用方暴露真实 ID 排查。

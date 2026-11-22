@@ -452,11 +452,6 @@ func RemoveWaitClient(taskID string) {
 
 // GenerateImage 生成图片并等待完成，返回图片路径和base64编码
 func GenerateImage(prompt, negativePrompt string, batchSize, width, height, steps int, strength, cfgScale float64, seed int64, initImg string, allowSuperResolution bool, outputSubdir string) (map[string]any, error) {
-	// 检查是否允许使用扩散生成
-	if !config.AllowDiffusion {
-		return nil, fmt.Errorf("未启用[扩散生成]功能")
-	}
-
 	// 验证参数
 	if prompt == "" {
 		return nil, fmt.Errorf("提示词不能为空")
@@ -506,10 +501,6 @@ func GenerateImage(prompt, negativePrompt string, batchSize, width, height, step
 // UpscaleImage 对已有图片执行 RealESRGAN 超分辨率放大（4x，sd-cli -M upscale 纯超分管线）
 // 输入图片字节写入临时文件供引擎读取，放大结果写入多媒体生成目录并返回 base64 与尺寸
 func UpscaleImage(imageData []byte) (map[string]any, error) {
-	// 与扩散生成共用功能开关
-	if !config.AllowDiffusion {
-		return nil, fmt.Errorf("未启用[扩散生成]功能")
-	}
 	if len(imageData) == 0 {
 		return nil, fmt.Errorf("图片数据为空")
 	}

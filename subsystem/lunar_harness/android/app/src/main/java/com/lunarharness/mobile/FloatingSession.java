@@ -56,6 +56,8 @@ final class FloatingSession {
     /** 与网页聊天端同一个接入频道：后端据该频道连接数判定语音消费方是否在线。 */
     private static final String CHANNEL = "message-terminal";
     private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
+    /** 当前活跃的悬浮会话：聊天页据此让出 TTS 播放权，避免两套播放器叠音。 */
+    private static volatile FloatingSession activeSession;
     private static final long RECONNECT_MIN_MS = 2000;
     private static final long RECONNECT_MAX_MS = 30000;
     private static final long RESUME_AFTER_TTS_MS = 600;
@@ -92,12 +94,14 @@ final class FloatingSession {
 
     /** 进入悬浮模式后调用：建立状态长连接（语音/文本按需再启动）。 */
     void start() {
+        activeSession = this;
         submit(this::ensureChannel);
     }
 
     void stop() {
         if (stopped) return;
         stopped = true;
+        if (activeSession == this) activeSession = null;
         voiceEnabled = false;
         main.post(() -> {
             stopTts();
@@ -116,6 +120,11 @@ final class FloatingSession {
 
     boolean isVoiceEnabled() {
         return voiceEnabled;
+    }
+
+    /** 悬浮会话是否正在运行：运行期间由它独占 TTS 播放，聊天页不重复播放。 */
+    static boolean isActive() {
+        return activeSession != null;
     }
 
     // ==== 文本 ====

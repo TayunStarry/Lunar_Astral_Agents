@@ -18,6 +18,7 @@ var (
 	user32   = syscall.NewLazyDLL("user32.dll")
 	gdi32    = syscall.NewLazyDLL("gdi32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
+	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 
 	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
@@ -53,9 +54,9 @@ var (
 	procSetWindowTextW      = user32.NewProc("SetWindowTextW")
 	procSendMessageW        = user32.NewProc("SendMessageW")
 	procMoveWindow          = user32.NewProc("MoveWindow")
-	procDrawTextW           = user32.NewProc("DrawTextW")
 	procFillRect            = user32.NewProc("FillRect")
 	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
+	procSetLayeredWinAttrs  = user32.NewProc("SetLayeredWindowAttributes")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
@@ -66,13 +67,11 @@ var (
 	procCreateSolidBrush   = gdi32.NewProc("CreateSolidBrush")
 	procSetTextColor       = gdi32.NewProc("SetTextColor")
 	procSetBkColor         = gdi32.NewProc("SetBkColor")
-	procSetBkMode          = gdi32.NewProc("SetBkMode")
-	procGetStockObject     = gdi32.NewProc("GetStockObject")
-	procRoundRect          = gdi32.NewProc("RoundRect")
-	procCreateRoundRectRgn = gdi32.NewProc("CreateRoundRectRgn")
 	procTextExtentPoint32W = gdi32.NewProc("GetTextExtentPoint32W")
 
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
+	// 尺寸滑块使用 IE 公共控件里的 trackbar
+	procInitCommonControlsEx = comctl32.NewProc("InitCommonControlsEx")
 )
 
 // ==== Win32 常量 ====
@@ -91,7 +90,7 @@ const (
 	wmLButtonUp      = 0x0202
 	wmLButtonDblClk  = 0x0203
 	wmRButtonUp      = 0x0205
-	wmDrawItem       = 0x002B
+	wmHScroll        = 0x0114
 	emSetCueBanner   = 0x1501
 	csDblClks        = 0x0008
 	htClient         = 1
@@ -103,17 +102,19 @@ const (
 	wsExLayered = 0x00080000
 
 	esAutoHScroll = 0x0080
-	bsOwnerDraw   = 0x0000000B
 	ssCenter      = 0x00000001
 	ssNoPrefix    = 0x00000080
+	ssCenterImage = 0x00000200
 
-	// owner-draw 状态与文本对齐
-	odsSelected   = 0x0001
-	dtCenter      = 0x00000001
-	dtVCenter     = 0x00000004
-	dtSingleLine  = 0x00000020
-	transparentBk = 1
-	nullPenStock  = 8
+	bnClicked = 0
+
+	// trackbar 消息与样式
+	tbmGetPos     = 0x0400
+	tbmSetPos     = 0x0405
+	tbmSetRange   = 0x0406
+	tbsHorz       = 0x0000
+	tbsNoTicks    = 0x0010
+	iccBarClasses = 0x0004
 
 	// 发送按钮配色（与前端强调色一致）
 	sendRed        = 0
@@ -123,21 +124,28 @@ const (
 	sendPressGreen = 135
 	sendPressBlue  = 224
 
-	vkReturn  = 0x0D
-	vkEscape  = 0x1B
-	bnClicked = 0
+	vkReturn = 0x0D
+	vkEscape = 0x1B
 
-	// 输入条字体与配色
+	// 输入条字体与配色（白色磨砂：深色文字 + 浅色兜底底）
 	uiFontHeight  = 15
 	uiFontWeight  = 400
 	uiCharSet     = 1 // DEFAULT_CHARSET
 	uiFontQuality = 5
-	uiBgRed       = 27
-	uiBgGreen     = 39
-	uiBgBlue      = 51
-	uiFgRed       = 230
-	uiFgGreen     = 238
-	uiFgBlue      = 247
+	uiFgRed       = 31
+	uiFgGreen     = 35
+	uiFgBlue      = 41
+	// 状态文字胶囊的深色底
+	uiBgRed   = 27
+	uiBgGreen = 39
+	uiBgBlue  = 51
+	// 输入条底色与不透明度：白色半透明的磨砂观感
+	inputBgRed   = 247
+	inputBgGreen = 248
+	inputBgBlue  = 250
+	inputAlpha   = 232
+	lwaAlpha     = 2
+	lwaColorKey  = 1
 
 	wsExTopmost     = 0x00000008
 	wsExToolWindow  = 0x00000080
@@ -162,9 +170,7 @@ const (
 	tpmRightButton = 0x0002
 	tpmReturnCmd   = 0x0100
 
-	menuSmall   = 1
-	menuMedium  = 2
-	menuLarge   = 3
+	menuResize  = 1
 	menuChat    = 4
 	menuClose   = 5
 	menuText    = 6
@@ -238,6 +244,12 @@ type blendFunction struct {
 	alphaFormat         byte
 }
 
+// initCommonControlsEx InitCommonControlsEx 的入参。
+type initCommonControlsEx struct {
+	size uint32
+	icc  uint32
+}
+
 type bitmapInfoHeader struct {
 	biSize          uint32
 	biWidth         int32
@@ -271,6 +283,9 @@ func Open(opts Options) error {
 	petMu.Unlock()
 
 	sizeValue := opts.Size
+	if sizeValue <= 0 {
+		sizeValue = loadSavedPetSize()
+	}
 	if sizeValue <= 0 {
 		sizeValue = defaultPetSize
 	}
@@ -348,8 +363,17 @@ func (p *petWindow) shutdown() {
 		procDestroyWindow.Call(p.inputHwnd)
 		p.inputHwnd = 0
 		p.inputEdit = 0
-		p.inputSend = 0
 	}
+	if p.inputBgHwnd != 0 {
+		procDestroyWindow.Call(p.inputBgHwnd)
+		p.inputBgHwnd = 0
+	}
+	if p.sizeHwnd != 0 {
+		procDestroyWindow.Call(p.sizeHwnd)
+		p.sizeHwnd = 0
+		p.sizeTrack = 0
+	}
+	savePetSize(p.size)
 	p.release()
 }
 
@@ -366,6 +390,9 @@ func (p *petWindow) captureScreen() {
 	procShowWindow.Call(p.hwnd, swHide)
 	if p.inputHwnd != 0 {
 		procShowWindow.Call(p.inputHwnd, swHide)
+	}
+	if p.inputBgHwnd != 0 {
+		procShowWindow.Call(p.inputBgHwnd, swHide)
 	}
 	go func() {
 		time.Sleep(captureHideDelayMS * time.Millisecond)
@@ -614,6 +641,7 @@ func (p *petWindow) resize(sizeValue int) {
 	p.layoutInputBar()
 	p.moveTo(p.x, p.y)
 	p.setFrame(idleViews[p.idleView].frame)
+	p.layoutSizePanel()
 }
 
 // ==== 消息循环 ====
@@ -742,9 +770,7 @@ func (p *petWindow) showMenu() {
 		return
 	}
 	defer procDestroyMenu.Call(menu)
-	appendMenu(menu, mfString, menuSmall, "小")
-	appendMenu(menu, mfString, menuMedium, "中")
-	appendMenu(menu, mfString, menuLarge, "大")
+	appendMenu(menu, mfString, menuResize, "调整大小…")
 	appendMenu(menu, mfSeparator, 0, "")
 	textLabel := "文本对话"
 	if p.inputVisible() {
@@ -767,12 +793,8 @@ func (p *petWindow) showMenu() {
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightButton|tpmReturnCmd,
 		uintptr(pt.x), uintptr(pt.y), 0, p.hwnd, 0)
 	switch int(cmd) {
-	case menuSmall:
-		p.resize(120)
-	case menuMedium:
-		p.resize(defaultPetSize)
-	case menuLarge:
-		p.resize(240)
+	case menuResize:
+		p.showSizePanel()
 	case menuText:
 		p.toggleInput()
 	case menuVoice:

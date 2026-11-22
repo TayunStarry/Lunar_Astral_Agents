@@ -628,7 +628,7 @@ func advanceWriting(taskID string) {
 		failure = summary
 	} else {
 		// 全部分镜与配音合成完成：写统一运行时标题，并把故事摘要写进「月华·演绎」记忆。
-		activity.Set(activity.PerformTitle(plan.Title, activity.DetailRefine))
+		activity.Set(activity.KindStoryboard, activity.PerformTitle(plan.Title, activity.DetailRefine))
 		recordStoryboardDone(plan.Title, summary)
 	}
 

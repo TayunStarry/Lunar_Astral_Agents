@@ -6,12 +6,16 @@ import (
 	"sync"
 	"time"
 
+	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/DiaryWriter"
+	"LunarSubsystem/LunarHarness/agents/LifeChooser"
+	"LunarSubsystem/LunarHarness/agents/LifeSpeaker"
 	"LunarSubsystem/LunarHarness/agents/MemoryCondenser"
 	"LunarSubsystem/LunarHarness/agents/MemoryConsolidator"
 	"LunarSubsystem/LunarHarness/agents/MutualForum"
 	"LunarSubsystem/LunarHarness/chain/viewer"
 	"LunarSubsystem/LunarHarness/engine/activity"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
@@ -38,47 +42,45 @@ const (
 	activityTextLimit = 80
 	// activityReasonLimit 失败 / 早退原因在状态字段里的长度上限
 	activityReasonLimit = 40
+	// dazeChance 每轮进入生活事件判定时的发呆概率（百分比）。
+	dazeChance = 50
 )
 
-// 默认事件参数：权重 / 每日额度（额度单位为「次/自然日」，跨日清零）。
+// 默认事件额度：单位为「次/自然日」，跨日清零。
 //
-// 权重总和固定为 100，按「发生频率 × 重要性」配比：
+// 权重随机机制已移除，事件类型只由「生活选择」智能体在仍有额度的事件里挑选：
 //
-//	| 事件     | 权重 | 每日额度 | 依据                                                      |
-//	|----------|------|----------|-----------------------------------------------------------|
-//	| daze     | 40   | 几乎不限 | 兜底事件，无模型开销；仍是最高占比                          |
-//	| watch    | 22   | 12 次    | 正式分支；有已下载片段才有意义，占用最高的资源               |
-//	| forum    | 18   | 6 次     | 模型驱动休闲；发帖另有冷却，权重不宜过高                     |
-//	| creative | 14   | 32 次    | 低频高价值；超过额度后自然退出挑选                           |
-//	| diary    | 6    | 1 次     | 每天最多一篇；另有 24 小时窗口，写完后当天不会再次触发         |
+//	| 事件     | 每日额度 | 依据                                                      |
+//	|----------|----------|-----------------------------------------------------------|
+//	| watch    | 12 次    | 正式分支；有已下载片段才有意义，占用最高的资源               |
+//	| forum    | 6 次     | 模型驱动休闲；发帖另有冷却                                  |
+//	| creative | 32 次    | 低频高价值；超过额度后自然退出可选列表                       |
+//	| diary    | 1 次     | 每天最多一篇；另有 24 小时窗口，写完后当天不会再次触发         |
+//	| speak    | 6 次     | 随口说一句，可推前端或发给随机白名单群友/群聊                |
 //
-// 记忆整理不再是权重事件：它和更新心情、更新对他人态度一样，是每轮固定步骤，
-// 因此不占权重、没有额度，也不可能被事件挑选命中。移除 memory 的 16 点权重后，
-// 其余事件按原比例重新归一（34→40 / 22→26 / 16→20 / 12→14），总和仍为 100。
-var defaultEvents = map[string]struct {
-	Weight int
-	Quota  int
-}{
-	"daze":     {Weight: 40, Quota: 99999},
-	"watch":    {Weight: 22, Quota: 12},
-	"forum":    {Weight: 18, Quota: 6},
-	"creative": {Weight: 14, Quota: 32},
-	"diary":    {Weight: 6, Quota: 1},
-	// 工具/命令触发的子链路不参与权重抽签，只接受强制事件。
-	"storyboard": {Weight: 0, Quota: 0},
+// daze 不是可选事件：它由每轮固定 50% 概率或额度耗尽时直接触发，不消耗额度。
+// 记忆整理与更新心情等仍是每轮固定步骤，不占额度。storyboard 只接受强制事件。
+var defaultQuotas = map[string]int{
+	"watch":    12,
+	"forum":    6,
+	"creative": 32,
+	"diary":    1,
+	"speak":    6,
+	// 以下事件不作为日常可选类型，只接受工具/命令强制触发。
+	"daze":       0,
+	"storyboard": 0,
 }
 
-// eventParams 单个事件的权重与额度。
+// eventParams 单个事件的每日额度。
 type eventParams struct {
-	Weight int
-	Quota  int
+	Quota int
 }
 
 func paramsOf(id string) eventParams {
-	if params, ok := defaultEvents[id]; ok {
-		return eventParams{Weight: params.Weight, Quota: params.Quota}
+	if quota, ok := defaultQuotas[id]; ok {
+		return eventParams{Quota: quota}
 	}
-	return eventParams{Weight: 1, Quota: 1}
+	return eventParams{Quota: 1}
 }
 
 var (
@@ -102,8 +104,50 @@ var (
 	mergeHook = func(ctx context.Context, contents []string) (MemoryConsolidator.Result, error) {
 		return MemoryConsolidator.Consolidate(ctx, MemoryConsolidator.Request{Contents: contents})
 	}
-	// pickRandHook 权重挑选的随机源；生产用 math/rand.Intn，测试可替换为确定性序列。
-	pickRandHook = rand.Intn
+	// randHook 生活链随机源（50% 发呆判定）；生产用 math/rand.Intn，测试可替换。
+	randHook = rand.Intn
+	// chooseLifeEventHook 生活选择智能体：在仍有额度的事件类型里挑一个。
+	chooseLifeEventHook = func(ctx context.Context, req ChoiceRequest) (string, error) {
+		candidates := make([]LifeChooser.Candidate, 0, len(req.Candidates))
+		for _, candidate := range req.Candidates {
+			candidates = append(candidates, LifeChooser.Candidate{
+				ID: candidate.ID, Label: candidate.Label, Remaining: candidate.Remaining,
+			})
+		}
+		return LifeChooser.Choose(ctx, LifeChooser.Request{
+			Now: req.Now, Mood: req.Mood, Records: req.Records, Candidates: candidates,
+		})
+	}
+	// speakHook 生活发言智能体：按人设、刚刚做过的事与当前时间构造一句发言。
+	speakHook = func(ctx context.Context, req SpeakRequest) (SpeakResult, error) {
+		result, err := LifeSpeaker.Speak(ctx, LifeSpeaker.Request{
+			Now: req.Now, Mood: req.Mood, Records: req.Records,
+		})
+		if err != nil {
+			return SpeakResult{}, err
+		}
+		return SpeakResult{Text: result.Text, Channel: result.Channel}, nil
+	}
+	// pushUtteranceHook 以月华名义推送文本到前端并写入近期记忆；由装配层注入。
+	pushUtteranceHook = func(text string) {
+		logger.Warn(Module, "[生活] 前端推送钩子未注入，这句发言没有送到前端")
+	}
+	// recordUtteranceHook 只写入近期记忆、不推送前端；由装配层注入。
+	recordUtteranceHook = func(text string) {
+		logger.Warn(Module, "[生活] 近期记忆写入钩子未注入，这句发言没有进入近期记忆")
+	}
+	// whitelistTargetHook 从白名单群友/群聊里随机挑一个投递目标。
+	whitelistTargetHook = func() (WhitelistTarget, bool) {
+		target, ok := DialogueBridging.RandomWhitelistTarget()
+		if !ok {
+			return WhitelistTarget{}, false
+		}
+		return WhitelistTarget{Kind: target.Kind, ID: target.ID, Name: target.Name}, true
+	}
+	// bridgeSendHook 调度通讯桥接智能体执行一次投递。
+	bridgeSendHook = func(instruction string) (string, error) {
+		return DialogueBridging.Run(instruction)
+	}
 
 	// 以下为每轮固定步骤的注入点，测试可替换为记录调用顺序的桩。
 	// 顺序在 steps.go 的 runFixedSteps 中显式书写，不依赖任何表遍历。
@@ -131,7 +175,7 @@ var (
 	// pauseHook 协作式让出判定：复用观影链的 SetPauseHook / ErrPaused 机制，不引入抢占式中断。
 	pauseHook func() bool = viewer.PauseRequested
 
-	// watchStepHook 看视频分支：生活链权重分支与工具触发共用同一实现。
+	// watchStepHook 看视频分支：生活事件分支与工具触发共用同一实现。
 	watchStepHook func(context.Context, string) (viewer.WatchOutcome, error) = viewer.WatchNextSegment
 	// diaryWriteHook 日记分支：把最近 24 小时的记忆整理成一篇日记正文。
 	diaryWriteHook = func(ctx context.Context, material string) (string, error) {
@@ -141,6 +185,6 @@ var (
 	condenseHook = func(ctx context.Context, text string, limit int) (string, error) {
 		return MemoryCondenser.Condense(ctx, MemoryCondenser.Request{Text: text, Limit: limit})
 	}
-	// setActivityHook 写入「我刚刚在干的事情」状态字段。
-	setActivityHook func(string) = activity.Set
+	// setActivityHook 按事件类型写入「我刚刚在干的事情」状态字段。
+	setActivityHook func(kind, text string) = activity.Set
 )

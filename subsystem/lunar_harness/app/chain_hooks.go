@@ -48,4 +48,10 @@ func wireChainHooks() {
 	Dialogue.SaveImage = thinking.SaveImage
 	Dialogue.WebSearch = search.Run
 	Dialogue.RequestLifeEvent = life.RequestEvent
+
+	// 生活发言的投递出口：前端推送与近期记忆写入都复用对话链的同一套语义。
+	life.SetUtteranceHooks(
+		func(text string) { thinking.PushLunarUtterance(text) },
+		func(text string) { thinking.RecordLunarUtterance(text) },
+	)
 }

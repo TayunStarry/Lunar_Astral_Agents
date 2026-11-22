@@ -12,7 +12,7 @@ package viewer
 //
 // 三类回应来源分别统计：@我的消息、我发布的视频评论区、我发布的动态评论区。
 //
-// 生活链接线方式（本批次只提供入口，不改 chain/life 的固定编排与权重表）：
+// 生活链接线方式（本批次只提供入口，不改 chain/life 的固定编排与事件额度）：
 //
 //	result, err := viewer.AutoRespondOnBilibili(ctx)
 //	if err != nil {

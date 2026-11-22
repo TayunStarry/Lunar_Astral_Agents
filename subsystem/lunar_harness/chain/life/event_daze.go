@@ -14,7 +14,6 @@ type dazeEvent struct{ params eventParams }
 func newDazeEvent() Event { return &dazeEvent{params: paramsOf("daze")} }
 
 func (e *dazeEvent) ID() string       { return "daze" }
-func (e *dazeEvent) Weight() int      { return e.params.Weight }
 func (e *dazeEvent) DailyQuota() int  { return e.params.Quota }
 func (e *dazeEvent) NewRun() EventRun { return &dazeRun{} }
 

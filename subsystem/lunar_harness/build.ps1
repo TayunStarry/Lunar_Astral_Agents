@@ -1,6 +1,6 @@
 ﻿# Lunar_Astral_Agents - 编译脚本
 # 统一构建「Lunar Harness」（月华 + 琉璃）：
-#   1. 图标编译（rsrc）
+#   1. 图标同步（exe 用 rsrc 写入 icon.syso；安卓端由同一份 icon.ico 生成 mipmap PNG）
 #   2. 关闭运行中的 Lunar_Astral_Agents.exe
 #   3. QwenTTS / OmniVoiceTTS 引擎库按需构建（GGML → C++，产出运行时动态加载的 DLL）
 #   4. 端点自述文档生成（解析 server/variable.go 的统一路由注册表）
@@ -58,7 +58,10 @@ function Build-IconIfNeeded {
     if ($TargetOS -ne "windows" -or -not (Test-Path $iconSource)) {
         return
     }
-    if (Test-Path (Join-Path $ScriptDir "icon.syso")) {
+    # icon.ico 更新后必须重新生成 icon.syso，否则 exe 图标会停留在旧版本。
+    $sysoPath = Join-Path $ScriptDir "icon.syso"
+    if ((Test-Path $sysoPath) -and
+        ((Get-Item $sysoPath).LastWriteTimeUtc -ge (Get-Item $iconSource).LastWriteTimeUtc)) {
         return
     }
 
@@ -74,6 +77,174 @@ function Build-IconIfNeeded {
     }
     finally {
         Pop-Location
+    }
+}
+
+# ---------- 安卓应用图标生成 ----------
+# 桌面 exe 与 APK 共用同一份 assets\icons\icon.ico（月华头像）：
+# exe 侧由 rsrc 写进 icon.syso，安卓侧必须在 Gradle 打包前转成五档 mipmap PNG，
+# 否则换图标时只有一端更新。这里直接解析 ico 目录取面积最大的帧（通常 256×256，
+# 且多为 PNG 编码），再按标准密度尺寸高质量缩放，保留 alpha。
+$androidIconTargets = @(
+    @{ Dir = "mipmap-mdpi"; Size = 48 },
+    @{ Dir = "mipmap-hdpi"; Size = 72 },
+    @{ Dir = "mipmap-xhdpi"; Size = 96 },
+    @{ Dir = "mipmap-xxhdpi"; Size = 144 },
+    @{ Dir = "mipmap-xxxhdpi"; Size = 192 }
+)
+
+# Read-IcoLargestFrame 解析 ico，返回面积最大帧的 Bitmap 与目录声明的宽高。
+function Read-IcoLargestFrame {
+    param([string]$Path)
+
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 6) { throw "图标文件损坏: $Path" }
+    if ([System.BitConverter]::ToUInt16($bytes, 0) -ne 0 -or
+        [System.BitConverter]::ToUInt16($bytes, 2) -ne 1) {
+        throw "不是标准 ICO 文件: $Path"
+    }
+    $count = [int][System.BitConverter]::ToUInt16($bytes, 4)
+    if ($count -le 0) { throw "图标文件不含图像帧: $Path" }
+
+    $bestArea = -1
+    $bestEntry = 0
+    $bestWidth = 0
+    $bestHeight = 0
+    $bestLength = 0
+    $bestOffset = 0
+    for ($i = 0; $i -lt $count; $i++) {
+        $entry = 6 + $i * 16
+        # 目录里的 0 表示 256（ico 尺寸字段只有一个字节）
+        $width = [int]$bytes[$entry]
+        $height = [int]$bytes[$entry + 1]
+        if ($width -eq 0) { $width = 256 }
+        if ($height -eq 0) { $height = 256 }
+        $length = [int][System.BitConverter]::ToUInt32($bytes, $entry + 8)
+        $offset = [int][System.BitConverter]::ToUInt32($bytes, $entry + 12)
+        if ($length -le 0 -or $offset -lt 0 -or $offset + $length -gt $bytes.Length) { continue }
+        if ($width * $height -gt $bestArea) {
+            $bestArea = $width * $height
+            $bestEntry = $entry
+            $bestWidth = $width
+            $bestHeight = $height
+            $bestLength = $length
+            $bestOffset = $offset
+        }
+    }
+    if ($bestArea -lt 0) { throw "图标文件不含可用图像帧: $Path" }
+
+    $frame = New-Object byte[] $bestLength
+    [System.Array]::Copy($bytes, $bestOffset, $frame, 0, $bestLength)
+    Add-Type -AssemblyName System.Drawing
+
+    # 256×256 帧通常是 PNG：直接解码
+    if ($bestLength -gt 8 -and $frame[0] -eq 0x89 -and $frame[1] -eq 0x50 -and
+        $frame[2] -eq 0x4E -and $frame[3] -eq 0x47) {
+        $stream = New-Object System.IO.MemoryStream -ArgumentList @(,$frame)
+        try {
+            $image = [System.Drawing.Image]::FromStream($stream)
+            try {
+                $bitmap = New-Object System.Drawing.Bitmap($image.Width, $image.Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+                $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                try {
+                    $graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+                    $graphics.Clear([System.Drawing.Color]::Transparent)
+                    $graphics.DrawImage($image, 0, 0, $image.Width, $image.Height)
+                }
+                finally { $graphics.Dispose() }
+            }
+            finally { $image.Dispose() }
+            return @{ Image = $bitmap; Width = $bestWidth; Height = $bestHeight }
+        }
+        finally { $stream.Dispose() }
+    }
+
+    # BMP 帧（DIB + AND 掩码）：补一个单帧 ICO 头交给 System.Drawing.Icon 解析
+    $single = New-Object byte[] (22 + $bestLength)
+    [System.Array]::Copy($bytes, 0, $single, 0, 6)
+    ([System.BitConverter]::GetBytes([UInt16]1)).CopyTo($single, 4)
+    [System.Array]::Copy($bytes, $bestEntry, $single, 6, 16)
+    ([System.BitConverter]::GetBytes([UInt32]22)).CopyTo($single, 18)
+    [System.Array]::Copy($frame, 0, $single, 22, $bestLength)
+    $stream = New-Object System.IO.MemoryStream -ArgumentList @(,$single)
+    try {
+        $icon = New-Object System.Drawing.Icon -ArgumentList $stream
+        try { return @{ Image = $icon.ToBitmap(); Width = $bestWidth; Height = $bestHeight } }
+        finally { $icon.Dispose() }
+    }
+    finally { $stream.Dispose() }
+}
+
+# Save-IconPng 按目标边长缩放并写出 32bpp PNG（保留透明通道）
+function Save-IconPng {
+    param(
+        [System.Drawing.Image]$Source,
+        [int]$Size,
+        [string]$TargetPath
+    )
+
+    $bitmap = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    try {
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        try {
+            $graphics.CompositingMode = [System.Drawing.Drawing2D.CompositingMode]::SourceCopy
+            $graphics.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $graphics.Clear([System.Drawing.Color]::Transparent)
+            $graphics.DrawImage($Source, (New-Object System.Drawing.Rectangle(0, 0, $Size, $Size)))
+        }
+        finally { $graphics.Dispose() }
+        $bitmap.Save($TargetPath, [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally { $bitmap.Dispose() }
+}
+
+# Build-AndroidIcons 把 icon.ico 同步到 android/app/src/main/res/mipmap-*/ic_launcher.png。
+# 五档 PNG 都比 icon.ico 新时跳过，避免每次构建都触发资源重新合并。
+function Build-AndroidIcons {
+    if ($SkipAndroid) {
+        Write-Host "已跳过安卓版编译，安卓图标未生成 (-SkipAndroid)" -ForegroundColor DarkGray
+        return
+    }
+
+    $iconSource = Join-Path $ScriptDir "assets\icons\icon.ico"
+    if (-not (Test-Path $iconSource)) {
+        throw "未找到安卓图标源文件: $iconSource"
+    }
+    $resDir = Join-Path $ScriptDir "android\app\src\main\res"
+    if (-not (Test-Path $resDir)) {
+        throw "未找到安卓资源目录: $resDir"
+    }
+
+    $sourceTime = (Get-Item $iconSource).LastWriteTimeUtc
+    $fresh = $true
+    foreach ($target in $androidIconTargets) {
+        $pngPath = Join-Path (Join-Path $resDir $target.Dir) "ic_launcher.png"
+        if (-not (Test-Path $pngPath) -or
+            (Get-Item $pngPath).LastWriteTimeUtc -lt $sourceTime) {
+            $fresh = $false
+            break
+        }
+    }
+    if ($fresh) {
+        Write-Host "安卓图标已与 icon.ico 同步，跳过生成" -ForegroundColor DarkGray
+        return
+    }
+
+    $frame = Read-IcoLargestFrame -Path $iconSource
+    try {
+        Write-Host "从 icon.ico 最大帧 $($frame.Width)×$($frame.Height) 生成安卓图标..." -ForegroundColor Cyan
+        foreach ($target in $androidIconTargets) {
+            $dir = Join-Path $resDir $target.Dir
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Save-IconPng -Source $frame.Image -Size $target.Size -TargetPath (Join-Path $dir "ic_launcher.png")
+        }
+        Write-Host "✓ 安卓图标已更新（mipmap-mdpi ~ mipmap-xxxhdpi）" -ForegroundColor Green
+    }
+    finally {
+        $frame.Image.Dispose()
     }
 }
 
@@ -291,6 +462,9 @@ try {
     finally {
         Pop-Location
     }
+
+    # 安卓图标与 exe 图标同源（assets\icons\icon.ico），必须在 Gradle 打包前生成
+    Build-AndroidIcons
 
     # 安卓版与桌面端同批编译，APK 直接输出到仓库根目录
     Invoke-AndroidBuild

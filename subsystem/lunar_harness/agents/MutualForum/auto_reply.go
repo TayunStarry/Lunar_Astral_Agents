@@ -210,7 +210,7 @@ func realAutoRespondDeps() (autoRespondDeps, error) {
 		loadContext: loadReplyContext,
 		generate:    generateAutoReply,
 		send:        sendAutoReply,
-		setActivity: activity.Set,
+		setActivity: func(text string) { activity.Set(activity.KindForumReply, text) },
 	}, nil
 }
 

@@ -72,11 +72,23 @@ type petWindow struct {
 	statusHeight int
 
 	// 输入条窗口（首次打开文本对话时创建，随宠物窗口销毁）
-	inputHwnd uintptr
-	inputEdit uintptr
-	inputSend uintptr
+	inputBgHwnd uintptr
+	inputHwnd   uintptr
+	inputEdit   uintptr
+	// inputX / inputY 输入条左上角屏幕坐标
+	inputX int
+	inputY int
+	// inputPressed 发送键是否按下
+	inputPressed bool
+	// inputGlassW / inputGlassPressed 背景位图缓存键（尺寸或按下态变化时才重绘）
+	inputGlassW       int
+	inputGlassPressed bool
 	// inputWasVisible 截图前输入条是否可见（截图结束后恢复）
 	inputWasVisible bool
+
+	// 尺寸滑块面板（右键「调整大小」时创建）
+	sizeHwnd  uintptr
+	sizeTrack uintptr
 
 	// 动画状态
 	lastTick      time.Time
@@ -118,12 +130,6 @@ type walkDirection struct {
 	dy float64
 	// frames 行走帧序列
 	frames []string
-}
-
-// userProfileDoc 用户档案（local_data/config/user_profile.yaml）。
-type userProfileDoc struct {
-	// Name 用户称呼
-	Name string `yaml:"name"`
 }
 
 // wsContext context 帧的正文（只取悬浮窗需要的字段）。

@@ -10,13 +10,14 @@ import (
 
 // State 生活体系持久化状态。
 type State struct {
-	Version     int            `json:"version"`
-	Date        string         `json:"date"`
-	Used        map[string]int `json:"used"`
-	Active      *ActiveRun     `json:"active,omitempty"`
-	LastRecord  string         `json:"last_record"`
-	WishSummary string         `json:"wish_summary"`
-	// PendingEvent 工具触发的强制事件：下一 Tick 跳过权重选择直接执行
+	Version int            `json:"version"`
+	Date    string         `json:"date"`
+	Used    map[string]int `json:"used"`
+	Active  *ActiveRun     `json:"active,omitempty"`
+	// LastRecords 按事件类型保存最近一次记录；同类事件只更新自己，互不顶替。
+	LastRecords map[string]string `json:"last_records,omitempty"`
+	WishSummary string            `json:"wish_summary"`
+	// PendingEvent 工具触发的强制事件：下一 Tick 优先执行
 	PendingEvent string `json:"pending_event,omitempty"`
 	// PendingInstruction 强制事件的自然语言要求，用于引导智能体流程
 	PendingInstruction string `json:"pending_instruction,omitempty"`
@@ -92,7 +93,7 @@ type ActiveRun struct {
 
 // LifeSnapshot 供对话运行时消息读取的只读快照。
 type LifeSnapshot struct {
-	LastRecord  string
+	LastRecords map[string]string
 	WishSummary string
 	ActiveEvent string
 }
@@ -101,18 +102,17 @@ type LifeSnapshot struct {
 type Env struct {
 	Now          time.Time
 	MoodLabel    string
-	LastRecord   string
+	LastRecords  map[string]string
 	LastUserText string
-	// Instruction 工具触发的自然语言要求；普通权重事件为空。
+	// Instruction 工具触发的自然语言要求；普通事件为空。
 	Instruction string
-	// Handles 工具触发时携带的资源句柄；普通权重事件为空。
+	// Handles 工具触发时携带的资源句柄；普通事件为空。
 	Handles []string
 }
 
 // Event 可注册的生活事件。
 type Event interface {
 	ID() string
-	Weight() int
 	DailyQuota() int
 	NewRun() EventRun
 }
@@ -141,6 +141,59 @@ type EventStep struct {
 	Done   bool
 	Record string
 	Detail string
+}
+
+// ==== 生活选择与生活发言 ====
+
+// EventCandidate 一个仍有额度、可被生活选择智能体挑中的事件类型。
+type EventCandidate struct {
+	// ID 事件类型 ID（如 watch / forum / creative）
+	ID string
+	// Label 展示名（如「看视频」）
+	Label string
+	// Remaining 今日剩余额度
+	Remaining int
+}
+
+// ChoiceRequest 生活选择智能体的输入：心情、当前时间与可选事件。
+type ChoiceRequest struct {
+	Now        time.Time
+	Mood       string
+	Records    []string
+	Candidates []EventCandidate
+}
+
+// SpeakRequest 生活发言智能体的输入：心情、当前时间与刚刚做过的事。
+type SpeakRequest struct {
+	Now     time.Time
+	Mood    string
+	Records []string
+}
+
+// 生活发言的投递方式。
+const (
+	// SpeakChannelFrontend 推送到前端，并写入近期记忆。
+	SpeakChannelFrontend = "frontend"
+	// SpeakChannelBridge 交给通讯桥接智能体发给随机白名单群友或群聊。
+	SpeakChannelBridge = "bridge"
+)
+
+// SpeakResult 生活发言智能体的输出。
+type SpeakResult struct {
+	// Text 月华要说的一句话
+	Text string
+	// Channel 投递方式：frontend / bridge
+	Channel string
+}
+
+// WhitelistTarget 通讯桥接可主动投递的白名单目标。
+type WhitelistTarget struct {
+	// Kind group / user
+	Kind string
+	// ID 群号 / QQ 号
+	ID int64
+	// Name 群名 / 好友名
+	Name string
 }
 
 // ==== 记忆整理 ====

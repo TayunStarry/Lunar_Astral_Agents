@@ -39,30 +39,39 @@ const (
 	// 截图前隐藏悬浮窗、等待合成器刷新的时长（与安卓一致）
 	captureHideDelayMS = 220
 
-	// 输入条窗口类名与子控件 ID
+	// 输入条窗口类名与子控件 ID（背景层与输入层分开注册）
 	inputClassName   = "LunarHarnessDesktopPetInput"
+	inputBgClassName = "LunarHarnessDesktopPetInputBg"
 	inputWindowTitle = "星月智能输入条"
 	inputEditID      = 1001
-	inputSendID      = 1002
-	inputHeight      = 42
+	inputHeight      = 48
 	inputMinWidth    = 260
-	inputPadX        = 12
-	inputSendWidth   = 66
-	inputFieldTop    = 8
-	inputFieldHeight = 26
-	// 圆角椭圆直径（视觉半径分别为 12 / 8）
-	inputCorner = 24
-	sendCorner  = 16
+	inputPadX        = 14
+	inputSendSize    = 32
+	inputFieldTop    = 12
+	inputFieldHeight = 24
+	// 圆角椭圆直径（视觉半径为高度的一半，与 web 端胶囊输入条一致）
+	inputCorner = 48
 
 	// 状态文字窗口
 	statusClassName   = "LunarHarnessDesktopPetStatus"
 	statusWindowTitle = "星月智能状态"
-	statusChipHeight  = 24
-	statusChipPadX    = 20
-	statusChipMinW    = 64
-	statusFontRed     = 143
-	statusFontGreen   = 211
-	statusFontBlue    = 255
+	// 尺寸滑块面板
+	sizeClassName    = "LunarHarnessDesktopPetSize"
+	sizeWindowTitle  = "星月智能 · 调整大小"
+	sizePanelWidth   = 300
+	sizePanelHeight  = 56
+	sizePad          = 12
+	sizeLabelWidth   = 32
+	sizeButtonWidth  = 52
+	sizeTrackID      = 2001
+	sizeDoneID       = 2002
+	statusChipHeight = 24
+	statusChipPadX   = 20
+	statusChipMinW   = 64
+	statusFontRed    = 143
+	statusFontGreen  = 211
+	statusFontBlue   = 255
 	// 智能体状态存活时长（与安卓一致：心跳 5s，连续丢失约 4 次才回待机）
 	agentStateTimeout = 20 * time.Second
 
@@ -150,6 +159,10 @@ var (
 	petWndProcCallback uintptr
 	// inputClassAtom 输入条窗口类
 	inputClassAtom uintptr
+	// inputBgClassAtom 输入条背景层窗口类
+	inputBgClassAtom uintptr
+	// inputBgWndProcCallback 背景层窗口过程回调（必须长期存活）
+	inputBgWndProcCallback uintptr
 	// inputWndProcCallback 输入条窗口过程回调
 	inputWndProcCallback uintptr
 	// inputEditOldProc 输入框原始窗口过程（子类化后转发）
@@ -158,14 +171,22 @@ var (
 	inputEditCallback uintptr
 	// uiFont 输入条 / 状态文字共用的字体
 	uiFont uintptr
-	// inputBrush 输入条背景画刷
-	inputBrush uintptr
+	// inputBgBrush 输入条浅色背景画刷（半透明由窗口整体 alpha 提供）
+	inputBgBrush uintptr
 	// statusClassAtom 状态文字窗口类
 	statusClassAtom uintptr
 	// statusWndProcCallback 状态文字窗口过程回调
 	statusWndProcCallback uintptr
 	// statusBrush 状态文字窗口背景画刷
 	statusBrush uintptr
+	// sizeClassAtom 尺寸面板窗口类
+	sizeClassAtom uintptr
+	// sizeWndProcCallback 尺寸面板窗口过程回调（必须长期存活）
+	sizeWndProcCallback uintptr
+	// sizePanelBrush 尺寸面板背景画刷
+	sizePanelBrush uintptr
+	// sizeControlsReady 滑块控件类是否已初始化
+	sizeControlsReady bool
 	// agentManifestOnce 内嵌 manifest 只解析一次
 	agentManifestOnce sync.Once
 	// agentManifest atlas manifest 中的状态分组与文案

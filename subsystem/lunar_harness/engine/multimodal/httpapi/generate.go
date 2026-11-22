@@ -16,10 +16,6 @@ func GenerateHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Generate服务 → 不允许的请求方法", http.StatusMethodNotAllowed)
 		return
 	}
-	if !config.AllowDiffusion {
-		http.Error(w, "Generate服务 → 未启用[扩散生成]功能", http.StatusServiceUnavailable)
-		return
-	}
 	var req GenerateRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -119,12 +115,6 @@ func GenerateWaitHandler(w http.ResponseWriter, r *http.Request) {
 	// 检查请求方法
 	if r.Method != "GET" {
 		http.Error(w, "不允许的请求方法", http.StatusMethodNotAllowed)
-		return
-	}
-
-	// 检查是否允许使用扩散生成
-	if !config.AllowDiffusion {
-		http.Error(w, "Generate服务 → 未启用[扩散生成]功能", http.StatusServiceUnavailable)
 		return
 	}
 

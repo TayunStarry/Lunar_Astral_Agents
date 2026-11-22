@@ -2,10 +2,13 @@
 
 package desktoppet
 
-// input_windows.go 悬浮精灵的输入条：原生 EDIT + 发送按钮，跟随人物移动。
+// input_windows.go 悬浮精灵的输入条：胶囊输入框 + 圆形发送键，跟随人物移动。
 //
-// 分层窗口（UpdateLayeredWindow）无法承载子控件，因此输入条用独立的
-// 非分层置顶窗口，中文输入法可直接工作；按 Enter 发送，Esc 收起。
+// 结构分两层：
+//   - 背景层（分层窗口，逐像素 alpha）：抗锯齿胶囊与发送键，只负责显示；
+//   - 输入层（色键透明窗口）：原生 EDIT 承载中文输入法，只画文字。
+//
+// 原生窗口区域只有 1 位掩码，直接裁剪圆角必然是锯齿，因此形状改由背景层位图决定。
 
 import (
 	"fmt"
@@ -16,8 +19,10 @@ import (
 
 const (
 	swShow        = 5
+	swpNoSize     = 0x0001
+	swpNoMove     = 0x0002
 	swpNoActivate = 0x0010
-	swpShowWindow = 0x0040
+	hwndTop       = 0
 )
 
 // inputVisible 输入条是否正在显示。
@@ -46,7 +51,11 @@ func (p *petWindow) showInput() {
 		}
 	}
 	p.layoutInputBar()
+	procShowWindow.Call(p.inputBgHwnd, swShow)
 	procShowWindow.Call(p.inputHwnd, swShow)
+	// 背景层始终压在输入层下面
+	procSetWindowPos.Call(p.inputBgHwnd, p.inputHwnd, 0, 0, 0, 0,
+		uintptr(swpNoSize|swpNoMove|swpNoActivate))
 	procSetForegroundWindow.Call(p.inputHwnd)
 	procSetFocus.Call(p.inputEdit)
 }
@@ -56,50 +65,87 @@ func (p *petWindow) hideInput() {
 	if p.inputHwnd != 0 {
 		procShowWindow.Call(p.inputHwnd, swHide)
 	}
+	if p.inputBgHwnd != 0 {
+		procShowWindow.Call(p.inputBgHwnd, swHide)
+	}
 }
 
-// registerInputClass 注册输入条窗口类（字体与背景画刷只创建一次）。
-func registerInputClass() error {
+// registerInputClasses 注册背景层与输入层窗口类（字体与色键画刷只创建一次）。
+func registerInputClasses() error {
 	petMu.Lock()
 	defer petMu.Unlock()
-	if inputClassAtom != 0 {
+	if inputClassAtom != 0 && inputBgClassAtom != 0 {
 		return nil
 	}
 	hInstance, _, _ := procGetModuleHandleW.Call(0)
-	className, _ := syscall.UTF16PtrFromString(inputClassName)
 	ensureUIFont()
-	inputBrush, _, _ = procCreateSolidBrush.Call(rgb(uiBgRed, uiBgGreen, uiBgBlue))
-	inputWndProcCallback = syscall.NewCallback(inputWndProc)
 
-	cls := wndClassEx{
-		lpfnWndProc:   inputWndProcCallback,
-		hInstance:     hInstance,
-		hbrBackground: inputBrush,
-		lpszClassName: className,
+	if inputBgClassAtom == 0 {
+		bgClass, _ := syscall.UTF16PtrFromString(inputBgClassName)
+		inputBgWndProcCallback = syscall.NewCallback(inputBgWndProc)
+		bgCls := wndClassEx{
+			lpfnWndProc:   inputBgWndProcCallback,
+			hInstance:     hInstance,
+			lpszClassName: bgClass,
+		}
+		bgCls.cbSize = uint32(unsafe.Sizeof(bgCls))
+		atom, _, callErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&bgCls)))
+		if atom == 0 {
+			return fmt.Errorf("注册输入条背景类失败: %v", callErr)
+		}
+		inputBgClassAtom = atom
 	}
-	cls.cbSize = uint32(unsafe.Sizeof(cls))
-	atom, _, callErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&cls)))
-	if atom == 0 {
-		return fmt.Errorf("注册输入条窗口类失败: %v", callErr)
+
+	if inputClassAtom == 0 {
+		className, _ := syscall.UTF16PtrFromString(inputClassName)
+		inputBgBrush, _, _ = procCreateSolidBrush.Call(inputKeyColor())
+		inputWndProcCallback = syscall.NewCallback(inputWndProc)
+		cls := wndClassEx{
+			lpfnWndProc:   inputWndProcCallback,
+			hInstance:     hInstance,
+			hbrBackground: inputBgBrush,
+			lpszClassName: className,
+		}
+		cls.cbSize = uint32(unsafe.Sizeof(cls))
+		atom, _, callErr := procRegisterClassExW.Call(uintptr(unsafe.Pointer(&cls)))
+		if atom == 0 {
+			return fmt.Errorf("注册输入条窗口类失败: %v", callErr)
+		}
+		inputClassAtom = atom
 	}
-	inputClassAtom = atom
 	return nil
 }
 
-// createInputBar 创建输入条窗口与子控件。
+// createInputBar 创建背景层、输入层与输入框。
 func (p *petWindow) createInputBar() error {
 	if p.inputHwnd != 0 {
 		return nil
 	}
-	if err := registerInputClass(); err != nil {
+	if err := registerInputClasses(); err != nil {
 		return err
 	}
 	hInstance, _, _ := procGetModuleHandleW.Call(0)
-	className, _ := syscall.UTF16PtrFromString(inputClassName)
-	title, _ := syscall.UTF16PtrFromString(inputWindowTitle)
 	width := p.inputWidth()
+	title, _ := syscall.UTF16PtrFromString(inputWindowTitle)
+
+	// 背景层：只显示位图，点击穿透到输入层
+	bgClass, _ := syscall.UTF16PtrFromString(inputBgClassName)
+	bgHwnd, _, bgErr := procCreateWindowExW.Call(
+		uintptr(wsExTopmost|wsExToolWindow|wsExTransparent|wsExNoActivate|wsExLayered),
+		uintptr(unsafe.Pointer(bgClass)),
+		uintptr(unsafe.Pointer(title)),
+		uintptr(wsPopup),
+		0, 0, uintptr(width), uintptr(inputHeight),
+		0, 0, hInstance, 0,
+	)
+	if bgHwnd == 0 {
+		return fmt.Errorf("创建输入条背景失败: %v", bgErr)
+	}
+
+	// 输入层：整体色键透明，只留下 EDIT 文字与光标
+	className, _ := syscall.UTF16PtrFromString(inputClassName)
 	hwnd, _, callErr := procCreateWindowExW.Call(
-		uintptr(wsExTopmost|wsExToolWindow),
+		uintptr(wsExTopmost|wsExToolWindow|wsExLayered),
 		uintptr(unsafe.Pointer(className)),
 		uintptr(unsafe.Pointer(title)),
 		uintptr(wsPopup),
@@ -107,6 +153,7 @@ func (p *petWindow) createInputBar() error {
 		0, 0, hInstance, 0,
 	)
 	if hwnd == 0 {
+		procDestroyWindow.Call(bgHwnd)
 		return fmt.Errorf("创建输入条窗口失败: %v", callErr)
 	}
 
@@ -115,22 +162,14 @@ func (p *petWindow) createInputBar() error {
 		uintptr(unsafe.Pointer(editClass)), 0,
 		uintptr(wsChild|wsVisible|wsTabStop|esAutoHScroll),
 		0, 0, 0, 0, hwnd, inputEditID, hInstance, 0)
-
-	buttonClass, _ := syscall.UTF16PtrFromString("BUTTON")
-	buttonText, _ := syscall.UTF16PtrFromString("发送")
-	button, _, _ := procCreateWindowExW.Call(0,
-		uintptr(unsafe.Pointer(buttonClass)),
-		uintptr(unsafe.Pointer(buttonText)),
-		uintptr(wsChild|wsVisible|wsTabStop|bsOwnerDraw),
-		0, 0, 0, 0, hwnd, inputSendID, hInstance, 0)
-	if edit == 0 || button == 0 {
+	if edit == 0 {
 		procDestroyWindow.Call(hwnd)
-		return fmt.Errorf("创建输入条子控件失败")
+		procDestroyWindow.Call(bgHwnd)
+		return fmt.Errorf("创建输入框失败")
 	}
 
 	procSendMessageW.Call(edit, wmSetFont, uiFont, 1)
-	procSendMessageW.Call(button, wmSetFont, uiFont, 1)
-	cue, _ := syscall.UTF16PtrFromString("输入消息…")
+	cue, _ := syscall.UTF16PtrFromString("说点什么…（@ 可点名）")
 	procSendMessageW.Call(edit, emSetCueBanner, 1, uintptr(unsafe.Pointer(cue)))
 	if inputEditCallback == 0 {
 		inputEditCallback = syscall.NewCallback(inputEditProc)
@@ -139,10 +178,10 @@ func (p *petWindow) createInputBar() error {
 		inputEditOldProc = old
 	}
 
+	p.inputBgHwnd = bgHwnd
 	p.inputHwnd = hwnd
 	p.inputEdit = edit
-	p.inputSend = button
-	p.applyInputRegion()
+	procSetLayeredWinAttrs.Call(hwnd, inputKeyColor(), 0, lwaColorKey)
 	return nil
 }
 
@@ -153,6 +192,11 @@ func (p *petWindow) inputWidth() int {
 		width = inputMinWidth
 	}
 	return width
+}
+
+// inputSendRect 发送键在输入条内的位置（背景层与命中测试共用同一套坐标）。
+func inputSendRect(width int) (x, y, sizeValue int) {
+	return width - inputPadX - inputSendSize, (inputHeight - inputSendSize) / 2, inputSendSize
 }
 
 // layoutInputBar 重新计算输入条与子控件的位置（不改变显示状态）。
@@ -178,66 +222,29 @@ func (p *petWindow) layoutInputBar() {
 		x = screenW - width - 8
 	}
 
-	editWidth := width - inputPadX*2 - inputSendWidth - 8
+	editWidth := width - inputPadX*2 - inputSendSize - 10
 	if editWidth < 60 {
 		editWidth = 60
 	}
 	procMoveWindow.Call(p.inputEdit, uintptr(inputPadX), inputFieldTop, uintptr(editWidth), inputFieldHeight, 1)
-	procMoveWindow.Call(p.inputSend, uintptr(inputPadX+editWidth+8), inputFieldTop, inputSendWidth, inputFieldHeight, 1)
-	procSetWindowPos.Call(p.inputHwnd, ^uintptr(0), uintptr(x), uintptr(y),
+	procSetWindowPos.Call(p.inputHwnd, hwndTop, uintptr(x), uintptr(y),
 		uintptr(width), uintptr(inputHeight), swpNoActivate)
-	p.applyInputRegion()
+	procSetWindowPos.Call(p.inputBgHwnd, p.inputHwnd, uintptr(x), uintptr(y),
+		uintptr(width), uintptr(inputHeight), swpNoActivate)
+
+	p.inputX, p.inputY = x, y
+	p.renderInputGlass()
 }
 
-// applyInputRegion 把输入条裁剪成圆角矩形，与前端圆角风格保持一致。
-func (p *petWindow) applyInputRegion() {
-	if p.inputHwnd == 0 {
-		return
-	}
-	region, _, _ := procCreateRoundRectRgn.Call(0, 0,
-		uintptr(p.inputWidth()+1), uintptr(inputHeight+1), inputCorner, inputCorner)
-	if region != 0 {
-		// SetWindowRgn 接管区域所有权，不需要再 DeleteObject
-		procSetWindowRgn.Call(p.inputHwnd, region, 1)
-	}
+// refreshInputGlass 重绘背景层（按下态变化时也走这里）。
+func (p *petWindow) refreshInputGlass() {
+	p.renderInputGlass()
 }
 
-// drawSendButton 自绘发送按钮：强调色圆角矩形 + 白色文字。
-func (p *petWindow) drawSendButton(item *drawItemStruct) {
-	if item == nil || item.hdc == 0 {
-		return
-	}
-	hdc := item.hdc
-	// 先铺输入条底色，保证圆角外侧与输入条一致
-	procFillRect.Call(hdc, uintptr(unsafe.Pointer(&item.rcItem)), inputBrush)
-
-	red, green, blue := sendRed, sendGreen, sendBlue
-	if item.itemState&odsSelected != 0 {
-		red, green, blue = sendPressRed, sendPressGreen, sendPressBlue
-	}
-	brush, _, _ := procCreateSolidBrush.Call(rgb(red, green, blue))
-	if brush == 0 {
-		return
-	}
-	oldBrush, _, _ := procSelectObject.Call(hdc, brush)
-	nullPen, _, _ := procGetStockObject.Call(nullPenStock)
-	oldPen, _, _ := procSelectObject.Call(hdc, nullPen)
-	procRoundRect.Call(hdc,
-		uintptr(item.rcItem.left), uintptr(item.rcItem.top),
-		uintptr(item.rcItem.right), uintptr(item.rcItem.bottom),
-		sendCorner, sendCorner)
-	procSelectObject.Call(hdc, oldPen)
-	procSelectObject.Call(hdc, oldBrush)
-	procDeleteObject.Call(brush)
-
-	procSetBkMode.Call(hdc, transparentBk)
-	setTextColor(hdc, rgb(255, 255, 255))
-	oldFont, _, _ := procSelectObject.Call(hdc, uiFont)
-	text, _ := syscall.UTF16PtrFromString(getWindowText(p.inputSend))
-	rect := item.rcItem
-	procDrawTextW.Call(hdc, uintptr(unsafe.Pointer(text)), ^uintptr(0),
-		uintptr(unsafe.Pointer(&rect)), dtCenter|dtVCenter|dtSingleLine)
-	procSelectObject.Call(hdc, oldFont)
+// hitSendButton 判断点击是否落在圆形发送键上。
+func (p *petWindow) hitSendButton(px, py int) bool {
+	bx, by, sizeValue := inputSendRect(p.inputWidth())
+	return px >= bx && px < bx+sizeValue && py >= by && py < by+sizeValue
 }
 
 // positionInputBar 人物移动后同步输入条位置。
@@ -245,6 +252,7 @@ func (p *petWindow) positionInputBar() {
 	if p.inputHwnd != 0 {
 		p.layoutInputBar()
 	}
+	p.layoutSizePanel()
 }
 
 // submitInput 读取输入框内容并发送，成功后清空输入框。
@@ -262,7 +270,13 @@ func (p *petWindow) submitInput() {
 	}()
 }
 
-// inputWndProc 输入条窗口过程。
+// inputBgWndProc 背景层窗口过程：窗口类不能注册空过程，这里全部交给默认处理。
+func inputBgWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
+	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
+	return ret
+}
+
+// inputWndProc 输入层窗口过程：只保留输入框配色与发送键点击。
 func inputWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	pet := lookupPet()
 	if pet == nil || pet.inputHwnd != hwnd {
@@ -270,27 +284,41 @@ func inputWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return ret
 	}
 	switch msg {
-	case wmCommand:
-		if uint16(wParam&0xFFFF) == inputSendID && uint16(wParam>>16) == bnClicked {
-			pet.submitInput()
-			return 0
-		}
 	case wmClose:
 		pet.hideInput()
 		return 0
-	case wmDrawItem:
-		item := (*drawItemStruct)(ptrFromUintptr(lParam))
-		if item != nil && item.hwndItem == pet.inputSend {
-			pet.drawSendButton(item)
-			return 1
-		}
 	case wmCtlColorEdit:
+		// 背景使用色键，整块透出下层胶囊，只保留深色文字
 		setTextColor(wParam, rgb(uiFgRed, uiFgGreen, uiFgBlue))
-		setBkColor(wParam, rgb(uiBgRed, uiBgGreen, uiBgBlue))
-		return inputBrush
+		setBkColor(wParam, inputKeyColor())
+		return inputBgBrush
+	case wmLButtonDown:
+		x, y := mousePoint(lParam)
+		if pet.hitSendButton(x, y) {
+			pet.inputPressed = true
+			pet.refreshInputGlass()
+			return 0
+		}
+		procSetFocus.Call(pet.inputEdit)
+	case wmLButtonUp:
+		if !pet.inputPressed {
+			break
+		}
+		pet.inputPressed = false
+		pet.refreshInputGlass()
+		x, y := mousePoint(lParam)
+		if pet.hitSendButton(x, y) {
+			pet.submitInput()
+		}
+		return 0
 	}
 	ret, _, _ := procDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
 	return ret
+}
+
+// mousePoint 拆出鼠标消息坐标（lParam 低/高 16 位为有符号坐标）。
+func mousePoint(lParam uintptr) (int, int) {
+	return int(int16(lParam & 0xFFFF)), int(int16((lParam >> 16) & 0xFFFF))
 }
 
 // inputEditProc 输入框子类化：Enter 发送，Esc 收起。
@@ -332,6 +360,11 @@ func setWindowText(hwnd uintptr, text string) {
 // rgb 组装 COLORREF。
 func rgb(r, g, b int) uintptr {
 	return uintptr(uint32(r) | uint32(g)<<8 | uint32(b)<<16)
+}
+
+// inputKeyColor 输入层的色键颜色：与胶囊底色相同，文字抗锯齿边缘因此不会发黑发紫。
+func inputKeyColor() uintptr {
+	return rgb(inputBgRed, inputBgGreen, inputBgBlue)
 }
 
 // ensureUIFont 创建输入条与状态文字共用的字体（只创建一次）。

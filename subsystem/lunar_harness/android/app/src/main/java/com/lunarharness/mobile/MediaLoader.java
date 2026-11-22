@@ -1,5 +1,6 @@
 package com.lunarharness.mobile;
 
+import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -17,7 +18,15 @@ import android.os.SystemClock;
 import android.util.LruCache;
 import android.widget.ImageView;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -27,6 +36,9 @@ import java.util.concurrent.Executors;
  * 图片地址统一走本地容器（局域网或中继），按解码后的字节数做内存缓存，
  * 列表复用时先比对目标地址，避免慢图覆盖新位置。
  *
+ * 磁盘缓存分两档：缩略图与全尺寸各自保留最新 48 张（用户指定额度），
+ * 打开聊天或点开大图时优先读盘，不再重复下载。
+ *
  * 部分平台会把 GIF 存成 .png / .jpg（网页与 QQ 转发时常见），因此这里不信任
  * 扩展名与响应 Content-Type，统一按文件头判断真实格式；动图走动图解码。
  */
@@ -35,6 +47,14 @@ final class MediaLoader {
     interface Callback {
         void onLoaded(Drawable drawable, int width, int height);
     }
+
+    /** 缩略图 / 全尺寸各自的磁盘缓存额度。 */
+    private static final int DISK_THUMB_LIMIT = 48;
+    private static final int DISK_FULL_LIMIT = 48;
+    private static final Object DISK_LOCK = new Object();
+
+    private static volatile File thumbDir;
+    private static volatile File fullDir;
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(3, runnable -> {
         Thread thread = new Thread(runnable, "lunar-image");
@@ -50,6 +70,14 @@ final class MediaLoader {
                 }
             };
 
+    /**
+     * 已解码图片的宽高。
+     *
+     * 历史消息在打开时预先拉取缩略图，列表绑定阶段就能按真实比例占位；
+     * 否则每张图都要先以占位高度渲染、等解码完成再撑高，滚动时整列会突然位移。
+     */
+    private static final LruCache<String, int[]> SIZE_CACHE = new LruCache<>(512);
+
     /** GIF 原始字节缓存：动图每次按视图重新解码，避免共享有状态的 Drawable。 */
     private static final LruCache<String, byte[]> ANIMATED_CACHE =
             new LruCache<String, byte[]>((int) (Runtime.getRuntime().maxMemory() / 16)) {
@@ -62,6 +90,18 @@ final class MediaLoader {
     private MediaLoader() {
     }
 
+    /** 准备磁盘缓存目录；在聊天页创建时调用一次。 */
+    static void init(Context context) {
+        if (thumbDir != null && fullDir != null) return;
+        File base = new File(context.getApplicationContext().getCacheDir(), "chat-images");
+        thumbDir = new File(base, "thumb");
+        fullDir = new File(base, "full");
+        //noinspection ResultOfMethodCallIgnored
+        thumbDir.mkdirs();
+        //noinspection ResultOfMethodCallIgnored
+        fullDir.mkdirs();
+    }
+
     static void loadAsync(String path, int maxWidth, Callback callback) {
         if (path == null || path.isEmpty()) {
             callback.onLoaded(null, 0, 0);
@@ -70,6 +110,7 @@ final class MediaLoader {
         String key = cacheKey(path);
         Bitmap cached = CACHE.get(key);
         if (cached != null) {
+            rememberSize(key, cached.getWidth(), cached.getHeight());
             callback.onLoaded(bitmapDrawable(cached), cached.getWidth(), cached.getHeight());
             return;
         }
@@ -77,6 +118,7 @@ final class MediaLoader {
         if (cachedGif != null) {
             POOL.execute(() -> {
                 LoadedImage image = decodeAnimated(cachedGif, maxWidth);
+                rememberSize(key, image.width, image.height);
                 callback.onLoaded(image.drawable, image.width, image.height);
             });
             return;
@@ -91,6 +133,7 @@ final class MediaLoader {
             if (sniff != null && sniff.animated) {
                 ANIMATED_CACHE.put(key, bytes);
                 LoadedImage image = decodeAnimated(bytes, maxWidth);
+                rememberSize(key, image.width, image.height);
                 callback.onLoaded(image.drawable, image.width, image.height);
                 return;
             }
@@ -100,14 +143,35 @@ final class MediaLoader {
                 return;
             }
             CACHE.put(key, bitmap);
+            rememberSize(key, bitmap.getWidth(), bitmap.getHeight());
             callback.onLoaded(bitmapDrawable(bitmap), bitmap.getWidth(), bitmap.getHeight());
         });
+    }
+
+    /** 已知的图片宽高；未加载过时返回 null。 */
+    static int[] knownSize(String path) {
+        if (path == null || path.isEmpty()) return null;
+        return SIZE_CACHE.get(cacheKey(path));
+    }
+
+    /** 预取图片（缓存命中时同步完成）；onDone 只用于统计完成数，可为 null。 */
+    static void preload(String path, int maxWidth, Runnable onDone) {
+        loadAsync(path, maxWidth, (drawable, width, height) -> {
+            if (onDone != null) onDone.run();
+        });
+    }
+
+    private static void rememberSize(String key, int width, int height) {
+        if (width > 0 && height > 0) {
+            SIZE_CACHE.put(key, new int[]{width, height});
+        }
     }
 
     /** 页面或程序关闭时释放全部内存缓存。 */
     static void clear() {
         CACHE.evictAll();
         ANIMATED_CACHE.evictAll();
+        SIZE_CACHE.evictAll();
     }
 
     /** 设置到 ImageView 后再次启动动图，兼容部分机型在 attach 前 start 不生效。 */
@@ -144,12 +208,78 @@ final class MediaLoader {
                 return android.util.Base64.decode(path.substring(comma + 1),
                         android.util.Base64.DEFAULT);
             }
+            // 先读本地磁盘：缩略图与全尺寸各自独立额度，命中即直接复用
+            File cached = diskFile(path);
+            if (cached != null && cached.isFile()) {
+                byte[] bytes = readFile(cached);
+                if (bytes != null && bytes.length > 0) {
+                    //noinspection ResultOfMethodCallIgnored
+                    cached.setLastModified(System.currentTimeMillis());
+                    return bytes;
+                }
+            }
             LocalGateway gateway = LocalGateway.current();
             if (gateway == null) return null;
-            return gateway.getBytes(path);
+            byte[] bytes = gateway.getBytes(path);
+            if (bytes != null) storeFile(path, bytes);
+            return bytes;
         } catch (Exception | OutOfMemoryError e) {
             android.util.Log.w("LunarImage", "图片读取失败: " + describe(path), e);
             return null;
+        }
+    }
+
+    /** 磁盘文件：缩略图端点与全尺寸读取分别落在两个目录。 */
+    private static File diskFile(String path) {
+        File dir = path.contains("/file/thumb/") ? thumbDir : fullDir;
+        if (dir == null) return null;
+        return new File(dir, hash(path) + ".img");
+    }
+
+    private static void storeFile(String path, byte[] bytes) {
+        File target = diskFile(path);
+        if (target == null) return;
+        try (FileOutputStream out = new FileOutputStream(target)) {
+            out.write(bytes);
+        } catch (Exception e) {
+            android.util.Log.w("LunarImage", "图片写入磁盘失败: " + describe(path), e);
+            return;
+        }
+        trimDisk(target.getParentFile(),
+                path.contains("/file/thumb/") ? DISK_THUMB_LIMIT : DISK_FULL_LIMIT);
+    }
+
+    /** 超出额度时按最近使用时间删除最旧的文件。 */
+    private static void trimDisk(File dir, int limit) {
+        if (dir == null) return;
+        synchronized (DISK_LOCK) {
+            File[] files = dir.listFiles();
+            if (files == null || files.length <= limit) return;
+            Arrays.sort(files, (left, right) -> Long.compare(left.lastModified(), right.lastModified()));
+            for (int index = 0; index < files.length - limit; index++) {
+                //noinspection ResultOfMethodCallIgnored
+                files[index].delete();
+            }
+        }
+    }
+
+    private static byte[] readFile(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            return Io.readAll(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String hash(String value) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder builder = new StringBuilder(bytes.length * 2);
+            for (byte item : bytes) builder.append(String.format(Locale.ROOT, "%02x", item));
+            return builder.toString();
+        } catch (Exception e) {
+            return Integer.toHexString(value.hashCode());
         }
     }
 

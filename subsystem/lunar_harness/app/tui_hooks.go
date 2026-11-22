@@ -8,6 +8,8 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Crystal"
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/DocumentReader"
+	"LunarSubsystem/LunarHarness/agents/LifeChooser"
+	"LunarSubsystem/LunarHarness/agents/LifeSpeaker"
 	"LunarSubsystem/LunarHarness/agents/MemoryConsolidator"
 	"LunarSubsystem/LunarHarness/agents/Musician"
 	"LunarSubsystem/LunarHarness/agents/MutualForum"
@@ -185,6 +187,8 @@ func buildToolCatalog() []agentinfo.Agent {
 	out = append(out, desktopexecute.ToolCatalog()...)
 	out = append(out, MutualForum.ToolCatalog()...)
 	out = append(out, MemoryConsolidator.ToolCatalog()...)
+	out = append(out, LifeChooser.ToolCatalog()...)
+	out = append(out, LifeSpeaker.ToolCatalog()...)
 	out = append(out, Crystal.ToolCatalog()...)
 	out = append(out, StoryboardResearch.ToolCatalog()...)
 	out = append(out, StoryboardPlanner.ToolCatalog()...)

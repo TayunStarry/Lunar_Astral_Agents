@@ -25,6 +25,7 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -49,6 +50,8 @@ public final class MainActivity extends Activity {
 
     /** 聊天页「悬浮」入口：回到本页并直接进入悬浮窗。 */
     static final String EXTRA_ENTER_FLOATING = "enter_floating";
+    /** 聊天页齿轮入口：只显示设置页，不自动拉起悬浮窗。 */
+    static final String EXTRA_SHOW_SETTINGS = "show_settings";
 
     private static final String TAG = "LunarMobile";
     private static final int REQUEST_AUDIO_PERMISSION = 1002;
@@ -83,6 +86,8 @@ public final class MainActivity extends Activity {
     private FloatingVoiceWindow floatingWindow;
     private FloatingSession session;
     private boolean floatingMode;
+    /** 进入悬浮窗时的白色加载页（白底 + 应用图标），盖住设置页避免闪烁。 */
+    private FrameLayout floatingSplash;
     /** 等待用户授予悬浮窗权限后自动进入悬浮模式。 */
     private boolean pendingFloatingRequest;
     /** 刚进入悬浮窗、尚未真正退到后台：避免 onResume 立刻把悬浮模式关掉。 */
@@ -103,6 +108,18 @@ public final class MainActivity extends Activity {
         RemoteBridge.get().refresh(this);
         buildUi();
 
+        Intent intent = getIntent();
+        boolean showSettings = intent != null
+                && intent.getBooleanExtra(EXTRA_SHOW_SETTINGS, false);
+        if (intent != null) intent.removeExtra(EXTRA_SHOW_SETTINGS);
+        if (intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
+            intent.removeExtra(EXTRA_ENTER_FLOATING);
+            showFloatingSplash();
+            root.post(this::startFloating);
+            return;
+        }
+        if (showSettings) return;
+        // 悬浮窗是第一优先级界面：启动即进入悬浮模式并退到后台
         if (isConfigured() && Settings.canDrawOverlays(this)) {
             startFloating();
         } else if (isConfigured()) {
@@ -160,6 +177,70 @@ public final class MainActivity extends Activity {
         refreshIdentity();
         refreshConnection();
         refreshPermissions();
+        buildFloatingSplash();
+    }
+
+    /** 进入悬浮窗时的加载页：与启动页同款白底 + 应用图标，避免设置页或黑屏闪一下。 */
+    private void buildFloatingSplash() {
+        floatingSplash = new FrameLayout(this);
+        floatingSplash.setBackgroundColor(Color.WHITE);
+        floatingSplash.setClickable(true);
+        floatingSplash.setVisibility(View.GONE);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.mipmap.ic_launcher);
+        int iconSize = LunarTheme.dp(this, 84);
+        column.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
+
+        TextView title = new TextView(this);
+        title.setText("星月智能");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTextColor(0xFF112233);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = LunarTheme.dp(this, 16);
+        column.addView(title, titleParams);
+
+        ProgressBar progress = new ProgressBar(this);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                LunarTheme.dp(this, 22), LunarTheme.dp(this, 22));
+        progressParams.topMargin = LunarTheme.dp(this, 18);
+        column.addView(progress, progressParams);
+
+        TextView hint = new TextView(this);
+        hint.setText("正在进入悬浮窗…");
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        hint.setTextColor(0xFF8A94A3);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = LunarTheme.dp(this, 8);
+        column.addView(hint, hintParams);
+
+        floatingSplash.addView(column, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        root.addView(floatingSplash, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private void showFloatingSplash() {
+        if (floatingSplash != null) floatingSplash.setVisibility(View.VISIBLE);
+        getWindow().setStatusBarColor(Color.WHITE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        }
+    }
+
+    private void hideFloatingSplash() {
+        if (floatingSplash != null) floatingSplash.setVisibility(View.GONE);
+        LunarTheme.applyStatusBar(getWindow(), this);
     }
 
     private void addCard(View view) {
@@ -460,12 +541,6 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         statusParams.topMargin = LunarTheme.dp(this, 10);
         card.addView(identityStatus, statusParams);
-
-        TextView warning = body("聊天窗口会按需拉取历史、TTS 与图片资源，流量高于纯悬浮窗。");
-        LinearLayout.LayoutParams warningParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        warningParams.topMargin = LunarTheme.dp(this, 6);
-        card.addView(warning, warningParams);
         return card;
     }
 
@@ -1088,7 +1163,11 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            startActivity(new Intent(this, ChatActivity.class));
+            Intent intent = new Intent(this, ChatActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(intent);
+            finish();
         } catch (RuntimeException e) {
             Toast.makeText(this, "无法打开聊天窗口", Toast.LENGTH_SHORT).show();
         }
@@ -1103,7 +1182,7 @@ public final class MainActivity extends Activity {
                 "在「系统」中允许麦克风、悬浮窗与通知；相机仅扫码时需要。",
                 "点「进入悬浮窗」：人物只在这里渲染，长按打开面板，双击截图。",
                 "面板里可以调整大小、返回本页、开启语音通话与文本对话。",
-                "在「我的身份」中打开「聊天窗口」，查看完整历史、图片与语音。",
+                "打开应用进入悬浮窗；悬浮设置的「返回界面」打开聊天，设置只从聊天页齿轮进入。",
                 "称呼保存在本机；头像从服务器映射拉取并缓存，壁纸全部来自安装包。"
         };
         for (int index = 0; index < steps.length; index++) {
@@ -1195,10 +1274,12 @@ public final class MainActivity extends Activity {
     private void startFloating() {
         if (floatingMode || isFinishing()) return;
         if (!isConfigured()) {
+            hideFloatingSplash();
             Toast.makeText(this, "请先在设置页填写远程服务地址", Toast.LENGTH_SHORT).show();
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
+            hideFloatingSplash();
             pendingFloatingRequest = true;
             requestOverlayPermission();
             Toast.makeText(this, "请允许「显示在其他应用上层」，返回后自动进入悬浮模式",
@@ -1208,6 +1289,8 @@ public final class MainActivity extends Activity {
         pendingFloatingRequest = false;
         floatingMode = true;
         floatingLaunchPending = true;
+        // 先用白底图标加载页盖住设置页，再创建悬浮窗，避免闪现设置或黑屏
+        showFloatingSplash();
         if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
 
         session = new FloatingSession(this, new SessionHost());
@@ -1237,6 +1320,7 @@ public final class MainActivity extends Activity {
     }
 
     private void releaseFloating() {
+        hideFloatingSplash();
         floatingMode = false;
         floatingLaunchPending = false;
         suppressFloatingExit = false;
@@ -1265,7 +1349,17 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onReturnApp() {
-            exitFloatingMode(true);
+            // 悬浮设置的「返回界面」进入聊天页；设置页只由聊天页的齿轮按钮打开
+            releaseFloating();
+            try {
+                Intent chat = new Intent(MainActivity.this, ChatActivity.class);
+                chat.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                startActivity(chat);
+            } catch (RuntimeException e) {
+                Toast.makeText(MainActivity.this, "无法打开聊天窗口", Toast.LENGTH_SHORT).show();
+            }
+            finish();
         }
 
         @Override
@@ -1439,9 +1533,34 @@ public final class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
             intent.removeExtra(EXTRA_ENTER_FLOATING);
+            intent.removeExtra(EXTRA_SHOW_SETTINGS);
+            if (floatingMode) {
+                // 已经在悬浮中：保持悬浮，把任务送回后台，不再显示加载页
+                floatingLaunchPending = true;
+                root.post(() -> moveTaskToBack(true));
+                return;
+            }
+            showFloatingSplash();
             root.post(this::startFloating);
+            return;
+        }
+        // 聊天页齿轮：只进入设置，若当前正处悬浮模式则先退出
+        if (intent.getBooleanExtra(EXTRA_SHOW_SETTINGS, false)) {
+            intent.removeExtra(EXTRA_SHOW_SETTINGS);
+            if (floatingMode) exitFloatingMode(false);
+            return;
+        }
+        // 从桌面图标重新打开应用：优先回到悬浮窗，而不是停在设置页
+        if (Intent.ACTION_MAIN.equals(intent.getAction())) {
+            if (floatingMode) {
+                floatingLaunchPending = true;
+                root.post(() -> moveTaskToBack(true));
+            } else {
+                root.post(this::startFloating);
+            }
         }
     }
 

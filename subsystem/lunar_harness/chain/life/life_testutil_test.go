@@ -24,8 +24,14 @@ type lifeTestHooks struct {
 	forumAutoRespond func(context.Context) (MutualForum.Summary, error)
 	pause            func() bool
 	watchStep        func(context.Context, string) (viewer.WatchOutcome, error)
-	setActivity      func(string)
-	pickRand         func(int) int
+	setActivity      func(kind, text string)
+	randHook         func(int) int
+	chooseLifeEvent  func(context.Context, ChoiceRequest) (string, error)
+	speak            func(context.Context, SpeakRequest) (SpeakResult, error)
+	pushUtterance    func(string)
+	recordUtterance  func(string)
+	whitelistTarget  func() (WhitelistTarget, bool)
+	bridgeSend       func(string) (string, error)
 }
 
 func snapshotLifeTestHooks() lifeTestHooks {
@@ -40,7 +46,13 @@ func snapshotLifeTestHooks() lifeTestHooks {
 		pause:            pauseHook,
 		watchStep:        watchStepHook,
 		setActivity:      setActivityHook,
-		pickRand:         pickRandHook,
+		randHook:         randHook,
+		chooseLifeEvent:  chooseLifeEventHook,
+		speak:            speakHook,
+		pushUtterance:    pushUtteranceHook,
+		recordUtterance:  recordUtteranceHook,
+		whitelistTarget:  whitelistTargetHook,
+		bridgeSend:       bridgeSendHook,
 	}
 }
 
@@ -55,7 +67,13 @@ func (h lifeTestHooks) restore() {
 	pauseHook = h.pause
 	watchStepHook = h.watchStep
 	setActivityHook = h.setActivity
-	pickRandHook = h.pickRand
+	randHook = h.randHook
+	chooseLifeEventHook = h.chooseLifeEvent
+	speakHook = h.speak
+	pushUtteranceHook = h.pushUtterance
+	recordUtteranceHook = h.recordUtterance
+	whitelistTargetHook = h.whitelistTarget
+	bridgeSendHook = h.bridgeSend
 }
 
 // resetLifeForTest 隔离数据目录并重置生活链的全局状态、事件注册与注入点。
@@ -67,7 +85,7 @@ func resetLifeForTest(t *testing.T) {
 	t.Cleanup(old.restore)
 
 	mu.Lock()
-	state = State{Version: 1, Used: map[string]int{}}
+	state = State{Version: 1, Used: map[string]int{}, LastRecords: map[string]string{}}
 	registry = nil
 	mu.Unlock()
 
@@ -89,6 +107,20 @@ func resetLifeForTest(t *testing.T) {
 		return viewer.WatchOutcome{Reason: "测试环境跳过"}, nil
 	}
 	setActivityHook = activity.Set
+	randHook = func(int) int { return dazeChance } // 默认不发呆
+	chooseLifeEventHook = func(_ context.Context, req ChoiceRequest) (string, error) {
+		if len(req.Candidates) == 0 {
+			return "", nil
+		}
+		return req.Candidates[0].ID, nil
+	}
+	speakHook = func(context.Context, SpeakRequest) (SpeakResult, error) {
+		return SpeakResult{Text: "测试发言", Channel: SpeakChannelFrontend}, nil
+	}
+	pushUtteranceHook = func(string) {}
+	recordUtteranceHook = func(string) {}
+	whitelistTargetHook = func() (WhitelistTarget, bool) { return WhitelistTarget{}, false }
+	bridgeSendHook = func(string) (string, error) { return "测试投递完成", nil }
 	Init()
 }
 

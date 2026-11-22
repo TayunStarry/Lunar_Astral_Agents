@@ -25,9 +25,29 @@ func AssetIconHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
+	writeIcon(w, data)
+}
 
+// FaviconHandler 响应浏览器自动发起的 /favicon.ico 请求，统一使用月华图标。
+// 各前端页面已显式声明图标；这里兜住浏览器对站点根路径的默认请求，
+// 避免它落到月华静态目录里命中一份独立维护的旧副本。
+func FaviconHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+
+	data, err := assets.ReadIcon(assets.IconDefault)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeIcon(w, data)
+}
+
+// writeIcon 输出 ico 数据并禁止缓存：图标随可执行文件发布，不让浏览器长期保留旧副本。
+func writeIcon(w http.ResponseWriter, data []byte) {
 	w.Header().Set("Content-Type", "image/x-icon")
-	// 与前端静态资源保持一致：图标随可执行文件发布，不让浏览器长期保留旧副本。
 	w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 	w.Write(data)
 }

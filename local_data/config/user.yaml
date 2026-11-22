@@ -1,0 +1,28 @@
+# 星月智能 · 用户配置
+# 三节：profile（用户信息）/ avatars（用户名到头像地址）/ desktoppet（悬浮窗参数）。
+# 用户称呼与头像由前端自动维护，悬浮窗尺寸也可在此手工调整。
+
+# 用户名到头像地址映射
+avatars:
+  # 发言人名称 → 头像地址（/file/read/avatars/…）
+  entries:
+    猫猫: /file/read/avatars/651d56a366ab9d30.jpg
+    钛宇星光阁: /file/read/avatars/0ae554ca0ea11e19.jpg
+  # 最后更新时间（Unix 秒）
+  updated_at: 1795346335
+  # 映射结构版本（当前 1）
+  version: 1
+
+# 桌面悬浮窗参数
+desktoppet:
+  # 悬浮窗人物边长（像素，96~320；0 表示使用默认中号）
+  size: 206
+
+# 用户信息：实例名与更新时间
+profile:
+  # 实例名（月华/角色的展示名；悬浮窗发送消息时作为用户称呼）
+  name: 钛宇星光阁
+  # 最后更新时间（Unix 秒）
+  updated_at: 1795353415
+  # 用户信息结构版本（当前 1）
+  version: 1

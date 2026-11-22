@@ -8,7 +8,6 @@ import "flag"
 // 运行期读取不再需要解引用指针。必须在 flag.Parse 之前调用。
 func RegisterFlags() {
 	// ==== 运行开关 ====
-	flag.BoolVar(&AllowDiffusion, "allow-diffusion", AllowDiffusion, "是否允许运行扩散生成机制, 默认允许")
 	flag.BoolVar(&AllowBrowser, "allow-browser", AllowBrowser, "是否允许使用浏览器, 默认允许")
 
 	// ==== 客户端显示 ====

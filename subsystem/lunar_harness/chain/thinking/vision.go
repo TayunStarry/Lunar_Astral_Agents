@@ -27,6 +27,7 @@ var (
 	visionTagPattern = regexp.MustCompile(`^@[A-Z]\.\d{3,}$`)
 	visionImageExts  = map[string]bool{
 		".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true,
+		".tif": true, ".tiff": true, ".heic": true, ".heif": true, ".avif": true, ".ico": true,
 	}
 )
 

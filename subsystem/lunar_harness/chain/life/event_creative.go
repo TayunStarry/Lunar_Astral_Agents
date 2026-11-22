@@ -28,7 +28,6 @@ type creativeEvent struct{ params eventParams }
 func newCreativeEvent() Event { return &creativeEvent{params: paramsOf("creative")} }
 
 func (e *creativeEvent) ID() string       { return "creative" }
-func (e *creativeEvent) Weight() int      { return e.params.Weight }
 func (e *creativeEvent) DailyQuota() int  { return e.params.Quota }
 func (e *creativeEvent) NewRun() EventRun { return &creativeRun{} }
 
@@ -131,7 +130,6 @@ func (r *creativeRun) Next(ctx context.Context, _ Env) (EventStep, error) {
 	}
 	activityText := activity.CreateTitle(title, detail)
 	r.data.Activity = activityText
-	activity.Set(activityText)
 	// 详细上下文写入「月华·创作」，运行时消息只保留短标题。
 	recordLifeMemory(ctx, memory.GroupCreative, memory.ContextRecord{
 		Subject: "《" + title + "》",

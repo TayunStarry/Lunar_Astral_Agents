@@ -22,9 +22,8 @@ type SystemSettings struct {
 	// 未配置默认关闭；开启后后端端口取 BasicPort、代理端口取 ProxyPort、绑定首个本机 IP。
 	AutoHTTPSProxy *bool `json:"auto_https_proxy,omitempty"`
 	// 聊天（LLM）显存守卫：可用显存不足时卸载本地模型释放 KV 缓存
-	ChatVRAMGuard         *bool `json:"chat_vram_guard,omitempty"`          // 守卫开关
-	ChatVRAMGuardMiB      *int  `json:"chat_vram_guard_mib,omitempty"`      // 触发阈值（MiB）
-	ChatVRAMGuardInterval *int  `json:"chat_vram_guard_interval,omitempty"` // 每 N 次应答检查一次
+	ChatVRAMGuard    *bool `json:"chat_vram_guard,omitempty"`     // 守卫开关
+	ChatVRAMGuardMiB *int  `json:"chat_vram_guard_mib,omitempty"` // 触发阈值（MiB）
 	// 月华客户端显示：控制桌面端/移动端角色的渲染方式（bedrock 默认 / live2d / gif）
 	CharacterRenderer string `json:"character_renderer"`
 	// 模型重复输出检测（loopguard）：节点字数 / 片段字数 / 平均相似度阈值。

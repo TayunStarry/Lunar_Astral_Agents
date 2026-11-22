@@ -11,7 +11,6 @@ package console
 // 读写句柄（CONOUT$/CONIN$），把「窗口一闪就没」变成「照常显示」。
 
 import (
-	"fmt"
 	"os"
 	"time"
 
@@ -120,13 +119,9 @@ func watchTerminalSize(send func(tea.Msg), size func() (int, int, bool), stop <-
 			if !valid || (w == lastW && h == lastH) {
 				continue
 			}
-			prevW, prevH := lastW, lastH
 			lastW, lastH = w, h
-			// 记一条日志：既方便用户自救（缩放后应看到这条），也让「控制台自行滚动」
-			// 这类反馈能在 console.log 里对时间线（尺寸何时变、界面何时该重排）。
-			// 经 pushScrubbedLog 入缓冲：入口统一，避免出现"某条路径没清洗"的两套标准。
-			pushScrubbedLog(SourceRaw, "RAW", "", "",
-				fmt.Sprintf("[TUI] 终端尺寸变化: %dx%d → %dx%d，界面按新尺寸重排", prevW, prevH, w, h))
+			// 尺寸变化只用于驱动界面重排，不写日志：拖动窗口时会连续触发，
+			// 每帧一条「终端尺寸变化」只会把真正有价值的日志挤出可视区。
 			// 程序退出后 Send 可能无人接收：先看停止信号，避免 goroutine 卡在发送上
 			select {
 			case <-stop:

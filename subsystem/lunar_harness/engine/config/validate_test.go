@@ -43,7 +43,6 @@ func TestValidateGeneralRejectsBadEnum(t *testing.T) {
 
 const validatePainterFixture = `{
   "default_scheme": "Anime",
-  "allow_diffusion": true,
   "sd_steps": 40,
   "Anime": {
     "diffusion_model": "models/a.safetensors",

@@ -34,10 +34,9 @@ var configHeaderComments = map[string]string{
 # 月华申领论坛身份、自动查看与回应帖子所需的站点与超时参数。`,
 	"napcat": `# 星月智能 · QQ 桥接配置
 # 通过 NapCat WebSocket 接收与回应 QQ 消息；bridging_path 为空表示不启用。`,
-	"user_avatars": `# 星月智能 · 用户名到头像地址映射
-# 键为消息里的发言人名称，值为 /file/read 头像地址；由头像上传自动维护。`,
-	"user_profile": `# 星月智能 · 用户档案
-# 记录实例名与更新时间；实例名会作为悬浮窗发送消息时的用户称呼。`,
+	"user": `# 星月智能 · 用户配置
+# 三节：profile（用户信息）/ avatars（用户名到头像地址）/ desktoppet（悬浮窗参数）。
+# 用户称呼与头像由前端自动维护，悬浮窗尺寸也可在此手工调整。`,
 	"release": `# 星月智能 · 更新器配置
 # 含 Gitee 私人令牌，请勿提交到公开仓库；由 Lunar_Update_Applier 读取。`,
 	"remote": `# 星月智能 · 远程桥接配置
@@ -47,17 +46,16 @@ var configHeaderComments = map[string]string{
 // configKeyComments 配置名 → 点分键路径 → 该行的注释。
 var configKeyComments = map[string]map[string]string{
 	"general": {
-		"system":                          "系统级设置：运行与安全、聊天显存守卫、客户端显示",
-		"system.developer":                "开发者模式：输出调试日志",
-		"system.allow_lan":                "允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1",
-		"system.auto_https_proxy":         "启动时自动开启 HTTPS 自签证书反向代理，供手机等外部设备接入",
-		"system.chat_vram_guard":          "聊天显存守卫：可用显存不足时卸载本地模型释放 KV 缓存",
-		"system.chat_vram_guard_mib":      "显存守卫触发阈值（MiB）",
-		"system.chat_vram_guard_interval": "每 N 次应答检查一次显存",
-		"system.character_renderer":       "桌宠角色渲染器：atlas / bedrock / live2d / gif",
-		"system.loop_node_runes":          "重复输出检测：节点字数（null 沿用 loopguard 默认 1024）",
-		"system.loop_segment_runes":       "重复输出检测：每个节点的字段数（默认 128）",
-		"system.loop_similarity":          "重复输出检测：平均相似度阈值（0~1，默认 0.65）",
+		"system":                     "系统级设置：运行与安全、聊天显存守卫、客户端显示",
+		"system.developer":           "开发者模式：输出调试日志",
+		"system.allow_lan":           "允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1",
+		"system.auto_https_proxy":    "启动时自动开启 HTTPS 自签证书反向代理，供手机等外部设备接入",
+		"system.chat_vram_guard":     "聊天显存守卫：可用显存不足时卸载本地模型释放 KV 缓存",
+		"system.chat_vram_guard_mib": "显存守卫触发阈值（MiB）",
+		"system.character_renderer":  "桌宠角色渲染器：atlas / bedrock / live2d / gif",
+		"system.loop_node_runes":     "重复输出检测：节点字数（null 沿用 loopguard 默认 1024）",
+		"system.loop_segment_runes":  "重复输出检测：每个节点的字段数（默认 128）",
+		"system.loop_similarity":     "重复输出检测：平均相似度阈值（0~1，默认 0.65）",
 
 		"agent":                     "月华智能体：多模态输入与追加设定",
 		"agent.image_input":         "静态图思维链形态：url=视觉读取端点（默认）/ base64=直出 data URI",
@@ -97,7 +95,6 @@ var configKeyComments = map[string]map[string]string{
 
 	"painter": {
 		"default_scheme":       "默认启用的方案键名；null 时取排序后的第一个方案",
-		"allow_diffusion":      "是否允许运行扩散生成",
 		"image_vram_guard":     "画图前显存守卫开关",
 		"image_vram_guard_mib": "画图显存守卫阈值（MiB）",
 		"sd_offload_to_cpu":    "sd.cpp 权重内存卸载模式：auto / always / off",
@@ -186,16 +183,17 @@ var configKeyComments = map[string]map[string]string{
 		"watchlist_candidate_budget_sec": "单个候选（采集+审核+下载）的子预算（秒）；null 用机制默认值",
 	},
 
-	"user_avatars": {
-		"version":    "映射文件结构版本（当前 1）",
-		"updated_at": "最后更新时间（Unix 秒）",
-		"avatars":    "发言人名称 → 头像地址（/file/read/avatars/…）",
-	},
-
-	"user_profile": {
-		"version":    "档案结构版本（当前 1）",
-		"name":       "实例名（月华/角色的展示名）",
-		"updated_at": "最后更新时间（Unix 秒）",
+	"user": {
+		"profile":            "用户信息：实例名与更新时间",
+		"profile.name":       "实例名（月华/角色的展示名；悬浮窗发送消息时作为用户称呼）",
+		"profile.updated_at": "最后更新时间（Unix 秒）",
+		"profile.version":    "用户信息结构版本（当前 1）",
+		"avatars":            "用户名到头像地址映射",
+		"avatars.entries":    "发言人名称 → 头像地址（/file/read/avatars/…）",
+		"avatars.updated_at": "最后更新时间（Unix 秒）",
+		"avatars.version":    "映射结构版本（当前 1）",
+		"desktoppet":         "桌面悬浮窗参数",
+		"desktoppet.size":    "悬浮窗人物边长（像素，96~320；0 表示使用默认中号）",
 	},
 
 	"labels": {

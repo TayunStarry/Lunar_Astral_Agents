@@ -19,7 +19,7 @@ import android.graphics.drawable.Drawable;
  */
 final class Icons {
 
-    enum Kind {BACK, CHEVRON, SEND, PLUS, AT, WINDOW, PLAY, MORE, IMAGE, FILE, DOT}
+    enum Kind {BACK, CHEVRON, SEND, PLUS, AT, WINDOW, SETTINGS, REFRESH, PLAY, MORE, IMAGE, FILE, DOT}
 
     private Icons() {
     }
@@ -103,6 +103,30 @@ final class Icons {
                     path.reset();
                     path.moveTo(4.6f, 9.2f);
                     path.lineTo(19.4f, 9.2f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                case SETTINGS:
+                    canvas.drawCircle(12f, 12f, 6.2f, stroke);
+                    canvas.drawCircle(12f, 12f, 2.3f, stroke);
+                    for (int index = 0; index < 8; index++) {
+                        double angle = Math.PI / 4 * index;
+                        float cos = (float) Math.cos(angle);
+                        float sin = (float) Math.sin(angle);
+                        path.moveTo(12f + cos * 7.6f, 12f + sin * 7.6f);
+                        path.lineTo(12f + cos * 9.6f, 12f + sin * 9.6f);
+                    }
+                    stroke.setStrokeWidth(1.9f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                case REFRESH:
+                    // 圆弧 + 箭头：聊天记录增量刷新
+                    path.addArc(4.5f, 4.5f, 19.5f, 19.5f, -50f, 280f);
+                    stroke.setStrokeWidth(1.9f);
+                    canvas.drawPath(path, stroke);
+                    path.reset();
+                    path.moveTo(16.4f, 3.6f);
+                    path.lineTo(20.2f, 5.2f);
+                    path.lineTo(17.6f, 8.4f);
                     canvas.drawPath(path, stroke);
                     break;
                 case PLAY:

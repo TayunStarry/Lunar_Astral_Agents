@@ -349,7 +349,7 @@ func TestAutoRespondUpdatesActivityField(t *testing.T) {
 		unreadReply{EventSeq: 2, TopicID: "t_222222222222", PostID: "p_222222222222"},
 	)
 	deps := fake.deps(3)
-	deps.setActivity = activity.Set
+	deps.setActivity = func(text string) { activity.Set(activity.KindForumReply, text) }
 
 	summary, err := autoRespond(context.Background(), deps)
 	if err != nil {
@@ -358,7 +358,13 @@ func TestAutoRespondUpdatesActivityField(t *testing.T) {
 	if summary.Responded != 2 {
 		t.Fatalf("应回复两条，实际 %+v", summary)
 	}
-	if got := activity.Current(); !strings.HasPrefix(got, "月华刚刚回复了《互助论坛》") ||
+	var got string
+	for _, entry := range activity.Entries() {
+		if entry.Kind == activity.KindForumReply {
+			got = entry.Text
+		}
+	}
+	if !strings.HasPrefix(got, "月华刚刚回复了《互助论坛》") ||
 		!strings.Contains(got, "不记得了就回忆一下") {
 		t.Fatalf("活动状态字段未按预期更新: %q", got)
 	}

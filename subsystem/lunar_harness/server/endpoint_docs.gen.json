@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1122.1336",
+    "version": "26.1122.2116",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -146,8 +146,8 @@
     },
     "/avatar/users": {
       "delete": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_delete",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -158,8 +158,8 @@
         }
       },
       "get": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_get",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -170,8 +170,8 @@
         }
       },
       "head": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_head",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -182,8 +182,8 @@
         }
       },
       "options": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_options",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -194,8 +194,8 @@
         }
       },
       "patch": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_patch",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -206,8 +206,8 @@
         }
       },
       "post": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_post",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -218,8 +218,8 @@
         }
       },
       "put": {
-        "summary": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
-        "description": "用户名到头像地址映射（配置 local_data/config/user_avatars.yaml；GET 读取 / PUT 写入 / DELETE 删除）",
+        "summary": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
+        "description": "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）",
         "operationId": "file.UserAvatarsHandler_put",
         "x-handler": "file.UserAvatarsHandler",
         "x-method": "ANY",
@@ -484,10 +484,23 @@
         }
       }
     },
+    "/chat/history": {
+      "get": {
+        "summary": "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）",
+        "description": "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）",
+        "operationId": "file.ChatHistoryHandler",
+        "x-handler": "file.ChatHistoryHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/config/read/": {
       "get": {
-        "summary": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user_avatars/user_profile/release）",
-        "description": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user_avatars/user_profile/release）",
+        "summary": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）",
+        "description": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）",
         "operationId": "ConfigReadHandler",
         "x-handler": "ConfigReadHandler",
         "responses": {
@@ -754,6 +767,19 @@
       "get": {
         "summary": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
         "description": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/favicon.ico": {
+      "get": {
+        "summary": "站点默认图标（月华；兜住浏览器对根路径的自动请求）",
+        "description": "站点默认图标（月华；兜住浏览器对根路径的自动请求）",
+        "operationId": "FaviconHandler",
+        "x-handler": "FaviconHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1432,6 +1458,92 @@
         "description": "统一键鼠操作共享模块",
         "operationId": "ltpxhost.SharedInputHandler",
         "x-handler": "ltpxhost.SharedInputHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/user/profile": {
+      "delete": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_delete",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "get": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_get",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "head": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_head",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "options": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_options",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "patch": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_patch",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "post": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_post",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "put": {
+        "summary": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "description": "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）",
+        "operationId": "file.UserProfileHandler_put",
+        "x-handler": "file.UserProfileHandler",
+        "x-method": "ANY",
         "responses": {
           "200": {
             "description": "成功"

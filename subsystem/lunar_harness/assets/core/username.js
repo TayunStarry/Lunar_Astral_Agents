@@ -4,7 +4,7 @@
  * 称呼属于浏览器身份：同一浏览器里桌面布局与移动布局是同一个人，
  * 切换布局不换号；不同浏览器（不同设备 / 不同浏览器）各存一份，互不覆盖。
  *
- * 头像不在这里保存：头像按用户名全局映射到 local_data/config/user_avatars.yaml，
+ * 头像不在这里保存：头像按用户名全局映射到 local_data/config/user.yaml 的 avatars 段，
  * 同一个名字在多端显示同一张图，不同名字各自一张。
  */
 import { DEFAULT_USER_NAME, USER_NAME_STORAGE_KEY } from './constants.js';

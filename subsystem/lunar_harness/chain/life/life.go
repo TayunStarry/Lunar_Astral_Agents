@@ -4,6 +4,18 @@ package life
 //
 // 事件执行期间不持有 life 锁：模型调用可能持续数分钟，
 // 持有锁会让对话运行时消息读取生活快照被拖住。
+//
+// 事件判定机制（权重随机已移除）：
+//  1. 工具/命令登记的强制事件优先，直接执行；
+//  2. 否则固定 50% 概率发呆，本轮不执行任何事件、不消耗额度；
+//  3. 不是发呆时，先收集仍有额度的事件类型：
+//     - 没有可选类型 → 发呆；
+//     - 只有一种 → 直接执行，不调用模型；
+//     - 多种 → 由「生活选择」智能体基于心情与当前时间挑选；
+//  4. 事件开始执行时扣减当日额度；全部额度耗尽后一律发呆。
+//
+// 发呆只作用于事件阶段：固定整理（愿望 / 心情 / 态度 / 记忆合并）与
+// 机会性维护仍按原回合推进，避免 50% 发呆把长期维护饿死。
 
 import (
 	"context"
@@ -12,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/activity"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
@@ -41,7 +54,7 @@ func continueActiveEvent(ctx context.Context, now time.Time) error {
 		state.Active = nil
 		saveStateLocked()
 		mu.Unlock()
-		setActivity("刚才想做的事已经不存在了，先歇一会儿")
+		setActivity(activity.KindLifeGeneral, "刚才想做的事已经不存在了，先歇一会儿")
 		return nil
 	}
 	stepNo := state.Active.Step
@@ -64,7 +77,7 @@ func continueActiveEvent(ctx context.Context, now time.Time) error {
 	return runOneEventStep(ctx, env, event, run, stepNo)
 }
 
-// startEventFromPick 回合第 5 步：判定愿望 → 权重选择（或强制事件）→ 启动事件并走第一步。
+// startEventFromPick 回合第 5 步：判定愿望 → 强制事件 / 发呆 / 事件选择 → 启动事件。
 func startEventFromPick(ctx context.Context, now time.Time) error {
 	summary := judgeWishes(now)
 
@@ -74,25 +87,84 @@ func startEventFromPick(ctx context.Context, now time.Time) error {
 		saveStateLocked()
 	}
 	env := envFromStateLocked(now)
-	// 工具触发的强制事件：跳过权重选取，直接进入指定流程。
-	event := takeForcedEventLocked(&env)
-	if event == nil {
-		event = pickLocked(now)
+
+	// 1. 工具触发的强制事件：跳过发呆判定与选择，直接进入指定流程。
+	if event := takeForcedEventLocked(&env); event != nil {
+		if event.ID() == "diary" && !diaryDueLocked(now) {
+			closeRoundLocked("")
+			mu.Unlock()
+			setActivity(activity.KindDiary, "想写日记，但离上一篇还不到一天")
+			logger.Info(Module, "[生活] 日记距上次不足 24 小时，本次触发跳过且不消耗额度")
+			return nil
+		}
+		return startEventLocked(ctx, now, env, event)
 	}
-	// 日记的 24 小时窗口是硬约束：即使被强制触发，也不消耗额度、不编写。
-	if event != nil && event.ID() == "diary" && !diaryDueLocked(now) {
-		closeRoundLocked("")
+
+	// 2. 固定 50% 发呆：本轮静默，不执行事件、不写活动状态、不消耗额度。
+	if randHook(100) < dazeChance {
+		closeRoundLocked("daze")
 		mu.Unlock()
-		setActivity("想写日记，但离上一篇还不到一天")
-		logger.Info(Module, "[生活] 日记距上次不足 24 小时，本次触发跳过且不消耗额度")
+		logger.Info(Module, "[生活] 本轮发呆，静默")
 		return nil
 	}
-	if event == nil {
-		closeRoundLocked("")
+
+	// 3. 收集仍有额度的事件类型；没有可选类型时同样发呆。
+	available := availableEventsLocked(now)
+	if len(available) == 0 {
+		closeRoundLocked("daze")
 		mu.Unlock()
-		setActivity("这一轮没挑到合适的事做，先歇一会儿")
-		logger.Warn(Module, "[生活] 没有可用事件，本次跳过")
+		logger.Info(Module, "[生活] 今日事件额度已耗尽，本轮发呆")
 		return nil
+	}
+	if len(available) == 1 {
+		return startEventLocked(ctx, now, env, available[0])
+	}
+
+	// 4. 多于一种：把候选快照交给「生活选择」智能体，模型只能看到仍有额度的类型。
+	candidates := make([]EventCandidate, 0, len(available))
+	for _, event := range available {
+		candidates = append(candidates, EventCandidate{
+			ID:        event.ID(),
+			Label:     eventLabel(event.ID()),
+			Remaining: event.DailyQuota() - usedLocked(event.ID()),
+		})
+	}
+	mu.Unlock()
+
+	request := ChoiceRequest{
+		Now: now, Mood: env.MoodLabel, Records: recordsOf(env), Candidates: candidates,
+	}
+	chosenID, err := chooseLifeEventHook(ctx, request)
+	if err != nil {
+		logger.Warn(Module, "[生活] 生活选择智能体失败，本轮发呆: %v", err)
+		return finishAsDaze()
+	}
+	chosen := eventByID(chosenID)
+	if chosen == nil || !containsEvent(available, chosenID) {
+		logger.Warn(Module, "[生活] 生活选择智能体返回不可用事件 %q，本轮发呆", chosenID)
+		return finishAsDaze()
+	}
+
+	mu.Lock()
+	// 模型选择期间可能又登记了强制事件：用户明确请求优先。
+	forced := false
+	if event := takeForcedEventLocked(&env); event != nil {
+		chosen, forced = event, true
+	}
+	if !forced && !eventHasQuotaLocked(chosen, now) {
+		closeRoundLocked("daze")
+		mu.Unlock()
+		logger.Info(Module, "[生活] 事件 %s 的额度在判定期间被耗尽，本轮发呆", chosen.ID())
+		return nil
+	}
+	return startEventLocked(ctx, now, env, chosen)
+}
+
+// startEventLocked 扣减额度、登记断点、结束回合并启动事件；调用方需持有 life 锁。
+// 函数内部会释放锁。
+func startEventLocked(ctx context.Context, now time.Time, env Env, event Event) error {
+	if state.Used == nil {
+		state.Used = map[string]int{}
 	}
 	state.Used[event.ID()]++
 	triggered := state.Used[event.ID()]
@@ -117,6 +189,14 @@ func startEventFromPick(ctx context.Context, now time.Time) error {
 	return runOneEventStep(ctx, env, event, run, 0)
 }
 
+// finishAsDaze 在没有可执行事件时结束回合并保持静默。
+func finishAsDaze() error {
+	mu.Lock()
+	closeRoundLocked("daze")
+	mu.Unlock()
+	return nil
+}
+
 // runOneEventStep 执行事件的下一步并推进断点。
 // 这里是状态字段的兜底写入点：分支文案（ActivityRun）优先，其次步骤记录。
 func runOneEventStep(ctx context.Context, env Env, event Event, run EventRun, stepNo int) error {
@@ -134,17 +214,20 @@ func runOneEventStep(ctx context.Context, env Env, event Event, run EventRun, st
 			saveStateLocked()
 		}
 		mu.Unlock()
-		setActivity(text)
+		setActivity(event.ID(), text)
 		logger.Info(Module, "[生活] 事件 %s 第 %d 步完成：%s", event.ID(), stepNo+1, step.Detail)
 		return nil
 	}
 
 	mu.Lock()
-	state.LastRecord = step.Record
+	if state.LastRecords == nil {
+		state.LastRecords = map[string]string{}
+	}
+	state.LastRecords[event.ID()] = step.Record
 	state.Active = nil
 	saveStateLocked()
 	mu.Unlock()
-	setActivity(text)
+	setActivity(event.ID(), text)
 	logger.Info(Module, "[生活] 事件 %s 完成，记录=%s", event.ID(), step.Record)
 	return nil
 }
@@ -165,7 +248,7 @@ func closeRoundLocked(branch string) {
 	logger.Info(Module, "[生活] 回合结束，分支=%s，阶段=%d 个", emptyAs(branch, "无"), len(state.LastRound.Steps))
 }
 
-// takeForcedEventLocked 取出并清空强制事件；无强制事件时返回 nil（调用方回退权重选择）。
+// takeForcedEventLocked 取出并清空强制事件；无强制事件时返回 nil。
 func takeForcedEventLocked(env *Env) Event {
 	if strings.TrimSpace(state.PendingEvent) == "" {
 		return nil
@@ -179,10 +262,10 @@ func takeForcedEventLocked(env *Env) Event {
 	saveStateLocked()
 	event := eventByIDLocked(id)
 	if event == nil {
-		logger.Warn(Module, "[生活] 强制事件 %s 未注册，回退到权重选择", id)
+		logger.Warn(Module, "[生活] 强制事件 %s 未注册，忽略本次强制触发", id)
 		return nil
 	}
-	logger.Info(Module, "[生活] 跳过权重选择，优先执行事件 %s", id)
+	logger.Info(Module, "[生活] 强制事件优先，直接执行事件 %s", id)
 	return event
 }
 
@@ -190,11 +273,14 @@ func failActive(eventID string, err error) {
 	record := failureRecord(eventID)
 	text := failureActivity(eventID, err)
 	mu.Lock()
-	state.LastRecord = record
+	if state.LastRecords == nil {
+		state.LastRecords = map[string]string{}
+	}
+	state.LastRecords[eventID] = record
 	state.Active = nil
 	saveStateLocked()
 	mu.Unlock()
-	setActivity(text)
+	setActivity(eventID, text)
 	logger.Warn(Module, "[生活] 事件 %s 失败，已按「%s」记录: %v", eventID, record, err)
 }
 
@@ -208,6 +294,8 @@ func failureRecord(eventID string) string {
 		return "想演绎一段故事（未完成）"
 	case "diary":
 		return "日记没写成（未完成）"
+	case "speak":
+		return "想说句话，但没说出来（未完成）"
 	default:
 		return "发呆中"
 	}

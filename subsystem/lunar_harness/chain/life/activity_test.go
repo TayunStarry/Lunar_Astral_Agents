@@ -19,7 +19,7 @@ func recordActivity(t *testing.T) *[]string {
 	t.Helper()
 	var texts []string
 	old := setActivityHook
-	setActivityHook = func(text string) { texts = append(texts, text) }
+	setActivityHook = func(_ string, text string) { texts = append(texts, text) }
 	t.Cleanup(func() { setActivityHook = old })
 	return &texts
 }
@@ -72,18 +72,24 @@ func TestFixedStepsFailureWritesPartialActivity(t *testing.T) {
 	}
 }
 
-func TestDazeCompletedWritesActivity(t *testing.T) {
+func TestDazeIsSilent(t *testing.T) {
 	resetLifeForTest(t)
 	texts := recordActivity(t)
-	oldRand := pickRandHook
-	t.Cleanup(func() { pickRandHook = oldRand })
-	pickRandHook = func(int) int { return 0 } // 命中 daze
+	oldRand := randHook
+	t.Cleanup(func() { randHook = oldRand })
+	randHook = func(int) int { return 0 } // 命中 50% 发呆
 
 	if err := stepWholeRound(t); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastActivity(*texts); !strings.Contains(got, "什么也没做") {
-		t.Fatalf("daze 完成后应写入状态，实际 %q（全部 %v）", got, *texts)
+	summary, ok := LastRoundSummary()
+	if !ok || summary.Branch != "daze" {
+		t.Fatalf("发呆回合应记录 daze 分支，实际 %+v（%v）", summary, ok)
+	}
+	for _, text := range *texts {
+		if strings.Contains(text, "什么也没做") || strings.Contains(text, "发呆") {
+			t.Fatalf("发呆应保持静默，不应写活动状态，实际 %q", text)
+		}
 	}
 }
 
@@ -102,7 +108,7 @@ func TestWatchActivityKeepsBranchText(t *testing.T) {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	record := state.LastRecord
+	record := state.LastRecords["watch"]
 	mu.Unlock()
 	if got := lastActivity(*texts); got != want {
 		t.Fatalf("看视频成功时应保留分支文案 %q，实际 %q", want, got)
@@ -132,7 +138,7 @@ func TestWatchEarlyExitWritesReason(t *testing.T) {
 func TestEventFailureReplacesStaleActivity(t *testing.T) {
 	resetLifeForTest(t)
 	texts := recordActivity(t)
-	setActivity("上一次的旧状态")
+	setActivity("watch", "上一次的旧状态")
 	watchStepHook = func(context.Context, string) (viewer.WatchOutcome, error) {
 		return viewer.WatchOutcome{}, errors.New("网络断了")
 	}
@@ -149,7 +155,7 @@ func TestEventFailureReplacesStaleActivity(t *testing.T) {
 		t.Fatal("失败后不能保留旧状态")
 	}
 	mu.Lock()
-	record := state.LastRecord
+	record := state.LastRecords["watch"]
 	mu.Unlock()
 	if record != "看视频没看成（未完成）" {
 		t.Fatalf("失败记录应沿用原文案，实际 %q", record)

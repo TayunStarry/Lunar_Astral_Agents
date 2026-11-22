@@ -302,7 +302,7 @@ func (r *wavRecorder) isRunning() bool {
 func (r *wavRecorder) loop() {
 	event, _, _ := procCreateEventW.Call(0, 0, 0, 0)
 	if event == 0 {
-		r.fail("无法创建录音事件")
+		r.fail()
 		return
 	}
 	defer procCloseHandle.Call(event)
@@ -318,7 +318,7 @@ func (r *wavRecorder) loop() {
 	var handle uintptr
 	if result, _, _ := procWaveInOpen.Call(uintptr(unsafe.Pointer(&handle)), waveMapper,
 		uintptr(unsafe.Pointer(&format)), event, 0, callbackEvent); result != 0 {
-		r.fail("麦克风打开失败")
+		r.fail()
 		return
 	}
 
@@ -372,7 +372,7 @@ func (r *wavRecorder) loop() {
 	procWaveInClose.Call(handle)
 }
 
-func (r *wavRecorder) fail(reason string) {
+func (r *wavRecorder) fail() {
 	r.mu.Lock()
 	r.running = false
 	r.mu.Unlock()

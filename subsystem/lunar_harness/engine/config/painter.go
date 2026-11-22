@@ -34,7 +34,6 @@ type ModelScheme struct {
 
 // PainterDiffusionConfig 图像生成（sd.cpp）行为与资源策略（painter.yaml 顶层平铺的扩散参数）
 type PainterDiffusionConfig struct {
-	AllowDiffusion bool `json:"allow_diffusion"` // 是否允许运行扩散生成
 	// 画图前显存守卫：使用指针以便区分"未配置"与"显式关闭"，未配置时保持默认值（开启，阈值 8192 MiB）
 	ImageVRAMGuard    *bool `json:"image_vram_guard,omitempty"`
 	ImageVRAMGuardMiB *int  `json:"image_vram_guard_mib,omitempty"`
@@ -118,8 +117,7 @@ func (c *PainterConfig) UnmarshalJSON(data []byte) error {
 // isPainterDiffusionKey 判断顶层键是否为已知的扩散参数键。
 func isPainterDiffusionKey(key string) bool {
 	switch key {
-	case "allow_diffusion",
-		"image_vram_guard", "image_vram_guard_mib",
+	case "image_vram_guard", "image_vram_guard_mib",
 		"sd_offload_to_cpu", "sd_te_on_cpu",
 		"sd_vae_tiling", "sd_vae_tile_size", "sd_vae_tile_overlap",
 		"sd_vae_backend", "sd_vae_conv_direct",
@@ -184,11 +182,6 @@ func applyPainterConfig(parameter *PainterConfig) {
 	}
 
 	// ==== 图像生成行为与资源策略（顶层扩散参数） ====
-	if parameter.Diffusion.AllowDiffusion == true {
-		AllowDiffusion = true
-	} else {
-		AllowDiffusion = false
-	}
 	// 画图前显存守卫配置：仅在配置文件中显式给出时才覆盖默认值
 	if parameter.Diffusion.ImageVRAMGuard != nil {
 		ImageVRAMGuard = *parameter.Diffusion.ImageVRAMGuard

@@ -10,6 +10,7 @@ import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -29,6 +30,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -36,6 +38,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.PopupWindow;
 import android.widget.MediaController;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -52,11 +55,14 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -75,7 +81,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private static final int REQUEST_PICK_IMAGE = 2001;
     private static final int REQUEST_PICK_VIDEO = 2002;
     private static final int REQUEST_PICK_FILE = 2003;
-    private static final int HISTORY_LIMIT = 120;
+    private static final int HISTORY_LIMIT = ChatStore.MAX_MESSAGES;
     private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
     /** 输入框光标前最近的 @ 提及 token。 */
     private static final Pattern MENTION_TOKEN = Pattern.compile("(?:^|\\s)@([^\\s@]*)$");
@@ -91,10 +97,17 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     private LocalGateway gateway;
     private MessageAdapter adapter;
+    private ChatStore store;
     private ListView listView;
     private LinearLayout chipRow;
     private HorizontalScrollView chipScroller;
-    private LinearLayout mentionMenu;
+    private LinearLayout composerBar;
+    /** @ 提及是悬浮气泡；待发送附件是叠加在聊天区上方的独立悬浮层。 */
+    private LinearLayout mentionPanel;
+    private PopupWindow mentionPopup;
+    /** 待发送附件：真正的悬浮层，叠在聊天区上方，不参与布局、不压缩聊天记录。 */
+    private FrameLayout rootView;
+    private FrameLayout attachmentOverlay;
     private EditText input;
     private ImageView sendButton;
     private TextView subtitle;
@@ -104,6 +117,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private RelayWs channel;
     private boolean destroyed;
     private long reconnectDelay = 2000;
+    /** 上次增量拉取时间：打开/回到前台时节流，避免重复请求。 */
+    private long lastIncrementalAt;
     private MediaPlayer player;
     private File playingFile;
 
@@ -111,6 +126,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         gateway = LocalGateway.ensure(this);
+        store = new ChatStore(this);
+        MediaLoader.init(this);
         buildUi();
         adapter = new MessageAdapter(this, this);
         listView.setAdapter(adapter);
@@ -123,9 +140,18 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // 页面退到后台（例如进入悬浮窗）时让出音频输出，避免与悬浮 TTS 叠音
+        stopAudio();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         subtitle.setText(defaultSubtitle());
+        // 从悬浮窗/其它页面回来时补拉一次增量，避免看到旧记录
+        refreshIncremental(false);
     }
 
     @Override
@@ -133,6 +159,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         destroyed = true;
         closeChannel();
         stopAudio();
+        if (mentionPopup != null) mentionPopup.dismiss();
         io.shutdownNow();
         if (isFinishing()) MediaLoader.clear();
         super.onDestroy();
@@ -168,6 +195,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         column.addView(buildComposer());
 
+        rootView = root;
+        buildAttachmentOverlay();
         setContentView(root);
     }
 
@@ -182,7 +211,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         header.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 8),
                 LunarTheme.dp(this, 10), LunarTheme.dp(this, 8));
 
-        header.addView(iconButton(Icons.Kind.BACK, LunarTheme.text1(this), v -> finish()));
+        header.addView(iconButton(Icons.Kind.SETTINGS, LunarTheme.text1(this),
+                v -> openSettings()));
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -207,6 +237,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         subParams.topMargin = LunarTheme.dp(this, 1);
         titles.addView(subtitle, subParams);
 
+        header.addView(iconButton(Icons.Kind.REFRESH, LunarTheme.text2(this),
+                v -> manualRefresh()));
         header.addView(iconButton(Icons.Kind.WINDOW, LunarTheme.text2(this),
                 v -> requestFloating()));
         wrap.addView(header);
@@ -287,30 +319,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
         composer.setBackgroundColor(LunarTheme.panelTranslucent(this));
 
-        // @ 提及候选：位于附件条与输入框之间，向上展开，不遮挡输入
-        mentionMenu = new LinearLayout(this);
-        mentionMenu.setOrientation(LinearLayout.VERTICAL);
-        mentionMenu.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 12,
-                LunarTheme.line(this)));
-        mentionMenu.setElevation(LunarTheme.dp(this, 3));
-        mentionMenu.setVisibility(View.GONE);
-        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        menuParams.bottomMargin = LunarTheme.dp(this, 6);
-        composer.addView(mentionMenu, menuParams);
-
-        chipScroller = new HorizontalScrollView(this);
-        chipScroller.setHorizontalScrollBarEnabled(false);
-        chipScroller.setVisibility(View.GONE);
-
-        chipRow = new LinearLayout(this);
-        chipRow.setOrientation(LinearLayout.HORIZONTAL);
-        chipRow.setPadding(0, 2, 0, 4);
-        chipScroller.addView(chipRow, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
-        composer.addView(chipScroller, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.BOTTOM);
@@ -319,6 +327,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         bar.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 22,
                 LunarTheme.line(this)));
         bar.setElevation(LunarTheme.dp(this, 2));
+        composerBar = bar;
         composer.addView(bar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -377,15 +386,27 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 syncMentions();
             }
         });
+        // 输入条高度/位置变化（键盘弹起、附件悬浮层出现）时，气泡跟随锚点重新定位
+        composerBar.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                               oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (top == oldTop && bottom - top == oldBottom - oldTop) return;
+            if (attachmentOverlay != null
+                    && attachmentOverlay.getVisibility() == View.VISIBLE) {
+                positionAttachmentOverlay();
+            }
+            if (mentionPopup != null && mentionPopup.isShowing()) refreshMentionPopup();
+        });
         return composer;
     }
 
     private void refreshSendState() {
         boolean hasContent = input.getText().length() > 0 || !pending.isEmpty();
-        sendButton.setAlpha(hasContent ? 1f : 0.45f);
+        if (sendButton != null) {
+            sendButton.animate().alpha(hasContent ? 1f : 0.45f).setDuration(120).start();
+        }
     }
 
-    // ==== @ 提及 ====
+    // ==== @ 提及（悬浮气泡） ====
 
     private void syncMentions() {
         int caret = input.getSelectionStart();
@@ -408,26 +429,80 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 {"月华", "姐姐 · 主理人"},
                 {"琉璃", "妹妹 · 领航员"}
         };
-        mentionMenu.removeAllViews();
+        ensureMentionPopup();
+        mentionPanel.removeAllViews();
         int shown = 0;
         for (String[] member : members) {
             if (!query.isEmpty() && !member[0].contains(query)) continue;
-            mentionMenu.addView(mentionRow(member[0], member[1], caret, query));
+            mentionPanel.addView(mentionRow(member[0], member[1], caret, query));
             shown++;
         }
         if (shown == 0) {
             hideMentions();
             return;
         }
-        mentionMenu.setVisibility(View.VISIBLE);
+        refreshMentionPopup();
+    }
+
+    private void ensureMentionPopup() {
+        if (mentionPopup != null) return;
+        mentionPanel = new LinearLayout(this);
+        mentionPanel.setOrientation(LinearLayout.VERTICAL);
+        mentionPanel.setPadding(LunarTheme.dp(this, 4), LunarTheme.dp(this, 4),
+                LunarTheme.dp(this, 4), LunarTheme.dp(this, 4));
+        mentionPanel.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 12,
+                LunarTheme.line(this)));
+        mentionPopup = new PopupWindow(mentionPanel, mentionWidth(),
+                ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        mentionPopup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        mentionPopup.setOutsideTouchable(true);
+        mentionPopup.setElevation(LunarTheme.dp(this, 8));
+        mentionPopup.setOnDismissListener(() -> mentionPanel.removeAllViews());
+    }
+
+    private int mentionWidth() {
+        return LunarTheme.dp(this, 212);
+    }
+
+    /** 候选行数会随输入变化：重新测量后贴到输入条上沿，覆盖聊天区而不是顶起布局。 */
+    private void refreshMentionPopup() {
+        if (composerBar == null || !composerBar.isShown()) return;
+        int width = mentionWidth();
+        mentionPanel.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int height = mentionPanel.getMeasuredHeight();
+        int xoff = LunarTheme.dp(this, 2);
+        int yoff = -composerBar.getHeight() - height - LunarTheme.dp(this, 8)
+                - attachmentOverlayOffset();
+        if (mentionPopup.isShowing()) {
+            mentionPopup.update(composerBar, xoff, yoff, width, height);
+            return;
+        }
+        mentionPopup.showAsDropDown(composerBar, xoff, yoff);
+        mentionPanel.setAlpha(0f);
+        mentionPanel.setTranslationY(LunarTheme.dp(this, 8));
+        mentionPanel.animate().alpha(1f).translationY(0f)
+                .setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    /** 附件悬浮层已占据输入条上沿时，提及气泡再向上让出高度。 */
+    private int attachmentOverlayOffset() {
+        if (attachmentOverlay == null
+                || attachmentOverlay.getVisibility() != View.VISIBLE) {
+            return 0;
+        }
+        int height = attachmentOverlay.getMeasuredHeight();
+        return (height > 0 ? height : attachmentOverlay.getHeight()) + LunarTheme.dp(this, 8);
     }
 
     private View mentionRow(String name, String title, int caret, String query) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(LunarTheme.dp(this, 12), LunarTheme.dp(this, 8),
-                LunarTheme.dp(this, 16), LunarTheme.dp(this, 8));
+        row.setPadding(LunarTheme.dp(this, 9), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 8));
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         ImageView avatar = new ImageView(this);
         int size = LunarTheme.dp(this, 24);
@@ -448,8 +523,9 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         hint.setText(title);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         hint.setTextColor(LunarTheme.text3(this));
+        hint.setGravity(Gravity.END);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         hintParams.leftMargin = LunarTheme.dp(this, 8);
         row.addView(hint, hintParams);
 
@@ -468,9 +544,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     private void hideMentions() {
-        if (mentionMenu == null) return;
-        mentionMenu.setVisibility(View.GONE);
-        mentionMenu.removeAllViews();
+        if (mentionPopup != null && mentionPopup.isShowing()) mentionPopup.dismiss();
+        if (mentionPanel != null) mentionPanel.removeAllViews();
     }
 
     private String defaultSubtitle() {
@@ -499,55 +574,171 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     // ==== 历史 ====
 
+    /**
+     * 历史加载：本地缓存 → 服务端增量。
+     *
+     * 先渲染本地最新 48 条，再按服务端游标请求 /chat/history，
+     * 只把新增记录并回列表；页面回到前台时也会再拉一次。
+     */
     private void loadHistory() {
+        lastIncrementalAt = System.currentTimeMillis();
         io.execute(() -> {
-            List<ChatMessage> history = new ArrayList<>();
-            String error = "";
-            try {
-                String body = gateway.getString("/file/read/database/messages.json");
-                JSONArray array = new JSONArray(body);
-                int start = Math.max(0, array.length() - HISTORY_LIMIT);
-                for (int index = start; index < array.length(); index++) {
-                    JSONObject record = array.optJSONObject(index);
-                    if (record == null) continue;
-                    ChatMessage message = ChatMessage.fromRecord(record);
-                    if (message.id.isEmpty()) message.id = "history-" + index;
-                    history.add(message);
-                }
-            } catch (IOException | JSONException e) {
-                error = e.getMessage() == null ? "历史记录读取失败" : e.getMessage();
-                Log.w(TAG, "历史记录读取失败", e);
+            List<ChatMessage> cached = store.load();
+            // 本地缓存丢失但游标还在时，先从最新 48 条重新建立缓存
+            if (cached.isEmpty() && store.serverCursor() > 0) store.resetServerCursor();
+            preloadHistoryImages(cached, 1200);
+            if (!cached.isEmpty()) {
+                final List<ChatMessage> snapshot = cached;
+                runOnUiThread(() -> {
+                    if (destroyed) return;
+                    applyHistory(snapshot);
+                });
             }
-            final List<ChatMessage> loaded = history;
-            final String failure = error;
-            runOnUiThread(() -> {
-                if (destroyed) return;
-                mergeHistory(loaded);
-                if (!failure.isEmpty() && adapter.getCount() == 0) {
-                    subtitle.setText("历史记录读取失败");
-                }
-            });
+            pullIncremental();
         });
     }
 
-    /** 服务端记录与本地实时记录合并：同一内容 + 相近时间视为同一条。 */
-    private void mergeHistory(List<ChatMessage> history) {
-        List<ChatMessage> live = new ArrayList<>(adapter.items());
-        List<ChatMessage> merged = new ArrayList<>(history);
-        for (ChatMessage item : live) {
-            boolean covered = false;
-            for (ChatMessage record : history) {
-                if (record.dedupeKey().equals(item.dedupeKey())
-                        && Math.abs(record.timestamp - item.timestamp) <= 120000) {
-                    covered = true;
-                    break;
-                }
+    /** 打开页面或回到前台时拉取一次增量；force 用于手动刷新。 */
+    private void refreshIncremental(boolean force) {
+        if (destroyed) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - lastIncrementalAt < 1500) return;
+        lastIncrementalAt = now;
+        io.execute(this::pullIncremental);
+    }
+
+    /**
+     * 带服务端游标的增量拉取。
+     *
+     * 游标取服务端返回的最新时间戳，而不是本地消息时间：
+     * 手机与服务器时钟有偏差时，用本地时间过滤会把新消息全部漏掉。
+     */
+    private void pullIncremental() {
+        if (destroyed) return;
+        lastIncrementalAt = System.currentTimeMillis();
+        List<ChatMessage> fresh = new ArrayList<>();
+        String error = "";
+        try {
+            long since = store.serverCursor();
+            JSONObject response = fetchHistory(since);
+            long latest = response.optLong("latest", 0);
+            List<ChatMessage> parsed = parseHistory(response);
+            // 服务端记录被重置或时钟回退：清空游标补拉一次全量，避免永久空窗
+            if (parsed.isEmpty() && since > 0 && latest > 0 && latest < since) {
+                store.resetServerCursor();
+                response = fetchHistory(0);
+                latest = response.optLong("latest", 0);
+                parsed = parseHistory(response);
             }
-            if (!covered) merged.add(item);
+            if (latest > 0) store.setServerCursor(latest);
+            fresh = parsed;
+        } catch (IOException | JSONException e) {
+            error = e.getMessage() == null ? "历史记录读取失败" : e.getMessage();
+            Log.w(TAG, "增量历史拉取失败", e);
+        }
+        if (!fresh.isEmpty()) preloadHistoryImages(fresh, 0);
+        final List<ChatMessage> result = fresh;
+        final String failure = error;
+        runOnUiThread(() -> {
+            if (destroyed) return;
+            if (!result.isEmpty()) applyHistory(result);
+            if (!failure.isEmpty() && adapter.getCount() == 0) {
+                subtitle.setText("历史记录读取失败");
+            }
+        });
+    }
+
+    private JSONObject fetchHistory(long since) throws IOException, JSONException {
+        String body = gateway.getString("/chat/history?since=" + since
+                + "&limit=" + HISTORY_LIMIT);
+        return new JSONObject(body);
+    }
+
+    private static List<ChatMessage> parseHistory(JSONObject response) {
+        List<ChatMessage> messages = new ArrayList<>();
+        JSONArray array = response.optJSONArray("messages");
+        if (array == null) return messages;
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject record = array.optJSONObject(index);
+            if (record == null) continue;
+            ChatMessage message = ChatMessage.fromRecord(record);
+            if (message.id.isEmpty()) {
+                message.id = "history-" + message.timestamp + "-" + index;
+            }
+            messages.add(message);
+        }
+        return messages;
+    }
+
+    /**
+     * 打开聊天即预取历史图片。
+     *
+     * 倒序（最新消息优先）拉取缩略图并缓存尺寸；首屏与后续滚动都能直接用真实宽高占位，
+     * 不会等图片解码完成后再把列表撑高。waitMs 为 0 时只后台预取，不阻塞界面更新。
+     */
+    private void preloadHistoryImages(List<ChatMessage> history, long waitMs) {
+        if (adapter == null || history == null || history.isEmpty()) return;
+        int side = adapter.imageThumbSide();
+        LinkedHashSet<String> urls = new LinkedHashSet<>();
+        for (int index = history.size() - 1; index >= 0; index--) {
+            MessageAdapter.collectThumbUrls(history.get(index), side, urls);
+        }
+        if (urls.isEmpty()) return;
+        int width = adapter.imageWidth();
+        if (waitMs <= 0) {
+            for (String url : urls) MediaLoader.preload(url, width, null);
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(urls.size());
+        for (String url : urls) MediaLoader.preload(url, width, latch::countDown);
+        try {
+            latch.await(waitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /** 把历史（本地缓存或增量）并入当前列表：去重、按时间排序、保留最新 48 条并落盘。 */
+    private void applyHistory(List<ChatMessage> incoming) {
+        boolean follow = nearBottom();
+        List<ChatMessage> merged = mergeUnique(new ArrayList<>(adapter.items()), incoming);
+        if (merged.size() > HISTORY_LIMIT) {
+            merged = new ArrayList<>(merged.subList(merged.size() - HISTORY_LIMIT, merged.size()));
         }
         adapter.submit(merged);
         updateEmpty();
-        scrollToBottom();
+        if (follow) scrollToBottom(false);
+        persistHistory();
+    }
+
+    /** 合并两组消息：ID 相同或内容与时间相近视为同一条，最后按时间排序。 */
+    private static List<ChatMessage> mergeUnique(List<ChatMessage> base, List<ChatMessage> extra) {
+        List<ChatMessage> merged = new ArrayList<>(base);
+        if (extra != null) {
+            for (ChatMessage item : extra) {
+                boolean exists = false;
+                for (ChatMessage record : merged) {
+                    if (!item.id.isEmpty() && item.id.equals(record.id)) {
+                        exists = true;
+                        break;
+                    }
+                    if (record.dedupeKey().equals(item.dedupeKey())
+                            && Math.abs(record.timestamp - item.timestamp) <= 120000) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) merged.add(item);
+            }
+        }
+        merged.sort((left, right) -> Long.compare(left.timestamp, right.timestamp));
+        return merged;
+    }
+
+    /** 把当前列表写回本地缓存（最新 48 条）。 */
+    private void persistHistory() {
+        final List<ChatMessage> snapshot = new ArrayList<>(adapter.items());
+        io.execute(() -> store.save(snapshot));
     }
 
     private void updateEmpty() {
@@ -662,7 +853,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         if (content.isEmpty() && audio.isEmpty()) return;
         ChatMessage message = ChatMessage.assistantText(content, data.optString("sender", ""), audio, auto);
         appendLive(message);
-        if (!audio.isEmpty()) playAudio(audio);
+        // 悬浮会话运行期间由它独占 TTS；聊天页不再重复播放，避免两套播放器叠音
+        if (!audio.isEmpty() && !FloatingSession.isActive()) playAudio(audio);
         if (!auto) {
             subtitle.setText(defaultSubtitle());
         }
@@ -748,17 +940,34 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     private void appendLive(ChatMessage message) {
         if (message.isEmpty()) return;
+        boolean follow = nearBottom();
         adapter.append(message);
         updateEmpty();
-        scrollToBottom();
+        // 用户正在翻旧记录时不强行拉回底部；本来就在底部附近才平滑跟随
+        if (follow) scrollToBottom(true);
+        persistHistory();
     }
 
     private void scrollToBottom() {
+        scrollToBottom(false);
+    }
+
+    private void scrollToBottom(boolean smooth) {
         listView.post(() -> {
-            if (adapter.getCount() > 0) {
-                listView.setSelection(adapter.getCount() - 1);
+            int count = adapter.getCount();
+            if (count == 0) return;
+            if (smooth) {
+                listView.smoothScrollToPosition(count - 1);
+            } else {
+                listView.setSelection(count - 1);
             }
         });
+    }
+
+    /** 是否已经贴在列表底部附近：决定新消息到达时要不要跟随滚动。 */
+    private boolean nearBottom() {
+        if (adapter.getCount() == 0) return true;
+        return listView.getLastVisiblePosition() >= adapter.getCount() - 2;
     }
 
     // ==== 发送 ====
@@ -770,6 +979,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
      * 改为半透明遮罩 + 顶部圆角面板 + 图标行，和设置页卡片同一套令牌。
      */
     private void showAttachmentMenu() {
+        hideMentions();
         Dialog dialog = new Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
@@ -967,27 +1177,30 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     /**
-     * 待发送附件预览：输入框上方的悬浮卡片。
+     * 待发送附件预览：输入条上方的悬浮气泡（与网页版一致）。
      *
-     * 图片 / 视频显示缩略图，文件显示类型图标与扩展名；右上角单独移除。
+     * 气泡叠在根布局上层，不占聊天区高度；位置按输入条实时计算，
+     * 键盘弹起、输入条移动时一起跟随。
      */
     private void renderChips() {
-        chipRow.removeAllViews();
         boolean empty = pending.isEmpty();
-        chipScroller.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (empty) {
+            chipRow.removeAllViews();
+            attachmentOverlay.setVisibility(View.GONE);
             refreshSendState();
+            if (mentionPopup != null && mentionPopup.isShowing()) refreshMentionPopup();
             return;
         }
-        int previewSize = LunarTheme.dp(this, 66);
-        for (PendingAttachment attachment : new ArrayList<>(pending)) {
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setGravity(Gravity.CENTER_HORIZONTAL);
 
+        boolean wasVisible = attachmentOverlay.getVisibility() == View.VISIBLE;
+        chipRow.removeAllViews();
+        int previewSize = LunarTheme.dp(this, 62);
+        for (PendingAttachment attachment : new ArrayList<>(pending)) {
             FrameLayout preview = new FrameLayout(this);
-            preview.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 12));
+            preview.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 12,
+                    LunarTheme.line(this)));
             preview.setClipToOutline(true);
+            preview.setElevation(LunarTheme.dp(this, 2));
 
             if (attachment.thumbnail != null) {
                 ImageView image = new ImageView(this);
@@ -1006,28 +1219,31 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 icon.setImageDrawable(Icons.get(this, kind, LunarTheme.accent(this)));
                 int iconSize = LunarTheme.dp(this, 22);
                 placeholder.addView(icon, new LinearLayout.LayoutParams(iconSize, iconSize));
-                String ext = extensionOf(attachment.name).toUpperCase(Locale.ROOT);
-                if (!ext.isEmpty()) {
-                    TextView label = new TextView(this);
-                    label.setText(ext);
-                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
-                    label.setTextColor(LunarTheme.text3(this));
-                    label.setGravity(Gravity.CENTER);
-                    LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                    labelParams.topMargin = LunarTheme.dp(this, 2);
-                    placeholder.addView(label, labelParams);
-                }
                 preview.addView(placeholder, new FrameLayout.LayoutParams(
                         FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
             }
+
+            // 文件名贴在气泡底部（网页版同一位置），不再额外占一行
+            TextView label = new TextView(this);
+            label.setText(attachment.name);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9);
+            label.setTextColor(LunarTheme.text2(this));
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(LunarTheme.dp(this, 3), LunarTheme.dp(this, 2),
+                    LunarTheme.dp(this, 3), LunarTheme.dp(this, 2));
+            label.setBackgroundColor(0xD9FFFFFF);
+            preview.addView(label, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM));
 
             TextView remove = new TextView(this);
             remove.setText("×");
             remove.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             remove.setTextColor(0xFFFFFFFF);
             remove.setGravity(Gravity.CENTER);
-            remove.setBackground(LunarTheme.round(this, 0xB3000000, 999));
+            remove.setBackground(LunarTheme.round(this, 0x8C112233, 999));
             FrameLayout.LayoutParams removeParams = new FrameLayout.LayoutParams(
                     LunarTheme.dp(this, 18), LunarTheme.dp(this, 18),
                     Gravity.TOP | Gravity.END);
@@ -1041,27 +1257,79 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 renderChips();
             });
 
-            card.addView(preview, new LinearLayout.LayoutParams(previewSize, previewSize));
-
-            TextView name = new TextView(this);
-            name.setText(attachment.name);
-            name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-            name.setTextColor(LunarTheme.text3(this));
-            name.setGravity(Gravity.CENTER);
-            name.setSingleLine(true);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-            name.setMaxWidth(previewSize);
-            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
-                    LunarTheme.dp(this, 70), LinearLayout.LayoutParams.WRAP_CONTENT);
-            nameParams.topMargin = LunarTheme.dp(this, 4);
-            card.addView(name, nameParams);
-
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            params.rightMargin = LunarTheme.dp(this, 10);
-            chipRow.addView(card, params);
+                    previewSize, previewSize);
+            params.rightMargin = LunarTheme.dp(this, 8);
+            chipRow.addView(preview, params);
+        }
+        attachmentOverlay.setVisibility(View.VISIBLE);
+        positionAttachmentOverlay();
+        if (!wasVisible) {
+            chipRow.setTranslationY(LunarTheme.dp(this, 6));
+            chipRow.animate().translationY(0f)
+                    .setDuration(150).setInterpolator(new DecelerateInterpolator()).start();
         }
         refreshSendState();
+        if (mentionPopup != null && mentionPopup.isShowing()) refreshMentionPopup();
+    }
+
+    /** 悬浮附件层：位于输入条上方，宽高按内容计算，叠加在聊天记录之上。 */
+    private void buildAttachmentOverlay() {
+        attachmentOverlay = new FrameLayout(this);
+        attachmentOverlay.setVisibility(View.GONE);
+        attachmentOverlay.setClipChildren(false);
+        attachmentOverlay.setPadding(LunarTheme.dp(this, 4), LunarTheme.dp(this, 8),
+                LunarTheme.dp(this, 4), LunarTheme.dp(this, 8));
+
+        chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipScroller = new HorizontalScrollView(this);
+        chipScroller.setHorizontalScrollBarEnabled(false);
+        chipScroller.setClipToPadding(false);
+        chipScroller.setClipChildren(false);
+        chipScroller.addView(chipRow, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        attachmentOverlay.addView(chipScroller, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        attachmentOverlay.addOnLayoutChangeListener((v, left, top, right, bottom,
+                                                     oldLeft, oldTop, oldRight, oldBottom) ->
+                positionAttachmentOverlayY());
+        rootView.addView(attachmentOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** 根据内容宽度确定悬浮层尺寸，再贴到输入条上沿。 */
+    private void positionAttachmentOverlay() {
+        if (attachmentOverlay == null || rootView == null || composerBar == null) return;
+        if (attachmentOverlay.getVisibility() != View.VISIBLE || !composerBar.isShown()) return;
+        chipRow.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int maxWidth = getResources().getDisplayMetrics().widthPixels - LunarTheme.dp(this, 24);
+        int width = Math.min(chipRow.getMeasuredWidth() + LunarTheme.dp(this, 8), maxWidth);
+        ViewGroup.LayoutParams params = attachmentOverlay.getLayoutParams();
+        if (params.width != width) {
+            params.width = width;
+            attachmentOverlay.setLayoutParams(params);
+        }
+        attachmentOverlay.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        positionAttachmentOverlayY();
+    }
+
+    /** 只更新纵向位置：不改布局，避免触发重新测量造成滚动跳动。 */
+    private void positionAttachmentOverlayY() {
+        if (attachmentOverlay == null || rootView == null || composerBar == null) return;
+        if (attachmentOverlay.getVisibility() != View.VISIBLE || !composerBar.isShown()) return;
+        int height = attachmentOverlay.getHeight();
+        if (height <= 0) height = attachmentOverlay.getMeasuredHeight();
+        int[] rootPos = new int[2];
+        int[] barPos = new int[2];
+        rootView.getLocationOnScreen(rootPos);
+        composerBar.getLocationOnScreen(barPos);
+        attachmentOverlay.setX(LunarTheme.dp(this, 6));
+        attachmentOverlay.setY(barPos[1] - rootPos[1] - height - LunarTheme.dp(this, 5));
     }
 
     private void send() {
@@ -1083,7 +1351,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         local.resolveIdentity(UserConfig.getUserName(this));
         adapter.append(local);
         updateEmpty();
-        scrollToBottom();
+        scrollToBottom(true);
+        persistHistory();
 
         io.execute(() -> {
             try {
@@ -1109,7 +1378,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                     local.status = "";
                     local.attachments.addAll(uploaded);
                     adapter.notifyDataSetChanged();
-                    scrollToBottom();
+                    scrollToBottom(true);
+                    persistHistory();
                 });
             } catch (Exception e) {
                 Log.w(TAG, "消息发送失败", e);
@@ -1310,15 +1580,34 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     // ==== 小工具 ====
 
-    private void requestFloating() {
+    /** 左上角进入设置：只在这里进入设置页，不触发悬浮窗。 */
+    private void openSettings() {
+        hideKeyboard();
         try {
             Intent intent = new Intent(this, MainActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            intent.putExtra(MainActivity.EXTRA_SHOW_SETTINGS, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(intent);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法打开设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 手动刷新：强制拉一次增量，跳过节流。 */
+    private void manualRefresh() {
+        refreshIncremental(true);
+        Toast.makeText(this, "正在刷新聊天记录…", Toast.LENGTH_SHORT).show();
+    }
+
+    private void requestFloating() {
+        try {
+            stopAudio();
+            // 统一经过启动加载页：白底 + 图标，避免黑屏或设置页闪烁
+            Intent intent = new Intent(this, SplashActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
             intent.putExtra(MainActivity.EXTRA_ENTER_FLOATING, true);
             startActivity(intent);
-            finish();
+            overridePendingTransition(0, 0);
         } catch (RuntimeException e) {
             Toast.makeText(this, "无法进入悬浮窗", Toast.LENGTH_SHORT).show();
         }

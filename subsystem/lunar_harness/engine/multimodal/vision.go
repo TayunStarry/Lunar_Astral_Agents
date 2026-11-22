@@ -50,8 +50,8 @@ func VisionTransform(inAbsPath, cacheAbsPath string, side int, tag string) ([]by
 	if cached, readErr := os.ReadFile(cacheAbsPath); readErr == nil && len(cached) > 0 {
 		return cached, "image/jpeg", true, nil
 	}
-	// 解码（EXIF 方向自动校正）
-	src, err := imaging.Open(inAbsPath, imaging.AutoOrientation(true))
+	// 解码（EXIF 方向自动校正；HEIC / AVIF / TIFF 等标准库不支持的格式由 ffmpeg 兜底转码）
+	src, err := DecodeStaticImage(inAbsPath)
 	if err != nil {
 		return nil, "", false, fmt.Errorf("解码源图失败: %w", err)
 	}

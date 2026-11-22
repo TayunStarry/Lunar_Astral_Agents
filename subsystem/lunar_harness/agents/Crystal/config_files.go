@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/avatar"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/userconfig"
 )
 
 // configWriteMu 串行化「读 → 改 → 校验 → 备份 → 写回」，避免并发更新互相覆盖。
@@ -33,7 +33,7 @@ var configFiles = []configFileSpec{
 	{Name: "bilibili.yaml", Description: "哔哩观影参数"},
 	{Name: "forum.yaml", Description: "互助论坛参数"},
 	{Name: "napcat.yaml", Description: "QQ 通讯桥接参数"},
-	{Name: "user_avatars.yaml", Description: "用户名到头像地址映射（键为消息里的发言人名称，值为 /file/read 头像地址）", Validate: avatar.Validate},
+	{Name: "user.yaml", Description: "用户信息 / 用户名到头像映射 / 桌面悬浮窗参数（profile / avatars / desktoppet 三节）", Validate: userconfig.Validate},
 }
 
 // configRootOverride 测试用配置目录覆盖。

@@ -2,8 +2,8 @@ package httpapi
 
 // user_avatars.go 用户名到头像地址映射端点。
 //
-// 映射属于配置，由 engine/avatar 落盘为 local_data/config/user_avatars.yaml；
-// 这里只做 HTTP 形式转换，不缓存状态，保证手机与电脑读到同一份定义。
+// 映射属于配置，由 engine/avatar 读写统一用户配置 local_data/config/user.yaml
+// 的 avatars 段；这里只做 HTTP 形式转换，不缓存状态，保证手机与电脑读到同一份定义。
 
 import (
 	"encoding/json"

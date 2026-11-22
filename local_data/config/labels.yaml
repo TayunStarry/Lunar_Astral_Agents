@@ -3,7 +3,6 @@
 
 # 分节标题：智能体配置
 agent: 智能体配置
-allow_diffusion: 允许扩散
 allow_lan: 允许局域网访问
 append_settings: 追加设定(每项一行,附加到提示词末尾)
 backup_keep: 覆盖前备份保留次数
@@ -21,7 +20,6 @@ character_renderer: 角色渲染器(bedrock/live2d/gif)
 # 分节标题：聊天显存配置
 chat: 聊天显存配置
 chat_vram_guard: 聊天显存守卫
-chat_vram_guard_interval: 显存守卫应答间隔
 chat_vram_guard_mib: 聊天显存守卫阈值(MiB)
 
 # 分节标题：前端显示配置

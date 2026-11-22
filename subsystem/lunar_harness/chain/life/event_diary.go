@@ -27,7 +27,6 @@ type diaryEvent struct{ params eventParams }
 func newDiaryEvent() Event { return &diaryEvent{params: paramsOf("diary")} }
 
 func (e *diaryEvent) ID() string       { return "diary" }
-func (e *diaryEvent) Weight() int      { return e.params.Weight }
 func (e *diaryEvent) DailyQuota() int  { return e.params.Quota }
 func (e *diaryEvent) NewRun() EventRun { return &diaryRun{} }
 

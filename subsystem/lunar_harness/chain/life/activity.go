@@ -2,8 +2,9 @@ package life
 
 // activity.go 「我刚刚在干的事情」状态文案的唯一收敛点。
 //
-// 生活事件的完成、失败、条件不满足早退都从这里落到同一条状态字段上：
+// 生活事件的完成、失败、条件不满足早退都从这里按事件类型分别写入：
 // 分支自己写过更具体文案时由 ActivityRun 声明（优先），否则兜底用步骤记录；
+// 不同类型互不顶替，没执行过的类型不会出现在运行时消息里。
 // 失败与早退分开措辞，避免用户看到过期状态或分不清「没做成」与「做不了」。
 
 import (
@@ -12,16 +13,17 @@ import (
 	"strings"
 )
 
-// setActivity 写入状态字段；空文案不覆盖当前状态。
-func setActivity(text string) {
+// setActivity 按事件类型写入状态字段；空文案不覆盖当前状态。
+func setActivity(kind, text string) {
 	if setActivityHook == nil {
 		return
 	}
+	kind = strings.TrimSpace(kind)
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if kind == "" || text == "" {
 		return
 	}
-	setActivityHook(truncateAtSentence(text, activityTextLimit))
+	setActivityHook(kind, truncateAtSentence(text, activityTextLimit))
 }
 
 // activityTextOf 取本步骤应写入的状态文案：分支文案优先，其次步骤记录。
@@ -70,6 +72,8 @@ func eventAction(eventID string) string {
 		return "发会儿呆"
 	case "diary":
 		return "写日记"
+	case "speak":
+		return "随口说一句"
 	case roundStageWatchlist:
 		return "把待看列表补一补"
 	case roundStageBiliReply:

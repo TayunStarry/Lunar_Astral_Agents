@@ -11,6 +11,8 @@ import (
 func TestBasePersonaInjectedIntoChains(t *testing.T) {
 	consumers := []string{
 		"lifeRole.md",
+		"lifeChooserRole.md",
+		"lifeSpeakerRole.md",
 		"storyboardPlanner.md",
 		"diaryWrite.md",
 	}

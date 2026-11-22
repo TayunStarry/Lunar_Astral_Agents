@@ -104,7 +104,7 @@ func TestPainterConfigFileShape(t *testing.T) {
 	}
 	// 顶层扩散参数逐项对照拆分前 general.yaml 的 diffusion 内容。
 	d := cfg.Diffusion
-	if !d.AllowDiffusion || d.ImageVRAMGuard == nil || !*d.ImageVRAMGuard || d.ImageVRAMGuardMiB == nil || *d.ImageVRAMGuardMiB != 8192 {
+	if d.ImageVRAMGuard == nil || !*d.ImageVRAMGuard || d.ImageVRAMGuardMiB == nil || *d.ImageVRAMGuardMiB != 8192 {
 		t.Fatalf("显存守卫配置不一致: %+v", d)
 	}
 	if d.SDOffloadToCPU == nil || *d.SDOffloadToCPU != "always" || d.SDTextEncoderOnCPU == nil || !*d.SDTextEncoderOnCPU {
@@ -132,28 +132,30 @@ func TestPainterConfigFileShape(t *testing.T) {
 func TestApplyPainterConfig(t *testing.T) {
 	// 先清理方案表，避免测试顺序影响；结束后恢复全局变量与空方案表。
 	SetDiffusionSchemes("", nil)
-	old := []any{
-		DiffusionModel, VariationalModel, PromptAnalysisModel, PromptMmprojModel, RealESRGANModel,
-		AllowDiffusion, ImageVRAMGuard, ImageVRAMGuardMiB, SDOffloadToCPU, SDTextEncoderOnCPU,
-		SDVaeTiling, SDVaeTileSize, SDVaeTileOverlap, SDVaeBackend, SDVaeConvDirect,
-		SDMaxVRAM, SDSampler, SDScheduler, SDFlowShift, SDFlashAttention,
-		SDSteps, SDImageSize, DiffusionPixelBudgetMP, DiffusionImg2ImgCFG,
-	}
+	oldDiffusionModel, oldVariationalModel := DiffusionModel, VariationalModel
+	oldPromptAnalysisModel, oldPromptMmprojModel := PromptAnalysisModel, PromptMmprojModel
+	oldRealESRGANModel := RealESRGANModel
+	oldImageVRAMGuard, oldImageVRAMGuardMiB := ImageVRAMGuard, ImageVRAMGuardMiB
+	oldSDOffloadToCPU, oldSDTextEncoderOnCPU := SDOffloadToCPU, SDTextEncoderOnCPU
+	oldSDVaeTiling, oldSDVaeTileSize := SDVaeTiling, SDVaeTileSize
+	oldSDVaeTileOverlap, oldSDVaeBackend, oldSDVaeConvDirect := SDVaeTileOverlap, SDVaeBackend, SDVaeConvDirect
+	oldSDMaxVRAM, oldSDSampler, oldSDScheduler := SDMaxVRAM, SDSampler, SDScheduler
+	oldSDFlowShift, oldSDFlashAttention := SDFlowShift, SDFlashAttention
+	oldSDSteps, oldSDImageSize := SDSteps, SDImageSize
+	oldPixelBudget, oldImg2ImgCFG := DiffusionPixelBudgetMP, DiffusionImg2ImgCFG
 	t.Cleanup(func() {
 		SetDiffusionSchemes("", nil)
-		DiffusionModel, VariationalModel = old[0].(string), old[1].(string)
-		PromptAnalysisModel, PromptMmprojModel = old[2].(string), old[3].(string)
-		RealESRGANModel = old[4].(string)
-		AllowDiffusion, ImageVRAMGuard = old[5].(bool), old[6].(bool)
-		ImageVRAMGuardMiB = old[7].(int)
-		SDOffloadToCPU, SDTextEncoderOnCPU = old[8].(string), old[9].(bool)
-		SDVaeTiling, SDVaeTileSize = old[10].(string), old[11].(string)
-		SDVaeTileOverlap, SDVaeBackend = old[12].(float64), old[13].(string)
-		SDVaeConvDirect = old[14].(bool)
-		SDMaxVRAM, SDSampler, SDScheduler = old[15].(string), old[16].(string), old[17].(string)
-		SDFlowShift, SDFlashAttention = old[18].(float64), old[19].(bool)
-		SDSteps, SDImageSize = old[20].(int), old[21].(int)
-		DiffusionPixelBudgetMP, DiffusionImg2ImgCFG = old[22].(float64), old[23].(float64)
+		DiffusionModel, VariationalModel = oldDiffusionModel, oldVariationalModel
+		PromptAnalysisModel, PromptMmprojModel = oldPromptAnalysisModel, oldPromptMmprojModel
+		RealESRGANModel = oldRealESRGANModel
+		ImageVRAMGuard, ImageVRAMGuardMiB = oldImageVRAMGuard, oldImageVRAMGuardMiB
+		SDOffloadToCPU, SDTextEncoderOnCPU = oldSDOffloadToCPU, oldSDTextEncoderOnCPU
+		SDVaeTiling, SDVaeTileSize = oldSDVaeTiling, oldSDVaeTileSize
+		SDVaeTileOverlap, SDVaeBackend, SDVaeConvDirect = oldSDVaeTileOverlap, oldSDVaeBackend, oldSDVaeConvDirect
+		SDMaxVRAM, SDSampler, SDScheduler = oldSDMaxVRAM, oldSDSampler, oldSDScheduler
+		SDFlowShift, SDFlashAttention = oldSDFlowShift, oldSDFlashAttention
+		SDSteps, SDImageSize = oldSDSteps, oldSDImageSize
+		DiffusionPixelBudgetMP, DiffusionImg2ImgCFG = oldPixelBudget, oldImg2ImgCFG
 	})
 
 	dir := t.TempDir()
@@ -170,7 +172,6 @@ custom:
 legacy:
   diffusion_model: legacy.gguf
   steps: 12
-allow_diffusion: false
 sd_steps: 20
 unknown_scalar: 1
 models:
@@ -192,9 +193,6 @@ models:
 
 	if DiffusionModel != "custom.gguf" || VariationalModel != "vae.bin" {
 		t.Fatalf("默认方案未生效: diffusion=%q vae=%q", DiffusionModel, VariationalModel)
-	}
-	if AllowDiffusion {
-		t.Fatal("allow_diffusion=false 应关闭扩散生成")
 	}
 	if SDSteps != 20 {
 		t.Fatalf("sd_steps 应覆盖为 20，实得 %d", SDSteps)

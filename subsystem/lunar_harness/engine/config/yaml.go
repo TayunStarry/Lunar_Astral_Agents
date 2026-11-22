@@ -21,7 +21,13 @@ import (
 )
 
 // ConfigDir 返回配置文件目录（可执行文件同级的 local_data/config）。
+//
+// LocalDir 被显式设为绝对路径时（测试隔离、外部数据目录）直接使用它，
+// 否则按「可执行文件目录 + LocalDir」解析。
 func ConfigDir() string {
+	if filepath.IsAbs(LocalDir) {
+		return filepath.Join(LocalDir, "config")
+	}
 	if exe, err := os.Executable(); err == nil {
 		return filepath.Join(filepath.Dir(exe), LocalDir, "config")
 	}
