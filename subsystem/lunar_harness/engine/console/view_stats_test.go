@@ -63,9 +63,9 @@ func TestStatsBuildVersionInTitle(t *testing.T) {
 	m := newAppModel()
 	m.width, m.height = 140, 40
 	m.screen = screenStats
-	m.stats.snap.BuildVersion = "v2026.11.15-1031"
+	m.stats.snap.BuildVersion = "v26.1122.1230"
 	out := m.View()
-	if !strings.Contains(out, "v2026.11.15-1031") {
+	if !strings.Contains(out, "v26.1122.1230") {
 		t.Fatalf("构建版本应完整显示:\n%s", out)
 	}
 

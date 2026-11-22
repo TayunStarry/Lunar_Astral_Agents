@@ -34,13 +34,3 @@ type Object struct {
 	// Bytes 字节大小（来源方声明时填写）
 	Bytes int64 `json:"bytes,omitempty"`
 }
-
-// IsMediaKind 判断是否为本协议定义的媒体语义类型
-func IsMediaKind(kind string) bool {
-	switch kind {
-	case TypeImageStatic, TypeImageAnimated, TypeVideo, TypeAudio:
-		return true
-	default:
-		return false
-	}
-}

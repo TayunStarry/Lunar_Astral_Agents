@@ -79,13 +79,13 @@ func runHeadless(root string, cfg *ReleaseConfig, cfgErr error) int {
 		return 1
 	}
 	if !*packOnly && !*publishNow {
-		fmt.Fprintln(os.Stderr, "用法：update_applier -headless -pack | -publish [-version v2026.11.11-1530]")
+		fmt.Fprintln(os.Stderr, "用法：update_applier -headless -pack | -publish [-version v26.1122.1230]")
 		return 2
 	}
 
 	version := strings.TrimSpace(*versionFlag)
 	if version == "" {
-		version = defaultTag()
+		version = currentOrDefaultTag(root)
 	}
 	report := func(p Progress) {
 		if p.Message != "" {

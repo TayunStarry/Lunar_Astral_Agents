@@ -4,7 +4,6 @@ package viewer
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/agents/viewer/ViewerCritic"
@@ -12,12 +11,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 )
-
-// inboxBrief 通知条目的关键字段摘要（失败日志排查用）
-func inboxBrief(item inboxItem) string {
-	return fmt.Sprintf("type=%d oid=%s src=%s root=%s target=%s uri=%s",
-		item.Type, item.Oid, item.SourceID, item.RootID, item.TargetID, item.URI)
-}
 
 // generateInboxReply 按场景生成一句自然回应（人设由智能体自行注入）。
 //

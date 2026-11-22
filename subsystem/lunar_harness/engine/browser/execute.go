@@ -152,13 +152,11 @@ func OpenSystemBrowser(url string) {
 
 // OpenBrowser 使用浏览器打开指定 URL
 func OpenBrowser(url string) {
-	logger.SubInfo("browser", "OpenBrowser", "开始选择浏览器")
 	if !IsWebViewSupported() {
 		logger.SubInfo("browser", "OpenBrowser", "webview 不支持，回退到系统浏览器")
 		OpenSystemBrowser(url)
 		return
 	}
-	logger.SubInfo("browser", "OpenBrowser", "启动 webview 专用线程")
 	go StartWebViewBrowser(url, "")
 }
 
@@ -166,13 +164,11 @@ func OpenBrowser(url string) {
 // 「返回主页面」悬浮按钮，用于外部页面跳转后回到主页面（如琉璃应用被 _self 跳转走的情况）。
 // mainURL 为点击悬浮按钮时导航回的目标地址（主页面 URL）。
 func OpenBrowserWithReturnButton(url string, mainURL string) {
-	logger.SubInfo("browser", "OpenBrowserWithReturnButton", "开始选择浏览器")
 	if !IsWebViewSupported() {
 		logger.SubInfo("browser", "OpenBrowserWithReturnButton", "webview 不支持，回退到系统浏览器")
 		OpenSystemBrowser(url)
 		return
 	}
-	logger.SubInfo("browser", "OpenBrowserWithReturnButton", "启动 webview 专用线程")
 	go StartWebViewBrowser(url, buildReturnButtonJS(mainURL))
 }
 

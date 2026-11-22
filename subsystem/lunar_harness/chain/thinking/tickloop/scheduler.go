@@ -159,9 +159,6 @@ func (s *Scheduler[S]) Tick() {
 		return
 	}
 	s.state.IdleTicks++
-	if s.state.IdleTicks > 0 && s.state.IdleTicks%60 == 0 && s.hooks.IdleThreshold != nil {
-		logger.Info(s.hooks.Module, "[Tick] 等待[ 生活系统 ]触发: %d/%d", s.state.IdleTicks, s.hooks.IdleThreshold())
-	}
 	s.persistEveryNLocked()
 	s.mu.Unlock()
 

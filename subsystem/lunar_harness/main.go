@@ -11,6 +11,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/sound"
+	"LunarSubsystem/LunarHarness/internal/version"
 	"LunarSubsystem/LunarHarness/server"
 )
 
@@ -41,15 +42,13 @@ func main() {
 	console.Install()
 
 	// 构建版本号注入控制台：运行状态屏显示本次编译产物的版本。
-	// 自述文档里的版本是「年.第几天.时分」（如 2026.319.1031），直接显示既不可读
-	// 又与更新包的 tag 不同源；这里统一转成 vYYYY.MM.DD-HHMM 再交给控制台。
-	console.SetBuildVersion(beaconTag(server.DocsVersion()))
+	console.SetBuildVersion(version.Tag())
 
 	// 版本信标：启动时把本次构建版本写到 local_data/config/version.json。
 	// 这是主程序唯一与更新相关的动作——更新器只读该文件判断当前版本，
 	// 下载 / 安装 / 回滚全部由 subsystem/update_applier 独立完成。
-	if err := writeVersionBeacon(server.DocsVersion()); err != nil {
-		logger.Info("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
+	if err := writeVersionBeacon(version.Tag()); err != nil {
+		logger.Warn("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
 	}
 
 	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置，并拦住会与自身服务撞车的端口。

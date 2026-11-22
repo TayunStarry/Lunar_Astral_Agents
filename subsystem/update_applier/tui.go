@@ -393,7 +393,7 @@ func (m *uiModel) beginVersionEdit(upload bool) {
 	m.editUpload = upload
 	m.versionInput = strings.TrimSpace(m.publish.Version)
 	if m.versionInput == "" {
-		m.versionInput = defaultTag()
+		m.versionInput = currentOrDefaultTag(m.root)
 	}
 	m.editingVersion = true
 }
@@ -404,7 +404,7 @@ func (m *uiModel) handleVersionEdit(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEnter:
 		version := strings.TrimSpace(m.versionInput)
 		if version == "" {
-			version = defaultTag()
+			version = currentOrDefaultTag(m.root)
 		}
 		m.publish.Version = version
 		m.editingVersion = false

@@ -42,8 +42,8 @@ func toolDefinitions() []agentbase.ToolDefinition {
 			Description: "新增一条愿望。",
 			Parameters: object(map[string]any{
 				"content":  text("愿望内容"),
-				"due":      text("期望达成时间（如 2026-06-14 15:30；可空）"),
-				"priority": integer("优先级 0-15，0 最高；可空时自动分配"),
+				"due":      text("期望达成时间，绝对时间 YYYY-MM-DD HH:MM；可空"),
+				"priority": integer("优先级 0-15，0 最高；可空时自动分配最低可用优先级"),
 			}, "content"),
 		}},
 		{Type: "function", Function: agentbase.ToolFunctionDef{
@@ -52,7 +52,7 @@ func toolDefinitions() []agentbase.ToolDefinition {
 			Parameters: object(map[string]any{
 				"id":       text("愿望 ID"),
 				"content":  text("新的愿望内容（可空）"),
-				"due":      text("新的期望达成时间（可空）"),
+				"due":      text("新的期望达成时间，绝对时间 YYYY-MM-DD HH:MM（可空）"),
 				"priority": integer("新的优先级 0-15（可空）"),
 			}, "id"),
 		}},

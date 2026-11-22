@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "2026.326.0744",
+    "version": "26.1122.1336",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -988,6 +988,19 @@
         "description": "按句柄解析资源目录条目（统一句柄体系：不存在返回「句柄无效,文件不存在」）",
         "operationId": "file.ResourceResolveHandler",
         "x-handler": "file.ResourceResolveHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/file/thumb/": {
+      "get": {
+        "summary": "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）",
+        "description": "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）",
+        "operationId": "file.ThumbnailHandler",
+        "x-handler": "file.ThumbnailHandler",
         "responses": {
           "200": {
             "description": "成功"

@@ -11,7 +11,6 @@ import (
 	OmniVoiceTTS "LunarSubsystem/LunarHarness/engine/broadcaster/omnivoice"
 	qwentts "LunarSubsystem/LunarHarness/engine/broadcaster/qwen"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
@@ -48,7 +47,6 @@ func Synthesize(req TTSRequest) (map[string]any, int) {
 	// 单飞：同一请求的并发调用共享一次合成，避免缓存击穿
 	inflight, exists := synthCache.GetOrCreateInflight(cacheKey)
 	if exists {
-		logger.SubInfo(logModule, logModuleCache, "等待已有合成完成")
 		audio, err := inflight.Wait()
 		if err != nil {
 			return errPayload(err.Error()), http.StatusInternalServerError

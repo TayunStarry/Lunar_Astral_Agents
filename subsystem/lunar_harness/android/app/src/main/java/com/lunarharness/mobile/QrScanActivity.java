@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ImageFormat;
@@ -20,6 +22,7 @@ import android.hardware.camera2.CaptureRequest;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -40,9 +43,11 @@ import com.google.zxing.BinaryBitmap;
 import com.google.zxing.DecodeHintType;
 import com.google.zxing.MultiFormatReader;
 import com.google.zxing.PlanarYUVLuminanceSource;
+import com.google.zxing.RGBLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.HybridBinarizer;
 
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -68,6 +73,7 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
 
     private static final String TAG = "LunarQrScan";
     private static final int REQUEST_CAMERA_PERMISSION = 41;
+    private static final int REQUEST_PICK_IMAGE = 42;
     /** 解码节流：约 12 帧/秒，既保证灵敏又不会把 CPU 打满。 */
     private static final long DECODE_INTERVAL_MS = 80;
     private static final int ACCENT_COLOR = 0xFF0099FF;
@@ -100,6 +106,7 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+        hints.put(DecodeHintType.ALSO_INVERTED, Boolean.TRUE);
         hints.put(DecodeHintType.POSSIBLE_FORMATS, new ArrayList<>(Arrays.asList(BarcodeFormat.QR_CODE)));
         buildUi();
         cameraThread = new HandlerThread("lunar-qr");
@@ -125,22 +132,59 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
         root.addView(buildTopBar(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
 
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setOrientation(LinearLayout.HORIZONTAL);
+        buttons.setGravity(Gravity.CENTER);
+        buttons.addView(pillButton("从相册识别", this::pickImage));
+        buttons.addView(pillButton("重新扫描", this::restartScanning));
+        bottom.addView(buttons);
+
         TextView hint = new TextView(this);
-        hint.setText("无需对准，镜头内出现二维码即自动识别");
+        hint.setText("镜头内出现二维码会自动识别；识别不了时可从相册选图");
         hint.setTextColor(0xFFFFFFFF);
-        hint.setTextSize(13);
+        hint.setTextSize(12);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(dp(16), dp(9), dp(16), dp(9));
+        hint.setPadding(dp(16), dp(8), dp(16), dp(8));
         android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
         pill.setCornerRadius(dp(18));
         pill.setColor(0xB3000000);
         hint.setBackground(pill);
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        hintParams.bottomMargin = dp(64);
-        root.addView(hint, hintParams);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(10);
+        bottom.addView(hint, hintParams);
+
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottomParams.bottomMargin = dp(40);
+        root.addView(bottom, bottomParams);
 
         setContentView(root);
+    }
+
+    private TextView pillButton(String text, Runnable action) {
+        TextView button = new TextView(this);
+        button.setText(text);
+        button.setTextColor(0xFFFFFFFF);
+        button.setTextSize(13);
+        button.setGravity(Gravity.CENTER);
+        button.setPadding(dp(16), dp(9), dp(16), dp(9));
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(18));
+        bg.setColor(0xCC0099FF);
+        button.setBackground(bg);
+        button.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.leftMargin = dp(6);
+        params.rightMargin = dp(6);
+        button.setLayoutParams(params);
+        return button;
     }
 
     private View buildTopBar() {
@@ -221,6 +265,100 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
             Toast.makeText(this, "需要相机权限才能扫码", Toast.LENGTH_LONG).show();
             finish();
         }
+    }
+
+    // ==== 手动兜底：相册识别 / 重新扫描 ====
+
+    private void pickImage() {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        try {
+            startActivityForResult(Intent.createChooser(intent, "选择二维码图片"), REQUEST_PICK_IMAGE);
+        } catch (Exception e) {
+            Toast.makeText(this, "没有可用的图片选择器", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_PICK_IMAGE) return;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try {
+            decoder.execute(() -> decodeImageUri(uri));
+        } catch (Exception e) {
+            toast("扫码页已关闭，请重新打开");
+        }
+    }
+
+    /** 从相册图片识别二维码：与相机帧使用同一套 ZXing 配置。 */
+    private void decodeImageUri(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IllegalStateException("无法读取图片");
+            byte[] raw = Io.readAll(in);
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(raw, 0, raw.length, bounds);
+            int sample = 1;
+            int maxSide = 2000;
+            while (bounds.outWidth > 0 && bounds.outHeight > 0
+                    && (bounds.outWidth / (sample * 2) >= maxSide
+                    || bounds.outHeight / (sample * 2) >= maxSide)) {
+                sample *= 2;
+            }
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inSampleSize = sample;
+            Bitmap bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.length, options);
+            if (bitmap == null) throw new IllegalStateException("图片解码失败");
+            int width = bitmap.getWidth();
+            int height = bitmap.getHeight();
+            int[] pixels = new int[width * height];
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+            bitmap.recycle();
+            Result result = zxing.decode(
+                    new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(width, height, pixels))),
+                    hints);
+            String text = result == null ? null : result.getText();
+            if (text != null && !text.isEmpty()) {
+                deliver(text);
+            } else {
+                toast("未识别到二维码，请换一张更清晰的图片");
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            Log.w(TAG, "相册二维码识别失败", e);
+            toast("未识别到二维码，请换一张更清晰的图片");
+        }
+    }
+
+    private void restartScanning() {
+        delivered = false;
+        latestLuminance = null;
+        latestWidth = 0;
+        latestHeight = 0;
+        if (camera == null) openCamera();
+        triggerAutoFocus();
+        Toast.makeText(this, "继续扫描", Toast.LENGTH_SHORT).show();
+    }
+
+    private void triggerAutoFocus() {
+        if (camera == null || session == null || reader == null) return;
+        try {
+            CaptureRequest.Builder builder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            builder.addTarget(reader.getSurface());
+            builder.set(CaptureRequest.CONTROL_AF_MODE,
+                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            builder.set(CaptureRequest.CONTROL_AF_TRIGGER,
+                    CaptureRequest.CONTROL_AF_TRIGGER_START);
+            session.capture(builder.build(), null, cameraHandler);
+        } catch (Exception e) {
+            Log.d(TAG, "触发对焦失败", e);
+        }
+    }
+
+    private void toast(String text) {
+        runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_SHORT).show());
     }
 
     // ==== 相机 ====
@@ -331,6 +469,8 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
                     } catch (Exception e) {
                         Log.w(TAG, "启动预览失败", e);
                     }
+                    triggerAutoFocus();
+                    cameraHandler.postDelayed(() -> triggerAutoFocus(), 700);
                     configureTransform();
                 }
 
@@ -409,7 +549,7 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
         }
     }
 
-    /** 只取 Y 平面并按 2 倍下采样拷贝，640×360 左右足够识别二维码。 */
+    /** 只取 Y 平面；预览不超过 1280 时保持原分辨率，超过时 2 倍下采样。 */
     private void copyLuminance(Image image) {
         Image.Plane plane = image.getPlanes()[0];
         ByteBuffer buffer = plane.getBuffer();
@@ -418,14 +558,16 @@ public final class QrScanActivity extends Activity implements TextureView.Surfac
         int rowStride = plane.getRowStride();
         int pixelStride = Math.max(1, plane.getPixelStride());
         int limit = buffer.limit();
-        int outWidth = width / 2;
-        int outHeight = height / 2;
+        int sample = (width > 1280 || height > 1280) ? 2 : 1;
+        int outWidth = width / sample;
+        int outHeight = height / sample;
         if (outWidth <= 0 || outHeight <= 0) return;
 
         byte[] luminance = new byte[outWidth * outHeight];
-        int step = pixelStride * 2;
+        int step = pixelStride * sample;
+        int rowStep = rowStride * sample;
         for (int y = 0; y < outHeight; y++) {
-            int position = y * 2 * rowStride;
+            int position = y * rowStep;
             int rowStart = y * outWidth;
             for (int x = 0; x < outWidth; x++) {
                 if (position >= limit) break;

@@ -20,8 +20,8 @@ var toolDefinitions = []agentbase.ToolDefinition{
 	},
 	toolagentDef(toolReplace, "按行替换文件内容；all=true 时替换所有行。", map[string]any{
 		"path":       toolagentStr("文件路径或资源句柄"),
-		"start_line": toolagentInt("起始行（1 基，all=true 时忽略）", 1, 1<<20),
-		"end_line":   toolagentInt("结束行（含端点，all=true 时忽略）", 1, 1<<20),
+		"start_line": toolagentInt("起始行（1 基，all=true 时忽略；all 不为 true 时必填）", 1, 1<<20),
+		"end_line":   toolagentInt("结束行（含端点，all=true 时忽略；缺省等于 start_line）", 1, 1<<20),
 		"content":    toolagentStr("替换后的完整文本"),
 		"all":        toolagentBool("是否替换所有行"),
 	}, []string{"path", "content"}),
@@ -34,7 +34,7 @@ var toolDefinitions = []agentbase.ToolDefinition{
 		"start_line": toolagentInt("起始行（1 基）", 1, 1<<20),
 		"end_line":   toolagentInt("结束行（含端点）", 1, 1<<20),
 	}, []string{"path", "start_line", "end_line"}),
-	toolagentDef(toolCreate, "在指定路径创建新的空白文件。", map[string]any{
+	toolagentDef(toolCreate, "在指定路径创建新的空白文件；父目录会自动创建。", map[string]any{
 		"path": toolagentStr("文件路径"),
 	}, []string{"path"}),
 	toolagentDef(toolUninstall, "删除指定路径下的文件。", map[string]any{

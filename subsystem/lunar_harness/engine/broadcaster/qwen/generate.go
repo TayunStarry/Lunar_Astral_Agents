@@ -274,7 +274,6 @@ func getOrExtractEmbedding(refAudio []byte) ([]float32, error) {
 	const maxEmbedSize = 2048
 	embedBuf := make([]float32, maxEmbedSize)
 
-	logger.SubInfo("QWEN-TTS", "EmbedCache", "正在提取 speaker embedding（内存参考音频 %d 字节）", len(refAudio))
 	embedSize, _, _ := syscall.SyscallN(
 		ttsProcs.extractEmbeddingMemory,
 		globalTTS.handle,

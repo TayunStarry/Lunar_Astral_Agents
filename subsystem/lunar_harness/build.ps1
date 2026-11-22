@@ -6,6 +6,9 @@
 #   4. 端点自述文档生成（解析 server/variable.go 的统一路由注册表）
 #   5. CGO 编译输出到仓库根目录：Lunar_Astral_Agents.exe
 #   6. 同步编译安卓版，APK 输出到仓库根目录：Lunar_Astral_Agents_Android.apk
+#
+# 版本号：默认取构建时刻的 YY.MMDD.HHmm；可用 -Version 显式覆盖。
+# 同一次构建把同一个值注入 Go（-ldflags）、OpenAPI 生成器与 Android Gradle。
 
 param(
     [ValidateSet("windows", "linux", "darwin")]
@@ -21,7 +24,10 @@ param(
     [switch]$SkipTTS,
 
     # 跳过安卓版 APK 编译
-    [switch]$SkipAndroid
+    [switch]$SkipAndroid,
+
+    # 发布版本号（YY.MMDD.HHmm）；省略时按本次编译时间生成
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +41,14 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "subsystem\build_comm
 if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 . (Join-Path $repoRoot "subsystem\build_common.ps1")
 $Go = Resolve-Go -Purpose "构建 Lunar Harness"
+
+# ---------- 版本号 ----------
+# 默认按编译时间生成（YY.MMDD.HHmm），-Version 可显式覆盖。
+$buildVersion = if ($Version) { $Version.Trim() } else { Get-Date -Format "yy.MMdd.HHmm" }
+if ($buildVersion -notmatch '^\d{2}\.\d{4}\.\d{4}$') {
+    throw "版本号必须为 YY.MMDD.HHmm：$buildVersion"
+}
+Write-Host "构建版本: $buildVersion" -ForegroundColor DarkGray
 
 # ---------- 图标资源处理 ----------
 # 图标源文件随内嵌资源一起放在 assets\icons（运行期由 assets 包 go:embed 解出），
@@ -149,15 +163,16 @@ function Invoke-TtsLibBuildIfNeeded {
 }
 
 # ---------- 端点自述文档生成 ----------
-# 调用共享生成器解析 server/variable.go 中的 SystemEndpoints 统一路由注册表，
+# 调用本模块内的生成器解析 server/variable.go 中的 SystemEndpoints 统一路由注册表，
 # 生成 server/endpoint_docs.gen.json（由 server 包经 go:embed 嵌入，经 /api-docs 提供）。
 # 生成器运行在宿主平台，必须在设置 GOOS/GOARCH 之前执行。
 function Invoke-EndpointDocsGenerate {
     Write-Host "生成端点自述文档（编译时）..." -ForegroundColor DarkGray
     $genDocArgs = @(
-        "run", "./cmd/generator",
+        "run", "./cmd/endpointdocs",
         "-service", "LunarHarness",
         "-display", "Lunar Harness",
+        "-version", $buildVersion,
         "-src", (Join-Path $ScriptDir "server\variable.go"),
         "-out", (Join-Path $ScriptDir "server\endpoint_docs.gen.json"),
         "-docs-path", "/api-docs",
@@ -170,7 +185,7 @@ function Invoke-EndpointDocsGenerate {
         "-extra", "GET|/assets/|前端公共资源（共享 ES Module / 第三方依赖 / 渲染引擎，内嵌 assets 资源）",
         "-extra", "GET|/ws|WebSocket 消息通道（结构化消息投递给全部连接；引擎总线原始帧仅投递给显式订阅 ?bus=1 的同频道连接）"
     )
-    Push-Location (Join-Path $repoRoot "subsystem\endpoint_docs")
+    Push-Location $ScriptDir
     try {
         $genExitCode = Invoke-NativeCommand { & $Go @genDocArgs }
         if ($genExitCode -ne 0) { throw "端点自述文档生成失败" }
@@ -201,7 +216,7 @@ function Invoke-AndroidBuild {
     Write-Host "开始编译安卓版（assembleDebug）..." -ForegroundColor Cyan
     Push-Location $androidDir
     try {
-        $exitCode = Invoke-NativeCommand { & $gradlew "assembleDebug" "--console=plain" }
+        $exitCode = Invoke-NativeCommand { & $gradlew "assembleDebug" "-PappVersionName=$buildVersion" "--console=plain" }
         if ($exitCode -ne 0) { throw "安卓版编译失败 (exit code: $exitCode)" }
     }
     finally {
@@ -241,6 +256,9 @@ try {
         -DllPath (Join-Path $repoRoot "local_data\models\broadcaster\omnivoice.dll") `
         -BuildScript (Join-Path $ScriptDir "engine\broadcaster\omnivoice\build.ps1")
 
+    # 本次构建统一版本号（Go / OpenAPI / Android 共用）
+    Write-Host "构建版本号: $buildVersion" -ForegroundColor DarkGray
+
     # 生成端点自述文档（须在设置 GOOS/GOARCH 之前）
     Invoke-EndpointDocsGenerate
 
@@ -259,7 +277,7 @@ try {
         # （窗口图标已内嵌进可执行文件，不依赖任何目录下的 .ico）
         $outputPath = "..\..\$binaryName"
 
-        $ldflags = "-s -w"
+        $ldflags = "-s -w -X LunarSubsystem/LunarHarness/internal/version.buildVersion=$buildVersion"
 
         $buildArgs = @(
             "build",

@@ -99,8 +99,6 @@ func LoadApplicationHandler(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		if err := cmd.Wait(); err != nil {
 			logger.Error("CrystalAstral", "Application %s exited with error: %v", req.Path, err)
-		} else {
-			logger.Info("CrystalAstral", "Application %s exited successfully", req.Path)
 		}
 	}()
 
@@ -225,11 +223,4 @@ func loadInternalPackages() []PackageInfo {
 		out = append(out, pkg)
 	}
 	return out
-}
-
-// writeJSON 写入JSON响应
-func writeJSON(w http.ResponseWriter, statusCode int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	json.NewEncoder(w).Encode(data)
 }

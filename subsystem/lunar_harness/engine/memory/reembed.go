@@ -17,11 +17,11 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
-// RebuildEmbeddings 用当前嵌入模型重算全部带正文记录的向量。
+// rebuildEmbeddings 全量重建或只补缺失向量。
 //
-// 分批嵌入，每批成功后按分区整片落盘：替换只发生在向量字段，正文、ID、时间不动。
-// 某批失败时该批记录保留旧向量并计入 Failed，其余批次继续；Failed>0 时调用方应重跑。
-func (d *Store) RebuildEmbeddings(ctx context.Context) (RebuildReport, error) {
+// onlyMissing=true 时只处理「有正文但没有向量」的记录：标记已匹配、仅个别记录
+// 因写入时嵌入失败而缺向量时，不再为一条记录重算整库。
+func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing bool) (RebuildReport, error) {
 	report := RebuildReport{Model: currentEmbeddingModel()}
 	if !d.Ready() {
 		return report, fmt.Errorf("记忆库未初始化")
@@ -38,7 +38,7 @@ func (d *Store) RebuildEmbeddings(ctx context.Context) (RebuildReport, error) {
 			ids := make([]string, 0, embeddingBatchSize)
 			for _, rec := range snapshot[start:end] {
 				text := strings.TrimSpace(rec.Content)
-				if text == "" {
+				if text == "" || (onlyMissing && len(rec.Embedding) > 0) {
 					report.Skipped++
 					continue
 				}
@@ -82,15 +82,32 @@ func (d *Store) RebuildEmbeddings(ctx context.Context) (RebuildReport, error) {
 
 // EnsureEmbeddingFresh 启动时保证向量与当前模型、当前正文一致。
 //
-// 触发条件：完成标记缺失、标记里的模型与当前模型不同，或存在有正文却没有向量的记录。
-// 全部成功才写标记；失败时保留标记缺失状态，下次启动继续重试。
+// 标记缺失或模型变化时全量重建；标记匹配时只补「有正文却没有向量」的个别记录，
+// 避免一条缺向量触发整库重算。全部成功才写标记；失败时保留标记缺失状态，下次启动继续重试。
 func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, error) {
 	model := currentEmbeddingModel()
 	marker, marked := readEmbeddingMarker(d.baseDir)
-	if marked && marker.Model == model && !d.hasMissingEmbeddings() {
-		return RebuildReport{Model: model}, false, nil
+	if marked && marker.Model == model {
+		if !d.hasMissingEmbeddings() {
+			return RebuildReport{Model: model}, false, nil
+		}
+		report, err := d.rebuildEmbeddings(ctx, true)
+		if err != nil {
+			return report, true, err
+		}
+		if report.Failed > 0 {
+			return report, true, fmt.Errorf("%d 条记录向量补全失败", report.Failed)
+		}
+		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+			Model:       model,
+			UpdatedAt:   nowUnix(),
+			RecordCount: report.Updated,
+		}); err != nil {
+			return report, true, err
+		}
+		return report, true, nil
 	}
-	report, err := d.RebuildEmbeddings(ctx)
+	report, err := d.rebuildEmbeddings(ctx, false)
 	if err != nil {
 		return report, true, err
 	}

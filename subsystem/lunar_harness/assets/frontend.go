@@ -15,7 +15,7 @@ import (
 )
 
 //go:embed desktop.js core styles background
-//go:embed action_matcher.js echarts.min.js marked.min.js mermaid.min.js qrcode.min.js ws_bridge.js
+//go:embed action_matcher.js echarts.min.js marked.min.js mermaid.min.js ws_bridge.js
 //go:embed fontAwesome highlight katex multimedia_preview music_player tool_viewer
 //go:embed lunar.atlas_engine lunar.gif_engine lunar.live2d_engine lunar.rendering_engine
 var frontendFS embed.FS

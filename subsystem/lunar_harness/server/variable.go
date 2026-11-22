@@ -57,6 +57,7 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/file/write", Handler: file.SaveHandler, Method: "POST", Description: "文件保存（自动登记句柄；判重键为内容哈希 + 扩展名，文件名不参与判定，重复内容收敛到既有实体）"},
 	{Path: "/file/read/", Handler: file.ReadHandler, Method: "GET", Description: "文件读取（内容仓库内路径自动续期，失效句柄同步清理）"},
 	{Path: "/file/miniature/", Handler: VisionReadHandler, Method: "GET", Description: "视觉读取端点（仅图片：返回缩放到约束尺寸并叠印句柄标签的副本，动图原样直通）"},
+	{Path: "/file/thumb/", Handler: file.ThumbnailHandler, Method: "GET", Description: "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）"},
 	{Path: "/file/delete/", Handler: file.DeleteHandler, Method: "DELETE", Description: "文件删除（同步移除对应句柄）"},
 	{Path: "/file/list/", Handler: file.FileListHandler, Method: "POST", Description: "文件列表（内容仓库内文件返回句柄 / 类型 / 内容哈希）"},
 	{Path: "/file/move", Handler: file.MoveHandler, Method: "POST", Description: "文件移动操作（含冲突处理，同步改写句柄路径）"},

@@ -10,11 +10,12 @@ package memory
 //
 // 旧命名空间与目录名里的「表情包」字样都不参与判断；图片记录没有正文时保留 url 字段。
 // 迁移完成后核对新库条数：与旧库一致才清理旧版文件，最后写 memory_layout.json；
-// 标记存在时直接返回，不重复迁移。布局升级结束后接着做一次向量全量重建
-// （旧向量可能是按带前缀文本算的），完成标记见 memory_embedding.json。
+// 标记存在时直接返回，不重复迁移。
+//
+// 向量重建不在启动主流程内：旧库记录量大、嵌入服务不可用时会把启动卡住，
+// 布局升级完成后由调用方在后台调用 EnsureEmbeddingFresh。
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -25,36 +26,11 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
-// MigrateLegacy 数据库升级主流程：先升级磁盘布局，再全量重建向量。
+// MigrateLegacy 数据库升级主流程：只执行一次性磁盘布局升级。
 //
-// 向量重建是升级的固定一步：迁移过来的记录，其向量是按带群名/用户名前缀的旧文本
-// 算出来的，与现已剥离前缀的正文对不上。重建失败只告警，不影响布局升级结果，
-// 下次启动凭缺失的标记重试。
+// 向量校验/补全由 EnsureEmbeddingFresh 负责，调用方应在服务启动后放到后台执行。
 func (d *Store) MigrateLegacy() (MigrateReport, error) {
-	report, err := d.migrateLayout()
-	if err != nil {
-		return report, err
-	}
-	if err := d.rebuildEmbeddingsOnUpgrade(&report); err != nil {
-		logger.Warn("LunarHarness", "[记忆] 向量全量重建未完成（下次启动重试）: %v", err)
-	}
-	return report, nil
-}
-
-// rebuildEmbeddingsOnUpgrade 升级流程内的向量重建，结果写回升级报告。
-func (d *Store) rebuildEmbeddingsOnUpgrade(report *MigrateReport) error {
-	rebuild, rebuilt, err := d.EnsureEmbeddingFresh(context.Background())
-	if !rebuilt {
-		return err
-	}
-	report.EmbeddingRebuilt = true
-	report.EmbeddingUpdated = rebuild.Updated
-	if err != nil {
-		return err
-	}
-	logger.Info("LunarHarness", "[记忆] 向量全量重建完成：模型 %s，重算 %d 条，跳过 %d 条（无正文）",
-		rebuild.Model, rebuild.Updated, rebuild.Skipped)
-	return nil
+	return d.migrateLayout()
 }
 
 // migrateLayout 执行一次性磁盘布局升级（旧分片 → 按用户名分区）。

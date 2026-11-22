@@ -1,7 +1,9 @@
 package app
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/avatar"
@@ -48,19 +50,17 @@ func assembleCrystal() error {
 
 	// ==== LTPX 协调：注入进程内实现，月华侧不再走 HTTP 通道 ====
 	ltpx.SetBroker(ltpxhost.NewBroker())
-	logger.Info("LunarHarness", "LTPX 协调层已进程内化")
 
 	return nil
 }
 
-// initMemoryDatabase 初始化记忆库实例并执行一次启动迁移。
+// initMemoryDatabase 初始化记忆库实例并执行一次启动布局迁移。
 // 模型配置与月华共用 config/general.yaml 的 agent 分组；失败仅告警，不阻断服务启动。
 func initMemoryDatabase() {
 	if err := memory.EnsureReady(); err != nil {
 		logger.Warn("LunarHarness", "记忆库初始化失败: %v", err)
 		return
 	}
-	logger.Info("LunarHarness", "记忆库初始化完成（按用户名分区的目录已加载）")
 
 	// 启动时自动全量重建旧数据：store-all / c-* 一次性迁移到用户名目录。
 	// 幂等：标记文件存在时直接返回 AlreadyDone；失败只告警，不影响服务启动。
@@ -74,6 +74,23 @@ func initMemoryDatabase() {
 	} else {
 		logger.Info("LunarHarness", "记忆库全量重建完成：v%d，迁移 %d 条，分区 %v",
 			report.Version, report.RecordCount, report.Partitions)
+	}
+
+	// 向量校验放到后台：个别记录缺向量时只补那几条，且嵌入服务慢/不可用也不会卡住启动。
+	go refreshMemoryEmbeddings()
+}
+
+// refreshMemoryEmbeddings 后台校验记忆库向量，失败只告警，下次启动重试。
+func refreshMemoryEmbeddings() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	rebuilt, err := memory.EnsureEmbeddingFresh(ctx)
+	if err != nil {
+		logger.Warn("LunarHarness", "记忆库向量校验未完成（下次启动重试）: %v", err)
+		return
+	}
+	if rebuilt {
+		logger.Info("LunarHarness", "记忆库向量校验完成")
 	}
 }
 

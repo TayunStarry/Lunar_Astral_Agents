@@ -54,7 +54,7 @@ func toolDefinitions() []agentbase.ToolDefinition {
 	ratioParam := map[string]any{
 		"type":        "string",
 		"enum":        []string{"1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"},
-		"description": "画面比例预设。人物/物品用 2:3 或 3:4，风景/横构图用 3:2 或 16:9，方形构图用 1:1",
+		"description": "画面比例预设。人物/物品用 2:3 或 3:4，风景/横构图用 3:2 或 16:9，方形构图用 1:1；短边固定 1024px",
 	}
 	stepsParam := map[string]any{"type": "number", "description": "迭代步数，取值 8~60，省略时使用绘图配置的推荐步数"}
 	negativeParam := map[string]any{"type": "string", "description": "负面提示文本，用于排除不希望出现的元素"}

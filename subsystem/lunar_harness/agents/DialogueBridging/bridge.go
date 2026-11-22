@@ -111,7 +111,6 @@ func connectWithRetry() error {
 // StopBridge 停止桥接器
 func StopBridge() {
 	setBridgeState(BridgeDisconnected)
-	logger.SubInfo("LunarCore", "Napcat", "桥接器已停止")
 }
 
 // NotifyAgentIdle 由智能体上下文拉取层调用：当智能体本轮无待处理消息（拉取为空）时通知桥接器。

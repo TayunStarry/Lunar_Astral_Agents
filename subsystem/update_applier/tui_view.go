@@ -372,7 +372,7 @@ func (m *uiModel) actionHint(index int) string {
 		}
 		version := strings.TrimSpace(m.publish.Version)
 		if version == "" {
-			version = defaultTag()
+			version = currentOrDefaultTag(m.root)
 		}
 		return version
 	case actionOpenLog:

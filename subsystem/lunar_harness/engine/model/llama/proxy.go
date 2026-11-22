@@ -61,8 +61,6 @@ func startLocked() {
 		"--sleep-idle-seconds", "900",
 	}
 
-	logger.Info("LlamaProxy", "正在启动 llama-server 端口: %d", config.ModelPort)
-
 	cmd := exec.Command(config.InferEngine, args...)
 
 	stdout, err := cmd.StdoutPipe()
@@ -155,8 +153,6 @@ func Close() {
 	if serverProcess == nil {
 		return
 	}
-
-	logger.Info("LlamaProxy", "正在关闭 llama-server...")
 
 	// 直接 Kill 子进程（Signal(nil) 在 Windows 上不可用，跳过无效的空信号检查）
 	if err := serverProcess.Process.Kill(); err != nil {

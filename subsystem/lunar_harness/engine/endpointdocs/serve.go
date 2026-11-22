@@ -1,11 +1,11 @@
-// Package EndpointDocs 为各服务提供「自述文档端点」的共享实现。
+// Package endpointdocs 为 LunarHarness 提供「自述文档端点」实现。
 //
-// 各项目在编译时由 build.ps1 调用本模块 cmd/generator，基于源码中的
+// 编译时由 build.ps1 调用本模块 cmd/endpointdocs，基于源码中的
 // SystemEndpoints 注册表生成 OpenAPI 结构的 endpoint_docs.gen.json
 // （paths：路径 → 方法 → 操作），再通过 go:embed 嵌入可执行文件并经
 // /api-docs 端点对外提供（默认 JSON，?format=html 可视化），
 // 保证自述文档始终与服务器实际端点一致（端点增删后重新编译即自动更新）。
-package EndpointDocs
+package endpointdocs
 
 import (
 	"encoding/json"
@@ -75,7 +75,7 @@ footer{margin-top:1rem;color:#9aa3b2;font-size:.8rem}
 </head>
 <body>
 <h1>{{.Doc.Info.Title}}</h1>
-<div class="meta">服务标识 <code>{{.Doc.Info.XService}}</code> · 共 {{len .Doc.Paths}} 个端点</div>
+<div class="meta">服务标识 <code>{{.Doc.Info.XService}}</code> · 版本 <code>{{.Doc.Info.Version}}</code> · 共 {{len .Doc.Paths}} 个端点</div>
 <table>
 <tr><th>方法</th><th>路径</th><th>说明</th><th>处理器</th></tr>
 {{range .Rows}}<tr>

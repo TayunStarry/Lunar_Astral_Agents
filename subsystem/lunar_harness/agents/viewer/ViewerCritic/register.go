@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"LunarSubsystem/LunarHarness/protocol/toolreg"
@@ -83,7 +82,6 @@ func resetCriticState() string {
 	lastCriticItem = nil
 	lastCriticMu.Unlock()
 	if had {
-		logger.Info("CrystalAstral", Role+"最近点评记录已清空")
 		return "已清空" + Role + "的最近点评记录"
 	}
 	return Role + "当前没有点评记录"

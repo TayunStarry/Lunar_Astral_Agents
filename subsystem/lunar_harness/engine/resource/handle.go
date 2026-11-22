@@ -140,15 +140,6 @@ func IsTextKind(kind string) bool {
 	return kind == KindDocument || kind == KindTable || kind == KindURL
 }
 
-// IsHandleKind 判断类型码是否属于新体系（D/I/V/A/G/U）
-func IsHandleKind(kind string) bool {
-	switch kind {
-	case KindDocument, KindImage, KindVideo, KindAudio, KindAnimated, KindURL:
-		return true
-	}
-	return false
-}
-
 // DefaultRetain 按来源推断默认保留等级
 func DefaultRetain(origin string) string {
 	switch origin {

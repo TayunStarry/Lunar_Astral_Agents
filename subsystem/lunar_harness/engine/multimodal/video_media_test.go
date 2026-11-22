@@ -59,10 +59,7 @@ func TestLocalizeVideoSourceLANServiceURL(t *testing.T) {
 		t.Fatalf("本地路径不正确: 期望 %s，实得 %s", abs, local)
 	}
 
-	// 模拟调用方按约定处理：cleanup 为 nil 时不执行删除
-	if cleanup != nil {
-		cleanup()
-	}
+	// 前面已断言 cleanup 为 nil；这里只需确认原文件仍然存在。
 	if _, err := os.Stat(abs); err != nil {
 		t.Fatalf("原视频被误删: %v", err)
 	}

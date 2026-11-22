@@ -26,7 +26,6 @@ func StartIdleUnloader() {
 			scanIdleSlot()
 		}
 	}()
-	logger.Info(logModule, "槽位闲置卸载守护已启动（%d 分钟无合成调用即卸载在位引擎）", idleUnloadMinutes())
 }
 
 // idleUnloadMinutes 闲置卸载阈值（分钟）：非法配置回退默认值

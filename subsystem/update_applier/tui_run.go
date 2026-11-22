@@ -123,7 +123,7 @@ func newUIModel(root string, cfg *ReleaseConfig) *uiModel {
 	if st, err := readState(root); err == nil {
 		m.state = st
 	}
-	m.publish.Version = defaultTag()
+	m.publish.Version = currentOrDefaultTag(root)
 	if logInitErr != nil {
 		m.appendLog("[ERROR] " + logInitErr.Error())
 	}

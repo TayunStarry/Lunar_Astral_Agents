@@ -16,16 +16,35 @@ const (
 	relationUnknown = "unknown"
 )
 
-// defaultTag 生成默认版本号（vYYYY.MM.DD-HHMM）。
+// defaultTag 生成默认版本号（vYY.MMDD.HHmm）。
 func defaultTag() string {
-	return time.Now().Format("v2006.01.02-1504")
+	return time.Now().Format("v06.0102.1504")
+}
+
+// currentOrDefaultTag 优先使用主程序写出的版本信标，缺失时退回当前时间。
+// 这样发布更新包时默认 tag 与实际构建版本一致，而不是另取一次当前时间。
+func currentOrDefaultTag(root string) string {
+	if v := strings.TrimSpace(currentVersion(root)); v != "" {
+		return v
+	}
+	return defaultTag()
+}
+
+// normalizeTag 把旧版日历 tag（v2026.11.22-1230）归一到统一格式（v26.1122.1230）。
+// Gitee 上已有旧发布仍以旧 tag 存在，比较与排序前必须先落在同一数字空间。
+func normalizeTag(tag string) string {
+	raw := strings.TrimPrefix(strings.TrimSpace(tag), "v")
+	if t, err := time.Parse("2006.01.02-1504", raw); err == nil {
+		return t.Format("06.0102.1504")
+	}
+	return raw
 }
 
 // CompareTagNatural 按数字段自然序比较两个 tag，返回 -1 / 0 / 1。
-// 支持 v2026.11.11-1530 与 v1.2.3 两类格式；数字段按整数比较。
+// 新格式为 v26.1122.1230；旧版 v2026.11.22-1230 会先归一化再比较。
 func CompareTagNatural(a, b string) int {
-	pa := tagTokens(a)
-	pb := tagTokens(b)
+	pa := tagTokens(normalizeTag(a))
+	pb := tagTokens(normalizeTag(b))
 	n := len(pa)
 	if len(pb) < n {
 		n = len(pb)

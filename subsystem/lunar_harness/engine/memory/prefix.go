@@ -43,11 +43,6 @@ func SplitConversationPrefix(content string) ConversationParts {
 	return parts
 }
 
-// HasPrefix 判断正文是否带会话前缀。
-func HasPrefix(content string) bool {
-	return GroupPrefixRegex.MatchString(content) || UserPrefixRegex.MatchString(content)
-}
-
 // SpeakerPrefix 构造统一的用户说话人前缀。
 func SpeakerPrefix(name string) string {
 	return "[用户: " + strings.TrimSpace(name) + "]: "

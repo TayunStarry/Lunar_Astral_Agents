@@ -47,7 +47,6 @@ import (
 // 工具结果与路径快照这类当下最有用的内容；为此允许打断前缀缓存复用（代价是重复
 // prefill 与首 token 变慢），不为了缓存命中率把无关内容常驻在上下文里。
 func Assemble() {
-	logger.Info("LunarHarness", "Lunar Harness Flash：简单、快速、轻量；上下文预算优先给当下最有效的记忆与状态，允许为此牺牲前缀缓存命中率")
 	// ==== 首次启动：模型目录缺失时的下载引导 ====
 	// 必须在 llama.Init 之前完成目录创建；下载页与图文指南异步拉起，不阻塞装配。
 	ensureModelsSkeleton()
@@ -187,7 +186,6 @@ func Assemble() {
 	go websocket.Instance.Run()
 	// 资源库前端的命令通道：上行命令与下行回执都在 /ws?channel=library 内完成。
 	websocket.ClientMessageHandler = server.HandleLibraryWSMessage
-	logger.Info("LunarHarness", "统一 WebSocket 集线器已启动")
 
 	// ==== 传输层：结构化广播 ====
 	// 动作匹配由前端渲染引擎自行完成（嵌入模型 + 动作列表），后端不再观测引擎上行帧。
@@ -249,13 +247,11 @@ func Assemble() {
 	if err := assembleLunar(); err != nil {
 		logger.Fatal("LunarHarness", "月华人格局装配失败: %v", err)
 	}
-	logger.Info("LunarHarness", "月华人格局装配完成")
 
 	// ==== 人格层：琉璃 ====
 	if err := assembleCrystal(); err != nil {
 		logger.Fatal("LunarHarness", "琉璃人格格装配失败: %v", err)
 	}
-	logger.Info("LunarHarness", "琉璃人格格装配完成")
 
 	// ==== 琉璃前端依赖：LTPX 派发的自动唤起与就绪探针 ====
 	// 月华的机制运行不依赖前端（前端仅显示与记录），但 LTPX 的功能实现依托前端
@@ -280,7 +276,6 @@ func Assemble() {
 	if err := startLunarAgent(); err != nil {
 		logger.Fatal("LunarHarness", "月华智能体运行时启动失败: %v", err)
 	}
-	logger.Info("LunarHarness", "月华智能体运行时（Go 思维链）已启动")
 }
 
 // clipPaintReason 截断绘图失败原因，避免错误日志与任务状态过长。
@@ -489,7 +484,6 @@ func GracefulShutdown(reason string) {
 
 	select {
 	case <-done:
-		logger.Info("LunarHarness", "已安全关闭")
 	case <-time.After(shutdownTimeout):
 		logger.Warn("LunarHarness", "优雅关闭超时（%s），强制退出", shutdownTimeout)
 	}

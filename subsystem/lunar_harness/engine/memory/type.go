@@ -56,12 +56,10 @@ type EmojiMatch struct {
 
 // MigrateReport 启动迁移报告。
 type MigrateReport struct {
-	AlreadyDone      bool     `json:"already_done"`
-	Partitions       []string `json:"partitions"`
-	RecordCount      int      `json:"record_count"`
-	Version          int      `json:"version"`
-	EmbeddingRebuilt bool     `json:"embedding_rebuilt"`
-	EmbeddingUpdated int      `json:"embedding_updated"`
+	AlreadyDone bool     `json:"already_done"`
+	Partitions  []string `json:"partitions"`
+	RecordCount int      `json:"record_count"`
+	Version     int      `json:"version"`
 }
 
 // RebuildReport 全量向量重建报告。

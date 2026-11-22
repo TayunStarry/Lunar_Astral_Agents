@@ -3,6 +3,7 @@ package com.lunarharness.mobile;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -275,11 +276,13 @@ final class MessageAdapter extends BaseAdapter {
         final String url = resolveMediaUrl(rawUrl);
         int width = maxBubbleWidth - LunarTheme.dp(context, 26);
         int placeholderHeight = Math.round(width * 0.62f);
+        int thumbSide = Math.max(120, Math.min(width, 720));
+        final String thumbUrl = MediaUrls.thumbnail(url, thumbSide);
 
         FrameLayout frame = new FrameLayout(context);
         frame.setBackground(LunarTheme.round(context, LunarTheme.fieldBg(context), 12));
         frame.setClipToOutline(true);
-        frame.setTag(url);
+        frame.setTag(thumbUrl);
 
         ImageView image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -299,23 +302,41 @@ final class MessageAdapter extends BaseAdapter {
         bubble.addView(frame, params);
 
         final String caption = label == null || label.isEmpty() ? "图片" : label;
+        // 列表只拉缩略图；点开后才按原图地址加载全尺寸
         frame.setOnClickListener(v -> listener.onImage(url, caption));
 
-        MediaLoader.loadAsync(url, width, bitmap -> frame.post(() -> {
-            if (!url.equals(frame.getTag())) return;
-            if (bitmap == null) {
-                placeholder.setText("图片加载失败");
+        MediaLoader.loadAsync(thumbUrl, width, (drawable, imageWidth, imageHeight) -> frame.post(() -> {
+            if (!thumbUrl.equals(frame.getTag())) return;
+            if (drawable == null && !thumbUrl.equals(url)) {
+                // 缩略图端点不可用时回退原图，避免旧服务端上图片直接空白
+                frame.setTag(url);
+                MediaLoader.loadAsync(url, width, (full, fullWidth, fullHeight) -> frame.post(() -> {
+                    if (!url.equals(frame.getTag())) return;
+                    applyImage(frame, image, placeholder, width, full, fullWidth, fullHeight);
+                }));
                 return;
             }
-            int height = Math.min(maxImageHeight,
-                    Math.max(LunarTheme.dp(context, 72),
-                            Math.round(width * bitmap.getHeight() / (float) bitmap.getWidth())));
-            ViewGroup.LayoutParams current = frame.getLayoutParams();
-            current.height = height;
-            frame.setLayoutParams(current);
-            image.setImageBitmap(bitmap);
-            placeholder.setVisibility(View.GONE);
+            applyImage(frame, image, placeholder, width, drawable, imageWidth, imageHeight);
         }));
+    }
+
+    /** 图片加载完成后按比例展开气泡，并启动 GIF / 动态 WebP。 */
+    private void applyImage(FrameLayout frame, ImageView image, TextView placeholder,
+                            int width, Drawable drawable, int imageWidth, int imageHeight) {
+        if (drawable == null) {
+            placeholder.setText("图片加载失败");
+            return;
+        }
+        int safeWidth = Math.max(1, imageWidth);
+        int height = Math.min(maxImageHeight,
+                Math.max(LunarTheme.dp(context, 72),
+                        Math.round(width * imageHeight / (float) safeWidth)));
+        ViewGroup.LayoutParams current = frame.getLayoutParams();
+        current.height = height;
+        frame.setLayoutParams(current);
+        image.setImageDrawable(drawable);
+        MediaLoader.startIfAnimated(drawable);
+        placeholder.setVisibility(View.GONE);
     }
 
     private void addVideo(LinearLayout bubble, String rawUrl) {

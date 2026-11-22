@@ -106,12 +106,21 @@ func RemoveChatRecords(ids []string) error {
 	return globalStore.RemoveChatRecords(ids)
 }
 
-// MigrateLegacy 全局执行启动迁移（布局升级 + 向量全量重建）。
+// MigrateLegacy 全局执行启动布局迁移（不包含向量重建）。
 func MigrateLegacy() (MigrateReport, error) {
 	if globalStore == nil {
 		return MigrateReport{}, fmt.Errorf("全局记忆库未初始化")
 	}
 	return globalStore.MigrateLegacy()
+}
+
+// EnsureEmbeddingFresh 全局校验并补全记忆库向量；调用方应在服务启动后放到后台执行。
+func EnsureEmbeddingFresh(ctx context.Context) (bool, error) {
+	if globalStore == nil {
+		return false, fmt.Errorf("全局记忆库未初始化")
+	}
+	_, rebuilt, err := globalStore.EnsureEmbeddingFresh(ctx)
+	return rebuilt, err
 }
 
 // AddManagedRecord 全局向指定集合写入一条记忆（内容管理界面使用）。

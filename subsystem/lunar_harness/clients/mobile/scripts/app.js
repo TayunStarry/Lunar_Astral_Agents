@@ -1,4 +1,4 @@
-import { WebSocketClient } from './socket.js';
+import { WebSocketClient } from '/assets/core/socket.js';
 import { AudioQueue } from './tts.js';
 import { VoiceChat } from './voice.js';
 import { Toast } from './toast.js';

@@ -74,5 +74,4 @@ func mountSubtree(mux *http.ServeMux, prefix string, files http.FileSystem, labe
 	mux.HandleFunc(base, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, prefix, http.StatusMovedPermanently)
 	})
-	logger.Info("LunarHarness", "%s已挂载于 %s（静态资源禁止缓存）", label, prefix)
 }

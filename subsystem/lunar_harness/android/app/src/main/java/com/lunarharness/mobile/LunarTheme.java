@@ -32,7 +32,18 @@ final class LunarTheme {
     private static final String TAG = "LunarTheme";
 
     /** 唯一内置壁纸；其余壁纸由用户从相册导入并保存在本机。 */
-    static final String DEFAULT_BACKGROUND_ASSET = "web/assets/android/default-bg.jpg";
+    static final String DEFAULT_BACKGROUND_ASSET = "web/assets/background/tree-water.webp";
+
+    /** 当前 APK 的 versionName（由 Gradle 从统一版本源写入）。 */
+    static String versionLabel(Context context) {
+        try {
+            String version = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), 0).versionName;
+            return version == null || version.trim().isEmpty() ? "未知版本" : version.trim();
+        } catch (Exception e) {
+            return "未知版本";
+        }
+    }
 
     private LunarTheme() {
     }

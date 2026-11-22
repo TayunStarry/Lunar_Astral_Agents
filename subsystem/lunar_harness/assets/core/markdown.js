@@ -32,10 +32,6 @@ export function initMermaid({ dark = false, force = false } = {}) {
 	return true;
 }
 
-export function isMermaidInitialized() {
-	return mermaidInitialized;
-}
-
 /** 将 <think>…</think> 转为可折叠的思考过程块 */
 export function processThinkTags(html) {
 	return html.replace(/<think>([\s\S]*?)<\/think>/gi, (match, content) => {

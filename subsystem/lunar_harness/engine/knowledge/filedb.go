@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 )
 
@@ -72,7 +71,6 @@ func (d *Store) fileDB(name string) (*sql.DB, error) {
 		d.fileDBs = map[string]*sql.DB{}
 	}
 	d.fileDBs[name] = db
-	logger.Info("FileManager", "数据源连接完成: %s", dbPath)
 	return db, nil
 }
 

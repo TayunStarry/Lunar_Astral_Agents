@@ -58,11 +58,6 @@ function ensureLayer(doc) {
 	return layer;
 }
 
-/** 读取当前设置（供设置面板回显） */
-export function getBackgroundSettings() {
-	return loadSettings();
-}
-
 /** 应用当前设置：铺设背景层并让内容面板半透明 */
 export function applyBackground(doc = document) {
 	if (!doc || !doc.body) return;
@@ -74,7 +69,7 @@ export function applyBackground(doc = document) {
 }
 
 /** 换一张随机背景（仅重新挑选一次，不改变背景来源） */
-export function refreshRandomBackground() {
+function refreshRandomBackground() {
 	cachedRandomUrl = '';
 	applyBackground();
 }

@@ -341,35 +341,6 @@ func ProcessTask(task GenerateTask) {
 		args = append(args, "--backend", strings.Join(backendSpecs, ","))
 	}
 
-	// 显示命令参数，正确分组
-	logger.Info(LogModuleDraw, "执行命令参数:")
-	logger.Info(LogModuleDraw, "  程序: %s", config.VisualEngine)
-
-	// 正确分组显示参数
-	for i := 0; i < len(args); i++ {
-		current := args[i]
-
-		// 检查是否是带值的参数
-		isValueParam := false
-		value := ""
-
-		if strings.HasPrefix(current, "-") || strings.HasPrefix(current, "--") {
-			// 这是一个参数
-			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") && !strings.HasPrefix(args[i+1], "--") {
-				// 下一个不是参数，是值
-				value = args[i+1]
-				i++ // 跳过值
-				isValueParam = true
-			}
-		}
-
-		if isValueParam {
-			logger.Info(LogModuleDraw, "  参数: %s %s", current, value)
-		} else {
-			logger.Info(LogModuleDraw, "  参数: %s", current)
-		}
-	}
-
 	// 执行命令
 	cmd := exec.Command(config.VisualEngine, args...)
 
@@ -422,7 +393,6 @@ func ProcessTask(task GenerateTask) {
 		task.Status = "failed"
 		task.Error = err.Error()
 	} else {
-		logger.Info(LogModuleDraw, "任务[%s]已完成", taskID)
 		logger.Info(LogModuleDraw, "生成结果: ./%s", outputPath)
 		task.Status = "completed"
 		task.ResultPath = outputPath
@@ -582,7 +552,6 @@ func UpscaleImage(imageData []byte) (map[string]any, error) {
 		"-i", inputArg,
 		"-o", writeOutputPath,
 	}
-	logger.Info(LogModuleDraw, "图像超分: %s %s", config.VisualEngine, strings.Join(args, " "))
 
 	cmd := exec.Command(config.VisualEngine, args...)
 	stdout, _ := cmd.StdoutPipe()

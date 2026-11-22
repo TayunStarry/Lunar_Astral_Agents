@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"LunarSubsystem/LunarHarness/protocol/toolreg"
@@ -91,7 +90,6 @@ func resetScreeningState() string {
 	lastScreeningItem = nil
 	lastScreeningMu.Unlock()
 	if had {
-		logger.Info("CrystalAstral", Role+"最近印象记录已清空")
 		return "已清空" + Role + "的最近印象记录"
 	}
 	return Role + "当前没有印象记录"

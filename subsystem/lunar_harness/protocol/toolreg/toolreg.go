@@ -137,12 +137,3 @@ func Owners() []string {
 	sort.Strings(out)
 	return out
 }
-
-// Reset 清空注册表（仅供测试）。
-func Reset() {
-	mu.Lock()
-	defer mu.Unlock()
-	staticOf = map[string][]Schema{}
-	providers = map[string][]func() []Schema{}
-	executors = map[string]Executor{}
-}

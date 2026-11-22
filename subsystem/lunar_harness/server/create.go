@@ -86,7 +86,6 @@ func registerEndpoints(mux *http.ServeMux) error {
 		seen[ep.Path] = ep.Description
 		mux.HandleFunc(ep.Path, ep.Handler)
 	}
-	logger.Info("LunarHarness", "已注册 %d 个系统端点", len(SystemEndpoints))
 	return nil
 }
 

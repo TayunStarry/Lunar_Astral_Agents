@@ -55,8 +55,6 @@ func VideoKeyframeExtraction(inputFile string) ([]KeyFrame, error) {
 		return nil, fmt.Errorf("视频时长过长，最大支持1小时的视频")
 	}
 
-	logger.Info(LogModuleMedia, "开始提取关键帧，视频时长: %.1f秒，提取频率: %.0ffps", duration, DefaultFPS)
-
 	startTime := time.Now()
 
 	// 第一步：使用 FFmpeg fps 滤镜一次性提取所有帧（单次 FFmpeg 调用，高性能）

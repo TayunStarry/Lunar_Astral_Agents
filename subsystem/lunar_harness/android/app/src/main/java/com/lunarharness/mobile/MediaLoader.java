@@ -1,10 +1,23 @@
 package com.lunarharness.mobile;
 
+import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.ImageDecoder;
+import android.graphics.Movie;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.os.Build;
+import android.os.SystemClock;
 import android.util.LruCache;
 import android.widget.ImageView;
 
+import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -13,11 +26,14 @@ import java.util.concurrent.Executors;
  *
  * 图片地址统一走本地容器（局域网或中继），按解码后的字节数做内存缓存，
  * 列表复用时先比对目标地址，避免慢图覆盖新位置。
+ *
+ * 部分平台会把 GIF 存成 .png / .jpg（网页与 QQ 转发时常见），因此这里不信任
+ * 扩展名与响应 Content-Type，统一按文件头判断真实格式；动图走动图解码。
  */
 final class MediaLoader {
 
     interface Callback {
-        void onLoaded(Bitmap bitmap);
+        void onLoaded(Drawable drawable, int width, int height);
     }
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(3, runnable -> {
@@ -34,44 +50,72 @@ final class MediaLoader {
                 }
             };
 
+    /** GIF 原始字节缓存：动图每次按视图重新解码，避免共享有状态的 Drawable。 */
+    private static final LruCache<String, byte[]> ANIMATED_CACHE =
+            new LruCache<String, byte[]>((int) (Runtime.getRuntime().maxMemory() / 16)) {
+                @Override
+                protected int sizeOf(String key, byte[] value) {
+                    return value.length;
+                }
+            };
+
     private MediaLoader() {
     }
 
-    static void load(ImageView view, String path, int maxWidth) {
-        if (view == null) return;
-        if (path == null || path.isEmpty()) {
-            view.setImageDrawable(null);
-            return;
-        }
-        view.setTag(path);
-        String key = cacheKey(path);
-        Bitmap cached = CACHE.get(key);
-        if (cached != null) {
-            view.setImageBitmap(cached);
-            return;
-        }
-        view.setImageDrawable(null);
-        loadAsync(path, maxWidth, bitmap -> {
-            if (bitmap == null) return;
-            // 解码在工作线程完成，视图赋值必须回主线程
-            view.post(() -> {
-                if (path.equals(view.getTag())) view.setImageBitmap(bitmap);
-            });
-        });
-    }
-
     static void loadAsync(String path, int maxWidth, Callback callback) {
+        if (path == null || path.isEmpty()) {
+            callback.onLoaded(null, 0, 0);
+            return;
+        }
         String key = cacheKey(path);
         Bitmap cached = CACHE.get(key);
         if (cached != null) {
-            callback.onLoaded(cached);
+            callback.onLoaded(bitmapDrawable(cached), cached.getWidth(), cached.getHeight());
+            return;
+        }
+        byte[] cachedGif = ANIMATED_CACHE.get(key);
+        if (cachedGif != null) {
+            POOL.execute(() -> {
+                LoadedImage image = decodeAnimated(cachedGif, maxWidth);
+                callback.onLoaded(image.drawable, image.width, image.height);
+            });
             return;
         }
         POOL.execute(() -> {
-            Bitmap bitmap = fetch(path, maxWidth);
-            if (bitmap != null) CACHE.put(key, bitmap);
-            callback.onLoaded(bitmap);
+            byte[] bytes = fetchBytes(path);
+            if (bytes == null) {
+                callback.onLoaded(null, 0, 0);
+                return;
+            }
+            ImageHeader.Sniff sniff = ImageHeader.sniff(bytes);
+            if (sniff != null && sniff.animated) {
+                ANIMATED_CACHE.put(key, bytes);
+                LoadedImage image = decodeAnimated(bytes, maxWidth);
+                callback.onLoaded(image.drawable, image.width, image.height);
+                return;
+            }
+            Bitmap bitmap = decodeBitmap(bytes, maxWidth);
+            if (bitmap == null) {
+                callback.onLoaded(null, 0, 0);
+                return;
+            }
+            CACHE.put(key, bitmap);
+            callback.onLoaded(bitmapDrawable(bitmap), bitmap.getWidth(), bitmap.getHeight());
         });
+    }
+
+    /** 页面或程序关闭时释放全部内存缓存。 */
+    static void clear() {
+        CACHE.evictAll();
+        ANIMATED_CACHE.evictAll();
+    }
+
+    /** 设置到 ImageView 后再次启动动图，兼容部分机型在 attach 前 start 不生效。 */
+    static void startIfAnimated(Drawable drawable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                && drawable instanceof AnimatedImageDrawable) {
+            ((AnimatedImageDrawable) drawable).start();
+        }
     }
 
     /**
@@ -88,35 +132,176 @@ final class MediaLoader {
         return path.startsWith("data:") ? "data-url(" + path.length() + ")" : path;
     }
 
-    private static Bitmap fetch(String path, int maxWidth) {
+    private static Drawable bitmapDrawable(Bitmap bitmap) {
+        return new BitmapDrawable(Resources.getSystem(), bitmap);
+    }
+
+    private static byte[] fetchBytes(String path) {
         try {
-            byte[] bytes;
             if (path.startsWith("data:image/")) {
                 int comma = path.indexOf(',');
                 if (comma < 0) return null;
-                bytes = android.util.Base64.decode(path.substring(comma + 1),
+                return android.util.Base64.decode(path.substring(comma + 1),
                         android.util.Base64.DEFAULT);
-            } else {
-                LocalGateway gateway = LocalGateway.current();
-                if (gateway == null) return null;
-                bytes = gateway.getBytes(path);
             }
-            BitmapFactory.Options bounds = new BitmapFactory.Options();
-            bounds.inJustDecodeBounds = true;
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            int sample = 1;
-            while (maxWidth > 0 && bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2;
-            options.inSampleSize = sample;
-            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
-            if (bitmap == null) {
-                android.util.Log.w("LunarImage", "图片解码失败: " + describe(path)
-                        + " bytes=" + bytes.length + " mime=" + bounds.outMimeType);
-            }
-            return bitmap;
+            LocalGateway gateway = LocalGateway.current();
+            if (gateway == null) return null;
+            return gateway.getBytes(path);
         } catch (Exception | OutOfMemoryError e) {
-            android.util.Log.w("LunarImage", "图片加载失败: " + describe(path), e);
+            android.util.Log.w("LunarImage", "图片读取失败: " + describe(path), e);
             return null;
+        }
+    }
+
+    private static Bitmap decodeBitmap(byte[] bytes, int maxWidth) {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        int sample = 1;
+        while (maxWidth > 0 && bounds.outWidth / (sample * 2) >= maxWidth) sample *= 2;
+        options.inSampleSize = sample;
+        Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        if (bitmap == null) {
+            android.util.Log.w("LunarImage", "图片解码失败: bytes=" + bytes.length
+                    + " mime=" + bounds.outMimeType);
+        }
+        return bitmap;
+    }
+
+    /** 动图解码：API 28+ 用 ImageDecoder（GIF / 动态 WebP），API 24-27 用 Movie 逐帧绘制 GIF。 */
+    private static LoadedImage decodeAnimated(byte[] bytes, int maxWidth) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+                Drawable drawable = ImageDecoder.decodeDrawable(source, (decoder, info, src) -> {
+                    int width = info.getSize().getWidth();
+                    int height = info.getSize().getHeight();
+                    if (maxWidth > 0 && width > maxWidth && height > 0) {
+                        int targetHeight = Math.max(1,
+                                Math.round(height * (maxWidth / (float) width)));
+                        decoder.setTargetSize(maxWidth, targetHeight);
+                    }
+                });
+                if (drawable instanceof AnimatedImageDrawable) {
+                    AnimatedImageDrawable animated = (AnimatedImageDrawable) drawable;
+                    animated.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                    animated.start();
+                }
+                return new LoadedImage(drawable,
+                        drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
+            }
+            Movie movie = Movie.decodeByteArray(bytes, 0, bytes.length);
+            if (movie != null) {
+                return new LoadedImage(new MovieDrawable(movie), movie.width(), movie.height());
+            }
+        } catch (Exception | OutOfMemoryError e) {
+            android.util.Log.w("LunarImage", "GIF 解码失败", e);
+        }
+        // 动图解码失败时退回首帧静态图，至少保证消息可见
+        Bitmap bitmap = decodeBitmap(bytes, maxWidth);
+        return bitmap == null ? new LoadedImage(null, 0, 0)
+                : new LoadedImage(bitmapDrawable(bitmap), bitmap.getWidth(), bitmap.getHeight());
+    }
+
+    private static final class LoadedImage {
+        final Drawable drawable;
+        final int width;
+        final int height;
+
+        LoadedImage(Drawable drawable, int width, int height) {
+            this.drawable = drawable;
+            this.width = width;
+            this.height = height;
+        }
+    }
+
+    /** API 24-27 的 GIF 逐帧 Drawable（Movie 解码）。 */
+    private static final class MovieDrawable extends Drawable {
+        private final Movie movie;
+        private boolean running;
+        private boolean scheduled;
+
+        private final Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                scheduled = false;
+                if (!running) return;
+                invalidateSelf();
+                scheduleNext();
+            }
+        };
+
+        MovieDrawable(Movie movie) {
+            this.movie = movie;
+        }
+
+        private void scheduleNext() {
+            if (!running || scheduled) return;
+            scheduled = true;
+            scheduleSelf(ticker, 33);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            int width = movie.width();
+            int height = movie.height();
+            if (width <= 0 || height <= 0 || bounds.isEmpty()) return;
+
+            float scale = Math.min(bounds.width() / (float) width,
+                    bounds.height() / (float) height);
+            int dx = bounds.left + Math.round((bounds.width() - width * scale) / 2f);
+            int dy = bounds.top + Math.round((bounds.height() - height * scale) / 2f);
+
+            int duration = movie.duration();
+            if (duration <= 0) duration = 1000;
+            movie.setTime((int) (SystemClock.uptimeMillis() % duration));
+
+            int save = canvas.save();
+            canvas.translate(dx, dy);
+            canvas.scale(scale, scale);
+            movie.draw(canvas, 0, 0);
+            canvas.restoreToCount(save);
+            scheduleNext();
+        }
+
+        @Override
+        public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            running = visible;
+            if (visible) {
+                scheduleNext();
+            } else {
+                unscheduleSelf(ticker);
+                scheduled = false;
+            }
+            return changed;
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            // Movie 不支持透明度
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            // Movie 不支持颜色滤镜
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return movie.width();
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return movie.height();
         }
     }
 }

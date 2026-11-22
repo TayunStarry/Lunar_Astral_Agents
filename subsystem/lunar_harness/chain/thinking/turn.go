@@ -5,7 +5,6 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // writeMessage 写入消息（文本或多模态内容）
@@ -29,41 +28,6 @@ func writeMessage(message PostMessage) {
 	unreadMu.Lock()
 	turnContext = append(turnContext, message)
 	unreadMu.Unlock()
-
-	for _, item := range asItems(message.Content) {
-		switch item.Type {
-		case ContentText:
-			logger.Info(lunarCoreModule, "收到文本: %s", item.Text)
-		case ContentImageURL:
-			if item.ImageURL != nil {
-				logger.Info(lunarCoreModule, "收到图片: %s", textutil.TruncateRunes(item.ImageURL.URL, 512))
-			}
-		case ContentImageStatic:
-			if item.ImageStatic != nil {
-				logger.Info(lunarCoreModule, "收到静态图信封: %s", textutil.TruncateRunes(item.ImageStatic.Name, 128))
-			}
-		case ContentImageAnimated:
-			if item.ImageAnimated != nil {
-				logger.Info(lunarCoreModule, "收到动图信封: %s", textutil.TruncateRunes(item.ImageAnimated.Name, 128))
-			}
-		case ContentVideo:
-			if item.Video != nil {
-				logger.Info(lunarCoreModule, "收到视频信封: %s", textutil.TruncateRunes(item.Video.Name, 128))
-			}
-		case ContentAudio:
-			if item.Audio != nil {
-				logger.Info(lunarCoreModule, "收到音频信封: %s", textutil.TruncateRunes(item.Audio.Name, 128))
-			}
-		case ContentFile:
-			if item.File != nil {
-				logger.Info(lunarCoreModule, "收到文件信封: %s", textutil.TruncateRunes(item.File.Name, 128))
-			}
-		case ContentWebpage:
-			if item.Webpage != nil {
-				logger.Info(lunarCoreModule, "收到网页信封: %s", textutil.TruncateRunes(item.Webpage.URL, 512))
-			}
-		}
-	}
 }
 
 // normalizeIncomingContent 把宿主下发的消息内容统一归一为「字符串」或「[]ContentItem」

@@ -73,7 +73,7 @@ func TestSharedResourcesInjected(t *testing.T) {
 		}
 	}
 	shared := SharedResources()
-	for _, fragment := range []string{"`list`：", "`memory`：`query` 填 1-4 种自然语言表述", "`handle`：", "`path`：", "月华专属"} {
+	for _, fragment := range []string{"只查长期记忆时用 `memory`", "文件返回原文", "按路径查询时", "月华专属"} {
 		if !strings.Contains(shared, fragment) {
 			t.Fatalf("共享片段缺少 %q", fragment)
 		}

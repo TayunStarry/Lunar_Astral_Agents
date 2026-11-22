@@ -29,17 +29,6 @@ func defaultConfig() Config {
 	}
 }
 
-// clampInt 把取值夹紧到 [lo, hi]
-func clampInt(v, lo, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
-
 func configPath() string {
 	dir := strings.TrimSpace(config.LocalDir)
 	if dir == "" {

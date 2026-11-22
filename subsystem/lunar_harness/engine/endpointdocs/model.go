@@ -1,4 +1,4 @@
-package EndpointDocs
+package endpointdocs
 
 import "strings"
 

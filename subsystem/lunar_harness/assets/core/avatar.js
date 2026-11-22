@@ -18,9 +18,6 @@ import { DRAWN_AVATAR_STORAGE_PREFIX, USER_AVATAR_STORAGE_KEY } from './constant
 
 const MAX_EDGE = 160;
 
-/** 群聊固定成员 */
-export const GROUP_NAME = '星月智能';
-
 /** 成员定义：默认头像使用后端内嵌图标（assets/icons 经 go:embed 提供，前端不再保留副本） */
 export const MEMBERS = [
 	{ id: 'lunar', name: '月华', title: '姐姐 · 主理人', avatar: '/assets/icon/icon_lunar.ico' },
@@ -104,11 +101,6 @@ export function defaultInitialAvatar(name = '我', { neutral = false } = {}) {
  fill="#ffffff" text-anchor="middle">${escapeXml(label)}</text>
 </svg>`;
 	return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
-/** 兼容旧调用：用户默认头像 */
-export function defaultUserAvatar(name = '我') {
-	return defaultInitialAvatar(name);
 }
 
 /* ===== 绘制头像（真实后端：/generate + /generate/wait） ===== */
@@ -369,11 +361,6 @@ async function uploadAvatarMapping(name, dataUrl) {
 loadAvatarMap();
 
 /* ===== 头像解析 ===== */
-
-/** 是否群内固定成员（月华 / 琉璃） */
-export function memberByName(name) {
-	return MEMBERS.find(item => item.name === name) || null;
-}
 
 /**
  * 解析一条消息的展示身份

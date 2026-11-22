@@ -14,7 +14,7 @@
 
 import { ToastController, TOAST_TYPES } from '/assets/core/toast.js';
 
-export { ToastController as ToastManager, TOAST_TYPES };
+export { TOAST_TYPES };
 
 /** 全局 Toast 单例 */
 export const Toast = new ToastController();

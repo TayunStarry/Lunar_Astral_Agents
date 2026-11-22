@@ -32,11 +32,6 @@ func GetStrangerNickname(userID int64) (string, error) {
 	return Default().getStrangerNickname(userID)
 }
 
-// GetGroupName 通过 get_group_info 接口查询群名称。
-func GetGroupName(groupID int64) (string, error) {
-	return Default().getGroupName(groupID)
-}
-
 // getMessageDetail 通过 get_msg API 获取完整消息（发送者 + 消息段），用于回复引用还原
 func (c *Client) getMessageDetail(messageID string) (*MessageDetail, error) {
 	resp, err := c.callAPI("/get_msg", map[string]any{"message_id": messageID})

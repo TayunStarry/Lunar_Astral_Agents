@@ -53,6 +53,11 @@ final class Avatars {
     private Avatars() {
     }
 
+    /** 程序关闭时释放头像位图缓存。 */
+    static void clear() {
+        CACHE.clear();
+    }
+
     /** 称呼变化时立即允许重新拉取映射，不受 15 秒节流限制。 */
     static void resetThrottle() {
         lastRefreshAt = 0;

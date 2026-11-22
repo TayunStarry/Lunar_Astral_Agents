@@ -62,7 +62,6 @@ func Start() error {
 	running.Store(true)
 	loopWG.Add(1)
 	go runLoop()
-	logger.Info(lunarCoreModule, "月华智能体（单 Tick 调度 + 特许响应车道）已启动")
 	return nil
 }
 

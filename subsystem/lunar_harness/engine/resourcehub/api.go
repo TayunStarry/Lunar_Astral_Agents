@@ -75,7 +75,7 @@ func ToolSchema() map[string]any {
 				"type":  "array",
 				"items": map[string]any{"type": "string"},
 				"description": "memory 填 1-4 个搜索关键词；handle 只填句柄（如 @D.003），可一次传多个句柄同时查询；" +
-					"path 填文件名或相对路径；list 留空列全部，填类型码 D/I/G/A/V/U 只列该类型，填文件名 / 路径则按名称与路径过滤",
+					"path 填文件名或相对路径；list 留空列全部，填类型码 D/I/G/A/V/U 只列该类型，填文件名、纯文件夹名或路径则按名称与路径过滤（多项取并集）",
 			},
 			"limit": map[string]any{
 				"type":        "number",

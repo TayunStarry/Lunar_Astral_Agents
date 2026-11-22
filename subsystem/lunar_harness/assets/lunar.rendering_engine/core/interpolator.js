@@ -74,14 +74,6 @@ export function catmullRomVec3(p0, p1, p2, p3, t) {
 }
 
 /**
- * 三维贝塞尔插值（简化版：使用线性插值代替，因为 Bedrock 极少使用）
- * 真正的 bezier 需要控制点数据，这里降级为 linear
- */
-export function bezierVec3(a, b, t) {
-    return lerpVec3(a, b, t);
-}
-
-/**
  * 对通道在指定时间点进行插值
  * @param {import('./keyframe.js').Channel} channel
  * @param {number} time 当前时间（秒）

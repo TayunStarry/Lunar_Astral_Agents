@@ -209,7 +209,7 @@ public final class MainActivity extends Activity {
         text.addView(subtitle, subParams);
 
         TextView version = new TextView(this);
-        version.setText("1.0.0");
+        version.setText(LunarTheme.versionLabel(this));
         version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         version.setTextColor(LunarTheme.accent(this));
         version.setPadding(LunarTheme.dp(this, 9), LunarTheme.dp(this, 4),
@@ -1137,7 +1137,7 @@ public final class MainActivity extends Activity {
     }
 
     private View buildFooter() {
-        TextView version = body("星月智能 Android 1.0.0 · 纯原生");
+        TextView version = body("星月智能 Android " + LunarTheme.versionLabel(this) + " · 纯原生");
         version.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1485,6 +1485,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         releaseFloating();
+        if (isFinishing()) {
+            MediaLoader.clear();
+            Avatars.clear();
+        }
         super.onDestroy();
     }
 

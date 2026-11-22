@@ -134,6 +134,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         closeChannel();
         stopAudio();
         io.shutdownNow();
+        if (isFinishing()) MediaLoader.clear();
         super.onDestroy();
     }
 
@@ -934,6 +935,10 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                     while ((count = in.read(buffer)) >= 0) out.write(buffer, 0, count);
                 }
                 if (size <= 0) size = cache.length();
+                // 扩展名与 Content-Type 不可信：GIF 常被存成 .png / .jpg，按真实字节纠正。
+                ImageHeader.Sniff sniffed = ImageHeader.sniff(cache);
+                if (sniffed != null) mime = sniffed.mime;
+                boolean animated = sniffed != null && sniffed.animated;
                 String kind = mime.startsWith("image/") ? "image"
                         : mime.startsWith("video/") ? "video" : "file";
                 Bitmap thumbnail = null;
@@ -949,7 +954,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                     // 缩略图只是预览增强，生成失败时用类型图标代替
                 }
                 PendingAttachment attachment = new PendingAttachment(
-                        cache, name, mime, size, kind, thumbnail);
+                        cache, name, mime, size, kind, thumbnail, animated);
                 runOnUiThread(() -> {
                     pending.add(attachment);
                     renderChips();
@@ -1125,9 +1130,11 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private Uploaded upload(PendingAttachment attachment) throws Exception {
         String hash = sha256(attachment.file);
         String ext = extensionOf(attachment.name);
+        String sniffedExt = extensionForMime(attachment.mime);
+        if (sniffedExt != null) ext = sniffedExt;
         boolean image = attachment.mime.startsWith("image/");
         boolean video = attachment.mime.startsWith("video/");
-        boolean animated = image && (ext.equals("gif") || ext.equals("apng"));
+        boolean animated = image && attachment.animated;
         String folder = image || video ? "multimedia/" : "documents/";
         String relPath = folder + hash + (ext.isEmpty() ? "" : "." + ext);
         String response = gateway.postFile("/file/write", attachment.file, relPath);
@@ -1264,7 +1271,12 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         container.addView(image, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         MediaLoader.loadAsync(url, getResources().getDisplayMetrics().widthPixels,
-                bitmap -> runOnUiThread(() -> image.setImageBitmap(bitmap)));
+                (drawable, imageWidth, imageHeight) -> runOnUiThread(() -> {
+                    if (drawable != null) {
+                        image.setImageDrawable(drawable);
+                        MediaLoader.startIfAnimated(drawable);
+                    }
+                }));
         container.setOnClickListener(v -> dialog.dismiss());
         dialog.setContentView(container);
         dialog.show();
@@ -1391,6 +1403,26 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         }
     }
 
+    /** 真实 MIME 对应的存储扩展名；未知类型返回 null，保留原扩展名。 */
+    private static String extensionForMime(String mime) {
+        switch (mime) {
+            case "image/gif":
+                return "gif";
+            case "image/apng":
+                return "apng";
+            case "image/png":
+                return "png";
+            case "image/jpeg":
+                return "jpg";
+            case "image/webp":
+                return "webp";
+            case "image/bmp":
+                return "bmp";
+            default:
+                return null;
+        }
+    }
+
     private static String readable(Exception error) {
         String message = error.getMessage();
         return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
@@ -1402,16 +1434,18 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         final String mime;
         final long size;
         final String kind;
+        final boolean animated;
         Bitmap thumbnail;
 
         PendingAttachment(File file, String name, String mime, long size,
-                          String kind, Bitmap thumbnail) {
+                          String kind, Bitmap thumbnail, boolean animated) {
             this.file = file;
             this.name = name;
             this.mime = mime;
             this.size = size;
             this.kind = kind;
             this.thumbnail = thumbnail;
+            this.animated = animated;
         }
     }
 
