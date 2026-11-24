@@ -13,6 +13,7 @@
 .trae-html-share-packages/
 *.code-workspace
 .agents
+docs/
 
 # ──────────────────────────────────────────────
 # 二、操作系统文件
@@ -56,6 +57,7 @@ local_data/cache/
 local_data/avatars/
 local_data/database/
 local_data/audios/
+local_data/tts_samples/
 local_data/unknown/
 subsystem/**/local_data/
 .update/
@@ -186,10 +188,34 @@ logs/
 # ──────────────────────────────────────────────
 # 十四、子系统专项
 # ──────────────────────────────────────────────
-# ggml 自带示例数据集与示例图（GGML_BUILD_EXAMPLES=OFF，构建不使用）
-subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.png
-subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.jpg
-subsystem/lunar_harness/engine/broadcaster/*/cpp/ggml/examples/**/*.jpeg
+# 第三方推理源码不入库（体积约 300MB，按 engine/holistic/build_*.ps1 与
+# 对应 README 中的拉取步骤获取；仓库只保留本项目自己的封装与补丁）。
+subsystem/lunar_harness/engine/holistic/cpp/third_party/
+# 第三方推理子项目（llama.cpp / stable-diffusion.cpp / ggml）：
+# 只提交源码与补丁，编译产物、IDE 工程与生成文件一律忽略。
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/build/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/build_*/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/out/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/bin/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/obj/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/CMakeFiles/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/CMakeCache.txt
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/cmake_install.cmake
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/vulkan-shaders-gen-prefix/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/vulkan-shaders-gen*
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.spv
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.obj
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.lib
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.exp
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.pdb
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.ilk
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/.vs/
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.sln
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/*.vcxproj*
+# 第三方子项目的自带示例数据（GGML_BUILD_EXAMPLES=OFF，构建不使用）
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/examples/**/*.png
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/examples/**/*.jpg
+subsystem/lunar_harness/engine/holistic/cpp/third_party/**/examples/**/*.jpeg
 
 # C++ 第三方库头文件（大型依赖）
 **/thirdparty/*.h

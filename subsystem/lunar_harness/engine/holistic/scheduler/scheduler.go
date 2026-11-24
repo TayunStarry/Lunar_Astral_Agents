@@ -1,0 +1,324 @@
+// Package scheduler 负责统一引擎的模型装载槽位与轮换。
+//
+// 槽位约束（同一时间）：
+//   - gpu_generate：整套生成模型只允许一个（LLM / VLM / 音乐 / 图像互斥）
+//   - cpu_embed：嵌入模型常驻（仅 CPU）
+//   - cpu_asr：ASR 模型常驻（仅 CPU）
+//   - tts：语音合成模型
+package scheduler
+
+import (
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"sync"
+	"time"
+
+	hconfig "LunarSubsystem/LunarHarness/engine/holistic/config"
+	"LunarSubsystem/LunarHarness/engine/holistic/native"
+)
+
+// state 单个槽位的装载状态
+type state struct {
+	modelID  string
+	handle   native.Handle
+	loadedAt time.Time
+	lastUsed time.Time
+}
+
+type slot struct {
+	mu    sync.Mutex
+	state state
+}
+
+// Scheduler 原生多模型调度器。
+type Scheduler struct {
+	lib      *native.Library
+	imageLib *native.Library
+	ttsLibs  map[string]*native.Library
+	models   map[string]hconfig.Model
+
+	slotsMu sync.Mutex
+	slots   map[string]*slot
+}
+
+// New 创建调度器（lib 可为 nil，此时所有装载会返回明确错误）。
+// ttsLibs 按 engine 名（qwen/omnivoice）索引两个语音原生库。
+func New(f *hconfig.File, lib, imageLib *native.Library, ttsLibs map[string]*native.Library) (*Scheduler, error) {
+	if f == nil {
+		return nil, fmt.Errorf("模型配置为空")
+	}
+	models := make(map[string]hconfig.Model, len(f.Models))
+	for _, m := range f.Models {
+		models[m.ID] = m
+	}
+	return &Scheduler{
+		lib:      lib,
+		imageLib: imageLib,
+		ttsLibs:  ttsLibs,
+		models:   models,
+		slots:    make(map[string]*slot),
+	}, nil
+}
+
+// libFor 按模型类型选择承载它的原生库。
+func (s *Scheduler) libFor(m hconfig.Model) *native.Library {
+	switch m.Kind {
+	case hconfig.KindImage:
+		return s.imageLib
+	case hconfig.KindTTS:
+		return s.ttsLibs[m.Engine]
+	default:
+		return s.lib
+	}
+}
+
+// Models 返回全部模型配置。
+func (s *Scheduler) Models() map[string]hconfig.Model { return s.models }
+
+// Model 按 id 取配置。
+func (s *Scheduler) Model(id string) (hconfig.Model, bool) {
+	m, ok := s.models[id]
+	return m, ok
+}
+
+func (s *Scheduler) slotFor(name string) *slot {
+	s.slotsMu.Lock()
+	defer s.slotsMu.Unlock()
+	sl, ok := s.slots[name]
+	if !ok {
+		sl = &slot{}
+		s.slots[name] = sl
+	}
+	return sl
+}
+
+// Acquire 获取指定模型的独占使用句柄；必要时加载或切换。
+// 返回的 release 必须在推理结束后调用。
+func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
+	m, ok := s.models[modelID]
+	if !ok {
+		return 0, nil, fmt.Errorf("模型未在 models.yaml 中定义: %s", modelID)
+	}
+	sl := s.slotFor(m.Slot)
+	sl.mu.Lock()
+
+	lib := s.libFor(m)
+	if sl.state.modelID != modelID || sl.state.handle == 0 {
+		if sl.state.handle != 0 {
+			prevLib := s.lib
+			if prev, ok := s.models[sl.state.modelID]; ok {
+				prevLib = s.libFor(prev)
+			}
+			if prevLib != nil {
+				if err := prevLib.UnloadModel(sl.state.handle); err != nil {
+					sl.mu.Unlock()
+					return 0, nil, fmt.Errorf("卸载模型 %s 失败: %w", sl.state.modelID, err)
+				}
+			}
+			sl.state = state{}
+		}
+		if lib == nil {
+			sl.mu.Unlock()
+			return 0, nil, fmt.Errorf("原生推理库未加载，无法加载模型 %s", modelID)
+		}
+		params, err := ParamsJSON(m)
+		if err != nil {
+			sl.mu.Unlock()
+			return 0, nil, err
+		}
+		h, err := lib.LoadModel(modelID, params)
+		if err != nil {
+			sl.mu.Unlock()
+			return 0, nil, fmt.Errorf("加载模型 %s 失败: %w", modelID, err)
+		}
+		sl.state = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now()}
+	} else {
+		sl.state.lastUsed = time.Now()
+	}
+
+	h := sl.state.handle
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			sl.state.lastUsed = time.Now()
+			sl.mu.Unlock()
+		})
+	}
+	return h, release, nil
+}
+
+// Unload 卸载指定模型（若已装载）。
+func (s *Scheduler) Unload(modelID string) (bool, error) {
+	m, ok := s.models[modelID]
+	if !ok {
+		return false, fmt.Errorf("模型未定义: %s", modelID)
+	}
+	sl := s.slotFor(m.Slot)
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	if sl.state.modelID != modelID || sl.state.handle == 0 {
+		return false, nil
+	}
+	if lib := s.libFor(m); lib != nil {
+		if err := lib.UnloadModel(sl.state.handle); err != nil {
+			return false, err
+		}
+	}
+	sl.state = state{}
+	return true, nil
+}
+
+// UnloadSlot 卸载指定槽位当前模型。
+func (s *Scheduler) UnloadSlot(slotName string) (string, error) {
+	sl := s.slotFor(slotName)
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	if sl.state.handle == 0 {
+		return "", nil
+	}
+	id := sl.state.modelID
+	lib := s.lib
+	if m, ok := s.models[id]; ok {
+		lib = s.libFor(m)
+	}
+	if lib != nil {
+		if err := lib.UnloadModel(sl.state.handle); err != nil {
+			return id, err
+		}
+	}
+	sl.state = state{}
+	return id, nil
+}
+
+// EnsureFreeVRAM 释放 GPU 生成槽（供画图等场景使用）。
+func (s *Scheduler) EnsureFreeVRAM() (string, error) {
+	return s.UnloadSlot(hconfig.SlotGPUGenerate)
+}
+
+// SlotStatus 单个槽位状态快照。
+type SlotStatus struct {
+	Slot     string `json:"slot"`
+	Model    string `json:"model"`
+	Loaded   bool   `json:"loaded"`
+	LoadedAt string `json:"loaded_at,omitempty"`
+	LastUsed string `json:"last_used,omitempty"`
+}
+
+// Status 返回全部槽位状态。
+func (s *Scheduler) Status() []SlotStatus {
+	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUEmbed, hconfig.SlotCPUASR, hconfig.SlotTTS}
+	out := make([]SlotStatus, 0, len(names))
+	for _, name := range names {
+		sl := s.slotFor(name)
+		sl.mu.Lock()
+		st := SlotStatus{Slot: name, Model: sl.state.modelID, Loaded: sl.state.handle != 0}
+		if !sl.state.loadedAt.IsZero() {
+			st.LoadedAt = sl.state.loadedAt.Format(time.RFC3339)
+		}
+		if !sl.state.lastUsed.IsZero() {
+			st.LastUsed = sl.state.lastUsed.Format(time.RFC3339)
+		}
+		sl.mu.Unlock()
+		out = append(out, st)
+	}
+	return out
+}
+
+// StartIdleUnloader 按 idle_unload_seconds 定期卸载空闲的 GPU 生成槽。
+func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				s.unloadIdle()
+			}
+		}
+	}()
+}
+
+func (s *Scheduler) unloadIdle() {
+	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS} {
+		sl := s.slotFor(name)
+		if !sl.mu.TryLock() {
+			continue
+		}
+		id := sl.state.modelID
+		if id == "" || sl.state.handle == 0 {
+			sl.mu.Unlock()
+			continue
+		}
+		m, ok := s.models[id]
+		if !ok || m.IdleUnloadSeconds <= 0 || time.Since(sl.state.lastUsed) < time.Duration(m.IdleUnloadSeconds)*time.Second {
+			sl.mu.Unlock()
+			continue
+		}
+		if s.lib != nil {
+			lib := s.lib
+			if m, ok := s.models[id]; ok {
+				lib = s.libFor(m)
+			}
+			if lib != nil {
+				_ = lib.UnloadModel(sl.state.handle)
+			}
+		}
+		sl.state = state{}
+		sl.mu.Unlock()
+	}
+}
+
+// ParamsJSON 把模型配置编码为原生层加载参数。
+func ParamsJSON(m hconfig.Model) (string, error) {
+	p := map[string]any{
+		"model_path":  m.Model,
+		"mmproj_path": m.MMProj,
+		"draft_path":  m.Draft,
+		"ctx":         m.Ctx,
+		"ngl":         m.NGL,
+		"backend":     m.Backend,
+		"flash_attn":  m.FlashAttn,
+		"kv_k":        m.KVCache.K,
+		"kv_v":        m.KVCache.V,
+		"n_batch":     m.Batch.NBatch,
+		"n_ubatch":    m.Batch.NUbatch,
+		"threads":     m.Threads,
+		"embedding":   m.Embedding,
+		"pooling":     m.Pooling,
+		"seed":        m.Sampling.Seed,
+		// 图像生成专属
+		"vae":     m.VAE,
+		"clip_l":  m.ClipL,
+		"t5xxl":   m.T5XXL,
+		"llm":     m.LLM,
+		"upscale": m.Upscale,
+		"steps":   m.Steps,
+		"cfg":     m.CFGScale,
+		"sampler": m.Sampler,
+		"vram": map[string]any{
+			"max_gib":     m.VRAM.MaxGiB,
+			"offload_cpu": m.VRAM.OffloadCPU,
+			"vae_decode":  m.VRAM.VAEDecode,
+		},
+	}
+	// 语音模型：原生层只接收 model_dir 下的文件名。
+	if m.Kind == hconfig.KindTTS {
+		p["engine"] = m.Engine
+		p["model_dir"] = m.ModelDir
+		p["model"] = filepath.Base(m.Model)
+		if m.Codec != "" {
+			p["codec"] = filepath.Base(m.Codec)
+		}
+		p["voice_design"] = m.VoiceDesign
+		p["use_fa"] = m.UseFA
+		p["clamp_fp16"] = m.ClampFP16
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}

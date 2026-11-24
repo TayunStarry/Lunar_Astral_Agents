@@ -23,6 +23,12 @@ param(
     # 跳过 TTS 引擎库构建（即使对应 DLL 不存在）
     [switch]$SkipTTS,
 
+    # 强制重建统一推理引擎核心库
+    [switch]$WithHolistic,
+
+    # 跳过统一推理引擎核心库构建
+    [switch]$SkipHolistic,
+
     # 跳过安卓版 APK 编译
     [switch]$SkipAndroid,
 
@@ -301,9 +307,9 @@ function Stop-RunningCore {
 }
 
 # ---------- TTS 引擎库按需构建 ----------
-# 策略（与两个原工程一致）：对应 DLL 不存在则默认构建，已存在则默认跳过；
+# 策略：对应 DLL 不存在则默认构建，已存在则默认跳过；
 # -WithTTS 强制重建，-SkipTTS 强制跳过。
-# 可执行文件运行时经 LoadLibraryExW + GetProcAddress 从模型目录动态加载这两个 DLL。
+# 两个语音库都输出到 local_data/engine，由统一推理引擎按模型配置加载。
 function Invoke-TtsLibBuildIfNeeded {
     param(
         [string]$Name,        # 引擎名（日志用）
@@ -327,7 +333,7 @@ function Invoke-TtsLibBuildIfNeeded {
 
     Write-Host "开始构建 $Name 引擎库（GGML → C++）..." -ForegroundColor Cyan
     # 用独立 powershell 进程执行：子脚本以 exit 返回退出码，避免污染当前脚本作用域
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BuildScript -TargetOS $TargetOS -TargetArch $TargetArch
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $BuildScript -Jobs $env:NUMBER_OF_PROCESSORS
     if ($LASTEXITCODE -ne 0) {
         throw "$Name 引擎库构建失败 (exit code: $LASTEXITCODE)"
     }
@@ -418,14 +424,39 @@ try {
     $binaryName = "Lunar_Astral_Agents.exe"
     if ($TargetOS -ne "windows") { $binaryName = $binaryName -replace '\.exe$', '' }
 
-    # 按需构建两个 TTS 引擎库（统一入口 engine\broadcaster\native\build_tts.ps1；
-    # 须在关闭服务之后：运行中的进程会锁住 DLL）
-    Invoke-TtsLibBuildIfNeeded -Name "QwenTTS" `
-        -DllPath (Join-Path $repoRoot "local_data\models\broadcaster\qwen3tts.dll") `
-        -BuildScript (Join-Path $ScriptDir "engine\broadcaster\qwen\build.ps1")
-    Invoke-TtsLibBuildIfNeeded -Name "OmniVoiceTTS" `
-        -DllPath (Join-Path $repoRoot "local_data\models\broadcaster\omnivoice.dll") `
-        -BuildScript (Join-Path $ScriptDir "engine\broadcaster\omnivoice\build.ps1")
+    # 按需构建统一推理引擎核心库（LLM/VLM/ASR/嵌入）与两个语音库
+    if (-not $SkipHolistic) {
+        $holisticDll = Join-Path $repoRoot "local_data\engine\holistic_thinking_1.dll"
+        if ($WithHolistic -or -not (Test-Path $holisticDll)) {
+            $holisticScript = Join-Path $ScriptDir "engine\holistic\build_holistic.ps1"
+            if (Test-Path $holisticScript) {
+                Write-Host "构建统一推理引擎核心库..." -ForegroundColor Cyan
+                $code = Invoke-NativeCommand { & powershell -NoProfile -ExecutionPolicy Bypass -File $holisticScript -Jobs $env:NUMBER_OF_PROCESSORS }
+                if ($code -ne 0) { throw "统一推理引擎构建失败" }
+            } else {
+                Write-Host "未找到 build_holistic.ps1，跳过统一推理引擎构建" -ForegroundColor Yellow
+            }
+        }
+        $imageDll = Join-Path $repoRoot "local_data\engine\holistic_thinking_2.dll"
+        if (-not (Test-Path $imageDll)) {
+            $imageScript = Join-Path $ScriptDir "engine\holistic\build_image.ps1"
+            if (Test-Path $imageScript) {
+                Write-Host "构建统一推理引擎图像库..." -ForegroundColor Cyan
+                $code = Invoke-NativeCommand { & powershell -NoProfile -ExecutionPolicy Bypass -File $imageScript -Jobs $env:NUMBER_OF_PROCESSORS }
+                if ($code -ne 0) { throw "统一推理引擎图像库构建失败" }
+            }
+        }
+        $ttsDll = Join-Path $repoRoot "local_data\engine\holistic_thinking_3.dll"
+        $ttsScript = Join-Path $ScriptDir "engine\holistic\build_qwen_tts.ps1"
+        if (Test-Path $ttsScript) {
+            Invoke-TtsLibBuildIfNeeded -Name "QwenTTS" -DllPath $ttsDll -BuildScript $ttsScript
+        }
+        $omniDll = Join-Path $repoRoot "local_data\engine\holistic_thinking_4.dll"
+        $omniScript = Join-Path $ScriptDir "engine\holistic\build_omnivoice_tts.ps1"
+        if (Test-Path $omniScript) {
+            Invoke-TtsLibBuildIfNeeded -Name "OmniVoiceTTS" -DllPath $omniDll -BuildScript $omniScript
+        }
+    }
 
     # 本次构建统一版本号（Go / OpenAPI / Android 共用）
     Write-Host "构建版本号: $buildVersion" -ForegroundColor DarkGray

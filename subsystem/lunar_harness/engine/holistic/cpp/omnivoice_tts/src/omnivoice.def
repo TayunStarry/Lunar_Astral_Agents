@@ -1,0 +1,15 @@
+LIBRARY holistic_thinking_4
+EXPORTS
+    ht_abi_version
+    ht_init
+    ht_shutdown
+    ht_set_log_callback
+    ht_load_model
+    ht_unload_model
+    ht_cancel
+    ht_status
+    ht_last_error
+    ht_free_string
+    ht_speech_synthesize
+    ht_speech_languages
+    ht_speech_version
