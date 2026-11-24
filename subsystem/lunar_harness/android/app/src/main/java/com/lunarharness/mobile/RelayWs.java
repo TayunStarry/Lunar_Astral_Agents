@@ -145,22 +145,9 @@ final class RelayWs {
     }
 
     private String readHeader() throws IOException {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);
-        int matched = 0;
-        int value;
-        while ((value = in.read()) != -1) {
-            buffer.write(value);
-            if (value == '\r' && (matched == 0 || matched == 2)) {
-                matched++;
-            } else if (value == '\n' && (matched == 1 || matched == 3)) {
-                matched++;
-            } else {
-                matched = value == '\r' ? 1 : 0;
-            }
-            if (matched == 4) return new String(buffer.toByteArray(), StandardCharsets.ISO_8859_1);
-            if (buffer.size() > 64 * 1024) throw new IOException("远程中转握手响应过长");
-        }
-        throw new EOFException("远程中转在握手阶段断开");
+        byte[] raw = Io.readHeader(in, 64 * 1024);
+        if (raw == null) throw new EOFException("远程中转在握手阶段断开");
+        return new String(raw, StandardCharsets.ISO_8859_1);
     }
 
     // ==== 读 ====

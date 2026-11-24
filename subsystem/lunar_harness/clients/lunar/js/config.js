@@ -11,8 +11,7 @@ const MAX_RECONNECT_ATTEMPTS = 3;
 const RECONNECT_BASE_DELAY = 1500;
 const ASSISTANT_NAME = '月华';
 const DEFAULT_USER_NAME = '子幽';   // 浏览器缓存缺失且尚未输入称呼时的兜底用户名
-const MESSAGE_FILE_PATH = 'database/messages.json'; // 聊天记录缓存文件（由思维链写入，前端仅刷新时读取）
-const MAX_CACHED_MESSAGES = 48; // 与思维链侧 MAX_CACHE_MESSAGES 保持一致
+const MAX_CACHED_MESSAGES = 48; // 与服务端聊天缓存保留量一致
 
 // ---------- DOM 引用 ----------
 const messageArea = document.getElementById('messageArea');
@@ -33,7 +32,6 @@ const searchNext = document.getElementById('searchNext');
 const searchClear = document.getElementById('searchClear');
 const pendingAttachments = document.getElementById('pendingAttachments');
 const fileRefChips = document.getElementById('fileRefChips');
-const voiceToggleBtn = document.getElementById('voiceToggleBtn');
 const quoteTray = document.getElementById('quoteTray');
 const quoteTrayTitle = document.getElementById('quoteTrayTitle');
 const quoteTrayList = document.getElementById('quoteTrayList');
@@ -90,7 +88,8 @@ let pendingFiles = [];        // 待发送附件（悬浮气泡）
 let referencedFiles = [];     // 已加载到输入框的资源句柄（@D.003 等规范句柄）
 let quotedMessages = [];      // 待发送的引用消息（按选择顺序；支持多条同时引用）
 let isSending = false;        // 是否正在发送
-let autoPlayVoice = true;     // 收到语音消息时是否自动播放
+let historyCursor = 0;        // 会话内增量游标（仅内存，不落盘）
+let historyLoading = false;   // 防止增量拉取重入
 let characterRenderer = 'atlas'; // 角色渲染器（atlas=精灵图引擎，默认 / bedrock=基岩版模型 / live2d=Live2D 引擎层 / gif=GIF 动图引擎），由 config/general.yaml 的 system.character_renderer 决定
 let backendUserName = DEFAULT_USER_NAME; // 用户气泡名与发送给月华的前缀共用的用户名（本浏览器存储，桌面与移动布局共用一份）
 let captureFile = null;       // 当前截图的 File 对象

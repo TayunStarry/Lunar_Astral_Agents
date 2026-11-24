@@ -168,73 +168,33 @@ async function requestGenerate(prompt, negativePrompt) {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), 240000);
 	try {
-		const response = await fetch('/generate', {
+		// 统一推理协议：进程内图像生成，直接返回 base64（无任务队列与等待端点）
+		const response = await fetch('/agent/images/generations', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({
 				prompt,
 				// 负面词与正词同源：都由弹窗按后端默认词预填，用户可改
 				negative_prompt: negativePrompt,
-				batch_size: 1,
-				width: 512,
-				height: 512,
+				size: '512x512',
+				n: 1,
 				steps: 24,
-				cfg_scale: 6,
-				allow_super_resolution: false
+				cfg_scale: 6
 			}),
 			signal: controller.signal
 		});
 		if (!response.ok) {
 			return { ok: false, error: await readableError(response) };
 		}
-		const queued = await response.json();
-		if (!queued || !queued.task_id) return { ok: false, error: '任务未进入队列' };
-		return await waitGenerate(queued.task_id, controller.signal);
+		const payload = await response.json();
+		const b64 = payload && payload.data && payload.data[0] && payload.data[0].b64_json;
+		if (!b64) return { ok: false, error: '绘制结果为空' };
+		return { ok: true, url: 'data:image/png;base64,' + b64 };
 	} catch (error) {
 		return { ok: false, error: error && error.name === 'AbortError' ? '绘制超时' : '绘制请求失败' };
 	} finally {
 		clearTimeout(timer);
 	}
-}
-
-async function waitGenerate(taskId, signal) {
-	const response = await fetch('/generate/wait?task_id=' + encodeURIComponent(taskId), { signal });
-	if (!response.ok) {
-		return { ok: false, error: await readableError(response) };
-	}
-	const contentType = response.headers.get('content-type') || '';
-	if (contentType.includes('application/json')) {
-		return parseTaskResult(await response.json());
-	}
-	// SSE：逐行读取，取最后一个 data 事件
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let buffer = '';
-	let last = null;
-	while (true) {
-		const { value, done } = await reader.read();
-		if (done) break;
-		buffer += decoder.decode(value, { stream: true });
-		const chunks = buffer.split('\n\n');
-		buffer = chunks.pop() || '';
-		for (const chunk of chunks) {
-			const line = chunk.split('\n').find(item => item.startsWith('data:'));
-			if (!line) continue;
-			try {
-				last = JSON.parse(line.slice(5).trim());
-			} catch {
-				// 忽略心跳与非 JSON 事件
-			}
-		}
-	}
-	return last ? parseTaskResult(last) : { ok: false, error: '未收到绘制结果' };
-}
-
-function parseTaskResult(data) {
-	if (!data) return { ok: false, error: '绘制结果为空' };
-	if (data.status === 'failed') return { ok: false, error: data.error || '绘制失败' };
-	if (!data.read_path) return { ok: false, error: '绘制结果缺少图片地址' };
-	return { ok: true, url: data.read_path };
 }
 
 async function readableError(response) {

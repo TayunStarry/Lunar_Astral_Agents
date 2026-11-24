@@ -17,7 +17,7 @@ import java.util.List;
  * 安卓端聊天历史本地缓存。
  *
  * 只保留最新 48 条（与服务端缓存上限一致）：打开聊天先渲染本地记录，
- * 再用本地最新时间戳向 /chat/history 做增量拉取，不再每次全量下载。
+ * 再用服务端返回的游标向 /chat/history 做增量拉取，不再每次全量下载。
  */
 final class ChatStore {
 

@@ -63,14 +63,6 @@ final class RemoteBridge {
         }
     }
 
-    void shutdown() {
-        synchronized (lock) {
-            stopWorkerLocked();
-            relayUrl = "";
-            key = "";
-        }
-    }
-
     private void stopWorkerLocked() {
         if (worker != null) {
             worker.shutdown();
@@ -120,7 +112,7 @@ final class RemoteBridge {
                             connection.sendText("{\"t\":\"join\",\"room\":\"" + keys.room
                                     + "\",\"role\":\"client\"}");
                         } catch (IOException e) {
-                            note[0] = describe(e);
+                            note[0] = Io.describe(e);
                             latch.countDown();
                         }
                     }
@@ -162,18 +154,13 @@ final class RemoteBridge {
                     callback.onResult(true, "远程中转握手成功（房间 " + keys.room + "），电脑端暂未上线");
                 }
             } catch (Exception e) {
-                callback.onResult(false, "远程中转握手失败：" + describe(e));
+                callback.onResult(false, "远程中转握手失败：" + Io.describe(e));
             } finally {
                 if (ws != null) ws.close();
             }
         }, "lunar-relay-probe");
         thread.setDaemon(true);
         thread.start();
-    }
-
-    private static String describe(Exception e) {
-        String message = e.getMessage();
-        return message == null || message.isEmpty() ? e.getClass().getSimpleName() : message;
     }
 
     // ==== 工作线程：连接、重连、隧道分发 ====
@@ -254,7 +241,7 @@ final class RemoteBridge {
                     backoff = 1000;
                     ws.awaitClosed();
                 } catch (Exception e) {
-                    lastError = describe(e);
+                    lastError = Io.describe(e);
                     Log.w(TAG, "远程桥接连接失败：" + lastError);
                 }
 
@@ -296,7 +283,7 @@ final class RemoteBridge {
             try {
                 ws.sendText("{\"t\":\"join\",\"room\":\"" + room + "\",\"role\":\"client\"}");
             } catch (IOException e) {
-                lastError = describe(e);
+                lastError = Io.describe(e);
                 ws.close();
             }
         }
@@ -437,7 +424,7 @@ final class RemoteBridge {
                 ws.sendText(message.toString());
                 return true;
             } catch (IOException | GeneralSecurityException | JSONException e) {
-                lastError = describe(e);
+                lastError = Io.describe(e);
                 closeConnection();
                 return false;
             }

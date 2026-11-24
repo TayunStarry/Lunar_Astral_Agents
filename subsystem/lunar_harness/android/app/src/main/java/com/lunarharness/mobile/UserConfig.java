@@ -189,11 +189,6 @@ final class UserConfig {
         }
     }
 
-    static void clearAvatar(Context context, String name) {
-        //noinspection ResultOfMethodCallIgnored
-        userAvatarFile(context, name).delete();
-    }
-
     // ==== 服务器头像缓存 ====
 
     /** 记录某个称呼当前使用的服务器头像地址，地址变化时才重新下载。 */

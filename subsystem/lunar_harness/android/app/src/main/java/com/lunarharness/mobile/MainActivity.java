@@ -19,7 +19,6 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -31,12 +30,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.security.MessageDigest;
-import java.util.Locale;
 
 /**
  * 星月智能 Android 主界面。
@@ -66,7 +61,6 @@ public final class MainActivity extends Activity {
     private ImageView wallpaper;
     private ScrollView scroll;
     private LinearLayout content;
-    private TextView connectionBanner;
     private LocalGateway gateway;
 
     private EditText nameInput;
@@ -119,13 +113,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if (showSettings) return;
-        // 悬浮窗是第一优先级界面：启动即进入悬浮模式并退到后台
-        if (isConfigured() && Settings.canDrawOverlays(this)) {
-            startFloating();
-        } else if (isConfigured()) {
-            Toast.makeText(this, "请允许「显示在其他应用上层」，之后可在设置页进入悬浮窗",
-                    Toast.LENGTH_LONG).show();
-        }
+        // 悬浮窗是第一优先级界面：启动即进入悬浮模式并退到后台；未授权时由 startFloating 拉起授权
+        if (isConfigured()) startFloating();
     }
 
     private boolean isConfigured() {
@@ -172,7 +161,6 @@ public final class MainActivity extends Activity {
         addCard(buildGuideCard());
         content.addView(buildFooter());
 
-        createConnectionBanner();
         applyWallpaper();
         refreshIdentity();
         refreshConnection();
@@ -180,7 +168,7 @@ public final class MainActivity extends Activity {
         buildFloatingSplash();
     }
 
-    /** 进入悬浮窗时的加载页：与启动页同款白底 + 应用图标，避免设置页或黑屏闪一下。 */
+    /** 进入悬浮窗时的加载页：白底 + 应用图标，盖住设置页避免闪烁。 */
     private void buildFloatingSplash() {
         floatingSplash = new FrameLayout(this);
         floatingSplash.setBackgroundColor(Color.WHITE);
@@ -605,7 +593,7 @@ public final class MainActivity extends Activity {
             identityStatus.setText("头像已保存，正在同步到其它端…");
             uploadAvatar();
         } catch (Exception e) {
-            identityStatus.setText("头像保存失败：" + readable(e));
+            identityStatus.setText("头像保存失败：" + Io.describe(e));
         }
     }
 
@@ -619,7 +607,7 @@ public final class MainActivity extends Activity {
                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out);
                 byte[] bytes = out.toByteArray();
-                String hash = sha256Hex(bytes);
+                String hash = Io.sha256Hex(bytes, 16);
                 String response = gateway.postFile("/file/write", bytes,
                         "avatars/" + hash + ".jpg");
                 String relPath = "avatars/" + hash + ".jpg";
@@ -636,7 +624,7 @@ public final class MainActivity extends Activity {
                 UserConfig.setAvatarRemote(MainActivity.this, name, url);
                 runOnUiThread(() -> identityStatus.setText("头像已同步，其它端会显示同一张图"));
             } catch (Exception e) {
-                runOnUiThread(() -> identityStatus.setText("头像已保存到本机，同步失败：" + readable(e)));
+                runOnUiThread(() -> identityStatus.setText("头像已保存到本机，同步失败：" + Io.describe(e)));
             }
         }, "lunar-avatar").start();
     }
@@ -744,7 +732,7 @@ public final class MainActivity extends Activity {
         } catch (Throwable e) {
             // 保存失败必须留在设置页可见，不能让整页闪退
             Log.e(TAG, "保存连接设置失败", e);
-            connectionStatus.setText("● 保存失败：" + readable(new Exception(e)));
+            connectionStatus.setText("● 保存失败：" + Io.describe(e));
             connectionStatus.setTextColor(LunarTheme.danger(this));
         }
     }
@@ -951,7 +939,7 @@ public final class MainActivity extends Activity {
         addSwitchRow(card, "显示发送按钮", "关闭后仍可输入，按键盘回车发送",
                 UserConfig.floatSendVisible(this), (button, checked) -> {
                     UserConfig.setFloatSendVisible(this, checked);
-                    refreshFloatingComponents();
+                    if (floatingWindow != null) floatingWindow.refreshComponents();
                 });
 
         card.addView(divider());
@@ -967,10 +955,6 @@ public final class MainActivity extends Activity {
         hintParams.topMargin = LunarTheme.dp(this, 10);
         card.addView(hint, hintParams);
         return card;
-    }
-
-    private void refreshFloatingComponents() {
-        if (floatingWindow != null) floatingWindow.refreshComponents();
     }
 
     // ==== 外观 ====
@@ -1145,7 +1129,7 @@ public final class MainActivity extends Activity {
             applyWallpaper();
             Toast.makeText(this, "壁纸已添加并应用", Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
-            Toast.makeText(this, "壁纸导入失败：" + readable(e), Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "壁纸导入失败：" + Io.describe(e), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1181,9 +1165,9 @@ public final class MainActivity extends Activity {
                 "在「远程服务」填写局域网地址，或填写远程桥接地址与身份密钥，保存后测试连接。",
                 "在「系统」中允许麦克风、悬浮窗与通知；相机仅扫码时需要。",
                 "点「进入悬浮窗」：人物只在这里渲染，长按打开面板，双击截图。",
-                "面板里可以调整大小、返回本页、开启语音通话与文本对话。",
+                "面板里可以调整大小、返回聊天界面、开启语音通话与文本对话。",
                 "打开应用进入悬浮窗；悬浮设置的「返回界面」打开聊天，设置只从聊天页齿轮进入。",
-                "称呼保存在本机；头像从服务器映射拉取并缓存，壁纸全部来自安装包。"
+                "称呼保存在本机；头像从服务器映射拉取并缓存；壁纸默认来自安装包，也可从相册导入。"
         };
         for (int index = 0; index < steps.length; index++) {
             LinearLayout row = new LinearLayout(this);
@@ -1225,50 +1209,6 @@ public final class MainActivity extends Activity {
         return version;
     }
 
-    // ==== 顶部连接提示 ====
-
-    private void createConnectionBanner() {
-        connectionBanner = new TextView(this);
-        connectionBanner.setTextColor(0xFFFFFFFF);
-        connectionBanner.setBackgroundColor(0xF2B3261E);
-        connectionBanner.setTextSize(12);
-        connectionBanner.setPadding(LunarTheme.dp(this, 12), LunarTheme.dp(this, 12),
-                LunarTheme.dp(this, 12), LunarTheme.dp(this, 12));
-        connectionBanner.setVisibility(View.GONE);
-        connectionBanner.setOnClickListener(v -> probeBackend());
-        root.addView(connectionBanner, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP));
-    }
-
-    private void probeBackend() {
-        if (connectionBanner == null) return;
-        if (BackendConfig.remoteEnabled(this)) {
-            connectionBanner.setVisibility(View.VISIBLE);
-            connectionBanner.setText(RemoteBridge.get().statusText(this));
-            connectionBanner.postDelayed(() -> {
-                if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
-            }, 6000);
-            return;
-        }
-        String backendUrl = BackendConfig.get(this);
-        if (backendUrl.isEmpty()) return;
-        connectionBanner.setVisibility(View.VISIBLE);
-        connectionBanner.setText("正在连接 " + backendUrl + " …");
-        BackendProbe.run(backendUrl, (reachable, detail) -> runOnUiThread(() -> {
-            if (isFinishing() || isDestroyed() || connectionBanner == null) return;
-            if (reachable) {
-                connectionBanner.setVisibility(View.GONE);
-                return;
-            }
-            connectionBanner.setText(detail);
-            connectionBanner.setVisibility(View.VISIBLE);
-            connectionBanner.postDelayed(() -> {
-                if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
-            }, 8000);
-        }));
-    }
-
     // ==== 悬浮窗 ====
 
     private void startFloating() {
@@ -1291,7 +1231,6 @@ public final class MainActivity extends Activity {
         floatingLaunchPending = true;
         // 先用白底图标加载页盖住设置页，再创建悬浮窗，避免闪现设置或黑屏
         showFloatingSplash();
-        if (connectionBanner != null) connectionBanner.setVisibility(View.GONE);
 
         session = new FloatingSession(this, new SessionHost());
         floatingWindow = new FloatingVoiceWindow(this, new WindowListener());
@@ -1370,11 +1309,6 @@ public final class MainActivity extends Activity {
     }
 
     private final class SessionHost implements FloatingSession.Host {
-        @Override
-        public String localBaseUrl() {
-            return gateway == null ? null : gateway.baseUrl();
-        }
-
         @Override
         public void onState(String state) {
             FloatingVoiceWindow window = floatingWindow;
@@ -1668,21 +1602,5 @@ public final class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
-    }
-
-    // ==== 工具 ====
-
-    private static String sha256Hex(byte[] data) throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
-        StringBuilder builder = new StringBuilder(digest.length * 2);
-        for (byte value : digest) {
-            builder.append(String.format(Locale.ROOT, "%02x", value));
-        }
-        return builder.substring(0, 16);
-    }
-
-    private static String readable(Exception error) {
-        String message = error.getMessage();
-        return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
     }
 }

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 /**
  * 一条聊天记录。
  *
- * 字段与后端 database/messages.json 的 CachedMessage 一一对应，
+ * 字段与后端 database/messages.json 的 CachedMessage 对齐，只保留界面会用到的部分；
  * 实时推送（user_message / context / image）也只落到同一结构上，
  * 因此历史与实时消息可以用同一套去重键对齐。
  */
@@ -39,7 +39,6 @@ final class ChatMessage {
     String content = "";
     String imageSrc = "";
     String imageLabel = "";
-    String videoSrc = "";
     String audio = "";
     String musicTitle = "";
     String musicSummary = "";
@@ -185,7 +184,6 @@ final class ChatMessage {
     String dedupeKey() {
         String media = !audio.isEmpty() ? audio
                 : !imageSrc.isEmpty() ? imageSrc
-                : !videoSrc.isEmpty() ? videoSrc
                 : !musicTitle.isEmpty() ? musicTitle
                 : fileRef;
         return role + "\u0000" + sender + "\u0000" + content + "\u0000" + media;
@@ -193,7 +191,7 @@ final class ChatMessage {
 
     /** 是否已经具备可渲染的内容。 */
     boolean isEmpty() {
-        return content.isEmpty() && imageSrc.isEmpty() && videoSrc.isEmpty()
+        return content.isEmpty() && imageSrc.isEmpty()
                 && attachments.isEmpty() && audio.isEmpty() && musicTitle.isEmpty()
                 && fileRef.isEmpty();
     }

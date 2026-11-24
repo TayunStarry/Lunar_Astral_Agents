@@ -145,9 +145,10 @@ class MultimediaPreview {
 	 * @async
 	 * @param {string} path - 文件路径
 	 * @param {string} fileName - 文件名
+	 * @param {'image'|'video'|'audio'|''} [forceType] - 强制媒体类型（blob 地址没有扩展名时使用）
 	 * @returns {Promise<void>}
 	 */
-	async preview(path, fileName) {
+	async preview(path, fileName, forceType = '') {
 		// 如果模板未加载，先加载模板
 		if (!this.templateHTML) await this.initTemplateHTML();
 		// 同一时间只保留一个预览：新预览直接替换旧预览。
@@ -155,7 +156,7 @@ class MultimediaPreview {
 		// 表现为同时叠着两层预览、只能关掉其中一层。
 		this.close();
 		// 检测媒体类型
-		this.mediaType = this.detectMediaType(path);
+		this.mediaType = forceType || this.detectMediaType(path);
 		/** 置换模板中的变量 */
 		const html = this.templateHTML
 			.replace(/{{path}}/g, path)
@@ -692,4 +693,15 @@ const multimediaPreview = new MultimediaPreview();
  */
 async function previewImage(path, fileName) {
 	await multimediaPreview.preview(path, fileName);
+}
+
+/**
+ * 全局视频预览函数：blob / 无扩展名地址也按视频打开。
+ * @async
+ * @param {string} path - 视频地址
+ * @param {string} fileName - 展示名称
+ * @returns {Promise<void>}
+ */
+async function previewVideo(path, fileName) {
+	await multimediaPreview.preview(path, fileName, 'video');
 }

@@ -20,15 +20,10 @@ function handleWebSocketMessage(msg) {
         const content = data.content || '';
         const audio = data.audio || '';
 
-        // 只把正式正文（auto=false）视为本轮推理结束：
-        // 有 TTS 且自动播放时，等音频播放完再恢复收音；否则立即恢复。
-        // 音乐由独立播放器承载，不占语音队列，按无 TTS 处理；
-        // 音频归属悬浮窗时网页端不播放，也不需要等待播放结束。
+        // 只把正式正文（auto=false）视为本轮推理结束，立即恢复收音。
+        // 聊天页不自动朗读 TTS：语音只由桌面悬浮窗播放，这里不等待音频队列。
         if (!data.auto) {
-            notifyVoiceAssistantReply({
-                hasAudio: subType !== 'music' && !!audio && data.audio_owner === 'frontend',
-                autoPlay: autoPlayVoice
-            });
+            notifyVoiceAssistantReply({ hasAudio: false });
         }
 
         if (subType === 'music') {
@@ -59,12 +54,7 @@ function handleWebSocketMessage(msg) {
         const categories = ['text'];
         if (audio) categories.push('voice');
         addMessage({ id: generateId(), role: 'assistant', categories, sender: data.sender || '', content, audio: audio || '', timestamp: Date.now() });
-        // 同一条 TTS 只允许一个播放方：audio_owner=float 时由桌面悬浮窗播放，网页端静音
-        if (audio && autoPlayVoice && data.audio_owner === 'frontend') {
-            AudioQueue.enqueue(audio);
-            // 播放一开始就暂停收音，避免把自己的 TTS 当成用户语音
-            notifyVoicePlaybackChange();
-        }
+        // TTS 自动朗读只属于悬浮窗；聊天页仅保留音频地址供用户手动重播
         return;
     }
 

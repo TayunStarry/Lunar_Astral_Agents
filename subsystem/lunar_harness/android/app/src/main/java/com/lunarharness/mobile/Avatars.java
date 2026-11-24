@@ -10,10 +10,7 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,15 +20,12 @@ import java.util.concurrent.Executors;
 /**
  * 服务器头像同步。
  *
- * 后端 /avatar/users 维护「称呼 → 头像地址」映射。安卓端把整份映射与头像文件都缓存到
- * 应用私有目录：启动时先用本地库存渲染，再拉取服务端映射做逐项比对，
+ * 后端 /avatar/users 维护「称呼 → 头像地址」映射。安卓端把头像文件缓存到
+ * 应用私有目录，并用 UserConfig.avatarRemote 记住每个称呼上次使用的地址：
  * 只有地址变化或本地文件缺失的头像才重新下载，避免每次进入页面都产生流量。
  *
- * 缓存文件：
- * - 映射库存 → avatar_map.json
- * - 自己 → user_avatar.jpg
- * - 月华 / 琉璃 → member_lunar.jpg / member_crystal.jpg
- * - 其它称呼（群成员）→ avatar_<nameHash>.jpg
+ * 缓存文件：自己 → user_avatar_<称呼摘要>.jpg；月华 / 琉璃 → member_*.jpg；
+ * 其它称呼（群成员）→ avatar_<nameHash>.jpg。
  */
 final class Avatars {
 
@@ -40,14 +34,11 @@ final class Avatars {
     }
 
     private static final String TAG = "LunarAvatars";
-    /** 头像映射库存文件：与头像图片一起构成完整的本地头像库。 */
-    private static final String MAP_FILE = "avatar_map.json";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "lunar-avatar-sync");
         thread.setDaemon(true);
         return thread;
     });
-    private static final Map<String, String> MAPPING = new ConcurrentHashMap<>();
     private static final Map<String, Bitmap> CACHE = new ConcurrentHashMap<>();
     /** 同步进行中到达的回调：完成后统一通知，避免页面错过刷新。 */
     private static final java.util.List<Callback> WAITING =
@@ -85,31 +76,15 @@ final class Avatars {
             boolean changed = false;
             try {
                 LocalGateway gateway = LocalGateway.ensure(app);
-                // 先用磁盘库存兜底：网络失败时界面仍能按上次的头像映射工作
-                loadMapping(app);
                 JSONObject root = new JSONObject(gateway.getString("/avatar/users"));
                 JSONObject data = root.optJSONObject("data");
                 JSONObject avatars = data == null ? null : data.optJSONObject("avatars");
                 if (avatars != null) {
-                    JSONObject next = new JSONObject();
                     Iterator<String> keys = avatars.keys();
                     while (keys.hasNext()) {
                         String name = keys.next();
-                        String url = avatars.optString(name, "");
-                        next.put(name, url);
-                        File target = cacheFile(app, name);
-                        // 库存里地址一致且图片仍存在：无需下载，只做比对
-                        if (url.equals(MAPPING.get(name)) && target.isFile()) continue;
-                        if (apply(app, name, url)) changed = true;
+                        if (apply(app, name, avatars.optString(name, ""))) changed = true;
                     }
-                    // 服务端映射是唯一事实来源：整体替换本地库存并落盘
-                    MAPPING.clear();
-                    Iterator<String> nextKeys = next.keys();
-                    while (nextKeys.hasNext()) {
-                        String name = nextKeys.next();
-                        MAPPING.put(name, next.optString(name, ""));
-                    }
-                    saveMapping(app, next);
                 }
                 if (changed) {
                     CACHE.clear();
@@ -177,31 +152,5 @@ final class Avatars {
         if ("琉璃".equals(name)) return UserConfig.memberAvatarFile(context, true);
         return new File(context.getFilesDir(),
                 "avatar_" + Integer.toHexString(name.hashCode()) + ".jpg");
-    }
-
-    /** 读取本地头像映射库存；文件不存在或损坏时保持空库存。 */
-    private static void loadMapping(Context context) {
-        File file = new File(context.getFilesDir(), MAP_FILE);
-        if (!file.isFile()) return;
-        try (InputStream in = new FileInputStream(file)) {
-            JSONObject avatars = new JSONObject(
-                    new String(Io.readAll(in), StandardCharsets.UTF_8));
-            Iterator<String> keys = avatars.keys();
-            while (keys.hasNext()) {
-                String name = keys.next();
-                MAPPING.put(name, avatars.optString(name, ""));
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "本地头像库存读取失败", e);
-        }
-    }
-
-    /** 把服务端映射整体写回本地库存。 */
-    private static void saveMapping(Context context, JSONObject avatars) {
-        try (FileOutputStream out = new FileOutputStream(new File(context.getFilesDir(), MAP_FILE))) {
-            out.write(avatars.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            Log.w(TAG, "本地头像库存写入失败", e);
-        }
     }
 }

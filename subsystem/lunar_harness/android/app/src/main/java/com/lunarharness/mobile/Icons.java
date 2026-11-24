@@ -8,7 +8,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 
 /**
@@ -19,7 +18,7 @@ import android.graphics.drawable.Drawable;
  */
 final class Icons {
 
-    enum Kind {BACK, CHEVRON, SEND, PLUS, AT, WINDOW, SETTINGS, REFRESH, PLAY, MORE, IMAGE, FILE, DOT}
+    enum Kind {CHEVRON, SEND, PLUS, WINDOW, SETTINGS, REFRESH, PLAY, IMAGE, FILE}
 
     private Icons() {
     }
@@ -58,13 +57,6 @@ final class Icons {
             canvas.translate(-12f, -12f);
             path.reset();
             switch (kind) {
-                case BACK:
-                    path.moveTo(15f, 5f);
-                    path.lineTo(8f, 12f);
-                    path.lineTo(15f, 19f);
-                    stroke.setStrokeWidth(2.2f);
-                    canvas.drawPath(path, stroke);
-                    break;
                 case CHEVRON:
                     path.moveTo(9f, 6f);
                     path.lineTo(15f, 12f);
@@ -89,12 +81,6 @@ final class Icons {
                     path.lineTo(5.4f, 13.5f);
                     path.close();
                     canvas.drawPath(path, fill);
-                    break;
-                case AT:
-                    fill.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
-                    fill.setTextAlign(Paint.Align.CENTER);
-                    fill.setTextSize(17f);
-                    canvas.drawText("@", 12f, 17.2f, fill);
                     break;
                 case WINDOW:
                     path.addRoundRect(4f, 5.2f, 20f, 18.8f, 3f, 3f, Path.Direction.CW);
@@ -136,11 +122,6 @@ final class Icons {
                     path.close();
                     canvas.drawPath(path, fill);
                     break;
-                case MORE:
-                    canvas.drawCircle(6f, 12f, 1.7f, fill);
-                    canvas.drawCircle(12f, 12f, 1.7f, fill);
-                    canvas.drawCircle(18f, 12f, 1.7f, fill);
-                    break;
                 case IMAGE:
                     path.addRoundRect(3.5f, 4.5f, 20.5f, 19.5f, 3f, 3f, Path.Direction.CW);
                     stroke.setStrokeWidth(1.7f);
@@ -168,9 +149,6 @@ final class Icons {
                     path.lineTo(14f, 8.5f);
                     path.lineTo(19f, 8.5f);
                     canvas.drawPath(path, stroke);
-                    break;
-                case DOT:
-                    canvas.drawCircle(12f, 12f, 3.2f, fill);
                     break;
                 default:
                     break;

@@ -1,5 +1,5 @@
 // ============================================================
-//  星月智能 · 消息终端 — 主题切换 / 语音自动播放开关
+//  星月智能 · 消息终端 — 主题切换
 // ============================================================
 
 // ---------- 主题切换 ----------
@@ -28,31 +28,6 @@ function toggleTheme() {
 
 function setupThemeToggle() {
     themeToggle.addEventListener('click', toggleTheme);
-}
-
-// ---------- 语音自动播放开关 ----------
-function loadVoiceAutoPlay() {
-    autoPlayVoice = localStorage.getItem('message_terminal_autoplay') !== 'off';
-    updateVoiceToggleUI();
-}
-
-function toggleVoiceAutoPlay() {
-    autoPlayVoice = !autoPlayVoice;
-    localStorage.setItem('message_terminal_autoplay', autoPlayVoice ? 'on' : 'off');
-    updateVoiceToggleUI();
-    if (!autoPlayVoice) AudioQueue.stop();
-}
-
-function updateVoiceToggleUI() {
-    voiceToggleBtn.classList.toggle('active', autoPlayVoice);
-    voiceToggleBtn.setAttribute('aria-pressed', autoPlayVoice ? 'true' : 'false');
-    voiceToggleBtn.title = autoPlayVoice ? '自动播放语音：开' : '自动播放语音：关';
-    const icon = voiceToggleBtn.querySelector('i');
-    if (icon) icon.className = autoPlayVoice ? 'fas fa-volume-up' : 'fas fa-volume-mute';
-}
-
-function setupVoiceToggle() {
-    voiceToggleBtn.addEventListener('click', toggleVoiceAutoPlay);
 }
 
 // ---------- 用户名（浏览器缓存，共享层适配） ----------

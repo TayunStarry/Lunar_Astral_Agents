@@ -6,8 +6,8 @@ plugins {
     id("com.android.application")
 }
 
-// APK 内置的是原生界面实际会用到的本地资源（头像图标 / 壁纸），
-// 不再同步网页聊天页与人物渲染引擎：安卓端消息界面已改为纯原生实现。
+// APK 内置的是原生界面实际会用到的本地资源（头像图标 / 壁纸 / 悬浮窗图集），
+// 不再同步网页聊天页与人物渲染脚本：安卓端消息界面已改为纯原生实现。
 val lunarRoot = rootProject.projectDir.parentFile
 
 // 版本号：build.ps1 通过 -PappVersionName 传入同一次构建的值；
@@ -70,7 +70,7 @@ dependencies {
  * - assets/lunar.atlas_engine/atlas → 悬浮窗人物的动作贴图（只带图集，不带网页渲染引擎脚本）
  * 用户自选壁纸保存在应用私有目录。
  */
-val syncWebUI by tasks.registering(Sync::class) {
+val syncWebUI = tasks.register<Sync>("syncWebUI") {
     from(lunarRoot.resolve("assets/icons")) {
         into("web/assets/icon")
     }

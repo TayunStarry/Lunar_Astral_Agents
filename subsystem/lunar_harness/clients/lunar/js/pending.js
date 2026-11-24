@@ -36,24 +36,44 @@ function clearPendingFiles() {
     renderPendingAttachments();
 }
 
+/** 是否为携带文件的拖拽（普通文本拖拽不显示上传遮罩）。 */
+function hasFileDrag(event) {
+    const types = event.dataTransfer && event.dataTransfer.types;
+    return !!types && Array.from(types).includes('Files');
+}
+
 function setupDragEvents() {
+    const showOverlay = () => {
+        dragOverlay.classList.add('visible');
+        dragOverlay.setAttribute('aria-hidden', 'false');
+    };
+    const hideOverlay = () => {
+        dragCounter = 0;
+        dragOverlay.classList.remove('visible');
+        dragOverlay.setAttribute('aria-hidden', 'true');
+    };
+
     document.addEventListener('dragenter', (e) => {
+        if (!hasFileDrag(e)) return;
         e.preventDefault();
         dragCounter++;
-        if (dragCounter === 1 && e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
-            dragOverlay.classList.add('active');
-        }
+        showOverlay();
     });
-    document.addEventListener('dragover', (e) => e.preventDefault());
+    // 始终阻止浏览器默认打开文件；仅文件拖拽显示遮罩
+    document.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        if (!hasFileDrag(e)) return;
+        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        showOverlay();
+    });
     document.addEventListener('dragleave', (e) => {
         e.preventDefault();
-        dragCounter--;
-        if (dragCounter === 0) dragOverlay.classList.remove('active');
+        dragCounter = Math.max(0, dragCounter - 1);
+        if (dragCounter === 0) hideOverlay();
     });
     document.addEventListener('drop', (e) => {
         e.preventDefault();
-        dragCounter = 0;
-        dragOverlay.classList.remove('active');
+        hideOverlay();
         const files = e.dataTransfer && e.dataTransfer.files;
         if (files && files.length) addPendingFiles(Array.from(files));
     });

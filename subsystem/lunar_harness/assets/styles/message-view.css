@@ -49,18 +49,59 @@
 /* ========== 视频 ========== */
 .video-container {
 	position: relative;
+	display: block;
+	width: min(100%, 420px);
 	max-width: 100%;
 	margin: 6px 0;
 	border-radius: var(--qq-r-md);
 	overflow: hidden;
 	background: #000;
+	cursor: pointer;
 }
 
-.video-container video {
+.video-thumb {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 16 / 9;
+	background: #000;
+}
+
+.video-thumb img {
 	display: block;
-	max-width: 100%;
-	max-height: var(--shared-video-max-height);
-	border-radius: var(--qq-r-md);
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.video-thumb-placeholder {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: rgba(255, 255, 255, 0.45);
+	font-size: 26px;
+}
+
+.video-play-overlay {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	transform: translate(-50%, -50%);
+	width: 44px;
+	height: 44px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.5);
+	color: #fff;
+	font-size: 16px;
+	pointer-events: none;
+}
+
+.video-play-overlay i {
+	margin-left: 2px;
 }
 
 /* ========== 音频文件 ========== */

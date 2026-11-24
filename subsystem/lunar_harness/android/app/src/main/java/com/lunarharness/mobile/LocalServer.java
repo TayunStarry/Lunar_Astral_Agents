@@ -3,7 +3,6 @@ package com.lunarharness.mobile;
 import android.util.Log;
 
 import java.io.BufferedInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -34,7 +33,7 @@ final class LocalServer {
 
     private static final String TAG = "LunarLocalServer";
     private static final int MAX_HEADER_BYTES = 64 * 1024;
-    /** 固定端口：后端同源校验的 Origin 与隧道路由都以它为基准。 */
+    /** 固定端口：原生端所有请求都发往这里；被占用时回退随机端口，不影响功能。 */
     private static final int PREFERRED_PORT = 36791;
 
     private final BackendProvider backend;
@@ -103,7 +102,7 @@ final class LocalServer {
         try {
             client.setTcpNoDelay(true);
             InputStream clientIn = new BufferedInputStream(client.getInputStream());
-            byte[] rawHeader = readHeader(clientIn);
+            byte[] rawHeader = Io.readHeader(clientIn, MAX_HEADER_BYTES);
             if (rawHeader == null) {
                 Io.closeQuietly(client);
                 return;
@@ -126,7 +125,7 @@ final class LocalServer {
             upstream = proxy.open();
             if (upstream == null) {
                 Log.w(TAG, "后端不可达: " + (remoteEnabled ? "远程桥接" : backendUrl)
-                        + " " + request.method + " " + request.path);
+                        + " " + request.method + " " + request.target);
                 String message = remoteEnabled
                         ? "无法连接远程桥接，请确认中转地址、身份密钥与电脑端在线"
                         : "无法连接局域网后端 " + backendUrl + "，请确认服务端已以 --allow-lan 启动";
@@ -143,47 +142,23 @@ final class LocalServer {
     }
 
     private static void writeJson(Socket client, int status, String json) throws IOException {
-        byte[] body = json.getBytes(StandardCharsets.UTF_8);
-        OutputStream out = client.getOutputStream();
-        String head = "HTTP/1.1 " + status + " Error\r\n"
-                + "Content-Type: application/json; charset=utf-8\r\n"
-                + "Content-Length: " + body.length + "\r\n"
-                + "Connection: close\r\n\r\n";
-        out.write(head.getBytes(StandardCharsets.ISO_8859_1));
-        out.write(body);
-        out.flush();
+        writeResponse(client, status, "Error", "application/json; charset=utf-8", json);
     }
 
     private static void writeError(Socket client, int status, String text) throws IOException {
+        writeResponse(client, status, "Bad Request", "text/plain; charset=utf-8", text);
+    }
+
+    private static void writeResponse(Socket client, int status, String reason,
+                                      String contentType, String text) throws IOException {
         byte[] body = text.getBytes(StandardCharsets.UTF_8);
         OutputStream out = client.getOutputStream();
-        String head = "HTTP/1.1 " + status + " Bad Request\r\n"
-                + "Content-Type: text/plain; charset=utf-8\r\n"
+        String head = "HTTP/1.1 " + status + " " + reason + "\r\n"
+                + "Content-Type: " + contentType + "\r\n"
                 + "Content-Length: " + body.length + "\r\n"
                 + "Connection: close\r\n\r\n";
         out.write(head.getBytes(StandardCharsets.ISO_8859_1));
         out.write(body);
         out.flush();
-    }
-
-    // ==== 请求头 ====
-
-    private static byte[] readHeader(InputStream in) throws IOException {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(1024);
-        int matched = 0;
-        int value;
-        while ((value = in.read()) != -1) {
-            buffer.write(value);
-            if (value == '\r' && (matched == 0 || matched == 2)) {
-                matched++;
-            } else if (value == '\n' && (matched == 1 || matched == 3)) {
-                matched++;
-            } else {
-                matched = value == '\r' ? 1 : 0;
-            }
-            if (matched == 4) return buffer.toByteArray();
-            if (buffer.size() > MAX_HEADER_BYTES) return null;
-        }
-        return null;
     }
 }

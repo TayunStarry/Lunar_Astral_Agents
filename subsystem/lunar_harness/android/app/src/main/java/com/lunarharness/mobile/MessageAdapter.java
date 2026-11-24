@@ -4,7 +4,10 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.media.MediaMetadataRetriever;
 import android.text.TextUtils;
+import android.util.Log;
+import android.util.LruCache;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -27,15 +30,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * 消息列表渲染（QQNT 视觉）。
  *
  * 结构：头像 + 发言人（群聊标签）+ 时间 + 气泡；自己靠右用品牌渐变，
- * 月华 / 琉璃靠左用白色面板气泡。图片固定占位尺寸，加载完成后再按比例展开，
+ * 月华 / 琉璃靠左用面板色气泡。图片固定占位尺寸，加载完成后再按比例展开，
  * 避免图片未解码时气泡塌成一条线。
  */
 final class MessageAdapter extends BaseAdapter {
+
+    private static final String TAG = "LunarMessageAdapter";
+    /** 视频首帧解码线程：与图片加载池分开，避免短视频解码阻塞缩略图。 */
+    private static final ExecutorService VIDEO_IO = Executors.newFixedThreadPool(2, runnable -> {
+        Thread thread = new Thread(runnable, "lunar-video-thumb");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     interface Listener {
         void onImage(String url, String label);
@@ -61,6 +74,15 @@ final class MessageAdapter extends BaseAdapter {
     private String userAvatarName = "";
     private long userAvatarStamp = -1;
     private final Map<String, Bitmap> humanAvatars = new HashMap<>();
+    /** 视频首帧缩略图（按地址缓存，最多约 6MB）。 */
+    private final LruCache<String, Bitmap> videoFrames =
+            new LruCache<String, Bitmap>(6 * 1024 * 1024) {
+                @Override
+                protected int sizeOf(String key, Bitmap value) {
+                    return value.getByteCount();
+                }
+            };
+    private final Map<String, List<ImageView>> videoWaiters = new HashMap<>();
     /** Markdown 渲染结果按消息实例缓存：滚动复用时不重复解析 span。 */
     private final Map<ChatMessage, CharSequence> markdownCache = new IdentityHashMap<>();
     /** 新到达的消息首次绑定时做一次淡入上浮，之后复用不再重播。 */
@@ -75,13 +97,13 @@ final class MessageAdapter extends BaseAdapter {
         this.maxImageHeight = LunarTheme.dp(context, 280);
     }
 
+    /** 整体替换列表；历史图片由调用方先行预取，这里不再重复发起。 */
     void submit(List<ChatMessage> messages) {
         items.clear();
         markdownCache.clear();
         entrance.clear();
         if (messages != null) items.addAll(messages);
         notifyDataSetChanged();
-        prefetch(messages);
     }
 
     void append(ChatMessage message) {
@@ -96,13 +118,6 @@ final class MessageAdapter extends BaseAdapter {
     }
 
     /** 称呼或头像变更后强制重取用户头像。 */
-    void invalidateUserAvatar() {
-        userAvatarName = "";
-        userAvatarStamp = -1;
-        notifyDataSetChanged();
-    }
-
-    /** 服务器头像同步完成后清空成员 / 用户头像缓存并重绘。 */
     void invalidateAvatars() {
         lunarAvatar = null;
         crystalAvatar = null;
@@ -194,9 +209,6 @@ final class MessageAdapter extends BaseAdapter {
 
         if (!message.imageSrc.isEmpty()) {
             addImage(bubble, message.imageSrc, message.imageLabel, self);
-        }
-        if (!message.videoSrc.isEmpty()) {
-            addVideo(bubble, message.videoSrc);
         }
         for (ChatMessage.Attachment attachment : message.attachments) {
             addAttachment(bubble, attachment, self);
@@ -297,7 +309,7 @@ final class MessageAdapter extends BaseAdapter {
     private CharSequence formattedBody(ChatMessage message) {
         CharSequence cached = markdownCache.get(message);
         if (cached == null) {
-            cached = Markdown.format(context, message.content, false);
+            cached = Markdown.format(context, message.content);
             markdownCache.put(message, cached);
         }
         return cached;
@@ -432,6 +444,15 @@ final class MessageAdapter extends BaseAdapter {
         frame.setBackground(LunarTheme.round(context, LunarTheme.fieldBg(context), 12));
         frame.setClipToOutline(true);
 
+        // 首帧缩略图：解码完成后替换占位；点击仍由整套视频预览承载
+        ImageView thumb = new ImageView(context);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        frame.addView(thumb, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        Bitmap cached = videoFrames.get(url);
+        if (cached != null) thumb.setImageBitmap(cached);
+        else loadVideoFrame(url, thumb, width);
+
         ImageView icon = new ImageView(context);
         icon.setImageDrawable(Icons.get(context, Icons.Kind.PLAY, 0xFFFFFFFF));
         icon.setBackground(LunarTheme.accentPill(context));
@@ -445,7 +466,8 @@ final class MessageAdapter extends BaseAdapter {
         TextView hint = new TextView(context);
         hint.setText("视频 · 点击播放");
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        hint.setTextColor(LunarTheme.text3(context));
+        hint.setTextColor(0xFFFFFFFF);
+        hint.setShadowLayer(LunarTheme.dp(context, 2), 0, 1, 0xCC000000);
         hint.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -458,6 +480,68 @@ final class MessageAdapter extends BaseAdapter {
         params.topMargin = LunarTheme.dp(context, 6);
         bubble.addView(frame, params);
         frame.setOnClickListener(v -> listener.onVideo(url));
+    }
+
+    /** 异步读取视频首帧；失败时保留图标占位，不影响点击播放。 */
+    private void loadVideoFrame(String url, ImageView target, int maxWidth) {
+        synchronized (videoWaiters) {
+            List<ImageView> waiting = videoWaiters.get(url);
+            if (waiting != null) {
+                waiting.add(target);
+                return;
+            }
+            waiting = new ArrayList<>();
+            waiting.add(target);
+            videoWaiters.put(url, waiting);
+        }
+        LocalGateway gateway = LocalGateway.current();
+        String source = gateway == null ? null : gateway.url(url);
+        if (source == null) {
+            synchronized (videoWaiters) {
+                videoWaiters.remove(url);
+            }
+            return;
+        }
+        VIDEO_IO.execute(() -> {
+            Bitmap frame = null;
+            MediaMetadataRetriever retriever = new MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(source, new HashMap<>());
+                frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            } catch (Exception e) {
+                Log.w(TAG, "视频首帧读取失败: " + url, e);
+            } finally {
+                try {
+                    retriever.release();
+                } catch (Exception ignored) {
+                    // 已释放
+                }
+            }
+            if (frame != null) {
+                Bitmap scaled = scaleDown(frame, maxWidth);
+                if (scaled != frame) frame.recycle();
+                frame = scaled;
+                videoFrames.put(url, frame);
+            }
+            List<ImageView> targets;
+            synchronized (videoWaiters) {
+                targets = videoWaiters.remove(url);
+            }
+            if (frame != null && targets != null) {
+                final Bitmap result = frame;
+                for (ImageView view : targets) {
+                    view.post(() -> view.setImageBitmap(result));
+                }
+            }
+        });
+    }
+
+    private static Bitmap scaleDown(Bitmap source, int maxWidth) {
+        if (source == null || maxWidth <= 0) return source;
+        int width = source.getWidth();
+        if (width <= maxWidth) return source;
+        int height = Math.max(1, Math.round(source.getHeight() * maxWidth / (float) width));
+        return Bitmap.createScaledBitmap(source, maxWidth, height, true);
     }
 
     private void addAttachment(LinearLayout bubble, ChatMessage.Attachment attachment, boolean self) {

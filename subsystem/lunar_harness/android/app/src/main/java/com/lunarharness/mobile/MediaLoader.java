@@ -23,10 +23,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.Arrays;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -272,15 +269,7 @@ final class MediaLoader {
     }
 
     private static String hash(String value) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] bytes = digest.digest(value.getBytes(StandardCharsets.UTF_8));
-            StringBuilder builder = new StringBuilder(bytes.length * 2);
-            for (byte item : bytes) builder.append(String.format(Locale.ROOT, "%02x", item));
-            return builder.toString();
-        } catch (Exception e) {
-            return Integer.toHexString(value.hashCode());
-        }
+        return Io.sha256Hex(value.getBytes(java.nio.charset.StandardCharsets.UTF_8), 64);
     }
 
     private static Bitmap decodeBitmap(byte[] bytes, int maxWidth) {

@@ -377,6 +377,8 @@ body.settings-open .settings-backdrop {
 	justify-content: center;
 	background: var(--qq-accent-soft-2);
 	backdrop-filter: none;
+	/* 遮罩只负责提示，不参与拖拽事件命中，避免自身触发 dragenter/dragleave 抖动 */
+	pointer-events: none;
 }
 
 .drag-overlay.visible {

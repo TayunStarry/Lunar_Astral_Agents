@@ -110,7 +110,6 @@ function addMessage(msg) {
     updateUserJumpState();
     scrollToBottom(true);
     applyFilters();
-    // 前端不再落盘：聊天记录由思维链写入 database/messages.json，页面刷新时统一读取
 }
 
 // ---------- 乐观渲染状态（发送中 / 失败 / 正式记录替换） ----------
@@ -158,47 +157,94 @@ async function retryMessage(id) {
     }
 }
 
-// ---------- 消息读取（仅刷新时从缓存文件同步） ----------
+// ---------- 消息读取（服务端游标增量，仅内存） ----------
 
-// 读取消息文件并解析为消息数组；缺失或无法读取/解析时返回 null
-async function readMessageFile(path) {
+/** 去重键：角色 + 发送者 + 正文 + 媒体地址（与服务端缓存对齐） */
+function historyMessageKey(msg) {
+    const media = msg.audio || msg.imageSrc || msg.videoSrc || msg.musicTitle || msg.fileRef || '';
+    return [msg.role || '', msg.sender || '', String(msg.content || ''), String(media)].join('\u0000');
+}
+
+async function fetchChatHistory(since) {
     try {
-        const res = await fetch('/file/read/' + path);
+        const res = await fetch(`/chat/history?since=${since}&limit=${MAX_CACHED_MESSAGES}`, { cache: 'no-store' });
         if (!res.ok) return null;
-        const parsed = await res.json();
-        return Array.isArray(parsed) ? parsed.filter(m => m && typeof m === 'object') : null;
-    } catch (e) {
-        // 读取或解析失败：按缺失处理
+        const data = await res.json();
+        const list = Array.isArray(data.messages)
+            ? data.messages.filter(item => item && typeof item === 'object')
+            : [];
+        return { messages: list, latest: Number(data.latest) || 0 };
+    } catch {
+        // 读取失败按无增量处理，页面继续使用内存中的消息
         return null;
     }
 }
 
-// 加载聊天记录：读取思维链维护的缓存文件，仅保留最新 MAX_CACHED_MESSAGES 条
-async function loadPersistedMessages() {
-    const loaded = await readMessageFile(MESSAGE_FILE_PATH);
-    if (!loaded || !loaded.length) return;
-    // 超出保留上限的历史直接丢弃（仅保留最新消息）
-    const official = loaded.length > MAX_CACHED_MESSAGES ? loaded.slice(-MAX_CACHED_MESSAGES) : loaded;
-    // 历史记录可能缺少 id：补一个会话内稳定的合成 id，保证「跳转到用户发言」能定位
-    official.forEach((msg, index) => {
-        if (msg && !msg.id) msg.id = `cached-${index}-${msg.timestamp || 0}`;
+/** 把服务端增量并入当前会话；返回是否有实际变化。 */
+function mergeHistoryBatch(batch) {
+    if (!Array.isArray(batch) || !batch.length) return false;
+    let changed = false;
+    batch.forEach((msg, index) => {
+        if (!msg.id) msg.id = `cached-${msg.timestamp || 0}-${index}`;
+        const at = messages.findIndex(item => item && (
+            (item.id && item.id === msg.id)
+            || (item.clientId && msg.id && item.clientId === msg.id)
+            || (historyMessageKey(item) === historyMessageKey(msg)
+                && Math.abs((Number(item.timestamp) || 0) - (Number(msg.timestamp) || 0)) <= 120000)
+        ));
+        if (at >= 0) {
+            const previous = messages[at];
+            const merged = Object.assign({}, previous, msg);
+            // 服务端正式记录已落库，去掉本地「发送中 / 失败」状态
+            if (!msg.status) delete merged.status;
+            messages[at] = merged;
+            // 服务端每次会带回游标边界上的那条消息，内容未变时不算变化
+            if (previous.status && !merged.status) changed = true;
+        } else {
+            messages.push(msg);
+            changed = true;
+        }
     });
-    // 本地尚未获得正式记录的消息按 clientId 去重后保留，避免刷新/回读时丢失或重复
-    const officialClientIds = new Set(official.map(msg => msg && msg.clientId).filter(Boolean));
-    const officialIds = new Set(official.map(msg => msg && msg.id).filter(Boolean));
-    const localOnly = messages.filter(msg => msg
-        && !(msg.clientId && officialClientIds.has(msg.clientId))
-        && !(msg.id && officialIds.has(msg.id))
-        && (msg.clientId || msg.status));
-    messages = [...official, ...localOnly].slice(-MAX_CACHED_MESSAGES);
-    messageArea.querySelectorAll('.message').forEach(el => el.remove());
-    const renders = messages.map(msg => renderMessageElement(msg));
-    updateEmptyState();
-    updateUserJumpState();
-    // 等待所有消息的 markdown/mermaid 异步渲染完成后再滚动到底部
-    await Promise.all(renders);
-    scrollToBottom(false);
-    // 懒加载图片进入视口后异步加载会改变高度，延迟补滚确保到达真实底部
-    setTimeout(() => scrollToBottom(false), 250);
-    applyFilters();
+    if (!changed) return false;
+    messages.sort((left, right) => (Number(left.timestamp) || 0) - (Number(right.timestamp) || 0));
+    if (messages.length > MAX_CACHED_MESSAGES) {
+        messages = messages.slice(-MAX_CACHED_MESSAGES);
+    }
+    return true;
+}
+
+// 加载聊天记录：按服务端游标只取新增记录；网页端不写本地持久化缓存
+async function loadPersistedMessages() {
+    if (historyLoading) return;
+    historyLoading = true;
+    try {
+        const since = historyCursor;
+        let page = await fetchChatHistory(since);
+        if (!page) return;
+        // 服务端记录被重置或时钟回退：清空游标补拉一次最新记录
+        if (!page.messages.length && since > 0 && page.latest > 0 && page.latest < since) {
+            historyCursor = 0;
+            page = await fetchChatHistory(0);
+            if (!page) return;
+        }
+        if (page.latest > 0) historyCursor = page.latest;
+        if (!mergeHistoryBatch(page.messages)) return;
+
+        // 用户正在翻旧记录时不强行拉回底部；本来贴着底部才跟随
+        const follow = messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight < 32;
+        messageArea.querySelectorAll('.message').forEach(el => el.remove());
+        const renders = messages.map(msg => renderMessageElement(msg));
+        updateEmptyState();
+        updateUserJumpState();
+        // 等待所有消息的 markdown/mermaid 异步渲染完成后再决定滚动位置
+        await Promise.all(renders);
+        if (follow) {
+            scrollToBottom(false);
+            // 懒加载图片进入视口后异步加载会改变高度，延迟补滚确保到达真实底部
+            setTimeout(() => scrollToBottom(false), 250);
+        }
+        applyFilters();
+    } finally {
+        historyLoading = false;
+    }
 }

@@ -196,9 +196,19 @@ class LunarCoreApp {
 			onMode: (mode) => {
 				const showHistory = mode !== 'pet';
 				historyEl?.setAttribute('aria-hidden', showHistory ? 'false' : 'true');
-				if (showHistory) this.historyView.open();
+				if (showHistory) {
+					this.historyView.open();
+					// 离开桌宠模式即停止自动朗读，并让连续语音立即恢复收音
+					AudioQueue.stop();
+					VoiceChat.notifyAssistantReply({ hasAudio: false });
+				}
 			}
 		});
+	}
+
+	/** 仅桌宠模式等价于悬浮窗，具备 TTS 自动朗读能力。 */
+	isPetMode() {
+		return this.modeSwitcher?.getMode?.() === 'pet';
 	}
 
 	// ==== 连续语音对话（AEC + VAD 自动录音发送） ====
@@ -403,20 +413,22 @@ class LunarCoreApp {
 	}
 
 	/**
-	 * 处理 context 类型消息：先渲染文本，再异步播报。
+	 * 处理 context 类型消息：先渲染文本；仅桌宠模式异步自动朗读。
 	 * 文字渲染不依赖任何音频事件（decode/start/ended），音频失败也不影响已显示的文本。
 	 */
 	async handleContextMessage(data) {
 		const subType = data.type || 'text';
 		const content = data.content || '';
 		const audio = data.audio || '';
+		// 聊天页只保留音频地址供用户手动重播；自动朗读仅在桌宠模式（等价悬浮窗）启用
+		const autoTts = this.isPetMode();
 
 		// 只把正式正文（auto=false）视为本轮推理结束：
-		// 有 TTS 时等队列播放完再恢复收音；音乐由独立播放器承载，按无 TTS 处理。
+		// 桌宠模式有 TTS 时等队列播放完再恢复收音；其余场景立即恢复。
 		if (!data.auto) {
 			VoiceChat.notifyAssistantReply({
-				hasAudio: subType !== 'music' && !!audio,
-				autoPlay: true
+				hasAudio: autoTts && subType !== 'music' && !!audio,
+				autoPlay: autoTts
 			});
 		}
 
@@ -431,7 +443,7 @@ class LunarCoreApp {
 			this.setLoadingState(false);
 			return;
 		}
-		// 文本先落到历史视图（与桌面端 addMessage 同序），再做播报
+		// 文本先落到历史视图（与桌面端 addMessage 同序），再按桌宠模式决定是否播报
 		if (content) {
 			this.historyView?.appendLive({
 				role: 'assistant',
@@ -442,7 +454,7 @@ class LunarCoreApp {
 				timestamp: Date.now()
 			});
 		}
-		if (audio) {
+		if (audio && autoTts) {
 			AudioQueue.enqueue(audio);
 			VoiceChat.onAudioPlaybackChange();
 		}

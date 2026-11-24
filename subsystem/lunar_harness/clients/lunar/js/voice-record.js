@@ -48,7 +48,7 @@ const desktopVoiceChat = window.LunarShared ? new window.LunarShared.VoiceChatMa
             attachments: [{ type: 'audio', src: URL.createObjectURL(file), label: file.name }],
             timestamp: Date.now()
         });
-        // 前端不再落盘：聊天记录由思维链统一写入缓存文件
+        // 前端不落盘：聊天记录由服务端维护，页面通过增量接口补拉
 
         if (!backendConnected) {
             showToast('离线模式：语音仅本地渲染', 'info');
@@ -96,12 +96,7 @@ async function stopVoiceListening(notify) {
     if (notify && wasEnabled) showToast('连续语音已关闭', 'info');
 }
 
-// 月华回应感知：WebSocket 收到助手正文时调用，按是否等待 TTS 播放决定恢复时机
+// 月华回应感知：WebSocket 收到助手正文时调用，聊天页不再等待 TTS 播放
 function notifyVoiceAssistantReply(options) {
     desktopVoiceChat?.notifyAssistantReply(options);
-}
-
-// 音频播放状态变化：TTS 开始 / 队列播空时同步给语音管理器
-function notifyVoicePlaybackChange() {
-    desktopVoiceChat?.onAudioPlaybackChange();
 }

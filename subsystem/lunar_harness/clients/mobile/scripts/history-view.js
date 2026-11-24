@@ -1,12 +1,13 @@
 /**
  * 移动端历史记录视图
  *
- * 数据来源与桌面端一致：思维链写入的 database/messages.json（桌面端 loadPersistedMessages 读取同一文件）。
+ * 数据来源：/chat/history?since=&limit= 服务端游标增量；移动端不做本地持久化缓存，
+ * 页面内只保留内存中的最新记录。实时记录由 WebSocket 追加。
  * 渲染只做移动端必要的展示层，媒体与播放能力复用共享组件：
  * - 内容块：/assets/core/message-view.js（图片 / 视频 / 音频 / 语音 / 文件 / 音乐卡）
  * - 音乐卡：window.LunarMusicPlayer（/assets/music_player）
  * - 图片预览：window.previewImage（multimedia_preview）
- * - 语音重播：AudioQueue（./tts.js）
+ * - 语音重播：AudioQueue（./tts.js，仅用户点击触发）
  */
 
 import { AudioQueue } from './tts.js';
@@ -23,12 +24,13 @@ import {
 	buildFileAttachmentBlock
 } from '/assets/core/message-view.js';
 
-// 历史记录接口（与桌面端 MESSAGE_FILE_PATH 保持一致）
-const HISTORY_ENDPOINT = '/file/read/database/messages.json';
+// 增量历史接口；limit 与服务端聊天缓存保留量一致
+const HISTORY_ENDPOINT = '/chat/history';
+const HISTORY_LIMIT = 48;
 // 首屏条数
 const PAGE_SIZE = 20;
-// 单次会话最多渲染的历史条数：低端手机兜底，避免无限向前加载
-const MAX_RENDER = 120;
+// 单次会话最多渲染的历史条数：与服务端保留量对齐
+const MAX_RENDER = 48;
 // 距顶部多远开始加载更早的消息
 const LOAD_MORE_THRESHOLD = 48;
 
@@ -72,6 +74,8 @@ export class HistoryView {
 		this.statusEl = statusEl;
 		/** @type {Array<object>|null} 原始记录（时间正序） */
 		this.records = null;
+		/** 会话内服务端游标（仅内存，不落盘） */
+		this.serverCursor = 0;
 		/** 实时推送到达、可能尚未写入历史文件的消息 */
 		this.live = [];
 		/** 下一次向前加载的结束下标（不含） */
@@ -98,27 +102,78 @@ export class HistoryView {
 		}
 		if (Date.now() - this.loadedAt > 15000) {
 			const nearBottom = this.isNearBottom();
-			await this.load();
+			const changed = await this.load();
 			if (this.loadError) this.setStatus('历史记录读取失败');
-			else if (nearBottom) this.renderLatest();
+			else if (changed && nearBottom) this.renderLatest();
 			else this.updateStatus();
 		}
 	}
 
-	/** 读取历史文件（与桌面端同一接口） */
-	async load() {
-		this.setStatus('加载中…');
+	/** 按服务端游标读取增量记录（仅内存合并，不做本地持久化） */
+	async fetchHistory(since) {
 		try {
-			const res = await fetch(HISTORY_ENDPOINT, { credentials: 'same-origin' });
+			const res = await fetch(`${HISTORY_ENDPOINT}?since=${since}&limit=${HISTORY_LIMIT}`,
+				{ credentials: 'same-origin', cache: 'no-store' });
 			if (!res.ok) throw new Error('HTTP ' + res.status);
 			const data = await res.json();
-			this.records = Array.isArray(data) ? data.filter(item => item && typeof item === 'object') : [];
+			const messages = Array.isArray(data.messages)
+				? data.messages.filter(item => item && typeof item === 'object')
+				: [];
+			return { messages, latest: Number(data.latest) || 0 };
+		} catch {
+			return null;
+		}
+	}
+
+	/** 把服务端增量并入内存记录，返回是否有实际新增。 */
+	mergeHistory(batch) {
+		if (!Array.isArray(batch) || !batch.length) return false;
+		if (!this.records) this.records = [];
+		let changed = false;
+		for (const item of batch) {
+			const key = recordKey(item);
+			const timestamp = Number(item.timestamp) || 0;
+			const existing = this.records.findIndex(record => record && (
+				(item.id && record.id === item.id)
+				|| (key && recordKey(record) === key
+					&& Math.abs((Number(record.timestamp) || 0) - timestamp) <= 120000)
+			));
+			if (existing >= 0) {
+				// 游标边界上的同一条消息会重复返回，替换但不算新增
+				this.records[existing] = Object.assign({}, this.records[existing], item);
+			} else {
+				this.records.push(item);
+				changed = true;
+			}
+		}
+		if (!changed) return false;
+		this.records.sort((left, right) => (Number(left.timestamp) || 0) - (Number(right.timestamp) || 0));
+		if (this.records.length > HISTORY_LIMIT) {
+			this.records = this.records.slice(-HISTORY_LIMIT);
+		}
+		return true;
+	}
+
+	async load() {
+		this.setStatus('加载中…');
+		const since = this.serverCursor;
+		let changed = false;
+		let page = await this.fetchHistory(since);
+		if (page && !page.messages.length && since > 0 && page.latest > 0 && page.latest < since) {
+			// 服务端记录被重置或时钟回退：清空游标补拉一次最新记录
+			this.serverCursor = 0;
+			page = await this.fetchHistory(0);
+		}
+		if (page) {
+			if (page.latest > 0) this.serverCursor = page.latest;
+			if (!this.records) this.records = [];
+			changed = this.mergeHistory(page.messages);
 			this.loadError = false;
-		} catch (error) {
-			this.records = [];
+		} else {
 			this.loadError = true;
 		}
 		this.loadedAt = Date.now();
+		return changed;
 	}
 
 	/**

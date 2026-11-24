@@ -4,7 +4,6 @@ import android.content.Context;
 import android.util.Base64;
 import android.util.Log;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -47,15 +46,6 @@ final class LocalGateway {
         return instance;
     }
 
-    static synchronized void shutdown() {
-        if (instance == null) return;
-        if (instance.server != null) {
-            instance.server.stop();
-            instance.server = null;
-        }
-        instance = null;
-    }
-
     private void startIfNeeded() {
         if (server != null) return;
         RemoteBridge.get().refresh(app);
@@ -95,39 +85,25 @@ final class LocalGateway {
     }
 
     String getString(String path) throws IOException {
-        return request(url(path), "GET", null, null, null, HTTP_TIMEOUT_MS);
+        return new String(exchange(url(path), "GET", null, null, null, HTTP_TIMEOUT_MS),
+                StandardCharsets.UTF_8);
     }
 
     byte[] getBytes(String path) throws IOException {
-        String target = url(path);
-        if (target == null) throw new IOException("本地资源服务未启动");
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(target).openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(HTTP_TIMEOUT_MS);
-            connection.setReadTimeout(MEDIA_TIMEOUT_MS);
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code);
-            }
-            try (InputStream in = connection.getInputStream()) {
-                return Io.readAll(in);
-            }
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
+        return exchange(url(path), "GET", null, null, null, MEDIA_TIMEOUT_MS);
     }
 
     String postJson(String path, String json) throws IOException {
-        return request(url(path), "POST", "application/json; charset=utf-8",
-                json.getBytes(StandardCharsets.UTF_8), null, HTTP_TIMEOUT_MS);
+        return new String(exchange(url(path), "POST", "application/json; charset=utf-8",
+                json.getBytes(StandardCharsets.UTF_8), null, HTTP_TIMEOUT_MS),
+                StandardCharsets.UTF_8);
     }
 
     /** 指定 HTTP 方法的 JSON 请求（PUT / DELETE 等）。 */
     String requestJson(String path, String method, String json) throws IOException {
-        return request(url(path), method, "application/json; charset=utf-8",
-                json == null ? null : json.getBytes(StandardCharsets.UTF_8), null, HTTP_TIMEOUT_MS);
+        return new String(exchange(url(path), method, "application/json; charset=utf-8",
+                json == null ? null : json.getBytes(StandardCharsets.UTF_8), null, HTTP_TIMEOUT_MS),
+                StandardCharsets.UTF_8);
     }
 
     /**
@@ -137,16 +113,12 @@ final class LocalGateway {
      * 明文路径会被 DecodeFileName 判为「文件名解码错误」而整条请求 400。
      */
     String postFile(String path, byte[] data, String relPath) throws IOException {
-        String encoded = Base64.encodeToString(
-                relPath.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-        return request(url(path), "POST", "application/octet-stream",
-                data, encoded, UPLOAD_TIMEOUT_MS);
+        return new String(exchange(url(path), "POST", "application/octet-stream",
+                data, encodeName(relPath), UPLOAD_TIMEOUT_MS), StandardCharsets.UTF_8);
     }
 
     /** 从本地文件流式上传，避免大视频整段读进内存。 */
     String postFile(String path, java.io.File file, String relPath) throws IOException {
-        String encoded = Base64.encodeToString(
-                relPath.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
         String target = url(path);
         if (target == null) throw new IOException("本地资源服务未启动");
         HttpURLConnection connection = null;
@@ -158,7 +130,7 @@ final class LocalGateway {
             connection.setDoOutput(true);
             connection.setFixedLengthStreamingMode(file.length());
             connection.setRequestProperty("Content-Type", "application/octet-stream");
-            connection.setRequestProperty("X-File-Name", encoded);
+            connection.setRequestProperty("X-File-Name", encodeName(relPath));
             try (InputStream in = new java.io.FileInputStream(file);
                  OutputStream out = connection.getOutputStream()) {
                 byte[] buffer = new byte[64 * 1024];
@@ -167,22 +139,18 @@ final class LocalGateway {
                     out.write(buffer, 0, count);
                 }
             }
-            int code = connection.getResponseCode();
-            InputStream stream = code >= 200 && code < 300
-                    ? connection.getInputStream()
-                    : connection.getErrorStream();
-            String text = readAll(stream);
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + (text.isEmpty() ? "" : "：" + text));
-            }
-            return text;
+            return new String(readResponse(connection), StandardCharsets.UTF_8);
         } finally {
             if (connection != null) connection.disconnect();
         }
     }
 
-    private static String request(String target, String method, String contentType,
-                                  byte[] body, String fileName, int timeoutMs) throws IOException {
+    private static String encodeName(String relPath) {
+        return Base64.encodeToString(relPath.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+    }
+
+    private static byte[] exchange(String target, String method, String contentType,
+                                   byte[] body, String fileName, int timeoutMs) throws IOException {
         if (target == null) throw new IOException("本地资源服务未启动");
         HttpURLConnection connection = null;
         try {
@@ -199,30 +167,22 @@ final class LocalGateway {
                     out.write(body);
                 }
             }
-            int code = connection.getResponseCode();
-            InputStream stream = code >= 200 && code < 300
-                    ? connection.getInputStream()
-                    : connection.getErrorStream();
-            String text = readAll(stream);
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + (text.isEmpty() ? "" : "：" + text));
-            }
-            return text;
+            return readResponse(connection);
         } finally {
             if (connection != null) connection.disconnect();
         }
     }
 
-    private static String readAll(InputStream stream) throws IOException {
-        if (stream == null) return "";
-        try (InputStream in = stream) {
-            ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);
-            byte[] chunk = new byte[4096];
-            int count;
-            while ((count = in.read(chunk)) >= 0) {
-                buffer.write(chunk, 0, count);
-            }
-            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+    private static byte[] readResponse(HttpURLConnection connection) throws IOException {
+        int code = connection.getResponseCode();
+        InputStream stream = code >= 200 && code < 300
+                ? connection.getInputStream()
+                : connection.getErrorStream();
+        byte[] data = stream == null ? new byte[0] : Io.readAll(stream);
+        if (code < 200 || code >= 300) {
+            String detail = data.length == 0 ? "" : "：" + new String(data, StandardCharsets.UTF_8);
+            throw new IOException("HTTP " + code + detail);
         }
+        return data;
     }
 }

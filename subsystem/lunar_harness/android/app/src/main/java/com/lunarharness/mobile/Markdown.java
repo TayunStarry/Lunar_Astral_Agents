@@ -1,7 +1,6 @@
 package com.lunarharness.mobile;
 
 import android.content.Context;
-import android.graphics.Color;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
@@ -28,10 +27,9 @@ final class Markdown {
     private Markdown() {
     }
 
-    static CharSequence format(Context context, String raw, boolean self) {
+    static CharSequence format(Context context, String raw) {
         if (raw == null || raw.isEmpty()) return "";
-        int bodyColor = self ? Color.WHITE : LunarTheme.text1(context);
-        int codeBackground = self ? 0x26FFFFFF : LunarTheme.fieldBg(context);
+        int codeBackground = LunarTheme.fieldBg(context);
         SpannableStringBuilder out = new SpannableStringBuilder();
         int cursor = 0;
         while (true) {

@@ -262,6 +262,16 @@ public final class ScreenCaptureService extends Service {
         if (shuttingDown) return;
         shuttingDown = true;
         ready = false;
+        releaseResources();
+        try {
+            stopForeground(true);
+        } catch (RuntimeException ignored) {
+            // 前台通知可能已随服务结束
+        }
+        stopSelf();
+    }
+
+    private void releaseResources() {
         if (display != null) {
             display.release();
             display = null;
@@ -284,12 +294,6 @@ public final class ScreenCaptureService extends Service {
             thread.quitSafely();
             thread = null;
         }
-        try {
-            stopForeground(true);
-        } catch (RuntimeException ignored) {
-            // 前台通知可能已随服务结束
-        }
-        stopSelf();
     }
 
     private void startForegroundSafe() {
@@ -330,27 +334,7 @@ public final class ScreenCaptureService extends Service {
     public void onDestroy() {
         shuttingDown = true;
         ready = false;
-        if (display != null) {
-            display.release();
-            display = null;
-        }
-        if (reader != null) {
-            reader.setOnImageAvailableListener(null, null);
-            reader.close();
-            reader = null;
-        }
-        if (projection != null) {
-            try {
-                projection.stop();
-            } catch (RuntimeException ignored) {
-                // 已被系统停止
-            }
-            projection = null;
-        }
-        if (thread != null) {
-            thread.quitSafely();
-            thread = null;
-        }
+        releaseResources();
         super.onDestroy();
     }
 

@@ -62,10 +62,6 @@ final class LunarTheme {
         return dark(context) ? 0xFF33AAFF : 0xFF0099FF;
     }
 
-    static int accentPressed(Context context) {
-        return dark(context) ? 0xFF1E8FDE : 0xFF0076C7;
-    }
-
     static int appBg(Context context) {
         return dark(context) ? 0xFF101A24 : 0xFFE9F2FA;
     }
@@ -115,11 +111,6 @@ final class LunarTheme {
         return dark(context) ? 0xFF3ADB76 : 0xFF21C25E;
     }
 
-    /** 壁纸上的暗化蒙层，保证文字与气泡对比度。 */
-    static int scrim(Context context) {
-        return dark(context) ? 0x99101820 : 0x4DFFFFFF;
-    }
-
     /** 柔和的上下渐变蒙层：比纯色更接近 QQNT 的浅淡通透感。 */
     static Drawable scrimDrawable(Context context) {
         GradientDrawable drawable = new GradientDrawable(
@@ -134,10 +125,6 @@ final class LunarTheme {
 
     static int dp(Context context, float value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
-    }
-
-    static float sp(Context context, float value) {
-        return value * context.getResources().getDisplayMetrics().scaledDensity;
     }
 
     static void applyStatusBar(android.view.Window window, Context context) {
@@ -169,13 +156,6 @@ final class LunarTheme {
         return drawable;
     }
 
-    static Drawable hairline(Context context) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(Color.TRANSPARENT);
-        drawable.setCornerRadius(0);
-        return drawable;
-    }
-
     /** 自己发出的气泡：水平渐变的品牌色。 */
     static Drawable selfBubble(Context context) {
         GradientDrawable drawable = new GradientDrawable(
@@ -183,10 +163,6 @@ final class LunarTheme {
                 new int[]{0xFF22B8FF, 0xFF0090FF});
         drawable.setCornerRadius(dp(context, 10));
         return drawable;
-    }
-
-    static Drawable otherBubble(Context context) {
-        return round(context, bubbleOther(context), 10);
     }
 
     /** 主按钮：品牌渐变胶囊。 */

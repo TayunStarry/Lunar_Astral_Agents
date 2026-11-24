@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
@@ -105,8 +105,6 @@
         按下面的清单从官网下载模型，放进对应文件夹后重启程序即可。
       </p>
       <div class="links">
-        <a href="https://github.com/ggml-org/llama.cpp/releases" target="_blank" rel="noopener">llama.cpp Releases</a>
-        <a href="https://github.com/leejet/stable-diffusion.cpp/releases" target="_blank" rel="noopener">stable-diffusion.cpp Releases</a>
         <a href="https://www.modelscope.cn/models" target="_blank" rel="noopener">ModelScope 模型库</a>
       </div>
     </div>
@@ -130,17 +128,17 @@
     <h2><span>01</span>目录结构</h2>
     <p>所有模型都放在程序根目录的 <code>local_data/models</code> 下。目录名区分大小写，请照抄。</p>
     <pre class="tree">local_data/
+├─ config/
+│  └─ models.yaml                   ← 模型清单（路径、槽位与生成参数）
+├─ engine/                          ← 统一推理引擎 DLL（holistic_thinking_1..4）
 └─ models/
-   ├─ models.ini                    ← 模型清单（随发行包提供，文件名必须与它一致）
-   ├─ llama.cpp/                    ← llama-server.exe 与运行库
-   ├─ stable_diffusion.cpp/         ← sd-cli.exe 与运行库
    ├─ primary_reasoning/            ← 主对话模型 + 草稿模型 + 多模态投影
    ├─ light_reasoning/              ← 轻量检索 / 摘要模型
    ├─ text_embedding/               ← 记忆库嵌入模型
    ├─ audio_transcriber/            ← 语音识别模型
    ├─ music_generation/             ← 音乐生成模型 + fluidsynth + 音色库
-   ├─ painter/                      ← 绘图扩散模型 / VAE / 提示词精炼 / 超分
-   ├─ broadcaster/                  ← 语音合成模型、词典与引擎 DLL
+   ├─ image_generation/             ← 绘图扩散模型 / VAE / 提示词精炼 / 超分
+   ├─ speech_generation/            ← 语音合成模型与 tokenizer
    ├─ bedrock/                      ← 月岩人物渲染资源（可选）
    ├─ live2d/                       ← Live2D 人物资源（可选）
    ├─ webm/                         ← 动图人物资源（可选）
@@ -149,27 +147,22 @@
 
   <section>
     <h2><span>02</span>推理运行时</h2>
-    <p>先下载两个运行时压缩包，解压后把可执行文件和同目录的 DLL 一起复制进去。</p>
+    <p>全部推理在进程内完成，不再需要 <code>llama-server.exe</code> 或 <code>sd-cli.exe</code>。
+       统一引擎 DLL 由构建脚本生成并放在 <code>local_data/engine/</code>：</p>
     <table>
       <thead><tr><th>文件</th><th>放到</th><th>说明</th></tr></thead>
       <tbody>
-        <tr>
-          <td><code>llama-server.exe</code> 及同目录 DLL</td>
-          <td><code>models/llama.cpp/</code></td>
-          <td>来自 llama.cpp Releases，选 Windows x64 构建；CUDA / Vulkan 版本按本机显卡选择。<span class="tag req">必需</span></td>
-        </tr>
-        <tr>
-          <td><code>sd-cli.exe</code> 及同目录 DLL</td>
-          <td><code>models/stable_diffusion.cpp/</code></td>
-          <td>来自 stable-diffusion.cpp Releases，用于绘图。<span class="tag req">必需</span></td>
-        </tr>
+        <tr><td><code>holistic_thinking_1.dll</code></td><td><code>local_data/engine/</code></td><td>对话 / 嵌入 / 转写核心引擎<span class="tag req">必需</span></td></tr>
+        <tr><td><code>holistic_thinking_2.dll</code></td><td><code>local_data/engine/</code></td><td>图像生成引擎</td></tr>
+        <tr><td><code>holistic_thinking_3.dll</code></td><td><code>local_data/engine/</code></td><td>Qwen3-TTS 语音合成</td></tr>
+        <tr><td><code>holistic_thinking_4.dll</code></td><td><code>local_data/engine/</code></td><td>OmniVoice 语音合成</td></tr>
       </tbody>
     </table>
   </section>
 
   <section>
     <h2><span>03</span>对话、记忆与语音识别模型</h2>
-    <p>这些 GGUF 文件与 <code>models.ini</code> 中的路径一一对应。文件名不一致时请改名，或同步修改 models.ini。</p>
+    <p>这些 GGUF 文件与 <code>config/models.yaml</code> 中的路径一一对应。文件名不一致时请改名，或同步修改 models.yaml。</p>
     <table>
       <thead><tr><th>文件</th><th>放到</th><th>用途</th></tr></thead>
       <tbody>
@@ -189,36 +182,34 @@
 
   <section>
     <h2><span>04</span>绘图模型</h2>
-    <p>绘图需要在 <code>painter.yaml</code> 里选一套方案；默认方案引用的文件如下。</p>
+    <p>绘图模型与生成参数统一在 <code>config/models.yaml</code> 的 <code>image_generation</code> 条目中声明；引用的文件如下。</p>
     <table>
       <thead><tr><th>文件</th><th>放到</th><th>用途</th></tr></thead>
       <tbody>
-        <tr><td><code>qwen-image-2.1-Q4_K_M.gguf</code></td><td><code>models/painter/</code></td><td>扩散主模型<span class="tag req">必需</span></td></tr>
-        <tr><td><code>Qwen3-VL-8B-Instruct-Q4_K_M.gguf</code></td><td><code>models/painter/</code></td><td>提示词精炼模型<span class="tag req">必需</span></td></tr>
-        <tr><td><code>qwen_image_2.1_vae_bf16.safetensors</code></td><td><code>models/painter/</code></td><td>变分模型（VAE）<span class="tag req">必需</span></td></tr>
-        <tr><td><code>4x-AnimeSharp.pth</code></td><td><code>models/painter/</code></td><td>4 倍超分辨率<span class="tag opt">可选</span></td></tr>
+        <tr><td><code>qwen-image-2.1-Q4_K_M.gguf</code></td><td><code>models/image_generation/</code></td><td>扩散主模型<span class="tag req">必需</span></td></tr>
+        <tr><td><code>Qwen3-VL-8B-Instruct-Q4_K_M.gguf</code></td><td><code>models/image_generation/</code></td><td>提示词精炼模型<span class="tag req">必需</span></td></tr>
+        <tr><td><code>mmproj-Qwen3VL-8B-Instruct-F16.gguf</code></td><td><code>models/image_generation/</code></td><td>图生图视觉投影<span class="tag req">图生图必需</span></td></tr>
+        <tr><td><code>qwen_image_2.1_vae_bf16.safetensors</code></td><td><code>models/image_generation/</code></td><td>变分模型（VAE）<span class="tag req">必需</span></td></tr>
+        <tr><td><code>4x-AnimeSharp.pth</code></td><td><code>models/image_generation/</code></td><td>4 倍超分辨率<span class="tag opt">可选</span></td></tr>
       </tbody>
     </table>
   </section>
 
   <section>
     <h2><span>05</span>语音合成（TTS）</h2>
-    <p>三套引擎共用 <code>models/broadcaster/</code>。不用的引擎可以只放它自己的模型。</p>
+    <p>两套引擎共用 <code>models/speech_generation/</code>，默认引擎由 <code>models.yaml</code> 的 <code>default_tts</code> 决定。不用的引擎可以只放它自己的模型。</p>
     <div class="grid2">
       <div class="mini">
-        <h3>模型与词典</h3>
+        <h3>模型与 tokenizer</h3>
         <ul>
-          <li><code>qwen3-tts-0.6b-q8_0.gguf</code> + <code>qwen3-tts-tokenizer-f16.gguf</code>（Qwen）</li>
+          <li><code>Qwen3-tts-0.6b-q8_0.gguf</code> + <code>qwen3-tts-tokenizer-f16.gguf</code>（Qwen）</li>
           <li><code>omnivoice-base-Q8_0.gguf</code> + <code>omnivoice-tokenizer-F32.gguf</code>（OmniVoice）</li>
-          <li><code>Kokoro-82M-v1.1-zh.onnx</code> + <code>tokenizer.json</code> + <code>pronunciation_dict.json</code>（Kokoro）</li>
-          <li><code>voices/</code>、<code>espeak/</code> 两个资源目录</li>
         </ul>
       </div>
       <div class="mini">
         <h3>引擎与运行库 DLL</h3>
         <ul>
-          <li><code>qwen3tts.dll</code>、<code>omnivoice.dll</code>（程序自编译）</li>
-          <li><code>onnxruntime.dll</code>（Kokoro）</li>
+          <li><code>holistic_thinking_3.dll</code>、<code>holistic_thinking_4.dll</code>（<code>local_data/engine/</code>）</li>
           <li><code>vulkan-1.dll</code>、<code>libgomp-1.dll</code>、<code>libwinpthread-1.dll</code></li>
         </ul>
       </div>
@@ -241,8 +232,8 @@
   <section class="note">
     <h2>放好之后</h2>
     <p>确认文件已经解压（不要保留压缩包），并且目录层级与上面的结构一致，然后重启「星月智能」。程序会在启动时自动加载模型。</p>
-    <p>如果下载到的是其他量化版本，请把文件名改成 <code>models.ini</code> 中写的名字；也可以直接修改 <code>models.ini</code> 里的 <code>model</code> 路径。</p>
-    <p><code>models.ini</code> 由发行包提供、不随模型下载；若它也丢失了，请从发行包或更新包中恢复，否则 llama.cpp 无法按方案加载模型。</p>
+    <p>如果下载到的是其他量化版本，请把文件名改成 <code>models.yaml</code> 中写的名字；也可以直接修改 <code>models.yaml</code> 里的模型路径。</p>
+    <p><code>models.yaml</code> 位于 <code>local_data/config/</code>，随发行包提供；若它丢失了，请从发行包或更新包中恢复，否则统一推理引擎无法按清单加载模型。</p>
   </section>
 
   <footer>星月智能 · Lunar Harness · 本页由程序首次启动时生成，可随时删除，删除后不会自动重建。</footer>

@@ -12,18 +12,11 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.ArrayDeque;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -34,7 +27,7 @@ import java.util.concurrent.RejectedExecutionException;
  * 不加载聊天页面也能收发消息：
  * - 文本 / 截图 / 语音统一 POST 到本地容器的 /write/message（由它转发到后端）；
  * - 通过同源 /ws 长连接接收智能体情景、文字回复与 TTS 音频；
- * - TTS 音频（base64 WAV）解码后串行播放，播完自动恢复语音收音。
+ * - TTS 音频（/file/read URL 或历史 base64 WAV）串行播放，播完自动恢复语音收音。
  *
  * 这样纯悬浮窗模式只需要长连接心跳与必要消息，不会像聊天页面那样在刷新时
  * 一并加载历史里的 TTS 与图片资源。
@@ -42,9 +35,6 @@ import java.util.concurrent.RejectedExecutionException;
 final class FloatingSession {
 
     interface Host {
-        /** 本地容器基地址；服务尚未启动或启动失败时返回 null。 */
-        String localBaseUrl();
-
         /** listening / capturing / waiting / sent / error / off。 */
         void onState(String state);
 
@@ -56,15 +46,11 @@ final class FloatingSession {
     /** 与网页聊天端同一个接入频道：后端据该频道连接数判定语音消费方是否在线。 */
     private static final String CHANNEL = "message-terminal";
     private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
-    /** 当前活跃的悬浮会话：聊天页据此让出 TTS 播放权，避免两套播放器叠音。 */
-    private static volatile FloatingSession activeSession;
     private static final long RECONNECT_MIN_MS = 2000;
     private static final long RECONNECT_MAX_MS = 30000;
     private static final long RESUME_AFTER_TTS_MS = 600;
     /** 回复迟迟不到时的兜底：避免语音一直停在「等待回应」。 */
     private static final long REPLY_GUARD_MS = 30000;
-    private static final int HTTP_TIMEOUT_MS = 15000;
-    private static final int UPLOAD_TIMEOUT_MS = 60000;
 
     private final Context context;
     private final Host host;
@@ -94,14 +80,12 @@ final class FloatingSession {
 
     /** 进入悬浮模式后调用：建立状态长连接（语音/文本按需再启动）。 */
     void start() {
-        activeSession = this;
         submit(this::ensureChannel);
     }
 
     void stop() {
         if (stopped) return;
         stopped = true;
-        if (activeSession == this) activeSession = null;
         voiceEnabled = false;
         main.post(() -> {
             stopTts();
@@ -122,11 +106,6 @@ final class FloatingSession {
         return voiceEnabled;
     }
 
-    /** 悬浮会话是否正在运行：运行期间由它独占 TTS 播放，聊天页不重复播放。 */
-    static boolean isActive() {
-        return activeSession != null;
-    }
-
     // ==== 文本 ====
 
     /** 发送一条文本；返回 false 表示本地服务不可用，调用方立即提示失败。 */
@@ -135,11 +114,10 @@ final class FloatingSession {
         if (value.isEmpty() || stopped) return false;
         submit(() -> {
             try {
-                String base = requireBase();
                 JSONObject message = new JSONObject();
                 message.put("role", "user");
                 message.put("content", UserConfig.prefix(context) + value);
-                postMessage(base, new JSONArray().put(message));
+                postMessage(new JSONArray().put(message));
                 main.post(() -> host.onState("sent"));
             } catch (Exception e) {
                 Log.w(TAG, "文本发送失败", e);
@@ -217,7 +195,6 @@ final class FloatingSession {
     /** 语音信封与网页端一致：文本前缀 + 内联 WAV 的 audio 内容项。 */
     private void sendVoice(byte[] wav) {
         try {
-            String base = requireBase();
             String encoded = Base64.encodeToString(wav, Base64.NO_WRAP);
             JSONObject audio = new JSONObject();
             audio.put("source", "client_upload");
@@ -227,7 +204,7 @@ final class FloatingSession {
             JSONArray content = new JSONArray();
             content.put(new JSONObject().put("type", "text").put("text", UserConfig.prefix(context)));
             content.put(new JSONObject().put("type", "audio").put("audio", audio));
-            postMessage(base, new JSONArray().put(
+            postMessage(new JSONArray().put(
                     new JSONObject().put("role", "user").put("content", content)));
             main.post(() -> host.onState("sent"));
         } catch (Exception e) {
@@ -245,9 +222,9 @@ final class FloatingSession {
         if (jpeg == null || jpeg.length == 0 || stopped) return;
         submit(() -> {
             try {
-                String base = requireBase();
-                String relPath = "multimedia/" + sha256Hex(jpeg, 16) + ".jpg";
-                String uploadBody = postFile(base, "/file/write", jpeg, relPath);
+                LocalGateway gateway = LocalGateway.ensure(context);
+                String relPath = "multimedia/" + Io.sha256Hex(jpeg, 16) + ".jpg";
+                String uploadBody = gateway.postFile("/file/write", jpeg, relPath);
                 String finalPath = relPath;
                 try {
                     finalPath = new JSONObject(uploadBody).optString("rel_path", relPath);
@@ -263,7 +240,7 @@ final class FloatingSession {
                 content.put(new JSONObject().put("type", "text")
                         .put("text", UserConfig.prefix(context) + "这是我的手机屏幕画面"));
                 content.put(new JSONObject().put("type", "image_static").put("image_static", ref));
-                postMessage(base, new JSONArray().put(
+                postMessage(new JSONArray().put(
                         new JSONObject().put("role", "user").put("content", content)));
                 main.post(() -> host.onState("sent"));
             } catch (Exception e) {
@@ -278,13 +255,13 @@ final class FloatingSession {
     private void ensureChannel() {
         if (stopped) return;
         if (channel != null) return;
-        String base = host.localBaseUrl();
-        if (base == null) {
+        String url = LocalGateway.ensure(context).wsUrl("/ws?channel=" + CHANNEL);
+        if (url == null) {
             scheduleReconnect();
             return;
         }
         RelayWs[] holder = new RelayWs[1];
-        RelayWs client = new RelayWs(wsUrl(base), new RelayWs.Listener() {
+        RelayWs client = new RelayWs(url, new RelayWs.Listener() {
             @Override
             public void onOpen(RelayWs connection) {
                 reconnectDelay = RECONNECT_MIN_MS;
@@ -324,13 +301,6 @@ final class FloatingSession {
         main.postDelayed(() -> submit(this::ensureChannel), delay);
     }
 
-    private static String wsUrl(String base) {
-        String value = base.startsWith("https://")
-                ? "wss://" + base.substring("https://".length())
-                : "ws://" + base.substring("http://".length());
-        return value + "/ws?channel=" + CHANNEL;
-    }
-
     private void handleMessage(String text) {
         try {
             JSONObject message = new JSONObject(text);
@@ -347,11 +317,6 @@ final class FloatingSession {
                     }
                     break;
                 }
-                case "image": {
-                    // 图片只是本轮过程内容，不视为终稿：等待随后的正文与 TTS，
-                    // 否则会提前恢复收音并把 TTS 当成用户语音。悬浮窗也不展示消息正文。
-                    break;
-                }
                 case "error": {
                     JSONObject data = message.optJSONObject("data");
                     String detail = data == null ? "" : data.optString("content");
@@ -361,7 +326,8 @@ final class FloatingSession {
                     break;
                 }
                 default:
-                    // user_message / 其它广播不参与悬浮窗展示
+                    // image / user_message 等广播不参与悬浮窗展示：图片只是过程内容，
+                    // 提前处理会恢复收音并把随后的 TTS 当成用户语音
             }
         } catch (JSONException e) {
             Log.w(TAG, "悬浮窗消息解析失败", e);
@@ -395,7 +361,8 @@ final class FloatingSession {
             try {
                 String dataSource;
                 if (audio.startsWith("/")) {
-                    dataSource = requireBase() + audio;
+                    dataSource = LocalGateway.ensure(context).url(audio);
+                    if (dataSource == null) throw new IOException("本地资源服务未启动");
                 } else if (audio.startsWith("http://") || audio.startsWith("https://")) {
                     dataSource = audio;
                 } else {
@@ -535,84 +502,11 @@ final class FloatingSession {
 
     // ==== HTTP ====
 
-    private String requireBase() throws IOException {
-        String base = host.localBaseUrl();
-        if (base == null || base.isEmpty()) throw new IOException("本地资源服务未启动");
-        return base;
-    }
-
-    /** 按 OpenAI 兼容消息数组写入队列。 */
-    private void postMessage(String base, JSONArray messages) throws IOException, JSONException {
+    /** 按 OpenAI 兼容消息数组写入队列（经本地容器转发）。 */
+    private void postMessage(JSONArray messages) throws IOException, JSONException {
         JSONObject body = new JSONObject();
         body.put("messages", messages);
-        postJson(base, "/write/message", body.toString());
-    }
-
-    private String postJson(String base, String path, String json) throws IOException {
-        return request(base + path, "application/json; charset=utf-8",
-                json.getBytes(StandardCharsets.UTF_8), null, HTTP_TIMEOUT_MS);
-    }
-
-    private String postFile(String base, String path, byte[] data, String fileName) throws IOException {
-        // 后端 /file/write 约定 X-File-Name 为 Base64(UTF-8 路径)，与网页端 encodeFilePath 一致；
-        // 明文路径会被 DecodeFileName 判为「文件名解码错误」而整条请求 400。
-        String encodedName = Base64.encodeToString(
-                fileName.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-        return request(base + path, "application/octet-stream", data, encodedName, UPLOAD_TIMEOUT_MS);
-    }
-
-    private static String request(String url, String contentType, byte[] body,
-                                  String fileName, int timeoutMs) throws IOException {
-        HttpURLConnection connection = null;
-        try {
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setRequestMethod("POST");
-            connection.setConnectTimeout(HTTP_TIMEOUT_MS);
-            connection.setReadTimeout(timeoutMs);
-            connection.setDoOutput(true);
-            connection.setFixedLengthStreamingMode(body.length);
-            connection.setRequestProperty("Content-Type", contentType);
-            if (fileName != null) connection.setRequestProperty("X-File-Name", fileName);
-            try (OutputStream out = connection.getOutputStream()) {
-                out.write(body);
-            }
-            int code = connection.getResponseCode();
-            InputStream stream = code >= 200 && code < 300
-                    ? connection.getInputStream()
-                    : connection.getErrorStream();
-            String text = readAll(stream);
-            if (code < 200 || code >= 300) {
-                throw new IOException("HTTP " + code + (text.isEmpty() ? "" : "：" + text));
-            }
-            return text;
-        } finally {
-            if (connection != null) connection.disconnect();
-        }
-    }
-
-    private static String readAll(InputStream stream) throws IOException {
-        if (stream == null) return "";
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);
-        byte[] chunk = new byte[4096];
-        int count;
-        while ((count = stream.read(chunk)) >= 0) {
-            buffer.write(chunk, 0, count);
-        }
-        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    /** 内容哈希前 N 位，与网页端 writeHashedFile 的命名规则一致。 */
-    private static String sha256Hex(byte[] data, int length) {
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
-            StringBuilder builder = new StringBuilder(digest.length * 2);
-            for (byte value : digest) {
-                builder.append(String.format(Locale.ROOT, "%02x", value));
-            }
-            return builder.substring(0, Math.min(length, builder.length()));
-        } catch (Exception e) {
-            return Long.toHexString(System.currentTimeMillis());
-        }
+        LocalGateway.ensure(context).postJson("/write/message", body.toString());
     }
 
     private void submit(Runnable task) {

@@ -104,7 +104,6 @@
 	--shared-panel-bg: var(--qq-bg-panel);
 	--shared-accent: var(--qq-accent);
 	--shared-image-max-height: 360px;
-	--shared-video-max-height: 380px;
 	--shared-touch-target: 32px;
 	--shared-font-mono: var(--qq-font-mono);
 }

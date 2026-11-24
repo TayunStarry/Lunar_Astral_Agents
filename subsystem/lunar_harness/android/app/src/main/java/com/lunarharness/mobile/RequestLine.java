@@ -1,6 +1,5 @@
 package com.lunarharness.mobile;
 
-import java.net.URLDecoder;
 import java.util.Locale;
 
 /**
@@ -12,13 +11,11 @@ final class RequestLine {
 
     final String method;
     final String target;
-    final String path;
     final boolean webSocketUpgrade;
 
-    private RequestLine(String method, String target, String path, boolean webSocketUpgrade) {
+    private RequestLine(String method, String target, boolean webSocketUpgrade) {
         this.method = method;
         this.target = target;
-        this.path = path;
         this.webSocketUpgrade = webSocketUpgrade;
     }
 
@@ -28,17 +25,6 @@ final class RequestLine {
 
         String[] parts = headerText.substring(0, firstLineEnd).split(" ");
         if (parts.length < 2) return null;
-
-        String target = parts[1];
-        String path = target;
-        int query = path.indexOf('?');
-        if (query >= 0) path = path.substring(0, query);
-        try {
-            // 路径里的 '+' 是字面量，先转义再解码，避免被当成空格
-            path = URLDecoder.decode(path.replace("+", "%2B"), "UTF-8");
-        } catch (Exception ignored) {
-            // 非法百分号编码时按原样路由，由后续分发决定命中或转发
-        }
 
         boolean upgrade = false;
         String[] lines = headerText.substring(firstLineEnd + 2).split("\r\n");
@@ -50,6 +36,6 @@ final class RequestLine {
             if (name.equals("upgrade") && value.contains("websocket")) upgrade = true;
         }
 
-        return new RequestLine(parts[0], target, path, upgrade);
+        return new RequestLine(parts[0], parts[1], upgrade);
     }
 }

@@ -33,8 +33,8 @@ import java.util.Map;
  * 悬浮窗：应用启动后的默认入口。
  *
  * 长按人物打开「悬浮设置」（大小调整 / 返回界面 / 语音通话 / 文本对话），
- * 双击人物截取当前屏幕，拖动移动位置；文本对话打开后可显示输入框与发送按钮，
- * 两个组件各自受设置页开关控制。状态只通过文字与文字颜色表达，不绘制边框。
+ * 双击人物截取当前屏幕，拖动移动位置。文本对话开启后显示输入条，
+ * 其中发送按钮可在设置页单独隐藏。状态只通过文字与文字颜色表达，不绘制边框。
  */
 final class FloatingVoiceWindow {
 
@@ -256,7 +256,7 @@ final class FloatingVoiceWindow {
         textParams.topMargin = dp(6);
         container.addView(textBar, textParams);
 
-        interactive = textMode && hasTextComponents();
+        interactive = textMode;
         params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -393,22 +393,12 @@ final class FloatingVoiceWindow {
 
     private void updateTextBarVisibility() {
         if (textBar == null) return;
-        boolean visible = textMode && hasTextComponents();
-        textBar.setVisibility(visible ? View.VISIBLE : View.GONE);
-        if (input != null) {
-            // 输入框常驻：关闭它会让面板里的「文本对话」直接不可用
-            input.setVisibility(View.VISIBLE);
-        }
+        textBar.setVisibility(textMode ? View.VISIBLE : View.GONE);
         if (sendButton != null) {
             sendButton.setVisibility(UserConfig.floatSendVisible(context) ? View.VISIBLE : View.GONE);
         }
-        if (!visible) hideKeyboard();
+        if (!textMode) hideKeyboard();
         applyWindowFlags();
-    }
-
-    private boolean hasTextComponents() {
-        // 输入框始终存在，文本对话始终可用；发送按钮可以单独隐藏
-        return true;
     }
 
     /** 设置页改动开关后立即生效；开启文本对话时同步刷新窗口焦点能力。 */
@@ -783,9 +773,8 @@ final class FloatingVoiceWindow {
 
     private void applyWindowFlags() {
         if (container == null || params == null || windowManager == null) return;
-        boolean next = textMode && hasTextComponents();
-        if (next == interactive && params.flags == windowFlags()) return;
-        interactive = next;
+        if (textMode == interactive && params.flags == windowFlags()) return;
+        interactive = textMode;
         params.flags = windowFlags();
         applySoftInputMode();
         try {

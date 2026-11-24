@@ -38,11 +38,9 @@ async function init() {
     if (!(await window.waitForLunarShared())) return;
     loadTheme();
     setupThemeToggle();
-    loadVoiceAutoPlay();
     await initUserName();
     await loadCharacterRenderer();
     await setupRendererChoices();
-    setupVoiceToggle();
     setupTabEvents();
     setupSearchEvents();
     setupDragEvents();
@@ -67,6 +65,10 @@ async function init() {
     updateUserJumpState();
     updateEmptyState();
     connectWebSocket();
+    // 页面重新可见时按游标补拉一次历史；仅内存游标，不写本地缓存
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) loadPersistedMessages();
+    });
     window.addEventListener('beforeunload', cleanup);
 }
 

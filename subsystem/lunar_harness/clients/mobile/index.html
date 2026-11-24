@@ -7,20 +7,7 @@
 	<meta name="theme-color" content="#eef6fd">
 	<title>『 星月智能 』前端群聊</title>
 	<link rel="icon" type="image/x-icon" href="/assets/icon/icon.ico">
-	<script>
-		// 响应式布局：页面尺寸恢复大屏时，自动切回电脑端 UI
-		(function () {
-			var MOBILE_BREAKPOINT = 768;
-			function checkViewport() {
-				if (window.innerWidth > MOBILE_BREAKPOINT) {
-					window.removeEventListener('resize', checkViewport);
-					window.location.replace('/');
-				}
-			}
-			checkViewport();
-			window.addEventListener('resize', checkViewport);
-		})();
-	</script>
+	<!-- 移动端入口固定为 /mobile/：不再按页面宽度跳回桌面端；桌面端只允许本机 WebView 打开 -->
 	<!-- 标准样式库 -->
 	<link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
 	<link rel="stylesheet" href="/assets/multimedia_preview/styles.css">

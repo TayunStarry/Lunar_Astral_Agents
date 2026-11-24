@@ -52,7 +52,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -69,9 +68,9 @@ import java.util.regex.Pattern;
 /**
  * 原生消息界面（纯安卓，不含 WebView）。
  *
- * 数据链路与网页端完全一致：
- * - 历史：GET /file/read/database/messages.json
- * - 实时：/ws?channel=message-terminal
+ * 数据链路与网页端一致：
+ * - 历史：GET /chat/history?since=&limit=（服务端游标增量，仅补拉新增记录）
+ * - 实时：/ws?channel=message-terminal（仅页面可见时保持连接）
  * - 发送：POST /write/message（文本前缀 + 图片 / 视频 / 文件信封）
  * 所有请求经本地容器转发，因此局域网与远程桥接共用同一套实现。
  */
@@ -81,7 +80,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private static final int REQUEST_PICK_IMAGE = 2001;
     private static final int REQUEST_PICK_VIDEO = 2002;
     private static final int REQUEST_PICK_FILE = 2003;
-    private static final int HISTORY_LIMIT = ChatStore.MAX_MESSAGES;
     private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
     /** 输入框光标前最近的 @ 提及 token。 */
     private static final Pattern MENTION_TOKEN = Pattern.compile("(?:^|\\s)@([^\\s@]*)$");
@@ -116,11 +114,15 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     private RelayWs channel;
     private boolean destroyed;
+    /** 页面可见时才保持实时通道，避免与悬浮会话重复订阅同一条频道。 */
+    private boolean pageActive;
     private long reconnectDelay = 2000;
     /** 上次增量拉取时间：打开/回到前台时节流，避免重复请求。 */
     private long lastIncrementalAt;
     private MediaPlayer player;
     private File playingFile;
+    /** 每次开播/停止递增，用于丢弃已经过期的异步播放任务，保证同一时刻只有一个播放器。 */
+    private long audioSeq;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -136,7 +138,22 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             if (changed && !destroyed) adapter.invalidateAvatars();
         });
         loadHistory();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // 只有页面可见时才占用 message-terminal 频道；进入悬浮窗后由 FloatingSession 独占
+        pageActive = true;
+        reconnectDelay = 2000;
         connectChannel();
+    }
+
+    @Override
+    protected void onStop() {
+        pageActive = false;
+        closeChannel();
+        super.onStop();
     }
 
     @Override
@@ -584,8 +601,12 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         lastIncrementalAt = System.currentTimeMillis();
         io.execute(() -> {
             List<ChatMessage> cached = store.load();
-            // 本地缓存丢失但游标还在时，先从最新 48 条重新建立缓存
-            if (cached.isEmpty() && store.serverCursor() > 0) store.resetServerCursor();
+            // 缓存丢失或落后于游标（例如上次落盘失败）时清空游标，用最新 48 条重建，
+            // 避免从更新的游标继续增量而跳过中间记录。
+            long cursor = store.serverCursor();
+            if (cursor > 0 && latestTimestamp(cached) < cursor) {
+                store.resetServerCursor();
+            }
             preloadHistoryImages(cached, 1200);
             if (!cached.isEmpty()) {
                 final List<ChatMessage> snapshot = cached;
@@ -596,6 +617,14 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             }
             pullIncremental();
         });
+    }
+
+    private static long latestTimestamp(List<ChatMessage> messages) {
+        long latest = 0;
+        for (ChatMessage message : messages) {
+            if (message.timestamp > latest) latest = message.timestamp;
+        }
+        return latest;
     }
 
     /** 打开页面或回到前台时拉取一次增量；force 用于手动刷新。 */
@@ -650,7 +679,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     private JSONObject fetchHistory(long since) throws IOException, JSONException {
         String body = gateway.getString("/chat/history?since=" + since
-                + "&limit=" + HISTORY_LIMIT);
+                + "&limit=" + ChatStore.MAX_MESSAGES);
         return new JSONObject(body);
     }
 
@@ -702,8 +731,9 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private void applyHistory(List<ChatMessage> incoming) {
         boolean follow = nearBottom();
         List<ChatMessage> merged = mergeUnique(new ArrayList<>(adapter.items()), incoming);
-        if (merged.size() > HISTORY_LIMIT) {
-            merged = new ArrayList<>(merged.subList(merged.size() - HISTORY_LIMIT, merged.size()));
+        if (merged.size() > ChatStore.MAX_MESSAGES) {
+            merged = new ArrayList<>(merged.subList(
+                    merged.size() - ChatStore.MAX_MESSAGES, merged.size()));
         }
         adapter.submit(merged);
         updateEmpty();
@@ -749,7 +779,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     // ==== 实时通道 ====
 
     private void connectChannel() {
-        if (destroyed || channel != null) return;
+        if (destroyed || !pageActive || channel != null) return;
         String url = gateway.wsUrl("/ws?channel=message-terminal");
         if (url == null) {
             scheduleReconnect();
@@ -801,7 +831,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     private void scheduleReconnect() {
-        if (destroyed) return;
+        if (destroyed || !pageActive) return;
         long delay = reconnectDelay;
         reconnectDelay = Math.min(reconnectDelay * 2, 30000);
         listView.postDelayed(this::connectChannel, delay);
@@ -853,8 +883,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         if (content.isEmpty() && audio.isEmpty()) return;
         ChatMessage message = ChatMessage.assistantText(content, data.optString("sender", ""), audio, auto);
         appendLive(message);
-        // 悬浮会话运行期间由它独占 TTS；聊天页不再重复播放，避免两套播放器叠音
-        if (!audio.isEmpty() && !FloatingSession.isActive()) playAudio(audio);
+        // 聊天记录页不自动朗读：TTS 自动播放只由悬浮窗负责，这里仅保留音频供手动重播
         if (!auto) {
             subtitle.setText(defaultSubtitle());
         }
@@ -868,7 +897,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         for (int index = 0; index < images.length(); index++) {
             String raw = images.optString(index, "");
             if (raw.isEmpty()) continue;
-            appendLive(ChatMessage.image(resolveMediaUrl(raw), sticker ? "表情包" : "图片", sticker));
+            appendLive(ChatMessage.image(MessageAdapter.resolveMediaUrl(raw),
+                    sticker ? "表情包" : "图片", sticker));
         }
     }
 
@@ -946,10 +976,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         // 用户正在翻旧记录时不强行拉回底部；本来就在底部附近才平滑跟随
         if (follow) scrollToBottom(true);
         persistHistory();
-    }
-
-    private void scrollToBottom() {
-        scrollToBottom(false);
     }
 
     private void scrollToBottom(boolean smooth) {
@@ -1386,7 +1412,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                 runOnUiThread(() -> {
                     local.status = "failed";
                     adapter.notifyDataSetChanged();
-                    Toast.makeText(ChatActivity.this, "发送失败：" + readable(e), Toast.LENGTH_SHORT).show();
+                    Toast.makeText(ChatActivity.this, "发送失败：" + Io.describe(e), Toast.LENGTH_SHORT).show();
                 });
             } finally {
                 for (PendingAttachment attachment : batch) {
@@ -1398,7 +1424,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     private Uploaded upload(PendingAttachment attachment) throws Exception {
-        String hash = sha256(attachment.file);
+        String hash = Io.sha256Hex(attachment.file, 16);
         String ext = extensionOf(attachment.name);
         String sniffedExt = extensionForMime(attachment.mime);
         if (sniffedExt != null) ext = sniffedExt;
@@ -1442,64 +1468,88 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     // ==== 播放与预览 ====
 
+    /**
+     * 播放一段语音。
+     *
+     * 解码 / 落盘在 io 线程完成，播放器只在主线程创建与切换；
+     * audioSeq 让「暂停/进入悬浮窗」之后到场的旧任务自动作废，避免与悬浮窗 TTS 叠音。
+     */
     private void playAudio(String audio) {
         if (audio == null || audio.isEmpty()) return;
+        final long token = ++audioSeq;
         io.execute(() -> {
             try {
-                MediaPlayer next = new MediaPlayer();
-                next.setAudioAttributes(new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build());
+                String source;
                 File temp = null;
                 if (audio.startsWith("data:")) {
                     temp = writeBase64(audio.substring(audio.indexOf(',') + 1));
-                    next.setDataSource(temp.getAbsolutePath());
+                    source = temp.getAbsolutePath();
                 } else if (audio.startsWith("/") || audio.startsWith("http")) {
-                    next.setDataSource(gateway.url(audio));
+                    source = gateway.url(audio);
+                    if (source == null) throw new IOException("本地资源服务未启动");
                 } else {
                     temp = writeBase64(audio);
-                    next.setDataSource(temp.getAbsolutePath());
+                    source = temp.getAbsolutePath();
                 }
                 File finalTemp = temp;
-                // 监听器必须在 prepareAsync 之前挂好：异步准备可能先于赋值完成回调
-                next.setOnPreparedListener(MediaPlayer::start);
-                next.setOnCompletionListener(completed -> stopPlayer(completed, finalTemp));
-                next.setOnErrorListener((failed, what, extra) -> {
-                    stopPlayer(failed, finalTemp);
-                    return true;
-                });
-                runOnUiThread(() -> {
-                    stopAudio();
-                    player = next;
-                    playingFile = finalTemp;
-                });
-                next.prepareAsync();
+                runOnUiThread(() -> startPlayback(token, source, finalTemp));
             } catch (Exception e) {
                 Log.w(TAG, "语音播放失败", e);
             }
         });
     }
 
-    private void stopPlayer(MediaPlayer target, File file) {
-        try {
-            target.release();
-        } catch (RuntimeException ignored) {
-            // 已释放
+    /** 主线程：校验仍是最新请求后停掉旧播放器，再启动这一个。 */
+    private void startPlayback(long token, String source, File temp) {
+        if (token != audioSeq || destroyed) {
+            deleteTemp(temp);
+            return;
         }
-        runOnUiThread(() -> {
-            if (player == target) {
+        stopAudioInternal();
+        MediaPlayer next = new MediaPlayer();
+        try {
+            next.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build());
+            next.setDataSource(source);
+            player = next;
+            playingFile = temp;
+            next.setOnPreparedListener(playing -> {
+                if (player == playing) playing.start();
+            });
+            next.setOnCompletionListener(completed -> stopPlayer(completed, temp));
+            next.setOnErrorListener((failed, what, extra) -> {
+                stopPlayer(failed, temp);
+                return true;
+            });
+            next.prepareAsync();
+        } catch (Exception e) {
+            if (player == next) {
                 player = null;
                 playingFile = null;
             }
-            if (file != null) {
-                //noinspection ResultOfMethodCallIgnored
-                file.delete();
-            }
-        });
+            release(next);
+            deleteTemp(temp);
+            Log.w(TAG, "语音播放失败", e);
+        }
     }
 
-    private synchronized void stopAudio() {
+    private void stopPlayer(MediaPlayer target, File file) {
+        release(target);
+        if (player == target) {
+            player = null;
+            playingFile = null;
+        }
+        deleteTemp(file);
+    }
+
+    private void stopAudio() {
+        audioSeq++;
+        stopAudioInternal();
+    }
+
+    private void stopAudioInternal() {
         MediaPlayer current = player;
         player = null;
         if (current != null) {
@@ -1508,18 +1558,25 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             } catch (RuntimeException ignored) {
                 // 未开始播放
             }
-            try {
-                current.release();
-            } catch (RuntimeException ignored) {
-                // 已释放
-            }
+            release(current);
         }
         File file = playingFile;
         playingFile = null;
-        if (file != null) {
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
+        deleteTemp(file);
+    }
+
+    private static void release(MediaPlayer target) {
+        try {
+            target.release();
+        } catch (RuntimeException ignored) {
+            // 已释放
         }
+    }
+
+    private static void deleteTemp(File file) {
+        if (file == null) return;
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     private File writeBase64(String encoded) throws IOException {
@@ -1602,10 +1659,11 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private void requestFloating() {
         try {
             stopAudio();
-            // 统一经过启动加载页：白底 + 图标，避免黑屏或设置页闪烁
-            Intent intent = new Intent(this, SplashActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            // 设置页自带的白色加载页覆盖在设置界面之上，不会闪出设置内容
+            Intent intent = new Intent(this, MainActivity.class);
             intent.putExtra(MainActivity.EXTRA_ENTER_FLOATING, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             startActivity(intent);
             overridePendingTransition(0, 0);
         } catch (RuntimeException e) {
@@ -1619,11 +1677,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         if (manager != null) manager.hideSoftInputFromWindow(input.getWindowToken(), 0);
     }
 
-    private String resolveMediaUrl(String raw) {
-        if (raw.startsWith("data:") || raw.startsWith("http") || raw.startsWith("/")) return raw;
-        return "/file/read/" + raw.replaceAll("^\\.?/", "");
-    }
-
     /** 本地图片缩略图：只按预览尺寸采样，避免把整张原图读进内存。 */
     private static Bitmap decodeThumbnail(File file) {
         BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -1634,23 +1687,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         while (bounds.outWidth / (sample * 2) >= 320) sample *= 2;
         options.inSampleSize = sample;
         return BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-    }
-
-    private static String sha256(File file) throws Exception {
-        MessageDigest digest = MessageDigest.getInstance("SHA-256");
-        try (InputStream in = new java.io.FileInputStream(file)) {
-            byte[] buffer = new byte[64 * 1024];
-            int count;
-            while ((count = in.read(buffer)) >= 0) {
-                digest.update(buffer, 0, count);
-            }
-        }
-        byte[] result = digest.digest();
-        StringBuilder builder = new StringBuilder(result.length * 2);
-        for (byte value : result) {
-            builder.append(String.format(Locale.ROOT, "%02x", value));
-        }
-        return builder.substring(0, 16);
     }
 
     private static String extensionOf(String name) {
@@ -1710,11 +1746,6 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             default:
                 return null;
         }
-    }
-
-    private static String readable(Exception error) {
-        String message = error.getMessage();
-        return message == null || message.isEmpty() ? error.getClass().getSimpleName() : message;
     }
 
     private static final class PendingAttachment {
