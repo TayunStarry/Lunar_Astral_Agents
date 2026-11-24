@@ -21,7 +21,7 @@ func TestStatsScreenMergesFrontendSection(t *testing.T) {
 	out := m.View()
 	for _, want := range []string{
 		"运行状态", "前端窗口", "[1] 前端群聊",
-		"● 在线", "桌面操作智能体", "总上下文", "输入", "输出",
+		"● 在线", "桌面操作智能体", "调用总量", "总输入量", "输入速度", "总输出量", "输出速度",
 		"局域共享", "后端端口", "代理端口",
 	} {
 		if !strings.Contains(out, want) {

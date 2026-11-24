@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <limits>
@@ -204,6 +205,10 @@ struct StreamBridge {
 
     bool degraded = false;
 
+    // 首个生成片段到达的时间，用于统计首 token 延迟。
+    std::chrono::steady_clock::time_point first_emit;
+    bool                                  has_first_emit = false;
+
     bool forward(int32_t kind, const std::string & piece) const {
         if (sink == nullptr || piece.empty()) {
             return true;
@@ -218,6 +223,10 @@ int32_t bridge_emit(uint32_t /*ctx_id*/, int32_t /*kind*/, const void * data,
     auto * b = static_cast<StreamBridge *>(user);
     if (b == nullptr || data == nullptr || len <= 0) {
         return 0;
+    }
+    if (!b->has_first_emit) {
+        b->has_first_emit = true;
+        b->first_emit     = std::chrono::steady_clock::now();
     }
     const std::string piece(static_cast<const char *>(data), static_cast<size_t>(len));
     b->raw += piece;
@@ -399,18 +408,24 @@ bool b64_decode(const std::string & in, std::vector<uint8_t> & out) {
 
 namespace ht {
 
-bool decode_tokens(llama_context * ctx, const std::vector<llama_token> & tokens) {
+bool decode_tokens_from(llama_context * ctx, const std::vector<llama_token> & tokens,
+                        llama_pos n_start) {
+    if (n_start < 0 || static_cast<size_t>(n_start) >= tokens.size()) {
+        return true;
+    }
+    const size_t begin = static_cast<size_t>(n_start);
     const int32_t nb = static_cast<int32_t>(llama_n_batch(ctx));
     llama_batch batch = llama_batch_init(nb, 0, 1);
-    const int32_t total = static_cast<int32_t>(tokens.size());
+    // 前缀已在 KV 中，只解码 tokens[n_start..]，位置从 n_start 开始。
+    const int32_t total = static_cast<int32_t>(tokens.size() - begin);
 
     bool ok = true;
     for (int32_t off = 0; off < total; off += nb) {
         const int32_t m = std::min(nb, total - off);
         batch.n_tokens = m;
         for (int32_t i = 0; i < m; ++i) {
-            batch.token[i]    = tokens[static_cast<size_t>(off + i)];
-            batch.pos[i]      = off + i;
+            batch.token[i]    = tokens[begin + static_cast<size_t>(off + i)];
+            batch.pos[i]      = n_start + off + i;
             batch.n_seq_id[i] = 1;
             batch.seq_id[i][0] = 0;
             batch.logits[i]   = (off + i == total - 1) ? 1 : 0;
@@ -422,6 +437,76 @@ bool decode_tokens(llama_context * ctx, const std::vector<llama_token> & tokens)
     }
     llama_batch_free(batch);
     return ok;
+}
+
+bool decode_tokens(llama_context * ctx, const std::vector<llama_token> & tokens) {
+    return decode_tokens_from(ctx, tokens, 0);
+}
+
+// 图片请求的预填充：从 n_past 处继续，跳过已经在 KV 中的文本 token；
+// 图片 chunk 仍交给 mtmd 编码后按 embedding 解码。
+// 与 mtmd_helper_eval_chunks 的唯一差别是支持从任意位置恢复，因此不能直接复用它。
+int32_t eval_mm_chunks_from(mtmd_context * mctx, llama_context * ctx,
+                            const mtmd_input_chunks * chunks,
+                            llama_pos n_past, llama_pos * out_n_past) {
+    const size_t n_chunks = mtmd_input_chunks_size(chunks);
+    if (n_chunks == 0) {
+        *out_n_past = n_past;
+        return HT_OK;
+    }
+    const int32_t nb = static_cast<int32_t>(llama_n_batch(ctx));
+    llama_pos chunk_start = 0; // chunk 从位置 0 起连续排布
+    llama_pos cursor      = n_past;
+    for (size_t i = 0; i < n_chunks; ++i) {
+        const mtmd_input_chunk * chunk = mtmd_input_chunks_get(chunks, i);
+        const bool last = i + 1 == n_chunks;
+        if (mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_TEXT) {
+            size_t n = 0;
+            const llama_token * tk = mtmd_input_chunk_get_tokens_text(chunk, &n);
+            if (tk == nullptr) {
+                return HT_ERR_INTERNAL;
+            }
+            const llama_pos end = chunk_start + static_cast<llama_pos>(n);
+            if (end <= cursor) {
+                // 整段文本已在 KV 中
+                chunk_start = end;
+                continue;
+            }
+            const size_t skip  = static_cast<size_t>(cursor - chunk_start);
+            const size_t total = n - skip;
+            llama_batch batch = llama_batch_init(nb, 0, 1);
+            bool ok = true;
+            for (size_t off = 0; off < total && ok; off += static_cast<size_t>(nb)) {
+                const size_t m = std::min(static_cast<size_t>(nb), total - off);
+                batch.n_tokens = static_cast<int32_t>(m);
+                for (size_t j = 0; j < m; ++j) {
+                    const size_t idx   = skip + off + j;
+                    batch.token[j]     = tk[idx];
+                    batch.pos[j]       = chunk_start + static_cast<llama_pos>(idx);
+                    batch.n_seq_id[j]  = 1;
+                    batch.seq_id[j][0] = 0;
+                    batch.logits[j]    = (last && off + j + 1 == total) ? 1 : 0;
+                }
+                ok = llama_decode(ctx, batch) == 0;
+            }
+            llama_batch_free(batch);
+            if (!ok) {
+                return HT_ERR_BACKEND;
+            }
+            cursor      = end;
+            chunk_start = end;
+        } else {
+            llama_pos next = cursor;
+            if (mtmd_helper_eval_chunk_single(mctx, ctx, chunk, cursor, 0, nb,
+                                              last, &next) != 0) {
+                return HT_ERR_BACKEND;
+            }
+            cursor      = next;
+            chunk_start = next;
+        }
+    }
+    *out_n_past = cursor;
+    return HT_OK;
 }
 
 bool parse_sampling(const nlohmann::json & req, SamplingParams & out) {
@@ -588,7 +673,8 @@ int32_t generate(llama_context * ctx, const llama_vocab * vocab,
                  ht_stream_cb cb, uint32_t ctx_id, void * user,
                  std::string & text, int32_t & n_generated, std::string & stop_reason,
                  bool backend_sampling, bool fast_backend,
-                 std::vector<llama_token> * out_tokens) {
+                 std::vector<llama_token> * out_tokens,
+                 std::vector<llama_token> * kv_tokens) {
     text.clear();
     n_generated = 0;
     stop_reason = "length";
@@ -765,6 +851,10 @@ int32_t generate(llama_context * ctx, const llama_vocab * vocab,
             return HT_ERR_BACKEND;
         }
         ++n_past;
+        // 只记录真正写入 KV 的 token，保证快照 token 与 KV 位置一一对应。
+        if (kv_tokens != nullptr) {
+            kv_tokens->push_back(token);
+        }
     }
     return HT_OK;
 }
@@ -812,7 +902,8 @@ static int32_t generate_spec(Handle * h, llama_sampler * main_sampler,
                              ht_stream_cb cb, uint32_t ctx_id, void * user,
                              std::string & text, int32_t & n_generated,
                              std::string & stop_reason,
-                             int32_t & accepted_total, int32_t & proposed_total) {
+                             int32_t & accepted_total, int32_t & proposed_total,
+                             std::vector<llama_token> * kv_tokens) {
     text.clear();
     n_generated = 0;
     stop_reason = "length";
@@ -999,6 +1090,13 @@ static int32_t generate_spec(Handle * h, llama_sampler * main_sampler,
                 return HT_ERR_BACKEND;
             }
             n_past = sync_pos + 1;
+            // 被接受的草稿 + 纠正 token 已经写入主模型 KV，同步记入快照序列。
+            if (kv_tokens != nullptr) {
+                for (int32_t i = 0; i < accepted; ++i) {
+                    kv_tokens->push_back(proposed[static_cast<size_t>(i)]);
+                }
+                kv_tokens->push_back(correction);
+            }
             main_logits = llama_get_logits_ith(h->ctx, -1);
             draft_logits = llama_get_logits_ith(h->draft_ctx, -1);
             if (main_logits == nullptr || draft_logits == nullptr) {
@@ -1011,6 +1109,11 @@ static int32_t generate_spec(Handle * h, llama_sampler * main_sampler,
                 stop_reason = "eog";
             }
             n_past = sync_pos;
+            if (kv_tokens != nullptr) {
+                for (int32_t i = 0; i < accepted; ++i) {
+                    kv_tokens->push_back(proposed[static_cast<size_t>(i)]);
+                }
+            }
             break;
         }
     }
@@ -1029,7 +1132,8 @@ static int32_t generate_spec_mtp(Handle * h, llama_sampler * main_sampler,
                                  ht_stream_cb cb, uint32_t ctx_id, void * user,
                                  std::string & text, int32_t & n_generated,
                                  std::string & stop_reason,
-                                 int32_t & accepted_total, int32_t & proposed_total) {
+                                 int32_t & accepted_total, int32_t & proposed_total,
+                                 std::vector<llama_token> * kv_tokens) {
     text.clear();
     n_generated = 0;
     stop_reason = "length";
@@ -1175,6 +1279,9 @@ static int32_t generate_spec_mtp(Handle * h, llama_sampler * main_sampler,
                 return HT_ERR_BACKEND;
             }
             ++n_past;
+            if (kv_tokens != nullptr) {
+                kv_tokens->push_back(sampled);
+            }
             const float * lg = llama_get_logits_ith(h->ctx, -1);
             const float * hn = llama_get_embeddings_nextn_ith(h->ctx, -1);
             if (lg == nullptr || hn == nullptr) {
@@ -1258,6 +1365,12 @@ static int32_t generate_spec_mtp(Handle * h, llama_sampler * main_sampler,
         // 保留 [sampled, 已接受草稿] 的 KV，丢掉被拒绝的草稿位置。
         n_past += 1 + accepted;
         llama_memory_seq_rm(llama_get_memory(h->ctx), 0, n_past, -1);
+        if (kv_tokens != nullptr) {
+            kv_tokens->push_back(sampled);
+            for (int32_t i = 0; i < accepted; ++i) {
+                kv_tokens->push_back(proposed[static_cast<size_t>(i)]);
+            }
+        }
 
         sampled = next_tok;
     }
@@ -1451,6 +1564,41 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
             return HT_ERR_ARG;
         }
     }
+
+    // 图片请求先按 chunk 分词：既用于确定可复用的文本前缀边界（首图之前），
+    // 也供后面的预填充直接使用。首图之后的 KV 取决于像素，token 相同不代表
+    // 内容相同，因此只有首图之前的文本参与跨请求复用。
+    struct ChunksHolder {
+        mtmd_input_chunks * p = nullptr;
+        ~ChunksHolder() {
+            if (p != nullptr) {
+                mtmd_input_chunks_free(p);
+            }
+        }
+    } img_chunks;
+    std::vector<llama_token> img_prefix;
+    if (has_images) {
+        mtmd_input_text input{prompt.c_str(), prompt.size(), true, true};
+        img_chunks.p = mtmd_input_chunks_init();
+        std::vector<const mtmd_bitmap *> bmps(images.begin(), images.end());
+        const int32_t rc = mtmd_tokenize(h->mctx, img_chunks.p, &input,
+                                         bmps.data(), bmps.size());
+        if (rc != 0) {
+            set_error("ht_chat: 图片 tokenize 失败（code=%d）", rc);
+            return HT_ERR_ARG;
+        }
+        for (size_t i = 0; i < mtmd_input_chunks_size(img_chunks.p); ++i) {
+            const mtmd_input_chunk * chunk = mtmd_input_chunks_get(img_chunks.p, i);
+            if (mtmd_input_chunk_get_type(chunk) != MTMD_INPUT_CHUNK_TYPE_TEXT) {
+                break;
+            }
+            size_t n = 0;
+            const llama_token * tk = mtmd_input_chunk_get_tokens_text(chunk, &n);
+            if (tk != nullptr && n > 0) {
+                img_prefix.insert(img_prefix.end(), tk, tk + n);
+            }
+        }
+    }
     if (!has_images) {
         // 模板渲染的提示词自带 BOS 时不能再由分词器补一次，否则模型会立刻 EOG。
         bool add_special = true;
@@ -1547,33 +1695,71 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
         ~OwnedSampler() { if (s != nullptr) llama_sampler_free(s); }
     } owned_sampler{sampler_owned ? sampler : nullptr};
 
-    llama_memory_seq_rm(llama_get_memory(h->ctx), 0, -1, -1);
-    if (spec_active) {
+    const auto prefill_start = std::chrono::steady_clock::now();
+
+    // 按 cache_key 复用提示词前缀：同一智能体的系统提示词与工具 Schema 稳定，
+    // 命中时只解码后缀；未命中或缓存关闭时回退全量 prefill。
+    std::string cache_key;
+    htjson::get_string(req, "cache_key", cache_key);
+    ht::KvPrefixCache & kv_cache = h->kv_prefix_cache;
+
+    llama_pos n_past = 0;
+    size_t cached_tokens = 0;
+    bool prefix_ready = false;
+    if (kv_cache.enabled() && !cache_key.empty()) {
+        // 文本请求按完整 token 前缀复用；图片请求只能复用到首图之前。
+        const std::vector<llama_token> & incoming = has_images ? img_prefix : tokens;
+        std::vector<llama_token> prefix;
+        if (!incoming.empty() || !has_images) {
+            if (kv_cache.active_key() == cache_key) {
+                prefix = kv_cache.active_tokens();
+                prefix_ready = true;
+            } else if (kv_cache.load(h->ctx, cache_key, prefix)) {
+                prefix_ready = true;
+            }
+        }
+        if (prefix_ready) {
+            size_t common = ht::common_prefix_len(prefix, incoming);
+            // 纯文本全量命中时要重算最后一个 token，否则本次请求没有可用 logits；
+            // 图片请求的公共前缀天然止于首图，图片 chunk 会从该位置开始解码。
+            if (!has_images && common == incoming.size()) {
+                common = incoming.empty() ? 0 : incoming.size() - 1;
+            }
+            llama_memory_seq_rm(llama_get_memory(h->ctx), 0,
+                                static_cast<llama_pos>(common), -1);
+            n_past        = static_cast<llama_pos>(common);
+            cached_tokens = common;
+        }
+    }
+    if (!prefix_ready) {
+        kv_cache.clear_active();
+        llama_memory_seq_rm(llama_get_memory(h->ctx), 0, -1, -1);
+        n_past = 0;
+    } else if (has_images) {
+        // 图片请求解码后 seq 0 的内容无法用 token 序列表达，
+        // 撤销「活动上下文」声明，后续请求一律走快照恢复。
+        kv_cache.clear_active();
+    }
+    if (spec_active && !h->draft_is_mtp) {
         llama_memory_seq_rm(llama_get_memory(h->draft_ctx), 0, -1, -1);
     }
 
-    llama_pos n_past = 0;
+    // 本次请求实际写入 seq 0 的完整 token 序列：提示词 + 已解码的生成 token。
+    // 生成中断时它仍是实际 KV 的前缀，恢复时按公共前缀裁剪即可。
+    std::vector<llama_token> kv_tokens;
+
     if (has_images) {
-        mtmd_input_text input{prompt.c_str(), prompt.size(), true, true};
-        mtmd_input_chunks * chunks = mtmd_input_chunks_init();
-        std::vector<const mtmd_bitmap *> bmps(images.begin(), images.end());
-        const int32_t tk = mtmd_tokenize(
-            h->mctx, chunks, &input, bmps.data(), bmps.size());
-        if (tk != 0) {
-            mtmd_input_chunks_free(chunks);
-            set_error("ht_chat: 图片 tokenize 失败（code=%d）", tk);
-            return HT_ERR_ARG;
-        }
-        const int32_t ev = mtmd_helper_eval_chunks(
-            h->mctx, h->ctx, chunks, 0, 0,
-            static_cast<int32_t>(llama_n_batch(h->ctx)), true, &n_past);
-        mtmd_input_chunks_free(chunks);
+        const int32_t ev = ht::eval_mm_chunks_from(
+            h->mctx, h->ctx, img_chunks.p, n_past, &n_past);
         if (ev != 0) {
             set_error("ht_chat: 多模态提示解码失败（code=%d）", ev);
             return HT_ERR_BACKEND;
         }
+        // 图片请求的快照只记录首图之前的文本，恢复时按它裁剪即可。
+        kv_tokens = img_prefix;
     } else {
-        if (!decode_tokens(h->ctx, tokens)) {
+        if (static_cast<size_t>(n_past) < tokens.size() &&
+            !decode_tokens_from(h->ctx, tokens, n_past)) {
             set_error("ht_chat: 提示词解码失败");
             return HT_ERR_BACKEND;
         }
@@ -1582,7 +1768,51 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
             set_error("ht_chat: draft 提示词解码失败");
             return HT_ERR_BACKEND;
         }
+        kv_tokens = tokens;
+        if (kv_cache.enabled() && !cache_key.empty()) {
+            kv_cache.set_active(cache_key, tokens);
+        }
     }
+    const size_t prompt_len = static_cast<size_t>(n_past);
+    const double prefill_ms = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - prefill_start).count();
+    // 只统计生成阶段：预填充（尤其是长上下文）与模型装载不应算进输出速度。
+    const auto gen_start = std::chrono::steady_clock::now();
+
+    // 请求结束时把 seq 0 的完整上下文写回该智能体的快照。同一智能体下一轮
+    // （例如工具结果回填）可直接从生成结束处继续，无需重算已生成 token；
+    // 快照同时会随模型卸载寄存到全局注册表，跨模型切换后仍可恢复。
+    //
+    // 图片请求的生成 token 无法与图片占用的位置对齐，只记录首图之前的文本前缀。
+    const std::vector<llama_token> * commit_prefix = has_images ? &img_prefix : &tokens;
+    struct KvSnapshotCommit {
+        ht::KvPrefixCache * cache;
+        llama_context * ctx;
+        const std::string * key;
+        const std::vector<llama_token> * prefix;
+        const std::vector<llama_token> * full;
+        bool armed;
+
+        KvSnapshotCommit(ht::KvPrefixCache * c, llama_context * x,
+                         const std::string * k,
+                         const std::vector<llama_token> * p,
+                         const std::vector<llama_token> * f, bool a)
+            : cache(c), ctx(x), key(k), prefix(p), full(f), armed(a) {}
+
+        ~KvSnapshotCommit() {
+            if (!armed || cache == nullptr) {
+                return;
+            }
+            const std::vector<llama_token> & seq =
+                full->size() > prefix->size() ? *full : *prefix;
+            if (seq.empty()) {
+                return;
+            }
+            cache->set_active(*key, seq);
+            cache->save(ctx, *key, seq);
+        }
+    } kv_commit(&kv_cache, h->ctx, &cache_key, commit_prefix, &kv_tokens,
+                kv_cache.enabled() && !cache_key.empty());
 
     // MTP 草稿不预填 prompt：它共享主模型 KV，草拟与验证都由生成函数驱动。
     if (spec_active && h->draft_is_mtp) {
@@ -1619,20 +1849,23 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
             set_error("ht_chat: 创建 draft 采样器失败");
             return HT_ERR_INTERNAL;
         }
+        // 图片请求不追踪生成 token：它们的位置与图片占用不一致。
+        std::vector<llama_token> * track = has_images ? nullptr : &kv_tokens;
         if (h->draft_is_mtp) {
             rc = generate_spec_mtp(h, sampler, draft_sampler, sp, &h->cancel, n_past,
                                    bridge_emit, 0, &bridge, text, n_gen, stop_reason,
-                                   draft_accepted, draft_proposed);
+                                   draft_accepted, draft_proposed, track);
         } else {
             rc = generate_spec(h, sampler, draft_sampler, sp, &h->cancel, n_past,
                                bridge_emit, 0, &bridge, text, n_gen, stop_reason,
-                               draft_accepted, draft_proposed);
+                               draft_accepted, draft_proposed, track);
         }
         llama_sampler_free(draft_sampler);
     } else {
         rc = ht::generate(h->ctx, h->vocab, sampler, sp, &h->cancel,
                           n_past, bridge_emit, 0, &bridge, text, n_gen, stop_reason,
-                          backend_sampling, fast_backend);
+                          backend_sampling, fast_backend, nullptr,
+                          has_images ? nullptr : &kv_tokens);
     }
     if (rc != HT_OK) {
         return rc;
@@ -1643,6 +1876,15 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     out["stop"]   = stop_reason;
     out["draft_accepted"] = draft_accepted;
     out["draft_proposed"] = draft_proposed;
+    // 上下文缓存观测：命中长度、预填充耗时与首 token 延迟。
+    out["prompt_tokens"] = prompt_len;
+    out["cached_tokens"] = cached_tokens;
+    out["prefill_ms"]    = prefill_ms;
+    out["gen_ms"]        = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - gen_start).count();
+    out["first_token_ms"] = bridge.has_first_emit
+        ? std::chrono::duration<double, std::milli>(bridge.first_emit - prefill_start).count()
+        : 0.0;
     // 正文以解析器结果为准：thought 通道与模板标记必须剥离。
     // 严格解析失败（例如输出被上下文截断）时使用最后一次成功的流式解析结果，
     // 再不行才退回原始文本。

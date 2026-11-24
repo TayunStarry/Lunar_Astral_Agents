@@ -35,8 +35,8 @@ func GetTurns() []*AgentTurn { return logbuf.GetTurns() }
 func GetTurnStoreInfo() TurnStoreInfo { return logbuf.GetTurnStoreInfo() }
 
 // RecordModelCall 入账一次模型调用
-func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, generation time.Duration, estimated bool) {
-	logbuf.RecordModelCall(promptTokens, completionTokens, cachedTokens, generation, estimated)
+func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
+	logbuf.RecordModelCall(promptTokens, completionTokens, cachedTokens, promptGeneration, generation, estimated)
 }
 
 // GetModelCallStats 返回计量数据副本

@@ -10,7 +10,7 @@ set(HT_GGML_INCLUDE "${HT_GGML_PREFIX}/include")
 set(HT_GGML_LIB     "${HT_GGML_PREFIX}/lib")
 set(HT_GGML_BIN     "${HT_GGML_PREFIX}/bin")
 
-foreach (_ggml_target ggml ggml-base ggml-cpu ggml-cuda ggml-vulkan)
+foreach (_ggml_target ggml ggml-base ggml-cpu ggml-cuda)
     if (NOT TARGET ${_ggml_target})
         add_library(${_ggml_target} SHARED IMPORTED)
         set_target_properties(${_ggml_target} PROPERTIES
@@ -22,7 +22,7 @@ foreach (_ggml_target ggml ggml-base ggml-cpu ggml-cuda ggml-vulkan)
 endforeach()
 
 set_property(TARGET ggml PROPERTY
-    INTERFACE_LINK_LIBRARIES "ggml-base;ggml-cpu;ggml-cuda;ggml-vulkan")
+    INTERFACE_LINK_LIBRARIES "ggml-base;ggml-cpu;ggml-cuda")
 
 # ggml_tensor 的 name 字段长度参与结构体布局，必须与共享 ggml 编译期一致。
 add_compile_definitions(GGML_MAX_NAME=160)

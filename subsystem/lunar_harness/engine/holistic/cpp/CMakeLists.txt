@@ -41,6 +41,7 @@ set(HT_SOURCES
     core/api.cpp
     core/model.cpp
     core/chat.cpp
+    core/kv_prefix_cache.cpp
     core/embed.cpp
     core/completion.cpp
 )

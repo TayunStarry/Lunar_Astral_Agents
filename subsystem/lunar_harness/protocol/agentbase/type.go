@@ -238,6 +238,10 @@ type Usage struct {
 	PromptCacheHitTokens int64 `json:"prompt_cache_hit_tokens,omitempty"`
 	// CachedTokens 部分服务端使用的缓存命中字段
 	CachedTokens int64 `json:"cached_tokens,omitempty"`
+	// PromptMS 引擎报告的预填充耗时（毫秒，不含模型装载）
+	PromptMS float64 `json:"prefill_ms,omitempty"`
+	// GenerationMS 引擎报告的实际生成耗时（毫秒，不含预填充与模型装载）
+	GenerationMS float64 `json:"generation_ms,omitempty"`
 }
 
 // PromptTokenDetails 输入 token 的细分

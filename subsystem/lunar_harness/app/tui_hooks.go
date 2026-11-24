@@ -109,8 +109,8 @@ func WireTUIEngineHooks() {
 
 	// 哔哩观影的模型调用也进「推理实况」，用户不用只盯着日志干等。
 	// 计量回调让这些 Go 侧调用一并计入「运行状态」的模型计量。
-	meter := func(prompt, completion, cached int64, generation time.Duration, estimated bool) {
-		console.RecordModelCall(prompt, completion, cached, generation, estimated)
+	meter := func(prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool) {
+		console.RecordModelCall(prompt, completion, cached, promptGen, generation, estimated)
 	}
 	// 网络搜索、视觉理解、文献解析、通讯桥接、互助论坛、桌面操纵与哔哩观影
 	// 的模型调用统一经 protocol/agentbase 进入实况与计量。

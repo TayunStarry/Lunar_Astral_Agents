@@ -141,6 +141,22 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 		}
 		payload[key] = value
 	}
+	// 原生引擎按智能体标识复用完整上下文 KV 快照（提示词 + 已生成 token）：
+	// 智能体互调时各自持有一份快照，返回后可从中断处继续；模型卸载时快照寄存，
+	// 切回同一模型仍能恢复。远程 HTTP 端点不下发未知字段。
+	if NativeChatEnabled() {
+		key := strings.TrimSpace(req.Agent)
+		if key == "" {
+			key = role
+		}
+		// 进程内调用不经过 payload/body，cache_key 必须随 Extra 一并交给原生实现。
+		extra := make(map[string]any, len(req.Extra)+1)
+		for k, v := range req.Extra {
+			extra[k] = v
+		}
+		extra["cache_key"] = key
+		req.Extra = extra
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return Reply{}, fmt.Errorf("序列化模型请求失败: %w", err)

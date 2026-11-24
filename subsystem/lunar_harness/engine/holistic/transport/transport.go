@@ -81,7 +81,7 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	if req.RepeatPenalty != nil {
 		payload["repeat_penalty"] = *req.RepeatPenalty
 	}
-	for _, key := range []string{"max_tokens", "n_predict", "top_k", "min_p", "seed", "presence_penalty", "frequency_penalty", "thinking", "chat_template_kwargs", "reasoning_format", "stop"} {
+	for _, key := range []string{"cache_key", "max_tokens", "n_predict", "top_k", "min_p", "seed", "presence_penalty", "frequency_penalty", "thinking", "chat_template_kwargs", "reasoning_format", "stop"} {
 		if v, ok := req.Extra[key]; ok {
 			payload[key] = v
 		}
@@ -104,11 +104,14 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	}
 
 	var out struct {
-		Text      string `json:"text"`
-		Reasoning string `json:"reasoning"`
-		Tokens    int    `json:"tokens"`
-		Stop      string `json:"stop"`
-		Prompt    int    `json:"prompt_tokens"`
+		Text      string  `json:"text"`
+		Reasoning string  `json:"reasoning"`
+		Tokens    int     `json:"tokens"`
+		Stop      string  `json:"stop"`
+		Prompt    int     `json:"prompt_tokens"`
+		Cached    int     `json:"cached_tokens"`
+		PrefillMS float64 `json:"prefill_ms"`
+		GenMS     float64 `json:"gen_ms"`
 		ToolCalls []struct {
 			ID       string `json:"id"`
 			Type     string `json:"type"`
@@ -152,6 +155,13 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 		Reasoning:    reasoning,
 		FinishReason: out.Stop,
 		ToolCalls:    calls,
+		Usage: &agentbase.Usage{
+			Prompt:               int64(out.Prompt),
+			Completion:           int64(out.Tokens),
+			PromptCacheHitTokens: int64(out.Cached),
+			PromptMS:             out.PrefillMS,
+			GenerationMS:         out.GenMS,
+		},
 	}
 	if len(calls) > 0 {
 		reply.Message = agentbase.Message{

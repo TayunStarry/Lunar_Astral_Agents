@@ -21,7 +21,7 @@ if (QWEN3_TTS_TIMING)
 endif()
 
 # --------------------------------------------------------------- 统一 ggml
-# 与 core / image / omnivoice 共用同一份共享 ggml（含 CUDA 与 Vulkan 后端）。
+# 与 core / image / omnivoice 共用同一份共享 ggml（仅 CUDA 后端）。
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ggml_external.cmake)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/llama.cpp/vendor/nlohmann"

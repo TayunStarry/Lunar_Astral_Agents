@@ -12,11 +12,10 @@ package life
 
 import (
 	"context"
-	"path/filepath"
+	"errors"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/agents/Vision"
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/resource"
@@ -67,6 +66,17 @@ func trimEmojiCandidates(ctx context.Context, store *memory.Store, samples [][]f
 		}
 		description, err := describeMemeCandidate(candidate.Rel)
 		if err != nil {
+			// 本体已经不在本地：下一轮再解读也不会成功，直接丢弃候选并删除这条记忆，
+			// 不让一条坏记录一直挂在队列里反复重试。
+			if errors.Is(err, resource.ErrSourceNotFound) {
+				if dropErr := store.DropEmojiCandidate(candidate.ID); dropErr != nil {
+					logger.Warn(Module, "[生活] 丢弃表情包候选失败: %v", dropErr)
+				} else {
+					dropped++
+					logger.Warn(Module, "[生活] 表情包本体不存在，已删除候选: %s", candidate.Rel)
+				}
+				continue
+			}
 			// 视觉解读失败属于可重试状态：候选保留到下一轮
 			logger.Warn(Module, "[生活] 表情包候选解读失败，保留待下轮: %v", err)
 			continue
@@ -115,11 +125,14 @@ func trimEmojiLibrary(store *memory.Store, samples [][]float32) int {
 }
 
 // describeMemeCandidate 为候选本体生成视觉描述（优先复用资源目录里的既有描述）。
+//
+// Source 用「相对 LocalDir 的路径」交给 Admit，由它自行拼 LocalDir 并做穿越校验；
+// 这里若先拼一次再传进去，LocalDir 是相对路径（默认 local_data）时会被拼成
+// local_data/local_data/...，本体明明存在也会被判成「本地来源不存在」。
 func describeMemeCandidate(rel string) (string, error) {
-	abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(rel))
 	result, err := resource.Admit(resource.AdmitInput{
 		SourceKind: resource.SourceKindPath,
-		Source:     abs,
+		Source:     rel,
 		Origin:     resource.OriginEngineTemp,
 		KindHint:   resource.KindImage,
 	})

@@ -273,6 +273,10 @@ func (s *Scheduler) unloadIdle() {
 
 // ParamsJSON 把模型配置编码为原生层加载参数。
 func ParamsJSON(m hconfig.Model) (string, error) {
+	kvPrefixMB := hconfig.DefaultKVPrefixCacheMB
+	if m.KVPrefixCacheMB != nil {
+		kvPrefixMB = *m.KVPrefixCacheMB
+	}
 	p := map[string]any{
 		"model_path":  m.Model,
 		"mmproj_path": m.MMProj,
@@ -289,6 +293,9 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		"embedding":   m.Embedding,
 		"pooling":     m.Pooling,
 		"seed":        m.Sampling.Seed,
+
+		"spec_draft_max":     m.SpecDraftMax,
+		"kv_prefix_cache_mb": kvPrefixMB,
 		// 图像生成专属
 		"vae":     m.VAE,
 		"clip_l":  m.ClipL,

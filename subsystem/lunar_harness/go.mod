@@ -15,13 +15,10 @@ require (
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018
 	github.com/lxn/win v0.0.0-20210218163916-a377121e959e
 	github.com/mattn/go-sqlite3 v1.14.44
-	github.com/mozillazg/go-pinyin v0.21.0
 	github.com/muesli/termenv v0.16.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/u2takey/ffmpeg-go v0.5.0
 	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
-	github.com/yalue/onnxruntime_go v1.36.0
-	github.com/yanyiwu/gojieba v1.4.7
 	golang.org/x/image v0.0.0-20211028202545-6944b10bf410
 	golang.org/x/sys v0.47.0
 	golang.org/x/text v0.25.0

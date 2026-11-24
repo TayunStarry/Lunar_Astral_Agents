@@ -62,8 +62,12 @@ func (m appModel) statsOverviewBody(w int, s Snapshot) []string {
 
 // statsModelBody 模型计量面板内容：标签 / 数值 / 单位三列，数值右对齐。
 //
-// 输入与输出拆成独立行（原先挤在「总上下文」一行里，长短不一的数字互相推挤），
-// 也不再给输入/输出分别上蓝、粉两色——同一张表里只有一种数值色更易扫读。
+// 行序按「先看清总量、再分别看输入与输出」分组：调用汇总（次数 / 总量 / 平均消耗），
+// 然后是输入四行（总量 / 速度 / 峰值 / 平均）与输出四行（总量 / 速度 / 峰值 / 平均）。
+// 输入与输出速度都以 token/s 计，但输入速度只算实际解码的预填充 token。
+//
+// 缓存命中率只保留在计量数据里（输入速度要用），不再上屏：这个口径下数值长期偏低，
+// 摆在界面上只会让人误读成引擎没在复用上下文。
 func statsModelBody(w int, stats ModelCallStats) []string {
 	const labelW = 8
 	rows := []struct {
@@ -72,13 +76,14 @@ func statsModelBody(w int, stats ModelCallStats) []string {
 		unit  string
 	}{
 		{"调用次数", thousands(stats.Calls), "次"},
-		{"总上下文", thousands(stats.Total()), "token"},
-		{"输入", thousands(stats.PromptTokens), "token"},
-		{"输出", thousands(stats.CompletionTokens), "token"},
-		{"平均速度", fmt.Sprintf("%.1f", stats.SpeedTokensPerSec()), "token/s"},
-		{"缓存命中", fmt.Sprintf("%.1f", stats.CacheHitRate()*100), "%"},
+		{"调用总量", thousands(stats.Total()), "token"},
+		{"平均消耗", fmt.Sprintf("%.0f", stats.AvgPerCall()), "token"},
+		{"总输入量", thousands(stats.PromptTokens), "token"},
+		{"输入速度", fmt.Sprintf("%.1f", stats.InputSpeedTokensPerSec()), "token/s"},
 		{"峰值输入", thousands(stats.MaxPromptTokens), "token"},
 		{"平均输入", fmt.Sprintf("%.0f", stats.AvgContext()), "token"},
+		{"总输出量", thousands(stats.CompletionTokens), "token"},
+		{"输出速度", fmt.Sprintf("%.1f", stats.SpeedTokensPerSec()), "token/s"},
 		{"峰值输出", thousands(stats.MaxCompletionTokens), "token"},
 		{"平均输出", fmt.Sprintf("%.0f", stats.AvgCompletionPerCall()), "token"},
 	}

@@ -15,7 +15,7 @@ endif()
 add_compile_definitions(_CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
 
 # --------------------------------------------------------------- 统一 ggml
-# 与 core / image / qwen 共用同一份共享 ggml（含 CUDA 与 Vulkan 后端）。
+# 与 core / image / qwen 共用同一份共享 ggml（仅 CUDA 后端）。
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/ggml_external.cmake)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/llama.cpp/vendor/nlohmann"

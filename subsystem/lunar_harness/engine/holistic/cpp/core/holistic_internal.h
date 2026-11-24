@@ -6,6 +6,7 @@
 
 #include "llama.h"
 #include "ggml.h"
+#include "kv_prefix_cache.h"
 #include "nlohmann/json.hpp"
 
 #include <atomic>
@@ -41,6 +42,9 @@ struct ModelParams {
     std::string pooling   = "mean";
 
     int32_t spec_draft_max = 2;
+
+    // 按 cache_key 保存完整上下文 KV 快照的内存上限（MiB），0 表示关闭。
+    int32_t kv_prefix_cache_mb = 1024;
 
     uint32_t seed = LLAMA_DEFAULT_SEED;
 };
@@ -90,6 +94,10 @@ struct ht_handle {
     bool            cached_sampler_attached = false;
     bool            has_cached_sampler = false;
     ht::SamplerKey  cached_sampler_key;
+
+    // 跨请求、跨模型切换的上下文快照；卸载时寄存到全局注册表。
+    ht::KvPrefixCache kv_prefix_cache;
+    std::string       kv_fingerprint;
 
     std::mutex        mu;
     std::atomic<bool> cancel{false};
@@ -146,6 +154,9 @@ bool tokenize_text(const llama_vocab * vocab, const std::string & text,
                    std::vector<llama_token> & out);
 
 // 把 token 序列写入 KV 并只取最后一个位置的 logits。
+// n_start 为写入起始位置，用于复用已有前缀。
+bool decode_tokens_from(llama_context * ctx, const std::vector<llama_token> & tokens,
+                        llama_pos n_start);
 bool decode_tokens(llama_context * ctx, const std::vector<llama_token> & tokens);
 
 // 自由生成循环。n_past 为已写入 KV 的位置数，成功时更新。
@@ -157,7 +168,8 @@ int32_t generate(llama_context * ctx, const llama_vocab * vocab,
                  ht_stream_cb cb, uint32_t ctx_id, void * user,
                  std::string & text, int32_t & n_generated, std::string & stop_reason,
                  bool backend_sampling, bool fast_backend,
-                 std::vector<llama_token> * out_tokens = nullptr);
+                 std::vector<llama_token> * out_tokens = nullptr,
+                 std::vector<llama_token> * kv_tokens = nullptr);
 
 // 引擎实现
 int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,

@@ -37,6 +37,9 @@ const (
 	BackendCPU    = "cpu"
 )
 
+// DefaultKVPrefixCacheMB 按智能体保存的完整上下文快照默认内存上限（MiB）。
+const DefaultKVPrefixCacheMB = 1024
+
 // Sampling 采样默认值。
 type Sampling struct {
 	Temperature      float64 `yaml:"temperature"`
@@ -87,6 +90,15 @@ type Model struct {
 	KVCache KVCache `yaml:"kv_cache"`
 	Batch   Batch   `yaml:"batch"`
 	Threads int     `yaml:"threads"`
+
+	// KVPrefixCacheMB 按智能体标识保存完整上下文 KV 快照的内存上限（MiB）。
+	// 快照包含提示词与已生成 token，并在模型卸载后寄存，供跨模型切换恢复。
+	// 缺省取 DefaultKVPrefixCacheMB，显式写 0 表示关闭上下文缓存。
+	KVPrefixCacheMB *int `yaml:"kv_prefix_cache_mb"`
+
+	// SpecDraftMax MTP 每步最多草拟的 token 数。0 表示沿用原生默认值（2）。
+	// 草拟越长单步开销越大，需与接受率一起权衡。
+	SpecDraftMax int `yaml:"spec_draft_max"`
 
 	Sampling  Sampling `yaml:"sampling"`
 	Reasoning string   `yaml:"reasoning"`
@@ -232,6 +244,10 @@ func applyDefaults(m *Model) {
 	if m.KVCache.V == "" {
 		m.KVCache.V = "f16"
 	}
+	if m.KVPrefixCacheMB == nil {
+		def := DefaultKVPrefixCacheMB
+		m.KVPrefixCacheMB = &def
+	}
 	if m.Sampling.Temperature == 0 {
 		m.Sampling.Temperature = 0.7
 	}
@@ -277,6 +293,9 @@ func validate(m *Model) error {
 	}
 	if m.Kind != KindTTS && m.Model == "" {
 		return fmt.Errorf("缺少 model 路径")
+	}
+	if m.KVPrefixCacheMB != nil && *m.KVPrefixCacheMB < 0 {
+		return fmt.Errorf("kv_prefix_cache_mb 不能为负")
 	}
 	if m.Kind == KindTTS {
 		if m.ModelDir == "" {

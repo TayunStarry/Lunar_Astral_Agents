@@ -65,11 +65,6 @@ Write-Host "[1/5] 加载 VS 环境: $vsInstall"
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     throw "VS 环境加载后仍找不到 cl.exe"
 }
-if (-not $env:VULKAN_SDK) {
-    foreach ($candidate in @('C:\VulkanSDK\1.4.350.0', 'C:\VulkanSDK')) {
-        if (Test-Path (Join-Path $candidate 'Bin\glslc.exe')) { $env:VULKAN_SDK = $candidate; break }
-    }
-}
 
 if ($Clean -and (Test-Path $outDir)) {
     Write-Host "[2/5] 清理构建目录: $outDir"

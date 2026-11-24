@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 <#
 .SYNOPSIS
-    构建统一 ggml 1.0 共享库（CUDA + Vulkan / VS 18 Insiders / Ninja）。
+    构建统一 ggml 1.0 共享库（仅 CUDA / VS 18 Insiders / Ninja）。
 
 .DESCRIPTION
     core / image / qwen_tts / omnivoice_tts 全部链接这里产出的同一份 ggml，
@@ -40,6 +40,7 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot 'subsystem\build_comm
     $repoRoot = Split-Path -Parent $repoRoot
 }
 if (-not $repoRoot) { throw '未找到仓库根目录（subsystem\build_common.ps1）' }
+. (Join-Path $repoRoot 'subsystem\build_common.ps1')
 $destDir = Join-Path $repoRoot 'local_data\engine'
 
 $vsInstall = 'C:\Program Files\Microsoft Visual Studio\18\Insiders'
@@ -69,11 +70,6 @@ if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command nvcc.exe -ErrorAction SilentlyContinue)) {
     throw "PATH 中找不到 nvcc.exe（CUDA 13.2）"
 }
-if (-not $env:VULKAN_SDK) {
-    foreach ($candidate in @('C:\VulkanSDK\1.4.350.0', 'C:\VulkanSDK')) {
-        if (Test-Path (Join-Path $candidate 'Bin\glslc.exe')) { $env:VULKAN_SDK = $candidate; break }
-    }
-}
 
 if ($Clean -and (Test-Path $outDir)) {
     Write-Host "[2/5] 清理构建目录: $outDir"
@@ -93,7 +89,9 @@ if (-not (Test-Path $cacheFile)) {
         -DGGML_BUILD_EXAMPLES=OFF `
         -DGGML_CUDA=ON `
         -DGGML_CUDA_NCCL=OFF `
-        -DGGML_VULKAN=ON `
+        -DGGML_VULKAN=OFF `
+        -DGGML_CUDA_GRAPHS=ON `
+        -DGGML_LLAMAFILE=ON `
         -DGGML_CCACHE=OFF `
         -DCMAKE_CUDA_ARCHITECTURES=89 `
         -DCMAKE_C_FLAGS="/DGGML_MAX_NAME=160" `
@@ -135,6 +133,11 @@ New-Item -ItemType Directory -Force -Path $incDir | Out-Null
 Copy-Item -Force (Join-Path $ggmlDir 'include\*.h') $incDir
 
 $totalMb = [math]::Round(((Get-ChildItem (Join-Path $distDir 'bin') -Filter *.dll | Measure-Object Length -Sum).Sum / 1MB), 1)
+# 旧构建遗留的 Vulkan 后端不再参与链接，删掉以免误加载。
+foreach ($stale in @('ggml-vulkan.dll')) {
+    $p = Join-Path $distDir "bin\$stale"
+    if (Test-Path $p) { Remove-Item -Force $p }
+}
 Write-Host "[4/5] 共享 ggml: $distDir\bin ($totalMb MB)"
 Get-ChildItem (Join-Path $distDir 'bin') -Filter *.dll |
     Select-Object Name, @{n = 'MB'; e = { [math]::Round($_.Length / 1MB, 1) } } | Format-Table -AutoSize
@@ -145,6 +148,8 @@ if ($SkipCopy) {
 }
 
 New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+$staleVulkan = Join-Path $destDir 'ggml-vulkan.dll'
+if (Test-Path $staleVulkan) { Remove-Item -Force $staleVulkan }
 Get-ChildItem (Join-Path $distDir 'bin') -Filter *.dll | ForEach-Object {
     Copy-Item -Force $_.FullName (Join-Path $destDir $_.Name)
     Write-Host "已复制 $($_.Name)"
@@ -162,10 +167,9 @@ $jit = Join-Path $cudaBin 'nvJitLink_130_0.dll'
 if (Test-Path $jit) {
     Copy-Item -Force $jit (Join-Path $destDir 'nvJitLink_130_0.dll')
 }
-$vk = 'C:\Windows\System32\vulkan-1.dll'
-if (-not (Test-Path (Join-Path $destDir 'vulkan-1.dll')) -and (Test-Path $vk)) {
-    Copy-Item -Force $vk (Join-Path $destDir 'vulkan-1.dll')
-}
+
+# VC++ 运行库随包携带：目标机器没装可再发行包时原生库会加载失败。
+Copy-VCRuntime -DestDir $destDir
 
 Write-Host "[5/5] 完成。输出目录: $destDir"
 exit 0

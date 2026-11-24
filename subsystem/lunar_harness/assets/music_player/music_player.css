@@ -1,20 +1,31 @@
 /* ============================================================
    星月智能 · 共享音乐播放器样式（桌面端与移动端同一套视觉语言）
+
+   取色全部走统一令牌（assets/styles/tokens.css）：
+   卡片是气泡内的浅色面板（--qq-bg-field），文字用主/次级墨色，
+   强调色只留给播放键、已播波形与进度。
+   早期版本用的是旧主题变量（--assistant-bubble / --text-primary /
+   --accent-color），这套前端早已换名，变量解析不到时卡片底色变成透明、
+   文字退回浅白，叠在浅色背景上几乎看不见 —— 这里不再依赖旧变量。
    ============================================================ */
 
 .lunar-music-card {
-    --lunar-music-accent: var(--accent-color, #9d6bff);
-    --lunar-music-ink: var(--text-primary, #eef1ff);
-    --lunar-music-muted: var(--text-secondary, rgba(238, 241, 255, 0.68));
+    --lunar-music-accent: var(--qq-accent, #0090ff);
+    --lunar-music-ink: var(--qq-text-1, #17212b);
+    --lunar-music-muted: var(--qq-text-2, #5b6b7b);
+    --lunar-music-faint: var(--qq-text-3, #93a1af);
+    --lunar-music-line: var(--qq-line, rgba(17, 34, 51, 0.08));
+    --lunar-music-line-strong: var(--qq-line-strong, rgba(17, 34, 51, 0.16));
+    --lunar-music-surface: var(--qq-bg-field, #f2f6fa);
+    --lunar-music-raised: var(--qq-bg-panel, #ffffff);
     display: block;
     margin: 8px 0;
     padding: 12px 14px;
-    border-radius: var(--radius-lg, 1rem);
-    background: var(--assistant-bubble, var(--glass-bg));
-    border: 1px solid var(--bubble-border, var(--glass-border));
-    box-shadow: var(--bubble-shadow, var(--shadow, none));
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    border-radius: var(--radius-lg, var(--qq-r-lg, 12px));
+    background: var(--lunar-music-surface);
+    border: 1px solid var(--lunar-music-line-strong);
+    box-shadow: var(--qq-shadow-1, 0 1px 2px rgba(16, 32, 48, 0.06));
+    color: var(--lunar-music-ink);
     box-sizing: border-box;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -29,18 +40,18 @@
     gap: 10px;
 }
 
-/* 封面：朴素低对比单色底，与标题区垂直居中 */
+/* 封面：卡片内的凸起小方块，白底 + 强调色音符 */
 .lunar-music-cover {
     flex-shrink: 0;
     width: 44px;
     height: 44px;
     display: inline-grid;
     place-items: center;
-    border-radius: calc(var(--radius-lg, 1rem) - 6px);
-    border: 1px solid var(--bubble-border, var(--glass-border));
-    color: var(--lunar-music-muted);
-    font-size: 0.9rem;
-    background: var(--panel-header-bg, rgba(255, 255, 255, 0.08));
+    border-radius: calc(var(--radius-lg, var(--qq-r-lg, 12px)) - 6px);
+    border: 1px solid var(--lunar-music-line);
+    color: var(--lunar-music-accent);
+    font-size: 0.95rem;
+    background: var(--lunar-music-raised);
 }
 
 .lunar-music-main {
@@ -50,7 +61,7 @@
 
 .lunar-music-title {
     min-width: 0;
-    font-size: 0.9rem;
+    font-size: 0.95rem;
     font-weight: 600;
     letter-spacing: 0.01em;
     line-height: 1.3;
@@ -64,7 +75,7 @@
     text-overflow: ellipsis;
 }
 
-/* 收起/展开按钮：沿用卡片玻璃层，28×28 触控目标 */
+/* 收起/展开按钮：28×28 触控目标，白底描边 */
 .lunar-music-collapse {
     flex-shrink: 0;
     width: 28px;
@@ -72,9 +83,9 @@
     min-width: 28px;
     min-height: 28px;
     padding: 0;
-    border: 1px solid var(--glass-border);
-    border-radius: calc(var(--radius-lg, 1rem) - 8px);
-    background: transparent;
+    border: 1px solid var(--lunar-music-line);
+    border-radius: calc(var(--radius-lg, var(--qq-r-lg, 12px)) - 8px);
+    background: var(--lunar-music-raised);
     color: var(--lunar-music-muted);
     font-size: 0.68rem;
     cursor: pointer;
@@ -85,14 +96,14 @@
 }
 
 .lunar-music-collapse:hover {
-    background: var(--panel-header-bg, rgba(255, 255, 255, 0.08));
+    background: var(--qq-bg-hover, rgba(17, 34, 51, 0.045));
     color: var(--lunar-music-ink);
 }
 
 .lunar-music-summary {
-    margin-top: 2px;
-    font-size: 0.66rem;
-    line-height: 1.35;
+    margin-top: 3px;
+    font-size: 0.72rem;
+    line-height: 1.4;
     letter-spacing: 0.01em;
     color: var(--lunar-music-muted);
     overflow: hidden;
@@ -107,20 +118,20 @@
     margin-top: 10px;
 }
 
-/* 播放键：描边按钮，与主页面按钮风格一致 */
+/* 播放键：卡片内白底圆钮，音符/暂停用强调色 */
 .lunar-music-toggle {
     flex-shrink: 0;
     width: 38px;
     height: 38px;
-    border: 1px solid var(--glass-border);
+    border: 1px solid var(--lunar-music-line-strong);
     border-radius: 50%;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--lunar-music-ink);
+    color: var(--lunar-music-accent);
     font-size: 0.82rem;
-    background: var(--glass-bg);
+    background: var(--lunar-music-raised);
     transition: transform 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 
@@ -145,7 +156,7 @@
     min-width: 0;
     height: 30px;
     cursor: pointer;
-    border-radius: calc(var(--radius-lg, 1rem) - 8px);
+    border-radius: calc(var(--radius-lg, var(--qq-r-lg, 12px)) - 8px);
     background: transparent;
     overflow: hidden;
     touch-action: none;
@@ -165,7 +176,7 @@
     justify-content: center;
     padding: 0 10px;
     text-align: center;
-    font-size: 0.68rem;
+    font-size: 0.7rem;
     letter-spacing: 0.02em;
     color: var(--lunar-music-muted);
     pointer-events: none;
@@ -185,10 +196,9 @@
 
 .lunar-music-notice {
     margin-top: 5px;
-    font-size: 0.64rem;
+    font-size: 0.66rem;
     line-height: 1.4;
-    color: var(--lunar-music-muted);
-    opacity: 0.8;
+    color: var(--lunar-music-faint);
 }
 
 .lunar-music-times {
@@ -196,8 +206,8 @@
     align-items: center;
     justify-content: space-between;
     margin-top: 6px;
-    font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace;
-    font-size: 0.6rem;
+    font-family: var(--qq-font-mono, 'SF Mono', 'Cascadia Code', Consolas, monospace);
+    font-size: 0.66rem;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.04em;
     color: var(--lunar-music-muted);
@@ -220,8 +230,8 @@
 .lunar-music-card.is-collapsed .lunar-music-cover {
     width: 30px;
     height: 30px;
-    border-radius: calc(var(--radius-lg, 1rem) - 10px);
-    font-size: 0.7rem;
+    border-radius: calc(var(--radius-lg, var(--qq-r-lg, 12px)) - 10px);
+    font-size: 0.72rem;
 }
 
 .lunar-music-card.is-collapsed .lunar-music-summary,
@@ -258,11 +268,11 @@
     .lunar-music-cover {
         width: 38px;
         height: 38px;
-        font-size: 0.8rem;
+        font-size: 0.84rem;
     }
 
     .lunar-music-title {
-        font-size: 0.86rem;
+        font-size: 0.9rem;
     }
 
     .lunar-music-toggle {

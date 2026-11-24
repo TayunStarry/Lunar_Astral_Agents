@@ -70,6 +70,77 @@ function Find-Go {
 
 <#
 .SYNOPSIS
+    把 VC++ 运行库复制到目标目录，做 app-local 部署。
+.DESCRIPTION
+    统一推理原生库（holistic_thinking_*.dll、ggml-*.dll）动态链接 MSVCP140 /
+    VCRUNTIME140 / VCOMP140。目标机器未安装 VC++ 可再发行包时，这些原生库会因
+    找不到依赖而加载失败，表现为主程序起不来。随包携带这 5 个 DLL（约 1 MB）即可
+    免安装运行。
+
+    来源优先级：$env:VCToolsRedistDir（VS 开发环境已加载时自动存在）
+    -> C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC\<最新版本>\x64。
+#>
+function Copy-VCRuntime {
+    param(
+        [Parameter(Mandatory = $true)][string]$DestDir,
+        [string[]]$Names = @(
+            'msvcp140.dll',
+            'msvcp140_codecvt_ids.dll',
+            'vcruntime140.dll',
+            'vcruntime140_1.dll',
+            'vcomp140.dll'
+        )
+    )
+
+    # 解析到包含 x64 子目录的版本目录：VCToolsRedistDir 可能停在 MSVC 根或版本目录。
+    $roots = @()
+    if ($env:VCToolsRedistDir) { $roots += $env:VCToolsRedistDir }
+    $roots += @(Get-ChildItem 'C:\Program Files\Microsoft Visual Studio\*\*\VC\Redist\MSVC' -Directory -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty FullName)
+    $redistRoot = $null
+    foreach ($root in $roots) {
+        $root = $root.TrimEnd('\')
+        if (Test-Path (Join-Path $root 'x64')) { $redistRoot = $root; break }
+        $version = Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            Where-Object { Test-Path (Join-Path $_.FullName 'x64') } |
+            Select-Object -First 1
+        if ($version) {
+            $redistRoot = $version.FullName
+            break
+        }
+    }
+    if (-not $redistRoot) {
+        throw "未找到 VC 运行库目录（VC\Redist\MSVC\<版本>\x64）：请先安装 VS 开发工具或设置 VCToolsRedistDir"
+    }
+
+    $x64 = Join-Path $redistRoot 'x64'
+    $searchDirs = @()
+    foreach ($pattern in @('Microsoft.VC*.CRT', 'Microsoft.VC*.OpenMP')) {
+        $dir = Get-ChildItem $x64 -Directory -Filter $pattern -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($dir) { $searchDirs += $dir.FullName }
+    }
+    if ($searchDirs.Count -eq 0) {
+        throw "VC 运行库目录结构异常：$x64 下未找到 Microsoft.VC*.CRT"
+    }
+
+    New-Item -ItemType Directory -Force -Path $DestDir | Out-Null
+    foreach ($name in $Names) {
+        $src = $null
+        foreach ($dir in $searchDirs) {
+            $candidate = Join-Path $dir $name
+            if (Test-Path $candidate) { $src = $candidate; break }
+        }
+        if (-not $src) {
+            throw "缺少 VC 运行库 $name（查找范围: $($searchDirs -join '; ')）"
+        }
+        Copy-Item -Force $src (Join-Path $DestDir $name)
+        Write-Host "已复制运行库 $name"
+    }
+}
+
+<#
+.SYNOPSIS
     取 Go 工具链并校验存在，返回可执行文件路径；找不到则抛出可读错误。
 #>
 function Resolve-Go {

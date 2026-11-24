@@ -221,16 +221,21 @@
             const barWidth = Math.max(1.5, step * 0.62);
             const middle = cssHeight / 2;
             const playedUntil = Math.max(0, Math.min(1, progress || 0));
-            // 单色波形的取色：已播用主题色，未播用次级文字色，均通过透明度压存在感
+            // 单色波形的取色：已播用主题强调色，未播用次级文字色，均通过透明度压存在感。
+            // 优先读卡片自身的 --lunar-music-*（由 CSS 从统一令牌解析而来）；
+            // 旧主题变量只作兜底，避免变量改名后取到浅白、在浅色底上几乎看不见。
             const computed = global.getComputedStyle(card);
-            const accentColor = (computed.getPropertyValue('--accent-color') || '').trim() || '#9d6bff';
-            const mutedColor = (computed.getPropertyValue('--text-secondary') || '').trim() || 'rgba(238, 241, 255, 0.68)';
+            const cssValue = (name) => (computed.getPropertyValue(name) || '').trim();
+            const accentColor = cssValue('--lunar-music-accent') || cssValue('--qq-accent')
+                || cssValue('--accent-color') || '#0090ff';
+            const mutedColor = cssValue('--lunar-music-muted') || cssValue('--qq-text-2')
+                || cssValue('--text-secondary') || '#5b6b7b';
             for (let index = 0; index < PEAK_COUNT; index++) {
                 const ratio = Math.max(0.04, peaks[index]);
                 const height = Math.max(2, ratio * (cssHeight - 4));
                 const x = index * step + (step - barWidth) / 2;
                 const isPlayed = (index + 0.5) / PEAK_COUNT <= playedUntil;
-                ctx.globalAlpha = isPlayed ? 0.85 : 0.28;
+                ctx.globalAlpha = isPlayed ? 0.95 : 0.55;
                 ctx.fillStyle = isPlayed ? accentColor : mutedColor;
                 if (typeof ctx.roundRect === 'function') {
                     ctx.beginPath();
@@ -242,7 +247,7 @@
             }
             // 已播进度游标
             const cursorX = playedUntil * cssWidth;
-            ctx.globalAlpha = 0.55;
+            ctx.globalAlpha = 0.8;
             ctx.fillStyle = accentColor;
             ctx.fillRect(Math.max(0, Math.min(cssWidth - 1, cursorX)), 0, 1, cssHeight);
             ctx.globalAlpha = 1;

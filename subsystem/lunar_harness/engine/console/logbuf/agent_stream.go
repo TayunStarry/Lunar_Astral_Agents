@@ -239,8 +239,9 @@ func ResetTurns() {
 
 // RecordModelCall 入账一次模型调用：
 // promptTokens/completionTokens/cachedTokens 来自响应 usage（缺失时由调用方估算并置 estimated；
-// cachedTokens 表示其中命中提示缓存的输入 token，估算调用固定为 0）。
-func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, generation time.Duration, estimated bool) {
+// cachedTokens 表示其中命中提示缓存的输入 token，估算调用固定为 0；
+// promptGeneration 为预填充耗时，generation 为生成耗时）。
+func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
 	meterMu.Lock()
 	meterStats.Calls++
 	meterStats.PromptTokens += promptTokens
@@ -253,6 +254,13 @@ func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, generat
 	}
 	if completionTokens > meterStats.MaxCompletionTokens {
 		meterStats.MaxCompletionTokens = completionTokens
+	}
+	if promptGeneration > 0 {
+		meterStats.PromptNanos += int64(promptGeneration)
+		// 只有报告了预填充耗时的调用才计入速度分子：命中缓存的前缀不参与解码。
+		if decoded := promptTokens - cachedTokens; decoded > 0 {
+			meterStats.PrefillTokens += decoded
+		}
 	}
 	meterStats.GenerationNanos += int64(generation)
 	if estimated {

@@ -61,9 +61,10 @@ void fill_params(const nlohmann::json & req, Qwen3TtsParams & p) {
     if (req.contains("threads")) p.n_threads = req["threads"].get<int32_t>();
 }
 
-int32_t write_audio(const Qwen3TtsAudio * audio, char ** out_json) {
+int32_t write_audio(Qwen3Tts * tts, const Qwen3TtsAudio * audio, char ** out_json) {
     if (!audio) {
-        set_error("合成失败: %s", qwen3_tts_get_error(nullptr));
+        // 必须传引擎句柄：get_error(nullptr) 恒返回空串，会吞掉真实失败原因。
+        set_error("合成失败: %s", qwen3_tts_get_error(tts));
         return HT_ERR_INTERNAL;
     }
     nlohmann::json out;
@@ -204,7 +205,7 @@ HT_API int32_t ht_speech_synthesize(ht_handle * h, const char * req_json, char *
             params.instruct = instruct_copy.c_str();
             audio = qwen3_tts_synthesize(h->tts, text.c_str(), &params);
         }
-        return write_audio(audio, out_json);
+        return write_audio(h->tts, audio, out_json);
     } catch (const std::exception & e) {
         set_error("ht_speech_synthesize: %s", e.what());
         return HT_ERR_ARG;

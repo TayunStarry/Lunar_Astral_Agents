@@ -46,8 +46,8 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	useTempLocalDir(t)
 	resetMeter(t)
 
-	RecordModelCall(1200, 300, 800, 2*time.Second, false)
-	RecordModelCall(900, 150, 0, time.Second, true)
+	RecordModelCall(1200, 300, 800, 1500*time.Millisecond, 2*time.Second, false)
+	RecordModelCall(900, 150, 0, 0, time.Second, true)
 	if err := SaveModelStats(); err != nil {
 		t.Fatalf("保存计量失败: %v", err)
 	}
@@ -73,6 +73,16 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	}
 	if got.GenerationNanos != int64(3*time.Second) {
 		t.Fatalf("生成耗时累计不正确: %d", got.GenerationNanos)
+	}
+	if got.PromptNanos != int64(1500*time.Millisecond) {
+		t.Fatalf("预填充耗时累计不正确: %d", got.PromptNanos)
+	}
+	if got.PrefillTokens != 400 {
+		t.Fatalf("预填充 token 累计不正确: %d", got.PrefillTokens)
+	}
+	// 输入速度只算实际解码的 token：1200 输入里 800 命中缓存。
+	if speed := got.InputSpeedTokensPerSec(); speed != 400/1.5 {
+		t.Fatalf("输入速度不正确: %.3f", speed)
 	}
 	if got.EstimatedCalls != 1 {
 		t.Fatalf("估算调用计数不正确: %d", got.EstimatedCalls)

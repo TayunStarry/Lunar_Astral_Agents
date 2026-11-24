@@ -1302,20 +1302,20 @@
         <article class="flash card reveal">
           <div class="flash-side">
             <h3>Flash 的取舍</h3>
-            <p>不是把缓存做到最高，而是在有限的显存与上下文预算下做取舍：优先保证记忆质量与功能覆盖，<b>允许牺牲前缀缓存命中率</b>。</p>
+            <p>不是把缓存做到最高，而是让上下文保持轻量：记忆与资料按需进入；同时引擎按智能体保存<b>完整上下文 KV 快照</b>，模型切换后再恢复，智能体互调不再重复预填充。</p>
             <div class="tag-row">
               <span class="chip">按需检索</span>
               <span class="chip">不整库注入</span>
               <span class="chip">先摘要后正文</span>
-              <span class="chip">工具结果有长度上限</span>
+              <span class="chip">上下文驻留</span>
             </div>
           </div>
           <div class="flash-side">
             <h3>为什么值得</h3>
-            <p>为了让记忆、人格状态、工具结果与路径快照进入有限空间，前缀会频繁变化，缓存复用被打断。代价是重复 prefill、首 token 变慢；收益是上下文里放的是当下最有用的信息。</p>
+            <p>上下文里只放当下最有用的信息；主人格、搜索智能体、绘图智能体各自持有独立快照，谁被打断都不会重新预填充整段上下文。</p>
             <div class="tag-row">
-              <span class="chip">缓存命中率是成本指标</span>
-              <span class="chip">上下文有效密度是目标</span>
+              <span class="chip">上下文有效密度</span>
+              <span class="chip">跨模型恢复快照</span>
             </div>
           </div>
         </article>

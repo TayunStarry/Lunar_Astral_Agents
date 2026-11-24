@@ -49,6 +49,15 @@ func TestHolisticIntegration(t *testing.T) {
 		if norm < 0.9 || norm > 1.1 {
 			t.Fatalf("向量未归一化: |v|^2 = %f", norm)
 		}
+		// 回归：输入超过旧默认 n_batch(2048) 时仍应一次编码成功。
+		long := strings.Repeat("月光穿过云层落在海面，远处灯塔缓慢旋转。", 130)
+		vec, err = Embedding("", long)
+		if err != nil {
+			t.Fatalf("长文本嵌入失败: %v", err)
+		}
+		if len(vec) != 1024 {
+			t.Fatalf("长文本维度 = %d, want 1024", len(vec))
+		}
 	})
 
 	t.Run("chat", func(t *testing.T) {
@@ -190,6 +199,197 @@ func TestHolisticIntegration(t *testing.T) {
 			`"tool_choice":"none","max_tokens":256,"temperature":0.2,"thinking":false}`)
 		run("cpu_sampling", `{"messages":[{"role":"user","content":"用两百字介绍月亮为什么会发光"}],`+
 			`"max_tokens":256,"temperature":0.2,"repeat_penalty":1.1,"thinking":false}`)
+	})
+
+	t.Run("kv_prefix_cache", func(t *testing.T) {
+		if os.Getenv("HT_INTEGRATION_PRIMARY") != "1" {
+			t.Skip("未设置 HT_INTEGRATION_PRIMARY=1")
+		}
+		// 同一智能体的系统提示词稳定；切换到另一个 cache_key 再切回，
+		// 第二次应命中前缀快照，只解码后缀。
+		sysA := "你是一个严谨的测试助手。以下是长期稳定的规则说明，请务必遵守：" +
+			strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 80)
+		sysB := "你是另一个测试助手。以下是另一套长期稳定的规则说明：" +
+			strings.Repeat("规则条目：只输出数字，不要解释。", 80)
+		ask := func(t *testing.T, key, system, user string) (cached, prompt int, prefill, first float64) {
+			t.Helper()
+			payload, err := json.Marshal(map[string]any{
+				"cache_key": key,
+				"messages": []map[string]string{
+					{"role": "system", "content": system},
+					{"role": "user", "content": user},
+				},
+				"max_tokens": 8,
+				"temperature": 0.2,
+				"thinking":   false,
+			})
+			if err != nil {
+				t.Fatalf("构造请求失败: %v", err)
+			}
+			raw, err := Chat("primary_reasoning", string(payload), nil)
+			if err != nil {
+				t.Fatalf("对话失败: %v", err)
+			}
+			var out struct {
+				Prompt  int     `json:"prompt_tokens"`
+				Cached  int     `json:"cached_tokens"`
+				Prefill float64 `json:"prefill_ms"`
+				First   float64 `json:"first_token_ms"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				t.Fatalf("结果不是合法 JSON: %v (%s)", err, raw)
+			}
+			return out.Cached, out.Prompt, out.Prefill, out.First
+		}
+
+		cachedA1, promptA1, prefillA1, firstA1 := ask(t, "kv_agent_a", sysA, "只回复数字 1")
+		cachedB1, _, prefillB1, _ := ask(t, "kv_agent_b", sysB, "只回复数字 2")
+		cachedA2, promptA2, prefillA2, firstA2 := ask(t, "kv_agent_a", sysA, "只回复数字 1")
+
+		t.Logf("A1 cached=%d/%d prefill=%.1fms first=%.1fms", cachedA1, promptA1, prefillA1, firstA1)
+		t.Logf("B1 cached=%d prefill=%.1fms", cachedB1, prefillB1)
+		t.Logf("A2 cached=%d/%d prefill=%.1fms first=%.1fms", cachedA2, promptA2, prefillA2, firstA2)
+
+		if cachedA1 != 0 || cachedB1 != 0 {
+			t.Fatalf("首次请求不应命中前缀缓存: A1=%d B1=%d", cachedA1, cachedB1)
+		}
+		if cachedA2 <= 0 {
+			t.Fatalf("切回智能体后未命中前缀缓存: cached=%d/%d", cachedA2, promptA2)
+		}
+		if cachedA2 < promptA2/2 {
+			t.Fatalf("命中长度过短: cached=%d prompt=%d", cachedA2, promptA2)
+		}
+		if prefillA2 >= prefillA1 {
+			t.Fatalf("命中后预填充未变快: A1=%.1fms A2=%.1fms", prefillA1, prefillA2)
+		}
+	})
+
+	// 模型卸载（切到绘图/音乐等占用同一槽位的模型时会发生）后，同一智能体的
+	// 上下文快照应寄存并在重新装载时恢复，而不是从零 prefill。
+	t.Run("kv_survives_unload", func(t *testing.T) {
+		if os.Getenv("HT_INTEGRATION_PRIMARY") != "1" {
+			t.Skip("未设置 HT_INTEGRATION_PRIMARY=1")
+		}
+		s := Scheduler()
+		if s == nil {
+			t.Fatal("调度器未初始化")
+		}
+		sys := "你是一个跨模型切换的测试助手。以下是长期稳定的规则说明：" +
+			strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 80)
+		payload, err := json.Marshal(map[string]any{
+			"cache_key": "kv_reload_a",
+			"messages": []map[string]string{
+				{"role": "system", "content": sys},
+				{"role": "user", "content": "只回复数字 3"},
+			},
+			"max_tokens": 8,
+			"temperature": 0.2,
+			"thinking":   false,
+		})
+		if err != nil {
+			t.Fatalf("构造请求失败: %v", err)
+		}
+		ask := func(t *testing.T) (cached, prompt int) {
+			t.Helper()
+			raw, err := Chat("primary_reasoning", string(payload), nil)
+			if err != nil {
+				t.Fatalf("对话失败: %v", err)
+			}
+			var out struct {
+				Prompt int `json:"prompt_tokens"`
+				Cached int `json:"cached_tokens"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				t.Fatalf("结果不是合法 JSON: %v (%s)", err, raw)
+			}
+			return out.Cached, out.Prompt
+		}
+
+		// 先确保主模型处于卸载后的冷状态。
+		if _, err := s.Unload("primary_reasoning"); err != nil {
+			t.Fatalf("卸载模型失败: %v", err)
+		}
+		cached1, prompt1 := ask(t)
+		if cached1 != 0 {
+			t.Fatalf("卸载后首次请求不应命中: cached=%d/%d", cached1, prompt1)
+		}
+
+		if _, err := s.Unload("primary_reasoning"); err != nil {
+			t.Fatalf("第二次卸载模型失败: %v", err)
+		}
+		cached2, prompt2 := ask(t)
+		t.Logf("unload1 cached=%d/%d unload2 cached=%d/%d", cached1, prompt1, cached2, prompt2)
+		if cached2 <= 0 {
+			t.Fatalf("重新装载后未恢复上下文快照: cached=%d/%d", cached2, prompt2)
+		}
+		if cached2 < prompt2-1 {
+			t.Fatalf("恢复的上下文过短: cached=%d prompt=%d", cached2, prompt2)
+		}
+	})
+
+	// 图片请求只能复用首图之前的文本：图片 KV 取决于像素，token 相同不代表内容相同。
+	// 重复的同一张图片请求应命中系统提示词部分，且图片位置之后仍然全部重算。
+	t.Run("kv_vision_prefix", func(t *testing.T) {
+		if os.Getenv("HT_INTEGRATION_PRIMARY") != "1" {
+			t.Skip("未设置 HT_INTEGRATION_PRIMARY=1")
+		}
+		imgPath := filepath.Join(root, "local_data/avatars/651d56a366ab9d30.jpg")
+		data, err := os.ReadFile(imgPath)
+		if err != nil {
+			t.Skipf("测试图片缺失: %v", err)
+		}
+		uri := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)
+		payload, err := json.Marshal(map[string]any{
+			"cache_key": "kv_vision_agent",
+			"messages": []map[string]any{{
+				"role": "user",
+				"content": []map[string]any{
+					{"type": "text", "text": "用一句话描述这张图"},
+					{"type": "image_url", "image_url": map[string]string{"url": uri}},
+				},
+			}},
+			"max_tokens":  32,
+			"temperature": 0.2,
+			"thinking":    false,
+		})
+		if err != nil {
+			t.Fatalf("构造请求失败: %v", err)
+		}
+		ask := func(t *testing.T) (cached, prompt int, prefill float64, text string) {
+			t.Helper()
+			raw, err := Chat("primary_reasoning", string(payload), nil)
+			if err != nil {
+				t.Fatalf("图像理解失败: %v", err)
+			}
+			var out struct {
+				Text    string  `json:"text"`
+				Prompt  int     `json:"prompt_tokens"`
+				Cached  int     `json:"cached_tokens"`
+				Prefill float64 `json:"prefill_ms"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil {
+				t.Fatalf("结果不是合法 JSON: %v (%s)", err, raw)
+			}
+			return out.Cached, out.Prompt, out.Prefill, strings.TrimSpace(out.Text)
+		}
+
+		cached1, prompt1, prefill1, text1 := ask(t)
+		cached2, prompt2, prefill2, text2 := ask(t)
+		t.Logf("vision1 cached=%d/%d prefill=%.1fms text=%q", cached1, prompt1, prefill1, text1)
+		t.Logf("vision2 cached=%d/%d prefill=%.1fms text=%q", cached2, prompt2, prefill2, text2)
+
+		if text1 == "" || text2 == "" {
+			t.Fatalf("图像理解正文为空: %q / %q", text1, text2)
+		}
+		if cached1 != 0 {
+			t.Fatalf("首次图片请求不应命中: cached=%d/%d", cached1, prompt1)
+		}
+		if cached2 <= 0 {
+			t.Fatalf("再次图片请求未复用首图前的文本: cached=%d/%d", cached2, prompt2)
+		}
+		if cached2 >= prompt2 {
+			t.Fatalf("图片请求不应把图片位置也计为命中: cached=%d prompt=%d", cached2, prompt2)
+		}
 	})
 
 	t.Run("no_default_truncation", func(t *testing.T) {

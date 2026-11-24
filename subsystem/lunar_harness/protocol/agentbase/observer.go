@@ -23,8 +23,8 @@ type Observer struct {
 	Tool func(role, name, args string)
 	// ToolResult 工具结果登记（名称 + 三态 + 一句人话），与 Tool 成对出现；nil 时行为不变。
 	ToolResult func(role, name string, state ToolResultState, summary string)
-	// Meter 模型调用计量
-	Meter func(prompt, completion, cached int64, generation time.Duration, estimated bool)
+	// Meter 模型调用计量（promptGen 为预填充耗时，generation 为生成耗时）
+	Meter func(prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool)
 }
 
 // ToolResultState 工具结果三态：只描述「动作是否有证据表明在桌面上生效」。
@@ -151,7 +151,18 @@ func reportModelCall(requestBody []byte, reply Reply, elapsed time.Duration) {
 		if reply.Usage.PromptTokensDetails != nil {
 			cached = reply.Usage.PromptTokensDetails.CachedTokens
 		}
-		fn(reply.Usage.Prompt, reply.Usage.Completion, cached, elapsed, false)
+		// 速度按纯生成耗时计：优先用引擎回报的 gen_ms，避免把预填充
+		// 与模型装载算进 token/s（长上下文下会把速度压到三分之一）。
+		generation := elapsed
+		if reply.Usage.GenerationMS > 0 {
+			generation = time.Duration(reply.Usage.GenerationMS * float64(time.Millisecond))
+		}
+		// 输入速度同理只算预填充：prefill_ms 缺失（外部服务）时记 0，不拿总耗时顶替。
+		var promptGen time.Duration
+		if reply.Usage.PromptMS > 0 {
+			promptGen = time.Duration(reply.Usage.PromptMS * float64(time.Millisecond))
+		}
+		fn(reply.Usage.Prompt, reply.Usage.Completion, cached, promptGen, generation, false)
 		return
 	}
 	completion := int64(utf8.RuneCountInString(StringOf(reply.Message.Content)) +
@@ -160,5 +171,5 @@ func reportModelCall(requestBody []byte, reply Reply, elapsed time.Duration) {
 		completion += int64(utf8.RuneCountInString(call.Function.Arguments))
 	}
 	prompt := int64(utf8.RuneCountInString(string(requestBody))) / 3
-	fn(prompt, completion, 0, elapsed, true)
+	fn(prompt, completion, 0, 0, elapsed, true)
 }

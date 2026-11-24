@@ -9,11 +9,12 @@ models:
   backend: cuda
   model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
   draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
-  spec_draft_max: 3
+  spec_draft_max: 2
   mmproj: ./local_data/models/primary_reasoning/mmproj-BF16.gguf
   ctx: 20480
   ngl: 99
   flash_attn: true
+  kv_prefix_cache_mb: 4096
   kv_cache:
     k: q8_0
     v: q8_0
@@ -94,7 +95,7 @@ models:
   kind: tts
   slot: tts
   engine: qwen
-  backend: vulkan
+  backend: cuda
   model_dir: ./local_data/models/speech_generation
   model: ./local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
   threads: 8
@@ -106,7 +107,7 @@ models:
   kind: tts
   slot: tts
   engine: qwen
-  backend: vulkan
+  backend: cuda
   model_dir: ./local_data/models/speech_generation
   model: ./local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
   voice_design: true
@@ -119,7 +120,7 @@ models:
   kind: tts
   slot: tts
   engine: omnivoice
-  backend: vulkan
+  backend: cuda
   model_dir: ./local_data/models/speech_generation
   model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
   codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf

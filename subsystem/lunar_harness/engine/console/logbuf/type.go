@@ -70,6 +70,8 @@ type ModelCallStats struct {
 	CachedPromptTokens  int64         `json:"cached_prompt_tokens"`  // 命中提示缓存的输入 token 累计
 	MaxPromptTokens     int64         `json:"max_prompt_tokens"`     // 单次调用输入 token 峰值
 	MaxCompletionTokens int64         `json:"max_completion_tokens"` // 单次调用输出 token 峰值
+	PromptNanos         int64         `json:"prompt_nanos"`          // 预填充耗时累计（纳秒，仅含有耗时的调用）
+	PrefillTokens       int64         `json:"prefill_tokens"`        // 预填充实际解码的输入 token 累计（与 PromptNanos 同一批调用）
 	GenerationNanos     int64         `json:"generation_nanos"`      // 生成耗时累计（纳秒）
 	EstimatedCalls      int64         `json:"estimated_calls"`       // 使用估算的调用次数
 	LastCallAt          time.Time     `json:"last_call_at"`          // 最近一次调用时刻
@@ -120,6 +122,18 @@ func (s ModelCallStats) SpeedTokensPerSec() float64 {
 		return 0
 	}
 	return float64(s.CompletionTokens) / (float64(s.GenerationNanos) / float64(time.Second))
+}
+
+// InputSpeedTokensPerSec 模型输入（预填充）平均速度（tokens/s）。
+//
+// 分子与分母只取同一批「报告了预填充耗时」的调用：命中提示缓存的前缀不再解码，
+// 把它算进分子会让命中率越高、输入速度越虚高；旧版累计数据没有耗时，也就不会
+// 用它们的 token 量去摊薄或抬高新数据的速度。
+func (s ModelCallStats) InputSpeedTokensPerSec() float64 {
+	if s.PromptNanos <= 0 || s.PrefillTokens <= 0 {
+		return 0
+	}
+	return float64(s.PrefillTokens) / (float64(s.PromptNanos) / float64(time.Second))
 }
 
 // ==== 实况导出结构 ====

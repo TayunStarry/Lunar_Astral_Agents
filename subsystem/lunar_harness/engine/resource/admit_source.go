@@ -4,6 +4,7 @@ package resource
 // 全部收敛为「一个本地文件 + 建议文件名」；临时文件由调用方负责清理。
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -14,6 +15,12 @@ import (
 	"LunarSubsystem/LunarHarness/engine/netsource"
 	"LunarSubsystem/LunarHarness/engine/persistence"
 )
+
+// ErrSourceNotFound 本地来源不存在。
+//
+// 调用方用 errors.Is 区分「资源暂时读不出来、下一轮可重试」与「本体已经没了、
+// 再试也不会成功」：后者应当直接丢弃引用它的记忆条目，而不是无限留在队列里。
+var ErrSourceNotFound = errors.New("本地来源不存在")
 
 // normalizeAdmitSource 将来源归一为本地文件路径；cleanup 非空时由调用方负责清理
 func normalizeAdmitSource(in AdmitInput) (string, func(), error) {
@@ -136,7 +143,7 @@ func resolveLocalSource(source string) (string, error) {
 		return "", err
 	}
 	if _, err := os.Stat(abs); err != nil {
-		return "", fmt.Errorf("本地来源不存在: %s", source)
+		return "", fmt.Errorf("%w: %s", ErrSourceNotFound, source)
 	}
 	return abs, nil
 }

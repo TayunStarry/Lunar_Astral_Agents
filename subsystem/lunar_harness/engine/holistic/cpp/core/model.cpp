@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <string>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -68,6 +69,7 @@ bool parse_params(const nlohmann::json & j, const std::string & id, ht::ModelPar
     htjson::get_string(j, "pooling", p.pooling);
     htjson::get_u32(j, "seed", p.seed);
     htjson::get_int(j, "spec_draft_max", p.spec_draft_max);
+    htjson::get_int(j, "kv_prefix_cache_mb", p.kv_prefix_cache_mb);
 
     std::string kv;
     if (htjson::get_string(j, "kv_k", kv) && !parse_kv_type(kv, p.kv_k)) {
@@ -86,11 +88,15 @@ bool parse_params(const nlohmann::json & j, const std::string & id, ht::ModelPar
     if (p.n_batch <= 0)  { p.n_batch = 2048; }
     if (p.n_ubatch <= 0) { p.n_ubatch = 512; }
     if (p.n_ubatch > p.n_batch) { p.n_ubatch = p.n_batch; }
+    // 嵌入模型不产生全词表 logits，批大小可以放宽到上下文长度；
+    // 否则超过 n_batch 的整段文本无法一次编码（例如 2547 token > 默认 2048）。
+    if (p.embedding && p.n_batch < p.ctx) { p.n_batch = p.ctx; }
     if (p.threads <= 0) {
         p.threads = static_cast<int32_t>(std::max(1u, std::thread::hardware_concurrency()));
     }
     if (p.spec_draft_max <= 0) { p.spec_draft_max = 2; }
     if (p.spec_draft_max > 8)  { p.spec_draft_max = 8; }
+    if (p.kv_prefix_cache_mb < 0) { p.kv_prefix_cache_mb = 0; }
 
     if (p.backend != "cuda" && p.backend != "cpu" && p.backend != "auto" &&
         p.backend != "vulkan") {
@@ -106,6 +112,26 @@ bool parse_params(const nlohmann::json & j, const std::string & id, ht::ModelPar
     return true;
 }
 
+// KV 快照只在模型文件与 KV 布局一致时可复用；其余参数（线程、批大小等）
+// 不影响快照内容，不进入指纹。
+std::string kv_fingerprint(const ht::ModelParams & p) {
+    if (p.model_path.empty()) {
+        return std::string();
+    }
+    std::string fp = p.model_path;
+    fp += "|mmproj=";
+    fp += p.mmproj_path;
+    fp += "|ctx=";
+    fp += std::to_string(p.ctx);
+    fp += "|k=";
+    fp += std::to_string(static_cast<int>(p.kv_k));
+    fp += "|v=";
+    fp += std::to_string(static_cast<int>(p.kv_v));
+    fp += "|fa=";
+    fp += p.flash_attn ? "1" : "0";
+    return fp;
+}
+
 } // namespace
 
 namespace ht {
@@ -113,6 +139,14 @@ namespace ht {
 void release_handle_resources(Handle * h) {
     if (h == nullptr) {
         return;
+    }
+    // 模型卸载后 GPU 上的 seq 0 已失效，但快照要留给同模型的后续装载：
+    // 切换到绘图模型再切回主模型时，主模型上下文无需重新预填充。
+    h->kv_prefix_cache.clear_active();
+    if (!h->kv_fingerprint.empty()) {
+        kv_cache_registry().put(h->kv_fingerprint, std::move(h->kv_prefix_cache));
+        h->kv_prefix_cache = KvPrefixCache{};
+        h->kv_fingerprint.clear();
     }
     if (h->cached_sampler != nullptr) {
         if (h->cached_sampler_attached && h->ctx != nullptr) {
@@ -222,6 +256,11 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
     auto * h = new ht::Handle();
     h->id = sid;
     h->params = p;
+    h->kv_fingerprint = kv_fingerprint(p);
+    h->kv_prefix_cache.configure(static_cast<int64_t>(p.kv_prefix_cache_mb) * 1024 * 1024);
+    // 同模型上次卸载时寄存的快照（含生成 token 的完整上下文）在此取回。
+    ht::kv_cache_registry().take(h->kv_fingerprint, h->kv_prefix_cache);
+    h->kv_prefix_cache.configure(static_cast<int64_t>(p.kv_prefix_cache_mb) * 1024 * 1024);
 
     struct llama_model_params mp = llama_model_default_params();
     mp.n_gpu_layers = (p.backend == "cpu") ? 0 : p.ngl;

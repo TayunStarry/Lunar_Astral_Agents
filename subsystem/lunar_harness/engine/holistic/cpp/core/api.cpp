@@ -67,6 +67,8 @@ bool ensure_backend() {
 
 void shutdown_backend() {
     std::lock_guard<std::mutex> lk(g_backend_mu);
+    // 进程级寄存表与后端同生命周期：后端关闭后快照无法再恢复。
+    kv_cache_registry().clear();
     if (g_backend_ready.load(std::memory_order_acquire)) {
         llama_backend_free();
         g_backend_ready.store(false, std::memory_order_release);

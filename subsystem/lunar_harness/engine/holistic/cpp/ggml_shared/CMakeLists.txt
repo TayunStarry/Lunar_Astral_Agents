@@ -15,7 +15,12 @@ set(GGML_BUILD_TESTS     OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES  OFF CACHE BOOL "" FORCE)
 set(GGML_CUDA            ON  CACHE BOOL "" FORCE)
 set(GGML_CUDA_NCCL       OFF CACHE BOOL "" FORCE)
-set(GGML_VULKAN          ON  CACHE BOOL "" FORCE)
+# 只保留 CUDA 后端，避免同进程注册 Vulkan 设备后按显存重复切层。
+set(GGML_VULKAN          OFF CACHE BOOL "" FORCE)
+# 直接作为子目录构建时绕过了 llama.cpp 顶层默认值，必须显式打开：
+# CUDA graphs 与 llamafile 的 sgemm 都直接影响 decode 速度。
+set(GGML_CUDA_GRAPHS     ON  CACHE BOOL "" FORCE)
+set(GGML_LLAMAFILE       ON  CACHE BOOL "" FORCE)
 set(GGML_CCACHE          OFF CACHE BOOL "" FORCE)
 
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../third_party/llama.cpp/ggml"

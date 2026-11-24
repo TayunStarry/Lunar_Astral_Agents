@@ -28,17 +28,35 @@ func Synthesize(name string, req Request) (Result, error) {
 }
 
 // buildRequest 把统一请求转换为原生 JSON 字段。
+// 未设置的数值/字符串一律不下发，否则会覆盖原生默认值：
+// 例如 max_tokens=0 会被当作音频 token 上限 0，导致零帧、合成必然失败。
 func buildRequest(engine string, req Request) (string, error) {
 	out := map[string]any{
-		"text":               req.Text,
-		"lang":               req.Lang,
-		"instruct":           req.Instruct,
-		"temperature":        req.Temperature,
-		"top_k":              req.TopK,
-		"top_p":              req.TopP,
-		"max_tokens":         req.MaxTokens,
-		"repetition_penalty": req.RepetitionPenalty,
-		"threads":            req.Threads,
+		"text": req.Text,
+	}
+	if req.Lang != "" {
+		out["lang"] = req.Lang
+	}
+	if req.Instruct != "" {
+		out["instruct"] = req.Instruct
+	}
+	if req.Temperature > 0 {
+		out["temperature"] = req.Temperature
+	}
+	if req.TopK > 0 {
+		out["top_k"] = req.TopK
+	}
+	if req.TopP > 0 {
+		out["top_p"] = req.TopP
+	}
+	if req.MaxTokens > 0 {
+		out["max_tokens"] = req.MaxTokens
+	}
+	if req.RepetitionPenalty > 0 {
+		out["repetition_penalty"] = req.RepetitionPenalty
+	}
+	if req.Threads > 0 {
+		out["threads"] = req.Threads
 	}
 	if req.LanguageID > 0 {
 		out["language_id"] = req.LanguageID
