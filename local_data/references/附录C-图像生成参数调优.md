@@ -66,27 +66,19 @@
 
 ## 四、运行参数
 
-| 参数 | 说明 | 默认值 | 建议 |
-|------|------|--------|------|
-| `sd_image_size` | 生成尺寸（宽高须为 32 的倍数） | 1024×1024 | 常规 1024，画质优先 2048 |
-| `sd_steps` | 迭代步数（调用方未指定且默认方案无推荐步数时的兜底） | 40 | 30 草图 / 40 常规 / 50~60 精细；默认方案的 `<name>.steps` 优先于它 |
-| `sd_sampler` | 采样器 | auto（不传参） | 保持 auto，对比实验再显式指定 |
-| `sd_scheduler` | 调度器 | auto（不传参） | 保持 auto |
-| `sd_flow_shift` | 动态偏移 | 0（auto） | 保持 auto，对比实验试 1.5 / 3.0 |
-| `sd_vae_tiling` | VAE 分片策略 | off | 非必要不启用；分片必留接缝方块，只在「显式要求 GPU 且放不下」时才用 |
-| `sd_vae_tile_size` | 分片尺寸 | 引擎默认 32x32 | 启用分片时用 64x64 |
-| `sd_vae_tile_overlap` | 分片重叠 | 引擎默认 0.5 | 启用分片时用 0.25 |
-| `sd_vae_backend` | VAE 解码后端 | auto | 保持 auto：整帧放不下先试 direct conv，仍放不下才整段 CPU；`gpu` 强制 GPU、`cpu` 强制 CPU |
-| `sd_vae_conv_direct` | 整帧放不下时改用直接卷积 | 开启 | 保持开启：实测与 CPU 全帧等价（最大差 1/255、98.9% 像素相同）且解码快约 50 倍（3.81s vs 197.93s）；关闭则直接退到 CPU |
-| `pixel_budget_mp`（TS 侧） | 图生图按 `image_tag` 指定图片的比例推导尺寸时的像素预算（百万像素） | 1.6 | 常规比例不受影响；超宽/超长画幅才需要调大 |
-| `img2img_cfg`（TS 侧） | 图生图的 CFG（覆盖绘制者给出的值） | 不设（按 1.0） | 引导蒸馏模型必须 1.0；换非蒸馏模型（SDXL 等）才设 2~3 |
-| `sd_max_vram` | 显存预算（GiB） | 空（自动） | 显存不足时给 9~10；希望程序常驻显存时给 8 |
-| `sd_offload_to_cpu` | 权重内存卸载 | always | 12GB 卡保持 always；≥16GB 可关闭提速 |
-| `sd_te_on_cpu` | 提示词编码器上 CPU | 开启 | 保持开启，可省显存 |
-| `sd_diffusion_fa` | 扩散 flash attention | 开启 | 保持开启；排查伪影时可关闭对比 |
-| 随机种子 | 复现指定构图 | 空 / 0 = 随机 | 复现实验时填固定值 |
+绘图参数统一位于 `config/models.yaml` 的 `image_generation` 条目（统一推理引擎为唯一来源）：
 
-完整 CLI 参数见 [附录 B](附录B-stable-diffusion.cpp参数参考.md)；配置字段键名与含义（位于 `config/painter.yaml` 顶层，扩散参数与方案键平铺）见 [06 创作与演绎](06-创作与演绎.md#绘画)。
+| 字段 | 说明 | 默认值 | 建议 |
+|------|------|--------|------|
+| `steps` | 迭代步数（图生图为指令编辑，按完整步数执行） | 20 | Qwen Image 2.1 官方推荐 20；无需再按 strength 折算 |
+| `cfg_scale` | 提示词引导系数 | 6.0 | Qwen Image 2.1 官方推荐 6.0；1.0 等于关闭引导，画面会明显发糊且不听指令 |
+| `sampler` | 采样器 | euler | 保持 euler；调度器由模型自动选择（Qwen Image 2.1 为 flux） |
+| `vram.max_gib` | 显存预算（GiB） | 10 | 显存不足时给 9~10 |
+| `vram.offload_to_cpu` | 权重内存卸载 | 开启 | 12GB 卡保持开启；≥16GB 可关闭提速 |
+| `vram.vae_decode` | VAE 解码放到 CPU | 开启 | 显存吃紧时保持开启，仅影响速度不影响画质 |
+| `mmproj` | 文本编码器的视觉投影（图生图必需） | mmproj-Qwen3VL-8B-Instruct-F16.gguf | 缺失时图生图会退化为纯文本条件，无法按指令改图 |
+
+完整 CLI 参数见 [附录 B](附录B-stable-diffusion.cpp参数参考.md)；配置字段键名与含义见 [06 创作与演绎](06-创作与演绎.md#绘画)。
 
 ---
 
