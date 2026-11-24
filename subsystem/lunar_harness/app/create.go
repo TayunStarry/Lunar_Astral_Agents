@@ -48,10 +48,10 @@ import (
 // prefill 与首 token 变慢），不为了缓存命中率把无关内容常驻在上下文里。
 func Assemble() {
 	// ==== 首次启动：模型目录缺失时的下载引导 ====
-	// 必须在 llama.Init 之前完成目录创建；下载页与图文指南异步拉起，不阻塞装配。
+	// 必须在统一引擎装配之前完成目录创建；下载页与图文指南异步拉起，不阻塞装配。
 	ensureModelsSkeleton()
 	// ==== 外部程序 ASCII 中间物：启动清空 ====
-	// local_data/cache/ascii-alias 与 cache/ascii-out 是 sd-cli / ffmpeg / fluidsynth
+	// local_data/cache/ascii-alias 与 cache/ascii-out 是 ffmpeg / fluidsynth
 	// 的输入别名与输出暂存，不在内容仓库四棵树内（不参与扫描与哈希去重），但别名
 	// 是硬链接，源文件删除后仍会占着同一份内容；异常中断也会残留暂存件。启动时在
 	// 任何外部程序调用之前整体清空，避免跨轮堆积。清理失败只告警，不阻断启动。
@@ -85,7 +85,7 @@ func Assemble() {
 	// ==== 跨层注入：文件编辑 ====
 	// 模型调用统一由独立智能体承载：engine 侧只保留装配钩子，不直接调用模型。
 	resource.TranscribeAudioFunc = AudioTranscriber.Transcribe
-	// sd-cli 直写 multimedia/generated 的产物不经过写盘观察者，这里把句柄登记入口
+	// 统一引擎直写 multimedia/generated 的产物不经过写盘观察者，这里把句柄登记入口
 	// 注入绘图引擎：图片创建完成的当下就登记句柄并参与「内容哈希 + 后缀」判重。
 	module.SetGeneratedRegisterHook(resource.RegisterAbsPath)
 	// 演绎链复用同一绘制智能体与参考图解析链路，不另起绘图实现。
@@ -220,8 +220,8 @@ func Assemble() {
 
 	// ==== HTTP 服务：单端口承载两个前端与全部端点 ====
 	// 必须在人格层之前启动：月华的智能体运行时一经装配即开始运行思考链，
-	// 其内部会经 syncFetch 回调本机端点（/vram/unload、/vram/guard、/v1 等），
-	// 若此时监听尚未就绪，这些回调会因连接被拒而失败。
+	// 其内部会经本机端点回调静态资源与媒体文件，若此时监听尚未就绪，
+	// 这些回调会因连接被拒而失败。
 	srv, err := server.Start(StaticRootsProvider())
 	if err != nil {
 		// 启动失败与警告统一由日志层播放失败音效（logger.Fatal 会同步播完再退出）
@@ -266,9 +266,8 @@ func Assemble() {
 		return websocket.Instance != nil && websocket.Instance.ChannelBusCount(websocket.DefaultBusChannel) > 0
 	})
 
-	// ==== TTS 闲置卸载守护：在位引擎 5 分钟无合成调用即卸载模型占用 ====
-	// 引擎本体在首次合成请求时经统一播报链路（engine/broadcaster）惰性加载，本守护只负责闲置回收。
-	broadcaster.StartIdleUnloader()
+	// TTS 引擎由统一推理引擎调度器按 models.yaml 的 idle_unload_seconds 回收，
+	// 首次合成请求时经 engine/broadcaster 惰性加载。
 
 	// ==== 消费层启动：月华 Go 原生思维链（每秒思考循环） ====
 	// 必须最后启动：思考循环一经运行即可能消费愿望到期等任务，若此时 llama 模型、
@@ -331,14 +330,15 @@ func windowIconPath(name string) string {
 func chatWindowSpec() browser.DesktopWindowSpec {
 	base := fmt.Sprintf("http://127.0.0.1:%d", config.BasicPort)
 	return browser.DesktopWindowSpec{
-		ID:       WindowChat,
-		URL:      base + "/",
-		Title:    "[星月智能] : 前端群聊",
-		Width:    chatWindowWidth,
-		Height:   chatWindowHeight,
-		IconPath: windowIconPath(assets.IconDefault),
-		// 缩到移动端尺寸时置顶，避免被其它程序遮挡（桌面宠物式常驻）
-		StickyWhenNarrow: true,
+		ID:     WindowChat,
+		URL:    base + server.DesktopEntryPath(),
+		Title:  "[星月智能] : 前端群聊",
+		Width:  chatWindowWidth,
+		Height: chatWindowHeight,
+		// 桌面布局不降级为移动端，最小尺寸必须能容纳侧栏 + 消息区
+		MinWidth:  chatWindowMinWidth,
+		MinHeight: chatWindowMinHeight,
+		IconPath:  windowIconPath(assets.IconDefault),
 	}
 }
 

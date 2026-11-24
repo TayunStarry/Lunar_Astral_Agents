@@ -31,7 +31,7 @@ developer: 开发者模式
 diffusion: 图像生成配置
 diffusion_model: 扩散模型
 disable_postproc: 关闭输出后处理
-engine: 语音引擎(Qwen/Kokoro/OmniVoice)
+engine: 语音引擎(Qwen/QwenDesign/OmniVoice)
 exclude: 更新包排除规则
 exclude_dirs_with: 含此文件的目录整体排除
 gitee_owner: Gitee 仓库属主

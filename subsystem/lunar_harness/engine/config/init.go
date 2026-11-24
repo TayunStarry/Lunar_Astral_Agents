@@ -35,8 +35,8 @@ type SystemSettings struct {
 
 // ModelConfig 定义公共配置（general.yaml）的结构
 //
-// 绘图相关配置（模型方案 + 扩散生成策略）已拆到独立文件 local_data/config/painter.yaml，
-// 这里只保留与绘图无关的配置节；每组对应且仅对应一个功能域，避免出现职责混杂的「杂项组」。
+// 模型清单与生成参数统一由统一推理引擎的 models.yaml 承载，这里只保留与模型无关的配置节；
+// 每组对应且仅对应一个功能域，避免出现职责混杂的「杂项组」。
 type ModelConfig struct {
 	// 系统级设置：运行/安全、日志、聊天显存守卫、前端显示共用同一个根对象
 	System SystemSettings `json:"system"`
@@ -75,21 +75,14 @@ type ModelConfig struct {
 		ScanChunkRunes int   `json:"scan_chunk_runes"`     // 扫描单片字符上限
 	} `json:"document_reader"`
 	// 记忆库不再有独立的模型路由：嵌入与多模态模型统一复用 agent 分组
-	// 月华语音合成（TTS）：引擎选择 + 统一效果参数。
-	// 参数层面统一：各引擎共用同一套字段；执行层面由 engine/broadcaster 统一播报
-	// 链路按引擎自身格式适配，引擎不支持的参数（如 Kokoro 不支持参考音频）自动忽略。
+	// 月华语音合成（TTS）：统一效果参数。
+	// 默认引擎由 models.yaml 的 default_tts 决定；模型路径与默认模型也在 models.yaml 中配置。
 	TTS struct {
-		Engine          string        `json:"engine"`                     // 引擎枚举：Qwen / Kokoro / OmniVoice（默认 Qwen）
-		RefText         string        `json:"ref_text"`                   // 参考音频转写文本（OmniVoice 声音克隆必填；其余忽略）
-		Voice           string        `json:"voice"`                      // 音色名称（Kokoro；其余忽略）
-		Mix             []TTSMixEntry `json:"mix"`                        // 音色混合列表（Kokoro；其余忽略）
-		Speed           *float64      `json:"speed,omitempty"`            // 语速倍率（Kokoro 0.5~2.0；其余忽略）
-		Lang            string        `json:"lang"`                       // 语言提示（Kokoro zh/en/auto；OmniVoice 语言提示；Qwen 忽略）
-		Instruct        string        `json:"instruct"`                   // 音色属性关键词（OmniVoice；其余忽略）
-		Seed            *uint64       `json:"seed,omitempty"`             // 随机种子（OmniVoice；其余忽略）
-		DisablePostproc *bool         `json:"disable_postproc,omitempty"` // 关闭输出后处理（OmniVoice；其余忽略）
-		// 引擎闲置卸载阈值（分钟）：无合成调用超过该时长即卸载模型释放占用
-		IdleUnloadMinutes *int `json:"idle_unload_minutes,omitempty"`
+		RefText         string  `json:"ref_text"`                   // 参考音频转写文本（OmniVoice 声音克隆必填；其余忽略）
+		Lang            string  `json:"lang"`                       // 语言提示（OmniVoice / Qwen）
+		Instruct        string  `json:"instruct"`                   // 音色属性关键词（OmniVoice / QwenDesign）
+		Seed            *uint64 `json:"seed,omitempty"`             // 随机种子（OmniVoice；其余忽略）
+		DisablePostproc *bool   `json:"disable_postproc,omitempty"` // 关闭输出后处理（OmniVoice；其余忽略）
 	} `json:"tts"`
 	// Gitee Release 发布通道不出现在 general.yaml，也不由主程序读取：
 	// 它属于独立更新器，配置在 local_data/config/release.yaml（含令牌，已 gitignore）。
@@ -113,9 +106,6 @@ func init() {
 	if len(filtered) > 1 {
 		_ = flag.CommandLine.Parse(filtered[1:])
 	}
-	// 本地固定模型端点按 BasicPort 同步（包初始化时端口标志尚未解析）
-	AgentEmbeddingURL = LlamaV1URL()
-	AgentMultimodalURL = LlamaV1URL()
 	// 获取当前可执行文件的路径
 	exePath, err := os.Executable()
 	// 若获取失败，打印错误日志并直接返回
@@ -156,15 +146,6 @@ func init() {
 	// 解析结果 → 全局配置（映射规则集中在 applyConfig，便于单测覆盖）
 	applyConfig(parameter)
 
-	// ==== 绘图配置：唯一来源 local_data/config/painter.yaml（扁平结构，general.yaml 不再承载绘图字段） ====
-	if fileCfg, ok, perr := LoadPainterConfigFile(configDir); perr != nil {
-		log.Printf("[Config][ERROR] -> 解析 %s 失败，绘图配置保持默认值: %v", PainterConfigFile, perr)
-	} else if ok {
-		applyPainterConfig(fileCfg)
-	} else {
-		log.Printf("[Config][ERROR] -> 未找到 local_data/config/%s，绘图配置保持默认值", PainterConfigFile)
-	}
-
 	// ==== 远程桥接：独立文件 remote.yaml（含密钥，已 gitignore） ====
 	loadRemoteConfig(configDir)
 }
@@ -200,27 +181,9 @@ func applyConfig(parameter *ModelConfig) {
 		VisionCacheCapMB = parameter.Agent.VisionCacheCapMB
 	}
 	// ==== 月华语音合成（tts） ====
-	// 引擎枚举：仅接受 Qwen / Kokoro / OmniVoice，未配置保持默认 Qwen，非法取值告警并保留默认
-	switch parameter.TTS.Engine {
-	case "Qwen", "Kokoro", "OmniVoice":
-		TTSEngine = parameter.TTS.Engine
-	case "":
-		// 未配置时保持默认引擎
-	default:
-		log.Printf("[Config][WARN] -> tts.engine 取值非法: %q（允许 Qwen/Kokoro/OmniVoice），保持默认 %s", parameter.TTS.Engine, TTSEngine)
-	}
+	// 默认引擎与模型路径由 models.yaml 提供；这里只保留全局效果默认值。
 	if parameter.TTS.RefText != "" {
 		TTSRefText = parameter.TTS.RefText
-	}
-	if parameter.TTS.Voice != "" {
-		TTSVoice = parameter.TTS.Voice
-	}
-	// 音色混合列表：数组无法经命令行覆盖，仅由配置文件填充
-	if parameter.TTS.Mix != nil {
-		TTSMix = parameter.TTS.Mix
-	}
-	if parameter.TTS.Speed != nil {
-		TTSSpeed = *parameter.TTS.Speed
 	}
 	if parameter.TTS.Lang != "" {
 		TTSLang = parameter.TTS.Lang
@@ -233,10 +196,6 @@ func applyConfig(parameter *ModelConfig) {
 	}
 	if parameter.TTS.DisablePostproc != nil {
 		TTSDisablePostproc = *parameter.TTS.DisablePostproc
-	}
-	// 闲置卸载阈值：仅接受正数分钟，非法取值（<=0）保留默认 5 分钟
-	if parameter.TTS.IdleUnloadMinutes != nil && *parameter.TTS.IdleUnloadMinutes > 0 {
-		TTSIdleUnloadMinutes = *parameter.TTS.IdleUnloadMinutes
 	}
 	// ==== 月华客户端显示配置（system.character_renderer） ====
 	// 渲染器枚举：仅接受 atlas / bedrock / live2d / gif，未配置保持默认 atlas，非法取值告警并保留默认

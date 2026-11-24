@@ -31,16 +31,17 @@ func newSynthCache(capacity int) *SynthCache {
 // buildSynthCacheKey 由引擎与统一请求参数计算缓存键（sha256）
 func buildSynthCacheKey(engine string, req TTSRequest) string {
 	raw, _ := json.Marshal(map[string]any{
-		"engine":             engine,
+		"engine": engine,
+		// tagging 情感处理版本：v3 起改用 VoiceDesign 指令（而非内联标签），
+		// 旧缓存（标签被朗读、或纯文本合成）失效
+		"tagging":            "v3",
 		"text":               req.Text,
 		"ref_audio":          req.RefAudio,
 		"ref_audio_hash":     referenceFingerprint(req),
 		"ref_text":           req.RefText,
-		"voice":              req.Voice,
-		"mix":                req.Mix,
-		"speed":              req.Speed,
 		"lang":               req.Lang,
 		"instruct":           req.Instruct,
+		"mood":               req.Mood,
 		"seed":               req.Seed,
 		"disable_postproc":   req.DisablePostproc,
 		"language_id":        req.LanguageID,

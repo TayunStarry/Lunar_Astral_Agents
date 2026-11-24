@@ -10,7 +10,7 @@ import "strings"
 
 // EditableConfigNames 可被前端 / 智能体读取与写回的配置文件名（不含扩展名）。
 var EditableConfigNames = []string{
-	"general", "painter", "archive", "layout", "labels",
+	"general", "archive", "layout", "labels",
 	"bilibili", "forum", "napcat", "user", "release",
 }
 
@@ -36,7 +36,6 @@ func trimConfigName(name string) string {
 // defaultTemplates 默认配置文件内容（缺失时原样写入）。
 var defaultTemplates = map[string]string{
 	"general":  generalTemplate,
-	"painter":  painterTemplate,
 	"archive":  archiveTemplate,
 	"layout":   "[]\n",
 	"labels":   labelsTemplate,
@@ -83,15 +82,10 @@ system:
   loop_similarity: 0.65
 tts:
   disable_postproc: false
-  engine: Qwen
-  idle_unload_minutes: 5
   instruct: null
   lang: null
-  mix: null
   ref_text: null
   seed: 0
-  speed: 1.0
-  voice: null
 web_search:
   cache_enabled: true
   cache_ttl_days: 7
@@ -102,27 +96,6 @@ web_search:
   scroll_settle_ms: 280
   summary_max_chars: 4096
   text_total_chars: 60000
-`
-
-const painterTemplate = `default_scheme: null
-image_vram_guard: true
-image_vram_guard_mib: 8192
-img2img_cfg: null
-pixel_budget_mp: null
-sd_diffusion_fa: true
-sd_flow_shift: 0
-sd_image_size: 1024
-sd_max_vram: null
-sd_offload_to_cpu: always
-sd_sampler: auto
-sd_scheduler: auto
-sd_steps: 40
-sd_te_on_cpu: true
-sd_vae_backend: null
-sd_vae_conv_direct: null
-sd_vae_tile_overlap: 0
-sd_vae_tile_size: null
-sd_vae_tiling: "off"
 `
 
 const archiveTemplate = `archive:
@@ -153,7 +126,7 @@ import:
   - local_data/config/archive.yaml
   - local_data/config/labels.yaml
   - local_data/config/general.yaml
-  - local_data/config/painter.yaml
+  - local_data/config/models.yaml
   - local_data/multimedia/background
   - local_data/package
   - local_data/audios
@@ -173,15 +146,6 @@ tts: 语音合成配置
 web_search: 网络搜索配置
 client: 前端显示配置
 release: Gitee 发布配置
-default_scheme: 默认模型方案
-schemes: 绘图模型方案
-label: 方案显示名
-steps: 方案推荐步数
-diffusion_model: 扩散模型
-variational_model: 变分模型
-prompt_analysis_model: 提示词精炼模型
-prompt_mmproj_model: 多模态提示分析模型
-real_esrgan_model: 图像增强模型
 developer: 开发者模式
 allow_lan: 允许局域网访问
 image_input: 静态图思维链形态(url/base64)
@@ -190,36 +154,18 @@ vision_cache_cap_mb: 视觉副本缓存池上限(MB)
 append_settings: 追加设定(每项一行,附加到提示词末尾)
 chat_vram_guard: 聊天显存守卫
 chat_vram_guard_mib: 聊天显存守卫阈值(MiB)
-image_vram_guard: 画图前显存守卫
-image_vram_guard_mib: 画图显存守卫阈值(MiB)
-sd_offload_to_cpu: 绘图权重内存卸载(auto/always/off)
-sd_te_on_cpu: 提示词精炼模型跑CPU
-sd_vae_tiling: VAE分片解码(off/always/auto)
-sd_vae_tile_size: VAE分片尺寸(如64x64,空=默认32x32)
-sd_vae_tile_overlap: VAE分片重叠比例(0=默认0.5)
-sd_max_vram: 显存预算GiB(空=自动,如9)
-sd_sampler: 采样器(auto=按模型)
-sd_scheduler: 调度器(auto=按模型)
-sd_flow_shift: Flow shift(0=auto)
-sd_diffusion_fa: 扩散模型flash attention
-sd_steps: 默认采样步数(方案未指定steps时)
-sd_image_size: 默认图片边长
 bridging_type: 桥接类型
 bridging_path: 桥接地址
 bridging_token: 桥接令牌
 bridging_users: 桥接用户
 bridging_group_keywords: 群聊关键词
 bridging_group_trigger_probability: 无关键词时群聊的触发概率
-engine: 语音引擎(Qwen/Kokoro/OmniVoice)
+engine: 语音引擎(Qwen/QwenDesign/OmniVoice)
 ref_text: 参考音频转写文本
-voice: 音色名称
-mix: 音色混合列表
-speed: 语速倍率
 lang: 语言提示
 instruct: 音色属性关键词
 seed: 随机种子
 disable_postproc: 关闭输出后处理
-idle_unload_minutes: 引擎闲置卸载阈值(分钟)
 max_pages: 结果页数上限
 max_results: 搜索结果数
 summary_max_chars: 单页摘要字符上限
@@ -301,12 +247,7 @@ gitee_repo: null
 gitee_token: null
 include:
   - local_data/references
-  - local_data/models/broadcaster/omnivoice.dll
-  - local_data/models/broadcaster/qwen3tts.dll
-  - local_data/models/broadcaster/onnxruntime.dll
-  - local_data/models/broadcaster/vulkan-1.dll
-  - local_data/models/broadcaster/libgomp-1.dll
-  - local_data/models/broadcaster/libwinpthread-1.dll
+  - local_data/engine
 pack_level: 5
 pack_size_mb: 95
 package_dir: null

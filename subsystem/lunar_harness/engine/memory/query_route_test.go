@@ -8,24 +8,18 @@ package memory
 //  5. 联想记忆在多个关键词间分配预算、按记录 ID 去重；
 //  6. 表情包检索只查 EMOTIONAL_EXPRESSION 分区。
 //
-// 嵌入服务置空，rank 自动退回关键词匹配，断言不依赖真实模型。
+// 未注入嵌入实现，rank 自动退回关键词匹配，断言不依赖真实模型。
 
 import (
 	"context"
 	"fmt"
 	"strings"
 	"testing"
-
-	"LunarSubsystem/LunarHarness/engine/config"
 )
 
-// newRouteStore 构造隔离的记忆库，嵌入服务置空以走关键词通道。
+// newRouteStore 构造隔离的记忆库，嵌入不可用以走关键词通道。
 func newRouteStore(t *testing.T) *Store {
 	t.Helper()
-	origURL := config.AgentEmbeddingURL
-	config.AgentEmbeddingURL = ""
-	t.Cleanup(func() { config.AgentEmbeddingURL = origURL })
-
 	d := newStore(t.TempDir())
 	if err := d.EnsureReady(); err != nil {
 		t.Fatalf("记忆库初始化失败: %v", err)

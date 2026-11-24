@@ -10,10 +10,26 @@ import (
 	"encoding/base64"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/assets"
 )
+
+// resolveAssetPath 解析资源相对路径为绝对路径（以可执行文件目录为基准）；
+// 绝对路径与空串原样返回。
+func resolveAssetPath(p string) string {
+	if p == "" || filepath.IsAbs(p) {
+		return p
+	}
+	if exe, err := os.Executable(); err == nil {
+		cand := filepath.Join(filepath.Dir(exe), p)
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
+	}
+	return p
+}
 
 // resolveReferenceAudio 解析本次合成使用的参考音频字节。
 // 优先级：进程内字节 → 内联数据 → 文件路径 → 内嵌模板。

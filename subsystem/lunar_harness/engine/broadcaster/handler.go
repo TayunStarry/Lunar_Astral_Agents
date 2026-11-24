@@ -5,18 +5,17 @@ import (
 	"net/http"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/holistic/speech"
 )
 
 // ==== /broadcaster 核心端点族 ====
 //
 // 端点族总览（完整参数契约见各处理器注释与 /api-docs）：
-//   POST /broadcaster/synthesize    唯一合成入口（engine 参数选引擎，缺省 tts.engine 配置）
+//   POST /broadcaster/synthesize    唯一合成入口（engine 参数选引擎，缺省 models.yaml default_tts）
 //   GET  /broadcaster/status        槽位观测快照（无副作用，不加载引擎）
-//   POST /broadcaster/activate      显式激活引擎（预加载/切换，body: {"engine":"Kokoro"}）
+//   POST /broadcaster/activate      显式激活引擎（预加载/切换，body: {"engine":"Qwen"}）
 //   POST /broadcaster/release       显式卸载在位引擎（幂等）
 //   GET  /broadcaster/capabilities  引擎能力矩阵（静态声明，不触碰引擎）
-//   GET  /broadcaster/kokoro/…      Kokoro 专属能力（音色表/读音词典，见 handler_engine.go）
 //   GET  /broadcaster/omnivoice/…   OmniVoice 专属能力（语言表，见 handler_engine.go）
 
 // SynthesizeHandler 月华 /broadcaster/synthesize 统一合成入口：
@@ -89,7 +88,7 @@ func CapabilitiesHandler(w http.ResponseWriter, r *http.Request) {
 	serveBroadcastGET(w, r, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":        true,
-			"default_engine": config.TTSEngine,
+			"default_engine": speech.DefaultEngineName(),
 			"engines":        engineCapabilities,
 		})
 	})

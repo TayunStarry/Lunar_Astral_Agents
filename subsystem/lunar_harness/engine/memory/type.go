@@ -2,10 +2,7 @@ package memory
 
 // type.go 记忆库类型定义。
 
-import (
-	"net/http"
-	"sync"
-)
+import "sync"
 
 // Record 一条落盘记忆。
 //
@@ -107,7 +104,6 @@ type Store struct {
 	mu          sync.RWMutex
 	records     map[string][]Record
 	initialized bool
-	httpClient  *http.Client
 }
 
 // layoutMarker 启动迁移标记文件内容。

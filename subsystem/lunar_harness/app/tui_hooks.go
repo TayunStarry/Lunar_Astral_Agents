@@ -33,7 +33,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/console"
 	"LunarSubsystem/LunarHarness/engine/console/archive"
-	module "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
 	"LunarSubsystem/LunarHarness/executors/WebCrawler"
@@ -45,11 +44,8 @@ import (
 // WireTUIFrontendHooks 将前端在线探针与窗口唤起器注入控制台的前端管理屏：
 //   - 前端群聊以 bus=0 接入并按 lunarTerminalChannel 声明频道 → 探针取该频道连接数；
 //   - 唤起器复用装配层的窗口规格，重建桌面窗口（已存在时由 browser 聚焦）；
-//   - 资源库与琉璃应用界面不再由后端启动，控制台只管理「前端群聊」这一个窗口；
-//   - 绘图引擎（sd.cpp）日志钩子接入「绘图引擎日志」屏（按行切分后统一排版）。
+//   - 资源库与琉璃应用界面不再由后端启动，控制台只管理「前端群聊」这一个窗口。
 func WireTUIFrontendHooks() {
-	module.SetEngineLogHook(console.PushEngineLog)
-
 	console.SetFrontendHooks(
 		// 前端群聊探针：消息终端声明的接入频道连接数。
 		// 该终端以 bus=0 接入（不订阅引擎总线），故不能用总线订阅数判定

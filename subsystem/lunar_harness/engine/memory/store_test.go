@@ -6,17 +6,11 @@ package memory
 import (
 	"context"
 	"testing"
-
-	"LunarSubsystem/LunarHarness/engine/config"
 )
 
-// newTestStore 构造隔离的记忆库；嵌入服务置空，替换走「仅保留正文」的降级路径。
+// newTestStore 构造隔离的记忆库；未注入嵌入实现时替换走「仅保留正文」的降级路径。
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	oldURL := config.AgentEmbeddingURL
-	config.AgentEmbeddingURL = ""
-	t.Cleanup(func() { config.AgentEmbeddingURL = oldURL })
-
 	d := newStore(t.TempDir())
 	if err := d.EnsureReady(); err != nil {
 		t.Fatalf("初始化记忆库失败: %v", err)

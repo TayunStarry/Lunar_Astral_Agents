@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/archive"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 
@@ -27,6 +28,7 @@ func (m *appModel) quitCleanup() {
 	archive.SetProgressHook(nil)
 	proxy.SetLogHook(nil)
 	portrelease.SetLogHook(nil)
+	config.DrawProgressHook = nil
 }
 
 // ErrNoTerminal 控制台输出未连接到终端（无法渲染界面）
@@ -160,6 +162,10 @@ func Run() error {
 	}
 	archive.SetLogHook(taskLog)
 	archive.SetProgressHook(func(percent int) { prog.Send(progressMsg(percent)) })
+	// 原生绘图进度：只刷新进度条，不再逐步骤写日志
+	config.DrawProgressHook = func(step, total int) {
+		prog.Send(drawStepMsg{step: step, total: total})
+	}
 	proxy.SetLogHook(taskLog)
 	portrelease.SetLogHook(taskLog)
 

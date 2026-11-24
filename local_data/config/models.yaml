@@ -1,0 +1,127 @@
+# HolisticThinking 统一推理引擎模型清单。
+# 路径相对于仓库根目录；slot 决定同一时间允许装载的数量约束。
+default_tts: tts_qwen_clone
+
+models:
+- id: primary_reasoning
+  kind: vlm
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+  draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
+  spec_draft_max: 3
+  mmproj: ./local_data/models/primary_reasoning/mmproj-BF16.gguf
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  reasoning: auto
+  sampling:
+    temperature: 1.0
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+  idle_unload_seconds: 900
+
+- id: light_reasoning
+  kind: llm
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/light_reasoning/Qwen3-0.6B-UD-Q4_K_XL.gguf
+  ctx: 32768
+  ngl: 99
+  flash_attn: true
+  reasoning: off
+  idle_unload_seconds: 900
+
+- id: music_generation
+  kind: music
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/music_generation/midi-llm-1b-q4_k_m.gguf
+  ctx: 8192
+  ngl: 99
+  reasoning: off
+  idle_unload_seconds: 900
+
+- id: text_embedding
+  kind: embedding
+  slot: cpu_embed
+  backend: cpu
+  model: ./local_data/models/text_embedding/Qwen3-Embedding-0.6B-Q8_0.gguf
+  ctx: 4096
+  ngl: 0
+  embedding: true
+  pooling: mean
+  normalize: true
+  reasoning: off
+
+- id: audio_transcriber
+  kind: asr
+  slot: cpu_asr
+  backend: cpu
+  model: ./local_data/models/audio_transcriber/Qwen3-ASR-0.6B-Q8_0.gguf
+  mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+  ctx: 4096
+  ngl: 0
+  reasoning: off
+
+- id: image_generation
+  kind: image
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf
+  llm: ./local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+  mmproj: ./local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+  vae: ./local_data/models/image_generation/qwen_image_2.1_vae_bf16.safetensors
+  upscale: ./local_data/models/image_generation/4x-AnimeSharp.pth
+  # Qwen Image 2.1 官方推荐 20 步、CFG 6.0、euler + flux 调度。
+  # 但实测40步+CFG 1.0、euler 调度效果更好。
+  steps: 40
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+  idle_unload_seconds: 300
+
+- id: tts_qwen_clone
+  kind: tts
+  slot: tts
+  engine: qwen
+  backend: vulkan
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
+  threads: 8
+  language: zh
+  reasoning: off
+  idle_unload_seconds: 300
+
+- id: tts_qwen_design
+  kind: tts
+  slot: tts
+  engine: qwen
+  backend: vulkan
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
+  voice_design: true
+  threads: 8
+  language: zh
+  reasoning: off
+  idle_unload_seconds: 300
+
+- id: tts_omnivoice
+  kind: tts
+  slot: tts
+  engine: omnivoice
+  backend: vulkan
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
+  codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
+  threads: 8
+  idle_unload_seconds: 300

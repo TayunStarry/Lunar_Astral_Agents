@@ -113,6 +113,13 @@ func (b *Bridge) removeStream(cid string, id uint64) {
 	b.streamsMu.Unlock()
 }
 
+// hasStreams 当前是否存在活跃隧道流（连接轮换时用于判断能否立即切换）。
+func (b *Bridge) hasStreams() bool {
+	b.streamsMu.Lock()
+	defer b.streamsMu.Unlock()
+	return len(b.streams) > 0
+}
+
 // dropStreams 结束全部隧道流（中继断开或进程退出）。
 func (b *Bridge) dropStreams() {
 	b.streamsMu.Lock()

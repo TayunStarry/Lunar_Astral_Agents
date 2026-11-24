@@ -3,6 +3,8 @@ package server
 // static.go 前端静态资源挂载（消息终端 / 移动端 / 琉璃桌面 / 资源库 / 记忆库 / 数据库 / 公共资源）。
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -40,13 +42,57 @@ func noStoreHandler(h http.Handler) http.Handler {
 	})
 }
 
+// DesktopEntryPath 桌面 WebView 的入口路径（带一次性进程令牌）。
+// 网页端不再按窗口宽度切换桌面 / 移动布局，入口由服务端严格判定。
+func DesktopEntryPath() string {
+	return "/?ui=desktop&token=" + desktopEntryToken
+}
+
+// generateDesktopEntryToken 生成桌面入口令牌（32 位十六进制）。
+func generateDesktopEntryToken() string {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		// 随机源不可用时退回固定串；令牌只用于本机 WebView 入口判定
+		return "fallback"
+	}
+	return hex.EncodeToString(buf)
+}
+
+// desktopEntryRequested 是否为桌面 WebView 的入口请求：
+//   - HTTPS 桥接（X-Forwarded-Proto=https）一律拒绝，远端只能使用移动端；
+//   - 必须显式携带 ui=desktop 与本次进程的入口令牌。
+func desktopEntryRequested(r *http.Request) bool {
+	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return false
+	}
+	if r.URL.Query().Get("ui") != "desktop" {
+		return false
+	}
+	return r.URL.Query().Get("token") == desktopEntryToken
+}
+
+// desktopEntryOnly 只放行桌面 WebView 的入口文档请求，其余入口请求重定向到移动端。
+// 静态资源（/js、/css 等）不受影响，桌面页面仍可正常加载自己的依赖。
+func desktopEntryOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+			if !desktopEntryRequested(r) {
+				http.Redirect(w, r, MobilePrefix, http.StatusFound)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // registerStatic 挂载全部前端静态资源。
 func registerStatic(mux *http.ServeMux, roots StaticRoots) {
 	// ==== 月华消息终端：根路径 ====
+	// 桌面端只允许本机 WebView 带令牌打开；普通浏览器 / HTTPS 桥接统一进入移动端。
 	// noStoreHandler 必须在 FileServer 之前设置响应头；http.ServeContent 不会覆盖已设置的
 	// Cache-Control，因此"禁止缓存"对 HTML / JS / CSS 全部生效。
 	if roots.Lunar != nil {
-		mux.Handle("/", noStoreHandler(http.FileServer(roots.Lunar)))
+		mux.Handle("/", noStoreHandler(desktopEntryOnly(http.FileServer(roots.Lunar))))
 	} else {
 		logger.Warn("LunarHarness", "月华前端静态资源未就绪，根路径暂不可访问")
 	}

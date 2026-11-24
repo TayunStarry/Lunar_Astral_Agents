@@ -24,7 +24,7 @@ func configManageSchema() map[string]any {
 			},
 			"file": map[string]any{
 				"type":        "string",
-				"description": "配置文件名（read / update 必填），如 general.yaml、painter.yaml、layout.yaml",
+				"description": "配置文件名（read / update 必填），如 general.yaml、layout.yaml",
 			},
 			"changes": map[string]any{
 				"type":        "array",
@@ -77,7 +77,7 @@ func executeConfigManage(args map[string]any) agentdispatch.Result {
 			paths = append(paths, change.Path)
 		}
 		text := fmt.Sprintf("已更新 %s：%s\n回退副本：%s", name, strings.Join(paths, "、"), backup)
-		if name == "general.yaml" || name == "painter.yaml" {
+		if name == "general.yaml" {
 			text += "\n提示：这类运行参数在下次启动时生效，需要重启后才能看到效果。"
 		}
 		return agentdispatch.Success(text, nil)

@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -43,9 +42,6 @@ func (d *Store) EnsureReady() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.httpClient == nil {
-		d.httpClient = &http.Client{Timeout: 120 * time.Second}
-	}
 	if err := d.loadPartitionsLocked(); err != nil {
 		return err
 	}

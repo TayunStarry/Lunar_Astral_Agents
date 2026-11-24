@@ -1,7 +1,5 @@
 package config
 
-import "sync"
-
 // Developer 调试模式开关，用于开启调试日志
 var Developer = false
 
@@ -48,14 +46,6 @@ var (
 	MaxModelAmount = 0
 	// ServerAddress 存储服务器的IP地址信息
 	ServerAddress = []string{}
-)
-
-// 模型服务映射与锁
-var (
-	// ModelPortMap 保存模型名称到其运行端口的映射关系。
-	ModelPortMap = make(map[string]int)
-	// ModelMapMutex 保护对 ModelPortMap 的并发读写操作。
-	ModelMapMutex = sync.RWMutex{}
 )
 
 // 定义文件扩展名与 MIME 类型的映射关系

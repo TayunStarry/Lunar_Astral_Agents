@@ -8,7 +8,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/dbadmin"
 	"LunarSubsystem/LunarHarness/engine/library"
 	media "LunarSubsystem/LunarHarness/engine/media/httpapi"
-	"LunarSubsystem/LunarHarness/engine/model/llama"
 	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
 	file "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
@@ -23,6 +22,10 @@ const AssetsIconPrefix = "/assets/icon/"
 
 // httpMux HTTP 路由复用器实例（Start 中创建）
 var httpMux *http.ServeMux
+
+// desktopEntryToken 桌面 WebView 入口令牌（每次进程启动重新生成）。
+// 只有持有该令牌的 http 请求才允许打开桌面端 Web；HTTPS 桥接与普通浏览器一律进入移动端。
+var desktopEntryToken = generateDesktopEntryToken()
 
 // OpenDesktopWindowFunc 打开前端桌面窗口的注入钩子。
 // 窗口规格（URL / 标题 / 尺寸 / 图标）归装配层持有，server 只做请求转发与错误回传。
@@ -122,28 +125,25 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/convert/list", Handler: media.ListImagesHandler, Method: "POST", Description: "列出文件夹中的图片文件"},
 	{Path: "/gguf/metadata", Handler: media.GGUFMetadataHandler, Method: "POST", Description: "GGUF模型元数据解析"},
 
-	// ==================== 图片生成 ====================
-	{Path: "/generate", Handler: image.GenerateHandler, Method: "POST", Description: "图片生成服务"},
-	{Path: "/generate/wait", Handler: image.GenerateWaitHandler, Method: "GET", Description: "等待生成结果"},
-
-	// ==================== 模型服务与显存守卫 ====================
+	// ==================== 模型服务 ====================
 	{Path: "/agent/chat/completions", Handler: AgentChatHandler, Method: "POST", Description: "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）"},
 	{Path: "/agent/embeddings", Handler: AgentEmbeddingHandler, Method: "POST", Description: "外部文本嵌入（非流式；模型名固定 text_embedding）"},
-	{Path: "/vram/guard", Handler: llama.VRAMGuardHandler, Method: "POST", Description: "显存守卫（可用显存低于阈值时卸载已加载模型，一并释放 KV 缓存）"},
-	{Path: "/vram/unload", Handler: llama.VRAMUnloadHandler, Method: "POST", Description: "定向卸载（卸载指定 ID 的已加载模型）"},
+	{Path: "/agent/models", Handler: HolisticModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
+	{Path: "/agent/models/load", Handler: HolisticModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
+	{Path: "/agent/models/unload", Handler: HolisticModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
+	{Path: "/agent/status", Handler: HolisticStatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
+	{Path: "/agent/audio/transcriptions", Handler: HolisticTranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
+	{Path: "/agent/images/generations", Handler: HolisticImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
 
 	// ==================== 代理请求 ====================
 	{Path: "/proxy", Handler: proxyHandler, Method: "POST", Description: "代理访问服务"},
 
 	// ==================== 语音播报（Broadcaster 统一链路） ====================
-	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/Kokoro/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
-	{Path: "/broadcaster/status", Handler: broadcaster.StatusHandler, Method: "GET", Description: "播报引擎槽位观测（在位引擎/状态机/最近活动；零副作用）"},
+	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
+	{Path: "/broadcaster/status", Handler: broadcaster.StatusHandler, Method: "GET", Description: "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）"},
 	{Path: "/broadcaster/activate", Handler: broadcaster.ActivateHandler, Method: "POST", Description: "显式激活播报引擎（预加载/切换槽位，body: engine）"},
 	{Path: "/broadcaster/release", Handler: broadcaster.ReleaseHandler, Method: "POST", Description: "显式卸载在位播报引擎（幂等）"},
 	{Path: "/broadcaster/capabilities", Handler: broadcaster.CapabilitiesHandler, Method: "GET", Description: "播报引擎能力矩阵（各引擎参数支持范围与专属端点声明）"},
-	{Path: "/broadcaster/kokoro/voices", Handler: broadcaster.KokoroVoicesHandler, Method: "GET", Description: "Kokoro 音色列表（自动激活 Kokoro 槽位）"},
-	{Path: "/broadcaster/kokoro/dict", Handler: broadcaster.KokoroDictHandler, Method: "GET/POST/DELETE", Description: "Kokoro 读音词典管理（自动激活 Kokoro 槽位）"},
-	{Path: "/broadcaster/kokoro/dict/guess", Handler: broadcaster.KokoroDictGuessHandler, Method: "GET", Description: "Kokoro 读音查询（自动激活 Kokoro 槽位）"},
 	{Path: "/broadcaster/omnivoice/languages", Handler: broadcaster.OmniVoiceLanguagesHandler, Method: "GET", Description: "OmniVoice 支持的语言列表（自动激活 OmniVoice 槽位）"},
 
 	// ==================== LTPX 工具包调度 ====================

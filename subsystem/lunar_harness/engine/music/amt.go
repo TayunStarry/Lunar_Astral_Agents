@@ -15,6 +15,27 @@ import (
 	"strings"
 )
 
+// VocabBase MIDI token 在模型词表中的起始 id（Llama 3.2 基础词表大小）。
+const VocabBase = 128256
+
+// VocabTokenCount AMT 扩展词表中的有效 token 数（0..55025）。
+// 55026 起为控制块特殊 token（自回归/anticipate），不属于三连音事件。
+const VocabTokenCount = 55026
+
+// AMTTokenIDs 把模型词表 id 转成 AMT token（0 基）。
+// 文本 token 或控制块特殊 token 出现在乐谱流中说明模型已偏离，
+// 在首个异常 token 处截断，保证三连音事件不会因跳 token 而错位。
+func AMTTokenIDs(raw []int) []int {
+	ids := make([]int, 0, len(raw))
+	for _, id := range raw {
+		if id < VocabBase || id >= VocabBase+VocabTokenCount {
+			break
+		}
+		ids = append(ids, id-VocabBase)
+	}
+	return ids
+}
+
 // ComposePrompt 构造 MIDI-LLM 的完整输入提示。
 // 模型要求系统描述以固定句式开头，并在末尾追加 AMT 自回归起始 token。
 func ComposePrompt(description string) string {

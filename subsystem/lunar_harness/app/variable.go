@@ -40,8 +40,10 @@ const (
 
 // ==== 窗口尺寸 ====
 const (
-	chatWindowWidth  = 1080
-	chatWindowHeight = 810
+	chatWindowWidth     = 1080
+	chatWindowHeight    = 810
+	chatWindowMinWidth  = 640
+	chatWindowMinHeight = 640
 
 	crystalWindowWidth  = 1500
 	crystalWindowHeight = 1050

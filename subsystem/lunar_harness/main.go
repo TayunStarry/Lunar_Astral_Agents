@@ -51,13 +51,9 @@ func main() {
 		logger.Warn("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
 	}
 
-	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置，并拦住会与自身服务撞车的端口。
-	// 实测教训：代理屏曾把「代理端口」提示写死为 36790——那正是模型服务端口（BasicPort+1）。
-	// 用户照提示填写后，HTTPS 代理（Windows 允许多端口绑定）接管了模型服务端口，程序自身
-	// 发往模型的请求打到 TLS 代理上，报 TLS 握手错误/连接重置/嵌入请求 EOF，连锁导致记忆库失败。
+	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置。
 	console.SetProxyDefaults(config.BasicPort, config.ProxyPort, map[int]string{
 		config.BasicPort: "Web 服务（前端与 API）",
-		config.ModelPort: "模型服务（llama-server）",
 	})
 
 	// HTTPS 桥接自动启动：由 system.auto_https_proxy 控制（默认关闭）。

@@ -2,50 +2,26 @@ package memory
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 
-	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// fakeEmbeddingServer 返回固定向量，并记录收到的文本条数。
-func fakeEmbeddingServer(t *testing.T, inputs *[]string) *httptest.Server {
+// fakeEmbedding 注入进程内嵌入，返回固定向量并记录收到的文本。
+func fakeEmbedding(t *testing.T, inputs *[]string) {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req embeddingRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			t.Errorf("解析嵌入请求失败: %v", err)
-			http.Error(w, "bad request", http.StatusBadRequest)
-			return
-		}
-		*inputs = append(*inputs, req.Input...)
-		type item struct {
-			Embedding []float32 `json:"embedding"`
-		}
-		resp := struct {
-			Data []item `json:"data"`
-		}{}
-		for range req.Input {
-			resp.Data = append(resp.Data, item{Embedding: []float32{1, 2, 3}})
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	t.Cleanup(server.Close)
-	return server
+	agentbase.SetNativeEmbed(func(_ context.Context, text string) ([]float64, error) {
+		*inputs = append(*inputs, text)
+		return []float64{1, 2, 3}, nil
+	})
+	t.Cleanup(func() { agentbase.SetNativeEmbed(nil) })
 }
 
 // TestEnsureEmbeddingFreshRepairsOnlyMissing 标记匹配时只补缺向量的个别记录，
 // 不能因为一条缺向量就把整库重算一遍（这正是重启卡住的根因）。
 func TestEnsureEmbeddingFreshRepairsOnlyMissing(t *testing.T) {
 	var inputs []string
-	server := fakeEmbeddingServer(t, &inputs)
-	oldURL, oldModel := config.AgentEmbeddingURL, config.AgentEmbeddingModel
-	config.AgentEmbeddingURL, config.AgentEmbeddingModel = server.URL, "text_embedding"
-	t.Cleanup(func() {
-		config.AgentEmbeddingURL, config.AgentEmbeddingModel = oldURL, oldModel
-	})
+	fakeEmbedding(t, &inputs)
 
 	dir := t.TempDir()
 	d := newStore(dir)
@@ -54,7 +30,6 @@ func TestEnsureEmbeddingFreshRepairsOnlyMissing(t *testing.T) {
 		"beta":  {{ID: "b1", Content: "已有向量记录", Timestamp: 2, Embedding: []float32{9, 8, 7}}},
 	}
 	d.initialized = true
-	d.httpClient = server.Client()
 	if err := writeEmbeddingMarker(dir, embeddingMarker{
 		Model: currentEmbeddingModel(), UpdatedAt: nowUnix(), RecordCount: 1,
 	}); err != nil {
@@ -86,10 +61,7 @@ func TestEnsureEmbeddingFreshRepairsOnlyMissing(t *testing.T) {
 // 向量重建已移到后台，服务启动不能被嵌入服务拖住。
 func TestMigrateLegacyDoesNotRebuildEmbeddings(t *testing.T) {
 	var inputs []string
-	server := fakeEmbeddingServer(t, &inputs)
-	oldURL := config.AgentEmbeddingURL
-	config.AgentEmbeddingURL = server.URL
-	t.Cleanup(func() { config.AgentEmbeddingURL = oldURL })
+	fakeEmbedding(t, &inputs)
 
 	dir := t.TempDir()
 	if err := writeLayoutMarker(dir, layoutMarker{

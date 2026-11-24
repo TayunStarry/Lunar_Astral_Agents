@@ -166,6 +166,10 @@ type GenerateTask struct {
 	Status string `json:"status"`
 	// ResultPath 结果路径
 	ResultPath string `json:"result_path"`
+	// ResultPaths 批量生成的全部结果路径（首项与 ResultPath 相同）
+	ResultPaths []string `json:"result_paths,omitempty"`
+	// Handles 与 ResultPaths 一一对应的资源句柄
+	Handles []string `json:"handles,omitempty"`
 	// Handle 产物的资源句柄（生成完成时登记得到的句柄；重复件让位时指向既有实体）
 	Handle string `json:"handle,omitempty"`
 	// Error 错误信息

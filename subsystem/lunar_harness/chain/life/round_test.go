@@ -45,6 +45,10 @@ func stubFixedSteps(order *[]string) {
 		*order = append(*order, "memory")
 		return nil
 	}
+	memeTrimStepHook = func(context.Context) error {
+		*order = append(*order, "meme")
+		return nil
+	}
 }
 
 func TestRoundFixedOrder(t *testing.T) {
@@ -76,7 +80,7 @@ func TestRoundFixedOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"mood", "affection", "memory", "watchlist", "bili", "forum", "branch"}
+	want := []string{"mood", "affection", "memory", "meme", "watchlist", "bili", "forum", "branch"}
 	if len(order) != len(want) {
 		t.Fatalf("步骤数量应为 %d，实际 %v", len(want), order)
 	}
@@ -127,7 +131,7 @@ func TestRoundMaintenanceFailureDoesNotStop(t *testing.T) {
 	if err := stepWholeRound(t); err != nil {
 		t.Fatal(err)
 	}
-	if len(order) != 6 || order[3] != "watchlist" || order[4] != "bili" || order[5] != "forum" {
+	if len(order) != 7 || order[4] != "watchlist" || order[5] != "bili" || order[6] != "forum" {
 		t.Fatalf("前一步失败不得中断后续维护，实际顺序 %v", order)
 	}
 	summary, _ := LastRoundSummary()

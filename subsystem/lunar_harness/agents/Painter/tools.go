@@ -56,9 +56,9 @@ func toolDefinitions() []agentbase.ToolDefinition {
 		"enum":        []string{"1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"},
 		"description": "画面比例预设。人物/物品用 2:3 或 3:4，风景/横构图用 3:2 或 16:9，方形构图用 1:1；短边固定 1024px",
 	}
-	stepsParam := map[string]any{"type": "number", "description": "迭代步数，取值 8~60，省略时使用绘图配置的推荐步数"}
+	stepsParam := map[string]any{"type": "number", "description": "迭代步数，取值 8~60，省略时使用绘图模型配置的步数"}
 	negativeParam := map[string]any{"type": "string", "description": "负面提示文本，用于排除不希望出现的元素"}
-	cfgParam := map[string]any{"type": "number", "description": "提示词引导系数（0~2），默认 1.0。当前为引导蒸馏模型，保持 1.0"}
+	cfgParam := map[string]any{"type": "number", "description": "提示词引导系数（0.5~8）；省略时使用绘图模型配置，仅在确实需要调整引导强度时才填写"}
 	superParam := map[string]any{"type": "boolean", "description": "生成完成后追加 RealESRGAN 超分辨率重建（4x）"}
 
 	return []agentbase.ToolDefinition{
@@ -76,8 +76,7 @@ func toolDefinitions() []agentbase.ToolDefinition {
 			"基于参考图进行图生图创作：按文本描述改变风格、场景、服饰或细节。这是唯一允许使用参考图的绘图工具。",
 			map[string]any{
 				"image_tag":        map[string]any{"type": "string", "description": "图生图基座的图片句柄（如 @I.003）。必填；可先调用 list_images 获取"},
-				"prompt":           map[string]any{"type": "string", "description": "正向描述文本，描述希望参考图变成什么样子"},
-				"strength":         map[string]any{"type": "number", "description": "图生图强度，0~1，越大越偏离参考图；缺省 0.5"},
+				"prompt":           map[string]any{"type": "string", "description": "编辑指令：把什么改成什么、保留什么、改完后整张图是什么样"},
 				"steps":            stepsParam,
 				"negative_prompt":  negativeParam,
 				"cfg_scale":        cfgParam,

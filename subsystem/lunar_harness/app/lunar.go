@@ -13,12 +13,10 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
-	"LunarSubsystem/LunarHarness/engine/model/llama"
-	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
-	"LunarSubsystem/LunarHarness/protocol/modellease"
+	image "LunarSubsystem/LunarHarness/engine/multimodal"
 )
 
-// assembleLunar 装配月华人格局的生产者部分：模型代理、绘图协处理器与 QQ 桥接。
+// assembleLunar 装配月华人格局的生产者部分：模型代理与 QQ 桥接。
 // TTS 引擎不再于装配期 eager 初始化：三引擎均由统一播报链路 engine/broadcaster
 // 单载槽位管理（首次合成请求时加载，5 分钟无调用自动卸载）。
 // JavaScript 智能体运行时（思考循环）属消费层，由 startLunarAgent 在装配末段启动。
@@ -33,13 +31,14 @@ func assembleLunar() error {
 		return err
 	}
 
-	// ==== llama.cpp 本地模型代理 ====
-	llama.Init()
-	// ==== 模型卸载单一入口 ====
-	// 各链与执行体只调用 protocol/modellease，卸载实现由装配层注入。
-	modellease.SetUnloader(llama.UnloadModelByID)
+	// ==== 推理后端：统一推理引擎（进程内） ====
+	if err := assembleInfer(); err != nil {
+		return err
+	}
 
 	// ==== 扩散生成任务协处理器 ====
+	// Painter 与演绎链的出图请求都经 multimodal.TaskQueue 串行处理；
+	// 没有消费者时任务只会进入缓冲而永不执行，调用方一直等待且 TUI 收不到采样进度。
 	image.StartTaskProcessor()
 
 	// ==== QQ 桥接适配器 ====
@@ -58,7 +57,7 @@ func startLunarAgent() error {
 func shutdownLunar() {
 	thinking.Stop()
 	DialogueBridging.StopBridge()
-	llama.Close()
+	stopHolistic()
 }
 
 // lunarStaticRoot 月华消息终端的静态资源根（clients/lunar 子树）。

@@ -29,27 +29,21 @@ const (
 var modelSkeletonDirs = []string{
 	"audio_transcriber",
 	"bedrock",
-	"broadcaster",
-	"broadcaster/espeak",
-	"broadcaster/voices",
 	"gif",
+	"image_generation",
 	"light_reasoning",
 	"live2d",
-	"llama.cpp",
 	"music_generation",
 	"music_generation/fluidsynth",
 	"music_generation/soundfonts",
-	"painter",
 	"primary_reasoning",
-	"stable_diffusion.cpp",
+	"speech_generation",
 	"text_embedding",
 	"webm",
 }
 
-// modelDownloadPages 下载推理运行时与模型所需的页面。
+// modelDownloadPages 下载模型所需的页面。
 var modelDownloadPages = []string{
-	"https://github.com/ggml-org/llama.cpp/releases",
-	"https://github.com/leejet/stable-diffusion.cpp/releases",
 	"https://www.modelscope.cn/models",
 }
 

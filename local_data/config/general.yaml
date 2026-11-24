@@ -43,33 +43,19 @@ system:
   loop_segment_runes: 128
   # 重复输出检测：平均相似度阈值（0~1，默认 0.65）
   loop_similarity: 0.65
-  # 远程桥接身份密钥；同时用于派生房间号与端到端加密密钥
-  remote_bridge_key: null
-  # 远程桥接中转地址（wss://…）；与 remote_bridge_key 同时填写才启用
-  remote_bridge_url: null
 
-# 月华语音合成：引擎选择与统一效果参数
+# 月华语音合成：统一效果参数（默认引擎与模型路径见 models.yaml）
 tts:
   # 关闭输出后处理（OmniVoice）
   disable_postproc: false
-  # 语音引擎：Qwen（默认）/ Kokoro / OmniVoice
-  engine: Qwen
-  # 引擎闲置卸载阈值（分钟），超时卸载模型释放占用
-  idle_unload_minutes: 5
-  # 音色属性关键词（OmniVoice；其余引擎忽略）
+  # 音色属性关键词（OmniVoice / QwenDesign）
   instruct: null
-  # 语言提示（Kokoro：zh/en/auto；OmniVoice：语言提示；Qwen 忽略）
+  # 语言提示（OmniVoice / Qwen）
   lang: null
-  # 音色混合列表，元素为 {voice, weight}（Kokoro）
-  mix: null
   # 参考音频转写文本（OmniVoice 声音克隆必填；参考音色固定用内嵌模板）
   ref_text: null
   # 随机种子（OmniVoice；0 表示随机）
   seed: 0
-  # 语速倍率（Kokoro，0.5~2.0）
-  speed: 1
-  # 音色名称（Kokoro；其余引擎忽略）
-  voice: null
 
 # 网络搜索智能体：检索词提炼、页面抓取与摘要预算
 web_search:

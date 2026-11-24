@@ -5,49 +5,25 @@ package memory
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// newManagedStore 构造隔离记忆库，并用本地假嵌入服务保证向量可写。
-func newManagedStore(t *testing.T) (*Store, *httptest.Server) {
+// newManagedStore 构造隔离记忆库，并注入按正文长度生成向量的进程内嵌入。
+func newManagedStore(t *testing.T) *Store {
 	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Input []string `json:"input"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		type item struct {
-			Embedding []float32 `json:"embedding"`
-		}
-		resp := struct {
-			Data []item `json:"data"`
-		}{}
-		for _, text := range req.Input {
-			resp.Data = append(resp.Data, item{Embedding: []float32{float32(len([]rune(text)))}})
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	oldURL := config.AgentEmbeddingURL
-	config.AgentEmbeddingURL = server.URL
-	t.Cleanup(func() {
-		config.AgentEmbeddingURL = oldURL
-		server.Close()
+	agentbase.SetNativeEmbed(func(_ context.Context, text string) ([]float64, error) {
+		return []float64{float64(len([]rune(text)))}, nil
 	})
+	t.Cleanup(func() { agentbase.SetNativeEmbed(nil) })
 
 	store := newStore(t.TempDir())
 	if err := store.EnsureReady(); err != nil {
 		t.Fatalf("初始化记忆库失败: %v", err)
 	}
-	return store, server
+	return store
 }
 
 // findRecord 在集合内查找记录（测试内部断言使用）。
@@ -65,7 +41,7 @@ func findRecord(t *testing.T, store *Store, collection, id string) Record {
 }
 
 func TestCreateAndDeleteCollection(t *testing.T) {
-	store, _ := newManagedStore(t)
+	store := newManagedStore(t)
 	if err := store.CreateCollection("旅行照片"); err != nil {
 		t.Fatalf("创建集合失败: %v", err)
 	}
@@ -106,7 +82,7 @@ func TestCreateAndDeleteCollection(t *testing.T) {
 }
 
 func TestUpdateManagedRecordReembeds(t *testing.T) {
-	store, _ := newManagedStore(t)
+	store := newManagedStore(t)
 	if err := store.CreateCollection("读书笔记"); err != nil {
 		t.Fatalf("创建集合失败: %v", err)
 	}
@@ -141,7 +117,7 @@ func TestUpdateManagedRecordReembeds(t *testing.T) {
 }
 
 func TestManagedRecordContentLimit(t *testing.T) {
-	store, _ := newManagedStore(t)
+	store := newManagedStore(t)
 	if err := store.CreateCollection("限长"); err != nil {
 		t.Fatalf("创建集合失败: %v", err)
 	}
@@ -159,7 +135,7 @@ func TestManagedRecordContentLimit(t *testing.T) {
 }
 
 func TestDeleteManagedRecord(t *testing.T) {
-	store, _ := newManagedStore(t)
+	store := newManagedStore(t)
 	if err := store.CreateCollection("临时"); err != nil {
 		t.Fatalf("创建集合失败: %v", err)
 	}

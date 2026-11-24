@@ -3,8 +3,6 @@ package Musician
 // variable.go 演奏者的提示词、角色标签、缺省篇幅与音乐模型切换参数。
 
 import (
-	"time"
-
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
@@ -21,10 +19,6 @@ const (
 	defaultTempo = 100
 	// retryAttempts 输出陷入重复时的总尝试次数（含首次）
 	retryAttempts = 2
-	// modelSwapWait 切换「主模型 ↔ 音乐模型」时等待对端释放显存的上限
-	modelSwapWait = 60 * time.Second
-	// modelLoadWait 音乐模型从触发加载到权重可用的等待上限
-	modelLoadWait = 90 * time.Second
 	// musicTokenBudget 单次演奏的 MIDI token 上限（AMT 每 3 个 token 一个音符）
 	musicTokenBudget = 2046
 	// candidateCount 单次演奏最多生成的候选数（首个为原描述，其后为带诊断的重写）

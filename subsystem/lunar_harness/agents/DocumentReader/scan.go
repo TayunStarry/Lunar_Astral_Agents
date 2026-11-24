@@ -13,7 +13,6 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/model/llama"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/protocol/modellease"
@@ -78,22 +77,13 @@ func scanChunks(doc *docContext) []chunkSpan {
 	return buildChunkPlanWith(doc.Lines, limit)
 }
 
-// acquireScanModel 获取模型切换租约并卸载主模型；返回释放函数
+// acquireScanModel 获取模型切换租约；返回释放函数。
+// 统一推理引擎的 gpu_generate 槽位单载：扫描请求换用轻量模型时，
+// 调度器会自动卸载主模型，无需在此手工加载/卸载。
 func acquireScanModel() (func(), bool) {
 	releaseLease := modellease.AcquireSwap()
-	if _, err := llama.UnloadModelByID(config.AgentMultimodalModel); err != nil {
-		logger.SubWarn("CrystalAstral", "文献解析", "卸载主模型[%s]失败，继续尝试轻量扫描模型: %v", config.AgentMultimodalModel, err)
-	} else {
-		logger.Info("CrystalAstral", "文献解析：已卸载主模型[%s]，改用轻量扫描模型[%s]", config.AgentMultimodalModel, config.DocumentScanModel)
-	}
-	return func() {
-		if _, err := llama.UnloadModelByID(config.DocumentScanModel); err != nil {
-			logger.SubWarn("CrystalAstral", "文献解析", "收尾卸载轻量模型[%s]失败: %v", config.DocumentScanModel, err)
-		} else {
-			logger.Info("CrystalAstral", "文献解析：已卸载轻量扫描模型[%s]", config.DocumentScanModel)
-		}
-		releaseLease()
-	}, true
+	logger.Info("CrystalAstral", "文献解析：改用轻量扫描模型[%s]", config.DocumentScanModel)
+	return releaseLease, true
 }
 
 // scanSpans 逐片扫描；连续两片失败视为轻量模型不可用，提前结束

@@ -170,12 +170,12 @@ func (c *agentChannel) handleAgentStatus(data json.RawMessage) {
 	procPostMessageW.Call(c.pet.hwnd, wmPetAgentState, 0, 0)
 }
 
-// handleContext 只播放归属为悬浮窗的 TTS；网页端负责时保持静音，避免两端重复播放。
+// handleContext 播放桌面悬浮窗的 TTS；聊天页不再自动朗读，
+// 各平台由自己的悬浮实例消费音频。
 func (c *agentChannel) handleContext(data json.RawMessage) {
 	var payload struct {
-		Type       string `json:"type"`
-		Audio      string `json:"audio"`
-		AudioOwner string `json:"audio_owner"`
+		Type  string `json:"type"`
+		Audio string `json:"audio"`
 	}
 	if json.Unmarshal(data, &payload) != nil {
 		return
@@ -183,7 +183,7 @@ func (c *agentChannel) handleContext(data json.RawMessage) {
 	if strings.TrimSpace(payload.Audio) == "" || payload.Type == "music" {
 		return
 	}
-	if payload.AudioOwner != "float" || voiceRunning() {
+	if voiceRunning() {
 		return
 	}
 	c.pet.enqueueTTS(payload.Audio)

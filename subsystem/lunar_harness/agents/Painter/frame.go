@@ -6,16 +6,12 @@ import (
 	"math"
 	"strconv"
 	"strings"
-
-	"LunarSubsystem/LunarHarness/engine/config"
 )
 
+// pixelBudget 图生图按参考图比例推导尺寸时的总像素预算上限（百万像素）。
+// 只影响输出画幅推导，不参与模型推理，因此不再做成配置项。
 func pixelBudget() float64 {
-	budget := config.DiffusionPixelBudgetMP
-	if budget <= 0 {
-		budget = defaultBudget
-	}
-	return budget * 1_000_000
+	return defaultBudget * 1_000_000
 }
 
 func alignSide(value float64) int {
@@ -114,13 +110,6 @@ func resolveDimensionPlan(ratio string, reference *DimensionPlan) DimensionPlan 
 		return preset
 	}
 	return planDimensions(reference)
-}
-
-func normalizeStrength(value float64, _ string) float64 {
-	if value <= 0 {
-		return 0.5
-	}
-	return math.Min(math.Max(value, 0.05), 0.95)
 }
 
 func normalizeSteps(value float64) int {

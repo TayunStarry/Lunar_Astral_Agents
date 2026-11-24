@@ -30,6 +30,9 @@ type taskDoneMsg struct{ err error }
 // progressMsg 任务进度（-1 表示准备阶段未知进度）
 type progressMsg int
 
+// drawStepMsg 原生绘图采样进度（只刷新进度条，不写日志）
+type drawStepMsg struct{ step, total int }
+
 // taskLogMsg 功能任务日志行（功能屏内嵌回显）
 type taskLogMsg string
 
@@ -142,6 +145,7 @@ type appModel struct {
 	// 系统日志：单一屏 + 分类（左右方向键切换）
 	logCat   LogSource
 	logView  logsState
+	draw     drawProgress // 原生绘图采样进度（不写日志，仅驱动进度条）
 	agent    agentState
 	stats    statsState
 	frontend frontendState

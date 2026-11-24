@@ -81,7 +81,7 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 		ctx = context.Background()
 	}
 	resolveModel()
-	if modelURL == "" {
+	if modelURL == "" && !NativeChatEnabled() {
 		return Reply{}, fmt.Errorf("模型端点未配置：请由装配层注入模型端点提供者")
 	}
 	role := strings.TrimSpace(req.Role)
@@ -173,6 +173,14 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 
 	call := registerActiveModelCall(role, cancel)
 	defer unregisterActiveModelCall(call)
+
+	if fn := currentNativeChat(); fn != nil {
+		reply, restarted, err := runNativeAttempt(callCtx, cancel, req, role, body, fn)
+		if call.restartRequested() {
+			return Reply{}, true, nil
+		}
+		return reply, restarted, err
+	}
 
 	url := modelURL + "/chat/completions"
 	httpReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, url, bytes.NewReader(body))

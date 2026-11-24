@@ -26,7 +26,6 @@ var configWriteMu sync.Mutex
 // configFiles 可调控配置文件的声明（按 list 展示顺序）。
 var configFiles = []configFileSpec{
 	{Name: "general.yaml", Description: "系统与智能体运行参数：system / agent / tts / web_search / document_reader", Validate: config.ValidateGeneral},
-	{Name: "painter.yaml", Description: "绘图模型方案与扩散参数（扁平结构，方案名直接作为顶层键）", Validate: config.ValidatePainter},
 	{Name: "archive.yaml", Description: "内容仓库容量、单包体积与回收周期"},
 	{Name: "layout.yaml", Description: "控制台界面布局"},
 	{Name: "labels.yaml", Description: "会话标签"},

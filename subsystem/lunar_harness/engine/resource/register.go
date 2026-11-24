@@ -43,7 +43,7 @@ func RegisterPath(rel string) (canonicalRel string, handle string, err error) {
 
 // RegisterAbsPath 按绝对路径登记内容仓库内的文件，返回最终保留路径与句柄
 //
-// 供「外部程序直写产物」的衔接点使用（sd-cli 直接把图片写进 multimedia/generated）：
+// 供「统一引擎直写产物」的衔接点使用（绘图引擎直接把图片写进 multimedia/generated）：
 // 落在 LocalDir 之外的路径不登记，返回空路径，由调用方保留原路径。
 func RegisterAbsPath(path string) (canonicalRel string, handle string) {
 	path = strings.TrimSpace(path)

@@ -297,7 +297,6 @@ func recordAssistantContextFrom(sender, kind, content, audio string) {
 func pushContext(kind, content, audio string, auto bool) bool {
 	PushMessageFunc("context", PushContextData{
 		Type: kind, Content: content, Audio: audio, Auto: auto,
-		AudioOwner: contextAudioOwner(),
 	})
 	return true
 }
@@ -322,7 +321,6 @@ func pushAssistantContextFrom(sender, kind, content, audio string, auto bool) bo
 	}
 	PushMessageFunc("context", PushContextData{
 		Type: kind, Content: content, Audio: audio, Auto: auto, Sender: sender,
-		AudioOwner: contextAudioOwner(),
 	})
 	recordAssistantContextFrom(sender, kind, content, audio)
 	persistConversation()
@@ -334,7 +332,6 @@ func pushAssistantContextFrom(sender, kind, content, audio string, auto bool) bo
 func PushAssistantMusic(title, summary string, duration float64, audio string) bool {
 	PushMessageFunc("context", PushContextData{
 		Type: "music", Audio: audio, Title: title, Summary: summary, Duration: duration,
-		AudioOwner: contextAudioOwner(),
 	})
 	appendCachedMessage(CachedMessage{
 		ID:            newID(),

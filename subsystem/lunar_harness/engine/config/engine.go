@@ -1,8 +1,10 @@
 package config
 
 var (
-	// InferEngine 推理引擎路径，用于图文推理
-	InferEngine = LocalDir + "/models/llama.cpp/llama-server.exe"
-	// VisualEngine 绘图引擎路径，用于图像生成
-	VisualEngine = LocalDir + "/models/stable_diffusion.cpp/sd-cli.exe"
+	// HolisticModelsPath 统一推理引擎的模型清单（与其它配置文件统一放在 config 目录）
+	HolisticModelsPath = LocalDir + "/config/models.yaml"
+	// HolisticEngineDir 统一推理引擎的 DLL 输出目录
+	HolisticEngineDir = LocalDir + "/engine"
+	// HolisticCoreDLL 统一推理引擎核心库文件名（LLM/VLM/ASR/嵌入）
+	HolisticCoreDLL = "holistic_thinking_1.dll"
 )

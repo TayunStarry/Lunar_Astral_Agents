@@ -3,16 +3,22 @@ package config
 // validate.go 配置文件写回前的结构校验。
 //
 // 启动加载走的是「非法值告警并保留默认」的宽松口径；但写回磁盘必须严格：
-// 拼错的键、越界的值、旧版嵌套结构一旦落盘，下次启动只会静默回退默认值，
-// 等于把配置悄悄改坏。这里按当前 model.go / painter.go 的实际结构校验，
-// 结构改动时两处必须同步。
+// 拼错的键、越界的值一旦落盘，下次启动只会静默回退默认值，
+// 等于把配置悄悄改坏。这里按当前 ModelConfig 的实际结构校验，结构改动时两处必须同步。
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"strings"
 )
+
+func fieldSet(names ...string) map[string]bool {
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}
 
 // generalSectionFields general.yaml 各配置节允许出现的字段（与 ModelConfig 一致）。
 var generalSectionFields = map[string]map[string]bool{
@@ -37,31 +43,6 @@ var generalSectionFields = map[string]map[string]bool{
 	"document_reader": fieldSet(
 		"swap_model", "scan_threshold", "scan_max_chunks", "scan_chunk_runes",
 	),
-}
-
-// painterDiffusionKeys painter.yaml 顶层扩散参数键（与 isPainterDiffusionKey 同源）。
-var painterDiffusionKeys = fieldSet(
-	"image_vram_guard", "image_vram_guard_mib",
-	"sd_offload_to_cpu", "sd_te_on_cpu",
-	"sd_vae_tiling", "sd_vae_tile_size", "sd_vae_tile_overlap",
-	"sd_vae_backend", "sd_vae_conv_direct",
-	"sd_max_vram", "sd_sampler", "sd_scheduler", "sd_flow_shift", "sd_diffusion_fa",
-	"sd_steps", "sd_image_size",
-	"pixel_budget_mp", "img2img_cfg",
-)
-
-// painterSchemeFields painter.yaml 方案对象允许出现的字段（与 ModelScheme 一致）。
-var painterSchemeFields = fieldSet(
-	"label", "diffusion_model", "variational_model", "prompt_analysis_model",
-	"prompt_mmproj_model", "real_esrgan_model", "steps",
-)
-
-func fieldSet(names ...string) map[string]bool {
-	set := make(map[string]bool, len(names))
-	for _, name := range names {
-		set[name] = true
-	}
-	return set
 }
 
 // decodeObject 把 JSON 解析为对象字段表；非对象内容返回错误。
@@ -125,17 +106,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	default:
 		return fmt.Errorf("agent.image_input 只能是 url / base64，当前 %q", cfg.Agent.ImageInput)
 	}
-	switch cfg.TTS.Engine {
-	case "", "Qwen", "Kokoro", "OmniVoice":
-	default:
-		return fmt.Errorf("tts.engine 只能是 Qwen / Kokoro / OmniVoice，当前 %q", cfg.TTS.Engine)
-	}
-	if cfg.TTS.Speed != nil && (*cfg.TTS.Speed < 0.5 || *cfg.TTS.Speed > 2.0) {
-		return fmt.Errorf("tts.speed 必须在 0.5~2.0 之间，当前 %v", *cfg.TTS.Speed)
-	}
-	if cfg.TTS.IdleUnloadMinutes != nil && *cfg.TTS.IdleUnloadMinutes <= 0 {
-		return fmt.Errorf("tts.idle_unload_minutes 必须大于 0，当前 %d", *cfg.TTS.IdleUnloadMinutes)
-	}
 	if cfg.System.ChatVRAMGuardMiB != nil && *cfg.System.ChatVRAMGuardMiB <= 0 {
 		return fmt.Errorf("system.chat_vram_guard_mib 必须大于 0，当前 %d", *cfg.System.ChatVRAMGuardMiB)
 	}
@@ -177,118 +147,5 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	if cfg.DocumentReader.ScanChunkRunes > 16000 {
 		return fmt.Errorf("document_reader.scan_chunk_runes 不能大于 16000，当前 %d", cfg.DocumentReader.ScanChunkRunes)
 	}
-	for i, entry := range cfg.TTS.Mix {
-		if entry.Weight < 0 {
-			return fmt.Errorf("tts.mix[%d].weight 不能为负数，当前 %v", i, entry.Weight)
-		}
-	}
 	return nil
-}
-
-// ValidatePainter 校验 painter.yaml 是否符合当前扁平结构并检查取值边界。
-func ValidatePainter(raw []byte) error {
-	fields, err := decodeObject(raw)
-	if err != nil {
-		return fmt.Errorf("painter.yaml 不是合法 JSON 对象: %w", err)
-	}
-	schemeNames := make([]string, 0, len(fields))
-	for key, value := range fields {
-		switch {
-		case key == "default_scheme":
-			var name string
-			if err := json.Unmarshal(value, &name); err != nil {
-				return fmt.Errorf("painter.yaml default_scheme 必须是字符串: %w", err)
-			}
-		case painterDiffusionKeys[key]:
-			continue
-		case isLegacyPainterSection(key):
-			return fmt.Errorf("painter.yaml 不允许旧版嵌套节 %q，请使用扁平格式（方案名直接作为顶层键）", key)
-		default:
-			schemeFields, err := decodeObject(value)
-			if err != nil {
-				return fmt.Errorf("painter.yaml 的 %q 既不是扩散参数也不是方案对象", key)
-			}
-			for field := range schemeFields {
-				if !painterSchemeFields[field] {
-					return fmt.Errorf("painter.yaml 方案 %q 含未知字段 %q", key, field)
-				}
-			}
-			var scheme ModelScheme
-			if err := json.Unmarshal(value, &scheme); err != nil {
-				return fmt.Errorf("painter.yaml 方案 %q 字段类型不正确: %w", key, err)
-			}
-			for field, v := range map[string]string{
-				"diffusion_model":       scheme.DiffusionModel,
-				"variational_model":     scheme.VariationalModel,
-				"prompt_analysis_model": scheme.PromptAnalysisModel,
-			} {
-				if strings.TrimSpace(v) == "" {
-					return fmt.Errorf("painter.yaml 方案 %q 缺少 %s", key, field)
-				}
-			}
-			if scheme.Steps < 0 {
-				return fmt.Errorf("painter.yaml 方案 %q 的 steps 不能为负数", key)
-			}
-			schemeNames = append(schemeNames, key)
-		}
-	}
-	var cfg PainterConfig
-	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return fmt.Errorf("painter.yaml 字段类型不正确: %w", err)
-	}
-	if cfg.DefaultScheme != "" && len(cfg.Schemes) > 0 {
-		want := normalizeSchemeName(cfg.DefaultScheme)
-		found := false
-		for name := range cfg.Schemes {
-			if normalizeSchemeName(name) == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return fmt.Errorf("painter.yaml default_scheme=%q 不是已定义的方案（可选：%s）", cfg.DefaultScheme, strings.Join(schemeNames, "、"))
-		}
-	}
-	d := cfg.Diffusion
-	if d.ImageVRAMGuardMiB != nil && *d.ImageVRAMGuardMiB <= 0 {
-		return fmt.Errorf("painter.yaml image_vram_guard_mib 必须大于 0")
-	}
-	if d.SDVaeTileOverlap != nil && (*d.SDVaeTileOverlap < 0 || *d.SDVaeTileOverlap >= 1) {
-		return fmt.Errorf("painter.yaml sd_vae_tile_overlap 必须在 [0,1) 之间，当前 %v", *d.SDVaeTileOverlap)
-	}
-	if d.SDFlowShift != nil && *d.SDFlowShift < 0 {
-		return fmt.Errorf("painter.yaml sd_flow_shift 不能为负数")
-	}
-	if d.SDSteps != nil && *d.SDSteps <= 0 {
-		return fmt.Errorf("painter.yaml sd_steps 必须大于 0")
-	}
-	if d.SDImageSize != nil && *d.SDImageSize <= 0 {
-		return fmt.Errorf("painter.yaml sd_image_size 必须大于 0")
-	}
-	if d.PixelBudgetMP != nil && *d.PixelBudgetMP <= 0 {
-		return fmt.Errorf("painter.yaml pixel_budget_mp 必须大于 0")
-	}
-	if err := checkEnum("painter.yaml sd_offload_to_cpu", d.SDOffloadToCPU, "auto", "always", "off"); err != nil {
-		return err
-	}
-	if err := checkEnum("painter.yaml sd_vae_tiling", d.SDVaeTiling, "off", "always", "auto"); err != nil {
-		return err
-	}
-	if err := checkEnum("painter.yaml sd_vae_backend", d.SDVaeBackend, "auto", "gpu", "cpu"); err != nil {
-		return err
-	}
-	return nil
-}
-
-// checkEnum 校验可选字符串枚举：未配置或空串视为沿用默认值。
-func checkEnum(name string, value *string, allowed ...string) error {
-	if value == nil || *value == "" {
-		return nil
-	}
-	for _, item := range allowed {
-		if *value == item {
-			return nil
-		}
-	}
-	return fmt.Errorf("%s 只能取 %s，当前 %q", name, strings.Join(allowed, " / "), *value)
 }

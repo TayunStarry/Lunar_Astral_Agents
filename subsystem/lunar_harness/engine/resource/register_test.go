@@ -55,7 +55,7 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 	}
 	t.Logf("首次登记：路径=%s 句柄=%s", rel, handle)
 
-	// sd-cli 又生成了一张内容相同的图片（文件名不同）
+	// 绘图引擎又生成了一张内容相同的图片（文件名不同）
 	dupAbs := filepath.Join(dir, "20260102_120000.png")
 	if err := os.WriteFile(dupAbs, body, 0644); err != nil {
 		t.Fatalf("写入重复产物失败: %v", err)

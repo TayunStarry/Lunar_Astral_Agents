@@ -158,7 +158,12 @@ func (m appModel) viewSystemLogs() string {
 	tabs := logCategoryTabs(w, m.logCat)
 	strip := []string{}
 	if m.logCat == SourceDraw {
-		if p := parseDrawProgress(GetLogs(SourceDraw)); p.Found {
+		p := m.draw
+		if !p.Found {
+			// sd.cpp 引擎日志里仍带采样进度，作为兜底解析
+			p = parseDrawProgress(GetLogs(SourceDraw))
+		}
+		if p.Found {
 			line := progressBar(p.Percent, minInt(w-8, 40))
 			if p.Total > 0 {
 				line += "  " + valueStyle.Render(fmt.Sprintf("步 %d/%d", p.Step, p.Total))

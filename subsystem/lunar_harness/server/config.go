@@ -88,10 +88,6 @@ func validateConfigWrite(name string, body []byte) error {
 		if err := config.ValidateGeneral(body); err != nil {
 			return err
 		}
-	case "painter":
-		if err := config.ValidatePainter(body); err != nil {
-			return err
-		}
 	case "layout":
 		if _, ok := value.([]any); !ok {
 			return fmt.Errorf("layout 必须是数组")

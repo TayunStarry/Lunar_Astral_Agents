@@ -2,11 +2,14 @@ package thinking
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/agents/Crystal"
+	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
+	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
@@ -39,11 +42,45 @@ func (role *MemorizerRole) persistUnreadRecords() {
 		if persistMemory(content) {
 			written++
 		}
+		// 被顶出近期窗口的图片同时登记为表情包候选：本体复制到表情包目录，
+		// 是否入库交给生活链「模因剪裁」阶段判定。
+		registerEmojiCandidates(message)
 	}
 	unreadMu.Lock()
 	unreadRecords = nil
 	unreadMu.Unlock()
 	logger.Info(lunarCoreModule, "[记忆] 已写入 %d 条消息到记忆库", written)
+}
+
+// registerEmojiCandidates 把一条消息里的图片登记为表情包候选。
+//
+// 只登记、不判定：视觉解读、向量化与入库判定都在生活链「模因剪裁」阶段完成。
+func registerEmojiCandidates(message PostMessage) {
+	items := asItems(message.Content)
+	for _, item := range items {
+		if item.Type != ContentImageURL {
+			continue
+		}
+		handle := strings.TrimSpace(item.ResourceHandle)
+		if handle == "" && item.ImageURL != nil {
+			handle = handleFromVisionURL(item.ImageURL.URL)
+		}
+		if handle == "" {
+			continue
+		}
+		res, ok := resource.Lookup(handle)
+		if !ok || res.Kind != resource.KindImage {
+			continue
+		}
+		blobRel := strings.TrimSpace(res.BlobPath)
+		if blobRel == "" {
+			continue
+		}
+		abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(blobRel))
+		if _, err := memory.AddChatImageCandidate(abs, "chat-image"); err != nil {
+			logger.Warn(lunarCoreModule, "[记忆] 登记表情包候选失败: %v", err)
+		}
+	}
 }
 
 // memoryRecordText 远期记忆的文本形态：只保留文本与资源句柄。

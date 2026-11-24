@@ -15,8 +15,8 @@ func RegisterFlags() {
 	flag.StringVar(&Live2DModel, "client-live2d-model", Live2DModel, "Live2D 模型基址（空则用引擎层默认）")
 
 	// ==== 引擎路径 ====
-	flag.StringVar(&InferEngine, "infer-engine", InferEngine, "推理引擎路径，用于图文推理")
-	flag.StringVar(&VisualEngine, "visual-engine", VisualEngine, "绘图引擎路径，用于图像生成")
+	flag.StringVar(&HolisticModelsPath, "holistic-models", HolisticModelsPath, "统一推理引擎模型清单路径")
+	flag.StringVar(&HolisticEngineDir, "holistic-engine-dir", HolisticEngineDir, "统一推理引擎 DLL 目录")
 
 	// ==== 目录与数据库 ====
 	flag.StringVar(&LocalDir, "local-dir", LocalDir, "本地目录路径，用于存储资源文件")
@@ -33,7 +33,6 @@ func RegisterFlags() {
 
 	// ==== 端口 ====
 	flag.IntVar(&BasicPort, "basic-port", BasicPort, "系统Web服务的监听端口, 用户可通过此端口访问客户端界面")
-	flag.IntVar(&ModelPort, "model-port", ModelPort, "模型服务的基础端口号，用于分配模型运行端口")
 	flag.IntVar(&ProxyPort, "proxy-port", ProxyPort, "系统Web服务的代理监听口, 界定了系统Web服务的端口范围")
 
 	// ==== 系统运行 ====
@@ -48,45 +47,16 @@ func RegisterFlags() {
 	flag.IntVar(&JPEGQuality, "jpeg-quality", JPEGQuality, "JPEG 压缩质量 (1-100)")
 	flag.StringVar(&Format, "format", Format, "图片格式 (png, jpg, jpeg)")
 	flag.StringVar(&FfmpegPath, "ffmpeg-path", FfmpegPath, "ffmpeg 可执行文件路径，若为空则使用系统 PATH 中的 ffmpeg")
-	flag.BoolVar(&ImageVRAMGuard, "image-vram-guard", ImageVRAMGuard, "画图前检查可用显存, 低于阈值时先卸载月华模型释放显存")
-	flag.IntVar(&ImageVRAMGuardMiB, "image-vram-guard-mib", ImageVRAMGuardMiB, "画图前可用显存阈值(MiB)")
-	flag.StringVar(&SDOffloadToCPU, "sd-offload-to-cpu", SDOffloadToCPU, "sd.cpp 权重驻留内存按需载入显存: auto/always/off")
-	flag.BoolVar(&SDTextEncoderOnCPU, "sd-te-on-cpu", SDTextEncoderOnCPU, "sd.cpp 提示词编码器在 CPU 运行(不占显存)")
-	flag.StringVar(&SDVaeTiling, "sd-vae-tiling", SDVaeTiling, "VAE 分片解码: off/always/auto")
-	flag.StringVar(&SDVaeTileSize, "sd-vae-tile-size", SDVaeTileSize, "VAE 分片尺寸(如 64x64), 空=引擎默认 32x32")
-	flag.Float64Var(&SDVaeTileOverlap, "sd-vae-tile-overlap", SDVaeTileOverlap, "VAE 分片重叠比例(0=引擎默认 0.5)")
-	flag.StringVar(&SDVaeBackend, "sd-vae-backend", SDVaeBackend, "VAE 解码后端: auto/gpu/cpu")
-	flag.BoolVar(&SDVaeConvDirect, "sd-vae-conv-direct", SDVaeConvDirect, "GPU 整帧放不下时改用直接卷积(省显存)")
-	flag.StringVar(&SDMaxVRAM, "sd-max-vram", SDMaxVRAM, "sd.cpp 显存预算(GiB); 空=自动")
-	flag.StringVar(&SDSampler, "sd-sampler", SDSampler, "采样器: auto/euler/euler_a/...")
-	flag.StringVar(&SDScheduler, "sd-scheduler", SDScheduler, "调度器: auto/discrete/karras/simple/flux/...")
-	flag.Float64Var(&SDFlowShift, "sd-flow-shift", SDFlowShift, "Flow 模型 shift(0=auto)")
-	flag.BoolVar(&SDFlashAttention, "sd-diffusion-fa", SDFlashAttention, "扩散模型使用 flash attention")
-	flag.IntVar(&SDSteps, "sd-steps", SDSteps, "默认采样步数(调用方未指定时)")
-	flag.IntVar(&SDImageSize, "sd-image-size", SDImageSize, "默认图片边长(调用方未指定时)")
 	flag.StringVar(&ImageInputMode, "image-input", ImageInputMode, "静态图思维链形态: url/file-read 端点 / base64")
 	flag.IntVar(&VisionMaxSide, "vision-max-side", VisionMaxSide, "视觉读取副本最大边长(像素)")
 	flag.IntVar(&VisionCacheCapMB, "vision-cache-cap-mb", VisionCacheCapMB, "视觉副本缓存池容量上限(MB), 0=不限制")
 
-	// ==== 模型路由（本地部署固定参数，不开放配置） ====
-	flag.StringVar(&MmprojModel, "mmproj-model", MmprojModel, "多模态投影模型路径")
-	flag.StringVar(&AsrModel, "asr-model", AsrModel, "ASR模型路径")
-	flag.StringVar(&DiffusionModel, "diffusion-model", DiffusionModel, "扩散模型路径")
-	flag.StringVar(&VariationalModel, "variational-model", VariationalModel, "VAE模型路径")
-	flag.StringVar(&PromptAnalysisModel, "prompt-analysis-model", PromptAnalysisModel, "提示分析模型路径")
-	flag.StringVar(&PromptMmprojModel, "prompt-mmproj-model", PromptMmprojModel, "多模态投影模型路径")
-	flag.StringVar(&RealESRGANModel, "real-esrgan-model", RealESRGANModel, "RealESRGAN模型路径")
-
 	// ==== TTS ====
-	flag.StringVar(&TTSEngine, "tts-engine", TTSEngine, "月华语音合成引擎（Qwen/Kokoro/OmniVoice）")
 	flag.StringVar(&TTSRefText, "tts-ref-text", TTSRefText, "TTS 参考音频转写文本（OmniVoice）")
-	flag.StringVar(&TTSVoice, "tts-voice", TTSVoice, "TTS 音色名称（Kokoro）")
-	flag.Float64Var(&TTSSpeed, "tts-speed", TTSSpeed, "TTS 语速倍率（Kokoro）")
 	flag.StringVar(&TTSLang, "tts-lang", TTSLang, "TTS 语言提示")
 	flag.StringVar(&TTSInstruct, "tts-instruct", TTSInstruct, "TTS 音色属性关键词（OmniVoice）")
 	flag.Uint64Var(&TTSSeed, "tts-seed", TTSSeed, "TTS 随机种子（OmniVoice）")
 	flag.BoolVar(&TTSDisablePostproc, "tts-disable-postproc", TTSDisablePostproc, "关闭 TTS 输出后处理（OmniVoice）")
-	flag.IntVar(&TTSIdleUnloadMinutes, "tts-idle-unload-minutes", TTSIdleUnloadMinutes, "TTS 引擎闲置卸载阈值（分钟）")
 
 	// ==== WebView ====
 	flag.StringVar(&WebViewTitle, "webview-title", WebViewTitle, "webview 窗口标题")

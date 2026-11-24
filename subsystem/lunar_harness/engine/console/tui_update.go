@@ -46,6 +46,18 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applyProgress(int(msg))
 		return m, nil
 
+	case drawStepMsg:
+		// 原生绘图进度：只驱动进度条，不产生日志行
+		if msg.total > 0 {
+			m.draw = drawProgress{
+				Found:   true,
+				Step:    msg.step,
+				Total:   msg.total,
+				Percent: clampPercent(msg.step * 100 / msg.total),
+			}
+		}
+		return m, nil
+
 	case frontendDoneMsg:
 		m.frontend.busyChat = false
 		if msg.err != nil {

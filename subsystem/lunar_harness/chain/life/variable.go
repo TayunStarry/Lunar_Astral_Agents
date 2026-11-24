@@ -162,6 +162,8 @@ var (
 	memoryPendingStepHook = mergePendingMemories
 	// memoryMergeRunHook 固定步骤四的实际整理执行器；测试可替换以统计调用次数。
 	memoryMergeRunHook = runMemoryBatches
+	// memeTrimStepHook 固定步骤五：表情包候选入库与模因剪裁。
+	memeTrimStepHook = memeTrimStep
 
 	// 以下为回合第 2~4 步「机会性维护」的注入点。
 	// 三步按固定顺序执行，任一步失败或条件不满足都只记录、不中断后续步骤。

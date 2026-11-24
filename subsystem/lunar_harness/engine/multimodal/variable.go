@@ -82,23 +82,13 @@ const (
 
 // ==== 日志模块标签 ====
 //
-// 控制台按模块名路由：绘图屏只接收 sd.cpp 绘图链路。视频抽帧、关键帧与
+// 控制台按模块名路由：绘图屏只接收绘图编排链路。视频抽帧、关键帧与
 // 图片缩放属于「视觉处理」，混用同一个模块名会把切片消息打进绘图日志。
 const (
-	// LogModuleDraw 绘图（sd.cpp）编排与引擎日志
+	// LogModuleDraw 绘图编排日志（统一推理引擎出图）
 	LogModuleDraw = "MultimodalAnalysis"
 	// LogModuleMedia 视频抽帧 / 关键帧 / 图片缩放等视觉处理日志（只进原始日志）
 	LogModuleMedia = "MediaAnalysis"
-)
-
-// ==== 绘图引擎日志钩子 ====
-
-var (
-	// engineLogMu 保护引擎日志钩子的并发读写
-	engineLogMu sync.RWMutex
-	// engineLogHook 绘图引擎（sd.cpp）日志钩子：按行回调，stream 为 stdout/stderr。
-	// 宿主（TUI 控制台）注入后由其统一排版显示；未注入时维持直写终端。
-	engineLogHook func(stream, line string)
 )
 
 // ==== 生成产物登记钩子 ====

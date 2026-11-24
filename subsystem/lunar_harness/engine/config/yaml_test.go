@@ -43,24 +43,13 @@ func TestGeneralTemplateIsValid(t *testing.T) {
 	}
 }
 
-// TestPainterTemplateIsValid painter 默认模板必须能被正式校验器接受。
-func TestPainterTemplateIsValid(t *testing.T) {
-	jsonDoc, err := YAMLToJSON([]byte(painterTemplate))
-	if err != nil {
-		t.Fatalf("解析 painter 模板失败: %v", err)
-	}
-	if err := ValidatePainter(jsonDoc); err != nil {
-		t.Fatalf("painter 模板未通过校验: %v", err)
-	}
-}
-
 // TestEnsureConfigFiles 覆盖缺失文件创建与缺失配置项补齐。
 func TestEnsureConfigFiles(t *testing.T) {
 	dir := t.TempDir()
 	if err := EnsureConfigFiles(dir); err != nil {
 		t.Fatalf("补齐配置文件失败: %v", err)
 	}
-	for _, name := range []string{"general", "painter", "archive", "labels", "layout", "bilibili", "forum", "napcat", "user", "release"} {
+	for _, name := range []string{"general", "archive", "labels", "layout", "bilibili", "forum", "napcat", "user", "release"} {
 		if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err != nil {
 			t.Fatalf("缺少默认配置文件 %s.yaml: %v", name, err)
 		}

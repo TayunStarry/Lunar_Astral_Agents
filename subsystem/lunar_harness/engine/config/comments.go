@@ -12,15 +12,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// painterSchemeComment 绘图方案对象（painter.yaml 顶层非扩散参数对象）的注释。
-const painterSchemeComment = "模型方案（键名即方案名，可自行增删）：扩散模型、变分模型与提示词分析模型必须成套匹配"
-
 // configHeaderComments 各配置文件的文件头注释（写在文件第一行之前）。
 var configHeaderComments = map[string]string{
 	"general": `# 星月智能 · 通用配置
 # 五节：system / agent / tts / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。`,
-	"painter": `# 星月智能 · 绘图配置（扁平结构）
-# 顶层 sd_* 等为扩散参数；其余对象键均视为模型方案，方案名可直接增删。`,
 	"archive": `# 星月智能 · 资源打包配置
 # 供控制台「打包归档」读取：扫描 import 范围、按 exclude 过滤后分卷压缩。`,
 	"layout": `# 星月智能 · 控制台桌面布局
@@ -63,17 +58,12 @@ var configKeyComments = map[string]map[string]string{
 		"agent.vision_cache_cap_mb": "视觉副本缓存池上限（MB），超限按最久未用淘汰",
 		"agent.append_settings":     "逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加",
 
-		"tts":                     "月华语音合成：引擎选择与统一效果参数",
-		"tts.engine":              "语音引擎：Qwen（默认）/ Kokoro / OmniVoice",
-		"tts.ref_text":            "参考音频转写文本（OmniVoice 声音克隆必填；参考音色固定用内嵌模板）",
-		"tts.voice":               "音色名称（Kokoro；其余引擎忽略）",
-		"tts.mix":                 "音色混合列表，元素为 {voice, weight}（Kokoro）",
-		"tts.speed":               "语速倍率（Kokoro，0.5~2.0）",
-		"tts.lang":                "语言提示（Kokoro：zh/en/auto；OmniVoice：语言提示；Qwen 忽略）",
-		"tts.instruct":            "音色属性关键词（OmniVoice；其余引擎忽略）",
-		"tts.seed":                "随机种子（OmniVoice；0 表示随机）",
-		"tts.disable_postproc":    "关闭输出后处理（OmniVoice）",
-		"tts.idle_unload_minutes": "引擎闲置卸载阈值（分钟），超时卸载模型释放占用",
+		"tts":                  "月华语音合成：统一效果参数（默认引擎与模型路径见 models.yaml）",
+		"tts.ref_text":         "参考音频转写文本（OmniVoice 声音克隆必填；参考音色固定用内嵌模板）",
+		"tts.lang":             "语言提示（OmniVoice / Qwen）",
+		"tts.instruct":         "音色属性关键词（OmniVoice / QwenDesign）",
+		"tts.seed":             "随机种子（OmniVoice；0 表示随机）",
+		"tts.disable_postproc": "关闭输出后处理（OmniVoice）",
 
 		"web_search":                   "网络搜索智能体：检索词提炼、页面抓取与摘要预算",
 		"web_search.max_pages":         "单次搜索的页面条目总数：首页恒占 1 条，其余为详情页",
@@ -91,28 +81,6 @@ var configKeyComments = map[string]map[string]string{
 		"document_reader.scan_threshold":   "启用轻量扫描的字符阈值（低于此值直读原文）",
 		"document_reader.scan_max_chunks":  "单次扫描最多处理的片数",
 		"document_reader.scan_chunk_runes": "扫描单片字符上限",
-	},
-
-	"painter": {
-		"default_scheme":       "默认启用的方案键名；null 时取排序后的第一个方案",
-		"image_vram_guard":     "画图前显存守卫开关",
-		"image_vram_guard_mib": "画图显存守卫阈值（MiB）",
-		"sd_offload_to_cpu":    "sd.cpp 权重内存卸载模式：auto / always / off",
-		"sd_te_on_cpu":         "提示词编码模型放到 CPU 运行，省显存",
-		"sd_vae_tiling":        "VAE 分片解码：off / always / auto",
-		"sd_vae_tile_size":     "VAE 分片尺寸（如 64x64；null 用默认 32x32）",
-		"sd_vae_tile_overlap":  "VAE 分片重叠比例（0 用默认 0.5）",
-		"sd_vae_backend":       "VAE 解码后端：auto（放不进显存就转 CPU）/ gpu / cpu；null 用默认",
-		"sd_vae_conv_direct":   "VAE 使用 GPU direct conv；null 用默认",
-		"sd_max_vram":          "显存预算（GiB，字符串写法如 \"9\"；null 自动决策）",
-		"sd_sampler":           "采样器；auto 由 sd.cpp 按模型选择",
-		"sd_scheduler":         "调度器；auto 由 sd.cpp 按模型选择",
-		"sd_flow_shift":        "Flow shift；0 表示自动",
-		"sd_diffusion_fa":      "扩散模型启用 flash attention",
-		"sd_steps":             "默认采样步数（方案内 steps 为 0 时使用）",
-		"sd_image_size":        "默认图片边长（像素）",
-		"pixel_budget_mp":      "图生图按参考图比例推导尺寸时的总像素预算上限（百万像素）",
-		"img2img_cfg":          "图生图提示词引导系数覆盖值（≤0 表示不覆盖）",
 	},
 
 	"archive": {
@@ -211,17 +179,7 @@ var configKeyComments = map[string]map[string]string{
 }
 
 // configFieldComments 配置名 → 末级键名 → 注释；用于方案对象这类动态键下的固定字段。
-var configFieldComments = map[string]map[string]string{
-	"painter": {
-		"label":                 "方案显示名；空则用方案键名",
-		"diffusion_model":       "扩散模型文件路径",
-		"variational_model":     "变分模型（VAE）文件路径",
-		"prompt_analysis_model": "提示词精炼模型文件路径",
-		"prompt_mmproj_model":   "多模态提示分析模型路径（可空）",
-		"real_esrgan_model":     "4x 超分辨率模型路径（可空）",
-		"steps":                 "方案推荐步数；0 沿用 sd_steps",
-	},
-}
+var configFieldComments = map[string]map[string]string{}
 
 // AnnotateYAML 为已生成的 YAML 文档补齐该配置的标准注释（供其他写盘方复用）。
 func AnnotateYAML(name string, doc []byte) ([]byte, error) {
@@ -271,9 +229,6 @@ func applyConfigComments(name string, node *yaml.Node, path string, exact, field
 					comment = exact[childPath]
 				case field[key.Value] != "":
 					comment = field[key.Value]
-				case name == "painter" && path == "" && value.Kind == yaml.MappingNode &&
-					key.Value != "default_scheme" && !painterDiffusionKeys[key.Value]:
-					comment = painterSchemeComment
 				}
 				if comment != "" {
 					if path == "" {

@@ -2,9 +2,9 @@ package life
 
 // steps.go 生活链每轮固定动作的顺序编排。
 //
-// 顺序硬编码为：结算愿望 → 更新心情 → 更新对他人态度 → 合并记忆待处理条目。
-// 四个动作彼此独立：任一步失败只记录失败并继续后续步骤，
-// 避免一次嵌入/数据库抖动同时丢掉本轮的愿望联动、心情、态度与记忆整理推进。
+// 顺序硬编码为：结算愿望 → 更新心情 → 更新对他人态度 → 合并记忆待处理条目 → 模因剪裁。
+// 各动作彼此独立：任一步失败只记录失败并继续后续步骤，
+// 避免一次嵌入/数据库抖动同时丢掉本轮的愿望联动、心情、态度、记忆整理与表情包剪裁。
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
-// runFixedSteps 按固定顺序执行四个固定动作，返回失败列表（调用方无需中断 Tick）。
+// runFixedSteps 按固定顺序执行五个固定动作，返回失败列表（调用方无需中断 Tick）。
 func runFixedSteps(ctx context.Context) []error {
 	var failures []error
 	exec := func(name string, hook func(context.Context) error) {
@@ -31,13 +31,14 @@ func runFixedSteps(ctx context.Context) []error {
 	exec("更新心情", moodStepHook)
 	exec("更新对他人态度", affectionStepHook)
 	exec("合并记忆待处理条目", memoryPendingStepHook)
+	exec("模因剪裁", memeTrimStepHook)
 	return failures
 }
 
-// fixedStepActivity 固定四步结束后写入的状态文案：全部完成与部分失败分开表述。
+// fixedStepActivity 固定五步结束后写入的状态文案：全部完成与部分失败分开表述。
 func fixedStepActivity(failures []error) string {
 	if len(failures) == 0 {
-		return "刚结算完愿望，整理完心情、对他人的态度和记忆"
+		return "刚结算完愿望，整理完心情、对他人的态度和记忆，顺手剪裁了表情包"
 	}
 	return "想整理愿望、心情和记忆，但没整理完（" + truncateAtSentence(failures[0].Error(), activityReasonLimit) + "）"
 }

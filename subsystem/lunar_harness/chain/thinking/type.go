@@ -299,8 +299,6 @@ type PushContextData struct {
 	Duration float64 `json:"duration,omitempty"`
 	// Sender 发言者显示名（省略时由前端按默认人格推断；琉璃回复标注为「琉璃」）
 	Sender string `json:"sender,omitempty"`
-	// AudioOwner 本条 TTS 的播放归属：float=桌面悬浮窗，frontend=网页聊天端，remote=远程/代理，空=无消费方
-	AudioOwner string `json:"audio_owner,omitempty"`
 }
 
 // PushImageData 推送图片数据

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1122.2116",
+    "version": "v26.1124.0741",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -29,6 +29,19 @@
         }
       }
     },
+    "/agent/audio/transcriptions": {
+      "post": {
+        "summary": "语音转写（JSON：audio_b64/format/model）",
+        "description": "语音转写（JSON：audio_b64/format/model）",
+        "operationId": "HolisticTranscriptionsHandler",
+        "x-handler": "HolisticTranscriptionsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/agent/chat/completions": {
       "post": {
         "summary": "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）",
@@ -48,6 +61,71 @@
         "description": "外部文本嵌入（非流式；模型名固定 text_embedding）",
         "operationId": "AgentEmbeddingHandler",
         "x-handler": "AgentEmbeddingHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/images/generations": {
+      "post": {
+        "summary": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
+        "description": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
+        "operationId": "HolisticImagesHandler",
+        "x-handler": "HolisticImagesHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/models": {
+      "get": {
+        "summary": "统一推理引擎模型清单与槽位状态",
+        "description": "统一推理引擎模型清单与槽位状态",
+        "operationId": "HolisticModelsHandler",
+        "x-handler": "HolisticModelsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/models/load": {
+      "post": {
+        "summary": "显式加载模型（body: model）",
+        "description": "显式加载模型（body: model）",
+        "operationId": "HolisticModelActionHandler",
+        "x-handler": "HolisticModelActionHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/models/unload": {
+      "post": {
+        "summary": "显式卸载模型（body: model）",
+        "description": "显式卸载模型（body: model）",
+        "operationId": "HolisticModelActionHandler",
+        "x-handler": "HolisticModelActionHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/status": {
+      "get": {
+        "summary": "统一推理引擎运行状态",
+        "description": "统一推理引擎运行状态",
+        "operationId": "HolisticStatusHandler",
+        "x-handler": "HolisticStatusHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -269,70 +347,6 @@
         }
       }
     },
-    "/broadcaster/kokoro/dict": {
-      "delete": {
-        "summary": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "description": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "operationId": "broadcaster.KokoroDictHandler_delete",
-        "x-handler": "broadcaster.KokoroDictHandler",
-        "x-method": "GET/POST/DELETE",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      },
-      "get": {
-        "summary": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "description": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "operationId": "broadcaster.KokoroDictHandler_get",
-        "x-handler": "broadcaster.KokoroDictHandler",
-        "x-method": "GET/POST/DELETE",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      },
-      "post": {
-        "summary": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "description": "Kokoro 读音词典管理（自动激活 Kokoro 槽位）",
-        "operationId": "broadcaster.KokoroDictHandler_post",
-        "x-handler": "broadcaster.KokoroDictHandler",
-        "x-method": "GET/POST/DELETE",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/broadcaster/kokoro/dict/guess": {
-      "get": {
-        "summary": "Kokoro 读音查询（自动激活 Kokoro 槽位）",
-        "description": "Kokoro 读音查询（自动激活 Kokoro 槽位）",
-        "operationId": "broadcaster.KokoroDictGuessHandler",
-        "x-handler": "broadcaster.KokoroDictGuessHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/broadcaster/kokoro/voices": {
-      "get": {
-        "summary": "Kokoro 音色列表（自动激活 Kokoro 槽位）",
-        "description": "Kokoro 音色列表（自动激活 Kokoro 槽位）",
-        "operationId": "broadcaster.KokoroVoicesHandler",
-        "x-handler": "broadcaster.KokoroVoicesHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/broadcaster/omnivoice/languages": {
       "get": {
         "summary": "OmniVoice 支持的语言列表（自动激活 OmniVoice 槽位）",
@@ -361,8 +375,8 @@
     },
     "/broadcaster/status": {
       "get": {
-        "summary": "播报引擎槽位观测（在位引擎/状态机/最近活动；零副作用）",
-        "description": "播报引擎槽位观测（在位引擎/状态机/最近活动；零副作用）",
+        "summary": "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）",
+        "description": "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）",
         "operationId": "broadcaster.StatusHandler",
         "x-handler": "broadcaster.StatusHandler",
         "responses": {
@@ -374,8 +388,8 @@
     },
     "/broadcaster/synthesize": {
       "post": {
-        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/Kokoro/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
-        "description": "语音合成统一入口（engine 参数选引擎 Qwen/Kokoro/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "description": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
         "operationId": "broadcaster.SynthesizeHandler",
         "x-handler": "broadcaster.SynthesizeHandler",
         "responses": {
@@ -1047,32 +1061,6 @@
         }
       }
     },
-    "/generate": {
-      "post": {
-        "summary": "图片生成服务",
-        "description": "图片生成服务",
-        "operationId": "image.GenerateHandler",
-        "x-handler": "image.GenerateHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/generate/wait": {
-      "get": {
-        "summary": "等待生成结果",
-        "description": "等待生成结果",
-        "operationId": "image.GenerateWaitHandler",
-        "x-handler": "image.GenerateWaitHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/gguf/metadata": {
       "post": {
         "summary": "GGUF模型元数据解析",
@@ -1544,32 +1532,6 @@
         "operationId": "file.UserProfileHandler_put",
         "x-handler": "file.UserProfileHandler",
         "x-method": "ANY",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/vram/guard": {
-      "post": {
-        "summary": "显存守卫（可用显存低于阈值时卸载已加载模型，一并释放 KV 缓存）",
-        "description": "显存守卫（可用显存低于阈值时卸载已加载模型，一并释放 KV 缓存）",
-        "operationId": "llama.VRAMGuardHandler",
-        "x-handler": "llama.VRAMGuardHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/vram/unload": {
-      "post": {
-        "summary": "定向卸载（卸载指定 ID 的已加载模型）",
-        "description": "定向卸载（卸载指定 ID 的已加载模型）",
-        "operationId": "llama.VRAMUnloadHandler",
-        "x-handler": "llama.VRAMUnloadHandler",
         "responses": {
           "200": {
             "description": "成功"

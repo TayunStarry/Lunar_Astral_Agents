@@ -1,8 +1,8 @@
 package multimodal
 
-// generated.go sd-cli 直写产物的登记衔接
+// generated.go 统一引擎直写产物的登记衔接
 //
-// 生成与超分产物由外部进程（sd-cli）直接写进 multimedia/generated，不经过 persistence
+// 生成与超分产物由统一引擎直接写进 multimedia/generated，不经过 persistence
 // 的写盘观察者，因此不会自动进入句柄体系。这里在「图片创建完成」的当下调用装配层注入的
 // 登记钩子（engine/resource 的写入档判重入口），让产物立刻拿到句柄，并与既有实体一起
 // 参与「内容哈希 + 后缀」判重。

@@ -1,90 +1,36 @@
 package memory
 
-// embedding.go 嵌入服务调用：压缩后的唯一 HTTP 入口。
+// embedding.go 嵌入调用：统一推理引擎的进程内嵌入。
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
-
-// embeddingRequest /v1/embeddings 请求体。
-type embeddingRequest struct {
-	Model string   `json:"model"`
-	Input []string `json:"input"`
-}
-
-// embeddingResponse /v1/embeddings 响应体。
-type embeddingResponse struct {
-	Data []struct {
-		Embedding []float32 `json:"embedding"`
-	} `json:"data"`
-	Error *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-}
 
 // embedTexts 批量嵌入（document 语义：裸文本）。
 func (d *Store) embedTexts(ctx context.Context, model string, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
-	embeddingURL := strings.TrimSpace(config.AgentEmbeddingURL)
-	if embeddingURL == "" {
-		return nil, fmt.Errorf("嵌入服务 base_url 未配置")
+	if !agentbase.NativeEmbedEnabled() {
+		return nil, fmt.Errorf("统一推理引擎未启用嵌入")
 	}
-	body, err := json.Marshal(embeddingRequest{Model: model, Input: texts})
-	if err != nil {
-		return nil, fmt.Errorf("序列化嵌入请求失败: %w", err)
-	}
-	apiURL := strings.TrimRight(embeddingURL, "/") + "/embeddings"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("创建嵌入请求失败: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := d.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: 120 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("请求嵌入服务失败: %w", err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, fmt.Errorf("读取嵌入响应失败: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		var errResp embeddingResponse
-		if json.Unmarshal(raw, &errResp) == nil && errResp.Error != nil && errResp.Error.Message != "" {
-			return nil, fmt.Errorf("嵌入服务错误 (HTTP %d): %s", resp.StatusCode, errResp.Error.Message)
+	result := make([][]float32, len(texts))
+	for i, text := range texts {
+		vec, err := agentbase.Embed(ctx, text)
+		if err != nil {
+			return nil, fmt.Errorf("进程内嵌入失败: %w", err)
 		}
-		return nil, fmt.Errorf("嵌入服务返回异常状态码 %d: %s", resp.StatusCode, string(raw))
-	}
-	var parsed embeddingResponse
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return nil, fmt.Errorf("解析嵌入响应失败: %w", err)
-	}
-	if len(parsed.Data) != len(texts) {
-		return nil, fmt.Errorf("嵌入响应数量不匹配: 期望 %d, 实际 %d", len(texts), len(parsed.Data))
-	}
-	result := make([][]float32, len(parsed.Data))
-	for index, item := range parsed.Data {
-		if len(item.Embedding) == 0 {
-			return nil, fmt.Errorf("嵌入响应第 %d 项向量为空", index)
+		converted := make([]float32, len(vec))
+		for j, v := range vec {
+			converted[j] = float32(v)
 		}
-		result[index] = item.Embedding
+		result[i] = converted
 	}
 	return result, nil
 }
@@ -106,19 +52,14 @@ func (d *Store) embedQuery(ctx context.Context, model, text string) ([]float32, 
 	return d.embedText(ctx, model, "Instruct: "+queryInstruction+"\nQuery:"+text)
 }
 
-// embeddingOnlyClient 记忆库之外的嵌入入口复用同一个 HTTP 客户端。
-var embeddingOnlyClient = &http.Client{Timeout: 120 * time.Second}
-
 // EmbedDocuments 用当前嵌入模型嵌入一组文档文本（document 语义）。
 func EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
-	db := &Store{initialized: true, httpClient: embeddingOnlyClient}
-	return db.embedTexts(ctx, currentEmbeddingModel(), texts)
+	return (&Store{}).embedTexts(ctx, currentEmbeddingModel(), texts)
 }
 
 // EmbedQuery 用当前嵌入模型嵌入查询文本（query 语义）。
 func EmbedQuery(ctx context.Context, text string) ([]float32, error) {
-	db := &Store{initialized: true, httpClient: embeddingOnlyClient}
-	return db.embedQuery(ctx, currentEmbeddingModel(), text)
+	return (&Store{}).embedQuery(ctx, currentEmbeddingModel(), text)
 }
 
 // nowUnix 当前 Unix 秒。

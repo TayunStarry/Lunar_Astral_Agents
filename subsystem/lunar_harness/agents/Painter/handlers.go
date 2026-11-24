@@ -9,9 +9,9 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/internal/textutil"
@@ -114,9 +114,6 @@ func (s *session) handleDiffusionGeneration(args map[string]any) string {
 	plan := resolveDimensionPlan(stringArg(args, "ratio"), nil)
 	steps := normalizeSteps(numberArg(args, "steps"))
 	cfg := numberArg(args, "cfg_scale")
-	if cfg <= 0 {
-		cfg = 1.0
-	}
 	return s.paint(GenerateImageParams{
 		Prompt:          prompt,
 		NegativePrompt:  stringArg(args, "negative_prompt"),
@@ -147,9 +144,8 @@ func (s *session) handleImageToImage(args map[string]any) string {
 	if source == "" {
 		return "图生图失败：" + handle + " 的本体不可用（只剩视觉副本或已回收），不能作为图生图基座"
 	}
-	strength := normalizeStrength(numberArg(args, "strength"), "图生图")
 	steps := normalizeSteps(numberArg(args, "steps"))
-	cfg := resolveImg2ImgCfg(numberArg(args, "cfg_scale"))
+	cfg := normalizeCfg(numberArg(args, "cfg_scale"))
 	plan := s.planForSource(source)
 	return s.paint(GenerateImageParams{
 		Prompt:          prompt,
@@ -159,7 +155,6 @@ func (s *session) handleImageToImage(args map[string]any) string {
 		Steps:           steps,
 		CfgScale:        cfg,
 		InitImg:         source,
-		Strength:        strength,
 		SuperResolution: boolArg(args, "super_resolution"),
 	}, "图生图生成", "image_to_image")
 }
@@ -187,25 +182,13 @@ func (s *session) sourceSize(source string) (int, int) {
 	return cfg.Width, cfg.Height
 }
 
-func resolveImg2ImgCfg(value float64) float64 {
-	const cfgMin = 0.5
-	const cfgMax = 4
-	clamp := func(v float64) float64 {
-		if v < cfgMin {
-			return cfgMin
-		}
-		if v > cfgMax {
-			return cfgMax
-		}
-		return v
+// normalizeCfg 归一化提示词引导系数：未指定（<=0）时返回 0，由统一引擎按模型配置补齐；
+// 显式指定时夹紧到常用区间，避免异常值破坏画面。
+func normalizeCfg(value float64) float64 {
+	if value <= 0 {
+		return 0
 	}
-	if config.DiffusionImg2ImgCFG > 0 {
-		return clamp(config.DiffusionImg2ImgCFG)
-	}
-	if value > 0 {
-		return clamp(value)
-	}
-	return 1.0
+	return math.Min(math.Max(value, 0.5), 8)
 }
 
 func (s *session) handlePortrait(args map[string]any) string {
@@ -215,10 +198,7 @@ func (s *session) handlePortrait(args map[string]any) string {
 	preset := s.portraitPreset(args)
 	plan := resolveDimensionPlan(defaultString(stringArg(args, "ratio"), preset.DefaultRatio), nil)
 	steps := normalizeSteps(numberArg(args, "steps"))
-	cfg := numberArg(args, "cfg_scale")
-	if cfg <= 0 {
-		cfg = 1.0
-	}
+	cfg := normalizeCfg(numberArg(args, "cfg_scale"))
 	fullPrompt := s.prompts.renderAppearance(preset.Template, AppearanceParts{
 		Expression:  stringArg(args, "expression"),
 		Posture:     stringArg(args, "posture"),
@@ -335,7 +315,7 @@ func (s *session) handleGroupPhoto(args map[string]any) string {
 		Width:           plan.Width,
 		Height:          plan.Height,
 		Steps:           normalizeSteps(numberArg(args, "steps")),
-		CfgScale:        defaultFloat(numberArg(args, "cfg_scale"), 1.0),
+		CfgScale:        normalizeCfg(numberArg(args, "cfg_scale")),
 		SuperResolution: boolArg(args, "super_resolution"),
 	}
 	return s.paint(params, "合照生成", "group_photo")
@@ -449,11 +429,7 @@ func collectPaintingDetail(call chatCall, paintings *[]PaintingDetail) {
 		})
 	case "diffusion_generation", "image_to_image":
 		prompt := stringArg(args, "prompt")
-		strengthNote := ""
-		if name == "image_to_image" {
-			strengthNote = fmt.Sprintf("（强度 %.2f）", normalizeStrength(numberArg(args, "strength"), "图生图"))
-		}
-		*paintings = append(*paintings, PaintingDetail{ToolName: name, PromptSummary: textutil.TruncateRunes(prompt, 512) + strengthNote})
+		*paintings = append(*paintings, PaintingDetail{ToolName: name, PromptSummary: textutil.TruncateRunes(prompt, 512)})
 	case "upscale_image":
 		label := "图片超分重建"
 		if tag := stringArg(args, "image_tag"); tag != "" {

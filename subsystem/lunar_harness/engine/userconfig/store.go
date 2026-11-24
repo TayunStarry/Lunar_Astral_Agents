@@ -2,7 +2,7 @@ package userconfig
 
 // store.go 统一用户配置的读写：local_data/config/user.yaml。
 //
-// 属于配置而不是记忆库数据，与 general.yaml / painter.yaml 同级；
+// 属于配置而不是记忆库数据，与 general.yaml / models.yaml 同级；
 // 写入顺序：进程内互斥 → 读全量 → 改目标段 → 临时文件 → rename 原子替换，
 // 保证用户信息、头像映射、悬浮窗参数三个写入方不会互相覆盖。
 // 旧文件内容损坏时改名备份（*.corrupt-<时间戳>）后按默认值继续。

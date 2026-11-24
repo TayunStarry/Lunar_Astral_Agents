@@ -133,7 +133,7 @@ func TestConfigManageUpdateRejectsInvalidValue(t *testing.T) {
 		"action": configActionUpdate,
 		"file":   "general.yaml",
 		"changes": []any{
-			map[string]any{"path": "tts.engine", "value": "Bad"},
+			map[string]any{"path": "system.character_renderer", "value": "Bad"},
 		},
 	})
 	if result.Error == "" {

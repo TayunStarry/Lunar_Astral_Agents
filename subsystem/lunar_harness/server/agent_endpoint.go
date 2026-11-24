@@ -8,10 +8,9 @@ package server
 //
 // 推理分支把请求交给后勤系统的响应者智能体排队处理：只有当 Tick 体系空闲时
 // 才会被消费，因此天然与 Go 智能体的模型调用互斥，不会抢占正在推理的智能体。
-// 嵌入分支是纯转发（不涉及生成式推理，直接打到 llama.cpp）。
+// 嵌入分支由统一推理引擎在进程内完成，不依赖任何外部模型服务。
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -30,9 +29,6 @@ const (
 	// agentModule 日志模块名
 	agentModule = "AgentEndpoint"
 )
-
-// agentHTTPClient 嵌入转发专用的 HTTP 客户端
-var agentHTTPClient = &http.Client{Timeout: 2 * time.Minute}
 
 // AgentChatHandler 外部多模态推理：入队 → 等后勤 Tick 处理 → 非流式返回。
 func AgentChatHandler(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +93,7 @@ func AgentChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// AgentEmbeddingHandler 外部文本嵌入：固定模型名转发到 llama.cpp。
+// AgentEmbeddingHandler 外部文本嵌入：统一推理引擎进程内计算。
 func AgentEmbeddingHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -112,35 +108,7 @@ func AgentEmbeddingHandler(w http.ResponseWriter, r *http.Request) {
 		writeAgentError(w, http.StatusBadRequest, "input 不能为空")
 		return
 	}
-	payload["model"], _ = json.Marshal(config.AgentEmbeddingModel)
-	delete(payload, "stream")
-	body, err := json.Marshal(payload)
-	if err != nil {
-		writeAgentError(w, http.StatusBadRequest, "请求序列化失败")
-		return
-	}
-	url := strings.TrimRight(config.AgentEmbeddingURL, "/") + "/embeddings"
-	proxyReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		writeAgentError(w, http.StatusInternalServerError, "构造嵌入请求失败")
-		return
-	}
-	proxyReq.Header.Set("Content-Type", "application/json")
-	resp, err := agentHTTPClient.Do(proxyReq)
-	if err != nil {
-		logger.Warn(agentModule, "嵌入请求失败: %v", err)
-		writeAgentError(w, http.StatusBadGateway, "嵌入服务不可用")
-		return
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-	if err != nil {
-		writeAgentError(w, http.StatusBadGateway, "读取嵌入响应失败")
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(raw)
+	holisticEmbedding(w, r, payload)
 }
 
 // readAgentPayload 读取并解析 JSON 对象请求体（字段值原样保留）。

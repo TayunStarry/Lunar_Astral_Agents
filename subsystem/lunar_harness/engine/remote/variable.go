@@ -45,6 +45,14 @@ const (
 	// reconnectMin / reconnectMax 断线重连退避区间。
 	reconnectMin = time.Second
 	reconnectMax = 30 * time.Second
+	// relayRotateAfter 主动轮换起点：公网网关对单条连接限制 15 分钟寿命，提前在此时间后开始轮换。
+	relayRotateAfter = 14 * time.Minute
+	// relayRotateGrace 轮换宽限：等待活跃隧道流结束的最长时间，用完即强制切换。
+	relayRotateGrace = 45 * time.Second
+	// relayRotatePoll 轮换时检查活跃隧道流的间隔。
+	relayRotatePoll = 500 * time.Millisecond
+	// relayRotateReconnect 主动轮换后的重连延迟，避开网关回收旧连接的瞬间。
+	relayRotateReconnect = 200 * time.Millisecond
 )
 
 // ==== 隧道多路复用 ====
