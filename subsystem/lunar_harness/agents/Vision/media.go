@@ -79,6 +79,15 @@ func DescribeMedia(input, question string) (string, error) {
 		resource.ParseTextFresh(res, resource.ParseCategoryOf(res)) {
 		return cached, nil
 	}
+	// 同一内容的其他副本已经看过：直接复用，不再调用视觉模型。
+	// 聊天原图、表情包副本、生成产物常常共享同一内容哈希，各自登记后
+	// 只要有一条描述，其余副本都应当命中。
+	if question == "" {
+		if text := resource.ParsedTextByHash(res.Kind, res.ContentHash); text != "" {
+			storeResourceSummary(res, text)
+			return text, nil
+		}
+	}
 
 	abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(res.BlobPath))
 

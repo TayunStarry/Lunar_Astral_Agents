@@ -132,6 +132,27 @@ func TestViewerPromptsStructure(t *testing.T) {
 	}
 }
 
+// TestMusicianPromptStructure 音乐创作提示词必须区分 mv / song / instrumental 三种形态。
+func TestMusicianPromptStructure(t *testing.T) {
+	text := mustReadPrompt(t, "musicianRole.md")
+	if !strings.HasPrefix(text, "# ") || !strings.Contains(text, "## ") {
+		t.Fatal("musicianRole.md 应使用 # 标题与 ## 分节")
+	}
+	for _, field := range []string{"`mode`", "`caption`", "`lyrics`", "`shots`", "`line`"} {
+		if !strings.Contains(text, field) {
+			t.Fatalf("musicianRole.md 缺少字段 %s", field)
+		}
+	}
+	for _, mode := range []string{"`mv`", "`song`", "`instrumental`"} {
+		if !strings.Contains(text, mode) {
+			t.Fatalf("musicianRole.md 缺少形态 %s", mode)
+		}
+	}
+	if !strings.Contains(text, "必须传空数组") {
+		t.Fatal("musicianRole.md 应说明非 MV 形态不产出分镜")
+	}
+}
+
 // mustReadPrompt 读取提示词，失败即终止测试。
 func mustReadPrompt(t *testing.T, name string) string {
 	t.Helper()

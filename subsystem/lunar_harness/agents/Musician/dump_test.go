@@ -1,6 +1,6 @@
 package Musician
 
-// dump_test.go 演奏者的上下文导出：导出必须读自己的上下文。
+// dump_test.go 音乐 MV 导演的上下文导出：导出必须读自己的上下文。
 
 import (
 	"strings"
@@ -9,25 +9,33 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 )
 
-// TestExportUsesOwnContext 注册后导出返回演奏者自己的上下文。
+// TestExportUsesOwnContext 注册后导出返回音乐 MV 导演自己的上下文。
 func TestExportUsesOwnContext(t *testing.T) {
-	recordRun("写一段温柔的钢琴小曲", Result{
-		Title:       "月光练习曲",
-		Description: "钢琴 · 100 BPM · C",
-		Duration:    42.5,
-		AudioURL:    "/music/test.mp3",
-		Summary:     "月华演奏了《月光练习曲》",
+	recordRun("写一首月下的电子流行歌", Result{
+		Title:       "月海信标",
+		Mode:        modeMV,
+		Description: "电子流行 · 68 秒 · 4 幅分镜",
+		Duration:    68,
+		AudioURL:    "/audios/generated/moonlight/moonlight.wav",
+		MVURL:       "/file/read/documents/lens/moonlight.html",
+		MVPath:      "documents/lens/moonlight.html",
+		ShotCount:   4,
+		Lyrics:      []string{"潮汐把夜色推上岸", "我在月海点亮一盏灯"},
+		Summary:     "月华创作了音乐 MV《月海信标》",
 	}, nil)
 
 	out, err := agentdump.Export(agentID, false)
 	if err != nil {
-		t.Fatalf("演奏者应已登记导出目标: %v", err)
+		t.Fatalf("音乐 MV 导演应已登记导出目标: %v", err)
 	}
 	if !strings.Contains(out, `"kind": "musician-context"`) {
-		t.Fatalf("导出未返回演奏者自己的上下文: %s", out)
+		t.Fatalf("导出未返回音乐 MV 导演自己的上下文: %s", out)
 	}
-	if !strings.Contains(out, "月光练习曲") {
+	if !strings.Contains(out, "月海信标") {
 		t.Fatalf("导出应包含本轮曲目: %s", out)
+	}
+	if !strings.Contains(out, "shot_count") {
+		t.Fatalf("导出应包含分镜数量: %s", out)
 	}
 	if strings.Contains(out, `"lunar"`) {
 		t.Fatalf("导出不应回落到对话者上下文: %s", out)

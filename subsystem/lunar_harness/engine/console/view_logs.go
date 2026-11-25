@@ -132,9 +132,6 @@ func (m *appModel) switchLogCategory(delta int) {
 	next := ((cur+delta)%n + n) % n
 	m.logCat = logCategories[next]
 	m.logView = newLogsState(m.logCat)
-	if m.logCat == SourceDraw {
-		m.logView.renderLine = renderDrawLogLine
-	}
 	m.setNotice("日志分类："+logCategoryTitles[m.logCat], false)
 }
 
@@ -156,30 +153,11 @@ func (m appModel) viewSystemLogs() string {
 	w, h := f.bodySize()
 
 	tabs := logCategoryTabs(w, m.logCat)
-	strip := []string{}
-	if m.logCat == SourceDraw {
-		p := m.draw
-		if !p.Found {
-			// sd.cpp 引擎日志里仍带采样进度，作为兜底解析
-			p = parseDrawProgress(GetLogs(SourceDraw))
-		}
-		if p.Found {
-			line := progressBar(p.Percent, minInt(w-8, 40))
-			if p.Total > 0 {
-				line += "  " + valueStyle.Render(fmt.Sprintf("步 %d/%d", p.Step, p.Total))
-			}
-			if p.Speed != "" {
-				line += "  " + drawProgressStyle.Render(p.Speed)
-			}
-			strip = append(strip, "  "+line)
-		}
-	}
 
 	lines := m.logView.content(w)
-	headRows := len(tabs) + len(strip)
+	headRows := len(tabs)
 	if len(lines) == 0 {
 		body := append([]string{}, tabs...)
-		body = append(body, strip...)
 		body = append(body, emptyState("暂无日志", "当前通道还没有任何输出。", "启动对应功能后此处实时刷新 · 左右方向键切换分类", w, maxInt(1, h-headRows))...)
 		f.status = logStatusText(scrollInfo{}, m.logView.follow)
 		return f.render(body)
@@ -190,7 +168,6 @@ func (m appModel) viewSystemLogs() string {
 	m.logView.offset = offset
 
 	body := append([]string{}, tabs...)
-	body = append(body, strip...)
 	body = append(body, win...)
 
 	f.status = logStatusText(info, m.logView.follow)

@@ -73,7 +73,7 @@ func ThumbnailHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	sum := sha256.Sum256(raw)
 	cacheRel := config.CacheDirName + "/" + config.CacheThumbDirName + "/" +
-		hex.EncodeToString(sum[:8]) + "_s" + strconv.Itoa(side) + ".jpg"
+		hex.EncodeToString(sum[:8]) + "_s" + strconv.Itoa(side) + "_v2.jpg"
 	cacheAbs := filepath.Join(config.LocalDir, filepath.FromSlash(cacheRel))
 
 	data, mime, _, err := multimodal.VisionThumbnail(raw, cacheAbs, side)

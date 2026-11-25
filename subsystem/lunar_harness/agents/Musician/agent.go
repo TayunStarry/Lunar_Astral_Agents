@@ -1,8 +1,10 @@
 package Musician
 
-// agent.go 演奏者智能体：构思作品描述 → 引擎生成并渲染音频 → 回传作品介绍。
+// agent.go 音乐创作智能体：需求 → 形态判断与调参蓝图 → MiniMax Music 3 整曲。
+// 纯演唱 / 纯音乐到此结束；只有完整 MV 才继续 → 分镜画面 → 拼接 HTML。
 //
-// 本包只保留提示词、编排与介绍文案；模型切换、音乐生成与渲染由 engine/music 承担。
+// 本包只保留提示词、蓝图清洗、时间轴对齐与 MV 编排；
+// 整曲生成由 engine/musicgen 承担，分镜绘制由宿主注入的 ImageHook 承担。
 
 import (
 	"context"
@@ -10,53 +12,96 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/music"
+	"LunarSubsystem/LunarHarness/engine/musicgen"
 )
 
-// Perform 完成一次演奏：主模型产出描述，音乐模型生成旋律，渲染后回传结果。
+// Perform 完成一次音乐 MV：生成歌词与调参、整曲、分镜，并拼成 HTML 页面。
 func Perform(ctx context.Context, instruction string) (result Result, err error) {
 	defer func() { recordRun(instruction, result, err) }()
 	instruction = strings.TrimSpace(instruction)
 	if instruction == "" {
-		return Result{}, fmt.Errorf("创作描述不能为空")
+		return Result{}, fmt.Errorf("音乐 MV 需求不能为空")
 	}
 
-	brief, err := planBrief(ctx, instruction)
-	if err != nil {
-		logger.Warn(module, "["+roleLabel+"] 音乐描述生成失败，使用兜底描述: %v", err)
-		brief = fallbackBrief(instruction)
+	plan, planErr := planMV(ctx, instruction)
+	if planErr != nil {
+		logger.Warn(module, "["+roleLabel+"] 创作蓝图生成失败，改用兜底方案: %v", planErr)
+		plan = fallbackPlan(instruction)
 	}
-	brief = normalizeBrief(brief)
+	plan = normalizePlan(plan, instruction)
+	if plan.Mode != modeInstrumental && len(plan.Lines) == 0 {
+		return Result{}, fmt.Errorf("歌词解析为空，无法生成歌曲")
+	}
+	logger.Info(module, "["+roleLabel+"] 创作蓝图（%s）：%s · %d 行歌词 · %d 幅分镜 · %.0f 秒",
+		plan.Mode, plan.Title, len(plan.Lines), len(plan.Shots), plan.Duration)
 
-	ids, review, err := generateBestTokens(brief)
+	folder := prepareOutputFolder(plan.Title)
+
+	audio, err := musicgen.Generate(ctx, musicgen.Request{
+		Caption:  plan.Caption,
+		Lyrics:   plan.Lyrics,
+		Duration: plan.Duration,
+		Steps:    plan.Steps,
+		Seed:     plan.Seed,
+		LMCfg:    plan.LMCfg,
+		LMTopK:   plan.LMTopK,
+		DitCfg:   plan.DitCfg,
+		PeakClip: plan.PeakClip,
+		Folder:   folder,
+	})
 	if err != nil {
-		logger.Error(module, "["+roleLabel+"] 音乐模型生成失败: %v", err)
+		logger.Error(module, "["+roleLabel+"] 整曲生成失败: %v", err)
+		return Result{}, fmt.Errorf("整曲生成失败：%w", err)
+	}
+	logger.Info(module, "["+roleLabel+"] 整曲完成：%.1f 秒 → %s", audio.Duration, audio.RelPath)
+
+	// 纯演唱 / 纯音乐到此为止：只交付音频，不绘制分镜，也不生成 MV 页面。
+	if plan.Mode != modeMV {
+		logger.Info(module, "["+roleLabel+"] %s 完成：%s", plan.Mode, plan.Title)
+		return Result{
+			Title:       plan.Title,
+			Mode:        plan.Mode,
+			Description: describePlan(plan, audio.Duration, 0),
+			Duration:    audio.Duration,
+			AudioURL:    audio.URL,
+			Lyrics:      lyricTexts(plan.Lines),
+			Summary:     buildSummary(plan, audio.Duration, 0, nil),
+		}, nil
+	}
+
+	shots, shotErr := paintShots(ctx, plan, folder)
+	if shotErr != nil && len(shots) == 0 {
+		logger.Error(module, "["+roleLabel+"] 分镜全部失败: %v", shotErr)
+		return Result{}, shotErr
+	}
+	if shotErr != nil {
+		logger.Warn(module, "["+roleLabel+"] 分镜部分失败: %v", shotErr)
+	}
+
+	doc, err := writeMV(plan, audio, shots, folder)
+	if err != nil {
+		logger.Error(module, "["+roleLabel+"] MV 页面生成失败: %v", err)
 		return Result{}, err
 	}
-	logger.Info(module, "["+roleLabel+"] 入选候选体检: %s", review.String())
 
-	rendered, err := music.ComposeScore(ids, brief)
-	if err != nil {
-		logger.Error(module, "["+roleLabel+"] 音乐解码或渲染失败: %v", err)
-		return Result{}, err
+	handles := make([]string, 0, 1)
+	if strings.TrimSpace(doc.Handle) != "" {
+		handles = append(handles, doc.Handle)
 	}
-	// 产物自检：确认渲染出的音频确实可听（非静默、无明显削波）
-	report, reportErr := music.InspectAudio(rendered.AudioPath)
-	if reportErr != nil {
-		logger.Warn(module, "["+roleLabel+"] 音频自检失败: %v", reportErr)
-	} else {
-		logger.Info(module, "["+roleLabel+"] 音频自检: %.1fs peak=%.2f rms=%.2f clip=%.3f issues=%v",
-			report.Seconds, report.Peak, report.RMS, report.ClippedRatio, report.Issues)
-		if !report.OK {
-			logger.Error(module, "["+roleLabel+"] 音频自检未通过: %v", report.Issues)
-			return Result{}, fmt.Errorf("演奏音频未通过自检: %v", report.Issues)
-		}
-	}
+	logger.Info(module, "["+roleLabel+"] MV 完成：%s（%d 幅分镜）", doc.Rel, len(shots))
+
 	return Result{
-		Title:       brief.Title,
-		Description: describeBrief(brief),
-		Duration:    rendered.DurationSeconds,
-		AudioURL:    rendered.AudioURL,
-		Summary:     buildSummary(brief),
+		Title:       plan.Title,
+		Mode:        plan.Mode,
+		Description: describePlan(plan, audio.Duration, len(shots)),
+		Duration:    audio.Duration,
+		AudioURL:    audio.URL,
+		MVURL:       "/file/read/" + doc.Rel,
+		MVPath:      doc.Rel,
+		MVHandle:    doc.Handle,
+		Handles:     handles,
+		Lyrics:      lyricTexts(plan.Lines),
+		ShotCount:   len(shots),
+		Summary:     buildSummary(plan, audio.Duration, len(shots), shotErr),
 	}, nil
 }

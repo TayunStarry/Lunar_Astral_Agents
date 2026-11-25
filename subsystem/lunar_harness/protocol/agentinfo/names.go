@@ -27,8 +27,8 @@ const (
 	NameScreenshoter = "屏幕截图"
 	// NamePainter 图像绘制
 	NamePainter = "图像绘制"
-	// NameMusician 音乐演奏
-	NameMusician = "音乐演奏"
+	// NameMusician 音乐创作
+	NameMusician = "音乐创作"
 	// NameSearchPlanner 搜索规划
 	NameSearchPlanner = "搜索规划"
 	// NameSearchSummarizer 搜索摘要

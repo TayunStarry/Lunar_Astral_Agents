@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/holistic/speech"
+	"LunarSubsystem/LunarHarness/engine/selenode/speech"
 )
 
 // ==== 引擎槽位：单载生命周期（Broadcaster 核心） ====

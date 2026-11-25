@@ -128,12 +128,12 @@ var SystemEndpoints = []SystemEndpoint{
 	// ==================== 模型服务 ====================
 	{Path: "/agent/chat/completions", Handler: AgentChatHandler, Method: "POST", Description: "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）"},
 	{Path: "/agent/embeddings", Handler: AgentEmbeddingHandler, Method: "POST", Description: "外部文本嵌入（非流式；模型名固定 text_embedding）"},
-	{Path: "/agent/models", Handler: HolisticModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
-	{Path: "/agent/models/load", Handler: HolisticModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
-	{Path: "/agent/models/unload", Handler: HolisticModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
-	{Path: "/agent/status", Handler: HolisticStatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
-	{Path: "/agent/audio/transcriptions", Handler: HolisticTranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
-	{Path: "/agent/images/generations", Handler: HolisticImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
+	{Path: "/agent/models", Handler: SelenodeModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
+	{Path: "/agent/models/load", Handler: SelenodeModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
+	{Path: "/agent/models/unload", Handler: SelenodeModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
+	{Path: "/agent/status", Handler: SelenodeStatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
+	{Path: "/agent/audio/transcriptions", Handler: SelenodeTranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
+	{Path: "/agent/images/generations", Handler: SelenodeImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
 
 	// ==================== 代理请求 ====================
 	{Path: "/proxy", Handler: proxyHandler, Method: "POST", Description: "代理访问服务"},

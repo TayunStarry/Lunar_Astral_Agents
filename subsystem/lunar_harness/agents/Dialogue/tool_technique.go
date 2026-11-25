@@ -100,23 +100,24 @@ func (painterEnv) ReadImageBytes(source string) ([]byte, error) {
 	return ReadImageBytes(source)
 }
 
-// dispatchMusician 把音乐需求交给演奏者子智能体。
+// dispatchMusician 把音乐 MV 需求交给音乐 MV 导演子智能体。
 func dispatchMusician(instruction string) agentdispatch.Result {
 	if instruction == "" {
-		return agentdispatch.Failure("音乐任务调度失败：创作描述不能为空", nil)
+		return agentdispatch.Failure("音乐 MV 调度失败：创作描述不能为空", nil)
 	}
-	// 演奏期间人物显示「演奏中」；结束后回到推理态。
+	// 创作期间人物显示「演奏中」；结束后回到推理态。
 	agentstatus.Push(agentstatus.Music)
 	result, err := Musician.Perform(context.Background(), instruction)
 	agentstatus.Push(agentstatus.Thinking)
 	if err != nil {
-		return agentdispatch.Failure("演奏没能完成："+err.Error(), nil)
+		return agentdispatch.Failure("音乐 MV 没能完成："+err.Error(), nil)
 	}
 	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长。
 	if PushMusic != nil {
 		PushMusic(result.Title, result.Description, result.Duration, result.AudioURL)
 	}
-	return agentdispatch.Success(result.Summary, nil)
+	// MV 页面句柄作为文件回传，对话者可以像普通文件一样展示与打开。
+	return agentdispatch.Success(result.Summary, result.Handles)
 }
 
 // dispatchScreenshoter 把截图需求交给独立截图智能体，只消费其汇报与主帧。
@@ -154,7 +155,7 @@ func techniqueScope(kind string) (string, bool) {
 	case TechniquePainter:
 		return agentinfo.NamePainter + "子智能体：按自然语言创作图像，支持文生图、图生图、立绘、合照与超分；handle 可传参考图句柄（如 @I.003）。", true
 	case TechniqueMusician:
-		return agentinfo.NameMusician + "子智能体：创作音乐作品，输出旋律、和弦与乐器编排说明。", true
+		return agentinfo.NameMusician + "子智能体：创作歌曲、纯音乐或音乐 MV；歌曲写歌词，纯音乐无人声，只有明确要 MV/分镜时才绘制画面并拼成可播放页面。", true
 	case TechniqueScreenshoter:
 		return agentinfo.NameScreenshoter + "子智能体：截取屏幕、窗口或指定区域，并把截图展示给用户。", true
 	}

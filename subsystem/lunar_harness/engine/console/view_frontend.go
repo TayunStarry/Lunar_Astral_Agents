@@ -73,28 +73,19 @@ func statusBadge(online, known bool) string {
 	return style.Render(text)
 }
 
-// frontendBody 「前端窗口」面板内容：[1] 直接重新唤起前端群聊。
-// 重启入口已写在底部键位栏，此处只回显操作结果，不再重复提示。
-func (m appModel) frontendBody(w int) []string {
-	chatOnline, chatKnown := frontendOnline(statusChat)
-	lines := m.frontendRow(w, "1", "前端群聊", "群聊界面（/）",
-		chatOnline, chatKnown, m.frontend.busyChat)
-	if m.frontend.msg != "" {
-		lines = append(lines, fitWidth("  "+m.frontend.msg, w))
-	}
-	return lines
-}
-
-// frontendRow 单个前端窗口的状态行 + 说明行。
-func (m appModel) frontendRow(w int, key, title, detail string, online, known, busy bool) []string {
-	titleText := labelStyle.Render("[" + key + "] " + title)
+// frontendStrip 局域共享底部的单行前端状态：标题 + 存活徽标，
+// 重启入口写在底栏 [1]，这里不再占两行。
+func (m appModel) frontendStrip(w int) []string {
+	online, known := frontendOnline(statusChat)
 	badge := statusBadge(online, known)
-	if busy {
-		titleText = selectStyle.Render(m.spinner.View() + " 正在唤起" + title + "…")
-		badge = warnStyle.Render("处理中")
+	if m.frontend.busyChat {
+		badge = warnStyle.Render(m.spinner.View() + " 唤起中")
 	}
-	row := newRow(maxInt(8, w), false).L("  ", titleText).R(badge).String()
-	return []string{row, fitWidth("     "+dimStyle.Render(detail), w)}
+	line := "  " + labelStyle.Render("[1] 前端群聊") + "   " + badge
+	if m.frontend.msg != "" {
+		line += "   " + dimStyle.Render(m.frontend.msg)
+	}
+	return []string{fitWidth(line, maxInt(8, w))}
 }
 
 // ==== 端口释放屏 ====

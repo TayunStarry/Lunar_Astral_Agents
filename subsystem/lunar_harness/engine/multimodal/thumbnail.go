@@ -10,16 +10,13 @@ import (
 	"bytes"
 	"fmt"
 	"image"
-	_ "image/gif"
 	"image/jpeg"
-	_ "image/png"
 	"math"
 	"os"
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/engine/config"
 
-	"github.com/chai2010/webp"
 	"github.com/disintegration/imaging"
 	_ "golang.org/x/image/bmp"
 )
@@ -33,7 +30,7 @@ func VisionThumbnail(raw []byte, cacheAbsPath string, side int) ([]byte, string,
 	if side > config.ThumbnailMaxSide {
 		side = config.ThumbnailMaxSide
 	}
-	if cached, err := os.ReadFile(cacheAbsPath); err == nil && len(cached) > 0 {
+	if cached, err := os.ReadFile(cacheAbsPath); err == nil && isJPEGBytes(cached) {
 		return cached, "image/jpeg", true, nil
 	}
 
@@ -52,7 +49,7 @@ func VisionThumbnail(raw []byte, cacheAbsPath string, side int) ([]byte, string,
 	}
 
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, src, &jpeg.Options{Quality: config.JPEGQuality}); err != nil {
+	if err := jpeg.Encode(&buf, FlattenOnWhite(src), &jpeg.Options{Quality: config.JPEGQuality}); err != nil {
 		return nil, "", false, fmt.Errorf("编码缩略图失败: %w", err)
 	}
 	data := buf.Bytes()
@@ -62,10 +59,8 @@ func VisionThumbnail(raw []byte, cacheAbsPath string, side int) ([]byte, string,
 	return data, "image/jpeg", false, nil
 }
 
-// decodeThumbnailSource 解码图片首帧；WebP 走独立解码器，其余走 imaging（含 EXIF 方向校正）。
+// decodeThumbnailSource 解码图片首帧：与模型图片入口共用首帧解码逻辑，
+// WebP 优先 ffmpeg、失败回退 Go 解码器，动图只取首帧。
 func decodeThumbnailSource(raw []byte) (image.Image, error) {
-	if len(raw) >= 12 && bytes.HasPrefix(raw, []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP")) {
-		return webp.Decode(bytes.NewReader(raw))
-	}
-	return imaging.Decode(bytes.NewReader(raw), imaging.AutoOrientation(true))
+	return decodeModelImage(raw, detectImageFormat(raw))
 }

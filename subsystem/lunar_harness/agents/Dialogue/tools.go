@@ -55,11 +55,11 @@ func init() {
 				"story=故事创作（新建故事或续写下一章）；"+
 					"files=文件编辑（读写、整理、压缩包、脚本运行、内容回滚）；"+
 					"storyboard=演绎（把故事拆成分镜并逐镜绘制）；"+
-					"painter=绘画创作；musician=音乐创作；screenshoter=屏幕截图",
+					"painter=绘画创作；musician=音乐创作（歌曲/纯音乐/MV）；screenshoter=屏幕截图",
 				creativeTypeOrder,
 				"例如：story 写一个新故事，题材是……；files 把 documents/说明.md 的错别字改掉；"+
 					"storyboard 把《雨港灯塔》第一章演绎成分镜；painter 画一张赛博朋克自画像；"+
-					"musician 创作一段安静的钢琴曲；screenshoter 截取当前屏幕",
+					"musician 唱一首关于雨夜思念的歌 / 来一段无人声的钢琴纯音乐 / 做一支带分镜的 MV；screenshoter 截取当前屏幕",
 				"story 传故事正文或参考资料句柄；files 传任务涉及的文件句柄；"+
 					"storyboard 传故事正文文件句柄；painter 可传参考图句柄（如 @I.003）；"+
 					"musician / screenshoter 没有目标时传空数组。",

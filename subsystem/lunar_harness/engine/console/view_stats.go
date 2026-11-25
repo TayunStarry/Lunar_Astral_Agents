@@ -11,26 +11,28 @@ import (
 
 // ==== 运行状态屏 ====
 //
-// 这一屏回答「程序此刻是什么状态」，内容分两层：
-//   - 顶部「概览」面板：运行时长 / CPU / 内存 / 可用 / Go 堆 / 协程，
-//     构建版本放在标题右段（数值网格里放不下完整版本号）；
-//   - 下方 2×2 等宽面板：模型计量 | 局域共享 / 桌面操作智能体 | 前端窗口。
+// 这一屏回答「程序此刻是什么状态」。版式按实测反馈固定为三块：
+//   - 顶部「概览」通栏：运行时长 / CPU / 内存 / 可用 / Go 堆 / 协程；
+//   - 左侧「模型计量」整列；
+//   - 右侧自上而下：局域共享（文本信息 + 二维码 + 前端存活/重启）→
+//     创作进度显示（音乐 / 演绎 / 观影 / 绘图统一入口）→ 桌面操作（含输入框）。
 //
-// 为什么改成等宽网格（实测反馈）：原来左右两栏按 56/43 分配，左栏内容少时
-// 底部会空出一大片，且左右分节横线长度不同、表单边框与栏边界也对不上。
-// 等宽面板让横线等长、边框对齐，内容少的格子把空白收在框内，两栏始终平衡。
+// 这样排的理由：模型计量是纵向长表，放左侧才不会把右侧的二维码挤成一条；
+// 进度与桌面操作都是「当前正在发生的事」，必须和局域共享同列连续阅读，
+// 不再出现「进度在系统日志、状态在运行状态」这种东一块西一口的分裂。
 //
 // 局域共享曾是独立屏，但它本质是「对外可达性」这一运行状态的一部分：
 // 拆开既要求用户来回切屏，也让同一份状态分散在两处。合并后启动、停止、
 // 端点调整与扫码接入都与其它状态同屏可见。
 
-// statsWideMin 采用 2×2 面板网格所需的最小内容区宽度（再窄就整列堆叠）。
-// 每栏至少 35 列，才能容下「标签 8 + 数值 9 + 单位 7」的计量表。
-const statsWideMin = 74
+// statsWideMin 采用「左计量 + 右三块」双列版式所需的最小内容区宽度。
+// 再窄时右侧的二维码会被压到无法扫描，因此整列堆叠。
+const statsWideMin = 86
 
 // statsState 运行状态屏状态
 type statsState struct {
-	snap Snapshot
+	snap   Snapshot
+	scroll int // 整页纵向滚动偏移：二维码优先完整显示，放不下时滚动整页
 }
 
 // updateStats 运行状态屏事件：采样刷新、桌面操纵入口、局域共享设置
@@ -40,6 +42,9 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.stats.snap = GetSnapshot()
 		return m, tickStats()
 	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
 		// 桌面操纵任务输入优先：此时所有字符都属于任务文本
 		if m.engine.inputMode {
 			return m.updateEngine(msg)
@@ -49,8 +54,6 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateSharedPanel(msg)
 		}
 		switch msg.String() {
-		case "ctrl+c":
-			return m, tea.Quit
 		case "esc":
 			m.screen = screenMenu
 			return m, nil
@@ -60,6 +63,18 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.enterSharedPanel()
 		case "i", "I":
 			return m.updateEngine(msg)
+		case "up", "k", "K":
+			m.stats.scroll--
+		case "down", "j", "J":
+			m.stats.scroll++
+		case "pgup", "ctrl+u":
+			m.stats.scroll -= m.statsPageStep()
+		case "pgdown", "ctrl+d", " ":
+			m.stats.scroll += m.statsPageStep()
+		case "home", "g":
+			m.stats.scroll = 0
+		case "end", "G":
+			m.stats.scroll = m.statsScrollMax()
 		case "x", "X":
 			// 桌面操纵运行时 x 是本地「中断 / 强制结束」；空闲时与其他屏一致退出，
 			// 否则这里会变成一个按了只提示「未运行」的死键。
@@ -68,8 +83,27 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.updateEngine(msg)
 		}
+		m.stats.scroll = clampInt(m.stats.scroll, 0, m.statsScrollMax())
+		return m, nil
 	}
 	return m, nil
+}
+
+// statsPageStep 翻页步长：半屏，避免整屏跳过后失去上下文。
+func (m appModel) statsPageStep() int {
+	_, h := m.frameFor("运行状态", "", nil).bodySize()
+	return maxInt(3, h/2)
+}
+
+// statsViewport 当前屏正文可见高度。
+func (m appModel) statsViewport() (int, int) {
+	return m.frameFor("运行状态", "", nil).bodySize()
+}
+
+// statsScrollMax 整页滚动的最大偏移；内容不超过一屏时为 0。
+func (m appModel) statsScrollMax() int {
+	w, h := m.statsViewport()
+	return maxInt(0, len(m.statsContent(w, h))-h)
 }
 
 // xQuitsOnStats 运行状态屏的 x 是否应走全局退出：
@@ -104,13 +138,18 @@ func statsKeys(m appModel) []keyHint {
 			xLabel = "强制结束"
 		}
 	}
-	return []keyHint{
+	keys := []keyHint{
 		kh("1", "重启前端群聊"),
 		kh("p", "局域共享"),
-		kh("i", "桌面任务"),
+	}
+	if m.statsScrollMax() > 0 {
+		keys = append(keys, kh("↑/↓", "滚动"))
+	}
+	return append(keys,
+		kh("i", "桌面操作"),
 		kh("x", xLabel),
 		kh("Esc", "返回"),
-	}
+	)
 }
 
 // statsContext 标题栏上下文：只在局域共享有明确状态时占用
@@ -126,170 +165,136 @@ func statsContext(m appModel) string {
 	return ""
 }
 
-// viewStats 运行状态屏渲染：概览面板 + 等宽 2×2 面板网格（窄屏整列堆叠）。
+// viewStats 运行状态屏渲染：整页内容按自然高度排，超出视口时整体滚动。
+// 二维码属于首屏内容，窗口再矮也不会被裁掉，只是下面的进度/桌面操作需要滚动查看。
 func (m appModel) viewStats() string {
 	f := m.frameFor("运行状态", statsContext(m), statsKeys(m))
 	w, h := f.bodySize()
 
+	full := m.statsContent(w, h)
+	maxOffset := maxInt(0, len(full)-h)
+	offset := clampInt(m.stats.scroll, 0, maxOffset)
+	visible := full
+	if offset > 0 {
+		visible = full[offset:]
+	}
+	return f.render(fitLines(visible, h))
+}
+
+// statsContent 运行状态整页内容（未裁剪）：概览通栏 + 模型计量 / 局域共享与进度。
+func (m appModel) statsContent(w, h int) []string {
 	overviewBody := m.statsOverviewBody(w-4, m.stats.snap)
-	// 构建版本放在概览标题右段：它是「本次构建」的标识，不参与数值列宽竞争，
-	// 也就不会像放进网格那样被截成 2026.319.1 这种残缺形式。
 	note := "构建版本未知"
 	if v := m.stats.snap.BuildVersion; v != "" {
 		note = "构建 " + v
 	}
 	overview := titledPanel("概览", note, overviewBody, w, len(overviewBody)+2)
 
-	footer := m.statsFooter(w)
-	contentH := maxInt(4, h-len(footer)-len(overview)-1)
-
 	body := append([]string{}, overview...)
 	body = append(body, "")
-
+	avail := h - len(overview) - 1
 	if w >= statsWideMin {
-		body = append(body, m.statsGrid(w, contentH)...)
+		body = append(body, m.statsColumns(w, avail)...)
 	} else {
-		body = append(body, m.statsStacked(w, contentH)...)
+		body = append(body, m.statsStacked(w, avail)...)
 	}
-	if len(footer) > 0 {
-		body = append(body, footer...)
-	}
-	return f.render(fitLines(body, h))
+	return body
 }
 
-// statsGrid 2×2 等宽面板：第一行「模型计量 | 局域共享」，第二行「桌面操作智能体 | 前端窗口」。
-//
-// 每一行的两个面板拉到同一高度，行内高度差表现为框内留白；内容区还有余量时
-// 两行各撑开少量行让留白均匀，剩余空白留在页面底部，而不是把面板拉成空壳。
-//
-// 局域共享的高度先于其它面板确定：二维码行数决定第一行高度，放不下时先降一档呈现
-// （紧凑二维码 → 纯文字地址），而不是事后由 panel 把二维码裁掉半截。
-func (m appModel) statsGrid(w, h int) []string {
-	colW := (w - 3) / 2
-	if colW < 24 {
-		return m.statsStacked(w, h)
+// statsColumns 双列版式：左「模型计量」整列，右「局域共享 → 进度 → 桌面操作」。
+// 桌面操作优先被压缩；仍放不下时由整页滚动解决。
+func (m appModel) statsColumns(w, avail int) []string {
+	leftW := clampInt(w*34/100, 28, 48)
+	rightW := w - leftW - 3
+	if rightW < 52 {
+		return m.statsStacked(w, avail)
 	}
-
-	model := statsModelBody(colW-4, m.stats.snap.Stats)
-	desktop := m.desktopOperatorBody(colW - 4)
-	front := m.frontendBody(colW - 4)
-
-	row2 := maxInt(len(desktop), len(front)) + 2
-	shared, row1 := m.pickShared(colW-4, h, len(model)+2, row2)
-	// 有余量时让面板适度撑开（每行最多 4 行）：再多就成大片空框，
-	// 剩下的留白留在页面底部，而不是把两个面板拉成空壳。
-	if extra := h - row1 - row2 - 1; extra > 0 {
-		add := minInt(extra, 4)
-		row1 += add
-		extra -= add
-		row2 += minInt(extra, 4)
+	model := statsModelBody(leftW-4, m.stats.snap.Stats)
+	right := m.statsRightColumn(rightW, avail)
+	if len(right) == 0 {
+		return m.statsStacked(w, avail)
 	}
-	// 高度不足时先压第二行、再压第一行，保证两行都留得下标题与边框
-	if row1+row2+1 > h {
-		row2 = maxInt(4, h-row1-1)
-	}
-	if row1+row2+1 > h {
-		row1 = maxInt(4, h-row2-1)
-	}
-
-	top := zipPanels(
-		panel("模型计量", model, colW, row1),
-		panel("局域共享", shared, colW, row1),
-		colW, w,
-	)
-	bottom := zipPanels(
-		panel(agentinfo.NameDesktopOperator+"智能体", desktop, colW, row2),
-		panel("前端窗口", front, colW, row2),
-		colW, w,
-	)
-	return append(append(top, ""), bottom...)
+	left := panel("模型计量", model, leftW, len(right))
+	return zipUneven(left, right, leftW, rightW, w)
 }
 
-// pickShared 在高度预算内挑最完整的局域共享呈现：
-// 第一行至少要容下模型计量（topMin），底部至少要容下第二行（bottomMin），
-// 剩下的才是二维码可用的空间；全部候选都放不下时回落到最紧凑的一种。
-//
-// 两轮筛选：对每种呈现先按第二行自然高度试排，放不下再把第二行压到最小可见高度
-// （4 行，仍能显示状态与前端在线），把空间让给二维码——二维码被裁掉就彻底失效，
-// 而第二行压到两行内容仍保留关键信息。
-func (m appModel) pickShared(w, h, topMin, bottomMin int) ([]string, int) {
-	variants := m.sharedPanels(w)
-	for _, body := range variants {
-		row := maxInt(topMin, len(body)+2)
-		for _, reserve := range []int{bottomMin, 4} {
-			if row+maxInt(4, reserve)+1 <= h {
-				return body, row
-			}
-		}
+// statsRightColumn 右侧三段：局域共享（文本左 / 二维码右）/ 创作进度 / 桌面操作。
+// 桌面操作优先被压缩，最低只留底部输入框；仍放不下时整页滚动。
+func (m appModel) statsRightColumn(w, avail int) []string {
+	shared := m.sharedControlBody(w - 4)
+	sharedH := len(shared) + 2
+
+	progress := taskProgressBody(w-4, 4)
+	progressH := maxInt(3, len(progress)+2)
+
+	natural := m.desktopPanelBody(w-4, 0)
+	naturalH := maxInt(5, len(natural)+2)
+	budget := avail - sharedH - progressH - 2
+	desktopH := clampInt(budget, 5, naturalH)
+	desktop := m.desktopPanelBody(w-4, desktopH-2)
+
+	var out []string
+	// 二维码提示放在面板标题右段，不占内容行；未运行时不显示以免误导。
+	qrNote := ""
+	if m.proxy.running && m.proxy.qrText != "" {
+		qrNote = "扫码接入"
 	}
-	last := variants[len(variants)-1]
-	return last, maxInt(topMin, len(last)+2)
+	out = append(out, titledPanel("局域共享", qrNote, shared, w, sharedH)...)
+	out = append(out, "")
+	out = append(out, panel("创作进度", progress, w, progressH)...)
+	out = append(out, "")
+	out = append(out, panel("桌面操作", desktop, w, desktopH)...)
+	return out
 }
 
-// statsStacked 窄屏整列堆叠：局域共享与前端窗口优先，桌面任务与计量随后。
-//
-// 局域共享按可用高度降档：整列放不下时先收紧二维码，避免它被 fitLines 裁掉底部；
-// 仍放不下则整块隐藏优先级最低的面板并在末尾说明，而不是把某个面板从中间截断。
-func (m appModel) statsStacked(w, h int) []string {
-	front := m.frontendBody(w - 4)
-	desktop := m.desktopOperatorBody(w - 4)
+// statsStacked 窄屏整列堆叠：概览之后按「共享 → 进度 → 桌面操作 → 模型计量」。
+// 不做隐藏，整页自然高度，放不下由外层滚动。
+func (m appModel) statsStacked(w, avail int) []string {
+	shared := m.sharedControlBody(w - 4)
+	progress := taskProgressBody(w-4, 3)
 	model := statsModelBody(w-4, m.stats.snap.Stats)
 
-	var fallback []string
-	for _, shared := range m.sharedPanels(w - 4) {
-		lines, hidden := stackPanels(w, h, shared, front, desktop, model)
-		if len(hidden) == 0 {
-			return fitLines(lines, h)
-		}
-		// 最完整的排版优先：只要局域共享本身放得下，就保留它，让低优先级面板让位
-		if fallback == nil && len(shared)+2 <= h {
-			fallback = lines
-		}
-	}
-	if fallback != nil {
-		return fitLines(fallback, h)
-	}
-	return []string{"  " + dimStyle.Render("终端高度不足，请放大窗口查看运行状态")}
-}
+	natural := m.desktopPanelBody(w-4, 0)
+	naturalH := maxInt(5, len(natural)+2)
+	budget := avail - (len(shared) + 2) - (len(progress) + 2) - (len(model) + 2) - 3
+	desktopH := clampInt(budget, 5, naturalH)
+	desktop := m.desktopPanelBody(w-4, desktopH-2)
 
-// stackPanels 单列拼接四块面板，返回实际渲染行与因高度不足被整块隐藏的面板名。
-func stackPanels(w, h int, shared, front, desktop, model []string) ([]string, []string) {
-	blocks := []struct {
+	qrNote := ""
+	if m.proxy.running && m.proxy.qrText != "" {
+		qrNote = "扫码接入"
+	}
+	var lines []string
+	for _, block := range []struct {
 		title string
+		note  string
 		body  []string
 	}{
-		{"局域共享", shared},
-		{"前端窗口", front},
-		{agentinfo.NameDesktopOperator + "智能体", desktop},
-		{"模型计量", model},
-	}
-	var lines, hidden []string
-	for i, b := range blocks {
-		block := panel(b.title, b.body, w, len(b.body)+2)
-		need := len(block)
-		if i > 0 {
-			need++
-		}
-		if len(lines)+need > h {
-			for _, rest := range blocks[i:] {
-				hidden = append(hidden, rest.title)
-			}
-			break
-		}
-		if i > 0 {
+		{"局域共享", qrNote, shared},
+		{"创作进度", "", progress},
+		{"桌面操作", "", desktop},
+		{"模型计量", "", model},
+	} {
+		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, block...)
+		lines = append(lines, titledPanel(block.title, block.note, block.body, w, len(block.body)+2)...)
 	}
-	if len(hidden) > 0 && len(lines) < h {
-		lines = append(lines, "  "+dimStyle.Render("终端高度不足，已隐藏："+strings.Join(hidden, " / ")))
-	}
-	return lines, hidden
+	return lines
 }
 
-// zipPanels 把左右两块等宽面板按行拼成两栏，栏间距吸收总宽的奇数余量。
+// zipPanels 把两块等宽面板按行拼成两栏（商品/进度等对称场景）。
 func zipPanels(left, right []string, colW, total int) []string {
-	gap := strings.Repeat(" ", maxInt(1, total-2*colW))
+	return zipUneven(left, right, colW, colW, total)
+}
+
+// zipUneven 左右不等宽拼栏：右侧面板必须按自己的宽度裁剪，
+// 否则边框会越出终端（实测表现为右侧内容被终端省略号截断）。
+func zipUneven(left, right []string, leftW, rightW, total int) []string {
+	gap := total - leftW - rightW
+	if gap < 1 {
+		gap = 1
+	}
 	n := maxInt(len(left), len(right))
 	out := make([]string, 0, n)
 	for i := 0; i < n; i++ {
@@ -300,28 +305,7 @@ func zipPanels(left, right []string, colW, total int) []string {
 		if i < len(right) {
 			r = right[i]
 		}
-		out = append(out, fitWidth(l, colW)+gap+fitWidth(r, colW))
+		out = append(out, fitWidth(l, leftW)+strings.Repeat(" ", gap)+fitWidth(r, rightW))
 	}
 	return out
-}
-
-// statsFooter 底部：仅在需要输入或需要回显操作结果时出现。
-//
-// 空闲状态不再重复「按 i 启动 / 按 x 中断」：底部键位栏已经写明 i / x，
-// 再写一遍只会挤占内容区高度（用户实测反馈的「赘述」）。
-func (m appModel) statsFooter(w int) []string {
-	if !m.engine.inputMode && m.engine.msg == "" {
-		return nil
-	}
-	const labelW = 12
-	var body []string
-	switch {
-	case m.engine.inputMode:
-		body = append(body, fieldRow("任务要求", m.engine.input, true, labelW))
-	case m.engine.err:
-		body = append(body, "  "+errStyle.Render("✗ "+m.engine.msg))
-	default:
-		body = append(body, "  "+okStyle.Render("✓ "+m.engine.msg))
-	}
-	return append([]string{""}, panel("桌面任务", body, w, len(body)+2)...)
 }

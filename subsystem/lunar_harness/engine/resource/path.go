@@ -23,7 +23,17 @@ func normalizeRel(rel string) string {
 
 // relativeToLocalDir 求绝对路径相对 LocalDir 的斜杠形式路径（不在其下时返回 false）
 func relativeToLocalDir(abs string) (string, bool) {
-	localDir := filepath.Clean(config.LocalDir)
+	// config.LocalDir 是相对程序工作目录的 local_data；引擎直写产物给的是绝对路径，
+	// 两侧必须先统一成绝对路径再求相对路径。反过来，调用方传相对路径
+	// （local_data/multimedia/...）时也要先 Abs，否则 filepath.Rel 会在
+	// 「绝对 LocalDir × 相对产物路径」上直接报错，句柄登记被静默丢掉。
+	localDir, err := filepath.Abs(config.LocalDir)
+	if err != nil {
+		localDir = filepath.Clean(config.LocalDir)
+	}
+	if p, absErr := filepath.Abs(abs); absErr == nil {
+		abs = p
+	}
 	rel, err := filepath.Rel(localDir, abs)
 	if err != nil {
 		return "", false

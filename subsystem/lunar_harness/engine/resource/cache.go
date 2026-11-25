@@ -3,11 +3,11 @@ package resource
 // cache.go 统一缓存表：视频抽帧缓存 + 图片缩影缓存与源文件 URL 的映射
 //
 // 主键 (kind, source_url, variant)：
-//   - image-thumbnail 的 variant 为缩放边长；
+//   - image-thumbnail 的 variant 为缩放边长（有句柄时追加 :句柄）；
 //   - video-slice 的 variant 为 segN（第 N 个 60 秒切片）。
 //
 // 缓存产物真实落盘到 local_data/cache/ 的子目录（四棵内容仓库树之外），表只做簿记与 LRU。
-// 缩影路径 cache/vision/<内容哈希>_s<边长>.jpg，
+// 缩影路径 cache/vision/<内容哈希>_<句柄哈希>_s<边长>_v3.jpg，
 // 切片抽帧路径 cache/slice/<内容哈希>/seg<N>/f<序号>.jpg。
 
 import (
@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -110,20 +111,37 @@ func removeSliceDir(firstAbs string) {
 	_ = os.Remove(filepath.Dir(dir))
 }
 
-// VisionCacheGet 按源文件 URL 与边长查图片缩影
-func VisionCacheGet(sourceURL string, side int) (VisionCacheEntry, bool) {
+// visionCacheVariant 图片缩影缓存的变体键：边长 + 句柄。
+// 句柄会改变叠印后的图片像素，同一内容不同句柄是不同缓存实体，
+// 必须分开记账，否则缓存淘汰会漏掉按句柄生成的副本。
+func visionCacheVariant(side int, tag string) string {
+	variant := cacheVariant("s", side)
+	if strings.TrimSpace(tag) != "" {
+		variant += ":" + strings.TrimSpace(tag)
+	}
+	return variant
+}
+
+// VisionCacheGet 按源文件 URL、边长与可选句柄查图片缩影
+func VisionCacheGet(sourceURL string, side int, tag ...string) (VisionCacheEntry, bool) {
 	if EnsureReady() != nil {
 		return VisionCacheEntry{}, false
 	}
-	entry, ok := archiveDB.cacheGet(CacheKindImageThumb, sourceURL, cacheVariant("s", side))
+	tagKey := ""
+	if len(tag) > 0 {
+		tagKey = tag[0]
+	}
+	entry, ok := archiveDB.cacheGet(CacheKindImageThumb, sourceURL, visionCacheVariant(side, tagKey))
 	if !ok {
 		return VisionCacheEntry{}, false
 	}
 	out := VisionCacheEntry{
-		SourceURL: entry.SourceURL, Side: side, CachePath: entry.Path, Bytes: entry.Bytes,
+		SourceURL: entry.SourceURL, Side: side, CachePath: entry.Path, Bytes: entry.Bytes, Tag: tagKey,
 	}
-	if res, found := archiveDB.FindResourceByURL(sourceURL); found {
-		out.Tag = res.Handle
+	if out.Tag == "" {
+		if res, found := archiveDB.FindResourceByURL(sourceURL); found {
+			out.Tag = res.Handle
+		}
 	}
 	return out, true
 }
@@ -135,16 +153,20 @@ func VisionCachePut(entry VisionCacheEntry) error {
 	}
 	return archiveDB.cachePut(CacheEntry{
 		Kind: CacheKindImageThumb, SourceURL: entry.SourceURL,
-		Variant: cacheVariant("s", entry.Side), Path: entry.CachePath, Bytes: entry.Bytes,
+		Variant: visionCacheVariant(entry.Side, entry.Tag), Path: entry.CachePath, Bytes: entry.Bytes,
 	})
 }
 
 // VisionCacheTouch 图片缩影命中续期
-func VisionCacheTouch(sourceURL string, side int) {
+func VisionCacheTouch(sourceURL string, side int, tag ...string) {
 	if EnsureReady() != nil {
 		return
 	}
-	archiveDB.cacheTouch(CacheKindImageThumb, sourceURL, cacheVariant("s", side))
+	tagKey := ""
+	if len(tag) > 0 {
+		tagKey = tag[0]
+	}
+	archiveDB.cacheTouch(CacheKindImageThumb, sourceURL, visionCacheVariant(side, tagKey))
 }
 
 // VisionCacheEvict 缓存池超限时按 LRU 淘汰

@@ -118,6 +118,49 @@ func (m appModel) updateEngineInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// desktopPanelBody 桌面操作面板内容：状态 / 要求 / 结果 + 底部常驻输入框。
+//
+// 输入框不再只在按 i 后才出现：版式上它属于「桌面操作」的一部分，始终可见，
+// 用户一眼就能看出这里可以下达任务；未聚焦时是一行弱化的占位提示。
+func (m appModel) desktopPanelBody(w, innerH int) []string {
+	const labelW = 12
+	lines := m.desktopOperatorBody(w)
+	if m.engine.msg != "" {
+		text := "  " + m.engine.msg
+		if m.engine.err {
+			text = "  " + errStyle.Render("✗ "+m.engine.msg)
+		} else {
+			text = "  " + okStyle.Render("✓ "+m.engine.msg)
+		}
+		for _, l := range wrapPlain(text, maxInt(10, w-2)) {
+			lines = append(lines, l)
+		}
+	}
+	var input []string
+	if m.engine.inputMode {
+		input = append(input, fieldRow("任务要求", m.engine.input, true, labelW))
+	} else {
+		input = append(input, formBox([]string{
+			"  " + dimStyle.Render(fitWidth("按 i 输入桌面任务要求…", maxInt(8, w-8))),
+		}, maxInt(12, w-2))...)
+	}
+	// 输入框永远贴在面板底部：桌面操作区高出来的是操作空间，不是让输入框浮在中间。
+	// 高度实在不够时，优先保住输入框，先牺牲上面的状态说明。
+	if innerH > 0 {
+		avail := innerH - len(lines) - len(input)
+		if avail < 0 {
+			lines = nil
+			avail = innerH - len(input)
+		}
+		if avail > 0 {
+			lines = append(lines, make([]string, avail-1)...)
+			lines = append(lines, "")
+		}
+	}
+	lines = append(lines, input...)
+	return lines
+}
+
 // desktopOperatorBody 桌面操纵面板内容（未接入钩子时明确提示）；
 // 面板标题与边框由 view_stats.go 统一添加。
 func (m appModel) desktopOperatorBody(w int) []string {

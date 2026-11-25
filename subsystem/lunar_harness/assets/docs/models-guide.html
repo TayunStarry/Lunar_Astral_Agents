@@ -130,7 +130,7 @@
     <pre class="tree">local_data/
 ├─ config/
 │  └─ models.yaml                   ← 模型清单（路径、槽位与生成参数）
-├─ engine/                          ← 统一推理引擎 DLL（holistic_thinking_1..4）
+├─ engine/                          ← 月枢统一推理架构 DLL（selenode_runtime_1..5）
 └─ models/
    ├─ primary_reasoning/            ← 主对话模型 + 草稿模型 + 多模态投影
    ├─ light_reasoning/              ← 轻量检索 / 摘要模型
@@ -152,10 +152,11 @@
     <table>
       <thead><tr><th>文件</th><th>放到</th><th>说明</th></tr></thead>
       <tbody>
-        <tr><td><code>holistic_thinking_1.dll</code></td><td><code>local_data/engine/</code></td><td>对话 / 嵌入 / 转写核心引擎<span class="tag req">必需</span></td></tr>
-        <tr><td><code>holistic_thinking_2.dll</code></td><td><code>local_data/engine/</code></td><td>图像生成引擎</td></tr>
-        <tr><td><code>holistic_thinking_3.dll</code></td><td><code>local_data/engine/</code></td><td>Qwen3-TTS 语音合成</td></tr>
-        <tr><td><code>holistic_thinking_4.dll</code></td><td><code>local_data/engine/</code></td><td>OmniVoice 语音合成</td></tr>
+        <tr><td><code>selenode_runtime_1.dll</code></td><td><code>local_data/engine/</code></td><td>对话 / 嵌入 / 转写核心引擎<span class="tag req">必需</span></td></tr>
+        <tr><td><code>selenode_runtime_2.dll</code></td><td><code>local_data/engine/</code></td><td>图像生成引擎</td></tr>
+        <tr><td><code>selenode_runtime_3.dll</code></td><td><code>local_data/engine/</code></td><td>Qwen3-TTS 语音合成</td></tr>
+        <tr><td><code>selenode_runtime_4.dll</code></td><td><code>local_data/engine/</code></td><td>OmniVoice 语音合成</td></tr>
+        <tr><td><code>selenode_runtime_5.dll</code></td><td><code>local_data/engine/</code></td><td>GPT-SoVITS 语音合成（ONNX Runtime）</td></tr>
       </tbody>
     </table>
   </section>
@@ -209,7 +210,7 @@
       <div class="mini">
         <h3>引擎与运行库 DLL</h3>
         <ul>
-          <li><code>holistic_thinking_3.dll</code>、<code>holistic_thinking_4.dll</code>（<code>local_data/engine/</code>）</li>
+          <li><code>selenode_runtime_3.dll</code>、<code>selenode_runtime_4.dll</code>、<code>selenode_runtime_5.dll</code>（<code>local_data/engine/</code>）</li>
           <li><code>vulkan-1.dll</code>、<code>libgomp-1.dll</code>、<code>libwinpthread-1.dll</code></li>
         </ul>
       </div>

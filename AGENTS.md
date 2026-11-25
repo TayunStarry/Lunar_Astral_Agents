@@ -2,7 +2,7 @@
 
 `Lunar Harness` 是本项目当前的组织框架名；`Flash` 是框架的设计取向——轻量上下文密度 + 快速上下文交接。
 
-`Flash` 最初的含义是在原生 llama.cpp 链路上做取舍：为让记忆、人格状态、工具结果、路径快照进入有限的上下文预算，允许前缀频繁变化、牺牲缓存命中率。统一推理架构（自编译 `HolisticThinking`）落地后，这个前提已经改变：引擎按智能体保存**完整上下文 KV 快照**（提示词 + 已生成 token），并在模型卸载时把快照寄存到进程级注册表，同模型再次装载时恢复。因此 `Flash` 现在指：
+`Flash` 最初的含义是在原生 llama.cpp 链路上做取舍：为让记忆、人格状态、工具结果、路径快照进入有限的上下文预算，允许前缀频繁变化、牺牲缓存命中率。月枢统一推理架构（Selenode Unified Inference Runtime，自编译 `Selenode`）落地后，这个前提已经改变：引擎按智能体保存**完整上下文 KV 快照**（提示词 + 已生成 token），并在模型卸载时把快照寄存到进程级注册表，同模型再次装载时恢复。因此 `Flash` 现在指：
 
 - **轻**：上下文仍然按需注入，不靠常驻无关内容换缓存命中。
 - **快**：智能体互调、模型切换不再以重复 prefill 为代价；A 智能体等 B 智能体返回后，从自己的上下文末尾继续计算。
@@ -19,6 +19,12 @@
 ### 智能体与链边界
 
 只有 `protocol/agentbase` 能发起模型推理；`chain/`、`engine/`、`server/`、`executors/` 一律不得自行构造模型请求、解析流式输出或持有 `StreamRequest`。链只负责编排与调用智能体。完整约束、自查命令、新增链/智能体清单与豁免清单见 `.trae/rules/agent-chain-boundary.md`。
+
+### 月枢统一推理架构（Selenode Unified Inference Runtime）
+
+- 统一推理模块位于 `subsystem/lunar_harness/engine/selenode/`，一个进程内后端承载 LLM / VLM / ASR / 嵌入 / 图像与三套 TTS。
+- 原生层按序号产出 `local_data/engine/selenode_runtime_<序号>.dll`：1 对话、2 图像、3 Qwen3-TTS、4 OmniVoice、5 MiniMax Music 3（音乐）、9 GPT-SoVITS；对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI。1~5 为 GGML 体系，9 为 ONNX Runtime 体系（序号隔开，避免与 GGML 项目抢连续位）。
+- 所有 CMake 构建树收敛到 `engine/selenode/build/`（`ggml`、`out`、`out_image`、`out_qwen_tts`、`out_omnivoice_tts`、`out_gpt_sovits`、`onnxruntime`）；单个库的增量构建运行对应 `build_*.ps1`。
 
 ### KV 上下文驻留
 

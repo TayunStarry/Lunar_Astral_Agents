@@ -15,11 +15,17 @@ import (
 
 // fakeEnv 测试用的绘制环境：记录视觉副本生成结果，可按路径注入失败或原图字节。
 type fakeEnv struct {
-	fail   map[string]bool
-	images map[string][]byte
+	fail    map[string]bool
+	images  map[string][]byte
+	pushLog *[]string
 }
 
-func (f fakeEnv) PushImages(images []string) []string { return images }
+func (f fakeEnv) PushImages(images []string) []string {
+	if f.pushLog != nil {
+		*f.pushLog = append(*f.pushLog, images...)
+	}
+	return images
+}
 
 func (f fakeEnv) VisionCopy(relPath, tag string) (int, int, error) {
 	if f.fail[relPath] {

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1124.2248",
+    "version": "26.1126.0157",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -33,8 +33,8 @@
       "post": {
         "summary": "语音转写（JSON：audio_b64/format/model）",
         "description": "语音转写（JSON：audio_b64/format/model）",
-        "operationId": "HolisticTranscriptionsHandler",
-        "x-handler": "HolisticTranscriptionsHandler",
+        "operationId": "SelenodeTranscriptionsHandler",
+        "x-handler": "SelenodeTranscriptionsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -72,8 +72,8 @@
       "post": {
         "summary": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
         "description": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
-        "operationId": "HolisticImagesHandler",
-        "x-handler": "HolisticImagesHandler",
+        "operationId": "SelenodeImagesHandler",
+        "x-handler": "SelenodeImagesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -85,8 +85,8 @@
       "get": {
         "summary": "统一推理引擎模型清单与槽位状态",
         "description": "统一推理引擎模型清单与槽位状态",
-        "operationId": "HolisticModelsHandler",
-        "x-handler": "HolisticModelsHandler",
+        "operationId": "SelenodeModelsHandler",
+        "x-handler": "SelenodeModelsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -98,8 +98,8 @@
       "post": {
         "summary": "显式加载模型（body: model）",
         "description": "显式加载模型（body: model）",
-        "operationId": "HolisticModelActionHandler",
-        "x-handler": "HolisticModelActionHandler",
+        "operationId": "SelenodeModelActionHandler",
+        "x-handler": "SelenodeModelActionHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -111,8 +111,8 @@
       "post": {
         "summary": "显式卸载模型（body: model）",
         "description": "显式卸载模型（body: model）",
-        "operationId": "HolisticModelActionHandler",
-        "x-handler": "HolisticModelActionHandler",
+        "operationId": "SelenodeModelActionHandler",
+        "x-handler": "SelenodeModelActionHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -124,8 +124,8 @@
       "get": {
         "summary": "统一推理引擎运行状态",
         "description": "统一推理引擎运行状态",
-        "operationId": "HolisticStatusHandler",
-        "x-handler": "HolisticStatusHandler",
+        "operationId": "SelenodeStatusHandler",
+        "x-handler": "SelenodeStatusHandler",
         "responses": {
           "200": {
             "description": "成功"

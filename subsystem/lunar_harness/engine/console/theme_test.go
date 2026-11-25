@@ -87,7 +87,7 @@ func TestBindThemeCoversEveryStyle(t *testing.T) {
 		"navGroupStyle": navGroupStyle, "navItemStyle": navItemStyle, "navKeyStyle": navKeyStyle,
 		"logInfoStyle": logInfoStyle, "logDimStyle": logDimStyle, "logProxyStyle": logProxyStyle,
 		"logWarnStyle": logWarnStyle, "logErrStyle": logErrStyle, "thinkStyle": thinkStyle,
-		"thinkHeadStyle": thinkHeadStyle, "roleStyle": roleStyle, "drawProgressStyle": drawProgressStyle,
+		"thinkHeadStyle": thinkHeadStyle, "roleStyle": roleStyle,
 		"tokenInStyle": tokenInStyle, "tokenOutStyle": tokenOutStyle,
 	}
 	for name, st := range styles {

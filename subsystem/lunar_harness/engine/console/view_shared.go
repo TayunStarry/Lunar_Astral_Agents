@@ -8,19 +8,71 @@ import (
 	"strconv"
 )
 
-// sharedPanels 局域共享面板的候选内容，按信息完整度从高到低排列。
-//
-// 运行态给出三级呈现（完整二维码 / 紧凑二维码 / 纯文字地址），由调用方按面板
-// 实际可用高度挑选——二维码必须先量高度再决定是否展示，否则会被面板边框裁掉半截。
-func (m appModel) sharedPanels(w int) [][]string {
-	switch {
-	case m.proxy.running:
-		return m.sharedRunningVariants(w)
-	case m.proxy.stopping:
-		return [][]string{{"  " + warnStyle.Render(m.spinner.View()+" 正在停止共享服务…")}}
-	default:
-		return [][]string{m.sharedConfigBody(w)}
+// sharedControlBody 「局域共享」整块内容：左侧接入信息，右侧二维码。
+// 二维码必须完整显示；页面高度不够时由运行状态屏整体滚动，绝不裁掉二维码。
+func (m appModel) sharedControlBody(w int) []string {
+	if !m.proxy.running {
+		return withFront(m.sharedConfigBody(w), m.frontendStrip(w))
 	}
+
+	info := m.proxy.info
+	httpURL := "http://" + info.IP + ":" + strconv.Itoa(info.BackendPort)
+	httpsURL := "https://" + info.IP + ":" + strconv.Itoa(info.ProxyPort)
+	conns := int64(0)
+	if m.proxy.handle != nil {
+		conns = m.proxy.handle.ActiveConnections()
+	}
+
+	qr := qrLines(m.proxy.qrText, maxInt(12, w-4))
+	qrW := 0
+	if len(qr) > 0 {
+		qrW = dispWidth(qr[0])
+	}
+	if qrW == 0 {
+		return withFront(m.sharedTextBody(w, conns, httpURL, httpsURL), m.frontendStrip(w))
+	}
+
+	// 文本在左、二维码在右：两栏直接并排，不再套二级边框，省下的列宽
+	// 正好保证 https 地址能整行显示。二维码右对齐、宽度固定，绝不被文字挤压。
+	leftW := w - qrW - 1
+	if leftW > 40 {
+		leftW = 40
+	}
+	if leftW < 26 {
+		leftW = 26
+	}
+	rightW := w - leftW - 1
+	if rightW < qrW {
+		rightW = qrW
+		leftW = w - rightW - 1
+	}
+	if leftW < 24 {
+		return withFront(m.sharedTextBody(w, conns, httpURL, httpsURL), m.frontendStrip(w))
+	}
+
+	textBody := m.sharedTextBody(leftW, conns, httpURL, httpsURL)
+	textBody = append(textBody, "")
+	textBody = append(textBody, m.frontendStrip(leftW)...)
+	qrBody := centerBlock(qr, rightW)
+	return zipUneven(textBody, qrBody, leftW, rightW, w)
+}
+
+// sharedTextBody 运行态左侧信息：状态 / 目标 HTTP / 接入 HTTPS / 连接数 / 停止提示。
+func (m appModel) sharedTextBody(w int, conns int64, httpURL, httpsURL string) []string {
+	body := []string{okStyle.Render("● 运行中")}
+	body = append(body, dimStyle.Render("目标 HTTP"))
+	for _, l := range wrapPlain(httpURL, maxInt(8, w)) {
+		body = append(body, labelStyle.Render(l))
+	}
+	body = append(body, dimStyle.Render("接入 HTTPS"))
+	for _, l := range wrapPlain(httpsURL, maxInt(8, w)) {
+		body = append(body, labelStyle.Render(l))
+	}
+	body = append(body,
+		dimStyle.Render("连接数")+" "+valueStyle.Render(strconv.FormatInt(conns, 10)),
+		dimStyle.Render("按 p 停止共享"),
+	)
+	return body
 }
 
 // sharedConfigBody 配置态：端点设置表单 + 绑定 IP
@@ -64,47 +116,9 @@ func (m appModel) sharedConfigBody(w int) []string {
 	return lines
 }
 
-// sharedRunningVariants 运行态的三级呈现：
-//  1. 完整：绑定 IP / 端口 / 接入地址 / 二维码 / 停止提示；
-//  2. 紧凑：单行端点 + 二维码 + 停止提示（面板高度不够完整版时）；
-//  3. 纯文字：单行端点 + 接入地址，收起二维码（再挤下去就只剩文字）。
-func (m appModel) sharedRunningVariants(w int) [][]string {
-	info := m.proxy.info
-	const keyW = 10
-	access := "https://" + info.IP + ":" + strconv.Itoa(info.ProxyPort)
-	addrLine := "  " + labelStyle.Render(truncTo(access, maxInt(8, w-2)))
-	endpoint := info.IP + ":" + strconv.Itoa(info.ProxyPort)
-	head := "  " + okStyle.Render("● 运行中") + dimStyle.Render("  ") +
-		labelStyle.Render(truncTo(endpoint, maxInt(8, w-6)))
-	qr := qrLines(m.proxy.qrText, w)
-
-	full := []string{
-		"  " + okStyle.Render("● 运行中"),
-		"",
-		"  " + kvRow("绑定 IP", info.IP, keyW),
-		"  " + kvRow("端口", strconv.Itoa(info.BackendPort)+" → "+strconv.Itoa(info.ProxyPort), keyW),
-		// 地址单独成行：与标签同排时窄面板会截断 URL，扫码之外的备用入口就失效了
-		"  " + dimStyle.Render("接入地址"),
-		addrLine,
-	}
-	if len(qr) > 0 {
-		full = append(full, "", "  "+dimStyle.Render("扫码接入"), "")
-		full = append(full, centerBlock(qr, w)...)
-	}
-	full = append(full, "", "  "+dimStyle.Render("按 p 聚焦后 Enter 停止共享"))
-
-	if len(qr) == 0 {
-		text := []string{head, addrLine, "", "  " + dimStyle.Render("按 p 聚焦后 Enter 停止共享")}
-		return [][]string{full, text}
-	}
-
-	// 紧凑版不再留空行：二维码本身已经占满宽度，上下留白只会把整块推到面板之外。
-	compact := append([]string{head}, centerBlock(qr, w)...)
-	compact = append(compact, "  "+dimStyle.Render("按 p 停止共享"))
-
-	text := []string{head, addrLine}
-	for _, l := range wrapPlain("当前高度放不下二维码；按 p 可停止共享", maxInt(8, w-2)) {
-		text = append(text, "  "+dimStyle.Render(l))
-	}
-	return [][]string{full, compact, text}
+// withFront 把内容与底部「前端群聊」状态条拼在一起，中间留一空行。
+func withFront(body, front []string) []string {
+	out := append([]string{}, body...)
+	out = append(out, "")
+	return append(out, front...)
 }

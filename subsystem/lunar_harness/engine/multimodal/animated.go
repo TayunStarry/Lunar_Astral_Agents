@@ -46,16 +46,21 @@ func IsAnimatedImage(imgData []byte) bool {
 	}
 }
 
-// writeTempImage 将图片数据写入带正确扩展名的临时文件，供 ffmpeg 按扩展名识别
+// writeTempImage 将图片数据写入带正确扩展名的临时文件，供 ffmpeg 按扩展名识别。
+// format 可以是 "webp"/"gif"/"png"，也可以直接是 ".webp" 这类扩展名。
 func writeTempImage(imgData []byte, format string) (string, error) {
 	ext := ".bin"
-	switch format {
-	case "gif":
-		ext = ".gif"
-	case "png":
-		ext = ".png"
-	case "webp":
-		ext = ".webp"
+	if strings.HasPrefix(format, ".") {
+		ext = format
+	} else {
+		switch format {
+		case "gif":
+			ext = ".gif"
+		case "png":
+			ext = ".png"
+		case "webp":
+			ext = ".webp"
+		}
 	}
 	tempFile, err := os.CreateTemp("", "lunar_animated_*"+ext)
 	if err != nil {

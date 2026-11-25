@@ -90,6 +90,12 @@ func isWebSocketUpgrade(r *http.Request) bool {
 
 // handleWebSocketProxy 处理 WebSocket 代理：劫持客户端连接，建立到后端的 TCP 隧道，双向转发数据
 func handleWebSocketProxy(w http.ResponseWriter, r *http.Request, targetURL string) {
+	// ConnState 在 Hijack 时不再发 Closed 事件；这里显式承接 WS 长连接计数，
+	// 隧道结束时归还，保证「连接数」包含升级后的前端连接。
+	if h := activeProxy.Load(); h != nil {
+		h.conns.Add(1)
+		defer h.conns.Add(-1)
+	}
 	// 解析后端地址（targetURL 形如 http://host:port）
 	backendHost := strings.TrimPrefix(strings.TrimPrefix(targetURL, "https://"), "http://")
 	backendAddr := backendHost

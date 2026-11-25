@@ -25,7 +25,8 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 			return Result{}, fmt.Errorf("静默产出需要支持静默推送的执行环境")
 		}
 	}
-	// 静默产出属于演绎链的逐镜合成，不覆盖「分镜中」状态。
+	// 静默产出不在受理时抢状态：逐镜合成要保留「分镜中 / 演奏中」；
+	// 真正开始采样时由 console 的绘制进度在没有上层状态时补报「绘画中」。
 	if !opts.Silent {
 		agentstatus.Push(agentstatus.Drawing)
 	}
@@ -62,15 +63,24 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 		*history = (*history)[len(*history)-contextLimit:]
 	}
 	summary := s.run(system, s.tools(), history)
+	if len(s.produced) == 0 && opts.Direct != nil {
+		// 模型没有调用任何绘图工具（常见于把「画面描述」当成需求在确认），
+		// 按调用方给定的画面描述直接出图，句柄仍由出图接口直接返回。
+		logger.Warn(module, "["+roleLabel+"] 未调用绘图工具，按画面描述直接出图")
+		tool := "diffusion_generation"
+		if strings.TrimSpace(opts.Direct.InitImg) != "" {
+			tool = "image_to_image"
+		}
+		summary = s.paint(*opts.Direct, "兜底图像生成", tool)
+	}
 	if !opts.Silent {
 		state.artwork = s.artwork
 		state.path = s.resultPath
 	}
 
-	handles := make([]string, 0, 1)
-	if s.artwork.Handle != "" {
-		handles = append(handles, s.artwork.Handle)
-	}
+	// 只回传本次任务真正产出的句柄：沿用旧画作会让「这轮什么都没画」
+	// 也看起来成功，正是静默分镜偶发「假成功」的来源。
+	handles := append([]string{}, s.produced...)
 	if !opts.Silent {
 		recordRun(summary, handles)
 	}
@@ -171,12 +181,26 @@ func referenceLabel(reference Reference) string {
 
 // rememberRuntimeArtwork 把最新产出登记为运行时画作（句柄缩影版）。
 // 它只更新视觉上下文；后续图生图仍须由模型通过 image_tag 显式指定句柄。
-func (s *session) rememberRuntimeArtwork(source, note string) {
+// handle 由出图接口直接返回；只有调用方拿不到句柄时才按路径补登记一次，
+// 「生成完成后再侦测句柄」不再作为常规路径。
+func (s *session) rememberRuntimeArtwork(source, handle, note string) {
 	rel := localPathToRel(source)
 	if rel == "" {
 		return
 	}
-	visionWidth, visionHeight, err := s.env.VisionCopy(rel, "")
+	if handle == "" {
+		if canonical, got, err := resource.RegisterPath(rel); err == nil {
+			if got != "" {
+				handle = got
+			}
+			if canonical != "" {
+				rel = canonical
+			}
+		} else {
+			logger.Warn(module, "["+roleLabel+"] 运行时画作补登记句柄失败: %v", err)
+		}
+	}
+	visionWidth, visionHeight, err := s.env.VisionCopy(rel, handle)
 	if err != nil {
 		logger.Warn(module, "["+roleLabel+"] 运行时画作缩影生成失败: %v", err)
 		return
@@ -185,9 +209,10 @@ func (s *session) rememberRuntimeArtwork(source, note string) {
 	if width <= 0 || height <= 0 {
 		width, height = visionWidth, visionHeight
 	}
-	handle := ""
-	if entry, ok := resource.ForPath(rel); ok {
-		handle = entry.Handle
+	if handle == "" {
+		if entry, ok := resource.ForPath(rel); ok {
+			handle = entry.Handle
+		}
 	}
 	vision := s.env.VisionReference(handle, rel)
 	s.artwork = ReferenceState{

@@ -3,7 +3,7 @@ package multimodal
 // vision_test.go 视觉读取变换管线的回归测试
 //
 // 覆盖四条核心保证：
-//   1. 静态图副本受边长约束（只缩不放）
+//   1. 静态图副本受边长约束（大图只缩，小图放大到最小可读尺寸）
 //   2. 句柄标签叠印在副本右上角（原图不改动）
 //   3. 副本按缓存路径复用（第二次调用直接读回，不再变换）
 //   4. 动图原样直通（字节不变，不缩放不叠印不缓存）
@@ -17,10 +17,56 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/chai2010/webp"
 )
 
-// TestVisionTransformScalesAndOverlays 静态图：缩放受边长约束 + 右上角叠印 + 缓存命中
+// TestVisionCacheFileIncludesTag 同一内容换句柄必须使用不同缓存文件，
+// 否则会复用带旧标签的副本，且两次视觉请求的图片 token 完全相同。
+func TestVisionCacheFileIncludesTag(t *testing.T) {
+	a := VisionCacheFile("abcdef0123456789", 1080, "@I.561")
+	b := VisionCacheFile("abcdef0123456789", 1080, "@I.652")
+	empty := VisionCacheFile("abcdef0123456789", 1080, "")
+	if a == b {
+		t.Fatalf("不同句柄不应命中同一缓存文件: %s", a)
+	}
+	if b == empty {
+		t.Fatalf("有句柄与无句柄不应命中同一缓存文件: %s", b)
+	}
+	if !strings.Contains(b, "_s1080_") {
+		t.Fatalf("缓存文件名应保留边长段: %s", b)
+	}
+}
+
+// TestVisionTransformFlattensAlphaOnWhite 透明底图片编码 JPEG 前必须压白底。
+func TestVisionTransformFlattensAlphaOnWhite(t *testing.T) {
+	dir := t.TempDir()
+	src := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	src.SetNRGBA(8, 8, color.NRGBA{R: 200, G: 30, B: 30, A: 255})
+	var raw bytes.Buffer
+	if err := webp.Encode(&raw, src, &webp.Options{Lossless: true}); err != nil {
+		t.Fatalf("编码测试 WebP 失败: %v", err)
+	}
+	inPath := filepath.Join(dir, "alpha.webp")
+	if err := os.WriteFile(inPath, raw.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, _, _, err := VisionTransform(inPath, filepath.Join(dir, "out.jpg"), 512, "")
+	if err != nil {
+		t.Fatalf("WebP 副本生成失败: %v", err)
+	}
+	decoded, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("副本不是合法 JPEG: %v", err)
+	}
+	r, g, b, _ := decoded.At(0, 0).RGBA()
+	if r>>8 < 240 || g>>8 < 240 || b>>8 < 240 {
+		t.Fatalf("透明区域未压成白底: RGB=(%d,%d,%d)", r>>8, g>>8, b>>8)
+	}
+}
+
 func TestVisionTransformScalesAndOverlays(t *testing.T) {
 	dir := t.TempDir()
 	// 源图：2000x1000 纯白 PNG（长边超限，必触发缩放）

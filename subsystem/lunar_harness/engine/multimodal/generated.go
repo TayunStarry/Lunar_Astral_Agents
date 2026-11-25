@@ -16,8 +16,10 @@ package multimodal
 import (
 	"path/filepath"
 	"strings"
+	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
 // SetGeneratedRegisterHook 注入生成产物登记钩子（装配层调用；传 nil 注销）
@@ -44,9 +46,23 @@ func registerGeneratedOutput(absPath string) (string, string) {
 	if hook == nil || strings.TrimSpace(absPath) == "" {
 		return absPath, ""
 	}
-	rel, handle := hook(absPath)
+	// 登记要读句柄库（SQLite），高峰期偶发写锁冲突会让句柄落空。句柄不是
+	// 交付前置条件，但重试一次能把「图片在、编号丢」的概率压到很低。
+	var rel, handle string
+	for attempt := 0; attempt < 2; attempt++ {
+		rel, handle = hook(absPath)
+		if strings.TrimSpace(handle) != "" {
+			break
+		}
+		if attempt == 0 {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	if strings.TrimSpace(rel) == "" {
 		return absPath, handle
+	}
+	if strings.TrimSpace(handle) == "" {
+		logger.Warn(LogModuleDraw, "生成产物句柄登记未返回句柄（图片仍会正常交付）: %s", absPath)
 	}
 	return filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(rel)), handle
 }

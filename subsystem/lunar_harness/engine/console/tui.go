@@ -97,7 +97,7 @@ var menuItems = []menuItem{
 	{key: "1", title: "运行状态", group: "运行观测", screen: screenStats,
 		desc: "运行环境 / 模型计量 / 局域共享（端点设置 + 扫码）/ 前端窗口 / " + agentinfo.NameDesktopOperator},
 	{key: "2", title: "系统日志", group: "运行观测", screen: screenLogs,
-		desc: "统一日志屏：左右方向键切换 原始 / 警告 / 绘图 / 对话 / 生活 / 后勤"},
+		desc: "统一日志屏：左右方向键切换 原始 / 警告 / 对话 / 生活 / 后勤"},
 	{key: "3", title: "数据导出", group: "运行观测", screen: screenDump,
 		desc: "导出原始日志、推理实况、以及 Go 智能体上下文"},
 

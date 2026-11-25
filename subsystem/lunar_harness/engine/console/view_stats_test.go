@@ -20,8 +20,8 @@ func TestStatsScreenMergesFrontendSection(t *testing.T) {
 	m.screen = screenStats
 	out := m.View()
 	for _, want := range []string{
-		"运行状态", "前端窗口", "[1] 前端群聊",
-		"● 在线", "桌面操作智能体", "调用总量", "总输入量", "输入速度", "总输出量", "输出速度",
+		"运行状态", "局域共享", "[1] 前端群聊",
+		"● 在线", "桌面操作", "调用总量", "总输入量", "输入速度", "总输出量", "输出速度",
 		"局域共享", "后端端口", "代理端口",
 	} {
 		if !strings.Contains(out, want) {
@@ -77,8 +77,67 @@ func TestStatsBuildVersionInTitle(t *testing.T) {
 	}
 }
 
-// TestStatsQRNeverClipped 局域共享二维码要么完整显示、要么整体收起：
-// 高度或宽度不足时降档为文字地址，绝不把二维码裁成半截。
+// TestStatsQRAlwaysVisible 二维码必须完整显示，且信息在左、二维码在右；
+// 高度不足时整页滚动，二维码仍保留在首屏而不是被裁掉或收起。
+func TestStatsQRAlwaysVisible(t *testing.T) {
+	SetFrontendHooks(func() bool { return true }, nil)
+	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
+
+	qrText := generateQRText("https://192.168.1.23:36794")
+	qr := qrLines(qrText, 200)
+
+	m := newAppModel()
+	m.screen = screenStats
+	m.proxy.running = true
+	m.proxy.info = proxy.Info{IP: "192.168.1.23", BackendPort: 36789, ProxyPort: 36794}
+	m.proxy.qrText = qrText
+	m.width, m.height = 92, 24
+
+	out := m.View()
+	for _, line := range qr {
+		if !strings.Contains(out, line) {
+			t.Fatalf("矮窗口首屏必须完整显示二维码，缺少行 %q:\n%s", line, out)
+		}
+	}
+	for _, want := range []string{
+		"局域共享", "扫码接入",
+		"目标 HTTP", "http://192.168.1.23:36789",
+		"接入 HTTPS", "https://192.168.1.23:36794",
+		"连接数", "[1] 前端群聊",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("局域共享缺少 %q:\n%s", want, out)
+		}
+	}
+	if max := m.statsScrollMax(); max <= 0 {
+		t.Fatal("矮窗口内容应超过一屏，允许整页滚动")
+	}
+
+	updated, _ := m.updateStats(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	if got := updated.(appModel).stats.scroll; got != 1 {
+		t.Fatalf("按下方向键应滚动 1 行，实际 %d", got)
+	}
+
+	updated, _ = m.updateStats(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
+	if got := updated.(appModel).stats.scroll; got != m.statsScrollMax() {
+		t.Fatalf("G 应滚到底部，实际 %d != %d", got, m.statsScrollMax())
+	}
+
+	// 高窗口同样并排，不必滚动。
+	m.width, m.height = 140, 40
+	full := m.View()
+	for _, line := range qr {
+		if !strings.Contains(full, line) {
+			t.Fatalf("高窗口缺少完整二维码行 %q:\n%s", line, full)
+		}
+	}
+	if !strings.Contains(full, "局域共享") || !strings.Contains(full, "扫码接入") {
+		t.Fatalf("高窗口也应保持文本左 / 二维码右:\n%s", full)
+	}
+}
+
+// TestStatsQRNeverClipped 局域共享二维码要么完整显示、要么横向空间不足时退回文字地址：
+// 竖向绝不裁切二维码。
 func TestStatsQRNeverClipped(t *testing.T) {
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
@@ -103,14 +162,14 @@ func TestStatsQRNeverClipped(t *testing.T) {
 		if got := len(strings.Split(out, "\n")); got != size.h {
 			t.Fatalf("%dx%d 行数 %d != %d", size.w, size.h, got, size.h)
 		}
-		shown := 0
+		// 视口可以只露出整页的一部分（滚动查看），但整页内容里的二维码必须完整，
+		// 不能在任何面板内部被竖向裁断。
+		w, h := m.statsViewport()
+		content := strings.Join(m.statsContent(w, h), "\n")
 		for _, line := range qr {
-			if strings.Contains(out, line) {
-				shown++
+			if !strings.Contains(content, line) {
+				t.Fatalf("%dx%d 整页二维码被裁切，缺少行 %q", size.w, size.h, line)
 			}
-		}
-		if shown != 0 && shown != len(qr) {
-			t.Fatalf("%dx%d 二维码被裁切：%d/%d 行", size.w, size.h, shown, len(qr))
 		}
 	}
 }

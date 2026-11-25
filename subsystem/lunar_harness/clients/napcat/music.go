@@ -2,7 +2,7 @@ package napcat
 
 // music.go QQ 语音条出站（传输适配）
 //
-// 演奏音频由 fluidsynth 渲染为 44.1kHz 双声道 WAV（约 7MB / 40 秒）。
+// 音乐 MV 的整曲由 MiniMax Music 3 生成 44.1kHz 双声道 WAV。
 // NapCat 的 record 段（OneBot voice）在发送前会自行把非 silk 音频转成 NTSilk
 // 并读取时长，因此这里不额外引入 ffmpeg / silk 编码器：直接把本机路径交给 NapCat。
 //

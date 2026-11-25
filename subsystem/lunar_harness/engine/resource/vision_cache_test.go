@@ -42,7 +42,7 @@ func TestVisionCacheLRUEvict(t *testing.T) {
 		}
 	}
 
-	VisionCacheTouch(urls[0], 1080)
+	VisionCacheTouch(urls[0], 1080, "@I.001")
 	if _, err := archiveDB.db.Exec(`UPDATE cache SET used_at = 1000 WHERE source_url = ?`, NormalizeURL(urls[1])); err != nil {
 		t.Fatalf("回拨 used_at 失败: %v", err)
 	}
@@ -57,13 +57,13 @@ func TestVisionCacheLRUEvict(t *testing.T) {
 	if removed != 1 || freed != 100 {
 		t.Fatalf("应淘汰 1 条 / 100 字节，实际 %d 条 / %d 字节", removed, freed)
 	}
-	if _, ok := VisionCacheGet(urls[1], 1080); ok {
+	if _, ok := VisionCacheGet(urls[1], 1080, "@I.001"); ok {
 		t.Errorf("最久未用的 b 应被淘汰")
 	}
-	if _, ok := VisionCacheGet(urls[0], 1080); !ok {
+	if _, ok := VisionCacheGet(urls[0], 1080, "@I.001"); !ok {
 		t.Errorf("最近续期的 a 不应被淘汰")
 	}
-	if _, ok := VisionCacheGet(urls[2], 1080); !ok {
+	if _, ok := VisionCacheGet(urls[2], 1080, "@I.001"); !ok {
 		t.Errorf("次新的 c 不应被淘汰")
 	}
 	if _, err := os.Stat(filepath.Join(tmp, config.CacheDirName, config.CacheVisionDirName, "bbbb_s1080.jpg")); !os.IsNotExist(err) {

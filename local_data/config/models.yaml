@@ -1,4 +1,4 @@
-# HolisticThinking 统一推理引擎模型清单。
+# 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
 # 路径相对于仓库根目录；slot 决定同一时间允许装载的数量约束。
 default_tts: tts_qwen_clone
 
@@ -20,7 +20,7 @@ models:
     v: q8_0
   reasoning: auto
   sampling:
-    temperature: 1.0
+    temperature: 0.75
     top_p: 0.95
     top_k: 64
     min_p: 0.0
@@ -39,13 +39,35 @@ models:
   reasoning: off
   idle_unload_seconds: 900
 
-- id: music_generation
+# MiniMax Music 3（selenode_runtime_5.dll / minimaxmusic.cpp / GGML）。
+# 文本 caption + 带结构标签的歌词进，整首 44.1kHz 立体声出。
+# 五件 GGUF 同目录：主干 8B LM + RVQ 深度解码 + 条件编码 + flow DiT + flow VAE。
+# 走 gpu_generate 槽位，与主推理、图像模型互斥；装载惰性，首个任务才读权重，
+# 严格显存策略下 AR 组与合成组不会同时驻留（12GB 卡按 Q5_K_M / Q8 / Q4_K_M 配）。
+- id: minimax_music3
   kind: music
+  engine: minimax_music3
   slot: gpu_generate
   backend: cuda
-  model: ./local_data/models/music_generation/midi-llm-1b-q4_k_m.gguf
-  ctx: 8192
-  ngl: 99
+  model_dir: ./local_data/models/minimax_music3
+  model: ./local_data/models/minimax_music3/MiniMax-Music3-language_model-Q5_K_M.gguf
+  depth: ./local_data/models/minimax_music3/MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
+  cond: ./local_data/models/minimax_music3/MiniMax-Music3-condition_encoder-F32.gguf
+  dit: ./local_data/models/minimax_music3/MiniMax-Music3-transformer-Q4_K_M.gguf
+  vocoder: ./local_data/models/minimax_music3/MiniMax-Music3-vocoder-F32.gguf
+  steps: 30
+  duration: 300
+  lm_cfg: 1.5
+  lm_top_k: 50
+  dit_cfg: 1.7
+  peak_clip: 10
+  max_batch: 1
+  use_fa: true
+  # 显存策略：false = AR 组（LM 5.85G + KV 3.0G）与合成组（cond/DiT/VAE 2.0G）
+  # 轮流驻留，12GB 卡必须保持 false；true 让两组常驻、省掉换组重读，需 16GB 以上。
+  keep_loaded: false
+  threads: 8
+  language: zh
   reasoning: off
   idle_unload_seconds: 900
 
@@ -125,4 +147,20 @@ models:
   model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
   codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
   threads: 8
+  idle_unload_seconds: 300
+
+# GPT-SoVITS-cpp（selenode_runtime_9.dll / ONNX Runtime）。
+# model_dir 下放导出好的 8 个 ONNX（bert / ssl / vq_encoder / spectrogram /
+# sv_embedding / gpt_encoder / gpt_step / sovits）与 config.json；
+# resources 放上游 res/（bert_tokenizer.json、jieba/open_jtalk 词典等）。
+- id: tts_gpt_sovits
+  kind: tts
+  slot: tts
+  engine: gpt_sovits
+  backend: cpu
+  model_dir: ./local_data/models/gpt_sovits
+  model: ./local_data/models/gpt_sovits/config.json
+  resources: ./local_data/models/gpt_sovits/res
+  threads: 8
+  language: zh
   idle_unload_seconds: 300

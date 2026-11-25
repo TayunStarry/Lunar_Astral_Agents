@@ -62,9 +62,8 @@ func SaveFileEx(fileName string, opts SaveOptions, body io.Reader) (SaveResult, 
 	if canonicalRel == "" {
 		canonicalRel = rel
 	}
-	if canonicalRel != rel {
-		logger.SubInfo("Persistence", "Save", "内容哈希命中，复用既有路径: %s", canonicalRel)
-	}
+	// 哈希命中属于正常去重，不输出「成功保存 / 复用路径」这类逐文件日志：
+	// 它们只增加噪音，对排查没有信息增量。
 	// 哈希冲突时新文件可能已被删除，返回值必须指向最终保留的实体
 	canonicalAbs := filepath.Join(localDir, filepath.FromSlash(canonicalRel))
 	canonicalSize := size
@@ -73,7 +72,6 @@ func SaveFileEx(fileName string, opts SaveOptions, body io.Reader) (SaveResult, 
 			canonicalSize = info.Size()
 		}
 	}
-	logger.SubInfo("Persistence", "Save", "成功保存文件: %s, 覆盖: %t, 句柄: %s, 保留路径: %s", fullPath, opts.Overwrite, handle, canonicalRel)
 	return SaveResult{
 		Name:    filepath.Base(canonicalRel),
 		Path:    canonicalAbs,

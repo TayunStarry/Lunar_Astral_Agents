@@ -5,12 +5,15 @@ package multimodal
 // 设计要点：
 //   - 原图永远不动：缩放与叠印只作用于派生副本，参考图（图生图基座）始终读原图 blob，
 //     扩散引擎拉到的参考图上没有标签
-//   - 副本按「内容哈希 + 边长」盘上缓存，内容寻址天然不可变，无失效问题
+//   - 副本按「内容哈希 + 句柄 + 边长」盘上缓存：句柄会改变叠印像素，
+//     必须参与缓存键；也避免同图换句柄时两次请求的图片 token 完全一致
 //   - 动图直通：多帧动图原样返回（不缩放、不叠印、不缓存）——
 //     缩放会把动图坍缩成单帧静态图，下游 isAnimatedImage 判定将永远失效
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"image"
 	"image/color"
@@ -19,6 +22,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
@@ -28,6 +33,32 @@ import (
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
 )
+
+// visionMinSide 视觉副本的最小短边：表情包常只有 160px，直接交给视觉模型时
+// 图像 token 过少、细节（动作与文字）容易丢失；这里等比放大到可读尺寸，
+// 但不会突破调用方给出的 side 上限。
+const visionMinSide = 256
+
+// visionCacheVersion 视觉副本缓存版本：编码链路变化时改版本即可让旧副本自然失效。
+const visionCacheVersion = "v3"
+
+// VisionCacheFile 生成视觉副本缓存文件名。
+//
+// 内容哈希之外必须带上叠印句柄：句柄会改变图片像素，若只按内容寻址，
+// 同一张图换句柄后会复用上一张带旧标签的副本，既叠错标签，
+// 也会让两次视觉请求的图片 token 完全一致（推理引擎可能误命中上一轮的
+// 已生成上下文而返回空内容）。tag 为空时用固定 nt 段。
+func VisionCacheFile(contentHash string, side int, tag string) string {
+	if side <= 0 {
+		side = config.VisionMaxSide
+	}
+	tagKey := "nt"
+	if trimmed := strings.TrimSpace(tag); trimmed != "" {
+		sum := sha256.Sum256([]byte(trimmed))
+		tagKey = hex.EncodeToString(sum[:4])
+	}
+	return contentHash + "_" + tagKey + "_s" + strconv.Itoa(side) + "_" + visionCacheVersion + ".jpg"
+}
 
 // VisionTransform 把一张本地图片变换为思维链消费副本：长边不超过 side，右上角叠印句柄标签。
 //
@@ -46,8 +77,8 @@ func VisionTransform(inAbsPath, cacheAbsPath string, side int, tag string) ([]by
 	if IsAnimatedImage(raw) {
 		return raw, animatedMIME(raw), false, nil
 	}
-	// 缓存命中：副本按内容寻址、天然不可变，直接读回
-	if cached, readErr := os.ReadFile(cacheAbsPath); readErr == nil && len(cached) > 0 {
+	// 缓存命中：副本按内容寻址、天然不可变，直接读回；非 JPEG 视为损坏并重建
+	if cached, readErr := os.ReadFile(cacheAbsPath); readErr == nil && isJPEGBytes(cached) {
 		return cached, "image/jpeg", true, nil
 	}
 	// 解码（EXIF 方向自动校正；HEIC / AVIF / TIFF 等标准库不支持的格式由 ffmpeg 兜底转码）
@@ -55,19 +86,27 @@ func VisionTransform(inAbsPath, cacheAbsPath string, side int, tag string) ([]by
 	if err != nil {
 		return nil, "", false, fmt.Errorf("解码源图失败: %w", err)
 	}
-	// 只缩不放：长边/短边均不超过 side
+	// 只缩不放，但小图（表情包常见 160px）等比放大到最小可读短边，
+	// 保证视觉模型拿到的 token 足够覆盖动作与文字；放大不突破 side。
 	bounds := src.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
 	if width > side || height > side {
 		scale := math.Min(float64(side)/float64(width), float64(side)/float64(height))
-		src = imaging.Resize(src, int(float64(width)*scale), int(float64(height)*scale), imaging.Lanczos)
+		src = imaging.Resize(src, int(math.Round(float64(width)*scale)), int(math.Round(float64(height)*scale)), imaging.Lanczos)
+	} else if width < visionMinSide && height < visionMinSide && side >= visionMinSide {
+		scale := math.Min(float64(visionMinSide)/float64(width), float64(visionMinSide)/float64(height))
+		if scaledW, scaledH := int(math.Round(float64(width)*scale)), int(math.Round(float64(height)*scale)); scaledW <= side && scaledH <= side {
+			src = imaging.Resize(src, scaledW, scaledH, imaging.Lanczos)
+		}
 	}
 	// 统一转为可写像素格式（JPEG 解码产物 YCbCr 不支持 Set，无法直接绘制）
 	work := imaging.Clone(src)
 	if tag != "" {
 		overlayVisionTag(work, tag)
 	}
-	// 编码 JPEG 副本（视觉模型消费件，体积优先；透明通道按黑底压平，可接受）
+	// 编码 JPEG 副本前压平到白底：透明底贴纸若按黑底压平会整张变黑，
+	// 视觉模型只会看到一张没有内容的黑图并返回空正文。
+	work = FlattenOnWhite(work)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, work, &jpeg.Options{Quality: config.JPEGQuality}); err != nil {
 		return nil, "", false, fmt.Errorf("编码副本失败: %w", err)

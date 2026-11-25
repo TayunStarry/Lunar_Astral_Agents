@@ -139,5 +139,26 @@ func describeMemeCandidate(rel string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return Vision.DescribeMedia(result.Handle, "")
+	// 1) 候选自身已有描述：直接用，不再调用视觉模型。
+	if text := resource.ParseTextOfResource(result.Handle); text != "" {
+		return text, nil
+	}
+	// 2) 同内容的其他副本已经看过：把描述抄回候选，避免重复调用与「没收到描述」。
+	if text := resource.ParsedTextByHash(result.Kind, result.ContentHash); text != "" {
+		if res, err := resource.Resolve(result.Handle); err == nil {
+			_ = resource.SetSummary(res.ID, text, nil)
+		}
+		return text, nil
+	}
+	text, err := Vision.DescribeMedia(result.Handle, "")
+	if err != nil {
+		return "", err
+	}
+	// 3) 描述成功但写回失败时，下一轮仍会重复调用；这里再补一次写回。
+	if resource.ParseTextOfResource(result.Handle) == "" {
+		if res, err := resource.Resolve(result.Handle); err == nil {
+			_ = resource.SetSummary(res.ID, text, nil)
+		}
+	}
+	return text, nil
 }

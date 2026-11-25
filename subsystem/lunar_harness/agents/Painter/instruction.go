@@ -17,10 +17,17 @@ type InstructionRequest struct {
 
 // BuildInstruction 把结构化需求整理成自然语言指令。
 func BuildInstruction(req InstructionRequest) string {
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		// 空描述不能让模型停下来反问：给一句可执行的兜底画面，先出图再谈别的。
+		prompt = "没有更具体的画面描述；生成一幅与画幅、风格约束一致的空镜氛围画面。"
+	}
 	var b strings.Builder
-	b.WriteString("有一个绘图任务交给你，请直接产出图片。\n\n")
+	b.WriteString("有一个绘图任务交给你，必须立即调用绘图工具产出图片。\n\n")
+	b.WriteString("执行纪律：不要询问、不要确认、不要复述画面描述，也不要只回复文字；" +
+		"先调用工具，拿到图片后再用一句话说明结果。禁止把同一段文字重复输出多次。\n\n")
 	b.WriteString("画面描述：")
-	b.WriteString(strings.TrimSpace(req.Prompt))
+	b.WriteString(prompt)
 	b.WriteString("\n")
 	if ratio := strings.TrimSpace(req.Ratio); ratio != "" {
 		b.WriteString("画幅/尺寸：")
@@ -71,8 +78,8 @@ func BuildInstruction(req InstructionRequest) string {
 		b.WriteString(task)
 		b.WriteString("\n")
 	}
-	b.WriteString("\n要求：不要用文字、SVG、Canvas 或代码绘图替代图片产出；" +
-		"完成后在回复中给出资源句柄；无法按描述绘制时明确说明失败原因。")
+	b.WriteString("\n要求：先调用绘图工具，再写回复；不要用文字、SVG、Canvas 或代码绘图替代图片产出；" +
+		"完成后在回复中给出资源句柄；无法按描述绘制时，也必须先尝试调用工具，失败后再说明原因。")
 	return b.String()
 }
 

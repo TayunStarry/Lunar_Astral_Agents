@@ -5,8 +5,12 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
+	"image/draw"
+	_ "image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -33,7 +37,11 @@ func ConvertImage(inputPath, outputPath, targetFormat string, quality int) (stri
 	}
 	defer reader.Close()
 
-	img, _, err := image.Decode(reader)
+	raw, err := io.ReadAll(reader)
+	if err != nil {
+		return "", fmt.Errorf("无法读取图片: %v", err)
+	}
+	img, err := decodeSourceImage(raw)
 	if err != nil {
 		return "", fmt.Errorf("无法解码图片: %v", err)
 	}
@@ -43,7 +51,7 @@ func ConvertImage(inputPath, outputPath, targetFormat string, quality int) (stri
 	case "png":
 		err = png.Encode(&buf, img)
 	case "jpeg":
-		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality})
+		err = jpeg.Encode(&buf, flattenForJPEG(img), &jpeg.Options{Quality: quality})
 	case "webp":
 		err = webp.Encode(&buf, img, &webp.Options{Quality: float32(quality)})
 	default:
@@ -62,6 +70,25 @@ func ConvertImage(inputPath, outputPath, targetFormat string, quality int) (stri
 		return "", fmt.Errorf("无法创建输出文件: %v", err)
 	}
 	return saved.Path, nil
+}
+
+// decodeSourceImage 解码图片字节：WebP 走专用解码器（image.Decode 默认不认识），
+// 其余交给标准库。转换工具必须能读入自己支持的格式。
+func decodeSourceImage(raw []byte) (image.Image, error) {
+	if len(raw) >= 12 && bytes.HasPrefix(raw, []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP")) {
+		return webp.Decode(bytes.NewReader(raw))
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	return img, err
+}
+
+// flattenForJPEG 把透明底压到白底，避免 JPEG 丢弃 alpha 时透明区域变黑。
+func flattenForJPEG(src image.Image) *image.NRGBA {
+	bounds := src.Bounds()
+	dst := image.NewNRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), src, bounds.Min, draw.Over)
+	return dst
 }
 
 // DeleteLocalFile 删除 LocalDir 内的文件，经 persistence 同步清理句柄

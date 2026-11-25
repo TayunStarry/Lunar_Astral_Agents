@@ -4,7 +4,7 @@
 #   1. subsystem/lunar_harness  星月智能主程序（月华 + 琉璃）
 #        ├─ 图标编译（rsrc）
 #        ├─ 关闭运行中的主程序（释放输出文件与 TTS 引擎 DLL 占用）
-#        ├─ 原生推理层按需构建（engine/holistic/build_*.ps1 → 运行时 DLL）
+#        ├─ 原生推理层按需构建（engine/selenode/build_*.ps1 → 运行时 DLL）
 #        ├─ 端点自述文档生成（server/variable.go 统一路由注册表）
 #        └─ CGO 编译输出到仓库根目录：Lunar_Astral_Agents.exe
 #   2. subsystem/update_applier  更新器 → Lunar_Update_Applier.exe（仓库根目录，与主程序同层）

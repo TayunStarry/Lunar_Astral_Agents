@@ -2,7 +2,10 @@
 // 逻辑保持一致：TLS 证书管理 + 普通 HTTP 反向代理 + WebSocket TCP 隧道 + Host/Origin 改写）。
 package proxy
 
-import "net/http"
+import (
+	"net/http"
+	"sync/atomic"
+)
 
 // Info 代理服务运行态信息（TUI 展示用）
 type Info struct {
@@ -20,6 +23,15 @@ type ipCandidate struct {
 
 // Handle 运行中的代理服务句柄（Stop 用于优雅停止）
 type Handle struct {
-	srv  *http.Server
-	done chan struct{} // Serve 退出信号
+	srv   *http.Server
+	done  chan struct{} // Serve 退出信号
+	conns atomic.Int64  // 当前活动连接数（ConnState 维护）
+}
+
+// ActiveConnections 当前打开中的连接数（普通 HTTP 与升级后的 WebSocket 都计入）。
+func (h *Handle) ActiveConnections() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.conns.Load()
 }

@@ -22,6 +22,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/activity"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/taskprogress"
 	"LunarSubsystem/LunarHarness/engine/viewerstore"
 )
 
@@ -130,6 +131,10 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 	if total == 0 {
 		total = seg.Index + 1
 	}
+	// 观影是长流程（理解 → 印象 → 评论 → 记忆 → 里程碑），向进程内任务表
+	// 上报阶段进度，TUI 标题栏与运行状态屏据此画进度条。
+	taskprogress.Begin("viewer:watch", "观影 · "+video.Title)
+	defer taskprogress.End("viewer:watch")
 
 	out.Triggered = true
 	out.BV = seg.BV
@@ -155,6 +160,7 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 	}
 
 	// 第一步：只对这一段的本地视频做一次理解；拿不到画面时降级为只凭采集材料。
+	taskprogress.SetPercent("viewer:watch", "understand", 5)
 	visual, degrade, err := deps.understand(ctx, seg, video)
 	if err != nil {
 		degrade = fmt.Sprintf("本地视频无法解码（%v），这次只能凭采集材料写", err)
@@ -165,6 +171,7 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 		out.VisualSource = "material"
 	}
 	out.Note = joinNote(out.Note, degrade)
+	taskprogress.SetPercent("viewer:watch", "impression", 30)
 
 	// 第二步：补取播放信息（aid / 时长 / 实时弹幕），失败只降级不阻断。
 	media := deps.media(video)
@@ -174,6 +181,7 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 	impression, impressionNote := deps.impression(ctx, video, media, visual)
 	out.Impression = impression
 	out.Note = joinNote(out.Note, impressionNote)
+	taskprogress.SetPercent("viewer:watch", "comment", 55)
 
 	// 看完立刻更新状态字段，不等评论发布（发布可能因浏览器慢而耗时）。
 	out.Activity = activity.WatchTitle(video.Title)
@@ -181,6 +189,7 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 
 	// 第四步：基于视频印象生成 1-2 条评论，并按模型意图决定是否 @ 特别关注。
 	publishWatchComments(ctx, deps, session, video, media, &out, impression, instruction)
+	taskprogress.SetPercent("viewer:watch", "memory", 80)
 
 	// 第五步：标记已看；一个视频只有这一段，标记成功后必定清理本地片段。
 	result, err := deps.markWatched(seg.BV, seg.Index, deps.now().Unix())
@@ -200,6 +209,7 @@ func watchWithDeps(ctx context.Context, instruction string, deps watchDeps) (Wat
 
 	// 第六步：把这次看到的内容写进记忆库，人格对话后续才能检索到看了什么。
 	recordWatchMemory(ctx, deps, &out)
+	taskprogress.SetPercent("viewer:watch", "milestone", 92)
 
 	// 第七步：阶段动态机制保持不变，仍按累计完整视频数触发。
 	var milestoneActivity string

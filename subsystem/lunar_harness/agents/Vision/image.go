@@ -6,6 +6,8 @@ package Vision
 // 原图字节不出 Go 侧。
 
 import (
+	"strings"
+
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
@@ -18,6 +20,11 @@ func describeStaticImage(res resource.Resource, abs, question string) (string, e
 	}
 	system := agentbase.PromptText("visionImageRole.md")
 	task := imageTask(question)
+	// 句柄写入任务前缀：同一张图换句柄时，请求文本与图片 token 都不会与上一轮完全一致，
+	// 避免推理引擎把上一轮已生成完的上下文当成本轮前缀而直接返回空内容。
+	if handle := strings.TrimSpace(res.Handle); handle != "" {
+		task += "\n\n当前图片句柄 " + handle + "（仅用于核对右上角标签，不要写入描述正文）。"
+	}
 	messages := []agentbase.Message{
 		{Role: "system", Content: system},
 		{
@@ -31,6 +38,26 @@ func describeStaticImage(res resource.Resource, abs, question string) (string, e
 	text, err := agentbase.ChatWithRetryOptions(roleLabel, messages, nil, res.Handle,
 		// 视觉理解是看图取事实，显式关闭思考。
 		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+	if err != nil && strings.Contains(err.Error(), "空内容") {
+		// 少数无文字小图（表情包）在完整任务提示下会返回空正文。
+		// 先用一句最简任务重试：只要求主体、动作与情绪，降低模型「无话可说」的概率。
+		simple := []agentbase.Message{
+			{Role: "system", Content: system},
+			{
+				Role: "user",
+				Content: []agentbase.ContentPart{
+					{Type: "text", Text: "用一句话描述这张图片的主体、动作与情绪，不要解释规则。"},
+					{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: uri}},
+				},
+			},
+		}
+		text, err = agentbase.ChatWithRetryOptions(roleLabel, simple, nil, res.Handle,
+			agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+	}
+	if err != nil && strings.Contains(err.Error(), "空内容") {
+		// 再保留思考重试一次：宁可多一段推理，也不能让一张图被永久判成「没有描述」。
+		text, err = agentbase.ChatWithRetryOptions(roleLabel, messages, nil, res.Handle, agentbase.ChatOptions{})
+	}
 	if err != nil {
 		return "", err
 	}

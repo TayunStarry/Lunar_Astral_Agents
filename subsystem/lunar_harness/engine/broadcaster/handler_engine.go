@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"LunarSubsystem/LunarHarness/engine/holistic/speech"
+	"LunarSubsystem/LunarHarness/engine/selenode/speech"
 )
 
 // ==== 引擎专属能力端点 ====

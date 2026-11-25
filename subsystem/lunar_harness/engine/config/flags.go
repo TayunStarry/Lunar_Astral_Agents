@@ -15,8 +15,8 @@ func RegisterFlags() {
 	flag.StringVar(&Live2DModel, "client-live2d-model", Live2DModel, "Live2D 模型基址（空则用引擎层默认）")
 
 	// ==== 引擎路径 ====
-	flag.StringVar(&HolisticModelsPath, "holistic-models", HolisticModelsPath, "统一推理引擎模型清单路径")
-	flag.StringVar(&HolisticEngineDir, "holistic-engine-dir", HolisticEngineDir, "统一推理引擎 DLL 目录")
+	flag.StringVar(&SelenodeModelsPath, "selenode-models", SelenodeModelsPath, "统一推理引擎模型清单路径")
+	flag.StringVar(&SelenodeEngineDir, "selenode-engine-dir", SelenodeEngineDir, "统一推理引擎 DLL 目录")
 
 	// ==== 目录与数据库 ====
 	flag.StringVar(&LocalDir, "local-dir", LocalDir, "本地目录路径，用于存储资源文件")

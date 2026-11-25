@@ -8,7 +8,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/assets"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/holistic/speech"
+	"LunarSubsystem/LunarHarness/engine/selenode/speech"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
@@ -18,7 +18,7 @@ import (
 //   1. cacheLookup     先查统一合成缓存；命中直接返回，不触碰引擎槽位；
 //   2. resolveEngine   解析本次调用的引擎（请求覆写 → models.yaml default_tts）；
 //   3. ensureSlot      槽位对齐——目标引擎未在位时执行「卸载在位 → 加载目标」热切换；
-//   4. synthSpeech     经 engine/holistic/speech 的统一语音 ABI 执行合成；
+//   4. synthSpeech     经 engine/selenode/speech 的统一语音 ABI 执行合成；
 //   5. cacheStore      成功结果回写缓存，并向同一请求的等待者广播（单飞防击穿）。
 
 // Synthesize 按统一参数执行合成，返回响应载荷与 HTTP 状态码

@@ -3,7 +3,7 @@ package Dialogue
 // tool_creative.go 创作聚合工具：用统一输入输出协议驱动六个并列的专业分支。
 //
 // 分支 story / files / storyboard 对应故事创作、文件编辑、演绎；
-// painter / musician / screenshoter 对应绘画、音乐与截图。
+// painter / musician / screenshoter 对应绘画、音乐 MV 与截图。
 // 各领域并行、互不调用，聚合只发生在人格对话这一层，便于模型用同一套参数表达需求。
 // 故事与文件编辑同步返回结果；演绎登记强制生活事件，下一 Tick 由生活链执行；
 // 技法类分支直接调用对应子智能体，截图的图片帧随工具结果一并返回。

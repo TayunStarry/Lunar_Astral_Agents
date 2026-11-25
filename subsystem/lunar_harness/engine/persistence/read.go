@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"fmt"
 	"io"
 	"mime"
@@ -56,6 +55,5 @@ func ReadFile(filePath string) (io.ReadCloser, int64, string, error) {
 	if err != nil {
 		return nil, 0, "", fmt.Errorf("打开文件失败")
 	}
-	logger.SubInfo("Persistence", "Read", "成功读取: %s, 大小: %d 字节", fullPath, fileInfo.Size())
 	return file, fileInfo.Size(), mimeType, nil
 }

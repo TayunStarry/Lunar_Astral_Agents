@@ -191,6 +191,31 @@ func ByHash(kind, hash string) (Resource, bool) {
 	return archiveDB.FindResourceByHash(kind, hash)
 }
 
+// ParsedTextByHash 取同一内容任一资源的既有解析文本。
+//
+// 同一张图可能在聊天、表情包、生成产物三处各有一条记录（路径不同，内容哈希相同）：
+// 其中一条已经看过并写了描述，另一条副本不应该再花一次视觉模型调用，更不该因为
+// 那一次调用返回空内容就永远卡在「没收到描述」。
+func ParsedTextByHash(kind, hash string) string {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return ""
+	}
+	if err := EnsureReady(); err != nil {
+		return ""
+	}
+	for _, res := range archiveDB.ListResourcesByHash(hash) {
+		text := strings.TrimSpace(res.ParseText)
+		if text == "" || res.Kind != kind {
+			continue
+		}
+		if ParseTextFresh(res, ParseCategoryOf(res)) {
+			return text
+		}
+	}
+	return ""
+}
+
 // SetSummary 写入资源解析文本 / 标题标签
 func SetSummary(id int64, summary string, tags []string) error {
 	if err := EnsureReady(); err != nil {

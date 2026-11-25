@@ -37,3 +37,22 @@ func TestLogsStateRefreshesWhenRingBufferFull(t *testing.T) {
 		t.Fatalf("缓冲满后最旧日志应被挤出，首行=%q", second[0])
 	}
 }
+
+// TestLogCategoriesNoDrawPage 绘画不再在系统日志保留专属分页：
+// 采样进度只走运行状态进度条，日志标签条不应出现「绘图」。
+func TestLogCategoriesNoDrawPage(t *testing.T) {
+	for _, category := range logCategories {
+		if category == SourceDraw {
+			t.Fatal("系统日志不应再包含绘画分类")
+		}
+	}
+	tabs := strings.Join(logCategoryTabs(120, SourceRaw), "\n")
+	if strings.Contains(tabs, "绘图") {
+		t.Fatalf("日志标签条不应出现「绘图」分页:\n%s", tabs)
+	}
+	for _, want := range []string{"原始", "警告", "对话", "生活", "后勤"} {
+		if !strings.Contains(tabs, want) {
+			t.Fatalf("日志标签条缺少 %q:\n%s", want, tabs)
+		}
+	}
+}

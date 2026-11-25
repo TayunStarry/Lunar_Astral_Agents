@@ -284,9 +284,15 @@ func (m appModel) footerKeys(keys []keyHint) []keyHint {
 // headerStatus 标题栏右侧的运行指示：进行中的任务优先，
 // 其次是刚结束任务的结果，都没有时展示运行时长与时钟。
 func (m appModel) headerStatus() string {
-	switch {
-	case m.busy != "":
+	if m.busy != "" {
 		return selectStyle.Render(m.spinner.View() + " " + m.busy)
+	}
+	// 后台生成（音乐 / 演绎 / 观影）优先于结果提示：它们往往持续数分钟，
+	// 是此刻最需要被看见的状态。
+	if e, ok := firstProgress(); ok {
+		return selectStyle.Render(m.spinner.View() + " " + headerProgress(e))
+	}
+	switch {
 	case m.notice != "" && time.Since(m.noticeAt) < noticeTTL:
 		if m.noticeErr {
 			return errStyle.Render("✗ " + m.notice)

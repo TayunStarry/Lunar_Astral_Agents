@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/taskprogress"
 )
 
 // SubmitTask 受理一个演绎任务并立即返回任务标识。
@@ -56,6 +57,7 @@ func SubmitTask(req SubmitRequest) (TaskView, error) {
 	taskMu.Unlock()
 
 	emitTask(pushView)
+	taskprogress.Begin("storyboard:"+view.TaskID, "演绎 · "+shortTaskTitle(req.Text))
 	// 演绎任务受理即进入「分镜中」；后续由调度器推进，状态由 5 秒心跳维持，
 	// 没有可推进任务时由 Advance 收尾回待机。
 	agentstatus.Push(agentstatus.Storyboard)
@@ -168,6 +170,9 @@ func applyEventLocked(state *taskState, event ProgressEvent) {
 			progress = 100
 		}
 		state.view.Progress = progress
+		// 同一份进度镜像给进程内任务表：TUI 的标题栏与运行状态屏直接读它，
+		// 不需要演绎链反向依赖界面。
+		taskprogress.SetPercent("storyboard:"+state.view.TaskID, storyboardStageZh(state.stage), progress)
 	}
 	if strings.TrimSpace(event.Summary) != "" {
 		state.view.Summary = event.Summary
@@ -192,6 +197,9 @@ func applyEventLocked(state *taskState, event ProgressEvent) {
 	if event.Status == statusFailed && event.Summary != "" {
 		state.view.Error = event.Summary
 	}
+	if event.Status == statusCompleted || event.Status == statusFailed {
+		taskprogress.End("storyboard:" + state.view.TaskID)
+	}
 	if event.ThoughtReset {
 		state.thought = ""
 		state.thoughtReset = true
@@ -204,6 +212,45 @@ func applyEventLocked(state *taskState, event ProgressEvent) {
 	state.view.UpdatedAt = time.Now().Format(time.RFC3339)
 	// 任何一次状态合并都算「有进展」：卡死判定只认这个时间点。
 	state.lastBeat = time.Now()
+}
+
+// shortTaskTitle 取正文首行的前若干字作为任务名：TUI 只显示一行，
+// 不需要完整标题，过长的正文原样塞进标题栏会挤掉进度。
+func shortTaskTitle(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return "画面演绎"
+	}
+	for i, r := range text {
+		if r == '\n' || r == '\r' {
+			text = text[:i]
+			break
+		}
+	}
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) > 14 {
+		return string(runes[:14]) + "…"
+	}
+	return string(runes)
+}
+
+// storyboardStageZh 演绎阶段 → 界面用语。
+func storyboardStageZh(stage string) string {
+	switch stage {
+	case stageResearching:
+		return "资料整理"
+	case stagePlanning:
+		return "分镜编排"
+	case stageReviewing:
+		return "分镜审阅"
+	case stagePainting:
+		return "绘制分镜"
+	case stageWriting:
+		return "配音成片"
+	case stageDone:
+		return "完成"
+	}
+	return "排队"
 }
 
 // takeViewLocked 克隆视图作为控制回执；调用方必须持有锁。

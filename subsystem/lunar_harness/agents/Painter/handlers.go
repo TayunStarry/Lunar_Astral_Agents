@@ -14,6 +14,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
@@ -78,20 +79,12 @@ func (s *session) paint(params GenerateImageParams, label, toolName string) stri
 	if base64Data == "" {
 		return label + "失败：引擎返回空结果"
 	}
-	path, _ := result["path"].(string)
+	// 先交付图片，再认句柄：句柄缺失只是「后续引用编号没拿到」，
+	// 不能因此把已经画好的图挡在对话之外。
+	s.deliverOutput(result, label)
 	width := toIntValue(result["width"])
 	height := toIntValue(result["height"])
 	seed := toInt64Value(result["seed"])
-	s.resultPath = path
-	if url := readURLOf(path); url != "" {
-		urls := s.pushImages([]string{url})
-		if len(urls) > 0 {
-			s.resultPath = urls[0]
-			s.rememberRuntimeArtwork(urls[0], "最新作品")
-		} else {
-			s.rememberRuntimeArtwork(url, "最新作品")
-		}
-	}
 	stepsNote := ""
 	if params.Steps > 0 {
 		stepsNote = fmt.Sprintf("，%d 步", params.Steps)
@@ -101,6 +94,45 @@ func (s *session) paint(params GenerateImageParams, label, toolName string) stri
 		extra = "，已附带超分辨率重建"
 	}
 	return fmt.Sprintf("%s成功。图片尺寸: %dx%d，seed: %d%s%s", label, width, height, seed, stepsNote, extra)
+}
+
+// deliverOutput 交付一张已经生成的图：先推送/登记到对话，再取句柄。
+//
+// 顺序是硬要求：图片推送本身会写入消息记录（普通对话）或资源库（静默通道），
+// 用户能不能在对话里看到这张图，取决于这一步；而句柄只是后续 image_tag /
+// 超分引用的编号。把句柄当成交付前置条件，会让一次成功的绘制在对话里彻底消失。
+func (s *session) deliverOutput(result map[string]any, label string) (display, handle string) {
+	path, _ := result["path"].(string)
+	handle, _ = result["handle"].(string)
+	display = path
+	if url := readURLOf(path); url != "" {
+		if urls := s.pushImages([]string{url}); len(urls) > 0 {
+			display = urls[0]
+		} else {
+			display = url
+		}
+	}
+	s.resultPath = display
+	if handle == "" {
+		// 引擎登记偶发失败（数据库忙等）时，用推送后的可读地址补登记一次；
+		// 与推送通道内的登记幂等，不会产生第二个句柄。
+		if canonical, got, err := resource.RegisterPath(localPathToRel(display)); err == nil && got != "" {
+			handle = got
+			if canonical != "" {
+				display = fileReadPath + canonical
+				s.resultPath = display
+			}
+		} else if err != nil {
+			logger.Warn(module, "["+roleLabel+"] %s 句柄补登记失败: %v", label, err)
+		}
+	}
+	if handle == "" {
+		logger.Warn(module, "["+roleLabel+"] %s 已出图但未取得资源句柄，图片仍已交付", label)
+	} else {
+		s.produced = append(s.produced, handle)
+	}
+	s.rememberRuntimeArtwork(display, handle, "最新作品")
+	return display, handle
 }
 
 func (s *session) handleDiffusionGeneration(args map[string]any) string {
@@ -397,16 +429,35 @@ func (s *session) handleUpscaleImage(args map[string]any) string {
 		return "超分失败: " + err.Error()
 	}
 	path, _ := result["path"].(string)
+	upscaledHandle, _ := result["handle"].(string)
 	width := toIntValue(result["width"])
 	height := toIntValue(result["height"])
+
+	display := path
 	if url := readURLOf(path); url != "" {
+		// 与出图一致：成功就交付，句柄缺失不阻断推送与消息记录。
 		if urls := s.pushImages([]string{url}); len(urls) > 0 {
-			s.resultPath = urls[0]
-			s.rememberRuntimeArtwork(urls[0], "最新超分作品")
+			display = urls[0]
 		} else {
-			s.rememberRuntimeArtwork(url, "最新超分作品")
+			display = url
 		}
 	}
+	s.resultPath = display
+	if upscaledHandle == "" {
+		if canonical, got, err := resource.RegisterPath(localPathToRel(display)); err == nil && got != "" {
+			upscaledHandle = got
+			if canonical != "" {
+				display = fileReadPath + canonical
+				s.resultPath = display
+			}
+		}
+	}
+	if upscaledHandle == "" {
+		logger.Warn(module, "["+roleLabel+"] 超分已出图但未取得资源句柄，图片仍已交付")
+	} else {
+		s.produced = append(s.produced, upscaledHandle)
+	}
+	s.rememberRuntimeArtwork(display, upscaledHandle, "最新超分作品")
 	return fmt.Sprintf("超分成功。图片尺寸: %dx%d（%s），已推送给用户", width, height, label)
 }
 

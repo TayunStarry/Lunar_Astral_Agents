@@ -17,16 +17,31 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 )
 
-// DecodeStaticImage 解码任意静态图片：WebP 走专用解码器，其余交给 imaging；
-// 都失败时用 ffmpeg 转成 PNG 再解码。
+// DecodeStaticImage 解码任意静态图片：WebP 先用 ffmpeg 取一帧 PNG（与模型侧编解码链一致），
+// ffmpeg 不可用或失败时回退到 Go WebP 解码器；其余格式交给 imaging。
+// 都失败时再用 ffmpeg 全格式兜底。
 func DecodeStaticImage(absPath string) (image.Image, error) {
 	raw, err := os.ReadFile(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("读取源图失败: %w", err)
 	}
+	if isWebPBytes(raw) {
+		if img, err := decodeWebPWithFFmpeg(absPath); err == nil {
+			return img, nil
+		}
+	}
 	if img, err := decodeKnownImage(raw); err == nil {
 		return img, nil
 	}
+	pngBytes, err := transcodeImageToPNG(absPath)
+	if err != nil {
+		return nil, err
+	}
+	return decodeKnownImage(pngBytes)
+}
+
+// decodeWebPWithFFmpeg 把 WebP 文件交给 ffmpeg 解出首帧 PNG 再读回。
+func decodeWebPWithFFmpeg(absPath string) (image.Image, error) {
 	pngBytes, err := transcodeImageToPNG(absPath)
 	if err != nil {
 		return nil, err

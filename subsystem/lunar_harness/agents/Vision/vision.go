@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -36,7 +35,8 @@ func resourceVisionURI(res resource.Resource, abs string) (string, error) {
 		sum := sha256.Sum256([]byte(sourceURL))
 		hash = hex.EncodeToString(sum[:8])
 	}
-	cacheRel := filepath.ToSlash(filepath.Join(config.CacheDirName, config.CacheVisionDirName, hash+"_s"+strconv.Itoa(side)+".jpg"))
+	cacheRel := filepath.ToSlash(filepath.Join(config.CacheDirName, config.CacheVisionDirName,
+		multimodal.VisionCacheFile(hash, side, res.Handle)))
 	cacheAbs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(cacheRel))
 
 	data, mime, cached, err := multimodal.VisionTransform(abs, cacheAbs, side, res.Handle)
@@ -44,7 +44,7 @@ func resourceVisionURI(res resource.Resource, abs string) (string, error) {
 		return "", fmt.Errorf("生成视觉副本失败: %w", err)
 	}
 	if cached {
-		resource.VisionCacheTouch(sourceURL, side)
+		resource.VisionCacheTouch(sourceURL, side, res.Handle)
 	} else {
 		_ = resource.VisionCachePut(resource.VisionCacheEntry{
 			SourceURL: sourceURL,

@@ -123,6 +123,16 @@ func Start(backendPort, proxyPort int, localIP string) (*Handle, Info, error) {
 		ErrorLog: log.New(&serverErrorWriter{}, "", 0),
 	}
 
+	handle := &Handle{srv: server, done: make(chan struct{})}
+	server.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			handle.conns.Add(1)
+		case http.StateClosed:
+			handle.conns.Add(-1)
+		}
+	}
+
 	certPath, _ := getCertPaths()
 	info := Info{
 		BackendPort: backendPort,
@@ -131,8 +141,6 @@ func Start(backendPort, proxyPort int, localIP string) (*Handle, Info, error) {
 		QRText:      fmt.Sprintf("https://%s:%d", localIP, proxyPort),
 	}
 	logf("  证书来源: %s", certPath)
-
-	handle := &Handle{srv: server, done: make(chan struct{})}
 
 	// 先独占绑定端口：抢占别人的端口（Windows 允许多次绑定）必须变成明确失败，
 	// 否则代理会悄悄接管该端口上原有的服务（实测：占用模型服务端口后，

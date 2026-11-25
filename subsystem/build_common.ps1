@@ -72,7 +72,7 @@ function Find-Go {
 .SYNOPSIS
     把 VC++ 运行库复制到目标目录，做 app-local 部署。
 .DESCRIPTION
-    统一推理原生库（holistic_thinking_*.dll、ggml-*.dll）动态链接 MSVCP140 /
+    统一推理原生库（selenode_runtime_*.dll、ggml-*.dll）动态链接 MSVCP140 /
     VCRUNTIME140 / VCOMP140。目标机器未安装 VC++ 可再发行包时，这些原生库会因
     找不到依赖而加载失败，表现为主程序起不来。随包携带这 5 个 DLL（约 1 MB）即可
     免安装运行。

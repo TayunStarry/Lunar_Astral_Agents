@@ -41,6 +41,14 @@ func Push(state string) {
 	broadcastState(state)
 }
 
+// Current 返回当前人物状态；空串表示待机。
+// 供调用方在切换到子任务状态前判断是否应保留上层创作状态（分镜 / 演奏）。
+func Current() string {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	return currentState
+}
+
 // Touch 续期同一状态；当前状态不同则按新状态上报。
 // 供周期性推进的链路使用：已处于目标状态时只续期，不反复广播。
 func Touch(state string) {

@@ -9,6 +9,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/AudioTranscriber"
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
+	"LunarSubsystem/LunarHarness/agents/Musician"
 	"LunarSubsystem/LunarHarness/agents/Painter"
 	"LunarSubsystem/LunarHarness/agents/file/FileSupport"
 	"LunarSubsystem/LunarHarness/assets"
@@ -51,7 +52,7 @@ func Assemble() {
 	// 必须在统一引擎装配之前完成目录创建；下载页与图文指南异步拉起，不阻塞装配。
 	ensureModelsSkeleton()
 	// ==== 外部程序 ASCII 中间物：启动清空 ====
-	// local_data/cache/ascii-alias 与 cache/ascii-out 是 ffmpeg / fluidsynth
+	// local_data/cache/ascii-alias 与 cache/ascii-out 是 ffmpeg 等外部程序
 	// 的输入别名与输出暂存，不在内容仓库四棵树内（不参与扫描与哈希去重），但别名
 	// 是硬链接，源文件删除后仍会占着同一份内容；异常中断也会残留暂存件。启动时在
 	// 任何外部程序调用之前整体清空，避免跨轮堆积。清理失败只告警，不阻断启动。
@@ -89,44 +90,26 @@ func Assemble() {
 	// 注入绘图引擎：图片创建完成的当下就登记句柄并参与「内容哈希 + 后缀」判重。
 	module.SetGeneratedRegisterHook(resource.RegisterAbsPath)
 	// 演绎链复用同一绘制智能体与参考图解析链路，不另起绘图实现。
-	storyboard.PaintHook = func(ctx context.Context, req storyboard.PaintRequest) (storyboard.PaintResult, error) {
-		// 单镜绘制结束回到分镜状态（下一步 Advance 会续期），避免「绘画中」挂住不改。
-		defer agentstatus.Clear(agentstatus.Drawing)
-		refs, err := thinking.PainterReferences(req.References)
+	storyboard.PaintHook = paintStoryImage
+	// 音乐 MV 的分镜同样复用演绎链的静默绘制通道：图片只登记为资源，
+	// 由最终拼出的 MV 页面统一引用；分镜的行号锚点由 Musician 自己负责。
+	Musician.ImageHook = func(ctx context.Context, req Musician.ShotImageRequest) (Musician.ShotImageResult, error) {
+		result, err := paintStoryImage(ctx, storyboard.PaintRequest{
+			Prompt:       req.Prompt,
+			Ratio:        "16:9",
+			Style:        req.Style,
+			Task:         "音乐 MV 分镜",
+			OutputFolder: req.Folder,
+			Silent:       true,
+		})
 		if err != nil {
-			return storyboard.PaintResult{}, fmt.Errorf("参考资源解析失败：%w", err)
-		}
-		reference := &Painter.Reference{Explicit: true}
-		if len(refs) > 0 {
-			reference.Handle = refs[0].Handle
-			reference.Source = refs[0].Source
-			reference.Desc = refs[0].Desc
-			reference.Extras = refs[1:]
-		}
-		paintReq := Painter.InstructionRequest{
-			Prompt:     req.Prompt,
-			Ratio:      req.Ratio,
-			Style:      req.Style,
-			Change:     req.Change,
-			Output:     req.Output,
-			Task:       req.Task,
-			References: append([]string(nil), req.References...),
-		}
-		// 演绎链按需静默：只登记图片资源，不推送到月华前端、不写记忆、不发 QQ。
-		var env Painter.Env = thinking.PainterHost{}
-		if req.Silent {
-			env = silentPainterHost{}
-		}
-		result, err := Painter.Perform(ctx, Painter.BuildInstruction(paintReq), reference, env,
-			Painter.Options{Silent: req.Silent, OutputFolder: req.OutputFolder})
-		if err != nil {
-			return storyboard.PaintResult{Summary: result.Summary}, err
+			return Musician.ShotImageResult{Summary: result.Summary}, err
 		}
 		if len(result.Handles) == 0 {
-			return storyboard.PaintResult{Summary: result.Summary},
-				fmt.Errorf("图片绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
+			return Musician.ShotImageResult{Summary: result.Summary},
+				fmt.Errorf("分镜绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
 		}
-		return storyboard.PaintResult{Summary: result.Summary, Handles: result.Handles}, nil
+		return Musician.ShotImageResult{Summary: result.Summary, Handle: result.Handles[0]}, nil
 	}
 	// 演绎链逐镜配音复用统一播报链路：朗读的是本镜故事原文，返回 WAV 字节。
 	storyboard.VoiceHook = func(ctx context.Context, req storyboard.VoiceRequest) (storyboard.VoiceResult, error) {
@@ -275,6 +258,67 @@ func Assemble() {
 	if err := startLunarAgent(); err != nil {
 		logger.Fatal("LunarHarness", "月华智能体运行时启动失败: %v", err)
 	}
+}
+
+// paintStoryImage 演绎链与音乐 MV 共用的单幅绘制：解析参考图、按需静默、
+// 走同一绘制智能体，并保证返回至少一个资源句柄。
+func paintStoryImage(ctx context.Context, req storyboard.PaintRequest) (storyboard.PaintResult, error) {
+	// 单镜绘制结束回到分镜状态（下一步 Advance 会续期），避免「绘画中」挂住不改。
+	defer agentstatus.Clear(agentstatus.Drawing)
+	refs, err := thinking.PainterReferences(req.References)
+	if err != nil {
+		return storyboard.PaintResult{}, fmt.Errorf("参考资源解析失败：%w", err)
+	}
+	reference := &Painter.Reference{Explicit: true}
+	if len(refs) > 0 {
+		reference.Handle = refs[0].Handle
+		reference.Source = refs[0].Source
+		reference.Desc = refs[0].Desc
+		reference.Extras = refs[1:]
+	}
+	paintReq := Painter.InstructionRequest{
+		Prompt:     req.Prompt,
+		Ratio:      req.Ratio,
+		Style:      req.Style,
+		Change:     req.Change,
+		Output:     req.Output,
+		Task:       req.Task,
+		References: append([]string(nil), req.References...),
+	}
+	// 演绎链与音乐 MV 分镜按需静默：只登记图片资源，不推送到月华前端、不写记忆、不发 QQ。
+	var env Painter.Env = thinking.PainterHost{}
+	if req.Silent {
+		env = silentPainterHost{}
+	}
+	// 兜底出图：模型若把画面描述当成需求来确认、整轮不调用工具，
+	// 就按这同一份描述直接出图，保证单镜一定有句柄。
+	size := Painter.OutputSize(req.Ratio)
+	directPrompt := strings.TrimSpace(req.Prompt)
+	if style := strings.TrimSpace(req.Style); style != "" {
+		directPrompt += "，" + style
+	}
+	directPrompt += "。画面中不要出现任何文字、字幕、水印或 logo。"
+	direct := &Painter.GenerateImageParams{
+		Prompt: directPrompt,
+		Width:  size.Width,
+		Height: size.Height,
+	}
+	if len(refs) > 0 && strings.TrimSpace(refs[0].Source) != "" {
+		direct.InitImg = refs[0].Source
+		if change := strings.TrimSpace(req.Change); change != "" {
+			direct.Prompt += " 修改要求：" + change
+		}
+	}
+	result, err := Painter.Perform(ctx, Painter.BuildInstruction(paintReq), reference, env,
+		Painter.Options{Silent: req.Silent, OutputFolder: req.OutputFolder, Direct: direct})
+	if err != nil {
+		return storyboard.PaintResult{Summary: result.Summary}, err
+	}
+	if len(result.Handles) == 0 {
+		return storyboard.PaintResult{Summary: result.Summary},
+			fmt.Errorf("图片绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
+	}
+	return storyboard.PaintResult{Summary: result.Summary, Handles: result.Handles}, nil
 }
 
 // clipPaintReason 截断绘图失败原因，避免错误日志与任务状态过长。

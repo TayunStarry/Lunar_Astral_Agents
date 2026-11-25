@@ -1,6 +1,6 @@
 package server
 
-// holistic_endpoint.go 统一推理引擎的 /agent 端点。
+// selenode_endpoint.go 统一推理引擎的 /agent 端点。
 //
 // 对外全部非流式；内部推理仍由 agentbase 的流式通道驱动。
 
@@ -12,14 +12,14 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	holistic "LunarSubsystem/LunarHarness/engine/holistic/runtime"
+	selenode "LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-const holisticModule = "HolisticEndpoint"
+const selenodeModule = "SelenodeEndpoint"
 
-// holisticEmbedding 在统一推理引擎内完成嵌入并写出响应。
-func holisticEmbedding(w http.ResponseWriter, r *http.Request, payload map[string]json.RawMessage) {
+// selenodeEmbedding 在统一推理引擎内完成嵌入并写出响应。
+func selenodeEmbedding(w http.ResponseWriter, r *http.Request, payload map[string]json.RawMessage) {
 	if !agentbase.NativeEmbedEnabled() {
 		writeAgentError(w, http.StatusServiceUnavailable, "统一推理引擎未启用嵌入")
 		return
@@ -31,14 +31,14 @@ func holisticEmbedding(w http.ResponseWriter, r *http.Request, payload map[strin
 	}
 	vec, err := agentbase.Embed(r.Context(), text)
 	if err != nil {
-		logger.Warn(holisticModule, "原生嵌入失败: %v", err)
+		logger.Warn(selenodeModule, "原生嵌入失败: %v", err)
 		writeAgentError(w, http.StatusBadGateway, "嵌入推理失败: "+err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"object": "list",
-		"model":  holistic.DefaultEmbedModel,
+		"model":  selenode.DefaultEmbedModel,
 		"data": []map[string]any{{
 			"object":    "embedding",
 			"index":     0,
@@ -64,13 +64,13 @@ func firstEmbeddingInput(raw json.RawMessage) (string, bool) {
 	return "", false
 }
 
-// HolisticModelsHandler 统一引擎模型清单与槽位状态。
-func HolisticModelsHandler(w http.ResponseWriter, r *http.Request) {
+// SelenodeModelsHandler 统一引擎模型清单与槽位状态。
+func SelenodeModelsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	models := holistic.Models()
+	models := selenode.Models()
 	out := make([]map[string]any, 0, len(models))
 	for id, m := range models {
 		out = append(out, map[string]any{
@@ -82,21 +82,21 @@ func HolisticModelsHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	slots := []any{}
-	if s := holistic.Scheduler(); s != nil {
+	if s := selenode.Scheduler(); s != nil {
 		for _, st := range s.Status() {
 			slots = append(slots, st)
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"enabled": holistic.Enabled(),
+		"enabled": selenode.Enabled(),
 		"models":  out,
 		"slots":   slots,
 	})
 }
 
-// HolisticModelActionHandler 显式加载/卸载模型（body: {"model": "id"}）。
-func HolisticModelActionHandler(w http.ResponseWriter, r *http.Request) {
+// SelenodeModelActionHandler 显式加载/卸载模型（body: {"model": "id"}）。
+func SelenodeModelActionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -113,7 +113,7 @@ func HolisticModelActionHandler(w http.ResponseWriter, r *http.Request) {
 		writeAgentError(w, http.StatusBadRequest, "model 不能为空")
 		return
 	}
-	s := holistic.Scheduler()
+	s := selenode.Scheduler()
 	if s == nil {
 		writeAgentError(w, http.StatusServiceUnavailable, "统一推理引擎未启用")
 		return
@@ -140,28 +140,28 @@ func HolisticModelActionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// HolisticStatusHandler 引擎运行状态。
-func HolisticStatusHandler(w http.ResponseWriter, r *http.Request) {
+// SelenodeStatusHandler 引擎运行状态。
+func SelenodeStatusHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	slots := []any{}
-	if s := holistic.Scheduler(); s != nil {
+	if s := selenode.Scheduler(); s != nil {
 		for _, st := range s.Status() {
 			slots = append(slots, st)
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"enabled":       holistic.Enabled(),
-		"image_enabled": holistic.ImageEnabled(),
+		"enabled":       selenode.Enabled(),
+		"image_enabled": selenode.ImageEnabled(),
 		"slots":         slots,
 	})
 }
 
-// HolisticImagesHandler 图像生成（OpenAI images 兼容 + 扩展参数）。
-func HolisticImagesHandler(w http.ResponseWriter, r *http.Request) {
+// SelenodeImagesHandler 图像生成（OpenAI images 兼容 + 扩展参数）。
+func SelenodeImagesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -228,7 +228,7 @@ func HolisticImagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := agentbase.GenerateImage(r.Context(), string(reqJSON), nil)
 	if err != nil {
-		logger.Warn(holisticModule, "图像生成失败: %v", err)
+		logger.Warn(selenodeModule, "图像生成失败: %v", err)
 		writeAgentError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -263,8 +263,8 @@ func HolisticImagesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// HolisticTranscriptionsHandler 语音转写（JSON：{"audio_b64","format"}）。
-func HolisticTranscriptionsHandler(w http.ResponseWriter, r *http.Request) {
+// SelenodeTranscriptionsHandler 语音转写（JSON：{"audio_b64","format"}）。
+func SelenodeTranscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return

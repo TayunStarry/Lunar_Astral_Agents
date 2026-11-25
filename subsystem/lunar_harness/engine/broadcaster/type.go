@@ -12,7 +12,7 @@ import (
 // /broadcaster 端点族，单一合成入口按请求 engine 参数选择引擎执行。
 // 参数层面统一：config/general.yaml「tts」节仅作默认值来源——请求未携带的字段
 // 回退配置默认值，请求显式提供的值优先覆写配置。引擎差异由
-// engine/holistic/speech 统一适配，模型路径与默认模型来自 models.yaml。
+// engine/selenode/speech 统一适配，模型路径与默认模型来自 models.yaml。
 
 // TTSRequest 统一参数样式：月华语音播报链路的唯一请求形态
 type TTSRequest struct {

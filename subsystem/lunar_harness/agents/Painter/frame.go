@@ -112,6 +112,11 @@ func resolveDimensionPlan(ratio string, reference *DimensionPlan) DimensionPlan 
 	return planDimensions(reference)
 }
 
+// OutputSize 按画幅预设给出输出像素尺寸（供调用方准备兜底出图参数）。
+func OutputSize(ratio string) DimensionPlan {
+	return resolveDimensionPlan(ratio, nil)
+}
+
 func normalizeSteps(value float64) int {
 	if value <= 0 {
 		return 0

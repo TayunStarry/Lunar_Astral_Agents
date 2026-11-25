@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -67,7 +66,7 @@ func visionReadBlob(relPath, tag string, side int) ([]byte, string, error) {
 		sum := sha256.Sum256([]byte(sourceURL))
 		contentHash = hex.EncodeToString(sum[:8])
 	}
-	cacheRel := config.CacheDirName + "/" + config.CacheVisionDirName + "/" + contentHash + "_s" + strconv.Itoa(side) + ".jpg"
+	cacheRel := config.CacheDirName + "/" + config.CacheVisionDirName + "/" + multimodal.VisionCacheFile(contentHash, side, tag)
 	data, mime, cached, err := multimodal.VisionTransform(
 		filepath.Join(config.LocalDir, clean),
 		filepath.Join(config.LocalDir, cacheRel),
@@ -77,7 +76,7 @@ func visionReadBlob(relPath, tag string, side int) ([]byte, string, error) {
 		return nil, "", err
 	}
 	if cached {
-		resource.VisionCacheTouch(sourceURL, side)
+		resource.VisionCacheTouch(sourceURL, side, tag)
 		return data, mime, nil
 	}
 	_ = resource.VisionCachePut(resource.VisionCacheEntry{

@@ -164,6 +164,7 @@ func Run() error {
 	archive.SetProgressHook(func(percent int) { prog.Send(progressMsg(percent)) })
 	// 原生绘图进度：只刷新进度条，不再逐步骤写日志
 	config.DrawProgressHook = func(step, total int) {
+		noteDrawProgress(step, total)
 		prog.Send(drawStepMsg{step: step, total: total})
 	}
 	proxy.SetLogHook(taskLog)

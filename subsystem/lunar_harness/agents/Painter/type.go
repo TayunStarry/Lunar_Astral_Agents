@@ -37,6 +37,10 @@ type Options struct {
 	// OutputFolder 目标子文件夹（相对 multimedia/generated）。
 	// 为空时写入默认多媒体资源目录；演绎链用它把图片直接落到项目标题目录。
 	OutputFolder string
+	// Direct 兜底出图参数：模型整轮没有调用任何绘图工具时，按这份参数直接出图，
+	// 保证逐镜合成不会因为「只回了一句准备就绪」而丢掉整幅画面。
+	// 为 nil 时不启用（人格对话保持原行为）。
+	Direct *GenerateImageParams
 }
 
 // Result 一次绘制任务的结果。
@@ -178,6 +182,8 @@ type session struct {
 	runtime      []chatMessage
 	artwork      ReferenceState
 	task         any
+	// produced 本次任务真正产出的图片句柄（不含任务开始前遗留的旧画作）。
+	produced []string
 }
 
 // runtimeState 跨任务保留的运行时画作与最近作品路径。

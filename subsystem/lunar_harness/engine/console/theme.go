@@ -34,7 +34,6 @@ var (
 	colLogProxy = lipgloss.Color("39")  // 日志：任务回显
 	colThink    = lipgloss.Color("243") // 思考流（暗色）
 	colRole     = lipgloss.Color("176") // 智能体角色名
-	colDraw     = lipgloss.Color("51")  // 绘图采样进度
 	colTokenIn  = lipgloss.Color("39")  // 模型 token：输入（蓝色系）
 	colTokenOut = lipgloss.Color("213") // 模型 token：输出（粉色系）
 )
@@ -73,17 +72,16 @@ var (
 // ==== 日志专用样式 ====
 
 var (
-	logInfoStyle      lipgloss.Style // 青色：常规
-	logDimStyle       lipgloss.Style // 灰色：stdout 原始行
-	logProxyStyle     lipgloss.Style // 蓝色：任务回显
-	logWarnStyle      lipgloss.Style // 橙色：警告
-	logErrStyle       lipgloss.Style // 红色：错误
-	thinkStyle        lipgloss.Style // 思考流（暗色）
-	thinkHeadStyle    lipgloss.Style // 思考/输出分区标题
-	roleStyle         lipgloss.Style // 智能体角色名
-	drawProgressStyle lipgloss.Style // 绘图采样进度
-	tokenInStyle      lipgloss.Style // 模型 token：输入（蓝色系）
-	tokenOutStyle     lipgloss.Style // 模型 token：输出（粉色系）
+	logInfoStyle   lipgloss.Style // 青色：常规
+	logDimStyle    lipgloss.Style // 灰色：stdout 原始行
+	logProxyStyle  lipgloss.Style // 蓝色：任务回显
+	logWarnStyle   lipgloss.Style // 橙色：警告
+	logErrStyle    lipgloss.Style // 红色：错误
+	thinkStyle     lipgloss.Style // 思考流（暗色）
+	thinkHeadStyle lipgloss.Style // 思考/输出分区标题
+	roleStyle      lipgloss.Style // 智能体角色名
+	tokenInStyle   lipgloss.Style // 模型 token：输入（蓝色系）
+	tokenOutStyle  lipgloss.Style // 模型 token：输出（粉色系）
 )
 
 // bindTheme 把全部样式（重新）绑定到渲染器 r。
@@ -133,7 +131,6 @@ func bindTheme(r *lipgloss.Renderer) {
 	thinkStyle = ns().Foreground(colThink)
 	thinkHeadStyle = ns().Bold(true).Foreground(colDim)
 	roleStyle = ns().Bold(true).Foreground(colRole)
-	drawProgressStyle = ns().Foreground(colDraw)
 	tokenInStyle = ns().Bold(true).Foreground(colTokenIn)
 	tokenOutStyle = ns().Bold(true).Foreground(colTokenOut)
 }

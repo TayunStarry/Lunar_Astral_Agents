@@ -31,16 +31,17 @@ const (
 	SourceTask = logbuf.SourceTask
 )
 
-// logCategories 「系统日志」屏的分类顺序（左右方向键依次切换）
+// logCategories 「系统日志」屏的分类顺序（左右方向键依次切换）。
+// 绘画不设专属分页：采样进度已统一进入「运行状态 · 创作进度」，这里只保留
+// 原始 / 警告 / 对话 / 生活 / 后勤 五类。
 var logCategories = []LogSource{
-	SourceRaw, SourceWarn, SourceDraw, SourceDialogue, SourceLife, SourceLogistics,
+	SourceRaw, SourceWarn, SourceDialogue, SourceLife, SourceLogistics,
 }
 
 // logCategoryTitles 分类显示名
 var logCategoryTitles = map[LogSource]string{
 	SourceRaw:       "原始",
 	SourceWarn:      "警告",
-	SourceDraw:      "绘图",
 	SourceDialogue:  "对话",
 	SourceLife:      "生活",
 	SourceLogistics: "后勤",

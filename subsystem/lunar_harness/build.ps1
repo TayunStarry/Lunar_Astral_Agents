@@ -2,7 +2,7 @@
 # 统一构建「Lunar Harness」（月华 + 琉璃）：
 #   1. 图标同步（exe 用 rsrc 写入 icon.syso；安卓端由同一份 icon.ico 生成 mipmap PNG）
 #   2. 关闭运行中的 Lunar_Astral_Agents.exe
-#   3. 统一推理引擎原生库按需构建（共享 ggml → 核心 → 图像 → 语音，统一开关）
+#   3. 统一推理引擎原生库按需构建（共享 ggml → 核心 → 图像 → 语音 → 音乐 → GPT-SoVITS，统一开关）
 #   4. 端点自述文档生成（解析 server/variable.go 的统一路由注册表）
 #   5. CGO 编译输出到仓库根目录：Lunar_Astral_Agents.exe
 #   6. 同步编译安卓版，APK 输出到仓库根目录：Lunar_Astral_Agents_Android.apk
@@ -17,7 +17,7 @@ param(
     [ValidateSet("amd64", "arm64")]
     [string]$TargetArch = "amd64",
 
-    # 强制重建统一推理引擎的全部原生库（共享 ggml、核心、图像、QwenTTS、OmniVoiceTTS）
+    # 强制重建统一推理引擎的全部原生库（共享 ggml、核心、图像、QwenTTS、OmniVoiceTTS、MiniMax Music、GPT-SoVITS）
     [switch]$WithEngine,
 
     # 跳过统一推理引擎原生库构建
@@ -301,9 +301,11 @@ function Stop-RunningCore {
 }
 
 # ---------- 统一推理引擎原生库构建 ----------
-# 共享 ggml、核心、图像与两个语音库是同一套原生推理框架，必须作为整体维护：
-# 共享 ggml 先行构建，其余库都链接它；-WithEngine 一次性重建全部，
-# -SkipEngine 一次性跳过。单个库的增量构建仍可单独运行 engine\holistic\build_*.ps1。
+# 共享 ggml、核心、图像、语音、音乐与 GPT-SoVITS 库是同一套原生推理框架，必须作为整体维护：
+# 共享 ggml 先行构建，GGML 体系的库都链接它；-WithEngine 一次性重建全部，
+# -SkipEngine 一次性跳过。单个库的增量构建仍可单独运行 engine\selenode\build_*.ps1。
+# 音乐（DLL5）与 GPT-SoVITS（DLL9）在运行期按 DLL 是否存在决定能力开关，
+# 构建失败时只告警继续，不阻断整体构建。
 function Invoke-EngineBuild {
     if ($WithEngine -and $SkipEngine) {
         throw "-WithEngine 与 -SkipEngine 不能同时使用"
@@ -316,14 +318,17 @@ function Invoke-EngineBuild {
     $jobs = $env:NUMBER_OF_PROCESSORS
     if (-not $jobs) { $jobs = 16 }
 
-    $engineDir = Join-Path $ScriptDir "engine\holistic"
+    $engineDir = Join-Path $ScriptDir "engine\selenode"
     $distDir   = Join-Path $repoRoot "local_data\engine"
     $components = @(
-        @{ Name = "共享 ggml";       Script = "build_ggml.ps1";           Output = (Join-Path $engineDir "build\ggml\dist\lib\ggml.lib") },
-        @{ Name = "推理引擎核心库";  Script = "build_holistic.ps1";       Output = (Join-Path $distDir "holistic_thinking_1.dll") },
-        @{ Name = "图像引擎库";      Script = "build_image.ps1";          Output = (Join-Path $distDir "holistic_thinking_2.dll") },
-        @{ Name = "QwenTTS 引擎库";  Script = "build_qwen_tts.ps1";       Output = (Join-Path $distDir "holistic_thinking_3.dll") },
-        @{ Name = "OmniVoice 引擎库"; Script = "build_omnivoice_tts.ps1"; Output = (Join-Path $distDir "holistic_thinking_4.dll") }
+        @{ Name = "共享 ggml";          Script = "build_ggml.ps1";           Output = (Join-Path $engineDir "build\ggml\dist\lib\ggml.lib") },
+        @{ Name = "推理引擎核心库";      Script = "build_selenode.ps1";       Output = (Join-Path $distDir "selenode_runtime_1.dll") },
+        @{ Name = "图像引擎库";          Script = "build_image.ps1";          Output = (Join-Path $distDir "selenode_runtime_2.dll") },
+        @{ Name = "QwenTTS 引擎库";      Script = "build_qwen_tts.ps1";       Output = (Join-Path $distDir "selenode_runtime_3.dll") },
+        @{ Name = "OmniVoice 引擎库";    Script = "build_omnivoice_tts.ps1";  Output = (Join-Path $distDir "selenode_runtime_4.dll") },
+        @{ Name = "MiniMax Music 引擎库"; Script = "build_minimax_music.ps1"; Output = (Join-Path $distDir "selenode_runtime_5.dll"); Optional = $true },
+        # GPT-SoVITS 走 ONNX Runtime（不链接共享 ggml），依赖 ONNX 开发包、Rust 工具链与上游子模块
+        @{ Name = "GPT-SoVITS 引擎库";    Script = "build_gpt_sovits.ps1";    Output = (Join-Path $distDir "selenode_runtime_9.dll"); Optional = $true }
     )
 
     foreach ($component in $components) {
@@ -342,6 +347,11 @@ function Invoke-EngineBuild {
         if ($WithEngine) { $argList += '-Clean' }
         & powershell.exe @argList
         if ($LASTEXITCODE -ne 0) {
+            # 可选库（音乐、GPT-SoVITS）缺失时只是对应能力在运行期不可用，不阻断整体构建
+            if ($component.Optional) {
+                Write-Host "跳过 $($component.Name)：构建未通过 (exit code: $LASTEXITCODE)，运行期将禁用对应能力" -ForegroundColor Yellow
+                continue
+            }
             throw "$($component.Name) 构建失败 (exit code: $LASTEXITCODE)"
         }
     }
@@ -435,7 +445,7 @@ try {
     $binaryName = "Lunar_Astral_Agents.exe"
     if ($TargetOS -ne "windows") { $binaryName = $binaryName -replace '\.exe$', '' }
 
-    # 按需构建统一推理引擎原生库（共享 ggml → 核心 → 图像 → 语音）
+    # 按需构建统一推理引擎原生库（共享 ggml → 核心 → 图像 → 语音 → 音乐 → GPT-SoVITS）
     Invoke-EngineBuild
 
     # 本次构建统一版本号（Go / OpenAPI / Android 共用）

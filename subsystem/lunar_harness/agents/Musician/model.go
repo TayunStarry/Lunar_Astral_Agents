@@ -1,38 +1,29 @@
 package Musician
 
-// model.go 演奏者的模型调用：统一走 protocol/agentbase 的流式调用与循环监管。
+// model.go 音乐创作的模型调用：统一走 protocol/agentbase 的流式调用与循环监管。
 
 import (
 	"context"
 	"fmt"
-	"time"
 
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/music"
 	"LunarSubsystem/LunarHarness/prompts"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// chatMessage 演奏者请求的消息项（只含角色与文本）。
+// chatMessage 音乐 MV 导演请求的消息项（只含角色与文本）。
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-// planBrief 阶段一：主模型产出音乐内容描述（JSON）。
-func planBrief(ctx context.Context, instruction string) (music.Brief, error) {
+// planMV 让主模型一次产出音乐描述、歌词、调参与分镜脚本。
+func planMV(ctx context.Context, instruction string) (mvPlan, error) {
 	system, err := prompts.Read(systemPromptPath)
 	if err != nil {
-		return music.Brief{}, err
+		return mvPlan{}, err
 	}
-	timeout := time.Duration(config.SyncFetchTimeout) * time.Second
-	if timeout <= 0 {
-		timeout = 5 * time.Minute
-	}
-	reply, err := agentbase.StreamWithRetry(ctx, agentbase.StreamRequest{
-		Agent: "musician",
-		Role:  roleLabel,
+	reply, err := agent.StreamWithRetry(ctx, agentbase.StreamRequest{
 		Messages: []chatMessage{
 			{Role: "system", Content: string(system)},
 			{Role: "user", Content: instruction},
@@ -42,7 +33,6 @@ func planBrief(ctx context.Context, instruction string) (music.Brief, error) {
 		},
 		Headers:     map[string]string{"X-Lunar-Role": roleLabel},
 		InsecureTLS: true,
-		Timeout:     timeout,
 	}, agentbase.RetryOptions{
 		MaxAttempts: retryAttempts,
 		RetryLoop:   true,
@@ -51,11 +41,10 @@ func planBrief(ctx context.Context, instruction string) (music.Brief, error) {
 		},
 	})
 	if err != nil {
-		return music.Brief{}, err
+		return mvPlan{}, err
 	}
 	if reply.Text == "" {
-		emptyErr := fmt.Errorf("主模型未返回内容")
-		return music.Brief{}, emptyErr
+		return mvPlan{}, fmt.Errorf("主模型未返回创作蓝图")
 	}
-	return parseBrief(reply.Text)
+	return parsePlan(reply.Text)
 }

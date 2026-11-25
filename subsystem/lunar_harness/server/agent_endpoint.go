@@ -108,7 +108,7 @@ func AgentEmbeddingHandler(w http.ResponseWriter, r *http.Request) {
 		writeAgentError(w, http.StatusBadRequest, "input 不能为空")
 		return
 	}
-	holisticEmbedding(w, r, payload)
+	selenodeEmbedding(w, r, payload)
 }
 
 // readAgentPayload 读取并解析 JSON 对象请求体（字段值原样保留）。

@@ -57,7 +57,7 @@ func startLunarAgent() error {
 func shutdownLunar() {
 	thinking.Stop()
 	DialogueBridging.StopBridge()
-	stopHolistic()
+	stopSelenode()
 }
 
 // lunarStaticRoot 月华消息终端的静态资源根（clients/lunar 子树）。

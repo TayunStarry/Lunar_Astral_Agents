@@ -155,6 +155,11 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 			extra[k] = v
 		}
 		extra["cache_key"] = key
+		// 人格智能体（琉璃 crystal / 月华 dialogue）的上下文最优先保留：
+		// 缓存预算不足时先换出其它智能体的快照，人格快照留在最后。
+		if key == "crystal" || key == "dialogue" {
+			extra["cache_priority"] = 2
+		}
 		req.Extra = extra
 	}
 	body, err := json.Marshal(payload)

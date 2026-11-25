@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/holistic/speech"
+	"LunarSubsystem/LunarHarness/engine/selenode/speech"
 )
 
 // ==== /broadcaster 核心端点族 ====
