@@ -113,8 +113,7 @@ type Model struct {
 	// 草拟越长单步开销越大，需与接受率一起权衡。
 	SpecDraftMax int `yaml:"spec_draft_max"`
 
-	Sampling  Sampling `yaml:"sampling"`
-	Reasoning string   `yaml:"reasoning"`
+	Sampling Sampling `yaml:"sampling"`
 
 	Embedding bool   `yaml:"embedding"`
 	Pooling   string `yaml:"pooling"`
