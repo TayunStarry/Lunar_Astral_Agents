@@ -339,6 +339,9 @@ func applyDefaults(m *Model) {
 		} else if m.Kind == KindAlign || m.Kind == KindSeparate {
 			// 对齐器常驻约 1GB 内存，空闲 15 分钟后卸载。
 			m.IdleUnloadSeconds = 900
+		} else if m.Kind == KindASR {
+			// ASR 只在接入音频时使用，纯 CPU 不占显存：空闲 2 分钟后回收。
+			m.IdleUnloadSeconds = 120
 		}
 	}
 	if m.Model != "" {

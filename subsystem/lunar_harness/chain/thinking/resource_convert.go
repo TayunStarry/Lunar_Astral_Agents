@@ -32,10 +32,6 @@ func ResourcesConversionHandle(messages []PostMessage) []PostMessage {
 	for index := range prepared.Messages {
 		converted[index] = convertMessageResources(prepared.Messages[index])
 	}
-	// 本批音频已在接入阶段全部转写：统一卸载 ASR，避免逐条加载/卸载抖动
-	if batchHasAudio(messages) {
-		resource.UnloadASRModel()
-	}
 	return converted
 }
 
@@ -57,28 +53,6 @@ func convertMessageResources(message PostMessage) PostMessage {
 	}
 	message.Content = out
 	return message
-}
-
-// batchHasAudio 本批未读上下文是否包含音频资源（引用块仅在被引用消息含音频句柄时计为音频）
-func batchHasAudio(messages []PostMessage) bool {
-	for _, message := range messages {
-		for _, item := range asItems(message.Content) {
-			switch item.Type {
-			case ContentAudio, ContentAudioHandle:
-				return true
-			case ContentQuote:
-				if item.Quote == nil {
-					continue
-				}
-				for _, quoted := range item.Quote.Messages {
-					if strings.TrimSpace(quoted.AudioHandle) != "" {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 // convertResourceItem 单项内部资源转换

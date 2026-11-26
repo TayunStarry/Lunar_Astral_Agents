@@ -3,7 +3,7 @@
 // 槽位约束（同一时间）：
 //   - gpu_generate：整套生成模型只允许一个（LLM / VLM / 音乐 / 图像互斥）
 //   - cpu_embed：嵌入模型常驻（仅 CPU）
-//   - cpu_asr：ASR 模型常驻（仅 CPU）
+//   - cpu_asr：ASR 模型（仅 CPU），空闲按 idle_unload_seconds 回收
 //   - tts：语音合成模型
 package scheduler
 
@@ -277,7 +277,7 @@ func (s *Scheduler) Status() []SlotStatus {
 	return out
 }
 
-// StartIdleUnloader 按 idle_unload_seconds 定期卸载空闲的 GPU 生成槽。
+// StartIdleUnloader 按各模型的 idle_unload_seconds 定期卸载空闲槽位。
 func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
 	go func() {
 		ticker := time.NewTicker(30 * time.Second)
@@ -295,7 +295,7 @@ func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
 
 func (s *Scheduler) unloadIdle() {
 	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS,
-		hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate} {
+		hconfig.SlotCPUASR, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate} {
 		sl := s.slotFor(name)
 		if !sl.mu.TryLock() {
 			continue

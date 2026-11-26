@@ -9,11 +9,9 @@ import (
 	"fmt"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/internal/textutil"
-	"LunarSubsystem/LunarHarness/protocol/modellease"
 )
 
 // AdmitAudio 音频接入：落盘到 audios → 强制类型校验 → 转写 → 句柄携带转写文本。
@@ -98,16 +96,6 @@ func classifySourceKind(source string) string {
 	default:
 		return SourceKindPath
 	}
-}
-
-// UnloadASRModel 卸载语音识别模型（幂等：未加载时为空操作）。
-// 定向卸载经 protocol/modellease 的单一入口统一执行。
-func UnloadASRModel() {
-	if _, err := modellease.Unload(config.AgentASRModel); err != nil {
-		logger.Warn(audioModule, "ASR 卸载执行失败: %v", err)
-		return
-	}
-	logger.Info(audioModule, "音频转写全部完成，已卸载 ASR 模型[%s]", config.AgentASRModel)
 }
 
 // transcribeAudio 调用语音转写智能体（实现于 agents/AudioTranscriber）
