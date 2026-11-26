@@ -56,7 +56,15 @@ func toStoryboardPlan(plan StoryboardPlanner.Result) storyboardPlan {
 			Style:      shot.Style,
 		})
 	}
-	return storyboardPlan{Title: plan.Title, Style: plan.Style, Shots: shots}
+	cast := make([]CastMember, 0, len(plan.Cast))
+	for _, member := range plan.Cast {
+		cast = append(cast, CastMember{
+			Name: strings.TrimSpace(member.Name),
+			Role: strings.TrimSpace(member.Role),
+			Look: strings.TrimSpace(member.Look),
+		})
+	}
+	return storyboardPlan{Title: plan.Title, Style: plan.Style, Cast: cast, Shots: shots}
 }
 
 // shotsFromPlan 按分镜计划生成逐镜视图。

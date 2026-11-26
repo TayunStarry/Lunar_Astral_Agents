@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"LunarSubsystem/LunarHarness/agents/AudioAligner"
 	"LunarSubsystem/LunarHarness/agents/AudioTranscriber"
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/Musician"
@@ -27,6 +28,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/knowledge"
 	"LunarSubsystem/LunarHarness/engine/library"
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	module "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/protocolwire"
 	"LunarSubsystem/LunarHarness/engine/remote"
@@ -86,6 +88,9 @@ func Assemble() {
 	// ==== 跨层注入：文件编辑 ====
 	// 模型调用统一由独立智能体承载：engine 侧只保留装配钩子，不直接调用模型。
 	resource.TranscribeAudioFunc = AudioTranscriber.Transcribe
+	// 歌词时间轴改用强制对齐：人声分离定位人声区间，逐字对齐拿真实起唱点。
+	lyricsync.AlignFunc = AudioAligner.Align
+	lyricsync.SeparateFunc = AudioAligner.Separate
 	// 统一引擎直写 multimedia/generated 的产物不经过写盘观察者，这里把句柄登记入口
 	// 注入绘图引擎：图片创建完成的当下就登记句柄并参与「内容哈希 + 后缀」判重。
 	module.SetGeneratedRegisterHook(resource.RegisterAbsPath)
@@ -94,10 +99,20 @@ func Assemble() {
 	// 音乐 MV 的分镜同样复用演绎链的静默绘制通道：图片只登记为资源，
 	// 由最终拼出的 MV 页面统一引用；分镜的行号锚点由 Musician 自己负责。
 	Musician.ImageHook = func(ctx context.Context, req Musician.ShotImageRequest) (Musician.ShotImageResult, error) {
+		cast := make([]storyboard.CastMember, 0, len(req.Cast))
+		for _, member := range req.Cast {
+			cast = append(cast, storyboard.CastMember{
+				Name: member.Name,
+				Role: member.Role,
+				Look: member.Look,
+			})
+		}
 		result, err := paintStoryImage(ctx, storyboard.PaintRequest{
 			Prompt:       req.Prompt,
 			Ratio:        "16:9",
 			Style:        req.Style,
+			Cast:         cast,
+			Previous:     req.Previous,
 			Task:         "音乐 MV 分镜",
 			OutputFolder: req.Folder,
 			Silent:       true,
@@ -260,6 +275,20 @@ func Assemble() {
 	}
 }
 
+// resolveCast 把分镜角色表交给绘制层解析：角色库里已有的名字优先使用库中档案，
+// 库中没有的才使用分镜给出的外观。
+func resolveCast(cast []storyboard.CastMember) string {
+	members := make([]Painter.CastMember, 0, len(cast))
+	for _, member := range cast {
+		members = append(members, Painter.CastMember{
+			Name: member.Name,
+			Role: member.Role,
+			Look: member.Look,
+		})
+	}
+	return Painter.ResolveCast(members)
+}
+
 // paintStoryImage 演绎链与音乐 MV 共用的单幅绘制：解析参考图、按需静默、
 // 走同一绘制智能体，并保证返回至少一个资源句柄。
 func paintStoryImage(ctx context.Context, req storyboard.PaintRequest) (storyboard.PaintResult, error) {
@@ -276,10 +305,14 @@ func paintStoryImage(ctx context.Context, req storyboard.PaintRequest) (storyboa
 		reference.Desc = refs[0].Desc
 		reference.Extras = refs[1:]
 	}
+	// 角色库里已有的名字以库为准，库中没有的才使用分镜给出的外观。
+	cast := resolveCast(req.Cast)
 	paintReq := Painter.InstructionRequest{
 		Prompt:     req.Prompt,
 		Ratio:      req.Ratio,
 		Style:      req.Style,
+		Cast:       cast,
+		Previous:   req.Previous,
 		Change:     req.Change,
 		Output:     req.Output,
 		Task:       req.Task,
@@ -294,6 +327,12 @@ func paintStoryImage(ctx context.Context, req storyboard.PaintRequest) (storyboa
 	// 就按这同一份描述直接出图，保证单镜一定有句柄。
 	size := Painter.OutputSize(req.Ratio)
 	directPrompt := strings.TrimSpace(req.Prompt)
+	if cast != "" {
+		directPrompt = "全片人物设定：" + cast + "。本帧画面：" + directPrompt
+	}
+	if previous := strings.TrimSpace(req.Previous); previous != "" {
+		directPrompt += "。承接上一帧：" + previous
+	}
 	if style := strings.TrimSpace(req.Style); style != "" {
 		directPrompt += "，" + style
 	}

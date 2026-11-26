@@ -9,4 +9,8 @@ var (
 	AgentMultimodalURL = ""
 	// AgentASRModel 核心智能体语音识别模型名称
 	AgentASRModel = "audio_transcriber"
+	// AgentAlignerModel 歌词强制对齐模型名称（cpu_align 槽）
+	AgentAlignerModel = "lyrics_aligner"
+	// AgentSeparatorModel 人声分离模型名称（cpu_separate 槽）
+	AgentSeparatorModel = "vocal_separator"
 )

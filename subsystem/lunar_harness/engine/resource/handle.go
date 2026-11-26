@@ -191,15 +191,34 @@ func IsDerivedStoragePath(rel string) bool {
 
 // IsIgnoredStoragePath 判断路径是否不参与句柄体系与哈希去重
 //
-// 排除两类：历史派生缓存子树（插图缩影 / 视频抽帧 / 音频嵌入缓存，仅删除失败时兜底），
+// 排除三类：其它子系统自有生命周期的目录（OpaqueStorageRoots）、
+// 历史派生缓存子树（插图缩影 / 视频抽帧 / 音频嵌入缓存，仅删除失败时兜底），
 // 以及 .tmp / .part / ~$ 前缀 / 点开头的隐藏文件等临时件。
 func IsIgnoredStoragePath(rel string) bool {
 	rel = normalizeRel(rel)
 	if rel == "" {
 		return true
 	}
+	if IsOpaqueStoragePath(rel) {
+		return true
+	}
 	if IsDerivedStoragePath(rel) {
 		return true
 	}
 	return isTransientName(path.Base(rel))
+}
+
+// IsOpaqueStoragePath 判断路径是否位于「不透明存储目录」。
+//
+// 这些目录在内容仓库树内（可经 /file/read/ 访问），但由所属子系统自己管理增删：
+// 不登记句柄、不参与哈希判重、启动扫描直接跳过，避免同一份内容与用户原图
+// 互相判重后被收敛掉。
+func IsOpaqueStoragePath(rel string) bool {
+	rel = normalizeRel(rel)
+	for _, root := range OpaqueStorageRoots {
+		if rel == root || strings.HasPrefix(rel, root+"/") {
+			return true
+		}
+	}
+	return false
 }

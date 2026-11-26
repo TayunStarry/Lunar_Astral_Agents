@@ -148,12 +148,16 @@ type researchState struct {
 
 // PaintRequest 交给图片绘制智能体的结构化需求。
 type PaintRequest struct {
-	Prompt     string
-	Ratio      string
-	Style      string
-	Change     string
-	Output     string
-	Task       string
+	Prompt string
+	Ratio  string
+	Style  string
+	Change string
+	Output string
+	Task   string
+	// Cast 全片人物设定：由绘制层结合角色库解析成具体外观
+	Cast []CastMember
+	// Previous 上一帧的画面规划：用于承接构图、光色与人物状态
+	Previous   string
 	References []string
 	// OutputFolder 图片输出子文件夹（multimedia/generated/<OutputFolder>）
 	OutputFolder string
@@ -187,8 +191,20 @@ type storyboardPlan struct {
 	Title string
 	// Style 用户显式提交的画风约束（为空时由绘制智能体按自身机制决定）
 	Style string
+	// Cast 全片人物设定：逐镜绘制都以它为统一依据
+	Cast []CastMember
 	// Shots 分镜列表
 	Shots []plannedShot
+}
+
+// CastMember 全片人物设定中的一位角色。
+type CastMember struct {
+	// Name 角色名
+	Name string `json:"name"`
+	// Role 身份与在故事中的作用
+	Role string `json:"role,omitempty"`
+	// Look 固定外观；月华与琉璃为空，由绘制模块套用内置形象
+	Look string `json:"look,omitempty"`
 }
 
 // plannedShot 模型给出的单个分镜。
@@ -296,6 +312,7 @@ type persistedResearch struct {
 type persistedPlan struct {
 	Title string          `json:"title,omitempty"`
 	Style string          `json:"style,omitempty"`
+	Cast  []CastMember    `json:"cast,omitempty"`
 	Shots []persistedShot `json:"shots,omitempty"`
 }
 

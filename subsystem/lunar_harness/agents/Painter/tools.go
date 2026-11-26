@@ -83,9 +83,9 @@ func toolDefinitions() []agentbase.ToolDefinition {
 				"super_resolution": superParam,
 			}, []string{"image_tag", "prompt"}),
 		functionTool("portrait",
-			"生成指定角色的立绘。凡是要求绘制月华、琉璃或其他人物的形象时，都必须且只能调用本函数。",
+			"生成指定角色的立绘。凡是要求绘制月华、琉璃、语瞳或其他人物的形象时，都必须且只能调用本函数。",
 			map[string]any{
-				"character":        map[string]any{"type": "string", "description": "目标角色：内置角色（月华/琉璃）或已创建的自定义角色名；通用-女 / 通用-男 或临时角色必须用 appearance 描述外观。{characters}"},
+				"character":        map[string]any{"type": "string", "description": "目标角色：内置角色（月华/琉璃/语瞳，瞳瞳是语瞳的小名）或已创建的自定义角色名；通用-女 / 通用-男 或临时角色必须用 appearance 描述外观。{characters}"},
 				"chibi":            map[string]any{"type": "boolean", "description": "是否Q版：true=二头身萌系比例"},
 				"appearance":       map[string]any{"type": "string", "description": "通用角色或临时角色的外观描述"},
 				"expression":       map[string]any{"type": "string", "description": "表情提示词"},

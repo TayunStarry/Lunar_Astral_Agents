@@ -9,6 +9,7 @@ package agentbase
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,8 @@ var (
 	nativeImageFn   NativeImageFunc
 	nativeUpscaleFn NativeImageUpscaleFunc
 	nativeTokenFn   NativeTokenCompletionFunc
+	nativeAlignFn   NativeAlignFunc
+	nativeSepFn     NativeSeparateFunc
 )
 
 // NativeEmbedFunc 进程内文本嵌入。
@@ -42,6 +45,64 @@ type NativeImageUpscaleFunc func(ctx context.Context, reqJSON string) (string, e
 
 // NativeTokenCompletionFunc 进程内原始 token 补全（不经聊天模板）。
 type NativeTokenCompletionFunc func(ctx context.Context, modelID, reqJSON string) (string, error)
+
+// NativeAlignFunc 进程内歌词强制对齐：输入 16kHz 单声道 float32 与逐字文本，
+// 返回词级时间戳 JSON。
+type NativeAlignFunc func(ctx context.Context, reqJSON string) (string, error)
+
+// NativeSeparateFunc 进程内人声分离：输入整曲 WAV 路径，返回 16kHz 单声道
+// float32 与采样数。
+type NativeSeparateFunc func(ctx context.Context, reqJSON string) (string, error)
+
+// SetNativeAlign 注入进程内歌词强制对齐实现。
+func SetNativeAlign(fn NativeAlignFunc) {
+	nativeMu.Lock()
+	nativeAlignFn = fn
+	nativeMu.Unlock()
+}
+
+// NativeAlignEnabled 报告进程内歌词强制对齐是否可用。
+func NativeAlignEnabled() bool {
+	nativeMu.RLock()
+	defer nativeMu.RUnlock()
+	return nativeAlignFn != nil
+}
+
+// AlignLyrics 进程内歌词强制对齐。
+func AlignLyrics(ctx context.Context, reqJSON string) (string, error) {
+	nativeMu.RLock()
+	fn := nativeAlignFn
+	nativeMu.RUnlock()
+	if fn == nil {
+		return "", fmt.Errorf("进程内歌词对齐未启用")
+	}
+	return fn(ctx, reqJSON)
+}
+
+// SetNativeSeparate 注入进程内人声分离实现。
+func SetNativeSeparate(fn NativeSeparateFunc) {
+	nativeMu.Lock()
+	nativeSepFn = fn
+	nativeMu.Unlock()
+}
+
+// NativeSeparateEnabled 报告进程内人声分离是否可用。
+func NativeSeparateEnabled() bool {
+	nativeMu.RLock()
+	defer nativeMu.RUnlock()
+	return nativeSepFn != nil
+}
+
+// SeparateVocals 进程内人声分离。
+func SeparateVocals(ctx context.Context, reqJSON string) (string, error) {
+	nativeMu.RLock()
+	fn := nativeSepFn
+	nativeMu.RUnlock()
+	if fn == nil {
+		return "", fmt.Errorf("进程内人声分离未启用")
+	}
+	return fn(ctx, reqJSON)
+}
 
 // SetNativeImage 注入进程内图像生成实现。
 func SetNativeImage(fn NativeImageFunc) {
@@ -216,6 +277,11 @@ func runNativeAttempt(ctx context.Context, cancel context.CancelFunc, req Stream
 	}
 	if err != nil {
 		return Reply{}, false, err
+	}
+	// Reply.Message 是 ChatStream 与实况计量读取正文的唯一入口；进程内实现可能只
+	// 回填 Text，缺了这一步「明明有输出」也会一路被判成「模型返回空内容」。
+	if reply.Text != "" && strings.TrimSpace(StringOf(reply.Message.Content)) == "" {
+		reply.Message = Message{Role: "assistant", Content: reply.Text, ToolCalls: reply.ToolCalls}
 	}
 	if req.DisplayAtEnd && reply.Text != "" {
 		observeDelta(role, "content", displayText(req.Display, reply.Text))

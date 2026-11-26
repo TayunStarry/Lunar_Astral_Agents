@@ -32,6 +32,16 @@ func Install() {
 	agentbase.SetNativeTokenCompletion(func(ctx context.Context, modelID, reqJSON string) (string, error) {
 		return runtime.TokenCompletion(ctx, modelID, reqJSON)
 	})
+	if runtime.AlignEnabled() {
+		agentbase.SetNativeAlign(func(_ context.Context, reqJSON string) (string, error) {
+			return runtime.Align("", reqJSON)
+		})
+	}
+	if runtime.SeparateEnabled() {
+		agentbase.SetNativeSeparate(func(_ context.Context, reqJSON string) (string, error) {
+			return runtime.Separate("", reqJSON)
+		})
+	}
 }
 
 // Uninstall 恢复 HTTP 模型调用。
@@ -42,6 +52,8 @@ func Uninstall() {
 	agentbase.SetNativeImage(nil)
 	agentbase.SetNativeImageUpscale(nil)
 	agentbase.SetNativeTokenCompletion(nil)
+	agentbase.SetNativeAlign(nil)
+	agentbase.SetNativeSeparate(nil)
 }
 
 func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text string)) (agentbase.Reply, error) {
@@ -92,9 +104,14 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	}
 
 	var think strings.Builder
+	// 同步累计正文增量：解析器没给出正文时以流式正文为准，
+	// 实况里已经输出的内容不会被判成「空内容」。
+	var content strings.Builder
 	raw, err := runtime.Chat(model, string(body), func(kind, text string) bool {
 		if kind == "think" {
 			think.WriteString(text)
+		} else {
+			content.WriteString(text)
 		}
 		emit(kind, text)
 		return ctx.Err() == nil
@@ -150,8 +167,14 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 		// 引擎未返回解析后的思考正文时，退回流式累计的 think 增量。
 		reasoning = think.String()
 	}
+	text := strings.TrimSpace(out.Text)
+	if text == "" && len(calls) == 0 {
+		// 引擎没给出解析后的正文时，退回流式累计的正文增量（有工具调用时不回填，
+		// 避免把工具参数当成正文）。
+		text = strings.TrimSpace(content.String())
+	}
 	reply := agentbase.Reply{
-		Text:         strings.TrimSpace(out.Text),
+		Text:         text,
 		Reasoning:    reasoning,
 		FinishReason: out.Stop,
 		ToolCalls:    calls,
@@ -166,7 +189,7 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	if len(calls) > 0 {
 		reply.Message = agentbase.Message{
 			Role:      "assistant",
-			Content:   out.Text,
+			Content:   text,
 			ToolCalls: calls,
 		}
 	}

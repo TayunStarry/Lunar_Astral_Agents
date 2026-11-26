@@ -19,12 +19,25 @@ type Shot struct {
 	Style string `json:"-"`
 }
 
+// CastMember 全片人物设定：在写分镜之前先确定，后续每一镜都以它为准。
+type CastMember struct {
+	// Name 角色名（分镜与画面描述里使用的名字）
+	Name string `json:"name"`
+	// Role 身份与在故事中的作用
+	Role string `json:"role"`
+	// Look 固定外观：性别、年龄感、发型发色、瞳色、服装、体态、标志物与主色。
+	// 月华与琉璃留空，由绘制模块套用内置形象。
+	Look string `json:"look"`
+}
+
 // Result 一次分镜规划的结构化结果。
 type Result struct {
 	// Title 作品标题
 	Title string
 	// Style 用户显式提交的画风约束
 	Style string
+	// Cast 全片人物设定
+	Cast []CastMember
 	// Shots 分镜列表
 	Shots []Shot
 }
@@ -47,14 +60,16 @@ type Request struct {
 	OnRestart func()
 }
 
-// plannedLine 模型输出的单行结构（标题行与分镜行共用）。
+// plannedLine 模型输出的单行结构（人设行、标题行与分镜行共用）。
 type plannedLine struct {
-	Title      string `json:"title"`
-	Act        string `json:"act"`
-	Scene      string `json:"scene"`
-	Narration  string `json:"narration"`
-	Original   string `json:"original"`
-	Continuity string `json:"continuity"`
-	Prompt     string `json:"prompt"`
-	Ratio      string `json:"ratio"`
+	// Cast 全片人物设定行：只有人设行会带这个字段
+	Cast       []CastMember `json:"cast"`
+	Title      string       `json:"title"`
+	Act        string       `json:"act"`
+	Scene      string       `json:"scene"`
+	Narration  string       `json:"narration"`
+	Original   string       `json:"original"`
+	Continuity string       `json:"continuity"`
+	Prompt     string       `json:"prompt"`
+	Ratio      string       `json:"ratio"`
 }

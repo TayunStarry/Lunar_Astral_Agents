@@ -140,7 +140,7 @@ func (d *Store) AddManagedRecord(ctx context.Context, collection, content, image
 	if !d.collectionExists(collection) {
 		return "", fmt.Errorf("集合不存在: %s", collection)
 	}
-	vector, err := d.embedText(ctx, currentEmbeddingModel(), text)
+	vector, err := d.embedText(ctx, text)
 	if err != nil {
 		return "", fmt.Errorf("生成嵌入向量失败: %w", err)
 	}
@@ -179,7 +179,7 @@ func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content
 		return fmt.Errorf("集合不存在: %s", collection)
 	}
 	// 先算向量：嵌入失败时正文与旧向量都保持原样，不产生「正文已变、向量没变」的记录。
-	vector, err := d.embedText(ctx, currentEmbeddingModel(), text)
+	vector, err := d.embedText(ctx, text)
 	if err != nil {
 		return fmt.Errorf("重新生成嵌入向量失败: %w", err)
 	}

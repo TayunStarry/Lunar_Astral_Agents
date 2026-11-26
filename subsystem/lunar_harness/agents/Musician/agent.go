@@ -78,7 +78,7 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 		logger.Warn(module, "["+roleLabel+"] 分镜部分失败: %v", shotErr)
 	}
 
-	doc, err := writeMV(plan, audio, shots, folder)
+	doc, err := writeMV(ctx, plan, audio, shots, folder)
 	if err != nil {
 		logger.Error(module, "["+roleLabel+"] MV 页面生成失败: %v", err)
 		return Result{}, err

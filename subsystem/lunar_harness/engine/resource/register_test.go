@@ -79,3 +79,43 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 		t.Errorf("LocalDir 之外的路径不应登记: %s/%s", outsideRel, outsideHandle)
 	}
 }
+
+// TestOpaqueStoragePathKeepsMemoryCopy 记忆库自有的多媒体目录不参与句柄与判重：
+// 同内容的表情包副本与聊天原图必须各自存活，不能被「同内容只留一份」收敛掉。
+func TestOpaqueStoragePathKeepsMemoryCopy(t *testing.T) {
+	tmp := setupArchiveTest(t)
+	if !IsIgnoredStoragePath("multimedia/memory/表情包/abc.png") {
+		t.Fatalf("multimedia/memory 应被排除在句柄体系与哈希判重之外")
+	}
+
+	originDir := filepath.Join(tmp, "multimedia", "qq")
+	emojiDir := filepath.Join(tmp, "multimedia", "memory", "表情包")
+	for _, dir := range []string{originDir, emojiDir} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatalf("准备目录失败: %v", err)
+		}
+	}
+	body := testPNG(t, 9, 9, 9)
+	originAbs := filepath.Join(originDir, "origin.png")
+	if err := os.WriteFile(originAbs, body, 0644); err != nil {
+		t.Fatalf("写入聊天原图失败: %v", err)
+	}
+	if _, handle := RegisterAbsPath(originAbs); handle == "" {
+		t.Fatalf("聊天原图未拿到句柄")
+	}
+
+	emojiRel := "multimedia/memory/表情包/copy.png"
+	emojiAbs := filepath.Join(tmp, filepath.FromSlash(emojiRel))
+	if err := os.WriteFile(emojiAbs, body, 0644); err != nil {
+		t.Fatalf("写入表情包副本失败: %v", err)
+	}
+	if _, handle := RegisterAbsPath(emojiAbs); handle != "" {
+		t.Errorf("表情包副本不应进入句柄体系: %s", handle)
+	}
+	if !fileExists(emojiAbs) {
+		t.Errorf("表情包副本被误删: %s", emojiAbs)
+	}
+	if !fileExists(originAbs) {
+		t.Errorf("聊天原图被表情包副本判重删除: %s", originAbs)
+	}
+}

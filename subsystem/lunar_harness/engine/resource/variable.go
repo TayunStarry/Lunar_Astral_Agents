@@ -189,6 +189,17 @@ var StorageRoots = []string{
 	StorageRootDocuments, StorageRootAudios, StorageRootMultimedia, StorageRootUnknown,
 }
 
+// OpaqueStorageRoots 内容仓库内由其它子系统自有生命周期的目录（相对 LocalDir）
+//
+// 记忆库会把聊天图片复制到 multimedia/memory/ 作为表情包本体。这些副本与用户
+// 原图内容完全相同，如果进句柄体系，就会被「同内容只留一份」的判重收敛：
+// 运行期新写入让位删除副本，启动扫描则按更深路径保留副本、反过来删掉原图。
+// 两个方向都不对，因此整棵子树交给记忆库自己管理：仍可经 /file/read/ 访问，
+// 但不登记句柄、不参与哈希判重，启动扫描直接跳过。
+var OpaqueStorageRoots = []string{
+	StorageRootMultimedia + "/memory",
+}
+
 // 缓存类型
 const (
 	// CacheKindVideoSlice 视频切片抽帧缓存（变体为 segN）

@@ -7,8 +7,8 @@ package Musician
 //  2. 在分镜之间做多种淡入 / 推拉 / 平移转场，避免硬切；
 //  3. 提供可隐藏的「逐句对时」面板，让用户手动修正每句出现与消失的时间。
 //
-// 不再内置 ASR 或固定器乐段的自动判定：页面尊重 data-start / data-end，
-// 默认值只是权重分配，用户调整后覆盖并保存在浏览器本地。
+// 时间轴默认来自 ASR 校准后的 data-start / data-end；校准不可用时退回权重估算，
+// 页面标注「未校准」；用户调整后覆盖并保存在浏览器本地。
 
 const mvHTMLTemplate = `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -76,6 +76,10 @@ body::after{
   text-shadow:0 4px 40px rgba(0,0,0,.75),0 1px 3px #000;
 }
 #mv-head p{margin:10px 0 0;color:var(--muted);font-size:13px;letter-spacing:.12em;text-shadow:0 2px 12px #000}
+#mv-head p.mv-timeline{display:inline-flex;align-items:center;gap:7px;margin-top:12px;font-size:11px;letter-spacing:.18em;color:var(--dim)}
+#mv-head p.mv-timeline::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 9px var(--accent)}
+#mv-head p.mv-timeline.is-estimated{color:rgba(255,196,120,.78)}
+#mv-head p.mv-timeline.is-estimated::before{background:rgba(255,196,120,.92);box-shadow:0 0 9px rgba(255,196,120,.7)}
 #mv-lyrics{
   position:fixed;right:4vw;bottom:20vh;width:min(600px,45vw);max-height:56vh;
   overflow:auto;padding:20px 18px 30px;display:flex;flex-direction:column;gap:8px;
@@ -193,6 +197,7 @@ body.is-started #mv-cover{opacity:0;visibility:hidden}
   <span class="mv-kicker">LUNAR MUSIC VIDEO</span>
   <h1>{{.Title}}</h1>
   <p>{{.Meta}}</p>
+  <p class="mv-timeline{{if not .TimelineCalibrated}} is-estimated{{end}}">{{if .TimelineCalibrated}}时间轴 · ASR 校准{{else}}时间轴 · 权重估算（未校准）{{end}}</p>
 </header>
 <main id="mv-lyrics" aria-label="歌词">{{range .Lines}}<button type="button" class="mv-line{{if .ShowSection}} is-section{{end}}" data-start="{{.Start}}" data-end="{{.End}}">{{if .ShowSection}}<span class="mv-tag">{{.Section}}</span>{{end}}<span class="mv-text">{{.Text}}</span></button>{{end}}</main>
 
@@ -213,7 +218,7 @@ body.is-started #mv-cover{opacity:0;visibility:hidden}
     <audio id="mv-audio" src="{{.Audio}}" controls preload="metadata"></audio>
     <span id="mv-clock" class="mv-clock">0:00 / {{.DurationText}}</span>
   </div>
-  <p class="mv-note">分镜按歌词行序与音频时长对齐 · {{.ShotCount}} 幅画面 / {{.LineCount}} 行歌词 · 可用「逐句对时」手动校准</p>
+  <p class="mv-note">分镜按歌词行序与歌词时间轴对齐 · {{.ShotCount}} 幅画面 / {{.LineCount}} 行歌词 · 可用「逐句对时」手动校准</p>
 </footer>
 <div id="mv-cover">
   <span class="mv-kicker">LUNAR MUSIC VIDEO</span>

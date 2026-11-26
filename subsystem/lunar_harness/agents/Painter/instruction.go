@@ -6,9 +6,13 @@ import "strings"
 
 // InstructionRequest 交给绘制智能体的结构化绘图需求。
 type InstructionRequest struct {
-	Prompt     string
-	Ratio      string
-	Style      string
+	Prompt string
+	Ratio  string
+	Style  string
+	// Cast 全片人物设定：整部作品共用的角色外观，逐帧绘制都必须沿用
+	Cast string
+	// Previous 上一帧的画面规划：用于承接构图、光色与人物状态
+	Previous   string
 	References []string
 	Change     string
 	Output     string
@@ -26,7 +30,17 @@ func BuildInstruction(req InstructionRequest) string {
 	b.WriteString("有一个绘图任务交给你，必须立即调用绘图工具产出图片。\n\n")
 	b.WriteString("执行纪律：不要询问、不要确认、不要复述画面描述，也不要只回复文字；" +
 		"先调用工具，拿到图片后再用一句话说明结果。禁止把同一段文字重复输出多次。\n\n")
-	b.WriteString("画面描述：")
+	if cast := strings.TrimSpace(req.Cast); cast != "" {
+		b.WriteString("全片人物设定（本帧出场的人物必须严格沿用以下外观，禁止改变发型、瞳色、服装、体态与标志物）：\n")
+		b.WriteString(cast)
+		b.WriteString("\n\n")
+	}
+	if previous := strings.TrimSpace(req.Previous); previous != "" {
+		b.WriteString("上一帧画面（只用于承接构图、光色与人物状态，不要照抄）：\n")
+		b.WriteString(previous)
+		b.WriteString("\n\n")
+	}
+	b.WriteString("本帧画面描述：")
 	b.WriteString(prompt)
 	b.WriteString("\n")
 	if ratio := strings.TrimSpace(req.Ratio); ratio != "" {

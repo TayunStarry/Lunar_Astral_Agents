@@ -21,6 +21,10 @@ const (
 	DefaultASRModel   = "audio_transcriber"
 	DefaultImageModel = "image_generation"
 	DefaultMusicModel = "minimax_music3"
+	// DefaultAlignerModel 歌词强制对齐模型（cpu_align 槽）。
+	DefaultAlignerModel = "lyrics_aligner"
+	// DefaultSeparatorModel 人声分离模型（cpu_separate 槽）。
+	DefaultSeparatorModel = "vocal_separator"
 )
 
 var (
@@ -29,6 +33,7 @@ var (
 	lib      *native.Library
 	imageLib *native.Library
 	musicLib *native.Library
+	alignLib *native.Library
 	ttsLibs  map[string]*native.Library
 	sched    *scheduler.Scheduler
 	stopCh   chan struct{}
@@ -94,7 +99,20 @@ func Init(modelsPath, dllPath string) error {
 			l.Shutdown()
 		}
 	}
-	s, err := scheduler.New(f, lib2, imgLib, musLib, tts)
+	// 对齐 / 人声分离库（DLL6）：CPU 侧能力，与 GPU 槽位无关，
+	// 缺失时只是歌词时间轴退回权重估算，不影响其余功能。
+	var aliLib *native.Library
+	alignDLL := filepath.Join(filepath.Dir(dllPath), "selenode_runtime_6.dll")
+	if _, statErr := os.Stat(alignDLL); statErr == nil {
+		if l, loadErr := native.LoadSecondary(alignDLL); loadErr == nil {
+			if l.Init("{}") == nil && (l.SupportsAlign() || l.SupportsSeparate()) {
+				aliLib = l
+			} else {
+				l.Shutdown()
+			}
+		}
+	}
+	s, err := scheduler.New(f, lib2, imgLib, musLib, aliLib, tts)
 	if err != nil {
 		lib2.Shutdown()
 		if imgLib != nil {
@@ -102,6 +120,9 @@ func Init(modelsPath, dllPath string) error {
 		}
 		if musLib != nil {
 			musLib.Shutdown()
+		}
+		if aliLib != nil {
+			aliLib.Shutdown()
 		}
 		for _, l := range tts {
 			l.Shutdown()
@@ -112,7 +133,7 @@ func Init(modelsPath, dllPath string) error {
 	s.StartIdleUnloader(stop)
 
 	mu.Lock()
-	cfg, lib, imageLib, musicLib, ttsLibs, sched, stopCh = f, lib2, imgLib, musLib, tts, s, stop
+	cfg, lib, imageLib, musicLib, alignLib, ttsLibs, sched, stopCh = f, lib2, imgLib, musLib, aliLib, tts, s, stop
 	mu.Unlock()
 	return nil
 }
@@ -141,10 +162,13 @@ func Shutdown() {
 	if musicLib != nil {
 		musicLib.Shutdown()
 	}
+	if alignLib != nil {
+		alignLib.Shutdown()
+	}
 	for _, l := range ttsLibs {
 		l.Shutdown()
 	}
-	cfg, lib, imageLib, musicLib, ttsLibs, sched = nil, nil, nil, nil, nil, nil
+	cfg, lib, imageLib, musicLib, alignLib, ttsLibs, sched = nil, nil, nil, nil, nil, nil, nil
 }
 
 // Scheduler 返回调度器（未初始化时为 nil）。
@@ -364,6 +388,58 @@ func ImageEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return imageLib != nil
+}
+
+// AlignEnabled 报告歌词强制对齐能力是否可用（selenode_runtime_6 已加载）。
+func AlignEnabled() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return alignLib != nil && alignLib.SupportsAlign()
+}
+
+// SeparateEnabled 报告人声分离能力是否可用。
+func SeparateEnabled() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return alignLib != nil && alignLib.SupportsSeparate()
+}
+
+// Align 执行歌词强制对齐；reqJSON 见原生 ht_align 的请求格式。
+func Align(modelID, reqJSON string) (string, error) {
+	mu.RLock()
+	s, l := sched, alignLib
+	mu.RUnlock()
+	if s == nil || l == nil {
+		return "", fmt.Errorf("歌词对齐引擎未启用")
+	}
+	if modelID == "" {
+		modelID = DefaultAlignerModel
+	}
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return l.Align(h, reqJSON)
+}
+
+// Separate 执行人声分离；reqJSON 需含整曲 WAV 路径。
+func Separate(modelID, reqJSON string) (string, error) {
+	mu.RLock()
+	s, l := sched, alignLib
+	mu.RUnlock()
+	if s == nil || l == nil {
+		return "", fmt.Errorf("人声分离引擎未启用")
+	}
+	if modelID == "" {
+		modelID = DefaultSeparatorModel
+	}
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return l.Separate(h, reqJSON)
 }
 
 // GenerateImage 执行一次图像生成；onProgress 接收进度事件。

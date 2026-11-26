@@ -13,7 +13,7 @@ import (
 )
 
 // embedTexts 批量嵌入（document 语义：裸文本）。
-func (d *Store) embedTexts(ctx context.Context, model string, texts []string) ([][]float32, error) {
+func (d *Store) embedTexts(ctx context.Context, texts []string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -36,8 +36,8 @@ func (d *Store) embedTexts(ctx context.Context, model string, texts []string) ([
 }
 
 // embedText 嵌入单条文本。
-func (d *Store) embedText(ctx context.Context, model, text string) ([]float32, error) {
-	vectors, err := d.embedTexts(ctx, model, []string{text})
+func (d *Store) embedText(ctx context.Context, text string) ([]float32, error) {
+	vectors, err := d.embedTexts(ctx, []string{text})
 	if err != nil {
 		return nil, err
 	}
@@ -48,18 +48,18 @@ func (d *Store) embedText(ctx context.Context, model, text string) ([]float32, e
 const queryInstruction = "Given a web search query, retrieve relevant passages that answer the query"
 
 // embedQuery 嵌入查询文本（query 语义：带检索指令前缀）。
-func (d *Store) embedQuery(ctx context.Context, model, text string) ([]float32, error) {
-	return d.embedText(ctx, model, "Instruct: "+queryInstruction+"\nQuery:"+text)
+func (d *Store) embedQuery(ctx context.Context, text string) ([]float32, error) {
+	return d.embedText(ctx, "Instruct: "+queryInstruction+"\nQuery:"+text)
 }
 
-// EmbedDocuments 用当前嵌入模型嵌入一组文档文本（document 语义）。
+// EmbedDocuments 嵌入一组文档文本（document 语义）。
 func EmbedDocuments(ctx context.Context, texts []string) ([][]float32, error) {
-	return (&Store{}).embedTexts(ctx, currentEmbeddingModel(), texts)
+	return (&Store{}).embedTexts(ctx, texts)
 }
 
 // EmbedQuery 用当前嵌入模型嵌入查询文本（query 语义）。
 func EmbedQuery(ctx context.Context, text string) ([]float32, error) {
-	return (&Store{}).embedQuery(ctx, currentEmbeddingModel(), text)
+	return (&Store{}).embedQuery(ctx, text)
 }
 
 // nowUnix 当前 Unix 秒。

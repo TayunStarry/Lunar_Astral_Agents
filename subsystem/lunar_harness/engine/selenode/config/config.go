@@ -19,6 +19,10 @@ const (
 	KindMusic     = "music"
 	KindImage     = "image"
 	KindTTS       = "tts"
+	// KindAlign 歌词强制对齐（Qwen3-ForcedAligner，CPU）。
+	KindAlign = "align"
+	// KindSeparate 人声分离（Spleeter 2stems，CPU）。
+	KindSeparate = "separate"
 )
 
 // 槽位类型
@@ -27,6 +31,11 @@ const (
 	SlotCPUEmbed    = "cpu_embed"
 	SlotCPUASR      = "cpu_asr"
 	SlotTTS         = "tts"
+	// SlotCPUAlign 强制对齐模型独占的 CPU 槽：常驻内存约 1GB，
+	// 与 ASR 分开，避免对齐时把转写模型挤掉。
+	SlotCPUAlign = "cpu_align"
+	// SlotCPUSeparate 人声分离模型独占的 CPU 槽。
+	SlotCPUSeparate = "cpu_separate"
 )
 
 // 音乐引擎：minimaxmusic.cpp（MiniMax Music 3 / GGML，selenode_runtime_5.dll）。
@@ -151,6 +160,10 @@ type Model struct {
 	Language    string `yaml:"language"`
 	Instruct    string `yaml:"instruct"`
 
+	// 人声分离专属（kind=separate）：model 为人声模型，accompaniment 为伴奏模型，
+	// 两者都是 Spleeter 2stems 的 ONNX 导出。
+	Accompaniment string `yaml:"accompaniment"`
+
 	IdleUnloadSeconds int `yaml:"idle_unload_seconds"`
 }
 
@@ -240,6 +253,10 @@ func applyDefaults(m *Model) {
 			m.Slot = SlotGPUGenerate
 		case KindTTS:
 			m.Slot = SlotTTS
+		case KindAlign:
+			m.Slot = SlotCPUAlign
+		case KindSeparate:
+			m.Slot = SlotCPUSeparate
 		}
 	}
 	if m.Backend == "" {
@@ -249,7 +266,8 @@ func applyDefaults(m *Model) {
 		m.Ctx = 4096
 	}
 	if m.NGL == 0 {
-		if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR {
+		if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR ||
+			m.Slot == SlotCPUAlign || m.Slot == SlotCPUSeparate {
 			m.NGL = 0
 		} else if m.Kind != KindImage && m.Kind != KindTTS {
 			m.NGL = 99
@@ -318,6 +336,9 @@ func applyDefaults(m *Model) {
 			m.IdleUnloadSeconds = 300
 		} else if m.Slot == SlotGPUGenerate {
 			m.IdleUnloadSeconds = 900
+		} else if m.Kind == KindAlign || m.Kind == KindSeparate {
+			// 对齐器常驻约 1GB 内存，空闲 15 分钟后卸载。
+			m.IdleUnloadSeconds = 900
 		}
 	}
 	if m.Model != "" {
@@ -327,12 +348,13 @@ func applyDefaults(m *Model) {
 
 func validate(m *Model) error {
 	switch m.Kind {
-	case KindLLM, KindVLM, KindEmbedding, KindASR, KindMusic, KindImage, KindTTS:
+	case KindLLM, KindVLM, KindEmbedding, KindASR, KindMusic, KindImage, KindTTS,
+		KindAlign, KindSeparate:
 	default:
 		return fmt.Errorf("未知 kind: %s", m.Kind)
 	}
 	switch m.Slot {
-	case SlotGPUGenerate, SlotCPUEmbed, SlotCPUASR, SlotTTS:
+	case SlotGPUGenerate, SlotCPUEmbed, SlotCPUASR, SlotTTS, SlotCPUAlign, SlotCPUSeparate:
 	default:
 		return fmt.Errorf("未知 slot: %s", m.Slot)
 	}
@@ -405,8 +427,19 @@ func validate(m *Model) error {
 			return fmt.Errorf("max_batch 必须 ≥ 1")
 		}
 	}
+	if m.Kind == KindSeparate {
+		if m.Accompaniment == "" {
+			return fmt.Errorf("缺少 accompaniment 权重")
+		}
+	}
+	if m.Kind == KindAlign || m.Kind == KindSeparate {
+		if m.Threads <= 0 {
+			m.Threads = 4
+		}
+	}
 	// CPU 槽位强制不走 GPU
-	if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR {
+	if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR ||
+		m.Slot == SlotCPUAlign || m.Slot == SlotCPUSeparate {
 		m.NGL = 0
 		if m.Backend == BackendAuto {
 			m.Backend = BackendCPU

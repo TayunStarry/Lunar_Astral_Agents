@@ -81,6 +81,8 @@ const (
 	NameMemoryFuser = "记忆融合"
 	// NameAudioTranscriber 语音转写
 	NameAudioTranscriber = "语音转写"
+	// NameAudioAligner 音频对齐
+	NameAudioAligner = "音频对齐"
 	// NameDiaryWriter 日记书写
 	NameDiaryWriter = "日记书写"
 	// NameMemoryCondenser 记忆精简
@@ -138,6 +140,7 @@ var DisplayNames = map[string]string{
 	"memory_tagger":     NameMemoryTagger,
 	"memory_fuser":      NameMemoryFuser,
 	"audio_transcriber": NameAudioTranscriber,
+	"audio_aligner":     NameAudioAligner,
 	"diary_writer":      NameDiaryWriter,
 	"memory_condenser":  NameMemoryCondenser,
 	"life_chooser":      NameLifeChooser,

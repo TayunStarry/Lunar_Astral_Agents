@@ -49,7 +49,7 @@ func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing bool) (Rebuil
 			if len(texts) == 0 {
 				continue
 			}
-			embedded, err := d.embedTexts(ctx, report.Model, texts)
+			embedded, err := d.embedTexts(ctx, texts)
 			if err != nil {
 				report.Failed += len(texts)
 				logger.Warn("FileManager", "[记忆] 分区 %s 向量重建失败（保留旧向量）: %v", name, err)

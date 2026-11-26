@@ -2,8 +2,9 @@ package Musician
 
 // plan.go 创作蓝图：解析模型输出、兜底方案、歌词分行与时间轴对齐。
 //
-// 时间轴不依赖模型给出时间戳：以「歌词行序 + 每行字词权重 + 器乐段权重」
-// 把整曲时长按比例分配。分镜只绑定歌词正文行号，页面播放到该行才切换画面，
+// 时间轴不依赖模型给出时间戳：先用 ASR 校准每行真实起唱点与演唱结束，
+// 校准不可用时退回「歌词行序 + 每行字词权重」的比例分配。
+// 分镜只绑定歌词正文行号，页面播放到该行才切换画面，
 // 因此分镜与歌词位置一一对应，不会随机轮播。
 
 import (
@@ -123,13 +124,34 @@ func normalizePlan(plan mvPlan, instruction string) mvPlan {
 		plan.Summary = "为这段需求写下的一首歌"
 	}
 
-	// 只有完整 MV 才需要分镜；纯演唱与纯音乐一律不绘制画面。
+	// 只有完整 MV 才需要人设与分镜；纯演唱与纯音乐一律不绘制画面。
 	if plan.Mode == modeMV {
+		plan.Cast = normalizeCast(plan.Cast)
 		plan.Shots = normalizeShots(plan.Shots, plan, len(plan.Lines))
 	} else {
+		plan.Cast = nil
 		plan.Shots = nil
 	}
 	return plan
+}
+
+// normalizeCast 清洗全片人物设定：去空、去重并保持模型给出的顺序。
+func normalizeCast(raw []CastMember) []CastMember {
+	out := make([]CastMember, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		name := strings.TrimSpace(item.Name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, CastMember{
+			Name: name,
+			Role: strings.TrimSpace(item.Role),
+			Look: strings.TrimSpace(item.Look),
+		})
+	}
+	return out
 }
 
 // normalizeMode 确定创作形态：模型显式给出时以模型为准，
@@ -369,10 +391,9 @@ func applyAlignedTimeline(lines []lyricLine, starts []float64, vocalEnd float64)
 
 // buildTimeline 按歌词字词权重把整曲时长分配给每一行。
 //
-// 曾经的「固定器乐段秒数」与 ASR 校准都已移除：两者都是对演唱结构的猜测，
-// 一旦估错就整段错位，而且用户无法纠正。现在默认只做均匀权重分配，
-// 真实起点由 MV 页面里的逐句对时面板手动微调。
-func buildTimeline(lines []lyricLine, _tail, duration float64) {
+// 这是校准失败时的兜底：ASR 校准成功时由 applyAlignedTimeline 覆盖。
+// 页面仍保留「逐句对时」面板，用户可手动微调真实起唱点。
+func buildTimeline(lines []lyricLine, duration float64) {
 	if duration <= 0 || len(lines) == 0 {
 		return
 	}

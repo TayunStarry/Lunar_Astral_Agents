@@ -2,7 +2,58 @@ package memory
 
 // variable.go 记忆库常量与全局实例。
 
-import "sync"
+import (
+	"errors"
+	"sync"
+)
+
+const (
+	// EmojiFolderRel 表情包本体目录（相对 LocalDir）。
+	EmojiFolderRel = "multimedia/memory/表情包"
+	// emojiCandidateFile 候选队列文件名（记忆库根目录下的运行状态，不属于任何分区）。
+	emojiCandidateFile = "emoji_candidates.json"
+
+	// MemeTrimSampleSize 每轮模因剪裁随机抽取的记忆向量数。
+	MemeTrimSampleSize = 1000
+	// MemeTrimMinLibrary 表情包库低于此规模时只处理新增入库、不执行清理。
+	MemeTrimMinLibrary = 60
+	// MemeTrimMaxRemoveRatio 单次淘汰数量上限（占整体表情包库比例）。
+	MemeTrimMaxRemoveRatio = 0.30
+	// MemeTrimScoreFloor 低于该分数才具备淘汰资格（命中率过低 / 体积或画幅过大）。
+	MemeTrimScoreFloor = 0.45
+	// MemeTrimGapRatio 末尾淘汰所需的评分断档比例：断档后的分数至少高出这么多。
+	MemeTrimGapRatio = 0.25
+)
+
+const (
+	// memeHitThreshold 记忆向量与该表情包向量视为「命中」的余弦阈值。
+	memeHitThreshold = 0.62
+	// memeHitSaturation 命中数达到该值即视为满命中率。
+	memeHitSaturation = 3
+	// memeAdmitSimilarity 新候选与既有记忆的最近邻相似度下限；更低视为无价值不入库。
+	memeAdmitSimilarity = 0.45
+)
+
+// 静态图与多帧图的两套判定标准（画幅、体积）。多帧图不套用静态图标准。
+const (
+	// staticWarnSide 静态图长边警戒值（像素）
+	staticWarnSide = 640
+	// staticHardSide 静态图长边硬上限（像素）
+	staticHardSide = 1280
+	// staticWarnBytes 静态图体积警戒值
+	staticWarnBytes = 512 << 10
+	// staticHardBytes 静态图体积硬上限
+	staticHardBytes = 2 << 20
+
+	// animatedWarnSide 多帧图长边警戒值
+	animatedWarnSide = 960
+	// animatedHardSide 多帧图长边硬上限
+	animatedHardSide = 1600
+	// animatedWarnBytes 多帧图体积警戒值
+	animatedWarnBytes = 3 << 20
+	// animatedHardBytes 多帧图体积硬上限
+	animatedHardBytes = 12 << 20
+)
 
 const (
 	// TopKDefault 查询接口的默认总额度。
@@ -88,3 +139,6 @@ var (
 	globalStore *Store
 	globalMu    sync.Mutex
 )
+
+// ErrEmojiIrrelevant 候选描述与既有记忆毫无关联，判定为无价值、不入库。
+var ErrEmojiIrrelevant = errors.New("表情包候选与既有记忆无关")

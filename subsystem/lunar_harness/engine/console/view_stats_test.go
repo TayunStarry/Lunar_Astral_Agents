@@ -55,8 +55,8 @@ func TestStatsHotkeyRelaunchFrontend(t *testing.T) {
 	}
 }
 
-// TestStatsBuildVersionInTitle 构建版本放在概览标题右段：完整可读，且不再占用数值网格。
-func TestStatsBuildVersionInTitle(t *testing.T) {
+// TestStatsBuildVersionInSystemParams 构建版本放在系统参数列最下方：完整可读，且不进数值网格。
+func TestStatsBuildVersionInSystemParams(t *testing.T) {
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
 
@@ -69,11 +69,45 @@ func TestStatsBuildVersionInTitle(t *testing.T) {
 		t.Fatalf("构建版本应完整显示:\n%s", out)
 	}
 
-	overview := strings.Join(m.statsOverviewBody(120, m.stats.snap), "\n")
-	for _, banned := range []string{"前端群聊", "在线", "构建"} {
-		if strings.Contains(overview, banned) {
-			t.Fatalf("概览不应再出现 %q（前端状态只保留在前端窗口面板）:\n%s", banned, overview)
+	body := strings.Join(statsSystemBody(120, m.stats.snap), "\n")
+	for _, banned := range []string{"前端群聊", "在线"} {
+		if strings.Contains(body, banned) {
+			t.Fatalf("系统参数不应出现 %q（前端状态只保留在前端群聊入口）:\n%s", banned, body)
 		}
+	}
+}
+
+// TestStatsSystemParamsOrder 系统参数列自上而下：进程健康度 → 调用规模 → 输入 / 输出明细 → 构建版本。
+func TestStatsSystemParamsOrder(t *testing.T) {
+	m := newAppModel()
+	m.width, m.height = 140, 40
+	m.screen = screenStats
+	m.stats.snap.BuildVersion = "v26.1122.1230"
+	out := m.View()
+	if strings.Contains(out, "概览") {
+		t.Fatalf("概览通栏应已并入系统参数:\n%s", out)
+	}
+	if !strings.Contains(out, "系统参数") {
+		t.Fatalf("缺少系统参数面板:\n%s", out)
+	}
+
+	body := strings.Join(statsSystemBody(120, m.stats.snap), "\n")
+	prev := -1
+	for _, label := range []string{
+		"运行", "CPU", "内存", "可用", "Go 堆", "协程",
+		"调用次数", "调用总量", "平均消耗",
+		"总输入量", "输入速度", "峰值输入", "平均输入",
+		"总输出量", "输出速度", "峰值输出", "平均输出",
+		"构建 v26.1122.1230",
+	} {
+		idx := strings.Index(body, label)
+		if idx < 0 {
+			t.Fatalf("系统参数缺少 %q:\n%s", label, body)
+		}
+		if idx < prev {
+			t.Fatalf("%q 应排在上一项之后:\n%s", label, body)
+		}
+		prev = idx
 	}
 }
 

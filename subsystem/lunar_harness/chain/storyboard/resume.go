@@ -148,7 +148,7 @@ func restoreResearch(stored persistedResearch) researchState {
 
 // snapshotPlan 分镜计划转落盘形式。
 func snapshotPlan(plan storyboardPlan) persistedPlan {
-	out := persistedPlan{Title: plan.Title, Style: plan.Style}
+	out := persistedPlan{Title: plan.Title, Style: plan.Style, Cast: plan.Cast}
 	for index, shot := range plan.Shots {
 		shotIndex := shot.Index
 		if shotIndex <= 0 {
@@ -170,7 +170,7 @@ func snapshotPlan(plan storyboardPlan) persistedPlan {
 
 // restorePlan 还原分镜计划。
 func restorePlan(stored persistedPlan) storyboardPlan {
-	out := storyboardPlan{Title: stored.Title, Style: stored.Style}
+	out := storyboardPlan{Title: stored.Title, Style: stored.Style, Cast: stored.Cast}
 	for index, shot := range stored.Shots {
 		shotIndex := shot.Index
 		if shotIndex <= 0 {

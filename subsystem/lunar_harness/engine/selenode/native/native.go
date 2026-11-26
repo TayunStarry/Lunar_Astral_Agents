@@ -72,6 +72,8 @@ type Library struct {
 	speechSynth   *windows.LazyProc
 	speechLangs   *windows.LazyProc
 	speechVersion *windows.LazyProc
+	align         *windows.LazyProc
+	separate      *windows.LazyProc
 
 	cbMu     sync.Map // uint32 -> EventFunc
 	cbSeq    atomic.Uint32
@@ -189,6 +191,8 @@ func (l *Library) bind() error {
 		{"ht_speech_synthesize", &l.speechSynth},
 		{"ht_speech_languages", &l.speechLangs},
 		{"ht_speech_version", &l.speechVersion},
+		{"ht_align", &l.align},
+		{"ht_separate", &l.separate},
 	}
 	for _, d := range optional {
 		proc := lazy.NewProc(d.name)
@@ -210,6 +214,12 @@ func (l *Library) SupportsSpeech() bool { return l.speechSynth != nil }
 
 // SupportsMusic 报告该库是否提供音乐生成能力。
 func (l *Library) SupportsMusic() bool { return l.musicGen != nil }
+
+// SupportsAlign 报告该库是否提供歌词强制对齐能力。
+func (l *Library) SupportsAlign() bool { return l.align != nil }
+
+// SupportsSeparate 报告该库是否提供人声分离能力。
+func (l *Library) SupportsSeparate() bool { return l.separate != nil }
 
 // Path 返回库文件绝对路径。
 func (l *Library) Path() string { return l.path }
@@ -351,6 +361,40 @@ func (l *Library) Transcribe(h Handle, reqJSON string) (string, error) {
 	}
 	var out *byte
 	rc, _, _ := l.transcribe.Call(uintptr(h), uintptr(unsafe.Pointer(cj)), uintptr(unsafe.Pointer(&out)))
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// Align 歌词强制对齐：输入 16kHz 单声道 float32 与逐字文本，返回词级时间戳。
+func (l *Library) Align(h Handle, reqJSON string) (string, error) {
+	if l.align == nil {
+		return "", fmt.Errorf("当前原生库不支持歌词强制对齐")
+	}
+	cj, err := windows.BytePtrFromString(reqJSON)
+	if err != nil {
+		return "", err
+	}
+	var out *byte
+	rc, _, _ := l.align.Call(uintptr(h), uintptr(unsafe.Pointer(cj)), uintptr(unsafe.Pointer(&out)))
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// Separate 人声分离：输入整曲 WAV 路径，返回 16kHz 单声道 float32。
+func (l *Library) Separate(h Handle, reqJSON string) (string, error) {
+	if l.separate == nil {
+		return "", fmt.Errorf("当前原生库不支持人声分离")
+	}
+	cj, err := windows.BytePtrFromString(reqJSON)
+	if err != nil {
+		return "", err
+	}
+	var out *byte
+	rc, _, _ := l.separate.Call(uintptr(h), uintptr(unsafe.Pointer(cj)), uintptr(unsafe.Pointer(&out)))
 	if rc != OK {
 		return "", l.err(rc)
 	}

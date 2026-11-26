@@ -93,6 +93,28 @@ models:
   ngl: 0
   reasoning: off
 
+# 歌词强制对齐（selenode_runtime_6.dll / Qwen3-ForcedAligner-0.6B-Q8_0 / GGML）。
+# 非自回归：文本里每个字的 [time] 槽位一次前向预测时间，不需要逐 token 解码。
+# 只走 CPU，常驻内存约 1GB，单独占 cpu_align 槽位。
+- id: lyrics_aligner
+  kind: align
+  slot: cpu_align
+  backend: cpu
+  model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
+  idle_unload_seconds: 900
+
+# 人声分离（selenode_runtime_6.dll / Spleeter 2stems fp16 / ONNX Runtime）。
+# model 是人声模型，accompaniment 是伴奏模型；两者都参与 Wiener 掩码计算。
+# CPU 上 66 秒歌曲约 2 秒，单独占 cpu_separate 槽位。
+- id: vocal_separator
+  kind: separate
+  slot: cpu_separate
+  backend: cpu
+  model: ./local_data/models/vocal_separator/vocals.fp16.onnx
+  accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
+  threads: 4
+  idle_unload_seconds: 900
+
 - id: image_generation
   kind: image
   slot: gpu_generate

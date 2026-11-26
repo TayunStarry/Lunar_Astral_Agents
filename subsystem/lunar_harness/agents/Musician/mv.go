@@ -5,7 +5,8 @@ package Musician
 // 组成方式：
 //   - 背景是分镜图片，按「歌词正文行号」绑定；
 //   - 播放位置进入某一行歌词时，高亮该行并切到该行所属的分镜；
-//   - 歌词行的时间由整曲实际时长按字词权重分配，分镜不会随机轮播；
+//   - 歌词行的时间优先由 ASR 校准真实演唱起点，校准不可用时退回字词权重估算，
+//     页面会标注时间轴是否已校准，并保留「逐句对时」面板供手动修正；
 //   - 页面只引用相对路径的图片与音频，不依赖任何外部 CDN。
 //
 // 图片在 multimedia/generated/<标题>/，音频在 audios/generated/<标题>/，
@@ -13,6 +14,7 @@ package Musician
 // 因此相对路径固定为 ../../multimedia/generated/<标题>/... 与 ../../audios/generated/<标题>/...
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"os"
@@ -25,6 +27,8 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/file/FileEditor"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/musicgen"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
@@ -81,19 +85,30 @@ type mvPage struct {
 	ShotCount int
 	// LineCount 歌词行数
 	LineCount int
+	// TimelineCalibrated 时间轴是否已用 ASR 校准
+	TimelineCalibrated bool
 }
 
 // writeMV 生成并写入 MV 页面。
-func writeMV(plan mvPlan, audio musicgen.Result, shots []paintedShot, folder string) (docResult, error) {
+func writeMV(ctx context.Context, plan mvPlan, audio musicgen.Result, shots []paintedShot, folder string) (docResult, error) {
 	duration := audio.Duration
 	if duration <= 0 {
 		duration = plan.Duration
 	}
-	// 时间轴只按歌词字词权重分配（不跑 ASR、不猜器乐段固定秒数）。
-	// 页面提供逐句手动对时面板，实际演唱起点由用户微调，避免机器判定与真实演唱错位。
-	buildTimeline(plan.Lines, 0, duration)
+	// 时间轴用强制对齐拿真实起唱点：整曲 + 逐字文本一次前向，
+	// 人声分离只用于定位人声区间并校正首行。对齐不可用时退回字词权重估算，
+	// 页面标注「未校准」，用户仍可在「逐句对时」面板里手动修正。
+	calibrated := false
+	if starts, vocalEnd, ok := lyricsync.Align(ctx, audio.TrackPath, lyricTexts(plan.Lines)); ok {
+		applyAlignedTimeline(plan.Lines, starts, vocalEnd)
+		calibrated = true
+		logger.Info(module, "["+roleLabel+"] 歌词时间轴已校准：首行 %.2fs，演唱结束 %.2fs", starts[0], vocalEnd)
+	} else {
+		buildTimeline(plan.Lines, duration)
+		logger.Warn(module, "["+roleLabel+"] 歌词时间轴未校准，退回按字词权重估算")
+	}
 
-	page, err := buildMVPage(plan, audio, shots, duration)
+	page, err := buildMVPage(plan, audio, shots, duration, calibrated)
 	if err != nil {
 		return docResult{}, err
 	}
@@ -118,7 +133,7 @@ func writeMV(plan mvPlan, audio musicgen.Result, shots []paintedShot, folder str
 }
 
 // buildMVPage 解析图片与音频的相对链接，组装模板数据。
-func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, duration float64) (mvPage, error) {
+func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, duration float64, calibrated bool) (mvPage, error) {
 	audioSrc, err := audioLink(docRootRel, audio)
 	if err != nil {
 		return mvPage{}, err
@@ -144,15 +159,16 @@ func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, durati
 	}
 
 	return mvPage{
-		Title:        plan.Title,
-		Meta:         describePlan(plan, duration, len(shotViews)),
-		Audio:        audioSrc,
-		DurationText: formatDuration(duration),
-		Seconds:      strconv.FormatFloat(duration, 'f', 2, 64),
-		Lines:        lineViews,
-		Shots:        shotViews,
-		ShotCount:    len(shotViews),
-		LineCount:    len(lineViews),
+		Title:              plan.Title,
+		Meta:               describePlan(plan, duration, len(shotViews)),
+		Audio:              audioSrc,
+		DurationText:       formatDuration(duration),
+		Seconds:            strconv.FormatFloat(duration, 'f', 2, 64),
+		Lines:              lineViews,
+		Shots:              shotViews,
+		ShotCount:          len(shotViews),
+		LineCount:          len(lineViews),
+		TimelineCalibrated: calibrated,
 	}, nil
 }
 

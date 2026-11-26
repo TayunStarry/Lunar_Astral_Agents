@@ -408,6 +408,8 @@ func advancePaintShot(ctx context.Context, taskID string) {
 	}
 	shot := state.plan.Shots[index]
 	outputFolder := state.outputFolder
+	cast := state.plan.Cast
+	previous := previousShotContext(state.plan, index)
 	state.shots[index].Status = shotDrawing
 	state.shots[index].Error = ""
 	state.shots[index].VoiceStatus = voicePending
@@ -427,7 +429,7 @@ func advancePaintShot(ctx context.Context, taskID string) {
 	taskMu.Unlock()
 	defer cancel()
 
-	result, paintErr := paintShot(stepCtx, shot, outputFolder)
+	result, paintErr := paintShot(stepCtx, shot, cast, previous, outputFolder)
 
 	taskMu.Lock()
 	state, ok = tasks[taskID]

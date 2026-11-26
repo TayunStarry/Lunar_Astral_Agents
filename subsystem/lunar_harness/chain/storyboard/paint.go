@@ -11,8 +11,30 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
+// previousShotContext 上一镜的画面规划；第一镜或规划为空时返回空串。
+func previousShotContext(plan storyboardPlan, index int) string {
+	if index <= 0 || index > len(plan.Shots) {
+		return ""
+	}
+	previous := plan.Shots[index-1]
+	title := strings.TrimSpace(previous.Scene)
+	if act := strings.TrimSpace(previous.Act); act != "" {
+		title = strings.TrimSpace(act + " · " + title)
+	}
+	prompt := strings.TrimSpace(previous.Prompt)
+	if title == "" {
+		return prompt
+	}
+	if prompt == "" {
+		return title
+	}
+	return title + "：" + prompt
+}
+
 // paintShot 绘制单个分镜，失败时按上限重试；返回最后一次失败原因。
-func paintShot(ctx context.Context, shot plannedShot, outputFolder string) (PaintResult, error) {
+// cast 为全片人物设定，previous 为上一帧的画面规划：两者原样交给绘制智能体，
+// 让它在同一支作品里沿用同一套人物与画面走向，而不是每帧重新即兴。
+func paintShot(ctx context.Context, shot plannedShot, cast []CastMember, previous, outputFolder string) (PaintResult, error) {
 	if PaintHook == nil {
 		return PaintResult{}, fmt.Errorf("图片绘制智能体未接入，无法执行绘制")
 	}
@@ -23,9 +45,11 @@ func paintShot(ctx context.Context, shot plannedShot, outputFolder string) (Pain
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, shotPaintTimeout)
 		result, err := PaintHook(attemptCtx, PaintRequest{
-			Prompt: shot.Prompt,
-			Ratio:  shot.Ratio,
-			Style:  shot.Style,
+			Prompt:   shot.Prompt,
+			Ratio:    shot.Ratio,
+			Style:    shot.Style,
+			Cast:     cast,
+			Previous: previous,
 			Task: fmt.Sprintf("演绎链第 %d 镜（%s）。本任务优先纯文生图：请尽量不使用图生图，"+
 				"不要沿用上一镜或历史画作，按本镜画面描述独立生成。", shot.Index, shot.Scene),
 			Output:       "演绎项目图片目录，完成后回复资源句柄",

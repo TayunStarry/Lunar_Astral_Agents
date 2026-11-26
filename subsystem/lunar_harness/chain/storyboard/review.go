@@ -92,7 +92,7 @@ func ConfirmTask(taskID, title string, input []ReviewShot) (TaskView, error) {
 		viewTitle = state.plan.Title
 	}
 
-	state.plan = storyboardPlan{Title: viewTitle, Style: style, Shots: fillMissingPrompts(planShots)}
+	state.plan = storyboardPlan{Title: viewTitle, Style: style, Cast: state.plan.Cast, Shots: fillMissingPrompts(planShots)}
 	state.outputFolder = strings.TrimSpace(state.req.OutputFolder)
 	if state.outputFolder == "" {
 		state.outputFolder = prepareOutputFolder(viewTitle)

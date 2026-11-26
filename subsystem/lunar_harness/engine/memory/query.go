@@ -221,7 +221,7 @@ func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query 
 	if limit <= 0 || len(candidates) == 0 || strings.TrimSpace(query) == "" {
 		return nil
 	}
-	if vector, err := d.embedQuery(ctx, currentEmbeddingModel(), query); err == nil {
+	if vector, err := d.embedQuery(ctx, query); err == nil {
 		return rankByVector(candidates, vector, limit)
 	}
 	return rankByKeyword(candidates, query, limit)

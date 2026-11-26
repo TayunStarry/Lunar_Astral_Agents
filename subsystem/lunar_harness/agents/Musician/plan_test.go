@@ -31,7 +31,8 @@ func TestParseLyricsSectionsAndLines(t *testing.T) {
 // TestBuildTimelineMonotonic 时间是按行序分配的，开始结束必须递增且落在整曲时长内。
 func TestBuildTimelineMonotonic(t *testing.T) {
 	lines, tail := parseLyrics("[verse]\n月光落下\n风吹开旧信\n[chorus]\n星海替我回答\n")
-	buildTimeline(lines, tail, 60)
+	var _ float64 = tail
+	buildTimeline(lines, 60)
 
 	previous := 0.0
 	for _, line := range lines {

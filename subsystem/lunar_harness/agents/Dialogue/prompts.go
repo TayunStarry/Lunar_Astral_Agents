@@ -24,6 +24,7 @@ func SystemPrompt(lunarAppearance, crystalAppearance string) string {
 	}
 	prompt := strings.ReplaceAll(string(raw), "{lunar-appearance}", lunarAppearance)
 	prompt = strings.ReplaceAll(prompt, "{crystal-appearance}", crystalAppearance)
+	prompt = strings.ReplaceAll(prompt, "{yutong-appearance}", Painter.YutongAppearance())
 	return applyFriendsAppearance(prompt)
 }
 

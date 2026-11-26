@@ -36,6 +36,7 @@ type Scheduler struct {
 	lib      *native.Library
 	imageLib *native.Library
 	musicLib *native.Library
+	alignLib *native.Library
 	ttsLibs  map[string]*native.Library
 	models   map[string]hconfig.Model
 
@@ -47,7 +48,8 @@ type Scheduler struct {
 // ttsLibs 按 engine 名（qwen/omnivoice/gpt_sovits）索引语音原生库；
 // musicLib 是 minimaxmusic.cpp（selenode_runtime_5），与图像库一样承载
 // gpu_generate 槽位的模型，靠槽位锁与主推理互斥。
-func New(f *hconfig.File, lib, imageLib, musicLib *native.Library,
+// alignLib 是 selenode_runtime_6，承载 cpu_align / cpu_separate 槽位的模型。
+func New(f *hconfig.File, lib, imageLib, musicLib, alignLib *native.Library,
 	ttsLibs map[string]*native.Library) (*Scheduler, error) {
 	if f == nil {
 		return nil, fmt.Errorf("模型配置为空")
@@ -60,6 +62,7 @@ func New(f *hconfig.File, lib, imageLib, musicLib *native.Library,
 		lib:      lib,
 		imageLib: imageLib,
 		musicLib: musicLib,
+		alignLib: alignLib,
 		ttsLibs:  ttsLibs,
 		models:   models,
 		slots:    make(map[string]*slot),
@@ -76,6 +79,8 @@ func (s *Scheduler) libFor(m hconfig.Model) *native.Library {
 		return s.musicLib
 	case hconfig.KindTTS:
 		return s.ttsLibs[m.Engine]
+	case hconfig.KindAlign, hconfig.KindSeparate:
+		return s.alignLib
 	default:
 		return s.lib
 	}
@@ -253,7 +258,8 @@ type SlotStatus struct {
 
 // Status 返回全部槽位状态。
 func (s *Scheduler) Status() []SlotStatus {
-	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUEmbed, hconfig.SlotCPUASR, hconfig.SlotTTS}
+	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUEmbed, hconfig.SlotCPUASR,
+		hconfig.SlotTTS, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate}
 	out := make([]SlotStatus, 0, len(names))
 	for _, name := range names {
 		sl := s.slotFor(name)
@@ -288,7 +294,8 @@ func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
 }
 
 func (s *Scheduler) unloadIdle() {
-	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS} {
+	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS,
+		hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate} {
 		sl := s.slotFor(name)
 		if !sl.mu.TryLock() {
 			continue
@@ -416,6 +423,17 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["max_batch"] = m.MaxBatch
 		p["use_fa"] = m.UseFA
 		p["keep_loaded"] = m.KeepLoaded
+	}
+	// 歌词对齐 / 人声分离（selenode_runtime_6）：原生按 kind 分派，
+	// 对齐只接 model_path，分离再接 accompaniment。
+	if m.Kind == hconfig.KindAlign {
+		p["kind"] = "align"
+		p["model_path"] = m.Model
+	}
+	if m.Kind == hconfig.KindSeparate {
+		p["kind"] = "separate"
+		p["vocals"] = m.Model
+		p["accompaniment"] = m.Accompaniment
 	}
 	b, err := json.Marshal(p)
 	if err != nil {

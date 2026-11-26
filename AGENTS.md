@@ -23,8 +23,8 @@
 ### 月枢统一推理架构（Selenode Unified Inference Runtime）
 
 - 统一推理模块位于 `subsystem/lunar_harness/engine/selenode/`，一个进程内后端承载 LLM / VLM / ASR / 嵌入 / 图像与三套 TTS。
-- 原生层按序号产出 `local_data/engine/selenode_runtime_<序号>.dll`：1 对话、2 图像、3 Qwen3-TTS、4 OmniVoice、5 MiniMax Music 3（音乐）、9 GPT-SoVITS；对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI。1~5 为 GGML 体系，9 为 ONNX Runtime 体系（序号隔开，避免与 GGML 项目抢连续位）。
-- 所有 CMake 构建树收敛到 `engine/selenode/build/`（`ggml`、`out`、`out_image`、`out_qwen_tts`、`out_omnivoice_tts`、`out_gpt_sovits`、`onnxruntime`）；单个库的增量构建运行对应 `build_*.ps1`。
+- 原生层按序号产出 `local_data/engine/selenode_runtime_<序号>.dll`：1 对话、2 图像、3 Qwen3-TTS、4 OmniVoice、5 MiniMax Music 3（音乐）、6 歌词强制对齐与人声分离、9 GPT-SoVITS；对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI。1~5 为 GGML 体系，6 为 GGML（对齐）+ ONNX Runtime（分离）混合，9 为 ONNX Runtime 体系（序号隔开，避免与 GGML 项目抢连续位）。
+- 所有 CMake 构建树收敛到 `engine/selenode/build/`（`ggml`、`out`、`out_image`、`out_qwen_tts`、`out_omnivoice_tts`、`out_aligner`、`out_gpt_sovits`、`onnxruntime`）；单个库的增量构建运行对应 `build_*.ps1`。
 
 ### KV 上下文驻留
 

@@ -253,7 +253,7 @@ func (s *session) handlePortrait(args map[string]any) string {
 }
 
 func (s *session) portraitPreset(args map[string]any) PortraitPreset {
-	raw := strings.TrimSpace(stringArg(args, "character"))
+	raw := canonicalCharacterName(stringArg(args, "character"))
 	chibi := boolArg(args, "chibi")
 	defaultRatioValue := defaultRatio
 	if !chibi {
@@ -266,6 +266,9 @@ func (s *session) portraitPreset(args map[string]any) PortraitPreset {
 		if raw == "月华" {
 			template = pick(chibi, templates["chibiSelf"], templates["fullSelf"])
 			label = "月华" + map[bool]string{true: "Q版", false: "全尺寸"}[chibi] + "自画像"
+		}
+		if raw == "语瞳" {
+			template = pick(chibi, templates["yutongChibi"], templates["yutongFull"])
 		}
 		return PortraitPreset{Kind: raw, Chibi: chibi, Label: label, Template: template, Base: profile.Appearance, Outfit: characterOutfit(profile.CustomCharacterProfile, chibi), Gender: "女孩", DefaultRatio: defaultRatioValue}
 	}
@@ -362,7 +365,7 @@ func (s *session) handleCreateCharacter(args map[string]any) string {
 	if appearance == "" {
 		return "创建角色失败：appearance 不能为空"
 	}
-	if name == "月华" || name == "琉璃" || name == "通用-女" || name == "通用-男" {
+	if name == "月华" || name == "琉璃" || name == "语瞳" || name == "瞳瞳" || name == "通用-女" || name == "通用-男" {
 		return "创建角色失败：「" + name + "」是内置角色名，请换一个名字"
 	}
 	existed := false
@@ -543,7 +546,7 @@ func normalizeGroupRoles(roles []string) []string {
 	result := make([]string, 0, len(roles))
 	seen := map[string]bool{}
 	for _, role := range roles {
-		value := strings.TrimSpace(role)
+		value := canonicalCharacterName(role)
 		if value == "" || seen[value] {
 			continue
 		}

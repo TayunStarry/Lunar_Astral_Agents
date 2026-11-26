@@ -12,6 +12,11 @@ func Appearances() (lunar, crystal string) {
 	return library.Builtin["月华"].Look(false), library.Builtin["琉璃"].Look(false)
 }
 
+// YutongAppearance 返回内置角色语瞳的完整外观（基础外观 + 默认服装），对话者提示词复用。
+func YutongAppearance() string {
+	return newPromptLibrary().Builtin["语瞳"].Look(false)
+}
+
 // newPromptLibrary 读取并构建绘制者提示词库。
 func newPromptLibrary() *PromptLibrary {
 	common := loadDocument(commonPromptPath)
@@ -34,6 +39,10 @@ func newPromptLibrary() *PromptLibrary {
 	library.Templates["defaultOutfitFull"] = characters.text("月华/默认服装-全尺寸")
 	library.Templates["crystalOutfitFull"] = characters.text("琉璃/默认服装-全尺寸")
 	library.Templates["crystalOutfitChibi"] = characters.text("琉璃/默认服装-Q版")
+	library.Templates["yutongFull"] = characters.text("语瞳/立绘-全尺寸")
+	library.Templates["yutongChibi"] = characters.text("语瞳/立绘-Q版")
+	library.Templates["yutongOutfitFull"] = characters.text("语瞳/默认服装-全尺寸")
+	library.Templates["yutongOutfitChibi"] = characters.text("语瞳/默认服装-Q版")
 	library.Templates["defaultNegative"] = common.text("默认负面提示词")
 	library.Templates["groupPhoto"] = common.text("合照模板")
 	library.Builtin["月华"] = CharacterProfile{
@@ -56,6 +65,16 @@ func newPromptLibrary() *PromptLibrary {
 		},
 		Builtin: true,
 	}
+	library.Builtin["语瞳"] = CharacterProfile{
+		CustomCharacterProfile: CustomCharacterProfile{
+			Name:        "语瞳",
+			Gender:      "女",
+			Appearance:  characters.text("语瞳/基础外观"),
+			OutfitFull:  library.Templates["yutongOutfitFull"],
+			OutfitChibi: library.Templates["yutongOutfitChibi"],
+		},
+		Builtin: true,
+	}
 	return library
 }
 
@@ -66,7 +85,8 @@ func systemPrompt(library *PromptLibrary) string {
 		return ""
 	}
 	prompt := strings.ReplaceAll(raw, "{lunar-appearance}", library.Builtin["月华"].Look(false))
-	return strings.ReplaceAll(prompt, "{crystal-appearance}", library.Builtin["琉璃"].Look(false))
+	prompt = strings.ReplaceAll(prompt, "{crystal-appearance}", library.Builtin["琉璃"].Look(false))
+	return strings.ReplaceAll(prompt, "{yutong-appearance}", library.Builtin["语瞳"].Look(false))
 }
 
 // renderTemplate 按 {key} 占位符填充模板。

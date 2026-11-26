@@ -245,7 +245,7 @@ func (d *Store) ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedC
 	}
 	vectors := make([][]float32, len(contents))
 	for index, content := range contents {
-		vector, err := d.embedText(ctx, currentEmbeddingModel(), content)
+		vector, err := d.embedText(ctx, content)
 		if err != nil {
 			logger.Warn("FileManager", "[记忆] 合并结果向量生成失败（仅保留正文）: %v", err)
 			continue

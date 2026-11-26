@@ -77,7 +77,7 @@ func registerEmojiCandidates(message PostMessage) {
 			continue
 		}
 		abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(blobRel))
-		if _, err := memory.AddChatImageCandidate(abs, "chat-image"); err != nil {
+		if _, err := memory.AddChatImageCandidate(abs, res.Handle, "chat-image"); err != nil {
 			logger.Warn(lunarCoreModule, "[记忆] 登记表情包候选失败: %v", err)
 		}
 	}

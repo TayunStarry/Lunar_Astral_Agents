@@ -51,6 +51,69 @@ type EmojiMatch struct {
 	Similarity  float32
 }
 
+// EmojiCandidate 待入库的表情包候选。
+//
+// 本体已经复制到表情包目录；Handle 指向这张图的原始资源，
+// 解读直接读它已有的描述，不重复调用视觉模型。
+type EmojiCandidate struct {
+	// ID 候选标识
+	ID string `json:"id"`
+	// Rel 本体相对 LocalDir 的路径（位于表情包目录）
+	Rel string `json:"rel"`
+	// Handle 原图的资源句柄
+	Handle string `json:"handle"`
+	// Source 来源说明（如 chat-image）
+	Source string `json:"source,omitempty"`
+	// Timestamp 登记时间
+	Timestamp int64 `json:"timestamp"`
+}
+
+// EmojiAssetInfo 表情包本体元信息。
+type EmojiAssetInfo struct {
+	// Rel 相对 LocalDir 的路径
+	Rel string
+	// Animated 是否多帧图
+	Animated bool
+	// Width / Height 像素画幅
+	Width  int
+	Height int
+	// SizeBytes 文件体积
+	SizeBytes int64
+}
+
+// EmojiScore 单张表情包的评分结果。
+type EmojiScore struct {
+	// ID 记录标识
+	ID string `json:"id"`
+	// URL 前端访问地址
+	URL string `json:"url"`
+	// HitCount 抽样记忆向量中的命中数
+	HitCount int `json:"hit_count"`
+	// HitRate 归一化命中率（0~1）
+	HitRate float32 `json:"hit_rate"`
+	// Animated 是否多帧图
+	Animated bool `json:"animated"`
+	// Width / Height 像素画幅
+	Width  int `json:"width,omitempty"`
+	Height int `json:"height,omitempty"`
+	// SizeBytes 文件体积
+	SizeBytes int64 `json:"size_bytes"`
+	// Quality 画幅与体积的综合质量（0~1）
+	Quality float32 `json:"quality"`
+	// Score 综合分数
+	Score float32 `json:"score"`
+}
+
+// MemeTrimPlan 末尾淘汰方案。
+type MemeTrimPlan struct {
+	// LibrarySize 表情包库总量
+	LibrarySize int `json:"library_size"`
+	// BelowMinLibrary 是否因规模不足而跳过清理
+	BelowMinLibrary bool `json:"below_min_library"`
+	// Removals 本次淘汰的记录（按分数从低到高）
+	Removals []EmojiScore `json:"removals"`
+}
+
 // MigrateReport 启动迁移报告。
 type MigrateReport struct {
 	AlreadyDone bool     `json:"already_done"`

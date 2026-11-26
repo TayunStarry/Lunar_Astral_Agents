@@ -24,6 +24,10 @@ type paintedShot struct {
 }
 
 // paintShots 顺序绘制全部分镜；部分失败时返回已成功的画面与可读错误。
+//
+// 每一帧的绘制上下文固定为「全片人物设定 + 上一帧画面 + 本帧画面」：
+// 人设先于分镜确定，后续镜头只沿用同一套外观，不再出现「这帧随便两个女孩、
+// 下一帧突然变成月华琉璃」的角色漂移。
 func paintShots(ctx context.Context, plan mvPlan, folder string) ([]paintedShot, error) {
 	if ImageHook == nil {
 		return nil, fmt.Errorf("分镜绘制通道未接入")
@@ -35,25 +39,19 @@ func paintShots(ctx context.Context, plan mvPlan, folder string) ([]paintedShot,
 		if err := ctx.Err(); err != nil {
 			return painted, err
 		}
-		prompt := shot.Prompt
-		// 连续性：后一幅把前一帧的画面内容带进提示词，避免同一支 MV 里
-		// 角色、服装、光线与场景突然跳变。
-		if strings.TrimSpace(prevPrompt) != "" {
-			prompt = "延续上一幅分镜的构图、角色、服装、光线与场景，保持同一支 MV 的视觉连续性。\n" +
-				"上一幅画面：" + strings.TrimSpace(prevPrompt) + "\n本幅画面：" + prompt
-		}
 		result, err := ImageHook(ctx, ShotImageRequest{
-			Prompt: prompt,
-			Style:  shot.Style,
-			Folder: folder,
-			Index:  i,
+			Prompt:   shot.Prompt,
+			Style:    shot.Style,
+			Cast:     plan.Cast,
+			Previous: prevPrompt,
+			Folder:   folder,
+			Index:    i,
 		})
 		if err != nil {
 			logger.Warn(module, "["+roleLabel+"] 第 %d 幅分镜绘制失败: %v", i+1, err)
 			failures = append(failures, fmt.Sprintf("第 %d 幅：%v", i+1, err))
 			continue
 		}
-		prevPrompt = shot.Prompt
 		handle := strings.TrimSpace(result.Handle)
 		if handle == "" {
 			msg := fmt.Sprintf("第 %d 幅：绘制链没有返回图片句柄", i+1)
@@ -61,6 +59,8 @@ func paintShots(ctx context.Context, plan mvPlan, folder string) ([]paintedShot,
 			failures = append(failures, msg)
 			continue
 		}
+		// 只有真正出图的这一帧才成为下一帧的「上一帧」。
+		prevPrompt = shot.Prompt
 		painted = append(painted, paintedShot{
 			Line:   shot.Line,
 			Handle: handle,

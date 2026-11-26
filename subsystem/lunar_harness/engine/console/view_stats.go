@@ -11,13 +11,17 @@ import (
 
 // ==== 运行状态屏 ====
 //
-// 这一屏回答「程序此刻是什么状态」。版式按实测反馈固定为三块：
-//   - 顶部「概览」通栏：运行时长 / CPU / 内存 / 可用 / Go 堆 / 协程；
-//   - 左侧「模型计量」整列；
+// 这一屏回答「程序此刻是什么状态」。版式按实测反馈固定为两块：
+//   - 左侧「系统参数」整列：进程健康度（运行 / CPU / 内存 / 可用 / Go 堆 / 协程）、
+//     模型计量与构建版本按重要性自上而下同列排列；
 //   - 右侧自上而下：局域共享（文本信息 + 二维码 + 前端存活/重启）→
 //     创作进度显示（音乐 / 演绎 / 观影 / 绘图统一入口）→ 桌面操作（含输入框）。
 //
-// 这样排的理由：模型计量是纵向长表，放左侧才不会把右侧的二维码挤成一条；
+// 原「概览」通栏已并进「系统参数」：它独占一条横栏只为放六项进程指标，
+// 与同属运行参数的模型计量分处两地，读一屏要上下扫两次；合并后省掉一条分隔线，
+// 同类数值集中在一列里从上往下读。
+//
+// 这样排的理由：系统参数是纵向长表，放左侧才不会把右侧的二维码挤成一条；
 // 进度与桌面操作都是「当前正在发生的事」，必须和局域共享同列连续阅读，
 // 不再出现「进度在系统日志、状态在运行状态」这种东一块西一口的分裂。
 //
@@ -25,7 +29,7 @@ import (
 // 拆开既要求用户来回切屏，也让同一份状态分散在两处。合并后启动、停止、
 // 端点调整与扫码接入都与其它状态同屏可见。
 
-// statsWideMin 采用「左计量 + 右三块」双列版式所需的最小内容区宽度。
+// statsWideMin 采用「左系统参数 + 右三块」双列版式所需的最小内容区宽度。
 // 再窄时右侧的二维码会被压到无法扫描，因此整列堆叠。
 const statsWideMin = 86
 
@@ -181,27 +185,15 @@ func (m appModel) viewStats() string {
 	return f.render(fitLines(visible, h))
 }
 
-// statsContent 运行状态整页内容（未裁剪）：概览通栏 + 模型计量 / 局域共享与进度。
+// statsContent 运行状态整页内容（未裁剪）：系统参数 / 局域共享与进度。
 func (m appModel) statsContent(w, h int) []string {
-	overviewBody := m.statsOverviewBody(w-4, m.stats.snap)
-	note := "构建版本未知"
-	if v := m.stats.snap.BuildVersion; v != "" {
-		note = "构建 " + v
-	}
-	overview := titledPanel("概览", note, overviewBody, w, len(overviewBody)+2)
-
-	body := append([]string{}, overview...)
-	body = append(body, "")
-	avail := h - len(overview) - 1
 	if w >= statsWideMin {
-		body = append(body, m.statsColumns(w, avail)...)
-	} else {
-		body = append(body, m.statsStacked(w, avail)...)
+		return m.statsColumns(w, h)
 	}
-	return body
+	return m.statsStacked(w, h)
 }
 
-// statsColumns 双列版式：左「模型计量」整列，右「局域共享 → 进度 → 桌面操作」。
+// statsColumns 双列版式：左「系统参数」整列，右「局域共享 → 进度 → 桌面操作」。
 // 桌面操作优先被压缩；仍放不下时由整页滚动解决。
 func (m appModel) statsColumns(w, avail int) []string {
 	leftW := clampInt(w*34/100, 28, 48)
@@ -209,12 +201,13 @@ func (m appModel) statsColumns(w, avail int) []string {
 	if rightW < 52 {
 		return m.statsStacked(w, avail)
 	}
-	model := statsModelBody(leftW-4, m.stats.snap.Stats)
+	system := statsSystemBody(leftW-4, m.stats.snap)
 	right := m.statsRightColumn(rightW, avail)
 	if len(right) == 0 {
 		return m.statsStacked(w, avail)
 	}
-	left := panel("模型计量", model, leftW, len(right))
+	// 左列可能比右列长：按自身内容补高，整页超出视口时由外层滚动接管。
+	left := panel("系统参数", system, leftW, maxInt(len(right), len(system)+2))
 	return zipUneven(left, right, leftW, rightW, w)
 }
 
@@ -247,16 +240,16 @@ func (m appModel) statsRightColumn(w, avail int) []string {
 	return out
 }
 
-// statsStacked 窄屏整列堆叠：概览之后按「共享 → 进度 → 桌面操作 → 模型计量」。
+// statsStacked 窄屏整列堆叠：按「共享 → 进度 → 桌面操作 → 系统参数」。
 // 不做隐藏，整页自然高度，放不下由外层滚动。
 func (m appModel) statsStacked(w, avail int) []string {
 	shared := m.sharedControlBody(w - 4)
 	progress := taskProgressBody(w-4, 3)
-	model := statsModelBody(w-4, m.stats.snap.Stats)
+	system := statsSystemBody(w-4, m.stats.snap)
 
 	natural := m.desktopPanelBody(w-4, 0)
 	naturalH := maxInt(5, len(natural)+2)
-	budget := avail - (len(shared) + 2) - (len(progress) + 2) - (len(model) + 2) - 3
+	budget := avail - (len(shared) + 2) - (len(progress) + 2) - (len(system) + 2) - 3
 	desktopH := clampInt(budget, 5, naturalH)
 	desktop := m.desktopPanelBody(w-4, desktopH-2)
 
@@ -273,7 +266,7 @@ func (m appModel) statsStacked(w, avail int) []string {
 		{"局域共享", qrNote, shared},
 		{"创作进度", "", progress},
 		{"桌面操作", "", desktop},
-		{"模型计量", "", model},
+		{"系统参数", "", system},
 	} {
 		if len(lines) > 0 {
 			lines = append(lines, "")

@@ -64,6 +64,8 @@ type mvPlan struct {
 	PeakClip int `json:"peak_clip"`
 	// Seed -1 表示随机
 	Seed int64 `json:"seed"`
+	// Cast 全片人物设定：先定人设再写分镜，逐帧绘制都以它为准
+	Cast []CastMember `json:"cast"`
 	// Shots 分镜脚本
 	Shots []shotPlan `json:"shots"`
 
@@ -71,6 +73,17 @@ type mvPlan struct {
 	Lines []lyricLine `json:"-"`
 	// Tail 最后一行之后的器乐段权重（不参与 JSON）
 	Tail float64 `json:"-"`
+}
+
+// CastMember 全片人物设定中的一位角色。
+type CastMember struct {
+	// Name 角色名（歌词与分镜中使用）
+	Name string `json:"name"`
+	// Role 身份与在故事中的作用
+	Role string `json:"role"`
+	// Look 固定外观：性别、年龄感、发型发色、瞳色、服装、体态、标志物与主色；
+	// 月华与琉璃留空，由绘制模块套用内置形象。
+	Look string `json:"look"`
 }
 
 // shotPlan LLM 给出的单幅分镜脚本。
@@ -111,6 +124,10 @@ type ShotImageRequest struct {
 	Prompt string
 	// Style 中文画风短语
 	Style string
+	// Cast 全片人物设定：绘制层按角色库解析成统一外观
+	Cast []CastMember
+	// Previous 上一帧画面：用于承接构图、光色与人物状态
+	Previous string
 	// Folder 作品输出文件夹（图片落在 multimedia/generated/<Folder>）
 	Folder string
 	// Index 分镜序号（从 0 开始）

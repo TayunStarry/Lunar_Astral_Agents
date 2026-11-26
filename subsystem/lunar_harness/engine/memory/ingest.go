@@ -28,7 +28,7 @@ func (d *Store) StoreUserChatRecord(ctx context.Context, userName, chatRecord st
 		Content:   body,
 		Timestamp: nowUnix(),
 	}
-	if vector, err := d.embedText(ctx, currentEmbeddingModel(), body); err == nil {
+	if vector, err := d.embedText(ctx, body); err == nil {
 		rec.Embedding = vector
 	} else {
 		// 嵌入服务不可用时仍保留正文：关键词通道还能命中，不能因此丢数据。

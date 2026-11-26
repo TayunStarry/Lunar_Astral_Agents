@@ -89,6 +89,7 @@ func streamPlan(
 ) (Result, error) {
 	var (
 		title  string
+		cast   []CastMember
 		shots  []Shot
 		buffer strings.Builder
 		inPlan bool
@@ -102,6 +103,11 @@ func streamPlan(
 		var raw plannedLine
 		if err := json.Unmarshal([]byte(body), &raw); err != nil {
 			return false
+		}
+		// 人设行先于标题与分镜：它定义整部作品的角色，后面的镜头都以它为准。
+		if len(raw.Cast) > 0 {
+			cast = cleanCast(raw.Cast)
+			return true
 		}
 		if raw.Scene == "" && raw.Prompt == "" && raw.Narration == "" && raw.Original == "" {
 			if name := strings.TrimSpace(raw.Title); name != "" && title == "" {
@@ -172,6 +178,7 @@ func streamPlan(
 		OnRestart: func() {
 			// 人工强制重启：丢掉上一轮未完成的分镜与半行缓冲，避免新旧结果叠加。
 			title = ""
+			cast = nil
 			shots = shots[:0]
 			buffer.Reset()
 			inPlan = false
@@ -184,7 +191,7 @@ func streamPlan(
 	emit(buffer.String())
 	buffer.Reset()
 
-	plan := Result{Title: title, Style: style, Shots: shots}
+	plan := Result{Title: title, Style: style, Cast: cast, Shots: shots}
 	if err != nil {
 		return plan, err
 	}
@@ -195,6 +202,25 @@ func streamPlan(
 		plan.Title = fallbackTitle
 	}
 	return plan, nil
+}
+
+// cleanCast 清洗全片人物设定：去空、去重并保持模型给出的顺序。
+func cleanCast(raw []CastMember) []CastMember {
+	out := make([]CastMember, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, item := range raw {
+		name := strings.TrimSpace(item.Name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, CastMember{
+			Name: name,
+			Role: strings.TrimSpace(item.Role),
+			Look: strings.TrimSpace(item.Look),
+		})
+	}
+	return out
 }
 
 // normalizeShot 补默认值并把单镜叙事与镜头衔接整理成提示词。

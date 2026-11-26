@@ -1,228 +1,191 @@
-// Package lyricsync 用本地 ASR 校准歌曲里歌词的实际演唱位置。
+// Package lyricsync 用强制对齐模型校准歌曲里歌词的实际演唱位置。
 //
-// 时间轴不能只按字词权重按比例铺：Music 3 的前奏 / 尾声长度由结构段决定，
-// 与整曲时长的比例无关（实测 66 秒曲子前奏约 16 秒、尾声约 10 秒），
-// 按比例分配会让歌词整体提前一句甚至更多。这里不再猜：把 WAV 按窗口切片，
-// 交给 engine/selenode 的 Qwen3-ASR 转写，用每行开头两个字定位真实起点，
-// 再用最后一行里独有的二元组定位演唱结束，最后在区间内按权重分配。
+// 时间轴不能只按字词权重按比例铺：音乐生成模型的前奏 / 尾声长度由结构段
+// 决定，与整曲时长的比例无关（实测 66 秒曲子前奏约 16 秒、尾声约 8 秒），
+// 按比例分配会让歌词整体提前一句甚至更多。
 //
-// 只扫描首尾各 40 秒与每行 ±4 秒的窗口，不整曲逐窗口转写；调用次数有上限，
-// 任何一步失败都返回 ok=false，交给调用方退回固定器乐段的估算方案。
+// 这里改为「强制对齐」：
+//  1. 人声分离（可选）把整曲拆出人声音轨，用语音活动检测确定真正的人声区间；
+//  2. 歌词逐字（字与字之间加空格）与整曲一起交给 Qwen3-ForcedAligner，
+//     模型一次前向为每个字预测起止时间；
+//  3. 按行聚合：每行第一个字的起点就是这一行的起唱时间；
+//  4. 任何一步失败都返回 ok=false，由调用方退回按字词权重的估算时间轴。
+//
+// 人声只用于定位人声区间与校正首行：实测把伴奏完全去掉后，对齐模型对
+// 前段的字会成片退回 0 秒（LIS 后处理把整段判成同一时刻），而带伴奏的
+// 整曲反而稳定，所以时间戳仍以整曲推理结果为准。
 package lyricsync
 
 import (
-	"encoding/base64"
+	"context"
 	"encoding/binary"
-	"fmt"
 	"math"
 	"os"
 	"strings"
 	"unicode"
-
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 )
 
-const (
-	// windowSeconds 单个转写窗口长度
-	windowSeconds = 2.0
-	// scanSpanSeconds 首尾各自最多扫描的范围
-	scanSpanSeconds = 40.0
-	// maxTranscribes 单次对齐的转写调用上限，超出即停止细化
-	maxTranscribes = 160
-)
+// minVocalSpanSeconds 人声区间短于该值时视为分离/检测不可靠。
+const minVocalSpanSeconds = 1.0
 
-// clip 解码后的 PCM16 音频。
-type clip struct {
-	samples  []int16
-	rate     int
-	channels int
-}
+// vadFrameSeconds 语音活动检测的帧长。
+const vadFrameSeconds = 0.02
 
-// duration 音频时长（秒）。
-func (c clip) duration() float64 {
-	if c.rate <= 0 || c.channels <= 0 {
-		return 0
-	}
-	return float64(len(c.samples)) / float64(c.rate*c.channels)
-}
+// vadThresholdRatio 帧能量阈值：相对最响帧的比例。
+const vadThresholdRatio = 0.04
 
 // Align 返回每行歌词的实际开始秒数与演唱结束秒数。
-// ok=false 表示 ASR 不可用或扫描没有找到可靠锚点，调用方应退回估算时间轴。
-func Align(trackPath string, lines []string) (starts []float64, vocalEnd float64, ok bool) {
-	if runtime.Scheduler() == nil || len(lines) == 0 {
+// ok=false 表示对齐能力不可用、模型输出不可信或上下文已取消，
+// 调用方应退回估算时间轴。
+func Align(ctx context.Context, trackPath string, lines []string) (starts []float64, vocalEnd float64, ok bool) {
+	if AlignFunc == nil || len(lines) == 0 {
 		return nil, 0, false
 	}
-	c, err := readPCM16(trackPath)
-	if err != nil || c.duration() < 6 {
+	if ctx.Err() != nil {
 		return nil, 0, false
 	}
+
 	norm := make([]string, len(lines))
-	prefix := make([]string, len(lines))
+	totalChars := 0
 	for i, line := range lines {
 		norm[i] = normalizeText(line)
-		prefix[i] = firstRunes(norm[i], 2)
-		if prefix[i] == "" {
+		if norm[i] == "" {
+			return nil, 0, false
+		}
+		totalChars += len([]rune(norm[i]))
+	}
+
+	// 1) 人声分离只用于定位人声区间：分离失败不影响主流程，
+	//    只是失去首行校正能力。
+	spanStart, spanEnd := 0.0, 0.0
+	if SeparateFunc != nil {
+		if vocals, err := SeparateFunc(ctx, trackPath); err == nil {
+			if s, e, good := vocalSpan(vocals, 16000); good {
+				spanStart, spanEnd = s, e
+			}
+		}
+	}
+
+	// 2) 整曲强制对齐。
+	text := strings.Join(splitChars(norm), " ")
+	words, err := AlignFunc(ctx, AlignRequest{TrackPath: trackPath, Text: text})
+	if err != nil || len(words) != totalChars {
+		return nil, 0, false
+	}
+
+	// 3) 按行聚合：每行第一个字的起点。
+	starts = make([]float64, len(lines))
+	index := 0
+	for i := range lines {
+		chars := len([]rune(norm[i]))
+		if index+chars > len(words) {
+			return nil, 0, false
+		}
+		start := words[index].Start
+		if math.IsNaN(start) || math.IsInf(start, 0) {
+			return nil, 0, false
+		}
+		starts[i] = start
+		index += chars
+	}
+
+	// 4) 校验：单调递增、落在整曲范围内。
+	duration := wavDuration(trackPath)
+	for i := 1; i < len(starts); i++ {
+		if starts[i] < starts[i-1]-0.5 {
 			return nil, 0, false
 		}
 	}
-
-	calls := 0
-	transcribeAt := func(start float64) (string, bool) {
-		if calls >= maxTranscribes {
-			return "", false
-		}
-		text, err := transcribeWindow(c, start, windowSeconds)
-		if err != nil {
-			return "", false
-		}
-		calls++
-		return normalizeText(text), true
-	}
-
-	// 1) 前奏之后第一句：最早的、含首行开头两个字的窗口。
-	dur := c.duration()
-	vocalStart := math.NaN()
-	scanEnd := math.Min(scanSpanSeconds, dur-windowSeconds)
-	for t := 0.0; t <= scanEnd; t += 1.0 {
-		if text, good := transcribeAt(t); good && strings.Contains(text, prefix[0]) {
-			vocalStart = t
-			break
-		}
-	}
-	if math.IsNaN(vocalStart) {
+	if starts[0] < 0 {
 		return nil, 0, false
 	}
-	// 粗扫命中的窗口可能比真实起点早 1 秒，局部再细扫一次。
-	refineFrom := math.Max(0, vocalStart-1.5)
-	for t := refineFrom; t < vocalStart; t += 0.25 {
-		if text, good := transcribeAt(t); good && strings.Contains(text, prefix[0]) {
-			vocalStart = t
-			break
-		}
-	}
-	if calls >= maxTranscribes {
+	if duration > 0 && starts[0] > duration-1 {
 		return nil, 0, false
 	}
 
-	// 2) 尾奏之前最后一句：最后一行独有的二元组最后出现的位置。
-	grams := uniqueBigrams(norm[len(norm)-1], norm[:len(norm)-1])
-	if len(grams) == 0 {
-		return nil, 0, false
-	}
-	vocalEnd = math.NaN()
-	scanStart := math.Max(vocalStart+6, dur-scanSpanSeconds)
-	for t := dur - windowSeconds; t >= scanStart; t -= 1.0 {
-		if text, good := transcribeAt(t); good && containsAny(text, grams) {
-			vocalEnd = math.Min(dur, t+windowSeconds)
-			break
-		}
-	}
-	if math.IsNaN(vocalEnd) || vocalEnd <= vocalStart+2 {
-		return nil, 0, false
-	}
-	// 尾部的窗口是按 2 秒窗口命中的，向前收到最后一句结尾附近。
-	for t := math.Max(scanStart, vocalEnd-windowSeconds-1.5); t < vocalEnd; t += 0.25 {
-		if text, good := transcribeAt(t); good && containsAny(text, grams) {
-			vocalEnd = math.Min(dur, t+windowSeconds)
-			break
-		}
-	}
-
-	// 3) 在 [vocalStart, vocalEnd] 内按权重分配，并逐行用开头两个字校正。
-	weights := make([]float64, len(norm))
-	for i, line := range lines {
-		w := float64(len([]rune(normalizeText(line))))
-		if w < 1 {
-			w = 1
-		}
-		weights[i] = w
-	}
-	starts = make([]float64, len(norm))
-	cursor := vocalStart
-	remaining := 0.0
-	for _, w := range weights {
-		remaining += w
-	}
-	starts[0] = cursor
-	remaining -= weights[0]
-	for i := 1; i < len(norm); i++ {
-		if remaining <= 0 {
-			break
-		}
-		predicted := cursor + (vocalEnd-cursor)*weights[i]/remaining
-		low := math.Max(cursor+0.5, predicted-4)
-		high := math.Min(vocalEnd-0.5, predicted+4)
-		refined := math.NaN()
-		for t := low; t <= high; t += 1.0 {
-			if text, good := transcribeAt(t); good && strings.Contains(text, prefix[i]) {
-				// 取窗口内最早出现的一次：前两字重复出现在后面句子里时，
-				// 「最早」就是这一句真正的起唱点。
-				refined = t
-				break
+	// 分离成功时用语音活动起点校正首行：模型偶尔把首句放到 0 秒，
+	// 而人声区间是可靠的客观依据。
+	if spanEnd-spanStart >= minVocalSpanSeconds && spanStart > 1 &&
+		starts[0] < spanStart-2 {
+		starts[0] = spanStart
+		for i := 1; i < len(starts); i++ {
+			if starts[i] < starts[0] {
+				starts[i] = starts[0]
 			}
 		}
-		if math.IsNaN(refined) {
-			// 前两字没被识别出来时退回首字，只在预测点附近 ±2.5 秒内找：
-			// 容忍 ASR 吞字，又不至于被别处同字带偏。
-			first := string([]rune(norm[i])[:1])
-			bestGap := math.Inf(1)
-			for off := 0.0; off <= 2.5; off += 1.0 {
-				for _, t := range []float64{predicted - off, predicted + off} {
-					if t < cursor+0.5 || t > vocalEnd-0.5 {
-						continue
-					}
-					if text, good := transcribeAt(t); good && strings.Contains(text, first) {
-						if gap := math.Abs(t - predicted); gap < bestGap {
-							refined, bestGap = t, gap
-						}
-					}
-				}
-			}
-		}
-		if math.IsNaN(refined) {
-			refined = predicted
-		}
-		if refined < cursor+0.5 {
-			refined = cursor + 0.5
-		}
-		starts[i] = refined
-		cursor = refined
-		remaining -= weights[i]
 	}
-	if starts[len(starts)-1] >= vocalEnd {
+
+	vocalEnd = words[len(words)-1].End
+	if math.IsNaN(vocalEnd) || math.IsInf(vocalEnd, 0) || vocalEnd <= starts[len(starts)-1] {
 		return nil, 0, false
+	}
+	if duration > 0 && vocalEnd > duration {
+		vocalEnd = duration
 	}
 	return starts, vocalEnd, true
 }
 
-// transcribeWindow 截取 [start, start+length) 的 PCM 片段并交给 ASR。
-func transcribeWindow(c clip, start, length float64) (string, error) {
-	from := int(math.Round(start * float64(c.rate)))
-	if from < 0 {
-		from = 0
+// splitChars 把每行切成单个字符并合并成一个逐字列表。
+func splitChars(norm []string) []string {
+	out := make([]string, 0, 64)
+	for _, line := range norm {
+		for _, r := range line {
+			out = append(out, string(r))
+		}
 	}
-	count := int(math.Round(length*float64(c.rate))) * c.channels
-	to := from*c.channels + count
-	if to > len(c.samples) {
-		to = len(c.samples)
-	}
-	if from*c.channels >= to {
-		return "", fmt.Errorf("音频片段越界")
-	}
-	data := encodeWAV16(c.samples[from*c.channels:to], c.rate, c.channels)
-	text, err := runtime.Transcribe("", base64.StdEncoding.EncodeToString(data), "wav")
-	if err != nil {
-		return "", err
-	}
-	return asrText(text), nil
+	return out
 }
 
-// asrText 取出 <asr_text> 之后的正文，去掉语言标签。
-func asrText(raw string) string {
-	if idx := strings.Index(raw, "<asr_text>"); idx >= 0 {
-		raw = raw[idx+len("<asr_text>"):]
+// vocalSpan 用短时能量检测人声区间，返回起止秒。
+func vocalSpan(samples []float32, rate int) (start, end float64, ok bool) {
+	if rate <= 0 || len(samples) == 0 {
+		return 0, 0, false
 	}
-	return strings.TrimSpace(raw)
+	frame := int(math.Round(vadFrameSeconds * float64(rate)))
+	if frame < 1 {
+		frame = 1
+	}
+	frames := len(samples) / frame
+	if frames < 5 {
+		return 0, 0, false
+	}
+	energy := make([]float64, frames)
+	peak := 0.0
+	for i := 0; i < frames; i++ {
+		sum := 0.0
+		base := i * frame
+		for j := 0; j < frame; j++ {
+			v := float64(samples[base+j])
+			sum += v * v
+		}
+		rms := math.Sqrt(sum / float64(frame))
+		energy[i] = rms
+		if rms > peak {
+			peak = rms
+		}
+	}
+	if peak <= 0 {
+		return 0, 0, false
+	}
+	threshold := peak * vadThresholdRatio
+	first, last := -1, -1
+	for i, v := range energy {
+		if v >= threshold {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 || last <= first {
+		return 0, 0, false
+	}
+	start = float64(first) * vadFrameSeconds
+	end = float64(last+1) * vadFrameSeconds
+	if end-start < minVocalSpanSeconds {
+		return 0, 0, false
+	}
+	return start, end, true
 }
 
 // normalizeText 只保留文字与数字，去掉标点、空格与模板标记。
@@ -236,122 +199,49 @@ func normalizeText(text string) string {
 	return b.String()
 }
 
-// firstRunes 取前 n 个字符。
-func firstRunes(text string, n int) string {
-	runes := []rune(text)
-	if len(runes) < n {
-		return string(runes)
-	}
-	return string(runes[:n])
-}
-
-// uniqueBigrams 取 line 中所有二元组，且排除出现在其它行中的二元组。
-func uniqueBigrams(line string, others []string) []string {
-	runes := []rune(line)
-	if len(runes) < 2 {
-		return nil
-	}
-	all := make([]string, 0, len(others))
-	for _, other := range others {
-		all = append(all, other)
-	}
-	out := make([]string, 0, len(runes)-1)
-	for i := 0; i+1 < len(runes); i++ {
-		gram := string(runes[i : i+2])
-		shared := false
-		for _, other := range all {
-			if strings.Contains(other, gram) {
-				shared = true
-				break
-			}
-		}
-		if !shared {
-			out = append(out, gram)
-		}
-	}
-	return out
-}
-
-func containsAny(text string, grams []string) bool {
-	for _, gram := range grams {
-		if strings.Contains(text, gram) {
-			return true
-		}
-	}
-	return false
-}
-
-// readPCM16 读取 16 位 PCM WAV（音乐引擎输出的就是 44.1kHz 立体声 16 位）。
-func readPCM16(path string) (clip, error) {
-	raw, err := os.ReadFile(path)
+// wavDuration 读取 WAV 头，返回时长（秒）；解析失败返回 0。
+func wavDuration(path string) float64 {
+	f, err := os.Open(path)
 	if err != nil {
-		return clip{}, err
+		return 0
 	}
-	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
-		return clip{}, fmt.Errorf("不是 RIFF/WAVE 文件")
+	defer f.Close()
+	header := make([]byte, 4096)
+	n, err := f.Read(header)
+	if err != nil && n < 12 {
+		return 0
 	}
-	var out clip
+	header = header[:n]
+	if n < 12 || string(header[0:4]) != "RIFF" || string(header[8:12]) != "WAVE" {
+		return 0
+	}
+	channels, rate, bits := 0, 0, 0
+	dataSize := 0
 	pos := 12
-	for pos+8 <= len(raw) {
-		id := string(raw[pos : pos+4])
-		size := int(binary.LittleEndian.Uint32(raw[pos+4 : pos+8]))
+	for pos+8 <= len(header) {
+		id := string(header[pos : pos+4])
+		size := int(binary.LittleEndian.Uint32(header[pos+4 : pos+8]))
 		body := pos + 8
-		if body+size > len(raw) {
-			size = len(raw) - body
-		}
 		switch id {
 		case "fmt ":
-			if size < 16 {
-				return clip{}, fmt.Errorf("fmt 块过短")
+			if body+16 <= len(header) {
+				channels = int(binary.LittleEndian.Uint16(header[body+2 : body+4]))
+				rate = int(binary.LittleEndian.Uint32(header[body+4 : body+8]))
+				bits = int(binary.LittleEndian.Uint16(header[body+14 : body+16]))
 			}
-			format := binary.LittleEndian.Uint16(raw[body : body+2])
-			channels := int(binary.LittleEndian.Uint16(raw[body+2 : body+4]))
-			rate := int(binary.LittleEndian.Uint32(raw[body+4 : body+8]))
-			bits := int(binary.LittleEndian.Uint16(raw[body+14 : body+16]))
-			if format != 1 || bits != 16 || channels < 1 {
-				return clip{}, fmt.Errorf("仅支持 16 位 PCM（format=%d bits=%d）", format, bits)
-			}
-			out.channels = channels
-			out.rate = rate
 		case "data":
-			pcm := raw[body : body+size]
-			n := len(pcm) / 2
-			samples := make([]int16, n)
-			for i := 0; i < n; i++ {
-				samples[i] = int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
-			}
-			out.samples = samples
+			dataSize = size
+		}
+		if id == "data" {
+			break
 		}
 		pos = body + size
 		if size%2 == 1 {
 			pos++
 		}
 	}
-	if out.samples == nil || out.rate <= 0 {
-		return clip{}, fmt.Errorf("WAV 缺少 fmt/data 块")
+	if channels <= 0 || rate <= 0 || bits <= 0 || dataSize <= 0 {
+		return 0
 	}
-	return out, nil
-}
-
-// encodeWAV16 生成一段 16 位 PCM 的 WAV。
-func encodeWAV16(samples []int16, rate, channels int) []byte {
-	dataBytes := len(samples) * 2
-	out := make([]byte, 44+dataBytes)
-	copy(out[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(out[4:8], uint32(36+dataBytes))
-	copy(out[8:12], "WAVE")
-	copy(out[12:16], "fmt ")
-	binary.LittleEndian.PutUint32(out[16:20], 16)
-	binary.LittleEndian.PutUint16(out[20:22], 1)
-	binary.LittleEndian.PutUint16(out[22:24], uint16(channels))
-	binary.LittleEndian.PutUint32(out[24:28], uint32(rate))
-	binary.LittleEndian.PutUint32(out[28:32], uint32(rate*channels*2))
-	binary.LittleEndian.PutUint16(out[32:34], uint16(channels*2))
-	binary.LittleEndian.PutUint16(out[34:36], 16)
-	copy(out[36:40], "data")
-	binary.LittleEndian.PutUint32(out[40:44], uint32(dataBytes))
-	for i, sample := range samples {
-		binary.LittleEndian.PutUint16(out[44+i*2:46+i*2], uint16(sample))
-	}
-	return out
+	return float64(dataSize) / float64(channels*bits/8) / float64(rate)
 }

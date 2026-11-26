@@ -27,9 +27,16 @@
 - `dit_cfg`：DiT 引导强度，1.0-2.5，默认 1.7。
 - `peak_clip`：峰值裁剪，0-50，默认 10。
 - `seed`：-1 表示随机；或 0-2147483647 的整数。
+- `cast`：仅 `mode=mv` 时给出全片人物设定，先定人设再写分镜；`song` 与 `instrumental` 必须传空数组 `[]`。每个角色包含：
+  - `name`：角色名，歌词与分镜里使用同一个名字。
+  - `role`：身份与在故事中的作用。
+  - `look`：固定外观，中文写清性别、年龄感、发型发色、瞳色、服装、体态、标志物与主色，只写一次；
+    月华、琉璃与语瞳（小名瞳瞳，月华的妹妹）是绘制模块的内置角色，`look` 固定输出空字符串 ""；
+    角色名与人设库中已有角色同名时，系统会自动采用库中形象，`look` 可留空。
 - `shots`：仅 `mode=mv` 时给出 4-8 个分镜；`song` 与 `instrumental` 必须传空数组 `[]`。每个分镜包含：
   - `line`：该分镜从第几句歌词开始，从 1 起算，只数正文行，不数结构标签；必须严格递增，第一镜为 1，最后一镜应落在歌词后三分之一。
-  - `prompt`：英文画面描述。写主体、场景、动作、镜头、光线、色彩与统一画风；同一角色与美术方向要跨镜一致；不得出现文字、字幕、水印、logo。
+  - `prompt`：英文画面描述。写主体、场景、动作、镜头、光线、色彩与统一画风；必须写出场角色的名字，
+    并沿用 `cast` 里的固定外观，禁止用 two girls 这类泛指，也不要另造长相；不得出现文字、字幕、水印、logo。
   - `style`：可选的中文画风短语；省略时沿用 `style`。
 
 ## 形态判断
@@ -42,7 +49,7 @@
 
 ## 分镜与歌词的对应
 
-只有 `mode=mv` 才写分镜。分镜必须按歌词顺序覆盖整首歌，每个 `line` 都指向真实存在的歌词正文行。系统会以 `line` 为锚点，在播放到该行时切换到对应画面；不要给出歌词以外的行号，不要让分镜与歌词情绪错位，也不要让多幅画面挤在同一句上。
+只有 `mode=mv` 才写分镜。写分镜前先定 `cast`：故事里需要露面的角色都先列进人设表，再按歌词顺序分配镜头。分镜必须按歌词顺序覆盖整首歌，每个 `line` 都指向真实存在的歌词正文行。系统会以 `line` 为锚点，在播放到该行时切换到对应画面；不要给出歌词以外的行号，不要让分镜与歌词情绪错位，也不要让多幅画面挤在同一句上。
 
 ## 调参原则
 
@@ -58,4 +65,4 @@
 
 ## 示例（仅示意字段形状，完整 MV）
 
-{"mode":"mv","title":"月背来信","caption":"A cinematic Chinese pop ballad with warm piano, airy strings, soft synth pads and a clear female lead vocal, slow build into a luminous chorus, intimate and hopeful.","lyrics":"[intro]\n[verse]\n月光落在旧窗台\n风把未说的话吹开\n[chorus]\n让星海替我们告白\n越过漫长的等待\n[outro]","style":"电影流行","mood":"温柔而坚定","vocal":"女声","summary":"一封寄往月背的信","duration":300,"steps":30,"lm_cfg":1.5,"lm_top_k":50,"dit_cfg":1.7,"peak_clip":10,"seed":-1,"shots":[{"line":1,"prompt":"A young woman by a moonlit window, a handwritten letter in her hand, soft blue rim light, cinematic 16:9 still, delicate film grain, consistent character design","style":"电影感写实"},{"line":3,"prompt":"The same woman walking through a field of silver grass under a vast starry sky, slow dolly shot, cool moonlight and warm horizon, cinematic 16:9 still","style":"电影感写实"},{"line":5,"prompt":"Close-up of the letter dissolving into points of light that drift toward the moon, shallow depth of field, cool violet and silver palette, cinematic 16:9 still","style":"电影感写实"},{"line":6,"prompt":"Wide shot of the woman on a quiet ridge as the moon opens like a doorway, slow push-in, luminous silver-blue atmosphere, cinematic 16:9 still","style":"电影感写实"}]}
+{"mode":"mv","title":"月背来信","caption":"A cinematic Chinese pop ballad with warm piano, airy strings, soft synth pads and a clear female lead vocal, slow build into a luminous chorus, intimate and hopeful.","lyrics":"[intro]\n[verse]\n月光落在旧窗台\n风把未说的话吹开\n[chorus]\n让星海替我们告白\n越过漫长的等待\n[outro]","style":"电影流行","mood":"温柔而坚定","vocal":"女声","summary":"一封寄往月背的信","duration":300,"steps":30,"lm_cfg":1.5,"lm_top_k":50,"dit_cfg":1.7,"peak_clip":10,"seed":-1,"cast":[{"name":"望舒","role":"写信的女孩","look":"女性，二十岁上下，黑色长卷发，浅金色瞳，月白色长裙配深蓝披肩，身形纤细，戴着银月胸针，主色银白与深蓝"}],"shots":[{"line":1,"prompt":"望舒 by a moonlit window, a handwritten letter in her hand, black long wavy hair, pale gold eyes, moon-white dress with a deep blue shawl, silver crescent brooch, soft blue rim light, cinematic 16:9 still, delicate film grain","style":"电影感写实"},{"line":3,"prompt":"望舒 walking through a field of silver grass under a vast starry sky, same black long wavy hair, pale gold eyes and moon-white dress, slow dolly shot, cool moonlight and warm horizon, cinematic 16:9 still","style":"电影感写实"},{"line":5,"prompt":"Close-up of the letter dissolving into points of light that drift toward the moon, shallow depth of field, cool violet and silver palette, cinematic 16:9 still","style":"电影感写实"},{"line":6,"prompt":"Wide shot of 望舒 on a quiet ridge as the moon opens like a doorway, same face and outfit, slow push-in, luminous silver-blue atmosphere, cinematic 16:9 still","style":"电影感写实"}]}
