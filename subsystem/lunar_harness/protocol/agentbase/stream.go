@@ -113,7 +113,7 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 		name = override
 	}
 	// 模型名是实测值：端点解析完成后立刻登记到本轮，实况屏「当前模型」据此显示，
-	// 不再拿角色标签顶替（角色只说明是谁在推理，不是哪个模型在推理）。
+	// 模型字段取实测模型名，角色只说明是谁在推理。
 	observeModel(role, name)
 	payload := map[string]any{
 		"model":    name,

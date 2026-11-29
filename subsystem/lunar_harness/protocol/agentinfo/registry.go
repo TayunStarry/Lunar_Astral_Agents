@@ -1,7 +1,7 @@
 package agentinfo
 
 // registry.go 工具目录的注册表派生：阶段能力统一从 protocol/toolreg 读取，
-// 智能体与链不再各自维护硬编码清单。
+// 智能体与链统一在此登记，不各自维护硬编码清单。
 
 import (
 	"LunarSubsystem/LunarHarness/protocol/toolreg"

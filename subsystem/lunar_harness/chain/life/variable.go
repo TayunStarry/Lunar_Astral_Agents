@@ -49,7 +49,7 @@ const (
 	biliRepliedLimit = 200
 	// biliReplyMaxAttempts 回帖失败的最大尝试次数
 	biliReplyMaxAttempts = 3
-	// planCategoryWatch 观影能力标识：与其他能力一样走「聊天里点名对方」，不再由生活后台派发
+	// planCategoryWatch 观影能力标识：与其他能力一样走「聊天里点名对方」，不由生活后台派发
 	planCategoryWatch = "watch"
 )
 

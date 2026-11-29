@@ -40,7 +40,7 @@ func randomLetters() string {
 
 // splitUserPrefix 拆出 `[群聊: 群名][用户: 名字]: ` 前缀
 //
-// 解析复用 engine/memory 的权威实现，本包不再维护第二份前缀正则。
+// 解析复用 engine/memory 的权威实现，本包不维护第二份前缀正则。
 // 没有用户前缀时返回空发送者与原始文本（与旧实现一致，群名前缀不在此剥离）。
 func splitUserPrefix(text string) (sender, body string) {
 	parts := memory.SplitConversationPrefix(text)

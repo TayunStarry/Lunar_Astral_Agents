@@ -35,7 +35,7 @@ func startSelenode() error {
 	return nil
 }
 
-// assembleInfer 装配进程内推理后端；失败即启动失败，不再回退 HTTP 模型服务。
+// assembleInfer 装配进程内推理后端；失败即启动失败，模型推理只走进程内后端。
 func assembleInfer() error {
 	return startSelenode()
 }

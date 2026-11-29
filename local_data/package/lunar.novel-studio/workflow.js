@@ -863,7 +863,7 @@
                 if (review) {
                     statusClass = review.passed ? ' passed' : ' failed';
                 } else if (paragraphs[i] && !draftParagraphs[i]) {
-                    // 有精炼段落但无草稿（可能是旧版本状态）
+                    // 有精炼段落但无草稿（可能是未完成草稿状态）
                 } else if (paragraphs[i]) {
                     statusLabel = '<span class="draft-paragraph-status draft-status-passed"><i class="fas fa-check-circle"></i> 已精炼</span>';
                 } else if (draftParagraphs[i]) {

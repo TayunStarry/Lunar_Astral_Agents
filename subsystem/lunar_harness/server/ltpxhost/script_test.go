@@ -35,8 +35,8 @@ func TestReadScriptServesAllInjectedAgents(t *testing.T) {
 	}
 }
 
-// ReadScript 必须拒绝空名称，只认 scripts/ 本层的脚本，并兼容带 "agents/" 前缀
-// 的历史写法。历史缺陷形态的前缀（web/、assets/）必须报错而不是返回空内容：
+// ReadScript 必须拒绝空名称，只认 scripts/ 本层的脚本，并接受带 "agents/" 前缀
+// 的写法。web/、assets/ 等前缀必须报错而不是返回空内容：
 // 空内容会让前端拿到 200 空脚本、注入静默失效，比直接 500 难排查得多。
 func TestReadScriptPathHandling(t *testing.T) {
 	if _, err := ReadScript(""); err == nil {
@@ -44,8 +44,8 @@ func TestReadScriptPathHandling(t *testing.T) {
 	}
 
 	for _, bad := range []string{
-		"web/mini_ltp_agent.js",        // 历史缺陷形态：脚本曾在琉璃前端 web/ 下
-		"assets/mini_ltp_agent.js",     // 更早的错配形态
+		"web/mini_ltp_agent.js",        // 前端目录前缀，不是智能体脚本
+		"assets/mini_ltp_agent.js",     // 静态资源前缀，不是智能体脚本
 		"prompts/lunarRole.md",         // 提示词不属于智能体脚本
 		"desktop/host.go",              // 子目录（Go 实现）不以脚本形式下发
 		"WebSearch/host.go",            //
@@ -57,7 +57,7 @@ func TestReadScriptPathHandling(t *testing.T) {
 		}
 	}
 
-	// 带 agents/ 前缀的写法必须与不带前缀等价（避免迁移前的调用方再猜一次前缀）
+	// 带 agents/ 前缀的写法必须与不带前缀等价
 	for _, name := range []string{"mini_ltp_agent.js", "agents/mini_ltp_agent.js"} {
 		if _, err := ReadScript(name); err != nil {
 			t.Fatalf("读取 %q 失败: %v", name, err)

@@ -59,7 +59,7 @@ func TestRunToolLoopExecutesAndReturns(t *testing.T) {
 	}
 }
 
-// TestRunToolLoopRepeatedCallsNotInterrupted 相同工具调用不再按签名提前拦截，
+// TestRunToolLoopRepeatedCallsNotInterrupted 相同工具调用不按签名提前拦截，
 // 只在轮次额度耗尽时结束。
 func TestRunToolLoopRepeatedCallsNotInterrupted(t *testing.T) {
 	agent := NewAgent(AgentConfig{Label: "测试", MaxRounds: 3, MaxToolResultRunes: -1})

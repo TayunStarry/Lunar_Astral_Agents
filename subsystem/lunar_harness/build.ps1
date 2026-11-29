@@ -58,7 +58,7 @@ function Build-IconIfNeeded {
     if ($TargetOS -ne "windows" -or -not (Test-Path $iconSource)) {
         return
     }
-    # icon.ico 更新后必须重新生成 icon.syso，否则 exe 图标会停留在旧版本。
+    # icon.ico 更新后必须重新生成 icon.syso，否则 exe 图标不会更新。
     $sysoPath = Join-Path $ScriptDir "icon.syso"
     if ((Test-Path $sysoPath) -and
         ((Get-Item $sysoPath).LastWriteTimeUtc -ge (Get-Item $iconSource).LastWriteTimeUtc)) {

@@ -102,7 +102,7 @@ func bindDatabase(vm *goja.Runtime) *goja.Object {
 // bindHash hash.*：摘要/HMAC/Ed25519/JWT 签名。
 func bindHash(vm *goja.Runtime) *goja.Object {
 	h := vm.NewObject()
-	// 契约（Result 统一风格）：签名失败返回 { success:false, error }，不再抛异常
+	// 契约（Result 统一风格）：签名失败返回 { success:false, error }，不抛异常
 	h.Set("signJWT", func(claims map[string]any, secret, algorithm, kid string) map[string]any {
 		s, err := engineSignJWT(claims, secret, algorithm, kid)
 		if err != nil {

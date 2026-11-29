@@ -234,7 +234,7 @@ func TestAssembleMessagesUnifiesHistoryRoles(t *testing.T) {
 }
 
 // TestAssistantHistoryCarriesSpeakerPrefix 人格输出先清洗再补前缀，写入历史即定型：
-// 装配时不再剥离或补写，谁说的在记录里本来就明确。
+// 装配时不剥离或补写，谁说的在记录里本来就明确。
 func TestAssistantHistoryCarriesSpeakerPrefix(t *testing.T) {
 	crystal := messageFromAssistant(PersonaCrystal, AssistantMessage{Content: "已经改好了（点头）"})
 	if crystal.Role != RoleAssistant || crystal.Content != "[用户: 琉璃]: 已经改好了" {

@@ -590,7 +590,7 @@ body {
 .toast.success { border-color: rgba(32, 201, 151, 0.4); color: var(--success); }
 .toast.error { border-color: rgba(220, 53, 69, 0.4); color: var(--danger); }
 
-/* ===== 响应式：窄屏改为上下单栏 ===== */
+/* ===== 响应式：窄屏下上下单栏 ===== */
 @media (max-width: 768px) {
     .main-layout { flex-direction: column; }
 

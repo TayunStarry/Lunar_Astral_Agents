@@ -2,7 +2,7 @@ package persona
 
 // hooks_test.go 测试期显式装配链侧钩子。
 //
-// 本包不再有 init() 副作用：生产装配在 app.Assemble（wireChainHooks），
+// 本包没有 init() 副作用：生产装配在 app.Assemble（wireChainHooks），
 // 测试需要按同样方式显式接上默认实现，避免测试隐式依赖包初始化顺序。
 
 import (

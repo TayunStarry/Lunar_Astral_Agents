@@ -94,7 +94,7 @@ func analyzeModelResponse(body ModelResponseBody, cache *ChatCache) {
 // historyReply 把一段人格输出整理成历史记录：先清洗正文，再补说话人前缀。
 //
 // 前缀在写入前就拼好，历史里每条人格发言都自带 `[用户: 名字]: `；
-// 装配提示词时不再剥离或补写（见 model.go 的 dialogMessage），
+// 装配提示词时不剥离或补写（见 model.go 的 dialogMessage），
 // 因此谁说的在记录里本来就是明确的，重启后从缓存重放也不丢说话人。
 func historyReply(persona, text string) PostMessage {
 	body := displayAnswerText(text)

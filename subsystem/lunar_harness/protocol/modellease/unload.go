@@ -3,7 +3,7 @@ package modellease
 // unload.go 模型卸载的单一入口：统一「取租约 → 卸载 → 释放」的时序。
 //
 // 卸载实现由装配层注入（protocol 不反向依赖 engine），各调用方只描述
-// 需要的租约持有范围，不再各自拼装 AcquireSwap + UnloadModelByID。
+// 需要的租约持有范围，统一走 AcquireSwap + UnloadModelByID。
 
 import "fmt"
 

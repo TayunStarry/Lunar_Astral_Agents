@@ -8,8 +8,8 @@
 #     if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 #     . (Join-Path $repoRoot "subsystem\build_common.ps1")
 #
-# 背景：Go 工具链定位逻辑此前被复制在 agent_search / ltp3_keygen / ltp9_keygen 三个脚本里，
-# 且那份实现存在缺陷（安装多个 Go SDK 时会返回数组，见 Find-Go 注释）。这里收敛为唯一实现。
+# Go 工具链定位统一由本文件提供：Find-Go 始终返回单个路径，安装多个 Go SDK 时也能正确选择
+# （见下方 Find-Go 注释）。
 
 # 将控制台输出编码统一为 UTF-8：Go/npm 等原生程序经管道输出 UTF-8 字节时，
 # PowerShell 默认按系统 OEM 代码页（中文系统为 GBK）解码，会把

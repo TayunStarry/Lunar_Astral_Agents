@@ -2,7 +2,7 @@
 // 职责：iframe 集成、操纵层互斥切换、与引擎核心的 ws 直连协调
 //
 // 基座、5 个操纵面板与信息栏都经 /reliance/ws_bridge.js 连到同一条 ws 通道
-// （频道 rendering-studio），引擎核心也声明同一频道：指令与遥测都不再走 HTTP 中转。
+// （频道 rendering-studio），引擎核心也声明同一频道：指令与遥测都不走 HTTP 中转。
 
 // ==== 常量 ====
 const CHANNEL_NAME = 'rendering-studio';

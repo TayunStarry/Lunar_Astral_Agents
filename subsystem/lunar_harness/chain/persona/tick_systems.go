@@ -3,7 +3,7 @@ package persona
 // tick_systems.go 内建 Tick 体系适配器（对话 / 演绎 / 生活）。
 //
 // 所有体系都向同一个调度器注册，由调度器统一保证「同一时刻只有一条体系执行一个原子步骤」。
-// 外部推理不再是 Tick 体系：它已改为引擎直驱（protocol/agentbase.Direct）。
+// 外部推理由引擎直驱（protocol/agentbase.Direct），不在 Tick 体系内。
 
 import (
 	"context"
@@ -87,7 +87,7 @@ func (dialogueSystem) Run(ctx context.Context) error {
 
 type storyboardSystem struct{ step *asyncStep }
 
-// newStoryboardSystem 创建异步推进的演绎体系：长步骤不再独占 Tick。
+// newStoryboardSystem 创建异步推进的演绎体系：长步骤不独占 Tick。
 func newStoryboardSystem() storyboardSystem {
 	return storyboardSystem{step: newAsyncStep()}
 }
@@ -129,7 +129,7 @@ func (s storyboardSystem) WaitStep(timeout time.Duration) bool {
 
 type lifeSystem struct{ step *asyncStep }
 
-// newLifeSystem 创建异步推进的生活体系：创作等长事件不再独占 Tick。
+// newLifeSystem 创建异步推进的生活体系：创作等长事件不独占 Tick。
 func newLifeSystem() lifeSystem {
 	return lifeSystem{step: newAsyncStep()}
 }

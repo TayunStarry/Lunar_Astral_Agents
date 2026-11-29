@@ -93,7 +93,7 @@ var (
 // dialogueModelRun 对话者单轮模型调用入口；测试可替换，生产默认走 ModelBuilder.run。
 var dialogueModelRun ModelRunFunc = defaultModelRun
 
-// 工具处理函数注册表已迁移到 protocol/toolreg：声明在智能体，执行器由本链装配时注册。
+// 工具处理函数注册表在 protocol/toolreg：声明在智能体，执行器由本链装配时注册。
 
 // ==== 广播 ====
 

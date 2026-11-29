@@ -4,7 +4,7 @@
 
 本附录只列**本系统实际读入并生效**的月枢（Selenode）模型配置字段，全部来自 `local_data/config/models.yaml`，结构与默认值以 `engine/selenode/config/config.go` 为准。
 
-月枢是进程内的统一推理后端，所有模型共用 `models.yaml` 这一份清单，不再为不同上游分别维护参数文档。`llama.cpp` 与 `stable-diffusion.cpp` 只是 1 号、2 号原生库内部的上游实现，它们的命令行参数不进入本系统的对外配置面；对外可调的只有月枢自己的字段。
+月枢是进程内的统一推理后端，所有模型共用 `models.yaml` 这一份清单。`llama.cpp` 与 `stable-diffusion.cpp` 是 1 号、2 号原生库内部的上游实现，它们的命令行参数不进入本系统的对外配置面；对外可调的只有月枢自己的字段。
 
 ---
 

@@ -12,7 +12,7 @@ import (
 )
 
 // bindEncoding encoding.base64Encode/base64Decode/urlEncode/urlDecode。
-// 契约（Result 统一风格）：可失败方法返回 { success, text?, error? }，不再抛异常。
+// 契约（Result 统一风格）：可失败方法返回 { success, text?, error? }，以返回值表示失败，不抛异常。
 func bindEncoding(vm *goja.Runtime) *goja.Object {
 	e := vm.NewObject()
 	e.Set("base64Encode", func(data string) string { return base64.StdEncoding.EncodeToString([]byte(data)) })

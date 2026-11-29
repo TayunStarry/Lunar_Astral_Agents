@@ -1,7 +1,7 @@
 package WebCrawler
 
 // util.go 抓取执行体的公共小工具（域名 / 日志）。
-// 文本裁剪统一由 internal/textutil 提供，本包不再保留转发包装。
+// 文本裁剪统一由 internal/textutil 提供，本包直接调用，不保留转发包装。
 
 import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"

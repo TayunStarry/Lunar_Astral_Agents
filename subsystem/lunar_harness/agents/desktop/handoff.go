@@ -62,7 +62,7 @@ func AppendAttempt(list []ActionAttempt, attempt ActionAttempt) []ActionAttempt 
 	return list
 }
 
-// AdvanceHandoff 由编排层确定性推进交接记录（替代原先依赖截图的「书记者」模型调用）：
+// AdvanceHandoff 由编排层确定性推进交接记录：
 // 状态只来自真实前台窗口与工具返回值，避免模型臆测出「桌面 / 记事本未打开」之类的错误画面描述。
 func AdvanceHandoff(h HandoffRecord, attempt ActionAttempt) HandoffRecord {
 	h.Round = attempt.Round

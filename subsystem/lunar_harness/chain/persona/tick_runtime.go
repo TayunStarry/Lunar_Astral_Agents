@@ -34,7 +34,7 @@ func newTickScheduler() *tickScheduler {
 	})
 }
 
-// logTickError 记录 Tick 调度失败（只记日志，不再进入故障处理队列）。
+// logTickError 记录 Tick 调度失败（只记日志，不进入故障处理队列）。
 func logTickError(systemID string, err error) {
 	if err == nil {
 		return

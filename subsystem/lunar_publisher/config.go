@@ -167,8 +167,8 @@ func loadPublisherConfig(root string) (*PublisherConfig, error) {
 	return &cfg, nil
 }
 
-// migrateLegacyConfig 首次启动时从旧 release.yaml 迁移令牌与仓库信息，
-// 只写入受 gitignore 保护的 publisher.yaml；旧文件随后删除。
+// migrateLegacyConfig 首次启动时读取 release.yaml 中的令牌与仓库信息，
+// 写入受 gitignore 保护的 publisher.yaml，随后删除该文件。
 func migrateLegacyConfig(root string) error {
 	if _, err := os.Stat(publisherConfigPath(root)); err == nil {
 		return nil

@@ -49,5 +49,5 @@ func StringOf(content any) string {
 func TruncateRunes(text string, limit int) string { return textutil.TruncateRunes(text, limit) }
 
 // CutRunes 按字符硬切断（超长时以省略号收尾，总长度不超过 limit）。
-// 名字与行为一致：唯一实现在 internal/textutil.CutRunes，不再借用 HardCutRunes 之名。
+// 名字与行为一致：唯一实现在 internal/textutil.CutRunes。
 func CutRunes(text string, limit int) string { return textutil.CutRunes(text, limit) }

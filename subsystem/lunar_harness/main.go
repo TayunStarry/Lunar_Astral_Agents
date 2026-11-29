@@ -22,7 +22,7 @@ import (
 //
 // 框架定位是 Lunar Harness Flash：轻量上下文密度 + 快速上下文交接。统一推理引擎
 // 按「模型指纹 + 智能体标识」保存完整上下文 KV 快照，模型卸载时寄存、重新装载时
-// 恢复；智能体互调与模型切换不再以重复 prefill 为代价。
+// 恢复；智能体互调与模型切换不重复 prefill。
 func main() {
 	flag.Parse()
 
@@ -31,7 +31,7 @@ func main() {
 	installCrashOutput()
 
 	// 单实例闸门：必须在装配任何子系统之前。
-	// Windows 允许同一端口被多个套接字绑定（Go 不再设置 SO_EXCLUSIVEADDRUSE），
+	// Windows 允许同一端口被多个套接字绑定（Go 不设置 SO_EXCLUSIVEADDRUSE），
 	// 重复启动时两个实例会同时「监听成功」——后启动者接管 HTTP 端口、两边各自拉起模型服务
 	// 并互抢端口，表现为「前端 404 → 前后端一起崩溃退出」，且因为没有可见提示而被当成崩溃。
 	ln, err := server.ListenInstance(config.BasicPort, config.AllowLAN)
@@ -77,7 +77,7 @@ func main() {
 	// 控制台观测与人工入口钩子：工具列表、核心智能实况计量、桌面操纵入口
 	app.WireTUIEngineHooks()
 
-	// 打开前端群聊窗口（/）。资源库与琉璃应用界面不再由后端启动，统一由前端按需打开。
+	// 打开前端群聊窗口（/）。资源库与琉璃应用界面由前端按需打开。
 	// 开发者模式（system.developer 或 --developer）下**不主动弹出前端**：
 	// 调试时只看控制台即可，避免窗口抢占焦点、遮挡日志；
 	// 需要看页面时仍可在「运行实况」屏的前端窗口区块手动唤起（入口键 1）。

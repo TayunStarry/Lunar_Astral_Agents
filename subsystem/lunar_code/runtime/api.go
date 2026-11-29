@@ -193,7 +193,7 @@ func memoryStore(v map[string]any) (any, error) {
 }
 
 // memorySearch 按语义检索指定类型记忆（默认文本），返回 { success, results: [MemoryHit] }（Result 统一风格）；
-// 命中按相似度降序，基础设施错误不再抛异常。
+// 命中按相似度降序，基础设施错误以 error 返回。
 func memorySearch(v map[string]any) (any, error) {
 	if err := ensureMemory(); err != nil {
 		return rwResult{Success: false, Error: err.Error()}, nil

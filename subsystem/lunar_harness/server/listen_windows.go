@@ -15,7 +15,7 @@ const soExclusiveAddrUse = -5
 // exclusiveAddrControl 为监听套接字设置 SO_EXCLUSIVEADDRUSE。
 //
 // Windows 的默认语义允许同一地址:端口被多个套接字绑定（后者接管新连接），
-// 且 Go 不再替我们设置该选项——必须显式设置，否则「重复启动」不会被拦下，
+// 且 Go 不替我们设置该选项——必须显式设置，否则「重复启动」不会被拦下，
 // 两个实例会同时对外服务并互抢模型端口。
 func exclusiveAddrControl(network, address string, c syscall.RawConn) error {
 	var sockErr error

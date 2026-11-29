@@ -25,9 +25,8 @@ import (
 
 // EmbeddedFiles 内嵌的前端资源子树
 //
-// 注意：go:embed 的模式必须与下方 subFS 的子树名逐字一致。
-// 历史缺陷正是两边不一致——指令写 `web/*`，读取方却按 "assets/xxx" 取，
-// go 编译器与 tsc 都不报错，只有真跑一遍 handler 才暴露 500。
+// 注意：go:embed 的模式必须与下方 subFS 的子树名逐字一致；
+// 两边不一致时 go 编译器与 tsc 都不报错，只有真跑一遍 handler 才暴露 500。
 //
 //go:embed crystal/* lunar/* mobile/* library/* memory/* database/*
 var EmbeddedFiles embed.FS

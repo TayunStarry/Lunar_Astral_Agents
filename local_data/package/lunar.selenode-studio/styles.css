@@ -51,7 +51,7 @@
     --space-4: 16px;
     --space-5: 24px;
 
-    /* 兼容旧令牌名（内联脚本与历史选择器仍在引用） */
+    /* 内联脚本与既有选择器引用的令牌名 */
     --body-bg: var(--app-bg);
     --glass-bg: var(--panel);
     --glass-strong: var(--panel);
@@ -825,7 +825,7 @@ body.dark-mode .app-bg {
     flex-wrap: wrap;
 }
 
-/* 兼容旧类 */
+/* 主按钮 */
 .btn-glass-primary {
     border: none;
     background: var(--accent-grad);

@@ -8,7 +8,7 @@ package Musician
 //     后端按「本幅起点 → 下一幅起点」绑定，空档时上一幅持续显示，绝不闪回；
 //  3. 在分镜之间做多种淡入 / 推拉 / 擦除 / 光晕转场，避免硬切。
 //
-// 时间轴由后端强制对齐或字词权重估算给出；页面不再提供手动逐句对时面板，
+// 时间轴由后端强制对齐或字词权重估算给出；页面不提供手动逐句对时面板，
 // 只展示最终生效的时间轴。
 
 const mvHTMLTemplate = `<!DOCTYPE html>
@@ -117,7 +117,7 @@ body::after{
 #mv-head p.mv-timeline.is-estimated{color:rgba(255,196,120,.78)}
 #mv-head p.mv-timeline.is-estimated::before{background:rgba(255,196,120,.92);box-shadow:0 0 9px rgba(255,196,120,.7)}
 
-/* ==== 歌词：画面底部居中的渐变带，不再用独立卡片遮挡画面 ==== */
+/* ==== 歌词：画面底部居中的渐变带，不用独立卡片遮挡画面 ==== */
 #mv-lyrics{
   position:fixed;left:50%;bottom:15vh;z-index:6;
   width:min(900px,88vw);max-height:34vh;

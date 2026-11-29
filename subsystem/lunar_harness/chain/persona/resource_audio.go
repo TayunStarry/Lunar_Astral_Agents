@@ -5,7 +5,7 @@ package persona
 // 转码 / ASR 转写 / 悬空句柄登记 / 转写文本读取已上移到 engine/resource：
 //   - resource.IngestAudio：接入阶段转码、转写并登记 @A 句柄；
 //   - resource.ParseTextOfResource：按句柄读取转写文本。
-// ASR 模型不再在链路里定向卸载，统一由 selenode 按 idle_unload_seconds 回收。
+// ASR 模型由 selenode 按 idle_unload_seconds 回收，链路不做定向卸载。
 //
 // 本文件只保留对话协议形状：ContentAudioHandle 内容项与「@A.nnn（文本）」内联格式。
 

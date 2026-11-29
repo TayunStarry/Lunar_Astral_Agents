@@ -42,7 +42,7 @@ import (
 // WireTUIFrontendHooks 将前端在线探针与窗口唤起器注入控制台的前端管理屏：
 //   - 前端群聊以 bus=0 接入并按 lunarTerminalChannel 声明频道 → 探针取该频道连接数；
 //   - 唤起器复用装配层的窗口规格，重建桌面窗口（已存在时由 browser 聚焦）；
-//   - 资源库与琉璃应用界面不再由后端启动，控制台只管理「前端群聊」这一个窗口。
+//   - 资源库与琉璃应用界面由前端按需打开，控制台只管理「前端群聊」这一个窗口。
 func WireTUIFrontendHooks() {
 	console.SetFrontendHooks(
 		// 前端群聊探针：消息终端声明的接入频道连接数。
@@ -58,10 +58,8 @@ func WireTUIFrontendHooks() {
 	)
 }
 
-// WireTUIMaintenanceHook 已移除：打包归档整体迁移到独立发布器，主程序不再在打包前暂停思维链。
-
 // WireTUIDataDumpHooks 把「数据导出」能力注入控制台：控制台只负责触发与展示回执，
-// 取数与落盘直接调用 server 的数据导出服务函数（server.DataDump），不再经 HTTP 自调。
+// 取数与落盘直接调用 server 的数据导出服务函数（server.DataDump），不经 HTTP 自调。
 //
 // 为什么复用服务函数而不是在 app 层重写一遍：导出的**日志/实况/上下文结构**必须
 // 与对外端点保持同一份定义，否则"控制台导出的文件"和"调用端点拿到的文件"会逐渐分叉。
@@ -84,9 +82,6 @@ func WireTUIDataDumpHooks() {
 //   - 工具列表：汇总全部 Go 智能体的工具目录（控制台只负责展示）；
 //   - 核心智能实况与模型计量：各 Go 智能体的模型调用统一进实况与计量；
 //   - 桌面操纵：控制台只展示运行状态、随时中断，并展示 / 接收桌面操作密钥解锁。
-//
-// 思维链状态重建（自动/手动）已整体移除：实测无法真正恢复正常运行，
-// 控制台不再提供该入口。
 func WireTUIEngineHooks() {
 	// 「工具列表」屏：宿主汇总全部 Go 智能体的工具目录（控制台只负责展示）。
 	console.SetToolCatalogHook(buildToolCatalog)
@@ -107,7 +102,7 @@ func WireTUIEngineHooks() {
 	// 网络搜索、视觉理解、文献解析、通讯桥接、互助论坛、桌面操纵与哔哩观影
 	// 的模型调用统一经 protocol/agentbase 进入实况与计量。
 	streamObserver := func(role string) { console.StreamBegin(role) }
-	// 本轮实测模型名进了「推理实况」的「当前模型」，不再用角色标签顶替。
+	// 本轮实测模型名进入「推理实况」的「当前模型」。
 	streamModel := func(role, model string) { console.StreamModel(role, model) }
 	streamDelta := func(role, kind, text string) {
 		streamKind := console.KindContent
@@ -117,8 +112,7 @@ func WireTUIEngineHooks() {
 		console.StreamDelta(role, streamKind, text)
 	}
 	streamEnd := func(role string) { console.StreamEnd(role) }
-	// 工具调用由基座通过 Observer.Tool 上报，装配层桥接到控制台实况；
-	// protocol/agentbase 不再直接依赖 engine/console。
+	// 工具调用由基座通过 Observer.Tool 上报，装配层桥接到控制台实况。
 	streamTool := func(role, name, args string) { console.StreamTool(role, name, args) }
 	// 所有 Go 智能体统一经 protocol/agentbase 登记推理实况与模型计量。
 	agentbase.SetObserver(agentbase.Observer{
@@ -138,7 +132,7 @@ func WireTUIEngineHooks() {
 		},
 	})
 	// 桌面操纵：控制台只展示运行状态、随时中断，并展示 / 接收桌面操作密钥。
-	// 控制台不再发起任务——桌面操作由琉璃在用户解锁后调用。
+	// 控制台只展示状态与中断；桌面操作由琉璃在用户解锁后调用。
 	// 同时把中断器注入对话者：对话者开始推理与应答前会自动终止桌面操纵，
 	// 避免它继续抢占桌面键鼠、与本轮响应互相干扰。
 	console.SetDesktopOperatorHooks(

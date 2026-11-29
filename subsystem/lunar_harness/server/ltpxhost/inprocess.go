@@ -11,7 +11,7 @@ import (
 
 // ==== 进程内端点调用适配器 ====
 //
-// LTPX 协调合并为单进程后，工具链状态、工具调用与事件推送不再经 HTTP 通道往返，
+// LTPX 协调在单进程内运行，工具链状态、工具调用与事件推送不经 HTTP 通道往返，
 // 但注册表中已有的一批处理器已经承载了完整的业务逻辑。为使「协议实现」只有一份，
 // 这里提供一个纯内存的请求适配器：构造请求对象 + 捕获响应，直接调用处理器函数，
 // **无 socket、无端口、无网络、无序列化落地**，处理器保持唯一真相源。
@@ -44,7 +44,7 @@ func (r *inProcessResponse) WriteHeader(code int) {
 // invokeEndpoint 进程内直调端点处理器，返回状态码与响应体。
 // body 为 nil 表示无请求体；query 以 "?k=v" 形式拼接在 path 之后。
 //
-// 进程内直调位于调用方 goroutine（不再是 net/http 的独立请求协程），因此这里自行
+// 进程内直调位于调用方 goroutine（不是 net/http 的独立请求协程），因此这里自行
 // 兜住处理器 panic：转成 500 响应体返回，避免单个处理器异常带崩整个宿主进程。
 func invokeEndpoint(handler http.HandlerFunc, method, path string, body []byte) (code int, respBody []byte) {
 	var reader io.Reader

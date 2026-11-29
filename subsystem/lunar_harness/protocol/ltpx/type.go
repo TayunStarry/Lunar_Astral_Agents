@@ -4,7 +4,7 @@ import "context"
 
 // ToolDef 聚合工具定义（use_the_program）：工具名 + 功能简述。
 // 参数 schema（{type, instruction, handle, details} 与 type 枚举）由月华按应用清单统一构建，
-// 提供方只负责返回清单，不再重复携带 schema。
+// 提供方只负责返回清单，schema 由调用方构建。
 type ToolDef struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`

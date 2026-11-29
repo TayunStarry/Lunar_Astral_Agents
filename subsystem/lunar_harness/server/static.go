@@ -43,7 +43,7 @@ func noStoreHandler(h http.Handler) http.Handler {
 }
 
 // DesktopEntryPath 桌面 WebView 的入口路径（带一次性进程令牌）。
-// 网页端不再按窗口宽度切换桌面 / 移动布局，入口由服务端严格判定。
+// 网页端不按窗口宽度切换桌面 / 移动布局，入口由服务端严格判定。
 func DesktopEntryPath() string {
 	return "/?ui=desktop&token=" + desktopEntryToken
 }

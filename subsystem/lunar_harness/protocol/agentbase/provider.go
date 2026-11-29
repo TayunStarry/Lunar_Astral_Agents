@@ -28,7 +28,7 @@ var (
 // SetModelEndpointProvider 注入模型端点提供者（由 engine 装配包调用）。
 //
 // 不主动清空 modelOnce：配置读取时机仍保持“首次模型调用时解析并缓存”，
-// 测试切换端点后需显式调用 ResetModelCache（与迁移前一致）。
+// 测试切换端点后需显式调用 ResetModelCache。
 func SetModelEndpointProvider(provider ModelEndpointProvider) {
 	endpointMu.Lock()
 	endpointProvider = provider

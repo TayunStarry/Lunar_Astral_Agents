@@ -5,7 +5,7 @@ package WebCrawler
 // 统一句柄库的 url_master 同时承担：
 //   - 用户/渠道链接的 URL ⇄ 解析文本唯一绑定；
 //   - 网络检索详情页的摘要缓存（不占句柄）。
-// 本包只通过 engine/resource 的接口读写，不再直接操作 web.db。
+// 本包只通过 engine/resource 的接口读写，不直接操作 web.db。
 
 import (
 	"fmt"

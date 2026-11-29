@@ -7,15 +7,15 @@
 //
 // 有三个子包不是智能体，只提供原子能力：FileSupport（文件版本存储）、
 // ArchiveOps（归档写操作）、FileEditor（文档库读写与项目运行）。
-// 工具型智能体共用的工具推理循环不再单列子包，已并入 agents/file 族根
-// （package file 的 loop.go），由各智能体包声明自己的 AgentID、角色、提示词与工具后调用。
+// 工具型智能体共用的工具推理循环在 agents/file 族根（package file 的 loop.go），
+// 由各智能体包声明自己的 AgentID、角色、提示词与工具后调用。
 //
 // 硬边界：全仓只有 protocol/agentbase 能发起推理，请求组装、流式解析、tool_calls
 // 分片聚合、重试、超时与推理实况都在那里。chain/、engine/、server/、
 // executors/ 不得自行拼模型请求、解析流式输出或持有 StreamRequest；链只做编排，
 // 需要模型能力时调用本目录的智能体，引擎侧只能声明函数钩子由装配层注入。
 //
-// 本文件不再维护逐条目录清单，权威来源是：
+// 逐条目录的权威来源：
 //   - 智能体分层与职责：local_data/references/09-调度与智能体分层.md
 //   - 智能体 ID 与显示名：protocol/agentinfo
 //   - 边界自查命令与新增智能体清单：.trae/rules/agent-chain-boundary.md

@@ -53,7 +53,7 @@ func (b *Broker) Status() ltpx.Status {
 	}
 
 	return ltpx.Status{
-		// 聚合工具只作「工具链可用」标记：参数 schema 由月华按清单统一构建，本端不再透传
+		// 聚合工具只作「工具链可用」标记：参数 schema 由月华按清单统一构建，本端只返回工具名与清单
 		Tool:  &ltpx.ToolDef{Name: resp.Tool.Name, Description: resp.Tool.Description},
 		Tools: tools,
 	}
@@ -89,8 +89,8 @@ func (b *Broker) Submit(tool string, args map[string]any) (string, error) {
 	return "", fmt.Errorf("工具 %s 未返回 request_id", tool)
 }
 
-// Await 等待待定调用的执行结果（进程内结果通道，取代原 HTTP 心跳轮询）。
-// 取走结果后清理登记；上下文超时即放弃（不再有「连续失败判离线」语义）。
+// Await 等待待定调用的执行结果（进程内结果通道）。
+// 取走结果后清理登记；上下文超时即放弃（在线状态由结果通道是否可用决定）。
 func (b *Broker) Await(ctx context.Context, requestID string) (ltpx.Result, error) {
 	ltpPendingMutex.Lock()
 	call, exists := ltpPendingCalls[requestID]

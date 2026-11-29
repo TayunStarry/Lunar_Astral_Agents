@@ -2,8 +2,7 @@ package assets
 
 // frontend.go 前端公共资源的内嵌与投影。
 //
-// 原先分散在 clients/shared（两端共用 ES Module）与 clients/reliance（第三方前端依赖）
-// 两个目录，现已扁平合并到本包：共享模块是 core/、styles/、desktop.js，
+// 前端公共资源集中在本包：共享模块是 core/、styles/、desktop.js，
 // 第三方依赖直接以包名落位（fontAwesome/、katex/、marked.min.js …）。
 //
 // 这里只嵌入**对外可访问**的子树：Go 源码与 icons/ 不进入静态资源树，

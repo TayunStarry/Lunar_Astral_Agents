@@ -70,7 +70,7 @@ func TestWishManagerDetails(t *testing.T) {
 	}
 }
 
-// TestDialogueCatalogSplitsCapabilities 一个能力一个工具：旧聚合工具不再出现。
+// TestDialogueCatalogSplitsCapabilities 一个能力一个工具，不暴露聚合工具。
 func TestDialogueCatalogSplitsCapabilities(t *testing.T) {
 	catalog := ToolCatalog()
 	var tools []string
@@ -103,7 +103,7 @@ func TestDialogueCatalogSplitsCapabilities(t *testing.T) {
 	}
 }
 
-// TestDialoguePromptUsesCapabilityTools 提示词按能力描述工具，不再提旧聚合工具。
+// TestDialoguePromptUsesCapabilityTools 提示词按能力描述工具，不提及聚合工具。
 func TestDialoguePromptUsesCapabilityTools(t *testing.T) {
 	raw, err := prompts.Read("lunarRole.md")
 	if err != nil {

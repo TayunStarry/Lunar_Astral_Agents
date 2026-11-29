@@ -7,10 +7,10 @@ package persona
 //   - 静态图 → 视觉缩影链接（句柄藏在 tag 参数里）；
 //   - 音频 → 句柄 + 转写文本；
 //   - 引用消息 → 引用快照文本；
-//   - 文本保持纯文本：URL 抽取由发送侧负责，接收侧不再做任何猜测。
+//   - 文本保持纯文本：URL 抽取由发送侧负责，接收侧不做任何猜测。
 //
 // 旧信封（image_url / video_url / audio_url / input_audio）在入站阶段即判定无效，
-// 这里不再保留任何兼容分支；历史缓存重放由 cachedToContext 直接生成清洗后的内容。
+// 这里不保留任何兼容分支；历史缓存重放由 cachedToContext 直接生成清洗后的内容。
 
 import (
 	"fmt"
@@ -149,7 +149,7 @@ func urlHandleText(source, kindHint, origin string) string {
 // videoHandleText 视频 → @V 句柄。
 //
 // 平台页面（发送侧声明 web_video，共享域名表核对）只登记远程句柄；
-// 其余来源按声明类型下载落盘。这里不再比对域名或扩展名猜测类型。
+// 其余来源按声明类型下载落盘。这里不比对域名或扩展名猜测类型。
 func videoHandleText(source, origin string, replay bool) string {
 	raw := strings.TrimSpace(source)
 	if raw == "" {

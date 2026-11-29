@@ -18,7 +18,7 @@ import { DRAWN_AVATAR_STORAGE_PREFIX, USER_AVATAR_STORAGE_KEY } from './constant
 
 const MAX_EDGE = 160;
 
-/** 成员定义：默认头像使用后端内嵌图标（assets/icons 经 go:embed 提供，前端不再保留副本） */
+/** 成员定义：默认头像使用后端内嵌图标（assets/icons 经 go:embed 提供） */
 export const MEMBERS = [
 	{ id: 'lunar', name: '月华', title: '姐姐 · 主理人', avatar: '/assets/icon/icon.ico' },
 	{ id: 'crystal', name: '琉璃', title: '妹妹 · 领航员', avatar: '/assets/icon/icon_crystal.ico' }
@@ -130,7 +130,7 @@ let avatarDefaultsPromise = null;
 /**
  * 读取头像绘制的默认正 / 负面提示词（同一页面只请求一次）
  *
- * 默认词由后端从 prompts/avatarPortrait.md 提供，前端不再保留副本；
+ * 默认词由后端从 prompts/avatarPortrait.md 提供；
  * 读取失败返回 null，由弹窗提示用户手动填写，而不是改用写死的兜底词。
  *
  * @returns {Promise<{positive:string, negative:string}|null>}
@@ -363,7 +363,7 @@ export function resolveMessageIdentity(message, selfName = '我') {
  *
  * 助手消息的 sender 可能为空（默认人格月华），也可能由服务端显式给出（琉璃），
  * 旧数据还可能是正文里的 `[用户: 琉璃]:` 前缀。统一按消息实际发言人解析，
- * 不再一律回落到默认人格名。
+ * 按角色映射取人格名，映射缺失时使用角色自身名称。
  *
  * @param {{role?:string, sender?:string, content?:string}} message
  * @param {string} selfName 当前用户称呼
@@ -417,7 +417,7 @@ export function stripDisplayPrefix(content, role) {
 	return parseSenderPrefix({ content, role }).content;
 }
 
-/** 按角色取头像地址（兼容旧调用）：后端映射定义优先，未定义沿用原逻辑 */
+/** 按角色取头像地址：后端映射定义优先，未定义时按角色名直接取 */
 export function avatarFor(role = 'assistant', userName = '我') {
 	const name = role === 'user' ? (userName || '我') : MEMBERS[0].name;
 	const mapped = definedAvatar(name);
@@ -599,7 +599,7 @@ export function openAvatarPicker(options = {}) {
 			savedName = committed;
 			displayName = committed;
 			nameInput.value = committed;
-			// 旧称呼对应的本地头像缓存不再适用于新名字；不迁移后端映射，
+			// 本地头像缓存以当前名字为键；名字变化后按新名字重新取头像，
 			// 否则会把本浏览器头像写到别人的同名条目上。新名字已有映射时按映射展示。
 			if (previous && previous !== committed) {
 				clearUserAvatar();

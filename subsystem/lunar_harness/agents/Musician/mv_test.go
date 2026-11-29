@@ -62,10 +62,10 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 		}
 	}
 
-	// 手动逐句对时已移除：页面不再出现对时面板与本地时间覆盖入口。
+	// 页面不提供手动逐句对时面板与本地时间覆盖入口。
 	for _, banned := range []string{"mv-timing", "t-start", "t-end", "localStorage", "逐句对时"} {
 		if strings.Contains(html, banned) {
-			t.Fatalf("手动对时机制应已移除，页面仍出现 %q", banned)
+			t.Fatalf("页面不应出现手动对时机制 %q", banned)
 		}
 	}
 }

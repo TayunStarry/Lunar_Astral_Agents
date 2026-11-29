@@ -42,7 +42,7 @@ func TestBasePersonaSingleSource(t *testing.T) {
 }
 
 // TestPersonaSharedInjected 两个人格共用同一份行为约定：{persona-shared} 注入后
-// 每节只出现一次，骨架顺序固定，且共享段落里不再出现具体人格的名字。
+// 每节只出现一次，骨架顺序固定，且共享段落里不出现具体人格的名字。
 func TestPersonaSharedInjected(t *testing.T) {
 	shared := PersonaShared()
 	if strings.TrimSpace(shared) == "" {

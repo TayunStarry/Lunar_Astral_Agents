@@ -2,9 +2,8 @@ package main
 
 // sources_test.go 校验发布包清单包含主程序之外的发布器、更新器与 APK。
 //
-// 历史故障：hardExcluded 曾把 Lunar_Publisher.exe / Lunar_Updater.exe 一律排除，
-// 且 full/update/diff 只枚举主程序与引擎/模型，导致更新包、整合包、差分包里
-// 都没有发布器、更新器与安卓安装包。
+// hardExcluded 不得排除 Lunar_Publisher.exe / Lunar_Updater.exe；full / update / diff
+// 三类包都必须带上发布器、更新器与安卓安装包。
 
 import (
 	"encoding/json"

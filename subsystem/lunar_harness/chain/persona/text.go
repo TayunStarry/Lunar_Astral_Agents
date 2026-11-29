@@ -162,7 +162,7 @@ var (
 
 // cleanTextForTTS 清洗文本，去除不适合语音合成的内容
 //
-// 群聊前缀与说话人前缀在这里统一剥离，调用点不再各自处理。
+// 群聊前缀与说话人前缀在这里统一剥离，调用点直接调用这里。
 func cleanTextForTTS(text string) string {
 	if text == "" {
 		return ""

@@ -22,8 +22,7 @@ func currentGlobalMessage(persona string) RuntimeGlobalMessage {
 //
 // 状态固定为「现在的时间 / 当前人格的心情」，随后是共享的愿望清单与执念：
 // 心情是人格属性，人格按本轮路由取；愿望清单两人格共用同一份。
-// 「最近在做的事」这一类活动字段已从运行时消息中移除：生活不再自动执行业务动作，
-// 做过什么由共享记忆按需召回，不再常驻上下文。
+// 运行时消息只放短状态；做过什么由共享记忆按需召回，不常驻上下文。
 func buildRuntimeGlobalMessage(persona string) PostMessage {
 	message := currentGlobalMessage(persona)
 	var builder strings.Builder

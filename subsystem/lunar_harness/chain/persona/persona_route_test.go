@@ -138,8 +138,8 @@ func TestRoutePersonaHintBypassesRandom(t *testing.T) {
 }
 
 // 回归：琉璃回合不能把消息回填到未读队列。
-// 曾经 writeMessage 会把本回合消息重新塞回 unreadContext，而琉璃分支在
-// 上下文重组前就返回，队列永远清不空——同一批用户消息被每个 Tick 反复处理，
+// writeMessage 只把本回合消息放进 turnContext；琉璃分支在上下文重组前就返回，
+// 若回填 unreadContext，队列永远清不空——同一批用户消息被每个 Tick 反复处理，
 // 表现为琉璃「自启动」式不停回答。
 func TestCrystalTurnDoesNotRequeueMessages(t *testing.T) {
 	testenv.Isolate(t)

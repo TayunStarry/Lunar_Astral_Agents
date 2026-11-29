@@ -16,7 +16,7 @@ import (
 const callFnTimeout = 90 * time.Second
 
 // scriptLoadTimeout 等待脚本顶层执行完成的超时：goja 同步执行无法被打断，
-// 死循环脚本不再无限阻塞调用方（循环本身成为僵尸，由 unload 的 StopNoWait 兜底）。
+// 死循环脚本不会无限阻塞调用方（循环本身成为僵尸，由 unload 的 StopNoWait 兜底）。
 const scriptLoadTimeout = 30 * time.Second
 
 // unloadGraceTimeout 卸载时等待事件循环响应的宽限：超时视为循环卡死，改用 StopNoWait。

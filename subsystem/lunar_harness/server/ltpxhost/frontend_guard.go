@@ -33,7 +33,7 @@ func SetFrontendLauncher(fn func() error) {
 // EnsureFrontendForDispatch 唤起并确认 LTPX 前端派发通道可用。
 //
 // 返回 true 表示前端可用（原本在线或等待期间接入），false 表示等待超时仍不可用——
-// 调用方据此立即回执失败，不再让月华空等结果通道的上限时长。
+// 调用方据此立即回执失败，避免月华空等结果通道的上限时长。
 func EnsureFrontendForDispatch() bool {
 	// 每次 LTPX 派发都确保琉璃桌面可见：未打开则开窗，已打开则置前。
 	// 用户手动关闭后，窗口层的句柄存活检查会清掉残留登记，这里会重新创建。

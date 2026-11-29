@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// 覆盖历史缺陷：go:embed 指令与读取前缀错配。
+// 覆盖 go:embed 指令与读取前缀的一致性。
 //
-// 三个注入型智能体脚本先前放在琉璃桌面的静态资源目录里（指令 `go:embed web/*`），
-// 而 handler 却按 "assets/xxx" 取，于是 /shared-input.js 与 /mini-ltp-agent.js 一律
-// 500 —— 琉璃前端的注入链路永久失效，Mini-LTP / Self-LTP 包只打开页面、任务不执行
+// 三个注入型智能体脚本放在本包的 scripts/ 目录（指令 `go:embed scripts/*.js`），
+// handler 按 "scripts/xxx" 读取；两边不一致时 /shared-input.js 与 /mini-ltp-agent.js 一律
+// 500，琉璃前端的注入链路失效，Mini-LTP / Self-LTP 包只打开页面、任务不执行
 // 也不回执，且前端只看到 HTTP 500 无具体原因。
 //
 // 该错配 go 编译器与 tsc 都不会报错，只有真跑一遍 handler 才暴露。现在脚本归

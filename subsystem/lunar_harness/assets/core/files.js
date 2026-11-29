@@ -55,7 +55,7 @@ export function getStoragePrefix(categoryOrFile) {
 		: 'documents/';
 }
 
-/** 音频格式标识：音频不再落盘，任何格式都以内联音频下发，直接取扩展名 */
+/** 音频格式标识：音频以内联数据下发，不落盘，直接取扩展名 */
 export function getAudioFormat(file) {
 	const ext = getFileExtension(file?.name);
 	return ext || 'wav';

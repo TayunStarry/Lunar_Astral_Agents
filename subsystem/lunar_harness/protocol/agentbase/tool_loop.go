@@ -24,7 +24,7 @@ var ErrMaxRounds = errors.New("工具循环达到轮次上限")
 //
 // content 为回填给模型的工具结果文本；done=true 表示任务已达成，循环立即结束，
 // 调用方可从 ToolLoopResult.Reply 取本轮助手正文作为最终答复。
-// 工具自身的业务错误应由执行方编码进 content（与迁移前的行为一致），
+// 工具自身的业务错误应由执行方编码进 content（与执行方约定一致），
 // 返回 error 仅表示循环必须中止。
 type ToolExecutor func(ctx context.Context, call ToolCall) (content string, done bool, err error)
 

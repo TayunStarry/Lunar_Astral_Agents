@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestLegacyInboundEnvelopeRejected 旧信封一律无效：data URI、本机只读路径、裸网络地址都不再放行
+// TestLegacyInboundEnvelopeRejected 入站信封只接受受支持形态：data URI、本机只读路径、裸网络地址一律拒绝
 func TestLegacyInboundEnvelopeRejected(t *testing.T) {
 	cases := []struct {
 		name string

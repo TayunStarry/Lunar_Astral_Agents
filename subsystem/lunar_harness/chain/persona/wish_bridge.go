@@ -43,7 +43,7 @@ func upcomingWishSummary(now time.Time, window time.Duration) string {
 	return upcomingWishText(now, window)
 }
 
-// normalizeTime 兼容旧的时间归一化入口（测试与外部小工具使用）。
+// normalizeTime 时间归一化入口（测试与外部小工具使用）。
 func normalizeTime(raw string) string {
 	return wishchain.NormalizeTime(raw)
 }

@@ -3,10 +3,10 @@ package Vision
 // watch_prompt.go 统一观看任务文本：视觉理解与哔哩观影共用同一份措辞。
 //
 // 提示词属于业务内容，由视觉理解智能体持有；engine/multimodal 只负责切片与抽帧，
-// 不再读取或拼装任何提示词。
+// 不读取或拼装提示词。
 //
 // 任务要求「可复述的具体内容 + 固定字段」，并限制字段数与总字数：
-// 下游对话者与观感生成需要能直接转述的细节，而旧式无边界长文模板会反复触发防死循环拦截。
+// 下游对话者与观感生成需要能直接转述的细节，无边界长文模板会反复触发防死循环拦截。
 // 字段名避开机械记忆标记（如「内容概述」「画面理解」），避免清洗时被整段丢弃。
 //
 // 图片描述（image.go）也经 WithVisualRules 前置同一份判定标准，
@@ -45,7 +45,7 @@ func WatchQuestionTask(question string) string {
 // WithVisualRules 把共用视觉判定标准前置到任务文本。
 //
 // 图片描述（资源缩影）与影像观看（切片 / 合成 / 定向提问）都从这里取标准，
-// 各任务模板只保留自己的字段、字数与格式，不再重复写「禁止空话」这类要求。
+// 各任务模板只保留自己的字段、字数与格式，不重复写「禁止空话」这类要求。
 func WithVisualRules(task string) string {
 	rules, err := prompts.Read(visualFactRulesPrompt)
 	if err != nil {

@@ -3,7 +3,7 @@ package server
 // asset_endpoint.go 内嵌图标资源的对外出口。
 //
 // 群成员默认头像（月华 / 琉璃）必须与窗口图标同源：直接输出 assets 包 go:embed
-// 的那份 ico，前端不再保留副本；替换图标只需更新 assets/icons 下的文件。
+// 的那份 ico；更新图标只需替换 assets/icons 下的文件。
 
 import (
 	"net/http"

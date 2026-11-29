@@ -9,7 +9,7 @@ package server
 // 演绎任务的增量推送仍走原有 storyboard_task / creation_task 频道广播。
 //
 // 这样「命令 -> 回执」与「状态推送」共用一条连接：前端拿得到失败原因，
-// 不再需要 HTTP 轮询兜底，也就没有推送与轮询两套状态互相覆盖的问题。
+// 也没有推送与轮询两套状态互相覆盖的问题。
 
 import (
 	"encoding/json"

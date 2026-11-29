@@ -2,7 +2,7 @@ package app
 
 // library_creation.go 资源库创作入口的内存任务表。
 //
-// 资源库提交的创作需求不再经过统一调度，而是按领域直接交给专业分支：
+// 资源库提交的创作需求按领域直接交给专业分支：
 // story → 故事创作（agents/file/StoryWriter）；edit → 文件编辑（agents/file/FileOperations）。
 // HTTP 层只负责受理、查询与推送任务状态，真正的文件操纵都在智能体内完成。
 

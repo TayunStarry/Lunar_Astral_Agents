@@ -30,8 +30,8 @@ func currentOrDefaultTag(root string) string {
 	return defaultTag()
 }
 
-// normalizeTag 把旧版日历 tag（v2026.11.22-1230）归一到统一格式（v26.1122.1230）。
-// Gitee 上已有旧发布仍以旧 tag 存在，比较与排序前必须先落在同一数字空间。
+// normalizeTag 把 v2026.11.22-1230 形式的 tag 归一到 v26.1122.1230。
+// Gitee 上的 tag 可能使用前一种写法，比较与排序前必须先落在同一数字空间。
 func normalizeTag(tag string) string {
 	raw := strings.TrimSpace(tag)
 	raw = strings.TrimPrefix(raw, "beta-")
@@ -44,7 +44,7 @@ func normalizeTag(tag string) string {
 }
 
 // CompareTagNatural 按数字段自然序比较两个 tag，返回 -1 / 0 / 1。
-// 新格式为 v26.1122.1230；旧版 v2026.11.22-1230 会先归一化再比较。
+// 支持 v26.1122.1230 与 v2026.11.22-1230 两种写法，后者先归一化再比较。
 func CompareTagNatural(a, b string) int {
 	pa := tagTokens(normalizeTag(a))
 	pb := tagTokens(normalizeTag(b))

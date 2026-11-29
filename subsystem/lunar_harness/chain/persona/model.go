@@ -160,7 +160,7 @@ func latestReplyIndex(messages []PostMessage) int {
 
 // dialogMessage 把一条历史消息转换成统一的对话记录形态。
 //
-// 历史里每个人格发言在写入前就补好了 `[用户: 名字]: ` 前缀，这里不再剥离或补写：
+// 历史里每个人格发言在写入前就补好了 `[用户: 名字]: ` 前缀，这里不剥离或补写：
 // 所有发言统一按 user 回放，只有最新一条应答保留 assistant；
 // 工具调用与工具结果保持协议要求的角色不变。
 func dialogMessage(message PostMessage, latestReply bool) PostMessage {

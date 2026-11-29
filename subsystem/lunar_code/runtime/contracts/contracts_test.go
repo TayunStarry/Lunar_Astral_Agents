@@ -2,7 +2,7 @@ package contracts
 
 // contracts_test.go 运行时 API 契约的拆分、读取语义与内容约束：
 // 各 *API.d.ts 均可按裸文件名读取；带目录前缀的写法必须被拒绝；
-// 契约不再包含权限描述、同步休眠、动态新建 SQL 库能力。
+// 契约不得包含权限描述、同步休眠、动态新建 SQL 库或跨插件机制。
 
 import (
 	"strings"
@@ -52,27 +52,27 @@ func TestDTSContractConstraints(t *testing.T) {
 			t.Fatalf("读取 %s 失败: %v", doc.Name, rerr)
 		}
 		text := string(content)
-		// 权限描述已移除（运行时无权限开关）
+		// 运行时没有权限开关，契约不得出现权限描述
 		if strings.Contains(text, "需要权限") || strings.Contains(text, "allow-") {
 			t.Fatalf("%s 仍包含权限描述", doc.Name)
 		}
-		// 同步休眠已移除
+		// 契约不提供同步休眠
 		if strings.Contains(text, "export const sleep") || strings.Contains(text, "同步休眠") {
 			t.Fatalf("%s 仍包含同步休眠声明", doc.Name)
 		}
-		// 动态新建 SQL 库已移除
+		// 数据库契约不提供动态新建 SQL 库
 		if strings.Contains(text, "namespace(") || strings.Contains(text, "<name>.db") {
 			t.Fatalf("%s 仍包含新建数据库声明", doc.Name)
 		}
-		// 跨插件机制（signal / callFunction / command / event / synergy）已移除
+		// 契约不包含跨插件机制（signal / callFunction / command / event / synergy）
 		for _, banned := range []string{"signal", "callFunction", "command.", "export const event", "synergy"} {
 			if strings.Contains(text, banned) {
-				t.Fatalf("%s 仍包含已移除的跨插件机制 %q", doc.Name, banned)
+				t.Fatalf("%s 仍包含跨插件机制 %q", doc.Name, banned)
 			}
 		}
 	}
 
-	// agent 契约只保留对话与搜索（嵌入已裁剪）
+	// agent 契约只包含对话与搜索
 	agent, err := Read("agentAPI.d.ts")
 	if err != nil {
 		t.Fatalf("读取 agentAPI.d.ts 失败: %v", err)

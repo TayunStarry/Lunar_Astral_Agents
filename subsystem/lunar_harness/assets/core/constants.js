@@ -12,7 +12,7 @@ export const DEFAULT_USER_NAME = '子幽';
  * 用户身份存储键：称呼与头像缓存都按浏览器保存一份。
  *
  * 桌面布局（/）与移动布局（/mobile/）同源共用 localStorage，切换布局必须仍是同一个人，
- * 因此不再按路径拆分键名；不同浏览器（不同设备 / 不同浏览器）各自一份，互不覆盖。
+ * 因此键名不按路径拆分；不同浏览器（不同设备 / 不同浏览器）各自一份，互不覆盖。
  */
 export const USER_NAME_STORAGE_KEY = 'lunar.user-name';
 

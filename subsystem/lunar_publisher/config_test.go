@@ -68,10 +68,10 @@ func TestMigrateLegacyConfigWritesPublisherAndUpdater(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(pub), "token: legacy-token") {
-		t.Fatal("旧令牌未迁移到 publisher.yaml")
+		t.Fatal("令牌未迁移到 publisher.yaml")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "release.yaml")); !os.IsNotExist(err) {
-		t.Fatal("旧 release.yaml 未删除")
+		t.Fatal("release.yaml 未删除")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "updater.yaml")); err != nil {
 		t.Fatal("updater.yaml 未生成")

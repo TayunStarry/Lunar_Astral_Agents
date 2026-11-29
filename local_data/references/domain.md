@@ -14,7 +14,7 @@
 | Go 后端文件组织与分包 | [backend-development-guide.md](../../.trae/rules/backend-development-guide.md) |
 | 前端技术栈与骨架规范 | [frontend-development-guide.md](../../.trae/rules/frontend-development-guide.md) |
 | 提示词命名、占位符与内容边界 | [prompt-authoring.md](../../.trae/rules/prompt-authoring.md) |
-| 截断、旧数据迁移、语言依赖 | [development-constraints.md](../../.trae/rules/development-constraints.md) |
+| 截断、数据迁移、语言依赖 | [development-constraints.md](../../.trae/rules/development-constraints.md) |
 | 生活体系记忆写入、召回与运行时标题 | [life-chain-memory.md](../../.trae/rules/life-chain-memory.md) |
 
 本仓库**没有** `CONTEXT.md` / `CONTEXT-MAP.md` / `docs/adr/`，不要为了「补全结构」而新建它们。要看设计依据，去 [系统阅读指南](../../local_data/references/README.md) 的对应篇章。

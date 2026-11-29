@@ -24,7 +24,7 @@ func TestParseLyricsSectionsAndLines(t *testing.T) {
 		t.Fatalf("正文行号应从 1 连续递增，实际 %d", lines[2].Index)
 	}
 	if tail != 0 {
-		t.Fatalf("已移除固定器乐段判定，末尾不应再留下权重，实际 %v", tail)
+		t.Fatalf("不设固定器乐段判定，末尾不应留下权重，实际 %v", tail)
 	}
 }
 

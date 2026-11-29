@@ -43,7 +43,7 @@ const (
 //   - 相对服务路径补全为本机 HTTP 地址（NapCat 与宿主同机部署，可直接访问）；
 //   - 超出 QQ 上传上限的本机大图先压成临时 JPEG，避免 sendMsg 报
 //     「rich media transfer failed」；
-//   - 历史 base64 / data URI 仅作兜底，不再作为常规输出形态。
+//   - base64 / data URI 按兜底输入处理。
 func imageSegments(images []string) ([]map[string]any, func()) {
 	segments := make([]map[string]any, 0, len(images))
 	var temps []string
@@ -76,7 +76,7 @@ func outboundImageSource(img string) string {
 	if strings.HasPrefix(raw, "http://") || strings.HasPrefix(raw, "https://") || strings.HasPrefix(raw, "base64://") {
 		return raw
 	}
-	// 历史形态：data URI 仍按 base64 发送（新链路不再产生这种输出）
+	// data URI 按 base64 发送
 	if strings.HasPrefix(raw, "data:") {
 		return "base64://" + normalizeBase64Image(raw)
 	}

@@ -22,7 +22,7 @@ import (
 //      → 通过 /ws 广播给前端 → 前端打开包页面并 postMessage 投递给包 → 包执行（含页面展示）
 //      → 回执 /ltpx/result 写入结果通道；智能体在进程内经结果通道取回
 //   3. LTP9 事件全部由 Go 边界触发（读取消息前 / 消息发送前），
-//      思维链本身不再发送或处理事件；无插件订阅/未改写/未回传时沿用原始数据
+//      思维链本身不发送或处理事件；无插件订阅/未改写/未回传时沿用原始数据
 //   4. 琉璃核心不随包增删而改动：加载/卸载工具只影响扫描结果
 //
 // 合并为单进程后已无「心跳探测 / 在线判定」环节：工具提供方与消费方同处一个进程，
@@ -273,7 +273,7 @@ func LTPRemoteCallHandler(w http.ResponseWriter, r *http.Request) {
 const ltpPendingCleanupInterval = 30 * time.Second
 
 // schedulePendingCallCleanup 为待定调用安排超时回执：超过最长保留时长仍未取走时，
-// 清掉条目并投递失败结果，保证调用方始终能拿到明确答复（不再依赖轮询端点的残留逻辑）。
+// 清掉条目并投递失败结果，保证调用方始终能拿到明确答复。
 func schedulePendingCallCleanup(requestID string) {
 	time.AfterFunc(ltpPendingMaxAge, func() {
 		ltpPendingMutex.Lock()

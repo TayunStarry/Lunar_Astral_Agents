@@ -2,7 +2,7 @@ package assets
 
 // background.go 内嵌背景图库的随机挑选。
 //
-// 随机背景不再读取 local_data/multimedia/background：背景图随可执行文件发布，
+// 随机背景随可执行文件发布，不读取 local_data/multimedia/background。
 // 目录固定为 assets/background，前端经 /background 端点取图。
 
 import (

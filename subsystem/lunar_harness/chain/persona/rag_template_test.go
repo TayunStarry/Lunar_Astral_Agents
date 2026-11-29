@@ -1,7 +1,7 @@
 package persona
 
 // rag_template_test.go RAG 记忆段的标题与空态：近期记忆就是真实聊天记录，
-// 模板里不再留没有内容的「## 近期记忆」空标题。
+// 模板里不留没有内容的「## 近期记忆」空标题。
 
 import (
 	"strings"
@@ -33,7 +33,7 @@ func TestRenderRagTemplateEmpty(t *testing.T) {
 	}
 }
 
-// TestRenderRagTemplateNicknameBlock 聊天对象块带昵称与评价，且不再以空标题收尾。
+// TestRenderRagTemplateNicknameBlock 聊天对象块带昵称与评价，且不以空标题收尾。
 func TestRenderRagTemplateNicknameBlock(t *testing.T) {
 	text := renderRagTemplate(memory.CompletionResult{
 		PerUser: []memory.UserMemories{{

@@ -2,9 +2,8 @@ package napcat
 
 // image_media_test.go QQ 出站大图压缩的回归测试
 //
-// 事故背景：6144x4096 / 38MB 的 4x 超分作品交给 NapCat 后，QQ sendMsg 返回
-// 「rich media transfer failed」。此前的 404 是图片地址错误，这次是 QQ 富媒体
-// 上传上限，需要在出站前压缩本机大图。
+// 覆盖场景：6144x4096 / 38MB 的 4x 超分作品超出 QQ 富媒体上传上限，
+// NapCat 的 sendMsg 会返回「rich media transfer failed」；出站前必须压缩本机大图。
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"

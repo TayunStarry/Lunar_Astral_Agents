@@ -55,7 +55,7 @@ func TestNormalizeTime(t *testing.T) {
 }
 
 // 回归：QQ 桥接给出的多模态内容是 []map[string]any，必须能被识别为内容项。
-// 曾经的类型断言只认 []ContentItem / []any，导致图文消息静默退化为「无内容项」：
+// asItems 同时接受 []ContentItem / []any / []map[string]any；否则图文消息静默退化为「无内容项」：
 // 图片赋签与媒体入库被跳过，原图直送模型，随后每轮模型都只回空内容。
 func TestAsItemsAcceptsQQContentSlice(t *testing.T) {
 	content := []map[string]any{
@@ -114,7 +114,7 @@ func TestGuardRequestImagesAllowsVisionEndpoint(t *testing.T) {
 }
 
 // 回归：运行时消息必须带时间与所在地。
-// 这两项由代码按轮拼接，不再写进共享提示词文件，也不依赖系统提示词占位符。
+// 这两项由代码按轮拼接，不写进共享提示词文件，也不依赖系统提示词占位符。
 func TestRuntimeGlobalMessageCarriesTimeAndAddress(t *testing.T) {
 	testenv.Isolate(t)
 

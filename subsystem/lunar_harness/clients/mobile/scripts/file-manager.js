@@ -78,7 +78,7 @@ export class FilePreviewManager {
      *
      * 音频文件不上传服务器（后续以 base64 直接嵌入消息）；
      * 图片、视频、文本与其他文件统一经 /file/write 保存，按内容哈希落盘，
-     * 随后以对应信封下发，不再预入库换句柄。
+     * 随后以对应信封下发，句柄由服务端统一生成。
      */
     async processFileUpload(preview) {
         const category = getFileCategory(preview.file);
@@ -95,7 +95,7 @@ export class FilePreviewManager {
 
         const saveResult = await saveFile(preview.file, true);
         // 读取地址以服务端实际落点为准：rel_path 含 multimedia/ 等存储根，
-        // filename 只是裸文件名（历史版本曾用它拼地址，导致 /file/read/ 404）。
+        // filename 只是裸文件名，不能用作读取地址（拼进 /file/read/ 会 404）。
         const rel = String(saveResult.rel_path || saveResult.filename || '');
         return {
             fileUrl: `${window.location.origin}/file/read/${rel}`,

@@ -3,7 +3,7 @@ package server
 // ==== 实例端口独占监听 ====
 //
 // 为什么需要它：Windows 的 bind 默认允许**同一端口被多个套接字绑定**（最后一个绑定者
-// 收到新连接），而 Go 自 1.19 起在 Windows 上不再设置 SO_EXCLUSIVEADDRUSE
+// 收到新连接），而 Go 自 1.19 起在 Windows 上不设置 SO_EXCLUSIVEADDRUSE
 // （见 $GOROOT/src/net/sockopt_windows.go：只处理 IPV6_V6ONLY 与 SO_BROADCAST）。
 // 结果是重复启动的两个实例都能"监听成功"：后启动者悄悄接管 HTTP 端口、两边各自拉起
 // 一个模型服务并互抢端口，用户看到的正是「前端 404 → 前后端一起崩溃退出」。

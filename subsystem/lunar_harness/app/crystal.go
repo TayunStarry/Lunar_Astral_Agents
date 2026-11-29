@@ -48,7 +48,7 @@ func assembleCrystal() error {
 	// ==== 记忆库实例与默认分组（与月华 JS agent 行为对齐） ====
 	initMemoryDatabase()
 
-	// ==== LTPX 协调：注入进程内实现，月华侧不再走 HTTP 通道 ====
+	// ==== LTPX 协调：注入进程内实现，月华侧直接调用 ====
 	ltpx.SetBroker(ltpxhost.NewBroker())
 
 	return nil
