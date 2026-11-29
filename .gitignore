@@ -13,6 +13,7 @@
 .trae-html-share-packages/
 *.code-workspace
 .agents
+.tests/
 
 # ──────────────────────────────────────────────
 # 二、操作系统文件
@@ -27,8 +28,11 @@ Thumbs.db
 # ──────────────────────────────────────────────
 # 三、敏感凭证与本地私有配置（绝不入库）
 # ──────────────────────────────────────────────
-local_data/config/release.yaml
+local_data/config/publisher.yaml
+local_data/config/updater.yaml
+local_data/config/version.json
 local_data/config/remote.yaml
+local_data/config/user.yaml
 local_data/config/bilibili_config.json
 local_data/config/bilibili_account.json
 local_data/config/bilibili.yaml
@@ -61,6 +65,7 @@ local_data/audios/
 local_data/unknown/
 subsystem/**/local_data/
 .update/
+.publish/
 deepdemos.*
 icon/
 run_tts.ps1

@@ -1,4 +1,4 @@
-﻿# Lunar Astral Agents - 统一构建脚本（仓库根目录）
+﻿# Lunar Harness - 统一构建脚本（仓库根目录）
 #
 # 构建目标：
 #   1. subsystem/lunar_harness  星月智能主程序（月华 + 琉璃）
@@ -6,8 +6,11 @@
 #        ├─ 关闭运行中的主程序（释放输出文件与 TTS 引擎 DLL 占用）
 #        ├─ 原生推理层按需构建（engine/selenode/build_*.ps1 → 运行时 DLL）
 #        ├─ 端点自述文档生成（server/variable.go 统一路由注册表）
-#        └─ CGO 编译输出到仓库根目录：Lunar_Astral_Agents.exe
-#   2. subsystem/update_applier  更新器 → Lunar_Update_Applier.exe（仓库根目录，与主程序同层）
+#        └─ CGO 编译输出到仓库根目录：Lunar_Harness.exe
+#   2. subsystem/lunar_updater   更新器 → Lunar_Updater.exe（仓库根目录，与主程序同层）
+#   3. subsystem/lunar_publisher 发布器 → Lunar_Publisher.exe（仓库根目录，与主程序同层）
+#
+# 更新器与发布器是两个完全独立的 Go module，互不依赖，也不依赖主程序内部包。
 #
 # 各子构建脚本自身向上查找仓库根，可被本脚本或手工从任意目录调用。
 #
@@ -62,7 +65,9 @@ function Check-RsrcTool {
         Write-Host "[检查] rsrc 图标编译工具..." -ForegroundColor Cyan
 
         if (-not (Test-CommandExists "rsrc")) {
-            throw "未找到 rsrc 工具，请安装 (go install github.com/akavel/rsrc@latest)"
+            Write-Host "  [WARN] 未找到 rsrc，将跳过 exe 图标嵌入" -ForegroundColor Yellow
+            Write-Host "         如需图标: go install github.com/akavel/rsrc@latest" -ForegroundColor DarkGray
+            return
         }
 
         Write-Host "  OK rsrc 工具已安装" -ForegroundColor Green
@@ -109,7 +114,7 @@ function Invoke-Build {
 # ---------- 构建主流程 ----------
 try {
     Write-Host ""
-    Write-Host "  Lunar Astral Agents - 统一构建系统" -ForegroundColor Cyan
+    Write-Host "  Lunar Harness - 统一构建系统" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "目标平台: $TargetOS / $TargetArch" -ForegroundColor Yellow
     Write-Host ""
@@ -131,7 +136,10 @@ try {
     Invoke-Build -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness"
 
     # 更新器
-    Invoke-Build -Path "$ScriptRoot\subsystem\update_applier" -Name "Update Applier"
+    Invoke-Build -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
+
+    # 发布器
+    Invoke-Build -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
 
     Write-Host ""
     Write-Host "  全部构建成功完成！" -ForegroundColor Green
