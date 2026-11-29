@@ -8,6 +8,37 @@
 import { MEMBERS } from './avatar.js';
 
 /**
+ * 在光标处插入一条 `@名字 `，供点击/长按头像时直接点名
+ *
+ * 与候选菜单共用同一份插入格式：光标前不是空白就补一个空格，
+ * 插入后把光标放到新增内容末尾，并派发 input 事件让调用方刷新按钮状态。
+ *
+ * @param {HTMLTextAreaElement} textarea
+ * @param {string} name 成员名（月华 / 琉璃）
+ * @returns {boolean} 是否插入成功
+ */
+export function insertMention(textarea, name) {
+	if (!textarea || !name) return false;
+	const value = textarea.value || '';
+	// 输入框没有焦点时追加到末尾，避免把点名塞到已有内容前面
+	const focused = document.activeElement === textarea;
+	const start = focused && typeof textarea.selectionStart === 'number'
+		? textarea.selectionStart
+		: value.length;
+	const end = focused && typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : start;
+	const before = value.slice(0, start);
+	const after = value.slice(end);
+	const spacer = before && !/\s$/.test(before) ? ' ' : '';
+	const token = `${spacer}@${name} `;
+	textarea.value = before + token + after;
+	const caret = before.length + token.length;
+	textarea.focus();
+	textarea.setSelectionRange(caret, caret);
+	textarea.dispatchEvent(new Event('input', { bubbles: true }));
+	return true;
+}
+
+/**
  * 绑定输入框的提及菜单
  * @param {HTMLTextAreaElement} textarea
  * @param {HTMLElement} menu 菜单容器（绝对定位在输入框上方）

@@ -560,6 +560,21 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         input.requestFocus();
     }
 
+    /** 点击或长按月华 / 琉璃的头像：把「@名字 」写进光标处，不打断已输入的内容。 */
+    @Override
+    public void onAvatarMention(String name) {
+        if (name == null || name.isEmpty()) return;
+        Editable editable = input.getText();
+        int caret = input.getSelectionStart();
+        if (caret < 0 || caret > editable.length()) caret = editable.length();
+        boolean needSpace = caret > 0 && !Character.isWhitespace(editable.charAt(caret - 1));
+        String insert = (needSpace ? " " : "") + "@" + name + " ";
+        editable.replace(caret, caret, insert);
+        input.setSelection(Math.min(editable.length(), caret + insert.length()));
+        hideMentions();
+        input.requestFocus();
+    }
+
     private void hideMentions() {
         if (mentionPopup != null && mentionPopup.isShowing()) mentionPopup.dismiss();
         if (mentionPanel != null) mentionPanel.removeAllViews();
@@ -1633,6 +1648,90 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     @Override
     public void onAudio(String audio) {
         playAudio(audio);
+    }
+
+    /** 音乐 MV 等后端网页：交给 WebView 查看页渲染。 */
+    @Override
+    public void onHtml(String url, String title) {
+        try {
+            HtmlViewerActivity.open(this, url, title);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法打开页面：" + Io.describe(e), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 哔哩哔哩视频卡片等外部站点：交给系统默认浏览器打开。 */
+    @Override
+    public void onExternal(String url) {
+        if (url == null || url.isEmpty()) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "没有可打开该链接的应用：" + Io.describe(e), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * 聊天记录里的文件引用。
+     *
+     * 「已收录」通知带的是资源句柄，先按句柄解析出文件路径；
+     * 只有 HTML 文档才用查看页打开，其它类型保持原有「不可点开」的体验。
+     */
+    @Override
+    public void onFile(String ref, String label) {
+        if (ref == null || ref.isEmpty()) return;
+        if (isHtmlDoc(ref)) {
+            onHtml(ref, label);
+            return;
+        }
+        if (!ref.startsWith("@")) {
+            Toast.makeText(this, "该附件暂不支持在应用内打开", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        io.execute(() -> {
+            String path;
+            try {
+                path = resolveResourcePath(ref);
+            } catch (Exception e) {
+                Log.w(TAG, "资源句柄解析失败: " + ref, e);
+                runOnUiThread(() -> Toast.makeText(ChatActivity.this,
+                        "资源解析失败：" + Io.describe(e), Toast.LENGTH_SHORT).show());
+                return;
+            }
+            runOnUiThread(() -> {
+                if (isHtmlDoc(path)) {
+                    onHtml(path, label);
+                } else {
+                    Toast.makeText(ChatActivity.this, "该附件暂不支持在应用内打开",
+                            Toast.LENGTH_SHORT).show();
+                }
+            });
+        });
+    }
+
+    /**
+     * 按句柄取回资源路径。
+     *
+     * 复用后端已有的 /file/resource/resolve 端点，只读资料条目里的 blob_path
+     * （相对 local_data），不下载正文。
+     */
+    private String resolveResourcePath(String handle) throws IOException, JSONException {
+        String query = java.net.URLEncoder.encode(handle, "UTF-8");
+        JSONObject response = new JSONObject(
+                gateway.getString("/file/resource/resolve?handle=" + query));
+        JSONObject resource = response.optJSONObject("resource");
+        return resource == null ? "" : resource.optString("blob_path", "");
+    }
+
+    /** 引用是否指向 HTML 文档（忽略查询串与锚点）。 */
+    private static boolean isHtmlDoc(String ref) {
+        if (ref == null) return false;
+        String value = ref.trim().toLowerCase(Locale.ROOT);
+        int cut = value.indexOf('?');
+        if (cut >= 0) value = value.substring(0, cut);
+        cut = value.indexOf('#');
+        if (cut >= 0) value = value.substring(0, cut);
+        return value.endsWith(".html") || value.endsWith(".htm");
     }
 
     // ==== 小工具 ====

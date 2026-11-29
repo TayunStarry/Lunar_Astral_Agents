@@ -752,33 +752,7 @@ body {
     line-height: 1.5;
 }
 
-/* ===== 流式回复：思考折叠块 / 工具调用 / 打字光标 ===== */
-.thinking-block {
-    margin: 0 0 8px 0;
-    border-left: 2px solid rgba(160, 160, 255, 0.45);
-    padding-left: 8px;
-    font-size: 12px;
-    color: rgba(225, 225, 255, 0.8);
-}
-
-.thinking-block summary {
-    cursor: pointer;
-    user-select: none;
-    color: rgba(185, 185, 255, 0.95);
-}
-
-.thinking-block[open] summary {
-    margin-bottom: 4px;
-}
-
-.thinking-content {
-    white-space: pre-wrap;
-    word-break: break-word;
-    max-height: 180px;
-    overflow-y: auto;
-    opacity: 0.85;
-}
-
+/* ===== 流式回复：工具调用 / 打字光标 ===== */
 .toolcall-block {
     margin: 0 0 8px 0;
     font-size: 12px;

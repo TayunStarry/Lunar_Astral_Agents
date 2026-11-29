@@ -5,55 +5,62 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>『 星月智能 』月枢统一工作室</title>
-    <!-- 标准依赖：Font Awesome 图标（随程序内置） -->
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <!-- 标准依赖：三端共享设计令牌与组件层 -->
     <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="/assets/styles/tokens.css">
+    <link rel="stylesheet" href="/assets/styles/qqnt.css">
     <!-- 项目私有样式 -->
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.js"></script>
 </head>
 
 <body>
-    <!-- 背景层 + 玻璃蒙层 -->
-    <div class="background"></div>
-    <div class="glass-effect"></div>
+    <div class="app-bg" aria-hidden="true"></div>
 
     <div class="studio-shell">
         <!-- ==================== 顶栏 ==================== -->
         <header class="topbar">
             <div class="brand">
                 <span class="brand-mark" aria-hidden="true">
-                    <svg viewBox="0 0 64 64" fill="none">
+                    <svg viewBox="0 0 48 48" fill="none">
                         <defs>
-                            <linearGradient id="brandGlow" x1="0" y1="0" x2="64" y2="64">
-                                <stop offset="0%" stop-color="#8fc2f5" />
-                                <stop offset="100%" stop-color="#a980ff" />
+                            <linearGradient id="brandGlow" x1="6" y1="4" x2="44" y2="46">
+                                <stop offset="0%" stop-color="#e8f6ff" />
+                                <stop offset="55%" stop-color="#9fd4ff" />
+                                <stop offset="100%" stop-color="#c9b4ff" />
                             </linearGradient>
                         </defs>
-                        <circle cx="32" cy="32" r="27" stroke="url(#brandGlow)" stroke-width="2" opacity="0.4" />
-                        <ellipse cx="32" cy="34" rx="30" ry="12" stroke="url(#brandGlow)" stroke-width="1.6"
-                            opacity="0.5" transform="rotate(-22 32 34)" />
-                        <path d="M39 17a16 16 0 1 0 9 28 14 14 0 1 1-9-28z" fill="url(#brandGlow)" />
-                        <circle cx="19" cy="20" r="1.4" fill="#e7f0ff" />
-                        <circle cx="48" cy="46" r="1.1" fill="#e7f0ff" opacity="0.8" />
+                        <ellipse cx="24" cy="26" rx="22" ry="8.5" stroke="#ffffff" stroke-opacity="0.55"
+                            stroke-width="1.1" transform="rotate(-24 24 26)" />
+                        <path d="M29 10.5a14 14 0 1 0 8.5 22 11.5 11.5 0 1 1-8.5-22z" fill="url(#brandGlow)" />
+                        <circle cx="12.4" cy="15.6" r="1.25" fill="#ffffff" fill-opacity="0.9" />
+                        <circle cx="37.6" cy="34.2" r="0.9" fill="#ffffff" fill-opacity="0.7" />
                     </svg>
                 </span>
                 <div class="brand-text">
-                    <h1>月枢统一工作室</h1>
-                    <span class="brand-subtitle">Selenode Unified Studio</span>
+                    <div class="brand-line">
+                        <h1>月枢统一工作室</h1>
+                        <span class="brand-badge">Selenode</span>
+                    </div>
+                    <span class="brand-subtitle">Selenode Unified Inference Studio</span>
                 </div>
             </div>
 
+            <span class="topbar-sep" aria-hidden="true"></span>
+
             <div class="topbar-status" id="topbarStatus">
                 <span class="status-chip" id="chipEngine"><i class="fas fa-circle-notch fa-spin"></i> 引擎检测中</span>
+                <span class="status-chip" id="chipBackend"><i class="fas fa-microchip"></i> 后端 —</span>
                 <span class="status-chip" id="chipImage"><i class="fas fa-image"></i> 图像 —</span>
                 <span class="status-chip" id="chipModels"><i class="fas fa-layer-group"></i> 模型 —</span>
             </div>
 
             <div class="topbar-actions">
-                <button id="btnRefresh" class="icon-btn" title="刷新统一引擎状态">
+                <button id="btnRefresh" class="icon-btn" title="刷新统一引擎状态" aria-label="刷新引擎状态">
                     <i class="fas fa-rotate"></i>
                 </button>
-                <button id="btnTheme" class="icon-btn" title="切换深浅色">
+                <button id="btnTheme" class="icon-btn" title="切换深浅色" aria-label="切换深浅色">
                     <i class="fas fa-moon"></i>
                 </button>
             </div>
@@ -62,31 +69,82 @@
         <div class="studio-body">
             <!-- ==================== 左侧导航 ==================== -->
             <nav class="rail" id="rail" aria-label="功能导航">
-                <button class="rail-item active" data-tab="chat">
-                    <i class="fas fa-comments"></i><span>对话</span>
-                </button>
-                <button class="rail-item" data-tab="image">
-                    <i class="fas fa-image"></i><span>图像</span>
-                </button>
-                <button class="rail-item" data-tab="tts">
-                    <i class="fas fa-volume-high"></i><span>语音合成</span>
-                </button>
-                <button class="rail-item" data-tab="asr">
-                    <i class="fas fa-microphone-lines"></i><span>语音转写</span>
-                </button>
-                <button class="rail-item" data-tab="embed">
-                    <i class="fas fa-diagram-project"></i><span>嵌入</span>
-                </button>
-                <button class="rail-item" data-tab="models">
-                    <i class="fas fa-layer-group"></i><span>模型</span>
-                </button>
-                <button class="rail-item" data-tab="function">
-                    <i class="fas fa-code"></i><span>函数调用</span>
-                </button>
+                <div class="rail-group">
+                    <span class="rail-group-title">推理</span>
+                    <button class="rail-item active" data-tab="overview">
+                        <i class="fas fa-gauge-high"></i>
+                        <span class="rail-label">引擎总览</span>
+                        <span class="rail-hint">runtime</span>
+                    </button>
+                    <button class="rail-item" data-tab="chat">
+                        <i class="fas fa-comments"></i>
+                        <span class="rail-label">对话</span>
+                        <span class="rail-hint">chat</span>
+                    </button>
+                    <button class="rail-item" data-tab="image">
+                        <i class="fas fa-image"></i>
+                        <span class="rail-label">图像生成</span>
+                        <span class="rail-hint">image</span>
+                    </button>
+                    <button class="rail-item" data-tab="embed">
+                        <i class="fas fa-vector-square"></i>
+                        <span class="rail-label">文本嵌入</span>
+                        <span class="rail-hint">embed</span>
+                    </button>
+                </div>
+
+                <div class="rail-group">
+                    <span class="rail-group-title">语音</span>
+                    <button class="rail-item" data-tab="tts">
+                        <i class="fas fa-volume-high"></i>
+                        <span class="rail-label">语音合成</span>
+                        <span class="rail-hint">tts</span>
+                    </button>
+                    <button class="rail-item" data-tab="asr">
+                        <i class="fas fa-microphone-lines"></i>
+                        <span class="rail-label">语音转写</span>
+                        <span class="rail-hint">asr</span>
+                    </button>
+                    <button class="rail-item" data-tab="function">
+                        <i class="fas fa-code"></i>
+                        <span class="rail-label">函数调用</span>
+                        <span class="rail-hint">js</span>
+                    </button>
+                </div>
+
+                <div class="rail-group">
+                    <span class="rail-group-title">音频创作</span>
+                    <button class="rail-item" data-tab="music">
+                        <i class="fas fa-music"></i>
+                        <span class="rail-label">音乐生成</span>
+                        <span class="rail-hint">music</span>
+                    </button>
+                    <button class="rail-item" data-tab="align">
+                        <i class="fas fa-align-left"></i>
+                        <span class="rail-label">歌词对齐</span>
+                        <span class="rail-hint">align</span>
+                    </button>
+                    <button class="rail-item" data-tab="separate">
+                        <i class="fas fa-scissors"></i>
+                        <span class="rail-label">人声分离</span>
+                        <span class="rail-hint">separate</span>
+                    </button>
+                </div>
+
+                <div class="rail-group">
+                    <span class="rail-group-title">系统</span>
+                    <button class="rail-item" data-tab="models">
+                        <i class="fas fa-layer-group"></i>
+                        <span class="rail-label">模型与槽位</span>
+                        <span class="rail-hint">models</span>
+                    </button>
+                </div>
 
                 <div class="rail-foot">
-                    <span class="rail-tag">Zero-LTP</span>
-                    <span class="rail-endpoint" id="railVersion">/agent/*</span>
+                    <div class="rail-foot-tag">
+                        <span class="rail-tag">Zero-LTP</span>
+                        <span class="rail-endpoint" id="railVersion">/agent/*</span>
+                    </div>
                 </div>
             </nav>
 
@@ -94,17 +152,33 @@
             <main class="workspace">
                 <header class="workspace-head">
                     <div class="workspace-heading">
-                        <h2 id="workspaceTitle">对话</h2>
-                        <p id="workspaceDesc">统一引擎多模态推理，非流式返回；请求会排队到调度空档执行。</p>
+                        <div class="workspace-crumb">
+                            <span>统一工作室</span>
+                            <i class="fas fa-angle-right"></i>
+                            <strong id="workspaceCrumb">引擎总览</strong>
+                        </div>
+                        <h2 id="workspaceTitle">引擎总览</h2>
+                        <p id="workspaceDesc">统一推理运行时的后端、槽位与全部能力入口。</p>
                     </div>
-                    <code class="endpoint-badge" id="workspaceEndpoint">POST /agent/chat/completions</code>
+                    <div class="workspace-side">
+                        <code class="endpoint-badge" id="workspaceEndpoint">GET /agent/status</code>
+                    </div>
                 </header>
 
                 <div class="workspace-body" id="workspaceBody">
+                    <!-- ========== 引擎总览 ========== -->
+                    <section class="tab-panel active" data-panel="overview">
+                        <div class="overview" id="overview">
+                            <div class="ov-hero" id="ovHero"></div>
+                            <div id="ovCaps"></div>
+                            <div class="ov-endpoints" id="ovEndpoints"></div>
+                        </div>
+                    </section>
+
                     <!-- ========== 对话 ========== -->
-                    <section class="tab-panel active" data-panel="chat">
+                    <section class="tab-panel" data-panel="chat">
                         <div class="chat-layout">
-                            <div class="chat-stream" id="chatStream">
+                            <div class="chat-stream qq-scroll" id="chatStream">
                                 <div class="empty-state" id="chatEmpty">
                                     <i class="fas fa-comments"></i>
                                     <p>向统一推理引擎发起一次对话</p>
@@ -119,15 +193,16 @@
                                         spellcheck="false"></textarea>
                                     <div class="composer-actions">
                                         <div class="composer-left">
-                                            <button id="chatAttach" class="btn-glass btn-sm" title="附加图片">
+                                            <button id="chatAttach" class="btn-ghost btn-sm" title="附加图片">
                                                 <i class="fas fa-paperclip"></i><span>图片</span>
                                             </button>
                                             <input type="file" id="chatImageInput" accept="image/*" multiple hidden>
-                                            <button id="chatClear" class="btn-glass btn-sm btn-clear" title="清空对话">
+                                            <button id="chatClear" class="btn-ghost btn-sm is-danger" title="清空对话">
                                                 <i class="fas fa-eraser"></i><span>清空</span>
                                             </button>
+                                            <span class="composer-tip">非流式 · 请求排队到调度空档</span>
                                         </div>
-                                        <button id="chatSend" class="btn-glass btn-glass-primary">
+                                        <button id="chatSend" class="btn-primary">
                                             <i class="fas fa-paper-plane"></i><span>发送</span>
                                         </button>
                                     </div>
@@ -135,7 +210,7 @@
 
                                 <details class="advanced" id="chatAdvanced">
                                     <summary><i class="fas fa-sliders"></i> 高级参数</summary>
-                                    <div class="advanced-grid">
+                                    <div class="advanced-grid two-col">
                                         <label class="field">
                                             <span>系统提示词（可选）</span>
                                             <textarea id="chatSystem" rows="2" placeholder="留空则不发送 system 消息"
@@ -154,111 +229,147 @@
                     <!-- ========== 图像 ========== -->
                     <section class="tab-panel" data-panel="image">
                         <div class="split-layout">
-                            <div class="form-column">
-                                <div class="mode-toggle-group" id="imageMode">
-                                    <button class="mode-btn active" data-mode="text">
-                                        <i class="fas fa-wand-magic-sparkles"></i> 文生图
-                                    </button>
-                                    <button class="mode-btn" data-mode="init">
-                                        <i class="fas fa-paintbrush"></i> 图生图
-                                    </button>
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-wand-magic-sparkles"></i> 生成方式</span>
+                                        <span class="card-note">图像槽位 · gpu_generate</span>
+                                    </div>
+                                    <div class="mode-toggle-group" id="imageMode">
+                                        <button class="mode-btn active" data-mode="text">
+                                            <i class="fas fa-wand-magic-sparkles"></i> 文生图
+                                        </button>
+                                        <button class="mode-btn" data-mode="init">
+                                            <i class="fas fa-paintbrush"></i> 图生图
+                                        </button>
+                                    </div>
                                 </div>
 
-                                <label class="field">
-                                    <span>提示词</span>
-                                    <textarea id="imagePrompt" rows="3" placeholder="描述想要生成的画面…"
-                                        spellcheck="false"></textarea>
-                                </label>
-                                <label class="field">
-                                    <span>负面提示词</span>
-                                    <textarea id="imageNegative" rows="2" placeholder="不希望出现的元素…"
-                                        spellcheck="false"></textarea>
-                                </label>
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-pen-nib"></i> 提示词</span>
+                                    </div>
+                                    <label class="field">
+                                        <span>正文提示词</span>
+                                        <textarea id="imagePrompt" rows="3" placeholder="描述想要生成的画面…"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                    <label class="field">
+                                        <span>负面提示词</span>
+                                        <textarea id="imageNegative" rows="2" placeholder="不希望出现的元素…"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                </div>
 
-                                <div class="init-zone hidden" id="imageInitZone">
+                                <div class="panel-card init-zone hidden" id="imageInitZone">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-image"></i> 图生图底图</span>
+                                        <span class="card-note">潜空间重绘</span>
+                                    </div>
                                     <input type="file" id="imageInitInput" accept="image/*" hidden>
                                     <button class="drop-area" id="imageInitPick">
                                         <i class="fas fa-cloud-arrow-up"></i>
-                                        <span>点击或拖入底图（图生图）</span>
+                                        <span>点击或拖入底图</span>
                                         <small>PNG / JPEG / WEBP</small>
                                     </button>
                                     <div class="init-preview hidden" id="imageInitPreview">
                                         <img id="imageInitImage" alt="图生图底图">
                                         <div class="init-meta">
                                             <span id="imageInitMeta">未选择</span>
-                                            <button id="imageInitClear" class="btn-glass btn-sm btn-clear">
+                                            <button id="imageInitClear" class="btn-ghost btn-sm is-danger">
                                                 <i class="fas fa-xmark"></i><span>移除</span>
                                             </button>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div class="field-grid">
-                                    <label class="field">
-                                        <span>尺寸</span>
-                                        <select id="imageSize" class="glass-select">
-                                            <option value="1024x1024" selected>1024 × 1024</option>
-                                            <option value="768x768">768 × 768</option>
-                                            <option value="512x512">512 × 512</option>
-                                            <option value="1024x768">1024 × 768</option>
-                                            <option value="768x1024">768 × 1024</option>
-                                            <option value="1344x768">1344 × 768</option>
-                                            <option value="768x1344">768 × 1344</option>
-                                        </select>
-                                    </label>
-                                    <label class="field">
-                                        <span>采样器</span>
-                                        <select id="imageSampler" class="glass-select">
-                                            <option value="euler" selected>euler</option>
-                                            <option value="euler_a">euler_a</option>
-                                            <option value="heun">heun</option>
-                                            <option value="dpm2">dpm2</option>
-                                            <option value="dpm++2s_a">dpm++2s_a</option>
-                                        </select>
-                                    </label>
-                                    <label class="field">
-                                        <span>步数</span>
-                                        <input id="imageSteps" class="glass-input" type="number" min="1" value="40">
-                                    </label>
-                                    <label class="field">
-                                        <span>CFG</span>
-                                        <input id="imageCfg" class="glass-input" type="number" min="0" step="0.1"
-                                            value="1">
-                                    </label>
-                                    <label class="field">
-                                        <span>随机种子</span>
-                                        <input id="imageSeed" class="glass-input" type="number" step="1"
-                                            placeholder="0 = 随机">
-                                    </label>
-                                    <label class="field">
-                                        <span>数量</span>
-                                        <input id="imageCount" class="glass-input" type="number" min="1" max="4"
-                                            value="1">
-                                    </label>
-                                    <label class="field hidden" id="imageStrengthField">
-                                        <span>重绘强度</span>
-                                        <input id="imageStrength" class="glass-input" type="number" min="0" max="1"
-                                            step="0.05" value="0.6">
-                                    </label>
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-sliders"></i> 采样参数</span>
+                                        <span class="card-note" id="imageParamNote">euler · CFG 1.0 · 40 steps</span>
+                                    </div>
+                                    <div class="size-presets" id="imagePresets">
+                                        <button class="preset-chip active" data-size="1024x1024">1:1 方图</button>
+                                        <button class="preset-chip" data-size="1024x768">4:3 横图</button>
+                                        <button class="preset-chip" data-size="768x1024">3:4 竖图</button>
+                                        <button class="preset-chip" data-size="1344x768">16:9 宽屏</button>
+                                        <button class="preset-chip" data-size="768x1344">9:16 长图</button>
+                                    </div>
+                                    <div class="field-grid">
+                                        <label class="field">
+                                            <span>尺寸</span>
+                                            <select id="imageSize" class="glass-select">
+                                                <option value="1024x1024" selected>1024 × 1024</option>
+                                                <option value="768x768">768 × 768</option>
+                                                <option value="512x512">512 × 512</option>
+                                                <option value="1024x768">1024 × 768</option>
+                                                <option value="768x1024">768 × 1024</option>
+                                                <option value="1344x768">1344 × 768</option>
+                                                <option value="768x1344">768 × 1344</option>
+                                            </select>
+                                        </label>
+                                        <label class="field">
+                                            <span>采样器</span>
+                                            <select id="imageSampler" class="glass-select">
+                                                <option value="euler" selected>euler</option>
+                                                <option value="euler_a">euler_a</option>
+                                                <option value="heun">heun</option>
+                                                <option value="dpm2">dpm2</option>
+                                                <option value="dpm++2s_a">dpm++2s_a</option>
+                                            </select>
+                                        </label>
+                                        <label class="field">
+                                            <span>步数</span>
+                                            <input id="imageSteps" class="glass-input" type="number" min="1" value="40">
+                                        </label>
+                                        <label class="field">
+                                            <span>CFG</span>
+                                            <input id="imageCfg" class="glass-input" type="number" min="0" step="0.1"
+                                                value="1">
+                                        </label>
+                                        <label class="field">
+                                            <span>随机种子</span>
+                                            <div class="input-with-action">
+                                                <input id="imageSeed" class="glass-input" type="number" step="1"
+                                                    placeholder="0 = 随机">
+                                                <button id="imageSeedRandom" class="field-action" title="随机种子">
+                                                    <i class="fas fa-dice"></i>
+                                                </button>
+                                            </div>
+                                        </label>
+                                        <label class="field">
+                                            <span>数量</span>
+                                            <input id="imageCount" class="glass-input" type="number" min="1" max="4"
+                                                value="1">
+                                        </label>
+                                        <label class="field hidden" id="imageStrengthField">
+                                            <span>重绘强度</span>
+                                            <input id="imageStrength" class="glass-input" type="number" min="0" max="1"
+                                                step="0.05" value="0.6">
+                                        </label>
+                                    </div>
                                 </div>
 
-                                <button id="imageGenerate" class="btn-glass btn-glass-primary btn-cta">
-                                    <i class="fas fa-wand-magic-sparkles"></i><span>开始生成</span>
-                                </button>
+                                <div class="cta-row">
+                                    <button id="imageGenerate" class="btn-primary btn-lg">
+                                        <i class="fas fa-wand-magic-sparkles"></i><span>开始生成</span>
+                                    </button>
+                                </div>
                                 <p class="hint-line" id="imageHint">
                                     首次加载图像模型需要预热，生成过程会占用 GPU 槽位。
                                 </p>
                             </div>
 
                             <div class="result-column">
-                                <div class="subsection-header">
-                                    <span><i class="fas fa-images"></i> 生成结果</span>
-                                    <span class="char-count" id="imageResultMeta">等待生成</span>
+                                <div class="card-head result-head">
+                                    <span class="card-title"><i class="fas fa-images"></i> 生成结果</span>
+                                    <span class="card-note" id="imageResultMeta">等待生成</span>
                                 </div>
-                                <div class="image-results" id="imageResults">
+                                <div class="image-results qq-scroll" id="imageResults">
                                     <div class="empty-state small">
                                         <i class="fas fa-image"></i>
                                         <p>结果将在这里展示</p>
+                                        <span>支持下载与一键回填为图生图底图</span>
                                     </div>
                                 </div>
                             </div>
@@ -268,56 +379,123 @@
                     <!-- ========== 语音合成 ========== -->
                     <section class="tab-panel" data-panel="tts">
                         <div class="split-layout wide-left">
-                            <div class="form-column">
-                                <div class="field">
-                                    <span class="field-label">合成引擎</span>
-                                    <div class="mode-toggle-group" id="ttsEngine">
-                                        <button class="mode-btn active" data-engine="Qwen">Qwen</button>
-                                        <button class="mode-btn" data-engine="QwenDesign">QwenDesign</button>
-                                        <button class="mode-btn" data-engine="OmniVoice">OmniVoice</button>
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-headphones"></i> 合成引擎</span>
+                                        <span class="card-note">单载槽位 · 切换需等待</span>
+                                    </div>
+                                    <div class="engine-picker" id="ttsEngine">
+                                        <button class="mode-btn engine-btn active" data-engine="Qwen">
+                                            <span class="engine-name">Qwen</span>
+                                            <span class="engine-desc">参考音频克隆</span>
+                                            <span class="engine-tags">采样控制 · 缓存</span>
+                                        </button>
+                                        <button class="mode-btn engine-btn" data-engine="QwenDesign">
+                                            <span class="engine-name">QwenDesign</span>
+                                            <span class="engine-desc">音色 / 情感设计</span>
+                                            <span class="engine-tags">指令驱动 · 1.7B</span>
+                                        </button>
+                                        <button class="mode-btn engine-btn" data-engine="OmniVoice">
+                                            <span class="engine-name">OmniVoice</span>
+                                            <span class="engine-desc">克隆 + 多语言</span>
+                                            <span class="engine-tags">种子 · 后处理</span>
+                                        </button>
+                                        <button class="mode-btn engine-btn" data-engine="GPTSovits">
+                                            <span class="engine-name">GPT-SoVITS</span>
+                                            <span class="engine-desc">零样本克隆 · ONNX</span>
+                                            <span class="engine-tags">参考文本 · 32 kHz · CPU</span>
+                                        </button>
                                     </div>
                                 </div>
 
-                                <label class="field">
-                                    <span>合成文本</span>
-                                    <textarea id="ttsText" rows="5" placeholder="输入要合成的文本…"
-                                        spellcheck="false"></textarea>
-                                </label>
-
-                                <div class="field-grid">
-                                    <label class="field" id="ttsLangField">
-                                        <span>语言提示</span>
-                                        <select id="ttsLang" class="glass-select">
-                                            <option value="">自动识别</option>
-                                        </select>
-                                    </label>
-                                    <label class="field" id="ttsInstructField">
-                                        <span>音色 / 指令</span>
-                                        <input id="ttsInstruct" class="glass-input" type="text"
-                                            placeholder="如：女声, 温柔">
-                                    </label>
-                                    <label class="field" id="ttsSeedField">
-                                        <span>随机种子</span>
-                                        <input id="ttsSeed" class="glass-input" type="number" min="0"
-                                            placeholder="留空用默认">
-                                    </label>
-                                    <label class="field" id="ttsPostprocField">
-                                        <span>输出后处理</span>
-                                        <label class="toggle-switch">
-                                            <input id="ttsPostproc" type="checkbox" checked>
-                                            <span class="toggle-slider"></span>
-                                        </label>
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-quote-left"></i> 合成文本</span>
+                                        <span class="card-note" id="ttsCharCount">0 字</span>
+                                    </div>
+                                    <label class="field">
+                                        <textarea id="ttsText" rows="5" placeholder="输入要合成的文本…"
+                                            spellcheck="false"></textarea>
                                     </label>
                                 </div>
 
-                                <div class="ref-audio-block hidden" id="ttsRefAudioField">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-sliders"></i> 生成参数</span>
+                                    </div>
+                                    <div class="field-grid">
+                                        <label class="field" id="ttsLangField">
+                                            <span>语言提示</span>
+                                            <select id="ttsLang" class="glass-select">
+                                                <option value="">自动识别</option>
+                                            </select>
+                                        </label>
+                                        <label class="field" id="ttsInstructField">
+                                            <span>音色 / 指令</span>
+                                            <input id="ttsInstruct" class="glass-input" type="text"
+                                                placeholder="如：女声, 温柔">
+                                        </label>
+                                        <label class="field" id="ttsMoodField">
+                                            <span>情绪标签</span>
+                                            <input id="ttsMood" class="glass-input" type="text"
+                                                placeholder="如：calm / cheerful">
+                                        </label>
+                                        <label class="field" id="ttsSeedField">
+                                            <span>随机种子</span>
+                                            <input id="ttsSeed" class="glass-input" type="number" min="0"
+                                                placeholder="留空用默认">
+                                        </label>
+                                        <div class="field" id="ttsPostprocField">
+                                            <span>输出后处理</span>
+                                            <label class="toggle-switch">
+                                                <input id="ttsPostproc" type="checkbox" checked>
+                                                <span class="toggle-slider"></span>
+                                            </label>
+                                        </div>
+                                        <div class="field" id="ttsCacheField">
+                                            <span>合成缓存</span>
+                                            <label class="toggle-switch">
+                                                <input id="ttsCache" type="checkbox" checked>
+                                                <span class="toggle-slider"></span>
+                                            </label>
+                                        </div>
+                                        <label class="field hidden" id="ttsRefLangField">
+                                            <span>参考音频语言</span>
+                                            <select id="ttsRefLang" class="glass-select">
+                                                <option value="">同目标语言</option>
+                                                <option value="zh">中文 zh</option>
+                                                <option value="en">英文 en</option>
+                                                <option value="ja">日文 ja</option>
+                                            </select>
+                                        </label>
+                                        <label class="field hidden" id="ttsNoiseField">
+                                            <span>噪声比例 noise_scale</span>
+                                            <input id="ttsNoise" class="glass-input" type="number" step="0.05"
+                                                min="0" max="1" placeholder="0.5">
+                                        </label>
+                                        <label class="field hidden" id="ttsSpeedField">
+                                            <span>语速倍率 speed</span>
+                                            <input id="ttsSpeed" class="glass-input" type="number" step="0.05"
+                                                min="0.5" max="2" placeholder="1.0">
+                                        </label>
+                                    </div>
+                                    <p class="hint-line" id="ttsCacheHint">相同文本与参数命中 LRU 缓存，返回更快。</p>
+                                    <p class="hint-line" id="ttsParamHint"></p>
+                                </div>
+
+                                <div class="panel-card ref-audio-block hidden" id="ttsRefAudioField">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-file-audio"></i> 参考音频</span>
+                                        <span class="card-note">5 ~ 15 秒清晰人声</span>
+                                    </div>
                                     <div class="field">
                                         <span class="field-label">参考音频（声音克隆）</span>
                                         <input type="file" id="ttsRefAudioInput" accept=".wav,audio/wav" hidden>
                                         <button class="drop-area compact" id="ttsRefAudioPick">
                                             <i class="fas fa-file-audio"></i>
                                             <span>选择 WAV 参考音频</span>
-                                            <small>5 ~ 15 秒清晰人声</small>
+                                            <small>声音克隆按内容哈希缓存</small>
                                         </button>
                                         <div class="file-chip hidden" id="ttsRefAudioMeta">
                                             <i class="fas fa-file-audio"></i>
@@ -328,15 +506,15 @@
                                         </div>
                                     </div>
                                     <label class="field hidden" id="ttsRefTextField">
-                                        <span>参考音频转写文本</span>
+                                        <span>参考音频转写文本（留空自动转写）</span>
                                         <textarea id="ttsRefText" rows="2"
-                                            placeholder="逐字填写参考音频内容（OmniVoice 克隆必填）"
+                                            placeholder="留空将由 ASR 自动转写参考音频内容"
                                             spellcheck="false"></textarea>
                                     </label>
                                 </div>
 
                                 <details class="advanced" id="ttsSampling">
-                                    <summary><i class="fas fa-sliders"></i> 采样控制</summary>
+                                    <summary><i class="fas fa-microchip"></i> 采样控制</summary>
                                     <div class="field-grid">
                                         <label class="field">
                                             <span>temperature</span>
@@ -367,28 +545,35 @@
                                 </details>
 
                                 <div class="button-row">
-                                    <button id="ttsSynthesize" class="btn-glass btn-glass-primary btn-cta">
+                                    <button id="ttsSynthesize" class="btn-primary btn-lg">
                                         <i class="fas fa-wand-magic-sparkles"></i><span>开始合成</span>
                                     </button>
-                                    <button id="ttsActivate" class="btn-glass" title="预加载当前引擎">
+                                    <button id="ttsActivate" class="btn-ghost" title="预加载当前引擎">
                                         <i class="fas fa-bolt"></i><span>预加载</span>
+                                    </button>
+                                    <button id="ttsRelease" class="btn-ghost is-danger" title="卸载在位引擎">
+                                        <i class="fas fa-power-off"></i><span>释放槽位</span>
                                     </button>
                                 </div>
 
                                 <div class="player-card">
+                                    <div class="player-top">
+                                        <span class="player-label"><i class="fas fa-waveform-lines"></i> 试听</span>
+                                        <span class="card-note" id="ttsResultMeta">尚未合成</span>
+                                    </div>
                                     <audio id="ttsAudio" controls preload="auto"></audio>
                                     <div class="player-meta">
-                                        <span id="ttsResultMeta">尚未合成</span>
-                                        <button id="ttsDownload" class="btn-glass btn-sm" disabled>
+                                        <span class="player-hint" id="ttsRateHint">24 kHz · 16 bit PCM WAV</span>
+                                        <button id="ttsDownload" class="btn-ghost btn-sm" disabled>
                                             <i class="fas fa-download"></i><span>下载 WAV</span>
                                         </button>
                                     </div>
                                 </div>
                             </div>
 
-                            <aside class="side-column">
+                            <aside class="side-column qq-scroll">
                                 <div class="info-card">
-                                    <div class="info-card-head"><i class="fas fa-circle-info"></i> 引擎槽位</div>
+                                    <div class="info-card-head"><i class="fas fa-circle-nodes"></i> 槽位状态</div>
                                     <div class="info-card-body" id="ttsSlot">读取中…</div>
                                 </div>
                                 <div class="info-card">
@@ -408,60 +593,71 @@
                     <!-- ========== 语音转写 ========== -->
                     <section class="tab-panel" data-panel="asr">
                         <div class="split-layout">
-                            <div class="form-column">
-                                <input type="file" id="asrFileInput" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus"
-                                    hidden>
-                                <button class="drop-area" id="asrPick">
-                                    <i class="fas fa-microphone-lines"></i>
-                                    <span>选择或拖入音频文件</span>
-                                    <small>wav / mp3 / m4a / flac / ogg …</small>
-                                </button>
-                                <div class="file-chip hidden" id="asrFileMeta">
-                                    <i class="fas fa-file-audio"></i>
-                                    <span id="asrFileName">未选择</span>
-                                    <button id="asrFileClear" class="icon-btn tiny" title="移除">
-                                        <i class="fas fa-xmark"></i>
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-microphone-lines"></i> 音频输入</span>
+                                        <span class="card-note">ASR · CPU 槽位</span>
+                                    </div>
+                                    <input type="file" id="asrFileInput" accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus"
+                                        hidden>
+                                    <button class="drop-area" id="asrPick">
+                                        <i class="fas fa-microphone-lines"></i>
+                                        <span>选择或拖入音频文件</span>
+                                        <small>wav / mp3 / m4a / flac / ogg / opus / aac</small>
                                     </button>
+                                    <div class="file-chip hidden" id="asrFileMeta">
+                                        <i class="fas fa-file-audio"></i>
+                                        <span id="asrFileName">未选择</span>
+                                        <button id="asrFileClear" class="icon-btn tiny" title="移除">
+                                            <i class="fas fa-xmark"></i>
+                                        </button>
+                                    </div>
+                                    <audio id="asrAudio" controls class="hidden"></audio>
                                 </div>
 
-                                <audio id="asrAudio" controls class="hidden"></audio>
-
-                                <div class="field-grid">
-                                    <label class="field">
-                                        <span>音频格式</span>
-                                        <select id="asrFormat" class="glass-select">
-                                            <option value="wav" selected>wav</option>
-                                            <option value="mp3">mp3</option>
-                                            <option value="m4a">m4a</option>
-                                            <option value="flac">flac</option>
-                                            <option value="ogg">ogg</option>
-                                            <option value="opus">opus</option>
-                                            <option value="aac">aac</option>
-                                        </select>
-                                    </label>
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-gear"></i> 识别参数</span>
+                                    </div>
+                                    <div class="field-grid">
+                                        <label class="field">
+                                            <span>音频格式</span>
+                                            <select id="asrFormat" class="glass-select">
+                                                <option value="wav" selected>wav</option>
+                                                <option value="mp3">mp3</option>
+                                                <option value="m4a">m4a</option>
+                                                <option value="flac">flac</option>
+                                                <option value="ogg">ogg</option>
+                                                <option value="opus">opus</option>
+                                                <option value="aac">aac</option>
+                                            </select>
+                                        </label>
+                                    </div>
                                 </div>
 
                                 <div class="button-row">
-                                    <button id="asrTranscribe" class="btn-glass btn-glass-primary btn-cta">
+                                    <button id="asrTranscribe" class="btn-primary btn-lg">
                                         <i class="fas fa-wave-square"></i><span>开始转写</span>
                                     </button>
-                                    <button id="asrClear" class="btn-glass btn-sm btn-clear">
+                                    <button id="asrClear" class="btn-ghost is-danger">
                                         <i class="fas fa-eraser"></i><span>清空</span>
                                     </button>
                                 </div>
                             </div>
 
                             <div class="result-column">
-                                <div class="subsection-header">
-                                    <span><i class="fas fa-align-left"></i> 转写文本</span>
-                                    <button id="asrCopy" class="btn-glass btn-sm" disabled>
+                                <div class="card-head result-head">
+                                    <span class="card-title"><i class="fas fa-align-left"></i> 转写文本</span>
+                                    <button id="asrCopy" class="btn-ghost btn-sm" disabled>
                                         <i class="fas fa-copy"></i><span>复制</span>
                                     </button>
                                 </div>
-                                <div class="text-result" id="asrResult">
+                                <div class="text-result qq-scroll" id="asrResult">
                                     <div class="empty-state small">
                                         <i class="fas fa-text-slash"></i>
                                         <p>转写结果将在这里显示</p>
+                                        <span>Qwen3-ASR 0.6B · CPU 槽位常驻</span>
                                     </div>
                                 </div>
                                 <p class="hint-line" id="asrMeta">统一引擎 ASR 在 CPU 槽位运行。</p>
@@ -472,22 +668,29 @@
                     <!-- ========== 嵌入 ========== -->
                     <section class="tab-panel" data-panel="embed">
                         <div class="split-layout wide-left">
-                            <div class="form-column">
-                                <label class="field">
-                                    <span>文本 A</span>
-                                    <textarea id="simA" rows="3" placeholder="输入第一段文本…"
-                                        spellcheck="false"></textarea>
-                                </label>
-                                <label class="field">
-                                    <span>文本 B（相似度对比）</span>
-                                    <textarea id="simB" rows="3" placeholder="输入第二段文本，留空则只计算单条嵌入…"
-                                        spellcheck="false"></textarea>
-                                </label>
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-vector-square"></i> 文本对</span>
+                                        <span class="card-note">余弦相似度</span>
+                                    </div>
+                                    <label class="field">
+                                        <span>文本 A</span>
+                                        <textarea id="simA" rows="3" placeholder="输入第一段文本…"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                    <label class="field">
+                                        <span>文本 B（可选，用于相似度对比）</span>
+                                        <textarea id="simB" rows="3" placeholder="输入第二段文本，留空则只计算单条嵌入…"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                </div>
+
                                 <div class="button-row">
-                                    <button id="embedRun" class="btn-glass btn-glass-primary btn-cta">
+                                    <button id="embedRun" class="btn-primary btn-lg">
                                         <i class="fas fa-calculator"></i><span>计算嵌入</span>
                                     </button>
-                                    <button id="embedClear" class="btn-glass btn-sm btn-clear">
+                                    <button id="embedClear" class="btn-ghost is-danger">
                                         <i class="fas fa-eraser"></i><span>清空</span>
                                     </button>
                                 </div>
@@ -504,37 +707,300 @@
                                     <div class="info-card-head"><i class="fas fa-circle-info"></i> 接口说明</div>
                                     <div class="info-card-body small-text">
                                         <code>POST /agent/embeddings</code>，请求 <code>{"input": "文本"}</code>，
-                                        返回 OpenAI 兼容的 <code>data[0].embedding</code> 向量。
+                                        返回 OpenAI 兼容的 <code>data[0].embedding</code> 向量。模型固定为
+                                        <code>text_embedding</code>。
                                     </div>
                                 </div>
                             </div>
 
                             <div class="result-column">
-                                <div class="subsection-header">
-                                    <span><i class="fas fa-vector-square"></i> 向量结果</span>
-                                    <button id="embedCopy" class="btn-glass btn-sm" disabled>
+                                <div class="card-head result-head">
+                                    <span class="card-title"><i class="fas fa-chart-simple"></i> 向量结果</span>
+                                    <button id="embedCopy" class="btn-ghost btn-sm" disabled>
                                         <i class="fas fa-copy"></i><span>复制 JSON</span>
                                     </button>
                                 </div>
                                 <canvas id="embedPlot" class="vector-plot" width="640" height="120"></canvas>
                                 <div class="char-count" id="embedMeta">等待计算</div>
-                                <pre class="vector-text" id="embedVector">向量将以完整数值形式显示在这里。</pre>
+                                <pre class="vector-text qq-scroll" id="embedVector">向量将以完整数值形式显示在这里。</pre>
                             </div>
+                        </div>
+                    </section>
+
+                    <!-- ========== 音乐生成 ========== -->
+                    <section class="tab-panel" data-panel="music">
+                        <div class="split-layout wide-left">
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-music"></i> 创作描述</span>
+                                        <span class="card-note">MiniMax Music 3 · GPU 生成槽</span>
+                                    </div>
+                                    <label class="field">
+                                        <span>音乐描述（建议英文）</span>
+                                        <textarea id="musicCaption" rows="3"
+                                            placeholder="如：warm lo-fi hip hop, vinyl crackle, mellow piano, rainy night"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                    <label class="field">
+                                        <span>歌词（支持 [verse] / [chorus] 结构标签）</span>
+                                        <textarea id="musicLyrics" rows="9"
+                                            placeholder="[verse]&#10;晚风穿过旧巷&#10;[chorus]&#10;把月光留在窗上"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                    <p class="hint-line">
+                                        整曲由语言模型 + DiT + VAE 三段生成，首次运行需要装载权重，耗时通常在分钟级。
+                                    </p>
+                                </div>
+
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-sliders"></i> 生成参数</span>
+                                    </div>
+                                    <div class="field-grid">
+                                        <label class="field">
+                                            <span>目标时长（秒）</span>
+                                            <input id="musicDuration" class="glass-input" type="number" min="5" max="300"
+                                                step="1" value="60">
+                                        </label>
+                                        <label class="field">
+                                            <span>扩散步数</span>
+                                            <input id="musicSteps" class="glass-input" type="number" min="1" max="100"
+                                                step="1" value="30">
+                                        </label>
+                                        <label class="field">
+                                            <span>随机种子（-1 随机）</span>
+                                            <input id="musicSeed" class="glass-input" type="number" step="1"
+                                                value="-1">
+                                        </label>
+                                        <label class="field">
+                                            <span>输出文件夹（可选）</span>
+                                            <input id="musicFolder" class="glass-input" type="text"
+                                                placeholder="留空自动命名">
+                                        </label>
+                                    </div>
+                                    <p class="hint-line">产物写入 <code>local_data/audios/generated</code>，同名文件夹会覆盖。</p>
+                                </div>
+
+                                <div class="button-row">
+                                    <button id="musicGenerate" class="btn-primary btn-lg">
+                                        <i class="fas fa-wand-magic-sparkles"></i><span>生成整曲</span>
+                                    </button>
+                                    <button id="musicClear" class="btn-ghost is-danger">
+                                        <i class="fas fa-eraser"></i><span>清空</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <aside class="side-column qq-scroll">
+                                <div class="info-card">
+                                    <div class="info-card-head"><i class="fas fa-circle-nodes"></i> 槽位占用</div>
+                                    <div class="info-card-body small-text">
+                                        <div class="status-row"><span>模型</span><span>minimax_music3</span></div>
+                                        <div class="status-row"><span>槽位</span><span>gpu_generate</span></div>
+                                        <div class="status-row"><span>共享</span><span>对话 / 图像 / 其它音乐</span></div>
+                                        生成期间 GPU 生成槽归音乐模型独占；结束后释放，下一次调用按需重载。
+                                    </div>
+                                </div>
+                                <div class="info-card">
+                                    <div class="info-card-head"><i class="fas fa-file-circle-info"></i> 接口</div>
+                                    <div class="info-card-body small-text">
+                                        <pre class="mini-code">POST /agent/music/generations
+
+body  caption · lyrics · duration
+      steps · seed · folder
+resp  url · duration_seconds
+      sample_rate · seed</pre>
+                                        产物落在 <code>local_data/audios/generated</code>，返回的 url 可直接喂给 audio 元素。
+                                    </div>
+                                </div>
+
+                                <div class="player-card">
+                                    <div class="player-top">
+                                        <span class="player-label"><i class="fas fa-waveform-lines"></i> 试听</span>
+                                        <span class="card-note" id="musicMeta">尚未生成</span>
+                                    </div>
+                                    <audio id="musicAudio" controls preload="auto"></audio>
+                                    <div class="player-meta">
+                                        <span class="player-hint">44.1 kHz · 16 bit PCM WAV</span>
+                                        <button id="musicDownload" class="btn-ghost btn-sm" disabled>
+                                            <i class="fas fa-download"></i><span>下载 WAV</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </aside>
+                        </div>
+                    </section>
+
+                    <!-- ========== 歌词对齐 ========== -->
+                    <section class="tab-panel" data-panel="align">
+                        <div class="split-layout wide-left">
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-file-audio"></i> 整曲 WAV</span>
+                                        <span class="card-note">Qwen3-ForcedAligner · CPU 对齐槽</span>
+                                    </div>
+                                    <input type="file" id="alignFileInput" accept=".wav,audio/wav" hidden>
+                                    <button class="drop-area" id="alignPick">
+                                        <i class="fas fa-file-audio"></i>
+                                        <span>选择或拖入整曲 WAV</span>
+                                        <small>只接受 WAV；原生层按窗口解码并重采样到 16 kHz</small>
+                                    </button>
+                                    <div class="file-chip hidden" id="alignFileMeta">
+                                        <i class="fas fa-file-audio"></i>
+                                        <span id="alignFileName">未选择</span>
+                                        <button id="alignFileClear" class="icon-btn tiny" title="移除">
+                                            <i class="fas fa-xmark"></i>
+                                        </button>
+                                    </div>
+                                    <audio id="alignAudio" controls class="hidden"></audio>
+                                </div>
+
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-align-left"></i> 歌词</span>
+                                        <span class="card-note">按行填写 · 标点会被忽略</span>
+                                    </div>
+                                    <label class="field">
+                                        <textarea id="alignText" rows="9"
+                                            placeholder="晚风穿过旧巷&#10;把月光留在窗上&#10;……"
+                                            spellcheck="false"></textarea>
+                                    </label>
+                                    <p class="hint-line">逐字送入对齐模型；返回每个字的时间戳，再按行聚合成句级时间轴。</p>
+                                </div>
+
+                                <div class="button-row">
+                                    <button id="alignRun" class="btn-primary btn-lg">
+                                        <i class="fas fa-timeline"></i><span>开始对齐</span>
+                                    </button>
+                                    <button id="alignClear" class="btn-ghost is-danger">
+                                        <i class="fas fa-eraser"></i><span>清空</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="result-column">
+                                <div class="card-head result-head">
+                                    <span class="card-title"><i class="fas fa-clock"></i> 时间轴</span>
+                                    <div class="head-actions">
+                                        <button id="alignCopySrt" class="btn-ghost btn-sm" disabled>
+                                            <i class="fas fa-closed-captioning"></i><span>复制 SRT</span>
+                                        </button>
+                                        <button id="alignCopyJson" class="btn-ghost btn-sm" disabled>
+                                            <i class="fas fa-copy"></i><span>复制 JSON</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <p class="hint-line" id="alignSummary">上传整曲并填写歌词后开始对齐。</p>
+                                <div class="timeline qq-scroll" id="alignResult">
+                                    <div class="empty-state small">
+                                        <i class="fas fa-timeline"></i>
+                                        <p>句级时间轴与逐字时间戳将在这里显示</p>
+                                        <span>对齐耗时取决于整曲长度：CPU 上一次前向完成全部字</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- ========== 人声分离 ========== -->
+                    <section class="tab-panel" data-panel="separate">
+                        <div class="split-layout wide-left">
+                            <div class="form-column qq-scroll">
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-scissors"></i> 整曲 WAV</span>
+                                        <span class="card-note">Spleeter 2stems · CPU 分离槽</span>
+                                    </div>
+                                    <input type="file" id="sepFileInput" accept=".wav,audio/wav" hidden>
+                                    <button class="drop-area" id="sepPick">
+                                        <i class="fas fa-file-audio"></i>
+                                        <span>选择或拖入整曲 WAV</span>
+                                        <small>原生层按 WAV 读取；输出 16 kHz 单声道人声</small>
+                                    </button>
+                                    <div class="file-chip hidden" id="sepFileMeta">
+                                        <i class="fas fa-file-audio"></i>
+                                        <span id="sepFileName">未选择</span>
+                                        <button id="sepFileClear" class="icon-btn tiny" title="移除">
+                                            <i class="fas fa-xmark"></i>
+                                        </button>
+                                    </div>
+                                    <audio id="sepAudio" controls class="hidden"></audio>
+                                    <p class="hint-line">
+                                        当前原生 ABI 只回人声轨，伴奏轨不下发；需要伴奏请保留原曲。
+                                    </p>
+                                </div>
+
+                                <div class="button-row">
+                                    <button id="sepRun" class="btn-primary btn-lg">
+                                        <i class="fas fa-scissors"></i><span>分离人声</span>
+                                    </button>
+                                    <button id="sepClear" class="btn-ghost is-danger">
+                                        <i class="fas fa-eraser"></i><span>清空</span>
+                                    </button>
+                                </div>
+
+                                <div class="player-card">
+                                    <div class="player-top">
+                                        <span class="player-label"><i class="fas fa-user"></i> 人声轨</span>
+                                        <span class="card-note" id="sepMeta">尚未分离</span>
+                                    </div>
+                                    <audio id="sepResultAudio" controls preload="auto"></audio>
+                                    <div class="player-meta">
+                                        <span class="player-hint">16 kHz · 16 bit PCM WAV</span>
+                                        <button id="sepDownload" class="btn-ghost btn-sm" disabled>
+                                            <i class="fas fa-download"></i><span>下载 WAV</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <aside class="side-column qq-scroll">
+                                <div class="info-card">
+                                    <div class="info-card-head"><i class="fas fa-circle-nodes"></i> 槽位占用</div>
+                                    <div class="info-card-body small-text">
+                                        <div class="status-row"><span>模型</span><span>vocal_separator</span></div>
+                                        <div class="status-row"><span>槽位</span><span>cpu_separate</span></div>
+                                        <div class="status-row"><span>权重</span><span>vocals + accompaniment</span></div>
+                                        伴奏权重在装载时一并登记，但当前 ABI 只返回人声轨。
+                                    </div>
+                                </div>
+                                <div class="info-card">
+                                    <div class="info-card-head"><i class="fas fa-file-circle-info"></i> 接口</div>
+                                    <div class="info-card-body small-text">
+                                        <pre class="mini-code">POST /agent/audio/separations
+
+body  audio_b64 · name
+resp  url · duration_seconds
+      sample_rate
+
+人声 → audios/separated</pre>
+                                    </div>
+                                </div>
+                            </aside>
                         </div>
                     </section>
 
                     <!-- ========== 模型 ========== -->
                     <section class="tab-panel" data-panel="models">
                         <div class="models-layout">
-                            <div class="subsection-header">
-                                <span><i class="fas fa-layer-group"></i> 统一引擎模型与槽位</span>
-                                <button id="modelsRefresh" class="btn-glass btn-sm">
+                            <div class="card-head result-head">
+                                <span class="card-title"><i class="fas fa-layer-group"></i> 统一引擎模型与槽位</span>
+                                <button id="modelsRefresh" class="btn-ghost btn-sm">
                                     <i class="fas fa-rotate"></i><span>刷新</span>
                                 </button>
                             </div>
+
                             <div class="summary-grid" id="modelsSummary"></div>
-                            <div class="info-card">
-                                <div class="info-card-head"><i class="fas fa-microchip"></i> 槽位</div>
+
+                            <div class="models-filters" id="modelsFilter" aria-label="模型类型筛选"></div>
+
+                            <div class="panel-card">
+                                <div class="card-head">
+                                    <span class="card-title"><i class="fas fa-microchip"></i> 槽位调度</span>
+                                    <span class="card-note">载入时间 / 最近使用</span>
+                                </div>
                                 <div class="table-wrap" id="modelsSlots">
                                     <div class="empty-state small">
                                         <i class="fas fa-inbox"></i>
@@ -542,8 +1008,12 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="info-card">
-                                <div class="info-card-head"><i class="fas fa-database"></i> 模型清单</div>
+
+                            <div class="panel-card">
+                                <div class="card-head">
+                                    <span class="card-title"><i class="fas fa-database"></i> 模型清单</span>
+                                    <span class="card-note" id="modelsCount">—</span>
+                                </div>
                                 <div class="table-wrap" id="modelsTable">
                                     <div class="empty-state small">
                                         <i class="fas fa-inbox"></i>
@@ -557,7 +1027,7 @@
                     <!-- ========== 函数调用 ========== -->
                     <section class="tab-panel" data-panel="function">
                         <div class="fn-layout">
-                            <div class="fn-editor">
+                            <div class="fn-editor qq-scroll">
                                 <div class="fn-toolbar">
                                     <label class="field inline">
                                         <span>函数名</span>
@@ -565,40 +1035,45 @@
                                             placeholder="my_workflow">
                                     </label>
                                     <input type="file" id="fnImportInput" accept=".js,text/javascript" hidden>
-                                    <button id="fnImport" class="btn-glass btn-sm">
+                                    <button id="fnImport" class="btn-ghost btn-sm">
                                         <i class="fas fa-file-import"></i><span>导入 .js</span>
                                     </button>
-                                    <button id="fnSave" class="btn-glass btn-sm">
+                                    <button id="fnSave" class="btn-ghost btn-sm">
                                         <i class="fas fa-floppy-disk"></i><span>保存</span>
                                     </button>
-                                    <button id="fnDelete" class="btn-glass btn-sm btn-clear">
+                                    <button id="fnDelete" class="btn-ghost btn-sm is-danger">
                                         <i class="fas fa-trash-alt"></i><span>删除</span>
                                     </button>
-                                    <button id="fnRun" class="btn-glass btn-glass-primary btn-sm">
+                                    <button id="fnRun" class="btn-primary btn-sm">
                                         <i class="fas fa-play"></i><span>运行</span>
                                     </button>
                                 </div>
 
-                                <label class="field">
-                                    <span>函数代码（ES2022，定义 <code>async function main(studio, args, log)</code>）</span>
-                                    <textarea id="fnCode" class="code-editor" rows="12" spellcheck="false"></textarea>
-                                </label>
+                                <div class="panel-card">
+                                    <div class="card-head">
+                                        <span class="card-title"><i class="fas fa-code"></i> 函数代码</span>
+                                        <span class="card-note">定义 async function main(studio, args, log)</span>
+                                    </div>
+                                    <label class="field">
+                                        <span>ES2022 · 由页面直接编译执行</span>
+                                        <textarea id="fnCode" class="code-editor" rows="12" spellcheck="false"></textarea>
+                                    </label>
+                                    <label class="field">
+                                        <span>参数 args（JSON）</span>
+                                        <textarea id="fnArgs" class="code-editor" rows="3" spellcheck="false">{}</textarea>
+                                    </label>
+                                </div>
 
-                                <label class="field">
-                                    <span>参数 args（JSON）</span>
-                                    <textarea id="fnArgs" class="code-editor" rows="3" spellcheck="false">{}</textarea>
-                                </label>
-
-                                <div class="subsection-header">
-                                    <span><i class="fas fa-terminal"></i> 运行输出</span>
-                                    <button id="fnClearOutput" class="btn-glass btn-sm btn-clear">
+                                <div class="card-head result-head">
+                                    <span class="card-title"><i class="fas fa-terminal"></i> 运行输出</span>
+                                    <button id="fnClearOutput" class="btn-ghost btn-sm is-danger">
                                         <i class="fas fa-eraser"></i><span>清空</span>
                                     </button>
                                 </div>
-                                <pre class="fn-output" id="fnOutput">// 运行结果与 log() 输出会显示在这里</pre>
+                                <pre class="fn-output qq-scroll" id="fnOutput">// 运行结果与 log() 输出会显示在这里</pre>
                             </div>
 
-                            <aside class="fn-side">
+                            <aside class="fn-side qq-scroll">
                                 <div class="info-card">
                                     <div class="info-card-head"><i class="fas fa-bookmark"></i> 已保存函数</div>
                                     <div class="fn-saved" id="fnSaved">
@@ -609,13 +1084,14 @@
                                 <div class="info-card">
                                     <div class="info-card-head"><i class="fas fa-book"></i> API 速查</div>
                                     <div class="fn-docs" id="fnDocs">
-                                        <p class="muted">在代码中可通过 <code>studio</code> 调用全部统一接口；页面控制台也可使用 <code>window.SelenodeStudio</code>。</p>
+                                        <p class="muted">代码内可通过 <code>studio</code> 调用全部统一接口；页面控制台也可使用
+                                            <code>window.SelenodeStudio</code>。</p>
                                         <div class="fn-api">
                                             <span>studio.chat({ messages, ...params })</span>
                                             <span>studio.embed(text)</span>
                                             <span>studio.images.generate({ prompt, negative_prompt, width, height, steps, cfg_scale, seed, n, init_image, strength, sampler })</span>
-                                            <span>studio.tts.synthesize({ text, engine, lang, instruct, seed, ref_audio_data, ref_text, ... })</span>
-                                            <span>studio.tts.status() / capabilities() / languages() / activate(engine)</span>
+                                            <span>studio.tts.synthesize({ text, engine, lang, instruct, mood, seed, disable_postproc, disable_cache, ref_audio_data, ref_text, ... })</span>
+                                            <span>studio.tts.status() / capabilities() / languages() / activate(engine) / release()</span>
                                             <span>studio.asr.transcribe({ base64, format })</span>
                                             <span>studio.models.list() / load(id) / unload(id)</span>
                                             <span>studio.status()</span>
@@ -638,22 +1114,26 @@
 
             <!-- ==================== 右侧检查器 ==================== -->
             <aside class="inspector">
-                <div class="inspector-card">
-                    <div class="inspector-head"><i class="fas fa-heart-pulse"></i> 引擎状态</div>
+                <div class="inspector-block">
+                    <div class="inspector-head"><i class="fas fa-heart-pulse"></i> 引擎概览</div>
                     <div class="inspector-body" id="inspectorStatus">检测中…</div>
                 </div>
-                <div class="inspector-card">
-                    <div class="inspector-head"><i class="fas fa-microchip"></i> 槽位</div>
+                <div class="inspector-block">
+                    <div class="inspector-head"><i class="fas fa-microchip"></i> 槽位调度</div>
                     <div class="inspector-body" id="inspectorSlots">检测中…</div>
                 </div>
-                <div class="inspector-card grow">
+                <div class="inspector-block">
+                    <div class="inspector-head"><i class="fas fa-cubes"></i> 模型构成</div>
+                    <div class="inspector-body" id="inspectorKinds">检测中…</div>
+                </div>
+                <div class="inspector-block grow">
                     <div class="inspector-head">
                         <span><i class="fas fa-list-ul"></i> 请求活动</span>
                         <button id="btnClearActivity" class="icon-btn tiny" title="清空活动记录">
                             <i class="fas fa-eraser"></i>
                         </button>
                     </div>
-                    <div class="inspector-body activity-list" id="activityList">
+                    <div class="inspector-body activity-list qq-scroll" id="activityList">
                         <span class="muted">尚无请求</span>
                     </div>
                 </div>

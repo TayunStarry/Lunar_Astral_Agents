@@ -181,6 +181,26 @@
         times.appendChild(totalText);
         card.appendChild(times);
 
+        // 「打开 MV」入口：仅当后端下发了 MV 页面地址时出现。
+        // 点击交给页面内嵌查看器（window.LunarHtmlViewer），不新开窗口、不自动播放。
+        const mvUrl = String(opts.mvUrl || '');
+        if (mvUrl) {
+            const mv = document.createElement('button');
+            mv.type = 'button';
+            mv.className = 'lunar-music-mv';
+            mv.title = '在内嵌查看器中打开 MV';
+            mv.innerHTML = '<i class="fas fa-clapperboard"></i><span>打开 MV</span>';
+            mv.addEventListener('click', (event) => {
+                // 桌面端卡片本体可点击折叠，这里必须阻止冒泡
+                event.stopPropagation();
+                const viewer = global.LunarHtmlViewer;
+                if (viewer && typeof viewer.open === 'function') {
+                    viewer.open(mvUrl, opts.mvTitle || opts.title || '');
+                }
+            });
+            card.appendChild(mv);
+        }
+
         const notice = document.createElement('div');
         notice.className = 'lunar-music-notice';
         notice.hidden = true;

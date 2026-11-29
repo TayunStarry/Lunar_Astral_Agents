@@ -221,12 +221,30 @@ function buildMessageElement(msg) {
     // 音乐消息：气泡只承载文字，音乐卡作为独立卡片挂在气泡下方
     const hasMusic = Array.isArray(msg.categories) && msg.categories.includes('music');
     if (hasMusic) el.classList.add('message-with-music');
+    // B 站视频链接 / BV 号从正文抽走，气泡里换成可点击的视频卡片
+    const bili = window.LunarShared.messageView.splitBilibiliVideos(identity.content || '');
 
     // QQNT 消息行：头像 + 内容列（内容列内再放名称行、气泡、音乐卡、悬浮操作条）
     const avatar = document.createElement('img');
     avatar.className = 'msg-avatar qq-avatar';
     avatar.alt = displayName;
     avatar.src = identity.avatar;
+    // 群成员头像：点击或长按直接把「@月华 / @琉璃」写进输入框
+    if (identity.kind === 'lunar' || identity.kind === 'crystal') {
+        avatar.classList.add('is-mentionable');
+        avatar.title = `点击或长按点名 ${displayName}`;
+        const mention = () => {
+            if (window.LunarShared && window.LunarShared.mentions) {
+                window.LunarShared.mentions.insertMention(messageInput, displayName);
+            }
+        };
+        avatar.addEventListener('click', mention);
+        // 触屏与鼠标右键都按「长按」处理：不弹系统菜单，直接点名
+        avatar.addEventListener('contextmenu', event => {
+            event.preventDefault();
+            mention();
+        });
+    }
     const main = document.createElement('div');
     main.className = 'message-main';
 
@@ -268,6 +286,10 @@ function buildMessageElement(msg) {
     });
     host.appendChild(contentDiv);
 
+    // 哔哩哔哩视频卡片：后端字段（biliUrl/biliTitle）优先，正文里的链接/ BV 号补在后面
+    const biliCards = window.LunarShared.messageView.videoCardLinks(msg, bili.links);
+    biliCards.forEach(link => host.appendChild(window.LunarShared.messageView.buildBilibiliCard(link)));
+
     // 资源收录引用图标（按钮）：点击把句柄载入输入框
     if (msg.fileRef) host.appendChild(buildFileRefBlock(msg.fileRef, msg.fileLabel));
 
@@ -301,9 +323,9 @@ function buildMessageElement(msg) {
 
     // 用户消息：文件引用渲染为可点击按钮，其余文本按 Markdown 渲染（展示时隐藏群聊/发送者前缀）
     let done = Promise.resolve(el);
-    if (isUser && identity.content) done = fillUserMessageContent(el, identity.content);
+    if (isUser && bili.text) done = fillUserMessageContent(el, bili.text);
     // 助手消息：正文已被服务端置换为句柄 + 文件名，连同收录图标一起展示
-    else if (identity.content) done = fillMarkdownContent(el, identity.content);
+    else if (bili.text) done = fillMarkdownContent(el, bili.text);
     // 音乐消息后端不带正文，补一行说明文字，保持气泡的普通消息形态
     else if (hasMusic) {
         const line = document.createElement('div');

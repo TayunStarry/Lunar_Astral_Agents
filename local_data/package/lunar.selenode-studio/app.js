@@ -1,17 +1,27 @@
 // ===== 月枢统一工作室 · 入口 =====
-// 编排导航、主题、统一引擎状态、请求活动与七个功能面板。
+// 编排导航、主题、统一引擎状态、请求活动与八个功能面板。
 
 import { onActivity, studio } from './js/api.js';
+import { initAlign } from './js/align.js';
 import { initAsr } from './js/asr.js';
 import { initChat } from './js/chat.js';
 import { initEmbed } from './js/embed.js';
 import { initFunctions } from './js/functions.js';
 import { initImage } from './js/image.js';
 import { initModels } from './js/models.js';
+import { initMusic } from './js/music.js';
+import { initOverview, renderOverview } from './js/overview.js';
+import { initSeparate } from './js/separate.js';
 import { initTts } from './js/tts.js';
 import { $, $$, formatClock, formatMs, showToast } from './js/shared.js';
 
 const TABS = {
+    overview: {
+        title: '引擎总览',
+        desc: '后端探测、槽位占用与全部模型的能力矩阵；从这里直达每个功能面板。',
+        endpoint: 'GET /agent/status',
+        init: initOverview,
+    },
     chat: {
         title: '对话',
         desc: '统一引擎多模态推理，非流式返回；请求会排队到调度空档执行。',
@@ -26,9 +36,27 @@ const TABS = {
     },
     tts: {
         title: '语音合成',
-        desc: '统一播报链路 /broadcaster/*，按能力矩阵切换 Qwen、QwenDesign 与 OmniVoice。',
+        desc: '统一播报链路 /broadcaster/*，按能力矩阵切换 Qwen、QwenDesign、OmniVoice 与 GPT-SoVITS。',
         endpoint: 'POST /broadcaster/synthesize',
         init: initTts,
+    },
+    music: {
+        title: '音乐生成',
+        desc: 'MiniMax Music 3 整曲生成：描述 + 歌词经 AR / DiT / VAE 三段推理，产物写入 audios/generated。',
+        endpoint: 'POST /agent/music/generations',
+        init: initMusic,
+    },
+    align: {
+        title: '歌词对齐',
+        desc: 'Qwen3-ForcedAligner 逐字对齐整曲，返回句级时间轴与逐字时间戳，可直接导出 SRT。',
+        endpoint: 'POST /agent/audio/alignments',
+        init: initAlign,
+    },
+    separate: {
+        title: '人声分离',
+        desc: 'Spleeter 2stems 从整曲中拆出 16 kHz 人声轨；伴奏轨不在当前原生 ABI 返回范围内。',
+        endpoint: 'POST /agent/audio/separations',
+        init: initSeparate,
     },
     asr: {
         title: '语音转写',
@@ -43,8 +71,8 @@ const TABS = {
         init: initEmbed,
     },
     models: {
-        title: '模型管理',
-        desc: '查看模型清单与槽位状态，并显式加载或卸载单个模型。',
+        title: '模型与槽位',
+        desc: '十二个模型按模态分类，逐个显式加载或卸载；槽位在位状态与最近使用一目了然。',
         endpoint: 'GET /agent/models',
         init: initModels,
     },
@@ -56,17 +84,41 @@ const TABS = {
     },
 };
 
+const KIND_META = {
+    vlm: { label: '多模态', icon: 'fa-comments' },
+    llm: { label: '语言', icon: 'fa-bolt' },
+    embedding: { label: '嵌入', icon: 'fa-vector-square' },
+    asr: { label: '转写', icon: 'fa-microphone-lines' },
+    image: { label: '图像', icon: 'fa-image' },
+    tts: { label: '合成', icon: 'fa-volume-high' },
+    music: { label: '音乐', icon: 'fa-music' },
+    align: { label: '对齐', icon: 'fa-align-left' },
+    separate: { label: '分离', icon: 'fa-scissors' },
+};
+
+const SLOT_LABEL = {
+    gpu_generate: 'GPU 生成',
+    cpu_embed: 'CPU 嵌入',
+    cpu_asr: 'CPU 转写',
+    tts: 'TTS',
+    cpu_align: 'CPU 对齐',
+    cpu_separate: 'CPU 分离',
+};
+
 const rail = $('#rail');
 const workspaceTitle = $('#workspaceTitle');
 const workspaceDesc = $('#workspaceDesc');
 const workspaceEndpoint = $('#workspaceEndpoint');
+const workspaceCrumb = $('#workspaceCrumb');
 const btnTheme = $('#btnTheme');
 const btnRefresh = $('#btnRefresh');
 const chipEngine = $('#chipEngine');
+const chipBackend = $('#chipBackend');
 const chipImage = $('#chipImage');
 const chipModels = $('#chipModels');
 const inspectorStatus = $('#inspectorStatus');
 const inspectorSlots = $('#inspectorSlots');
+const inspectorKinds = $('#inspectorKinds');
 const activityList = $('#activityList');
 const btnClearActivity = $('#btnClearActivity');
 
@@ -105,6 +157,7 @@ function activateTab(name) {
     workspaceTitle.textContent = config.title;
     workspaceDesc.textContent = config.desc;
     workspaceEndpoint.textContent = config.endpoint;
+    if (workspaceCrumb) workspaceCrumb.textContent = config.title;
 
     if (!initialized.has(name)) {
         initialized.add(name);
@@ -123,11 +176,14 @@ function initNav() {
         if (!item) return;
         activateTab(item.dataset.tab);
     });
-    activateTab('chat');
+    // 支持 #tts 这类深链，未命中时回到总览
+    const initial = location.hash.replace('#', '');
+    activateTab(TABS[initial] ? initial : 'overview');
 }
 
 // ===== 统一引擎状态 =====
 function setChip(chip, text, stateClass, icon) {
+    if (!chip) return;
     chip.className = `status-chip ${stateClass}`.trim();
     chip.innerHTML = `<i class="fas ${icon}"></i> ${text}`;
 }
@@ -143,32 +199,101 @@ function statusRow(label, value) {
     return row;
 }
 
+function backendOf(status) {
+    const raw = status?.backend;
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+        selected: String(raw.selected || '').toLowerCase(),
+        gpu: String(raw.gpu || ''),
+        cuda: raw.cuda,
+        vulkan: raw.vulkan,
+    };
+}
+
 function renderInspector(status, catalog) {
-    inspectorStatus.innerHTML = '';
     const slots = Array.isArray(catalog?.slots) ? catalog.slots : [];
+    const models = Array.isArray(catalog?.models) ? catalog.models : [];
     const loaded = slots.filter((slot) => slot.loaded).length;
+    const backend = backendOf(status);
+
+    // 引擎概览：后端 hero + 关键计数
+    inspectorStatus.innerHTML = '';
+    if (backend?.selected) {
+        const hero = document.createElement('div');
+        hero.className = 'backend-hero';
+        const badge = document.createElement('span');
+        badge.className = 'backend-badge';
+        badge.textContent = backend.selected.toUpperCase();
+        const nameBox = document.createElement('div');
+        nameBox.className = 'backend-name';
+        nameBox.textContent = backend.gpu || '后端已选定';
+        const sub = document.createElement('span');
+        sub.className = 'backend-sub';
+        const deviceCount = backend.selected === 'cuda'
+            ? backend.cuda?.count
+            : backend.selected === 'vulkan' ? backend.vulkan?.count : '';
+        sub.textContent = `probe · ${backend.selected}${deviceCount ? ` · ${deviceCount} device` : ''}`;
+        nameBox.append(sub);
+        hero.append(badge, nameBox);
+        inspectorStatus.append(hero);
+    }
     inspectorStatus.append(
         statusRow('统一引擎', status?.enabled ? '启用' : '未启用'),
         statusRow('图像引擎', status?.image_enabled ? '可用' : '不可用'),
-        statusRow('模型数量', Array.isArray(catalog?.models) ? catalog.models.length : '—'),
-        statusRow('槽位在位', `${loaded} / ${slots.length}`),
+        statusRow('模型数量', models.length || '—'),
+        statusRow('槽位在位', `${loaded} / ${slots.length || '—'}`),
     );
 
+    // 槽位
     inspectorSlots.innerHTML = '';
     if (!slots.length) {
         inspectorSlots.innerHTML = '<span class="muted">调度器未返回槽位</span>';
-        return;
+    } else {
+        for (const slot of slots) {
+            const row = document.createElement('div');
+            row.className = 'slot-row';
+            const dot = document.createElement('span');
+            dot.className = `slot-dot ${slot.loaded ? 'ready' : ''}`.trim();
+            const name = document.createElement('span');
+            name.className = `slot-name ${slot.loaded ? 'is-loaded' : ''}`.trim();
+            const label = SLOT_LABEL[slot.slot] || slot.slot;
+            name.textContent = `${label} · ${slot.model || '空载'}`;
+            row.append(dot, name);
+            inspectorSlots.append(row);
+        }
     }
-    for (const slot of slots) {
-        const row = document.createElement('div');
-        row.className = 'slot-row';
-        const dot = document.createElement('span');
-        dot.className = `slot-dot ${slot.loaded ? 'ready' : ''}`.trim();
-        const name = document.createElement('span');
-        name.className = 'slot-name';
-        name.textContent = `${slot.slot} · ${slot.model || '空载'}`;
-        row.append(dot, name);
-        inspectorSlots.append(row);
+
+    // 模型构成
+    if (inspectorKinds) {
+        inspectorKinds.innerHTML = '';
+        if (!models.length) {
+            inspectorKinds.innerHTML = '<span class="muted">清单不可达</span>';
+        } else {
+            const counts = new Map();
+            for (const model of models) {
+                const kind = model.kind || 'other';
+                counts.set(kind, (counts.get(kind) || 0) + 1);
+            }
+            const total = models.length;
+            for (const [kind, count] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
+                const meta = KIND_META[kind] || { label: kind, icon: 'fa-cube' };
+                const row = document.createElement('div');
+                row.className = 'kind-row';
+                const label = document.createElement('span');
+                label.className = 'kind-label';
+                label.innerHTML = `<i class="fas ${meta.icon}"></i>${meta.label}`;
+                const bar = document.createElement('span');
+                bar.className = 'kind-bar';
+                const fill = document.createElement('span');
+                fill.style.width = `${Math.round((count / total) * 100)}%`;
+                bar.append(fill);
+                const num = document.createElement('span');
+                num.className = 'kind-count';
+                num.textContent = String(count);
+                row.append(label, bar, num);
+                inspectorKinds.append(row);
+            }
+        }
     }
 }
 
@@ -197,9 +322,19 @@ async function refreshStatus() {
             status.image_enabled ? 'is-ok' : 'is-off',
             'fa-image',
         );
+
+        const backend = backendOf(status);
+        setChip(
+            chipBackend,
+            backend?.selected ? backend.selected.toUpperCase() : '后端未知',
+            backend?.selected ? 'is-ok' : 'is-warn',
+            'fa-microchip',
+        );
+        if (chipBackend) chipBackend.title = backend?.gpu || '统一引擎未返回设备名';
     } else {
         setChip(chipEngine, '引擎不可达', 'is-off', 'fa-triangle-exclamation');
         setChip(chipImage, '图像未知', 'is-off', 'fa-image');
+        setChip(chipBackend, '后端未知', 'is-warn', 'fa-microchip');
     }
 
     if (catalog) {
@@ -212,6 +347,7 @@ async function refreshStatus() {
     }
 
     renderInspector(status, catalog);
+    renderOverview(status, catalog);
 
     if (!status && !catalog) {
         showToast('统一引擎状态读取失败，请确认琉璃服务已启动', 'error');

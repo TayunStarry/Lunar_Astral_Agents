@@ -397,3 +397,79 @@ body[data-mode='pet'] .mode-btn.active {
 .m-menu-item--danger .m-menu-chevron {
 	color: rgba(255, 77, 79, 0.55);
 }
+
+/* ===== HTML 内嵌查看器（音乐 MV / 聊天里的 HTML 文件） ===== */
+.html-viewer {
+	position: fixed;
+	inset: 0;
+	z-index: 3500;
+	display: none;
+}
+
+.html-viewer.is-open {
+	display: block;
+}
+
+.html-viewer-mask {
+	position: absolute;
+	inset: 0;
+	background: var(--qq-bg-mask);
+	touch-action: none;
+}
+
+/* 手机上直接铺满可视区，标题栏与内容都避开刘海与手势区 */
+.html-viewer-panel {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding-top: var(--safe-top);
+	padding-bottom: var(--safe-bottom);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+}
+
+.html-viewer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-shrink: 0;
+	padding: 8px 10px 8px 14px;
+	border-bottom: 1px solid var(--qq-line);
+}
+
+.html-viewer-title {
+	min-width: 0;
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.html-viewer-close {
+	flex-shrink: 0;
+	width: 34px;
+	height: 34px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 15px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.html-viewer-close:active {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+.html-viewer-frame {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	border: 0;
+	background: var(--qq-bg-content);
+}

@@ -2,7 +2,7 @@
 	"id": "lunar.selenode-studio",
 	"icon": "icon.svg",
 	"title": "月枢统一工作室",
-	"description": "统一推理工作室：对话、文生图/图生图、语音合成、语音转写、文本嵌入、模型管理与 JavaScript 函数调用",
+	"description": "统一推理工作室：后端与槽位总览、多模态对话、文生图/图生图、整曲生成、歌词对齐、人声分离、语音合成（Qwen / QwenDesign / OmniVoice / GPT-SoVITS）、语音转写、文本嵌入、模型管理与 JavaScript 函数调用",
 	"tags": [
 		"Zero-LTP"
 	],

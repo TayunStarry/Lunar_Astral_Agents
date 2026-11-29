@@ -23,7 +23,7 @@ const state = {
 };
 
 function cssColor(name, fallback) {
-    const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    const value = getComputedStyle(document.body).getPropertyValue(name).trim();
     return value || fallback;
 }
 
@@ -31,7 +31,7 @@ function drawPlot(vector) {
     const rect = embedPlot.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const width = Math.max(320, Math.round(rect.width));
-    const height = 120;
+    const height = 150;
     embedPlot.width = Math.round(width * dpr);
     embedPlot.height = Math.round(height * dpr);
     const ctx = embedPlot.getContext('2d');
@@ -40,9 +40,10 @@ function drawPlot(vector) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    const accent = cssColor('--accent', '#6c9bcf');
-    const border = cssColor('--code-border', 'rgba(0,0,0,0.1)');
-    const muted = cssColor('--text-muted', 'rgba(120,120,128,1)');
+    const accent = cssColor('--accent', '#0099ff');
+    const border = cssColor('--line', 'rgba(0,0,0,0.1)');
+    const muted = cssColor('--t3', 'rgba(120,120,128,1)');
+    const margin = 22;
 
     ctx.strokeStyle = border;
     ctx.lineWidth = 1;
@@ -64,20 +65,22 @@ function drawPlot(vector) {
     maxAbs = maxAbs || 1;
 
     ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     for (let x = 0; x < width; x += 1) {
         const index = Math.min(vector.length - 1, Math.floor((x / width) * vector.length));
-        const y = height / 2 - (vector[index] / maxAbs) * (height / 2 - 8);
+        const y = height / 2 - (vector[index] / maxAbs) * (height / 2 - margin);
         if (x === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
     }
     ctx.stroke();
 
     ctx.fillStyle = muted;
-    ctx.font = '10px monospace';
-    ctx.fillText(`min ${min.toFixed(4)}`, 4, height - 4);
-    ctx.fillText(`max ${max.toFixed(4)}`, 4, 12);
+    ctx.font = '10px "Cascadia Mono", monospace';
+    ctx.fillText(`min ${min.toFixed(4)}`, 6, height - 6);
+    ctx.fillText(`max ${max.toFixed(4)}`, 6, 13);
+    ctx.fillStyle = accent;
+    ctx.fillText(`dim ${vector.length}`, width - 62, 13);
 }
 
 function renderVector(data, elapsed) {

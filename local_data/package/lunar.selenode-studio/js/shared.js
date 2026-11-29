@@ -31,6 +31,14 @@ export function formatClock(value = Date.now()) {
     return new Date(value).toLocaleTimeString('zh-CN', { hour12: false });
 }
 
+export function formatShortTime(value) {
+    if (!value) return '—';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function parseJsonObject(text, label = 'JSON') {
     const trimmed = String(text ?? '').trim();
     if (!trimmed) return {};

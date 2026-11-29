@@ -438,7 +438,10 @@ class LunarCoreApp {
 				role: 'assistant', categories: ['music'], content: '', audio,
 				sender: data.sender || '',
 				musicTitle: data.title || '', musicSummary: data.summary || '',
-				musicDuration: Number(data.duration) || 0, timestamp: Date.now()
+				musicDuration: Number(data.duration) || 0,
+				// MV 页面字段只在完整 MV 的音乐消息上出现，带进记录供音乐卡渲染「打开 MV」
+				mvUrl: data.mvUrl || '', mvHandle: data.mvHandle || '', mvPath: data.mvPath || '',
+				timestamp: Date.now()
 			});
 			this.setLoadingState(false);
 			return;
@@ -451,6 +454,8 @@ class LunarCoreApp {
 				content,
 				audio,
 				sender: data.sender || '',
+				// 观影卡片随正文一起到达：历史视图优先用这两个字段建卡
+				biliUrl: data.biliUrl || '', biliTitle: data.biliTitle || '',
 				timestamp: Date.now()
 			});
 		}

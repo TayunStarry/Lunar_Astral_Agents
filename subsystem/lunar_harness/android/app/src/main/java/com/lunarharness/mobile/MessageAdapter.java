@@ -19,11 +19,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +35,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 消息列表渲染（QQNT 视觉）。
@@ -56,6 +61,18 @@ final class MessageAdapter extends BaseAdapter {
         void onVideo(String url);
 
         void onAudio(String audio);
+
+        /** 打开后端 HTML 页面（音乐 MV 等）。 */
+        void onHtml(String url, String title);
+
+        /** 打开外部站点（哔哩哔哩视频卡片等），由系统默认浏览器接管。 */
+        void onExternal(String url);
+
+        /** 点击 / 长按月华或琉璃的头像：把该成员点名写进输入框。 */
+        void onAvatarMention(String name);
+
+        /** 点击聊天记录里的文件引用（资源句柄或文件地址）。 */
+        void onFile(String ref, String label);
     }
 
     private static final SimpleDateFormat TIME_FORMAT =
@@ -85,6 +102,8 @@ final class MessageAdapter extends BaseAdapter {
     private final Map<String, List<ImageView>> videoWaiters = new HashMap<>();
     /** Markdown 渲染结果按消息实例缓存：滚动复用时不重复解析 span。 */
     private final Map<ChatMessage, CharSequence> markdownCache = new IdentityHashMap<>();
+    /** 正文拆分结果（去掉视频链接的文字 + B 站视频卡片）：滚动复用时不重复解析。 */
+    private final Map<ChatMessage, Bilibili.Body> bilibiliCache = new IdentityHashMap<>();
     /** 新到达的消息首次绑定时做一次淡入上浮，之后复用不再重播。 */
     private final Set<ChatMessage> entrance = Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -101,6 +120,7 @@ final class MessageAdapter extends BaseAdapter {
     void submit(List<ChatMessage> messages) {
         items.clear();
         markdownCache.clear();
+        bilibiliCache.clear();
         entrance.clear();
         if (messages != null) items.addAll(messages);
         notifyDataSetChanged();
@@ -175,6 +195,15 @@ final class MessageAdapter extends BaseAdapter {
         avatar.setImageBitmap(avatarFor(message));
         avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
         avatar.setContentDescription(message.displayName);
+        // 月华 / 琉璃的头像可直接点名：点击或长按把「@名字 」写进输入框
+        if ("lunar".equals(message.kind) || "crystal".equals(message.kind)) {
+            String member = message.displayName;
+            avatar.setOnClickListener(v -> listener.onAvatarMention(member));
+            avatar.setOnLongClickListener(v -> {
+                listener.onAvatarMention(member);
+                return true;
+            });
+        }
 
         LinearLayout body = new LinearLayout(context);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -196,15 +225,20 @@ final class MessageAdapter extends BaseAdapter {
         bubble.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        if (!message.content.isEmpty()) {
+        Bilibili.Body content = bilibiliBody(message);
+        if (!content.text.isEmpty()) {
             TextView text = new TextView(context);
             text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
             text.setTextColor(self ? 0xFFFFFFFF : LunarTheme.bubbleOtherText(context));
-            text.setText(self ? message.content : formattedBody(message));
+            text.setText(self ? content.text : formattedBody(message, content.text));
             text.setLineSpacing(LunarTheme.dp(context, 4), 1f);
             text.setTextIsSelectable(true);
             text.setMaxWidth(maxBubbleWidth - LunarTheme.dp(context, 26));
             bubble.addView(text);
+        }
+        // 哔哩哔哩视频卡片：正文里的链接 / BV 号已从文字里抽走，这里补上可点击卡片
+        for (Bilibili link : content.links) {
+            bubble.addView(buildBilibiliCard(link));
         }
 
         if (!message.imageSrc.isEmpty()) {
@@ -226,7 +260,9 @@ final class MessageAdapter extends BaseAdapter {
         }
 
         if (!message.fileRef.isEmpty()) {
-            body.addView(buildFileChip(message.fileLabel.isEmpty() ? message.fileRef : message.fileLabel));
+            body.addView(buildFileChip(
+                    message.fileLabel.isEmpty() ? message.fileRef : message.fileLabel,
+                    message.fileRef));
         }
 
         if ("sending".equals(message.status) || "failed".equals(message.status)) {
@@ -306,11 +342,21 @@ final class MessageAdapter extends BaseAdapter {
 
     // ==== 预取与缓存 ====
 
-    private CharSequence formattedBody(ChatMessage message) {
+    private CharSequence formattedBody(ChatMessage message, String text) {
         CharSequence cached = markdownCache.get(message);
         if (cached == null) {
-            cached = Markdown.format(context, message.content);
+            cached = Markdown.format(context, text);
             markdownCache.put(message, cached);
+        }
+        return cached;
+    }
+
+    /** 正文拆分：去掉 B 站视频链接的文字 + 卡片数据（按消息实例缓存）。 */
+    private Bilibili.Body bilibiliBody(ChatMessage message) {
+        Bilibili.Body cached = bilibiliCache.get(message);
+        if (cached == null) {
+            cached = Bilibili.split(message.content);
+            bilibiliCache.put(message, cached);
         }
         return cached;
     }
@@ -563,7 +609,7 @@ final class MessageAdapter extends BaseAdapter {
                 }
                 break;
             case "file":
-                bubble.addView(buildFileChip(attachment.label.isEmpty() ? "文件" : attachment.label));
+                bubble.addView(buildFileChip(attachment.label.isEmpty() ? "文件" : attachment.label, ""));
                 break;
             default:
                 break;
@@ -600,7 +646,13 @@ final class MessageAdapter extends BaseAdapter {
         return wrap;
     }
 
-    private View buildFileChip(String label) {
+    /**
+     * 文件卡片。
+     *
+     * ref 为空时只是静态标签；非空时交给调用方判断能否用查看页打开
+     * （聊天记录的「已收录」通知带的是资源句柄，需要先解析出文件路径）。
+     */
+    private View buildFileChip(String label, String ref) {
         LinearLayout chip = new LinearLayout(context);
         chip.setOrientation(LinearLayout.HORIZONTAL);
         chip.setGravity(Gravity.CENTER_VERTICAL);
@@ -624,6 +676,12 @@ final class MessageAdapter extends BaseAdapter {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         nameParams.leftMargin = LunarTheme.dp(context, 8);
         chip.addView(name, nameParams);
+
+        if (!TextUtils.isEmpty(ref)) {
+            final String target = ref;
+            final String caption = label == null ? "" : label;
+            chip.setOnClickListener(v -> listener.onFile(target, caption));
+        }
         return chip;
     }
 
@@ -713,6 +771,23 @@ final class MessageAdapter extends BaseAdapter {
         metaParams.topMargin = LunarTheme.dp(context, 3);
         text.addView(meta, metaParams);
 
+        // 完整 MV 才有页面地址：在页内再给一个入口，点击不触发整卡播放
+        if (!message.mvUrl.isEmpty()) {
+            TextView openMv = new TextView(context);
+            openMv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            openMv.setTextColor(LunarTheme.accent(context));
+            openMv.setText("打开 MV");
+            openMv.setGravity(Gravity.CENTER);
+            openMv.setPadding(LunarTheme.dp(context, 10), LunarTheme.dp(context, 4),
+                    LunarTheme.dp(context, 10), LunarTheme.dp(context, 4));
+            openMv.setBackground(LunarTheme.accentSoftPill(context));
+            LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            openParams.topMargin = LunarTheme.dp(context, 6);
+            text.addView(openMv, openParams);
+            openMv.setOnClickListener(v -> listener.onHtml(message.mvUrl, message.musicTitle));
+        }
+
         card.setOnClickListener(v -> listener.onAudio(message.audio));
         return card;
     }
@@ -720,6 +795,75 @@ final class MessageAdapter extends BaseAdapter {
     private static String formatDuration(double seconds) {
         int total = (int) Math.round(seconds);
         return String.format(Locale.CHINA, "%d:%02d", total / 60, total % 60);
+    }
+
+    /**
+     * 哔哩哔哩视频卡片。
+     *
+     * 封面用品牌色占位（应用内没有离线封面资源，也不抓外部图片），
+     * 标题优先取消息里的文字（Markdown 链接标题），没有就用 BV 号或链接本身。
+     */
+    private View buildBilibiliCard(Bilibili link) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(LunarTheme.dp(context, 8), LunarTheme.dp(context, 8),
+                LunarTheme.dp(context, 10), LunarTheme.dp(context, 8));
+        card.setBackground(LunarTheme.roundStroke(context, LunarTheme.panel(context), 12,
+                LunarTheme.line(context)));
+        card.setElevation(LunarTheme.dp(context, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                Math.min(maxBubbleWidth, LunarTheme.dp(context, 270)),
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = LunarTheme.dp(context, 6);
+        card.setLayoutParams(params);
+
+        FrameLayout cover = new FrameLayout(context);
+        cover.setBackground(LunarTheme.round(context, 0xFFFB7299, 8));
+        ImageView play = new ImageView(context);
+        play.setImageDrawable(Icons.get(context, Icons.Kind.PLAY, 0xFFFFFFFF));
+        cover.addView(play, new FrameLayout.LayoutParams(
+                LunarTheme.dp(context, 20), LunarTheme.dp(context, 20), Gravity.CENTER));
+        card.addView(cover, new LinearLayout.LayoutParams(
+                LunarTheme.dp(context, 74), LunarTheme.dp(context, 46)));
+
+        LinearLayout info = new LinearLayout(context);
+        info.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infoParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        infoParams.leftMargin = LunarTheme.dp(context, 10);
+        card.addView(info, infoParams);
+
+        TextView title = new TextView(context);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        title.setTextColor(LunarTheme.text1(context));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setText(bilibiliTitle(link));
+        info.addView(title);
+
+        TextView meta = new TextView(context);
+        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        meta.setTextColor(LunarTheme.text3(context));
+        // 标题已经是 BV 号时副标题不再重复；短链没有 BV 号时标出平台名
+        StringBuilder metaLine = new StringBuilder();
+        if (!link.title.isEmpty() && !link.bv.isEmpty()) metaLine.append(link.bv).append(" · ");
+        if (link.title.isEmpty() && link.bv.isEmpty()) metaLine.append("哔哩哔哩 · ");
+        metaLine.append("点击打开视频");
+        meta.setText(metaLine.toString());
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metaParams.topMargin = LunarTheme.dp(context, 3);
+        info.addView(meta, metaParams);
+
+        card.setOnClickListener(v -> listener.onExternal(link.url));
+        return card;
+    }
+
+    /** 卡片标题：消息里的标题 → BV 号 → 链接本身，三级兜底。 */
+    private static String bilibiliTitle(Bilibili link) {
+        if (!link.title.isEmpty()) return link.title;
+        if (!link.bv.isEmpty()) return link.bv;
+        return link.url;
     }
 
     /** 相对路径统一补成后端读取地址；data / http 原样保留。 */
@@ -732,6 +876,179 @@ final class MessageAdapter extends BaseAdapter {
             return value;
         }
         return "/file/read/" + value.replaceAll("^\\.?/", "");
+    }
+
+    // ==== 哔哩哔哩视频 ====
+
+    /**
+     * 正文里的 B 站视频链接 / 独立 BV 号。
+     *
+     * 与网页端 /assets/core/message-view.js 的 splitBilibiliVideos 同一套规则：
+     * 链接从正文里抽走换成卡片，标题只从消息文本取，不请求任何外部接口。
+     */
+    static final class Bilibili {
+
+        /** Markdown 链接：[标题](链接)，标题直接作为卡片标题。 */
+        private static final Pattern MARKDOWN_LINK =
+                Pattern.compile("\\[([^\\]\\n]*)\\]\\((https?://[^\\s)]+)\\)");
+        /** 正文里的裸链接：遇到空白与中英文标点即截断（允许中文路径）。 */
+        private static final Pattern URL_PATTERN =
+                Pattern.compile("https?://[^\\s<>\"'`，。；：！？、（）【】《》〈〉「」『』]+");
+        /** 独立 BV 号：前一个字符不能是字母数字，避免命中更长 token 的一部分。 */
+        private static final Pattern BARE_BV =
+                Pattern.compile("(^|[^0-9A-Za-z])(BV1[0-9A-Za-z]{9})(?![0-9A-Za-z])");
+        /** BV 号本体（在链接路径里查找）。 */
+        private static final Pattern BV_BODY = Pattern.compile("BV1[0-9A-Za-z]{9}");
+
+        final String url;
+        final String bv;
+        final String title;
+
+        private Bilibili(String url, String bv, String title) {
+            this.url = url;
+            this.bv = bv == null ? "" : bv;
+            this.title = title == null ? "" : title;
+        }
+
+        /** 拆分结果：去掉视频链接后的正文 + 卡片数据。 */
+        static final class Body {
+            final String text;
+            final List<Bilibili> links;
+
+            private Body(String text, List<Bilibili> links) {
+                this.text = text;
+                this.links = links;
+            }
+        }
+
+        static Body split(String raw) {
+            List<Bilibili> links = new ArrayList<>();
+            String text = raw == null ? "" : raw;
+            text = replaceMarkdownLinks(text, links);
+            text = replaceUrls(text, links);
+            text = replaceBareBv(text, links);
+            return new Body(tidy(text), dedupe(links));
+        }
+
+        private static String replaceMarkdownLinks(String text, List<Bilibili> out) {
+            Matcher matcher = MARKDOWN_LINK.matcher(text);
+            StringBuffer buffer = new StringBuffer();
+            while (matcher.find()) {
+                Bilibili link = parseUrl(matcher.group(2), matcher.group(1).trim());
+                if (link == null) {
+                    matcher.appendReplacement(buffer, Matcher.quoteReplacement(matcher.group()));
+                    continue;
+                }
+                out.add(link);
+                matcher.appendReplacement(buffer, "");
+            }
+            matcher.appendTail(buffer);
+            return buffer.toString();
+        }
+
+        private static String replaceUrls(String text, List<Bilibili> out) {
+            Matcher matcher = URL_PATTERN.matcher(text);
+            StringBuffer buffer = new StringBuffer();
+            while (matcher.find()) {
+                String raw = matcher.group();
+                String url = trimTail(raw);
+                Bilibili link = parseUrl(url, "");
+                if (link == null) {
+                    matcher.appendReplacement(buffer, Matcher.quoteReplacement(raw));
+                    continue;
+                }
+                out.add(link);
+                // 被一并匹配进来的尾随标点原样留在正文里
+                matcher.appendReplacement(buffer, Matcher.quoteReplacement(raw.substring(url.length())));
+            }
+            matcher.appendTail(buffer);
+            return buffer.toString();
+        }
+
+        private static String replaceBareBv(String text, List<Bilibili> out) {
+            Matcher matcher = BARE_BV.matcher(text);
+            StringBuffer buffer = new StringBuffer();
+            while (matcher.find()) {
+                String bv = matcher.group(2);
+                out.add(new Bilibili("https://www.bilibili.com/video/" + bv + "/", bv, ""));
+                matcher.appendReplacement(buffer, Matcher.quoteReplacement(matcher.group(1)));
+            }
+            matcher.appendTail(buffer);
+            return buffer.toString();
+        }
+
+        /** 解析单条 B 站链接；非 B 站链接返回 null。移动端页面统一改写成 www 地址。 */
+        private static Bilibili parseUrl(String raw, String title) {
+            if (raw == null || raw.isEmpty()) return null;
+            try {
+                URI uri = new URI(raw);
+                String host = uri.getHost();
+                if (host == null) return null;
+                host = host.toLowerCase(Locale.ROOT);
+                if (!isBilibiliHost(host)) return null;
+                String path = uri.getPath() == null ? "" : uri.getPath();
+                Matcher bvMatcher = BV_BODY.matcher(path);
+                String bv = bvMatcher.find() ? bvMatcher.group() : "";
+                // m.bilibili.com 在电脑浏览器里会被强制跳转，统一成 www 链接
+                String url = host.startsWith("m.") ? raw.replaceFirst("//m\\.", "//www.") : raw;
+                return new Bilibili(url, bv, title);
+            } catch (URISyntaxException e) {
+                return null;
+            }
+        }
+
+        private static boolean isBilibiliHost(String host) {
+            return host.equals("bilibili.com") || host.endsWith(".bilibili.com")
+                    || host.equals("b23.tv") || host.endsWith(".b23.tv");
+        }
+
+        /** 去掉链接末尾的英文标点与不成对的右括号。 */
+        private static String trimTail(String raw) {
+            String url = raw;
+            while (true) {
+                int end = url.length();
+                while (end > 0 && ".,;:!?".indexOf(url.charAt(end - 1)) >= 0) end--;
+                if (end != url.length()) {
+                    url = url.substring(0, end);
+                    continue;
+                }
+                if (url.endsWith(")") && count(url, ')') > count(url, '(')) {
+                    url = url.substring(0, url.length() - 1);
+                    continue;
+                }
+                return url;
+            }
+        }
+
+        private static int count(String text, char target) {
+            int total = 0;
+            for (int index = 0; index < text.length(); index++) {
+                if (text.charAt(index) == target) total++;
+            }
+            return total;
+        }
+
+        /** 抽走链接后整理正文：合并多余空白、去掉只剩空白的行。 */
+        private static String tidy(String text) {
+            return text
+                    .replaceAll("[ \\t]{2,}", " ")
+                    .replaceAll("[ \\t]+([，。；：！？、）】》」』.,;!?])", "$1")
+                    .replaceAll("(?m)^[ \\t]+$", "")
+                    .replaceAll("\\n{3,}", "\n\n")
+                    .trim();
+        }
+
+        /** 同一条消息里重复出现的同一视频只留一张卡。 */
+        private static List<Bilibili> dedupe(List<Bilibili> links) {
+            List<Bilibili> unique = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (Bilibili link : links) {
+                String key = link.bv.isEmpty() ? link.url : link.bv;
+                if (!seen.add(key)) continue;
+                unique.add(link);
+            }
+            return unique;
+        }
     }
 
     // ==== 头像 ====

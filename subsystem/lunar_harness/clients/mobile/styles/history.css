@@ -72,6 +72,19 @@
 	box-shadow: inset 0 0 0 1px var(--qq-line);
 }
 
+/* 群成员头像可点名：点击 / 长按直接把 @月华 / @琉璃 写进输入框 */
+.history-avatar.is-mentionable {
+	cursor: pointer;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	transition: transform 0.12s ease;
+}
+
+.history-avatar.is-mentionable:active {
+	transform: scale(0.92);
+}
+
 .history-body {
 	display: flex;
 	flex-direction: column;
@@ -202,6 +215,41 @@
 	flex-direction: column;
 	gap: 8px;
 	margin-top: 6px;
+}
+
+/* 资源引用入口（HTML 文档）：与文件附件同色系的可点击胶囊 */
+.history-file-ref {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	max-width: 100%;
+	margin-top: 6px;
+	padding: 8px 12px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.history-file-ref i {
+	flex-shrink: 0;
+	color: var(--qq-accent);
+	font-size: 13px;
+}
+
+.history-file-ref-name {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.history-file-ref:active {
+	background: var(--qq-bg-hover);
 }
 
 /* 发送者本人：右对齐、渐变蓝气泡 */

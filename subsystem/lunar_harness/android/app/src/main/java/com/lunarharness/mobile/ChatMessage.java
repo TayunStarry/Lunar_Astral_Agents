@@ -43,6 +43,12 @@ final class ChatMessage {
     String musicTitle = "";
     String musicSummary = "";
     double musicDuration;
+    /** MV 页面打开地址（仅完整 MV 的音乐消息，同源相对路径）。 */
+    String mvUrl = "";
+    /** MV 页面资源句柄（供聊天记录按句柄追溯同一份页面）。 */
+    String mvHandle = "";
+    /** MV 页面相对 local_data 的路径。 */
+    String mvPath = "";
     String fileRef = "";
     String fileLabel = "";
     long timestamp;
@@ -68,6 +74,9 @@ final class ChatMessage {
         message.musicTitle = record.optString("musicTitle", "");
         message.musicSummary = record.optString("musicSummary", "");
         message.musicDuration = record.optDouble("musicDuration", 0);
+        message.mvUrl = record.optString("mvUrl", "");
+        message.mvHandle = record.optString("mvHandle", "");
+        message.mvPath = record.optString("mvPath", "");
         message.fileRef = record.optString("fileRef", "");
         message.fileLabel = record.optString("fileLabel", "");
         message.timestamp = record.optLong("timestamp", 0);
@@ -118,6 +127,9 @@ final class ChatMessage {
         message.musicSummary = data.optString("summary", "");
         message.musicDuration = data.optDouble("duration", 0);
         message.audio = data.optString("audio", "");
+        message.mvUrl = data.optString("mvUrl", "");
+        message.mvHandle = data.optString("mvHandle", "");
+        message.mvPath = data.optString("mvPath", "");
         message.categories.add("music");
         message.timestamp = System.currentTimeMillis();
         message.applyPrefixes();
@@ -249,6 +261,9 @@ final class ChatMessage {
             if (!musicTitle.isEmpty()) record.put("musicTitle", musicTitle);
             if (!musicSummary.isEmpty()) record.put("musicSummary", musicSummary);
             if (musicDuration > 0) record.put("musicDuration", musicDuration);
+            if (!mvUrl.isEmpty()) record.put("mvUrl", mvUrl);
+            if (!mvHandle.isEmpty()) record.put("mvHandle", mvHandle);
+            if (!mvPath.isEmpty()) record.put("mvPath", mvPath);
             if (!fileRef.isEmpty()) record.put("fileRef", fileRef);
             if (!fileLabel.isEmpty()) record.put("fileLabel", fileLabel);
             record.put("timestamp", timestamp);

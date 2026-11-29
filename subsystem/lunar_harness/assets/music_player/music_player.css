@@ -213,6 +213,34 @@
     color: var(--lunar-music-muted);
 }
 
+/* 「打开 MV」入口：卡片底部描边胶囊，强调色只在悬停时出现 */
+.lunar-music-mv {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 5px 11px;
+    border: 1px solid var(--lunar-music-line-strong);
+    border-radius: 999px;
+    background: var(--lunar-music-raised);
+    color: var(--lunar-music-muted);
+    font-family: inherit;
+    font-size: 0.7rem;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.lunar-music-mv:hover {
+    border-color: var(--lunar-music-accent);
+    color: var(--lunar-music-accent);
+}
+
+/* 折叠为迷你条时只保留播放与展开，入口不挤占宽度 */
+.lunar-music-card.is-collapsed .lunar-music-mv {
+    display: none;
+}
+
 /* 折叠为迷你条：封面 + 歌名 + 播放键 + 展开按钮，保留同一播放器实例 */
 .lunar-music-card.is-collapsed {
     position: relative;

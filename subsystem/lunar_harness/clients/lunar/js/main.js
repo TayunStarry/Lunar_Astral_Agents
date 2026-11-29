@@ -2,16 +2,6 @@
 //  星月智能 · 消息终端 — 事件委托 / 清理 / 初始化入口
 // ============================================================
 
-// ---------- 事件委托 ----------
-function setupMessageAreaDelegation() {
-    messageArea.addEventListener('click', (e) => {
-        const summary = e.target.closest('.think-summary');
-        if (summary) {
-            summary.parentElement.classList.toggle('open');
-        }
-    });
-}
-
 // ---------- 清理 ----------
 function cleanup() {
     manualClose = true;
@@ -47,7 +37,6 @@ async function init() {
     setupInputEvents();
     setupVoiceInput();
     setupQuoteEvents();
-    setupMessageAreaDelegation();
     setupDrawboard();
     setupCapture();
     setupScrollControls();

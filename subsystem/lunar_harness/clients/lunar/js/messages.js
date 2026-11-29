@@ -3,7 +3,11 @@
 // ============================================================
 
 // ---------- 资源引用（阅读者智能体） ----------
-/** 构建消息内可点击的资源图标块：点击将该资源句柄载入输入框 */
+/**
+ * 构建消息内可点击的资源图标块：默认点击把该资源句柄载入输入框；
+ * 句柄指向 HTML 文档时改用页面内嵌查看器打开（Web 端等价 WebView）。
+ * 句柄 → 地址解析由 /assets/core/html-viewer.js 复用 /file/resource/resolve 完成。
+ */
 function buildFileRefBlock(refId, label) {
     const pill = document.createElement('div');
     pill.className = 'file-ref-pill';
@@ -22,7 +26,14 @@ function buildFileRefBlock(refId, label) {
     }
     pill.appendChild(icon);
     pill.appendChild(name);
-    pill.addEventListener('click', () => addFileReference(refId));
+    pill.addEventListener('click', async () => {
+        const viewer = window.LunarHtmlViewer;
+        if (viewer && typeof viewer.openHandle === 'function') {
+            const opened = await viewer.openHandle(refId, label || '');
+            if (opened) return;
+        }
+        addFileReference(refId);
+    });
     return pill;
 }
 

@@ -315,6 +315,22 @@
         </div>
     </div>
 
+    <!-- HTML 内嵌查看器：音乐 MV 与聊天里的 HTML 文件都在本页浮层内渲染（等价 WebView） -->
+    <div class="html-viewer" id="lunarHtmlViewer" aria-hidden="true">
+        <div class="html-viewer-mask" data-viewer-close></div>
+        <div class="html-viewer-panel" role="dialog" aria-modal="true" aria-labelledby="lunarHtmlViewerTitle">
+            <header class="html-viewer-head">
+                <span class="html-viewer-title" id="lunarHtmlViewerTitle">HTML 预览</span>
+                <button class="html-viewer-close" id="lunarHtmlViewerClose" type="button" data-viewer-close title="关闭">
+                    <i class="fas fa-xmark"></i>
+                </button>
+            </header>
+            <iframe class="html-viewer-frame" id="lunarHtmlViewerFrame" title="HTML 内容"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                referrerpolicy="no-referrer"></iframe>
+        </div>
+    </div>
+
     <!-- 标准脚本库 -->
     <script src="/assets/marked.min.js"></script>
     <script src="/assets/echarts.min.js"></script>
@@ -322,6 +338,8 @@
     <script src="/assets/multimedia_preview/script.js"></script>
     <!-- 共享音乐播放器（后端推送音频 + 波形显示） -->
     <script src="/assets/music_player/music_player.js"></script>
+    <!-- 共享 HTML 内嵌查看器：挂载 window.LunarHtmlViewer -->
+    <script type="module" src="/assets/core/html-viewer.js"></script>
     <!-- Mermaid 流程图库 -->
     <script src="/assets/mermaid.min.js"></script>
     <!-- 项目私有脚本 -->

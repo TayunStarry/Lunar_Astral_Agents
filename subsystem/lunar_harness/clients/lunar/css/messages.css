@@ -28,6 +28,20 @@
 	margin-top: 2px;
 }
 
+/* 群成员头像可点名：点击 / 长按直接把 @月华 / @琉璃 写进输入框 */
+.msg-avatar.is-mentionable {
+	cursor: pointer;
+	transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.msg-avatar.is-mentionable:hover {
+	box-shadow: 0 0 0 2px var(--qq-accent-line);
+}
+
+.msg-avatar.is-mentionable:active {
+	transform: scale(0.92);
+}
+
 .message-main {
 	position: relative;
 	display: flex;
@@ -442,37 +456,6 @@ mark.search-hit,
 	border-radius: 3px;
 	background: rgba(255, 196, 0, 0.42);
 	color: inherit;
-}
-
-/* ===== 折叠思考块 ===== */
-.think-summary {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding: 3px 9px;
-	border-radius: var(--qq-r-pill);
-	background: var(--qq-bg-field);
-	color: var(--qq-text-3);
-	font-size: 11px;
-	cursor: pointer;
-	user-select: none;
-}
-
-.think-summary:hover {
-	color: var(--qq-accent);
-}
-
-.think-content {
-	display: none;
-	margin-top: 6px;
-	padding: 8px 10px;
-	border-left: 2px solid var(--qq-line-strong);
-	color: var(--qq-text-2);
-	font-size: 12.5px;
-}
-
-.think-block.open .think-content {
-	display: block;
 }
 
 /* ===== 音乐卡片 / 消息说明 ===== */

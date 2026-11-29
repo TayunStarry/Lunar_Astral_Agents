@@ -100,17 +100,6 @@ function buildMessage(message, meta) {
     }
     body.append(bubble);
 
-    if (meta && meta.reasoning) {
-        const details = document.createElement('details');
-        details.className = 'message-extra';
-        const summary = document.createElement('summary');
-        summary.textContent = '推理过程';
-        const pre = document.createElement('pre');
-        pre.textContent = meta.reasoning;
-        details.append(summary, pre);
-        body.append(details);
-    }
-
     if (meta && Array.isArray(meta.toolCalls) && meta.toolCalls.length) {
         const details = document.createElement('details');
         details.className = 'message-extra';
@@ -150,7 +139,7 @@ function render() {
 
     if (state.lastError) {
         const wrapper = document.createElement('div');
-        wrapper.className = 'message assistant';
+        wrapper.className = 'message assistant error';
         wrapper.innerHTML = `
             <div class="message-avatar"><i class="fas fa-triangle-exclamation"></i></div>
             <div class="message-body">
@@ -255,7 +244,6 @@ async function send() {
         state.messages.push({ role: 'assistant', content: choice.message.content ?? '' });
         state.metas.push({
             model: data.model || '',
-            reasoning: choice.message.reasoning_content || '',
             toolCalls: choice.message.tool_calls || null,
             finishReason: choice.finish_reason || '',
             elapsedMs: performance.now() - startedAt,

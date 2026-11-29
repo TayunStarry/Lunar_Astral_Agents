@@ -13,6 +13,8 @@
 import { AudioQueue } from './tts.js';
 import { getUserName } from './username.js';
 import { resolveMessageIdentity, parseSenderPrefix } from '/assets/core/avatar.js';
+import { insertMention } from '/assets/core/mentions.js';
+import { openHandle, resolveHtmlUrl } from '/assets/core/html-viewer.js';
 import {
 	buildTextBlock,
 	buildImageBlock,
@@ -21,7 +23,10 @@ import {
 	buildVoiceTranscriptBlock,
 	buildAudioReplay,
 	buildMusicCard,
-	buildFileAttachmentBlock
+	buildFileAttachmentBlock,
+	splitBilibiliVideos,
+	buildBilibiliCard,
+	videoCardLinks
 } from '/assets/core/message-view.js';
 
 // 增量历史接口；limit 与服务端聊天缓存保留量一致
@@ -361,6 +366,17 @@ export class HistoryView {
 		avatar.className = 'history-avatar';
 		avatar.alt = identity.name;
 		avatar.src = identity.avatar;
+		// 群成员头像：点击或长按直接把「@月华 / @琉璃」写进输入框
+		if (identity.kind === 'lunar' || identity.kind === 'crystal') {
+			avatar.classList.add('is-mentionable');
+			avatar.title = `点击或长按点名 ${identity.name}`;
+			const mention = () => insertMention(document.getElementById('messageInput'), identity.name);
+			avatar.addEventListener('click', mention);
+			avatar.addEventListener('contextmenu', event => {
+				event.preventDefault();
+				mention();
+			});
+		}
 		item.appendChild(avatar);
 
 		const body = document.createElement('div');
@@ -388,12 +404,15 @@ export class HistoryView {
 		body.appendChild(meta);
 
 		const hasMusic = Array.isArray(msg.categories) && msg.categories.includes('music');
-		const text = identity.content;
+		// B 站视频卡片：后端字段（biliUrl/biliTitle）优先，正文里的链接 / BV 号补在后面
+		const bili = splitBilibiliVideos(identity.content);
+		const biliCards = videoCardLinks(msg, bili.links);
 
 		const bubble = document.createElement('div');
 		bubble.className = 'history-bubble';
-		if (text) bubble.appendChild(this.buildText(text, isSelf ? 'user' : 'assistant'));
-		else if (hasMusic) bubble.appendChild(this.buildText(`为你放一首《${msg.musicTitle || '月华演奏曲'}》`, 'assistant'));
+		if (bili.text) bubble.appendChild(this.buildText(bili.text, isSelf ? 'user' : 'assistant'));
+		else if (!biliCards.length && hasMusic) bubble.appendChild(this.buildText(`为你放一首《${msg.musicTitle || '月华演奏曲'}》`, 'assistant'));
+		biliCards.forEach(link => bubble.appendChild(buildBilibiliCard(link)));
 
 		const media = this.buildMedia(msg);
 		if (media) bubble.appendChild(media);
@@ -413,6 +432,9 @@ export class HistoryView {
 			if (card) body.appendChild(card);
 		}
 
+		// 聊天记录里的 HTML 文档引用：句柄指向 .html/.htm 时渲染可点开的入口
+		if (msg.fileRef) this.mountHtmlDocRef(body, msg);
+
 		// 乐观渲染的发送状态（发送中 / 发送失败）
 		if (msg.status === 'sending' || msg.status === 'failed') {
 			const status = document.createElement('div');
@@ -429,6 +451,35 @@ export class HistoryView {
 			className: 'history-text',
 			isPlain: role === 'user',
 			processThink: false
+		});
+	}
+
+	/**
+	 * 资源引用入口：句柄指向 HTML 文档时用内嵌查看器打开
+	 *
+	 * 移动端没有输入框引用条，非 HTML 文档保持不展示（与原行为一致）；
+	 * 句柄 → 地址解析复用 /assets/core/html-viewer.js，不新增后端接口。
+	 */
+	mountHtmlDocRef(container, msg) {
+		const ref = msg.fileRef;
+		if (!ref) return;
+		resolveHtmlUrl(ref).then(doc => {
+			if (!doc) return;
+			const btn = document.createElement('button');
+			btn.type = 'button';
+			btn.className = 'history-file-ref';
+			btn.title = ref;
+			const icon = document.createElement('i');
+			icon.className = 'fas fa-file-code';
+			const name = document.createElement('span');
+			name.className = 'history-file-ref-name';
+			name.textContent = msg.fileLabel || doc.title || ref;
+			btn.appendChild(icon);
+			btn.appendChild(name);
+			btn.addEventListener('click', () => {
+				openHandle(ref, msg.fileLabel || doc.title || '');
+			});
+			container.appendChild(btn);
 		});
 	}
 

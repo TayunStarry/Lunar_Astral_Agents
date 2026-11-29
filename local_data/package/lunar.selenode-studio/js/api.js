@@ -128,6 +128,30 @@ export const studio = {
         },
     },
 
+    music: {
+        generate(payload) {
+            return request('/agent/music/generations', { method: 'POST', body: payload });
+        },
+    },
+
+    align: {
+        run({ base64, text }) {
+            return request('/agent/audio/alignments', {
+                method: 'POST',
+                body: { audio_b64: base64, format: 'wav', text },
+            });
+        },
+    },
+
+    separate: {
+        run({ base64, name }) {
+            return request('/agent/audio/separations', {
+                method: 'POST',
+                body: { audio_b64: base64, format: 'wav', name },
+            });
+        },
+    },
+
     models: {
         list() {
             return request('/agent/models');

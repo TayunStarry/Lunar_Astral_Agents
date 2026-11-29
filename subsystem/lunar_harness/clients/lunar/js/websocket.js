@@ -28,11 +28,14 @@ function handleWebSocketMessage(msg) {
 
         if (subType === 'music') {
             // 后端已渲染演奏音频：统一携带音频地址与标题 / 描述 / 时长
+            // mvUrl 等 MV 字段只在完整 MV 的音乐消息上出现，带进消息对象供音乐卡渲染入口
             addMessage({
                 id: generateId(), role: 'assistant', categories: ['music'], content: '',
                 sender: data.sender || '',
                 musicAudio: audio, musicTitle: data.title || '', musicSummary: data.summary || '',
-                musicDuration: Number(data.duration) || 0, timestamp: Date.now()
+                musicDuration: Number(data.duration) || 0,
+                mvUrl: data.mvUrl || '', mvHandle: data.mvHandle || '', mvPath: data.mvPath || '',
+                timestamp: Date.now()
             });
             return;
         }
@@ -50,10 +53,15 @@ function handleWebSocketMessage(msg) {
             });
             return;
         }
-        // 文本 / 思考 / 代码等上下文消息（可能携带 TTS 音频）
+        // 文本 / 思考 / 代码等上下文消息（可能携带 TTS 音频，也可能挂一张视频卡片）
         const categories = ['text'];
         if (audio) categories.push('voice');
-        addMessage({ id: generateId(), role: 'assistant', categories, sender: data.sender || '', content, audio: audio || '', timestamp: Date.now() });
+        addMessage({
+            id: generateId(), role: 'assistant', categories, sender: data.sender || '',
+            content, audio: audio || '',
+            biliUrl: data.biliUrl || '', biliTitle: data.biliTitle || '',
+            timestamp: Date.now()
+        });
         // TTS 自动朗读只属于悬浮窗；聊天页仅保留音频地址供用户手动重播
         return;
     }

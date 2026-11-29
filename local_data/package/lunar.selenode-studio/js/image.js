@@ -27,11 +27,33 @@ const imageInitPreview = $('#imageInitPreview');
 const imageInitImage = $('#imageInitImage');
 const imageInitMeta = $('#imageInitMeta');
 const imageInitClear = $('#imageInitClear');
+const imagePresets = $('#imagePresets');
+const imageSeedRandom = $('#imageSeedRandom');
+const imageParamNote = $('#imageParamNote');
 
 const state = {
     mode: 'text',
     initImage: null,
 };
+
+function updateParamNote() {
+    if (!imageParamNote) return;
+    const sampler = imageSampler.value || 'euler';
+    const cfg = imageCfg.value.trim() || '1';
+    const steps = imageSteps.value.trim() || '40';
+    imageParamNote.textContent = `${sampler} · CFG ${cfg} · ${steps} steps`;
+}
+
+function syncPresets() {
+    if (!imagePresets) return;
+    $$('.preset-chip', imagePresets).forEach((chip) => {
+        chip.classList.toggle('active', chip.dataset.size === imageSize.value);
+    });
+}
+
+function setSeed(value) {
+    imageSeed.value = String(value);
+}
 
 function setMode(mode) {
     state.mode = mode;
@@ -203,7 +225,7 @@ async function generate() {
         }
 
         const elapsed = performance.now() - startedAt;
-        renderResults(items, `${items.length} 张 · ${Math.round(elapsed)} ms`);
+        renderResults(items, `${items.length} 张 · ${width} × ${height} · ${Math.round(elapsed)} ms`);
         showToast(`生成完成，共 ${items.length} 张`, 'success');
     } catch (error) {
         imageResults.innerHTML = '';
@@ -225,6 +247,28 @@ export function initImage() {
 
     imageGenerate.addEventListener('click', generate);
 
+    if (imagePresets) {
+        imagePresets.addEventListener('click', (event) => {
+            const chip = event.target.closest('.preset-chip');
+            if (!chip) return;
+            imageSize.value = chip.dataset.size;
+            syncPresets();
+        });
+    }
+
+    imageSize.addEventListener('change', syncPresets);
+
+    if (imageSeedRandom) {
+        imageSeedRandom.addEventListener('click', () => {
+            setSeed(Math.floor(Math.random() * 2147483647));
+        });
+    }
+
+    [imageSampler, imageSteps, imageCfg].forEach((input) => {
+        input.addEventListener('input', updateParamNote);
+        input.addEventListener('change', updateParamNote);
+    });
+
     imageInitPick.addEventListener('click', () => imageInitInput.click());
     imageInitInput.addEventListener('change', () => {
         acceptInitFile(imageInitInput.files[0]);
@@ -243,4 +287,6 @@ export function initImage() {
     });
 
     setMode('text');
+    syncPresets();
+    updateParamNote();
 }

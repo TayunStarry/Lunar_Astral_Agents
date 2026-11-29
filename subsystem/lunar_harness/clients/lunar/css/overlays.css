@@ -1,5 +1,5 @@
 /* ============================================================
- *  星月智能 · 消息终端（桌面端）— 截图预览 / 画板覆盖层
+ *  星月智能 · 消息终端（桌面端）— 截图预览 / 画板 / HTML 内嵌查看器
  * ============================================================ */
 
 /* ===== 截图预览 ===== */
@@ -379,6 +379,91 @@
 @media (max-width: 720px) {
 	.drawboard-overlay,
 	.capture-modal {
+		padding: 8px;
+	}
+}
+
+/* ===== HTML 内嵌查看器（音乐 MV / 聊天里的 HTML 文件） ===== */
+.html-viewer {
+	position: fixed;
+	inset: 0;
+	z-index: 3400;
+	display: none;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+}
+
+.html-viewer.is-open {
+	display: flex;
+}
+
+.html-viewer-mask {
+	position: absolute;
+	inset: 0;
+	background: var(--qq-bg-mask);
+}
+
+.html-viewer-panel {
+	position: relative;
+	z-index: 1;
+	width: min(1100px, 100%);
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	background: var(--qq-bg-elevated);
+	color: var(--qq-text-1);
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-lg);
+	box-shadow: var(--qq-shadow-3);
+	overflow: hidden;
+}
+
+.html-viewer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--qq-line);
+}
+
+.html-viewer-title {
+	min-width: 0;
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.html-viewer-close {
+	flex-shrink: 0;
+	width: 28px;
+	height: 28px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 14px;
+	cursor: pointer;
+}
+
+.html-viewer-close:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+.html-viewer-frame {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	border: 0;
+	background: var(--qq-bg-content);
+}
+
+@media (max-width: 720px) {
+	.html-viewer {
 		padding: 8px;
 	}
 }

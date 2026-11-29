@@ -60,6 +60,12 @@
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- HTML 查看页：音乐 MV 页面与聊天记录里的 .html 附件 -->
+        <activity
+            android:name=".HtmlViewerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false" />
+
         <!-- 悬浮语音前台服务：保持麦克风采集 -->
         <service
             android:name=".VoiceForegroundService"
