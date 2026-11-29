@@ -77,7 +77,8 @@ func chat(ctx context.Context, messages []chatMessage, model string) (agentbase.
 	if err != nil {
 		return agentbase.Reply{}, err
 	}
-	if len(reply.ToolCalls) == 0 && strings.TrimSpace(reply.Text) == "" && strings.TrimSpace(reply.Reasoning) == "" {
+	// 思考内容不参与判定：只有正文或工具调用才算有效响应。
+	if len(reply.ToolCalls) == 0 && strings.TrimSpace(reply.Text) == "" {
 		return reply, fmt.Errorf("模型 API 返回空响应")
 	}
 	return reply, nil

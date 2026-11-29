@@ -64,17 +64,6 @@ func DirectSummary(ctx context.Context, material, instruction, model string) (te
 	})
 }
 
-// Slice 观看一个 60 秒切片：人设在包内注入，单次调用、不重试，命中防死循环时直接放弃该切片。
-func Slice(ctx context.Context, task, model string, images []string) (text string, err error) {
-	persona := loadPersona()
-	if strings.TrimSpace(persona) == "" {
-		return "", fmt.Errorf("读取人设提示词失败")
-	}
-	return viewer.Chat(ctx, viewer.ChatRequest{
-		Agent: AgentID, Role: Role, Model: model, System: persona, User: task, Images: images, Attempts: onceAttempts,
-	})
-}
-
 // Keywords 综合指令、默认偏好、心情与记忆提炼本轮选片关键词（原样返回模型文本，由链切分）。
 func Keywords(ctx context.Context, in KeywordInput, model string) (text string, err error) {
 	system := loadPrompt(promptKeywords)

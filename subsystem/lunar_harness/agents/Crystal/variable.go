@@ -17,16 +17,18 @@ const (
 	SpeakerName = agentinfo.SpeakerCrystal
 	// Module 日志模块名
 	Module = agentinfo.NameCrystal
-	// maxRounds 单条指令的工具循环上限
-	maxRounds = 10
-	// maxToolResultRunes 单条工具结果回填上限
-	maxToolResultRunes = 6000
-	// modelTimeout 单次模型调用超时
-	modelTimeout = 3 * time.Minute
 	// promptFile 琉璃的系统提示词文件名
 	promptFile = "crystalRole.md"
 	// programCallTimeout 扩展应用单次调用的整体超时
 	programCallTimeout = 30 * time.Minute
+	// fileEditTimeout 文件编辑单次运行的总超时
+	fileEditTimeout = 10 * time.Minute
+	// storyTimeout 故事创作单次运行的总超时
+	storyTimeout = 15 * time.Minute
+	// desktopTimeout 桌面操作单次运行的总超时
+	desktopTimeout = 20 * time.Minute
+	// workspaceRoot 文件编辑与故事创作的工作区根目录
+	workspaceRoot = "documents"
 )
 
 // 工具名
@@ -37,6 +39,24 @@ const (
 	ToolUseTheProgram = "use_the_program"
 	// ToolFetchResources 资源句柄查询工具（与月华共用实现）
 	ToolFetchResources = "fetch_resources"
+	// ToolFileEdit 文件编辑聚合工具
+	ToolFileEdit = "file_edit"
+	// ToolStory 故事创作聚合工具（「文件创作」即故事创作）
+	ToolStory = "story"
+	// ToolDesktop 桌面操作聚合工具
+	ToolDesktop = "desktop"
+	// ToolDiary 双人格共享的日记聚合工具
+	ToolDiary = "diary"
+)
+
+// 聚合工具的分支标识
+const (
+	// fileEditTypeEdit 文件编辑：读写、整理、压缩包、脚本与回滚
+	fileEditTypeEdit = "edit"
+	// storyTypeStory 故事创作：新建或续写
+	storyTypeStory = "story"
+	// desktopTypeOperate 桌面操作：启动软件并按步骤完成界面操作
+	desktopTypeOperate = "desktop"
 )
 
 // 配置调控动作

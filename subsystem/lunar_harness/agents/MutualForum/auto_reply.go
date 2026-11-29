@@ -30,7 +30,6 @@ import (
 	"fmt"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/activity"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
@@ -46,7 +45,6 @@ type autoRespondDeps struct {
 	loadContext func(context.Context, unreadReply) (replyContext, error)
 	generate    func(context.Context, replyContext) (string, error)
 	send        func(context.Context, unreadReply, string) error
-	setActivity func(string)
 }
 
 // AutoRespondUnread 自动回应论坛里针对当前月华账号的未读回应。
@@ -54,7 +52,7 @@ type autoRespondDeps struct {
 // 返回 Summary 区分三种情况：
 //   - 页面打不开：返回包装 ErrForumPageUnavailable 的错误；
 //   - 页面可用、没有待回应：err == nil，PageOpen=true、Pending=0；
-//   - 有待回应：逐条生成并提交，返回成功/失败/放弃计数，并更新活动状态字段。
+//   - 有待回应：逐条生成并提交，返回成功/失败/放弃计数。
 func AutoRespondUnread(ctx context.Context) (Summary, error) {
 	deps, err := realAutoRespondDeps()
 	if err != nil {
@@ -139,24 +137,7 @@ func autoRespond(ctx context.Context, deps autoRespondDeps) (Summary, error) {
 	if saveErr := deps.store.Save(state); saveErr != nil {
 		return summary, saveErr
 	}
-
-	if text := ReplyActivityText(summary); text != "" {
-		deps.setActivity(text)
-	}
 	return summary, nil
-}
-
-// ReplyActivityText 自动回应完成后的活动状态文案；既没有成功也没有失败时返回空串。
-// 生活链第 4 步复用它，保证同一件事只有一套措辞。
-func ReplyActivityText(summary Summary) string {
-	switch {
-	case summary.Responded > 0:
-		return activity.ReplyTitle(summary.LastTopic, summary.LastUser)
-	case summary.Failed > 0:
-		return "在互助论坛想回复消息，但没能发出去"
-	default:
-		return ""
-	}
 }
 
 // respondOne 加载语境、生成回复并提交，成功后返回完整上下文。
@@ -210,7 +191,6 @@ func realAutoRespondDeps() (autoRespondDeps, error) {
 		loadContext: loadReplyContext,
 		generate:    generateAutoReply,
 		send:        sendAutoReply,
-		setActivity: func(text string) { activity.Set(activity.KindForumReply, text) },
 	}, nil
 }
 

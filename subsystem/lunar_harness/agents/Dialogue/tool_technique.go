@@ -1,9 +1,9 @@
 package Dialogue
 
-// tool_technique.go 技法创作分支：绘制 / 音乐 / 截图。
+// tool_technique.go 技法创作子智能体调度：绘制 / 音乐 / 截图。
 //
-// 这些分支已并入创作聚合工具 creative_work，本文件只保留子智能体调用与宿主能力注入。
-// 输入仍严格使用统一原语 {type, instruction, handle, details}，输出统一为 {result, handle, error}。
+// 每个技法能力都是独立工具，输入严格使用统一原语 {type, instruction, handle, details}，
+// 输出统一为 {result, handle, error}；本文件只保留调度与宿主能力注入。
 
 import (
 	"context"
@@ -16,16 +16,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
-	"LunarSubsystem/LunarHarness/protocol/agentinfo"
-)
-
-const (
-	// TechniquePainter 绘图子工具
-	TechniquePainter = "painter"
-	// TechniqueMusician 音乐子工具
-	TechniqueMusician = "musician"
-	// TechniqueScreenshoter 截图子工具
-	TechniqueScreenshoter = "screenshoter"
 )
 
 // dispatchPainter 把绘画需求交给绘制者子智能体。
@@ -101,7 +91,7 @@ func (painterEnv) ReadImageBytes(source string) ([]byte, error) {
 }
 
 // dispatchMusician 把音乐 MV 需求交给音乐 MV 导演子智能体。
-func dispatchMusician(instruction string) agentdispatch.Result {
+func dispatchMusician(instruction string, _ []string) agentdispatch.Result {
 	if instruction == "" {
 		return agentdispatch.Failure("音乐 MV 调度失败：创作描述不能为空", nil)
 	}
@@ -112,9 +102,11 @@ func dispatchMusician(instruction string) agentdispatch.Result {
 	if err != nil {
 		return agentdispatch.Failure("音乐 MV 没能完成："+err.Error(), nil)
 	}
-	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长。
+	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长；
+	// 完整 MV 再附带页面打开参数，前端可直接在 WebView / 内嵌视图中渲染 MV。
 	if PushMusic != nil {
-		PushMusic(result.Title, result.Description, result.Duration, result.AudioURL)
+		PushMusic(result.Title, result.Description, result.Duration, result.AudioURL,
+			result.MVURL, result.MVHandle, result.MVPath)
 	}
 	// MV 页面句柄作为文件回传，对话者可以像普通文件一样展示与打开。
 	return agentdispatch.Success(result.Summary, result.Handles)
@@ -149,17 +141,35 @@ func (screenshotEnv) SaveImage(name string, data []byte) (string, error) {
 	return SaveImage(name, data)
 }
 
-// techniqueScope 返回技法创作各分支的职能范围描述。
-func techniqueScope(kind string) (string, bool) {
-	switch kind {
-	case TechniquePainter:
-		return agentinfo.NamePainter + "子智能体：按自然语言创作图像，支持文生图、图生图、立绘、合照与超分；handle 可传参考图句柄（如 @I.003）。", true
-	case TechniqueMusician:
-		return agentinfo.NameMusician + "子智能体：创作歌曲、纯音乐或音乐 MV；歌曲写歌词，纯音乐无人声，只有明确要 MV/分镜时才绘制画面并拼成可播放页面。", true
-	case TechniqueScreenshoter:
-		return agentinfo.NameScreenshoter + "子智能体：截取屏幕、窗口或指定区域，并把截图展示给用户。", true
+// ExecutePaint 执行一次绘画工具调用。
+func ExecutePaint(args map[string]any) ToolResult {
+	return executeSingleBranch(args, paintType, paintScope, dispatchPainter)
+}
+
+// ExecuteSing 执行一次音乐工具调用。
+func ExecuteSing(args map[string]any) ToolResult {
+	return executeSingleBranch(args, singType, singScope, dispatchMusician)
+}
+
+// ExecuteScreenshot 执行一次截图工具调用，把主帧随结果一并返回。
+func ExecuteScreenshot(args map[string]any) ToolResult {
+	call, errText := parseToolCall(args)
+	if errText != "" {
+		return toolJSON(agentdispatch.Failure(errText, nil))
 	}
-	return "", false
+	if strings.ToLower(call.Type) != screenshotType {
+		return toolJSON(agentdispatch.Failure("type 只能取 "+screenshotType, nil))
+	}
+	if call.Details {
+		return toolJSON(agentdispatch.Success(screenshotScope, nil))
+	}
+	if call.Instruction == "" {
+		return toolJSON(agentdispatch.Failure("instruction 不能为空，请说明要截哪里", nil))
+	}
+	result, image := dispatchScreenshoter(call.Instruction)
+	outcome := toolJSON(result)
+	outcome.Image = image
+	return outcome
 }
 
 // ExecuteFetchResources 统一资源入口：memory / handle / path / list。

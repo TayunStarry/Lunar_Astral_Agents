@@ -3,14 +3,16 @@ package Crystal
 // agent_test.go 覆盖工具声明、配置读写与参数失败路径。
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"LunarSubsystem/LunarHarness/agents/Diary"
 	engineconfig "LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/protocol/agentbase"
+	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 )
 
 const validGeneralJSON = `{
@@ -61,15 +63,113 @@ func TestToolDefinitionsIncludeAllTools(t *testing.T) {
 	for _, def := range toolDefinitions() {
 		names[def.Function.Name] = true
 	}
-	for _, want := range []string{ToolConfigManage, ToolUseTheProgram, ToolFetchResources} {
-		if !names[want] {
-			t.Fatalf("工具定义缺少 %s：%v", want, names)
+	want := []string{
+		ToolConfigManage, ToolUseTheProgram, ToolFetchResources,
+		ToolFileEdit, ToolStory, ToolDesktop, ToolDiary,
+	}
+	for _, name := range want {
+		if !names[name] {
+			t.Fatalf("工具定义缺少 %s：%v", name, names)
 		}
 	}
 }
 
+// 统一契约工具：缺少 instruction、type 越界、能力未接入都必须如实报错。
+func TestAggregateToolsRejectInvalidCalls(t *testing.T) {
+	cases := []struct {
+		name string
+		exec func(context.Context, agentdispatch.Call) agentdispatch.Result
+		call agentdispatch.Call
+		want string
+	}{
+		{"file_edit 缺 instruction", executeFileEdit, agentdispatch.Call{Type: fileEditTypeEdit}, "instruction"},
+		{"story 缺 instruction", executeStory, agentdispatch.Call{Type: storyTypeStory}, "instruction"},
+		{"desktop 缺 instruction", executeDesktop, agentdispatch.Call{Type: desktopTypeOperate}, "instruction"},
+		{"diary 越界分支", diaryExec, agentdispatch.Call{Type: "erase", Instruction: "清空"}, "type"},
+		{"diary 缺 instruction", diaryExec, agentdispatch.Call{Type: Diary.TypeRead}, "instruction"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := tc.exec(context.Background(), tc.call)
+			if result.Error == "" || !strings.Contains(result.Error, tc.want) {
+				t.Fatalf("应返回包含 %q 的错误，实际 %+v", tc.want, result)
+			}
+		})
+	}
+}
+
+// details=true 只返回职能范围，不执行任何实际操作。
+func TestAggregateToolsDetailsOnly(t *testing.T) {
+	results := []agentdispatch.Result{
+		executeFileEdit(context.Background(), agentdispatch.Call{Type: fileEditTypeEdit, Details: true}),
+		executeStory(context.Background(), agentdispatch.Call{Type: storyTypeStory, Details: true}),
+		executeDiaryDetails(agentdispatch.Call{Type: Diary.TypeWrite, Details: true}),
+		executeDiaryDetails(agentdispatch.Call{Type: Diary.TypeRead, Details: true}),
+	}
+	for index, result := range results {
+		if result.Error != "" || strings.TrimSpace(result.Result) == "" {
+			t.Fatalf("第 %d 个 details 查询不符: %+v", index, result)
+		}
+	}
+}
+
+// 桌面操作未注入编排实现时必须明确报未接入，而不是假装完成。
+func TestDesktopWithoutWiring(t *testing.T) {
+	previous := DesktopRun
+	DesktopRun = nil
+	t.Cleanup(func() { DesktopRun = previous })
+
+	result := executeDesktop(context.Background(), agentdispatch.Call{Type: desktopTypeOperate, Instruction: "打开记事本"})
+	if !strings.Contains(result.Error, "未接入") {
+		t.Fatalf("未注入时应报未接入，实际 %+v", result)
+	}
+}
+
+// 桌面操作注入后原样回传编排结果。
+func TestDesktopDelegatesToInjectedRunner(t *testing.T) {
+	previous := DesktopRun
+	t.Cleanup(func() { DesktopRun = previous })
+	var got string
+	DesktopRun = func(_ context.Context, instruction string) (string, error) {
+		got = instruction
+		return "已经打开记事本", nil
+	}
+
+	result := executeDesktop(context.Background(), agentdispatch.Call{Type: desktopTypeOperate, Instruction: "打开记事本"})
+	if result.Error != "" || result.Result != "已经打开记事本" {
+		t.Fatalf("应回传编排结果，实际 %+v", result)
+	}
+	if got != "打开记事本" {
+		t.Fatalf("应把指令原样交给编排层，实际 %q", got)
+	}
+}
+
+// 没有近期记忆时写日记应直接失败，不调用模型。
+func TestDiaryWriteWithoutMaterial(t *testing.T) {
+	result := diaryExec(context.Background(), agentdispatch.Call{Type: Diary.TypeWrite, Instruction: "记一下今天"})
+	if !strings.Contains(result.Error, "没有可写的记忆") {
+		t.Fatalf("无素材时应报错，实际 %+v", result)
+	}
+}
+
+// diaryExec 绑定琉璃身份调用共享日记执行器。
+func diaryExec(ctx context.Context, call agentdispatch.Call) agentdispatch.Result {
+	return Diary.Execute(ctx, SpeakerName, call)
+}
+
+// executeDiaryDetails 只查日记分支的职能说明。
+func executeDiaryDetails(call agentdispatch.Call) agentdispatch.Result {
+	return Diary.Execute(context.Background(), SpeakerName, call)
+}
+
 func TestConfigManageListAndRead(t *testing.T) {
-	withConfigDir(t, map[string]string{"general.yaml": validGeneralJSON})
+	withConfigDir(t, map[string]string{"general.yaml": `# 星月智能 · 通用配置
+system:
+  # 开发者模式：输出调试日志
+  developer: false
+  # 桌宠角色渲染器：atlas / bedrock / live2d / gif
+  character_renderer: bedrock
+`})
 
 	list := executeConfigManage(map[string]any{"action": configActionList})
 	if list.Error != "" {
@@ -77,6 +177,10 @@ func TestConfigManageListAndRead(t *testing.T) {
 	}
 	if !strings.Contains(list.Result, "general.yaml") {
 		t.Fatalf("list 结果缺少 general.yaml: %q", list.Result)
+	}
+	// 清单必须列出文件内的配置项与其说明，否则智能体只能看到文件名、看不到具体项
+	if !strings.Contains(list.Result, "system.developer：开发者模式：输出调试日志") {
+		t.Fatalf("list 未列出 general.yaml 的配置项: %q", list.Result)
 	}
 
 	read := executeConfigManage(map[string]any{"action": configActionRead, "file": "general.yaml"})
@@ -190,39 +294,9 @@ func TestExecuteUseTheProgramRejectsUnknownType(t *testing.T) {
 	}
 }
 
-func TestSystemPromptIncludesHandles(t *testing.T) {
-	prompt := systemPrompt([]string{"@D.012"})
-	if strings.TrimSpace(prompt) == "" {
-		t.Fatal("系统提示为空")
-	}
-	if !strings.Contains(prompt, "@D.012") {
-		t.Fatalf("系统提示未带目标句柄: %q", prompt)
-	}
-}
-
-// buildMessages 的顺序契约：系统提示 → 运行时状态 → 历史 → 当前指令，非法角色与空正文被过滤。
-func TestBuildMessagesKeepsHistory(t *testing.T) {
-	history := []agentbase.Message{
-		{Role: "user", Content: "[用户: 钛宇]: 刚才说到哪了"},
-		{Role: "assistant", Content: "在说扩展包的事"},
-		{Role: "system", Content: "不应进入历史"},
-		{Role: "user", Content: "   "},
-	}
-	messages := buildMessages("现在呢", history, nil, "")
-	if len(messages) != 5 {
-		t.Fatalf("消息条数应为 5（system + 运行时状态 + 2 条历史 + 当前指令），实际 %d", len(messages))
-	}
-	if messages[0].Role != "system" {
-		t.Fatalf("首条应为系统提示，实际: %s", messages[0].Role)
-	}
-	if messages[1].Role != "user" || !strings.Contains(messages[1].Content.(string), "现在的时间") {
-		t.Fatalf("第二条应为运行时状态，实际: %+v", messages[1])
-	}
-	if messages[2].Role != "user" || messages[3].Role != "assistant" {
-		t.Fatalf("历史顺序被改变: %+v", messages[2:4])
-	}
-	if messages[4].Role != "user" || messages[4].Content != "现在呢" {
-		t.Fatalf("当前指令应在末尾，实际: %+v", messages[4])
+func TestSystemPromptNotEmpty(t *testing.T) {
+	if strings.TrimSpace(SystemPrompt()) == "" {
+		t.Fatal("琉璃的系统提示词为空")
 	}
 }
 

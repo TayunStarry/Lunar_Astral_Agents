@@ -54,9 +54,7 @@ func generateOnce(ctx context.Context, req Request) ([]string, error) {
 	}
 	raw := strings.TrimSpace(reply.Text)
 	if raw == "" {
-		if reasoning := strings.TrimSpace(reply.Reasoning); reasoning != "" {
-			return nil, fmt.Errorf("模型返回空内容（仅推理内容: %s）", truncate(reasoning, 512))
-		}
+		// 思考内容一律丢弃，不把 reasoning 写进错误信息（错误会被日志与本轮上下文看到）。
 		return nil, fmt.Errorf("模型返回空内容")
 	}
 	tags, err := parseTagsJSON(raw)

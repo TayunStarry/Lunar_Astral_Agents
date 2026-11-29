@@ -8,8 +8,10 @@ package DialogueBridging
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 
 	"LunarSubsystem/LunarHarness/clients/napcat"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
 // ==================== 目标目录 ====================
@@ -34,6 +36,33 @@ func BridgeReady() bool {
 	}
 	groups, friends, _ := QQTargets()
 	return len(groups)+len(friends) > 0
+}
+
+// ShareToCurrentGroup 以月华名义把一条文本发到「当前会话所在的群」。
+//
+// 只用于没有对话轮次、却有明确当前目标的旁路场景（生活系统派发的观影分享）：
+// 目标不是群聊、群号缺失或发送失败时静默返回 false，只记日志，不抛错也不重试。
+func ShareToCurrentGroup(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	flowMutex.Lock()
+	target := currentTarget
+	flowMutex.Unlock()
+	if !target.IsGroup || target.ID <= 0 {
+		logger.SubInfo("LunarCore", "Napcat", "当前没有群会话目标，观影分享没有送出")
+		return false
+	}
+	if GetBridgeState() != BridgeConnected {
+		logger.SubInfo("LunarCore", "Napcat", "桥接器未连接，观影分享没有送出")
+		return false
+	}
+	if err := napcat.SendGroupTextMessage(target.ID, text, 0, 0); err != nil {
+		logger.SubError("LunarCore", "Napcat", "观影分享发到群 %d 失败: %v", target.ID, err)
+		return false
+	}
+	return true
 }
 
 // WhitelistTarget 一个可主动投递的白名单目标。

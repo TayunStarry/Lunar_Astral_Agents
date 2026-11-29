@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 
-	"LunarSubsystem/LunarHarness/agents/Responder"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 	"LunarSubsystem/LunarHarness/protocol/ltpx"
@@ -247,10 +246,8 @@ func executeUseTheProgram(args map[string]any) agentdispatch.Result {
 		"instruction": call.Instruction,
 		"handle":      call.Handle,
 	}, "{}")
-	// 调用方正阻塞在工具等待上、模型空闲：开启特许运行，让应用内部的多轮推理即时处理；
-	// 拿到工具返回（含失败）后才关闭
-	Responder.BeginPermit()
-	defer Responder.EndPermit()
+	// 扩展应用内部可能有多轮页面侧推理：直接同步等待其返回（含失败）。
+	// 引擎直驱不受 Tick 约束，这里不再需要特许运行。
 	text, err := callLTPXProgram(ToolUseTheProgram, argsJSON)
 	syncLTPXPrograms()
 	if err != nil {

@@ -75,6 +75,36 @@ func TestQQTargetsAndBridgeReady(t *testing.T) {
 	}
 }
 
+// TestShareToCurrentGroupSilentWithoutGroup 没有群会话目标时静默返回 false，不发任何请求。
+func TestShareToCurrentGroupSilentWithoutGroup(t *testing.T) {
+	resetOutboundTest(t)
+	record := &[]map[string]any{}
+	server := startOutboundFake(t, record)
+	defer server.Close()
+	useNapcatTestClient(t, server.URL)
+	setBridgeState(BridgeConnected)
+
+	origTarget := currentTarget
+	flowMutex.Lock()
+	currentTarget = BridgeTarget{}
+	flowMutex.Unlock()
+	t.Cleanup(func() {
+		flowMutex.Lock()
+		currentTarget = origTarget
+		flowMutex.Unlock()
+	})
+
+	if ShareToCurrentGroup("分享一个视频") {
+		t.Fatal("没有群目标时应返回 false")
+	}
+	if ShareToCurrentGroup("   ") {
+		t.Fatal("空文本不应发送")
+	}
+	if len(*record) != 0 {
+		t.Fatalf("没有群目标时不应发出任何请求，实际 %d 条", len(*record))
+	}
+}
+
 // TestQQTargetsRequiresConnection 桥接器未连接时不得读取目录。
 func TestQQTargetsRequiresConnection(t *testing.T) {
 	resetOutboundTest(t)

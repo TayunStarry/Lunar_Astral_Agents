@@ -4,7 +4,7 @@ package MutualForum
 //
 // 设计要点：
 //   - 本包只负责模型调用、工具声明与实现、实况上报；
-//   - 跨轮上下文由 chain/forum 从记忆库「月华·论坛」分组召回后注入，本包不持有消息历史；
+//   - 本包不持有跨轮消息历史，跨轮经历统一落在记忆库「月华·论坛」分组；
 //   - 多轮工具循环：模型通过 function calling 逐步取证/操作，上限 8 轮；
 //   - 条件可用：桥接层 BridgeReady() 为 false 时工具不暴露，RunRound 也会拒绝执行。
 
@@ -25,8 +25,8 @@ func Ready() bool {
 }
 
 // RunRound 执行单轮互助论坛模型调用：状态检查 → 系统提示 → 记忆上下文 + 指令 → 多轮工具循环。
-// 串行化与整体超时由 chain/forum 负责；本函数只做模型调用、工具执行与实况上报。
-// memoryContext 是链侧从记忆库检索到的论坛经历摘要，可为空。
+// 整体超时由调用方（人格工具入口）负责；本函数只做模型调用、工具执行与实况上报。
+// memoryContext 是按需检索到的论坛经历摘要，可为空。
 func RunRound(ctx context.Context, instruction, memoryContext string) (string, error) {
 	instruction = strings.TrimSpace(instruction)
 	if instruction == "" {
@@ -67,7 +67,6 @@ func RunRound(ctx context.Context, instruction, memoryContext string) (string, e
 		userText = "以前在互助论坛的经历（来自记忆库，仅供参考，不要逐条复述）：\n" + memoryContext +
 			"\n\n本次需求：\n" + instruction
 	}
-	ResetLastAction()
 	messages := []agentbase.Message{
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: userText},
@@ -140,7 +139,7 @@ func RunRound(ctx context.Context, instruction, memoryContext string) (string, e
 
 /* ---------------- 最近一次模型轮次（诊断用） ---------------- */
 
-// recordLastRun 记录最近一次模型轮次的诊断信息，供 chain/forum 的统一导出（mutual_forum）使用。
+// recordLastRun 记录最近一次模型轮次的诊断信息，供本包导出（mutual_forum）使用。
 func recordLastRun(rounds, toolCalls int, errText string) {
 	lastRunMu.Lock()
 	defer lastRunMu.Unlock()
@@ -154,8 +153,8 @@ func recordLastRun(rounds, toolCalls int, errText string) {
 
 // LastRunSnapshot 返回最近一次模型轮次运行信息的副本。
 //
-// 导出统一登记在 chain/forum，目标 ID 为 mutual_forum；
-// 本包不再单独注册 mutual_forum_agent。
+// 导出统一登记在本包的 dump.go，目标 ID 为 mutual_forum；
+// 本包不单独注册 mutual_forum_agent。
 func LastRunSnapshot() map[string]any {
 	lastRunMu.Lock()
 	defer lastRunMu.Unlock()
@@ -165,5 +164,3 @@ func LastRunSnapshot() map[string]any {
 	}
 	return out
 }
-
-/* ---------------- 独立上下文与导出已上移到 chain/forum ---------------- */

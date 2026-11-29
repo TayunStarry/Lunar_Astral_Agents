@@ -15,7 +15,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // executeTool 执行绘画工具调用。
@@ -82,6 +81,8 @@ func (s *session) paint(params GenerateImageParams, label, toolName string) stri
 	// 先交付图片，再认句柄：句柄缺失只是「后续引用编号没拿到」，
 	// 不能因此把已经画好的图挡在对话之外。
 	s.deliverOutput(result, label)
+	// 记录本次出图实际使用的正面提示词：工具结果原样回填给调用方。
+	s.positivePrompts = append(s.positivePrompts, params.Prompt)
 	width := toIntValue(result["width"])
 	height := toIntValue(result["height"])
 	seed := toInt64Value(result["seed"])
@@ -464,83 +465,8 @@ func (s *session) handleUpscaleImage(args map[string]any) string {
 	return fmt.Sprintf("超分成功。图片尺寸: %dx%d（%s），已推送给用户", width, height, label)
 }
 
-func collectPaintingDetail(call chatCall, paintings *[]PaintingDetail) {
-	args := parseToolArgs(call.Arguments)
-	name := call.Name
-	switch name {
-	case "portrait":
-		character := defaultString(stringArg(args, "character"), "通用-女")
-		*paintings = append(*paintings, PaintingDetail{
-			ToolName: name, PromptSummary: characterLabel(character) + pick(boolArg(args, "chibi"), "Q版", "全尺寸") + "立绘",
-			Character: character, Chibi: boolArg(args, "chibi"), Expression: stringArg(args, "expression"),
-			Posture: stringArg(args, "posture"), Environment: stringArg(args, "environment"),
-		})
-	case "group_photo":
-		roles := normalizeGroupRoles(stringListArg(args, "roles"))
-		*paintings = append(*paintings, PaintingDetail{
-			ToolName: name, PromptSummary: pick(boolArg(args, "chibi"), "Q版", "") + "与" + defaultString(strings.Join(roles, "、"), "他人") + "的合照",
-			Roles: roles, Chibi: boolArg(args, "chibi"), Planning: stringArg(args, "planning"), Environment: stringArg(args, "environment"),
-		})
-	case "diffusion_generation", "image_to_image":
-		prompt := stringArg(args, "prompt")
-		*paintings = append(*paintings, PaintingDetail{ToolName: name, PromptSummary: textutil.TruncateRunes(prompt, 512)})
-	case "upscale_image":
-		label := "图片超分重建"
-		if tag := stringArg(args, "image_tag"); tag != "" {
-			if handle, _, _, ok := resolveImageRef(tag); ok {
-				label = handle + " 超分重建"
-			} else {
-				label = strings.TrimSpace(tag) + " 超分重建"
-			}
-		}
-		*paintings = append(*paintings, PaintingDetail{ToolName: name, PromptSummary: label})
-	}
-}
-
-func buildPaintingSummary(paintings []PaintingDetail) string {
-	if len(paintings) == 0 {
-		return ""
-	}
-	parts := make([]string, 0, len(paintings)+1)
-	for _, painting := range paintings {
-		switch painting.ToolName {
-		case "portrait":
-			desc := ""
-			switch painting.Character {
-			case "月华":
-				desc = "月华绘制了一幅" + pick(painting.Chibi, "Q版", "全尺寸") + "自画像"
-			case "琉璃":
-				desc = "月华为琉璃绘制了一幅" + pick(painting.Chibi, "Q版", "全尺寸") + "立绘"
-			default:
-				desc = "月华绘制了一幅" + pick(painting.Chibi, "Q版", "全尺寸") + characterLabel(painting.Character) + "立绘"
-			}
-			if painting.Expression != "" {
-				desc += "，展现了" + painting.Expression
-			}
-			if painting.Environment != "" {
-				desc += "，背景是" + painting.Environment
-			}
-			parts = append(parts, desc+"。")
-		case "group_photo":
-			desc := "月华绘制了一幅" + pick(painting.Chibi, "Q版", "") + "与" + defaultString(strings.Join(painting.Roles, "、"), "他人") + "的合照"
-			if painting.Planning != "" {
-				desc += "，" + painting.Planning
-			}
-			if painting.Environment != "" {
-				desc += "，背景是" + painting.Environment
-			}
-			parts = append(parts, desc+"。")
-		case "image_to_image":
-			parts = append(parts, "月华参照参考图绘制了一幅图像："+painting.PromptSummary+"。")
-		case "upscale_image":
-			parts = append(parts, "月华为"+painting.PromptSummary+"提升了清晰度，图像已变得更精细。")
-		default:
-			parts = append(parts, "月华绘制了一幅图像："+painting.PromptSummary+"。")
-		}
-	}
-	parts = append(parts, "图像已通过前端推送给用户。")
-	return strings.Join(parts, "\n")
-}
+// 绘制完成后不再拼装「作品说明」：工具结果直接回填本次出图使用的正面提示词。
+// 提示词是调用方（人格或上级智能体）唯一需要的可复核信息，完整、不截断。
 
 func normalizeGroupRoles(roles []string) []string {
 	result := make([]string, 0, len(roles))

@@ -14,3 +14,58 @@ const (
 	// retryLoopAttempts 模型输出陷入重复时，单次调用的额外重试次数
 	retryLoopAttempts = 1
 )
+
+// 工具名：一个能力一个工具，避免再把互不相关的能力塞进同一个聚合工具。
+const (
+	// ToolFetchResources 统一资源工具名
+	ToolFetchResources = "fetch_resources"
+	// ToolPaint 绘画创作
+	ToolPaint = "paint"
+	// ToolSing 音乐创作
+	ToolSing = "sing"
+	// ToolScreenshot 屏幕截图
+	ToolScreenshot = "screenshot"
+	// ToolPerform 演绎（分镜绘制）
+	ToolPerform = "perform"
+	// ToolForum 互助论坛
+	ToolForum = "forum"
+	// ToolWeb 联网检索
+	ToolWeb = "web"
+	// ToolQQSend 通讯桥接
+	ToolQQSend = "qq_send"
+	// ToolWish 愿望管理
+	ToolWish = "wish"
+	// ToolDiary 双人格共享日记
+	ToolDiary = "diary"
+	// ToolPushMessage 主动向前端推送消息
+	ToolPushMessage = "push_message"
+	// ToolWatch 观影（B 站挑片、看一段再聊观感）
+	ToolWatch = "watch"
+)
+
+// 单分支工具的 type 取值。
+const (
+	// paintType 绘画创作
+	paintType = "paint"
+	// singType 音乐创作
+	singType = "sing"
+	// screenshotType 屏幕截图
+	screenshotType = "screenshot"
+	// performType 演绎
+	performType = "perform"
+	// forumType 互助论坛
+	forumType = "forum"
+	// webType 网页检索
+	webType = "search"
+	// qqSendType 通讯桥接发送
+	qqSendType = "send"
+	// pushTypeMessage 主动推送一条文本消息
+	pushTypeMessage = "message"
+	// watchType 观影
+	watchType = "watch"
+
+	// wishTypeWrite 记录 / 改写 / 删除愿望
+	wishTypeWrite = "write_wish"
+	// wishTypeComplete 标记愿望完成
+	wishTypeComplete = "wish_complete"
+)

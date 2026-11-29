@@ -4,6 +4,7 @@ package Painter
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -16,7 +17,6 @@ import (
 // 循环编排、轮次上限与失败上报统一由 protocol/agentbase 的 RunToolLoop 承担；
 // 模型失败仍沿用原语义：记录日志后带着已有作品继续收尾。
 func (s *session) run(system string, tools []agentbase.ToolDefinition, history *[]chatMessage) string {
-	details := make([]PaintingDetail, 0)
 	rejection := ""
 	ctx := s.ctx
 	if ctx == nil {
@@ -49,9 +49,11 @@ func (s *session) run(system string, tools []agentbase.ToolDefinition, history *
 			return reply, streamErr
 		},
 		Execute: func(_ context.Context, call agentbase.ToolCall) (string, bool, error) {
+			before := len(s.produced)
 			text := s.executeTool(chatCall{Name: call.Function.Name, Arguments: call.Function.Arguments})
-			collectPaintingDetail(chatCall{Name: call.Function.Name, Arguments: call.Function.Arguments}, &details)
-			return text, false, nil
+			// 成功出图即结束：工具结果就是本次实际使用的正面提示词，
+			// 不再追加「汇报作品」的收尾模型轮次（失败时仍按提示词重试）。
+			return text, len(s.produced) > before, nil
 		},
 	})
 	if err == nil && len(result.Reply.ToolCalls) == 0 {
@@ -64,7 +66,8 @@ func (s *session) run(system string, tools []agentbase.ToolDefinition, history *
 		}
 	}
 
-	resultText := buildPaintingSummary(details)
+	// 工具结果直接使用本次出图实际使用的正面提示词，不再追加总结会话。
+	resultText := strings.Join(s.positivePrompts, "\n")
 	if resultText == "" {
 		if rejection != "" {
 			resultText = rejection

@@ -62,7 +62,6 @@ func executeTool(ctx context.Context, name string, args map[string]any) toolOutc
 		if err != nil {
 			return toolError(err)
 		}
-		recordLastAction(actionRead, detail.Topic.Title, "")
 		return toolJSON(map[string]any{
 			"ok":     true,
 			"topic":  topicBrief(detail.Topic),
@@ -98,7 +97,6 @@ func executeTool(ctx context.Context, name string, args map[string]any) toolOutc
 		if err != nil {
 			return toolError(err)
 		}
-		recordLastAction(actionCreateTopic, created.Topic.Title, "")
 		return toolJSON(map[string]any{
 			"ok":       true,
 			"topic_id": created.TopicID,
@@ -110,7 +108,6 @@ func executeTool(ctx context.Context, name string, args map[string]any) toolOutc
 		if err != nil {
 			return toolError(err)
 		}
-		recordLastAction(actionReply, "", "")
 		return toolJSON(map[string]any{
 			"ok":    true,
 			"post":  postBrief(result.Post),
@@ -142,7 +139,6 @@ func executeTool(ctx context.Context, name string, args map[string]any) toolOutc
 			if err != nil {
 				return toolError(err)
 			}
-			recordLastAction(actionComment, "", "")
 			return toolJSON(map[string]any{
 				"ok":      true,
 				"comment": commentBrief(*comment),

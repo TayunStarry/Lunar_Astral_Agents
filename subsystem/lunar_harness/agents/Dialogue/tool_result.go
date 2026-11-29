@@ -22,12 +22,14 @@ type ToolResult struct {
 var (
 	// WebSearch 联网检索（检索链）
 	WebSearch func(query string) (string, error)
-	// RequestLifeEvent 登记强制生活事件（生活链），handles 为任务涉及的资源句柄
-	RequestLifeEvent func(eventID, instruction string, handles []string) bool
+	// ForumRound 互助论坛：按自然语言逛论坛、发帖或回帖
+	ForumRound func(instruction string, handles []string) (string, error)
+	// SubmitStoryboard 提交演绎任务，返回受理回执
+	SubmitStoryboard func(instruction string, handles []string) (string, error)
 	// PushImages 推送图片消息并返回可引用句柄（月华宿主）
 	PushImages func(images []string) []string
-	// PushMusic 推送可播放音乐消息（月华宿主）
-	PushMusic func(title, summary string, duration float64, audio string) bool
+	// PushMusic 推送可播放音乐消息（月华宿主）；完整 MV 同时带上 MV 页面打开参数
+	PushMusic func(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string) bool
 	// VisionCopy 生成视觉副本并返回宽高（月华宿主）
 	VisionCopy func(relPath, tag string) (width, height int, err error)
 	// VisionReference 登记视觉参考描述（月华宿主）
@@ -38,6 +40,8 @@ var (
 	ResolveImageRef func(raw string) (handle, source, desc string, ok bool)
 	// SaveImage 落盘图片并返回可读地址（月华宿主）
 	SaveImage func(name string, data []byte) (string, error)
+	// PushMessage 以月华名义主动向前端推送一条正式消息（带语音与名字前缀）
+	PushMessage func(text string) error
 )
 
 // toolJSON 把统一输出原语序列化为工具返回文本。

@@ -21,6 +21,8 @@ const (
 	maxRemoteVideoBytes = int64(2 << 30)
 	// visualFactRulesPrompt 图片描述与影像观看共用的判定标准（唯一来源）
 	visualFactRulesPrompt = "visualFactRules.md"
+	// minWatchSegmentSeconds 片段观看的最短时长（秒）：更短的视频没有观看价值
+	minWatchSegmentSeconds = 1.0
 )
 
 // 视觉理解工具名

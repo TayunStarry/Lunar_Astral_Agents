@@ -11,6 +11,8 @@ import (
 
 // Request 一次对话者模型请求。
 type Request struct {
+	// Agent 智能体标识（空时用 AgentID）：引擎按它分配独立的 KV 上下文快照
+	Agent string
 	// Role 推理实况角色标签
 	Role string
 	// Messages 完整消息数组（含 system 段）
@@ -31,6 +33,8 @@ type Request struct {
 
 // LoopHook 对话者工具循环的钩子。
 type LoopHook struct {
+	// Agent 智能体标识（空时用 AgentID）：双人格各持一份上下文快照
+	Agent string
 	// Role 推理实况角色标签
 	Role string
 	// MaxRounds 允许的工具调用轮次上限（含收尾轮）

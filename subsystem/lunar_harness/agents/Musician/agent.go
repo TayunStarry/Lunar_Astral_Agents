@@ -4,7 +4,7 @@ package Musician
 // 纯演唱 / 纯音乐到此结束；只有完整 MV 才继续 → 分镜画面 → 拼接 HTML。
 //
 // 本包只保留提示词、蓝图清洗、时间轴对齐与 MV 编排；
-// 整曲生成由 engine/musicgen 承担，分镜绘制由宿主注入的 ImageHook 承担。
+// 整曲生成由 engine/selenode/musicgen 承担，分镜绘制由宿主注入的 ImageHook 承担。
 
 import (
 	"context"
@@ -12,10 +12,13 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/musicgen"
+	"LunarSubsystem/LunarHarness/engine/selenode/musicgen"
 )
 
-// Perform 完成一次音乐 MV：生成歌词与调参、整曲、分镜，并拼成 HTML 页面。
+// Perform 完成一次音乐 MV：分段创作（曲式 → 歌词 → 人设 → 分镜）→ 整曲 → 分镜画面 → HTML 页面。
+//
+// 分段创作的意义在于体量：300 秒的曲子需要 40 行以上的歌词才唱得满，
+// 单次调用写不满就只能在两分钟处收尾（见 stage.go 的说明）。
 func Perform(ctx context.Context, instruction string) (result Result, err error) {
 	defer func() { recordRun(instruction, result, err) }()
 	instruction = strings.TrimSpace(instruction)
@@ -23,10 +26,15 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 		return Result{}, fmt.Errorf("音乐 MV 需求不能为空")
 	}
 
-	plan, planErr := planMV(ctx, instruction)
+	plan, planErr := composePlan(ctx, instruction)
 	if planErr != nil {
-		logger.Warn(module, "["+roleLabel+"] 创作蓝图生成失败，改用兜底方案: %v", planErr)
-		plan = fallbackPlan(instruction)
+		logger.Warn(module, "["+roleLabel+"] 分段创作失败，改用单次蓝图: %v", planErr)
+		if legacy, legacyErr := planMV(ctx, instruction); legacyErr == nil {
+			plan = legacy
+		} else {
+			logger.Warn(module, "["+roleLabel+"] 创作蓝图生成失败，改用兜底方案: %v", legacyErr)
+			plan = fallbackPlan(instruction)
+		}
 	}
 	plan = normalizePlan(plan, instruction)
 	if plan.Mode != modeInstrumental && len(plan.Lines) == 0 {

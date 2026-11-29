@@ -27,7 +27,10 @@ func TestExportUsesOwnContext(t *testing.T) {
 	if !strings.Contains(out, "把看电影的愿望提到最高优先级") {
 		t.Fatalf("导出应包含本轮指令: %s", out)
 	}
-	if strings.Contains(out, `"lunar"`) {
+	if !strings.Contains(out, `"moods"`) {
+		t.Fatalf("导出应包含两人格的心情: %s", out)
+	}
+	if strings.Contains(out, "月华主上下文") {
 		t.Fatalf("导出不应回落到对话者上下文: %s", out)
 	}
 }

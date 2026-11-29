@@ -1,14 +1,14 @@
 package Musician
 
-// mv_test.go MV 页面结构：分镜按歌词行号锚定，页面脚本只读 data-line / data-start，
-// 不存在随机轮播或随机转场。
+// mv_test.go MV 页面结构：分镜按歌词行号与时间轴双重锚定，页面脚本只读
+// data-start / data-end，不存在随机轮播、随机转场或手动对时面板。
 
 import (
 	"strings"
 	"testing"
 )
 
-// TestRenderMVPageAnchorsShotsToLines 页面必须输出每行歌词的起止时间与每幅分镜的起始行。
+// TestRenderMVPageAnchorsShotsToLines 页面必须输出每行歌词的起止时间与每幅分镜的显示区间。
 func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 	page := mvPage{
 		Title:        "月海信标",
@@ -21,8 +21,8 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 			{Text: "我在月海点亮一盏灯", Start: "12.00", End: "24.00"},
 		},
 		Shots: []mvShotView{
-			{Line: 1, Image: "../../multimedia/generated/moonlight/shot-1.png", Alt: "第一句"},
-			{Line: 2, Image: "../../multimedia/generated/moonlight/shot-2.png", Alt: "第二句"},
+			{Line: 1, Image: "../../multimedia/generated/moonlight/shot-1.png", Alt: "第一句", Start: "0.00", End: "12.00"},
+			{Line: 2, Image: "../../multimedia/generated/moonlight/shot-2.png", Alt: "第二句", Start: "12.00", End: "68.00"},
 		},
 		ShotCount: 2,
 		LineCount: 2,
@@ -38,13 +38,10 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 		`data-line="2"`,
 		`data-start="0.00"`,
 		`data-start="12.00"`,
+		`data-end="68.00"`,
 		`../../audios/generated/moonlight/moonlight.wav`,
 		`../../multimedia/generated/moonlight/shot-1.png`,
 		`data-seconds="68.00"`,
-		// 逐句对时面板：必须内嵌在页面里，且每句都有独立的起止输入框。
-		`id="mv-timing"`,
-		`class="t-start"`,
-		`class="t-end"`,
 		// 转场与歌词可读性：分镜按序号使用不同运动，歌词有独立衬底。
 		`mv-shot.v0`,
 		`#mv-lyrics`,
@@ -63,5 +60,64 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 		if strings.Contains(html, bad) {
 			t.Fatalf("MV 页面不得依赖外部资源：%s", bad)
 		}
+	}
+
+	// 手动逐句对时已移除：页面不再出现对时面板与本地时间覆盖入口。
+	for _, banned := range []string{"mv-timing", "t-start", "t-end", "localStorage", "逐句对时"} {
+		if strings.Contains(html, banned) {
+			t.Fatalf("手动对时机制应已移除，页面仍出现 %q", banned)
+		}
+	}
+}
+
+// TestBindShotTimeline 分镜区间首尾相接：不重叠、不越界，空档由上一幅延续。
+func TestBindShotTimeline(t *testing.T) {
+	lines := []lyricLine{
+		{Index: 1, Start: 0, End: 10},
+		{Index: 2, Start: 10, End: 20},
+		{Index: 3, Start: 20, End: 30},
+		{Index: 4, Start: 30, End: 40},
+	}
+	// 第 2 句的分镜绘制失败：第 1 幅必须延续到第 3 句正式开始的 20 秒。
+	shots := []paintedShot{
+		{Line: 1, Handle: "a", Alt: "一"},
+		{Line: 3, Handle: "b", Alt: "三"},
+		{Line: 4, Handle: "c", Alt: "四"},
+	}
+	bound := bindShotTimeline(shots, lines, 40)
+	if len(bound) != 3 {
+		t.Fatalf("应保留 3 幅分镜，实际 %d", len(bound))
+	}
+	if bound[0].start != 0 || bound[0].end != 20 {
+		t.Fatalf("首幅应覆盖 0~20 秒（含空档延续），实际 %.2f~%.2f", bound[0].start, bound[0].end)
+	}
+	if bound[1].start != 20 || bound[1].end != 30 {
+		t.Fatalf("第二幅应为 20~30 秒，实际 %.2f~%.2f", bound[1].start, bound[1].end)
+	}
+	if bound[2].start != 30 || bound[2].end != 40 {
+		t.Fatalf("末幅应延续到整曲结尾，实际 %.2f~%.2f", bound[2].start, bound[2].end)
+	}
+	for i := 1; i < len(bound); i++ {
+		if bound[i].start < bound[i-1].end {
+			t.Fatalf("分镜区间重叠：第 %d 幅起点 %.2f 早于上一幅终点 %.2f", i+1, bound[i].start, bound[i-1].end)
+		}
+	}
+}
+
+// TestBindShotTimelineDropsInvalid 行号越界、重复与倒序的分镜必须丢弃。
+func TestBindShotTimelineDropsInvalid(t *testing.T) {
+	lines := []lyricLine{{Index: 1, Start: 0, End: 5}, {Index: 2, Start: 5, End: 10}}
+	shots := []paintedShot{
+		{Line: 2, Handle: "b"},
+		{Line: 1, Handle: "a"},
+		{Line: 3, Handle: "x"},
+		{Line: 2, Handle: "dup"},
+	}
+	bound := bindShotTimeline(shots, lines, 10)
+	if len(bound) != 1 || bound[0].handle != "b" {
+		t.Fatalf("只应保留合法且递增的首幅分镜，实际 %+v", bound)
+	}
+	if bound[0].start != 5 || bound[0].end != 10 {
+		t.Fatalf("合法分镜区间应为 5~10 秒，实际 %.2f~%.2f", bound[0].start, bound[0].end)
 	}
 }

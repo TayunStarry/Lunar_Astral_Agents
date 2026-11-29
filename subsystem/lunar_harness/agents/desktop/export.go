@@ -4,7 +4,7 @@ package desktop
 
 // export.go 族级导出与运行辅助：各成员最近一次执行结果、族级故障上报。
 //
-// 编排循环在 chain/desktop；成员包只把各自的最近执行结果登记到这里，
+// 编排循环在 agents/desktop/orchestrator；成员包只把各自的最近执行结果登记到这里，
 // 由族级 dump/repair 条目统一导出。
 
 import (

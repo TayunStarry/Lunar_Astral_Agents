@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
@@ -21,7 +22,7 @@ func Chat(ctx context.Context, req Request) (agentbase.Reply, error) {
 	}
 	attempts := retryLoopAttempts + 1
 	return agentbase.StreamWithRetry(ctx, agentbase.StreamRequest{
-		Agent:       AgentID,
+		Agent:       agentIdentifier(req.Agent),
 		Role:        req.Role,
 		Messages:    req.Messages,
 		Tools:       req.Tools,
@@ -47,7 +48,7 @@ func RunToolLoop(ctx context.Context, hook LoopHook) {
 		maxToolRounds = hook.MaxRounds
 	}
 	base := agentbase.NewAgent(agentbase.AgentConfig{
-		ID:                 AgentID,
+		ID:                 agentIdentifier(hook.Agent),
 		Label:              hook.Role,
 		MaxRounds:          hook.MaxRounds,
 		MaxToolResultRunes: hook.MaxToolResultRunes,
@@ -80,4 +81,15 @@ func RunToolLoop(ctx context.Context, hook LoopHook) {
 	if hook.OnFailure != nil {
 		hook.OnFailure(err)
 	}
+}
+
+// agentIdentifier 返回本次调用归属的智能体标识。
+//
+// 双人格共用同一套调用实现，但标识上视为两个智能体：月华用 dialogue、琉璃用 crystal，
+// 引擎据此为各自保留独立的 KV 上下文快照，切换人格不会互相冲掉缓存。
+func agentIdentifier(agent string) string {
+	if trimmed := strings.TrimSpace(agent); trimmed != "" {
+		return trimmed
+	}
+	return AgentID
 }

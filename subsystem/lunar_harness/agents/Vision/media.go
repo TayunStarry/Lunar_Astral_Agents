@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -136,6 +137,69 @@ func DescribeVideoURL(rawURL, question string) (string, error) {
 	return watchSlices(res, slices, "视频", strings.TrimSpace(question))
 }
 
+// WatchRandomSegment 让视觉理解只看视频中随机的一个切片，返回观看感受与实际观看区间。
+//
+// 切片长度与整段观看完全一致（multimodal.MediaChunkSeconds，默认 60 秒）：这只是
+// 「整段观看」的一个子集，抽帧、观感与写回资源目录都复用同一条管线。
+// question 非空时按定向提问回答，且不覆盖资源目录里的共用描述。
+func WatchRandomSegment(rawURL, question string) (string, multimodal.MediaSegment, error) {
+	runMu.Lock()
+	defer runMu.Unlock()
+
+	res, found := resource.FindByURL(rawURL)
+	var fallbackNames []string
+	if found {
+		fallbackNames = append(fallbackNames, res.Name, res.Title)
+	}
+	abs, err := ensureLocalVideoPath(rawURL, fallbackNames...)
+	if err != nil {
+		return "", multimodal.MediaSegment{}, err
+	}
+	duration, err := multimodal.GetVideoDuration(abs)
+	if err != nil {
+		return "", multimodal.MediaSegment{}, fmt.Errorf("读取视频时长失败: %w", err)
+	}
+	segment, err := randomWatchSegment(duration, rand.Intn)
+	if err != nil {
+		return "", multimodal.MediaSegment{}, err
+	}
+	images, err := multimodal.SegmentImages(abs, segment, multimodal.WatchFrameAuto)
+	if err != nil {
+		return "", segment, err
+	}
+	if !found {
+		res = resource.Resource{Kind: resource.KindVideo, URL: rawURL, Name: filepath.Base(abs)}
+	}
+	slice := multimodal.WatchSlice{Index: 1, Start: segment.Start, End: segment.End, Images: images}
+	desc, err := watchSlices(res, []multimodal.WatchSlice{slice}, "视频", strings.TrimSpace(question))
+	return desc, segment, err
+}
+
+// randomWatchSegment 在视频时长内随机取一个切片（长度 MediaChunkSeconds，不足则看完整段）。
+//
+// pick 是随机源（入参是合法起点的个数），测试可用确定值替换。
+func randomWatchSegment(duration float64, pick func(n int) int) (multimodal.MediaSegment, error) {
+	if duration < minWatchSegmentSeconds {
+		return multimodal.MediaSegment{}, fmt.Errorf("视频太短（%.1f 秒），没有可观看的画面", duration)
+	}
+	chunk := float64(multimodal.MediaChunkSeconds)
+	if duration <= chunk {
+		return multimodal.MediaSegment{Start: 0, End: duration}, nil
+	}
+	maxStart := int(duration - chunk)
+	offset := 0
+	if pick != nil {
+		offset = pick(maxStart + 1)
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > maxStart {
+		offset = maxStart
+	}
+	return multimodal.MediaSegment{Start: float64(offset), End: float64(offset) + chunk}, nil
+}
+
 // ensureLocalVideoPath 把视频地址解析为本地文件；远程地址按内容哈希下载落盘一次。
 //
 // 兼容旧 @U 句柄：早期渠道视频只登记了远程 QQ CDN 地址，没有本地副本；
@@ -227,6 +291,10 @@ func localVideoByName(name string) (string, bool) {
 func storeResourceSummary(res resource.Resource, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
+		return
+	}
+	// 没有目录记录的资源（例如只按路径传进来的临时副本）无处写回，直接跳过。
+	if res.ID <= 0 {
 		return
 	}
 	if err := resource.SetSummary(res.ID, agentbase.CutRunes(text, summaryStoreChars), nil); err != nil {

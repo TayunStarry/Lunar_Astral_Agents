@@ -3,8 +3,8 @@ package Crystal
 // config_files.go 配置文件调控的读写与校验。
 //
 // 只调控 local_data/config 下的现行配置文件：写回前按当前结构校验，
-// 校验通过才落盘，并先写一份可回退副本；version.json 是版本信标、
-// release.yaml 属更新器专享（含令牌），两者都不在本工具的调控范围内。
+// 校验通过才落盘，并先写一份可回退副本；version.json 是版本信标，
+// updater.yaml / publisher.yaml 属独立更新器与发布器（后者含令牌），均不在本工具的调控范围内。
 
 import (
 	"bytes"
@@ -26,7 +26,6 @@ var configWriteMu sync.Mutex
 // configFiles 可调控配置文件的声明（按 list 展示顺序）。
 var configFiles = []configFileSpec{
 	{Name: "general.yaml", Description: "系统与智能体运行参数：system / agent / tts / web_search / document_reader", Validate: config.ValidateGeneral},
-	{Name: "archive.yaml", Description: "内容仓库容量、单包体积与回收周期"},
 	{Name: "layout.yaml", Description: "控制台界面布局"},
 	{Name: "labels.yaml", Description: "会话标签"},
 	{Name: "bilibili.yaml", Description: "哔哩观影参数"},
@@ -287,17 +286,51 @@ func maskSecrets(value any) any {
 	}
 }
 
-// ConfigOverviewText 生成可调控配置的清单文本。
+// ConfigOverviewText 生成可调控配置的清单文本：先列文件，再列出每份文件的全部配置项。
 func ConfigOverviewText() string {
-	lines := make([]string, 0, len(configFiles)+1)
+	lines := make([]string, 0, len(configFiles)*8)
 	version := configVersion()
 	if version != "" {
 		lines = append(lines, "当前配置版本："+version)
 	}
-	lines = append(lines, "可调控配置：")
+	lines = append(lines, "可调控配置（update 的 path 用点分路径）：")
 	for _, spec := range configFiles {
 		lines = append(lines, "- "+spec.Name+"："+spec.Description)
+		items, ok := configItems(spec.Name)
+		if !ok {
+			continue
+		}
+		listed := 0
+		for _, item := range items {
+			// 只列有说明的项：动态键（如用户头像映射条目）与纯数组没有逐项说明，read 可看全文
+			if item.Comment == "" {
+				continue
+			}
+			lines = append(lines, "  - "+item.Path+"："+item.Comment)
+			listed++
+		}
+		if listed == 0 {
+			lines = append(lines, "  - （无逐项说明，用 read 查看现行内容）")
+		}
 	}
-	lines = append(lines, "version.json 为只读版本信标，release.yaml 属更新器专享，均不可调控。")
+	lines = append(lines, "version.json 为只读版本信标，updater.yaml / publisher.yaml 属独立更新器与发布器，"+
+		"models.yaml 为引擎模型清单、remote.yaml 为设备桥接凭据，均不可调控。")
 	return strings.Join(lines, "\n")
+}
+
+// configItems 读取某份可调控配置的全部配置项；文件缺失或解析失败返回 false。
+func configItems(name string) ([]config.ConfigItem, bool) {
+	path, err := configFilePath(name)
+	if err != nil {
+		return nil, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	items, err := config.DescribeConfigItems(raw)
+	if err != nil {
+		return nil, false
+	}
+	return items, true
 }

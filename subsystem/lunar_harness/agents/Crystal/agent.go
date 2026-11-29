@@ -1,134 +1,33 @@
 package Crystal
 
-// agent.go 琉璃智能体入口：自然语言任务 → 工具循环 → 结果说明。
+// agent.go 琉璃人格的系统提示词与发言前缀。
 //
-// 只负责两件事：调控配置文件、调用 LTPX 扩展应用。模型调用统一走
-// protocol/agentbase，链不参与任何请求组装或流式解析。
+// 琉璃与月华共用同一份对话实现，但在标识上是两个智能体（crystal / dialogue）：
+// 各自持有自己的系统提示词、工具清单、心情、发言前缀、TTS 音色与引擎 KV 上下文快照；
+// 近期历史、远期记忆（RAG）、愿望与当前时间共用同一份。人格差异只在提示词取材与
+// 说话人前缀，模型调用、上下文组装与轮次编排一律由 chain/persona + protocol/agentbase 承担。
 
 import (
-	"context"
-	"errors"
-	"fmt"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
-	memory "LunarSubsystem/LunarHarness/engine/memory"
-	"LunarSubsystem/LunarHarness/engine/resourcehub"
-	"LunarSubsystem/LunarHarness/prompts"
-	"LunarSubsystem/LunarHarness/protocol/agentbase"
-	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
+	"LunarSubsystem/LunarHarness/agents/Dialogue"
+	"LunarSubsystem/LunarHarness/engine/memory"
 )
 
-// Run 执行一次琉璃任务。
-func Run(ctx context.Context, req Request) (Result, error) {
-	instruction := strings.TrimSpace(req.Instruction)
-	if instruction == "" {
-		return Result{}, errors.New("琉璃缺少任务描述")
+// SystemPrompt 琉璃人格的系统提示词（人格差异只在这里取材）。
+//
+// 提示词装配与月华共用同一份实现：外观占位符在这里被替换，不会原样交给模型。
+func SystemPrompt() string {
+	raw := strings.TrimSpace(Dialogue.RolePrompt(promptFile))
+	if raw == "" {
+		raw = "你是琉璃，负责文件编辑与故事创作、配置调控、桌面操作与 LTPX 扩展应用，也可书写共享日记。只能通过工具操作，不要臆造结果。"
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	timeout := req.Timeout
-	if timeout <= 0 {
-		timeout = modelTimeout
-	}
-	base := agentbase.NewAgent(agentbase.AgentConfig{
-		ID:                 AgentID,
-		Label:              Role,
-		Timeout:            timeout,
-		MaxRounds:          maxRounds,
-		MaxToolResultRunes: maxToolResultRunes,
-	})
-	loopResult, err := base.RunToolLoop(ctx, agentbase.ToolLoopRequest{
-		Messages: buildMessages(instruction, req.History, req.Handles, req.Memory),
-		Tools:    toolDefinitions(),
-		Stream: agentbase.StreamRequest{
-			Agent:       AgentID,
-			Role:        Role,
-			Timeout:     timeout,
-			ReportTools: true,
-		},
-		Execute: executeTool,
-	})
-	if err != nil {
-		if errors.Is(err, agentbase.ErrMaxRounds) {
-			logger.Warn(Module, "琉璃在 %d 轮内没有完成任务", maxRounds)
-			return Result{}, fmt.Errorf("琉璃在 %d 轮内没有完成任务", maxRounds)
-		}
-		return Result{}, err
-	}
-	summary := strings.TrimSpace(loopResult.Reply.Text)
-	if summary == "" {
-		summary = "琉璃已完成本次操作，但没有返回文字说明。"
-	}
-	// 说话人前缀由琉璃的产出统一带上，链与前端都不再拼接
-	return Result{Summary: WithSpeakerPrefix(summary), Handles: req.Handles}, nil
-}
-
-// NoticeFailure 琉璃处理失败时的统一回执（自带说话人前缀，供调用方直接推送）。
-func NoticeFailure() string {
-	return WithSpeakerPrefix("琉璃这边没处理成功，稍后再试试。")
+	return raw
 }
 
 // WithSpeakerPrefix 给琉璃的发言补统一说话人前缀 `[用户: 琉璃]: `。
 //
-// 琉璃的实时产出与愿望到期提醒共用本函数，保证前缀只有一份生成实现。
+// 愿望到期提醒等以琉璃名义进入未读队列的消息共用本函数，保证前缀只有一份实现。
 func WithSpeakerPrefix(text string) string {
 	return memory.WithSpeakerPrefix(SpeakerName, text)
-}
-
-// buildMessages 组装一次任务的完整入参：系统提示 → 运行时状态 → 我的相关记忆 → 会话历史 → 当前指令。
-// 历史由调用方按统一聊天记录整理，这里只做角色与空正文过滤。
-func buildMessages(instruction string, history []agentbase.Message, handles []string, memoryText string) []agentbase.Message {
-	messages := make([]agentbase.Message, 0, 4+len(history))
-	messages = append(messages, agentbase.Message{Role: "system", Content: systemPrompt(handles)})
-	messages = append(messages, agentbase.Message{Role: "user", Content: prompts.RuntimeStatus()})
-	if text := strings.TrimSpace(memoryText); text != "" {
-		messages = append(messages, agentbase.Message{Role: "user", Content: "## 我的相关记忆\n\n" + text})
-	}
-	for _, message := range history {
-		if message.Role != "user" && message.Role != "assistant" {
-			continue
-		}
-		switch content := message.Content.(type) {
-		case nil:
-			continue
-		case string:
-			if strings.TrimSpace(content) == "" {
-				continue
-			}
-		}
-		messages = append(messages, message)
-	}
-	return append(messages, agentbase.Message{Role: "user", Content: instruction})
-}
-
-// systemPrompt 琉璃的系统提示；附带目标句柄。
-func systemPrompt(handles []string) string {
-	raw := agentbase.PromptText(promptFile)
-	if strings.TrimSpace(raw) == "" {
-		raw = "你是琉璃，只做两件事：调控 local_data/config 下的配置文件，以及调用 LTPX 扩展应用。只能通过工具操作，不要臆造结果。"
-	}
-	if len(handles) == 0 {
-		return raw
-	}
-	return raw + "\n\n【目标句柄】" + strings.Join(handles, "、")
-}
-
-// executeTool 分派一次工具调用。
-func executeTool(ctx context.Context, call agentbase.ToolCall) (string, bool, error) {
-	args, err := agentbase.ParseToolArgs(call.Function.Arguments)
-	if err != nil {
-		return agentdispatch.Failure("参数不是合法 JSON: "+err.Error(), nil).JSON(), false, nil
-	}
-	switch call.Function.Name {
-	case ToolConfigManage:
-		return executeConfigManage(args).JSON(), false, nil
-	case ToolUseTheProgram:
-		return executeUseTheProgram(args).JSON(), false, nil
-	case ToolFetchResources:
-		return resourcehub.RunArgs(ctx, args).Text, false, nil
-	default:
-		return agentdispatch.Failure("未知工具 "+call.Function.Name, nil).JSON(), false, nil
-	}
 }

@@ -1,34 +1,6 @@
 package Crystal
 
-// type.go 琉璃智能体的导出类型与内部结构。
-
-import (
-	"time"
-
-	"LunarSubsystem/LunarHarness/protocol/agentbase"
-)
-
-// Request 一次琉璃任务的输入。
-type Request struct {
-	// Instruction 自然语言任务描述（配置调控或扩展应用调用）
-	Instruction string
-	// History 会话历史（由调用方按统一聊天记录整理，只含 user / assistant 文本消息）
-	History []agentbase.Message
-	// Memory 仅属于琉璃自己的相关记忆（RAG 检索结果，已排版为 Markdown 列表）
-	Memory string
-	// Handles 任务涉及的目标句柄（可为空）
-	Handles []string
-	// Timeout 整体超时；0 表示使用默认模型超时
-	Timeout time.Duration
-}
-
-// Result 一次琉璃任务的产出。
-type Result struct {
-	// Summary 面向调用方的结果说明
-	Summary string
-	// Handles 结果涉及的目标句柄（原样回传）
-	Handles []string
-}
+// type.go 琉璃智能体的内部结构。
 
 // configFileSpec 单个可调控配置文件的声明。
 type configFileSpec struct {

@@ -2,10 +2,10 @@ package Musician
 
 // plan.go 创作蓝图：解析模型输出、兜底方案、歌词分行与时间轴对齐。
 //
-// 时间轴不依赖模型给出时间戳：先用 ASR 校准每行真实起唱点与演唱结束，
+// 时间轴不依赖模型给出时间戳：先用强制对齐校准每行真实起唱点与演唱结束，
 // 校准不可用时退回「歌词行序 + 每行字词权重」的比例分配。
-// 分镜只绑定歌词正文行号，页面播放到该行才切换画面，
-// 因此分镜与歌词位置一一对应，不会随机轮播。
+// 分镜只绑定歌词正文行号，页面按行起点换算出各自的显示区间，
+// 因此分镜与歌词位置一一对应，不会随机轮播，也不会串进相邻分镜的区间。
 
 import (
 	"encoding/json"
@@ -391,8 +391,7 @@ func applyAlignedTimeline(lines []lyricLine, starts []float64, vocalEnd float64)
 
 // buildTimeline 按歌词字词权重把整曲时长分配给每一行。
 //
-// 这是校准失败时的兜底：ASR 校准成功时由 applyAlignedTimeline 覆盖。
-// 页面仍保留「逐句对时」面板，用户可手动微调真实起唱点。
+// 这是校准失败时的兜底：对齐成功时由 applyAlignedTimeline 覆盖。
 func buildTimeline(lines []lyricLine, duration float64) {
 	if duration <= 0 || len(lines) == 0 {
 		return
@@ -662,7 +661,7 @@ func buildSummary(plan mvPlan, duration float64, shotCount int, shotErr error) s
 		)
 	}
 	summary := fmt.Sprintf(
-		"月华完成了音乐 MV《%s》：整曲 %s，歌词 %d 行，分镜 %d 幅，音频、歌词与画面已按歌词行序拼成一份可直接播放的 MV 页面。",
+		"月华完成了音乐 MV《%s》：整曲 %s，歌词 %d 行，分镜 %d 幅，音频、歌词与画面已按时间轴逐段绑定成一份可直接播放的 MV 页面。",
 		plan.Title, formatDuration(duration), len(plan.Lines), shotCount,
 	)
 	if shotErr != nil {

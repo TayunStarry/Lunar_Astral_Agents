@@ -15,17 +15,29 @@ import (
 
 var friendsSectionRegex = regexp.MustCompile(`\n?\{friends-appearance\}\n?`)
 
-// SystemPrompt 组装对话者系统提示词（注入双方样貌与朋友样貌）。
-func SystemPrompt(lunarAppearance, crystalAppearance string) string {
-	raw, err := prompts.Read("prompts/dialogueRole.md")
+// promptFile 月华的系统提示词文件名（与 prompts/ 下的文件同名）。
+const promptFile = "lunarRole.md"
+
+// RolePrompt 读取指定人格提示词，并注入三个人物样貌与朋友样貌。
+//
+// 月华与琉璃各读自己的人格文件，外观占位符由这里统一替换：琉璃的装配直接复用本函数，
+// 保证 `{lunar-appearance}` 之类的占位符不会原样交给模型。
+func RolePrompt(name string) string {
+	raw, err := prompts.Read(name)
 	if err != nil {
 		logger.Error(LoggerModule, "读取"+Role+"提示词失败: %v", err)
 		return "你的名字叫做月华, 是一个女孩子"
 	}
+	lunarAppearance, crystalAppearance := Painter.Appearances()
 	prompt := strings.ReplaceAll(string(raw), "{lunar-appearance}", lunarAppearance)
 	prompt = strings.ReplaceAll(prompt, "{crystal-appearance}", crystalAppearance)
 	prompt = strings.ReplaceAll(prompt, "{yutong-appearance}", Painter.YutongAppearance())
 	return applyFriendsAppearance(prompt)
+}
+
+// SystemPrompt 组装月华的系统提示词。
+func SystemPrompt() string {
+	return RolePrompt(promptFile)
 }
 
 // ReadAppendSettings 读取并规整追加设定。

@@ -3,10 +3,10 @@ package Musician
 // mv.go 音乐 MV 产物：把整曲、歌词时间轴与分镜拼成一份自包含 HTML。
 //
 // 组成方式：
-//   - 背景是分镜图片，按「歌词正文行号」绑定；
-//   - 播放位置进入某一行歌词时，高亮该行并切到该行所属的分镜；
-//   - 歌词行的时间优先由 ASR 校准真实演唱起点，校准不可用时退回字词权重估算，
-//     页面会标注时间轴是否已校准，并保留「逐句对时」面板供手动修正；
+//   - 背景是分镜图片，按「歌词正文行号」绑定，再由歌词时间轴换算成显示区间；
+//   - 播放位置进入某幅分镜的区间时切换该幅，相邻分镜首尾相接、互不重叠；
+//   - 歌词行的时间优先由强制对齐取真实演唱起点，对齐不可用时退回字词权重估算，
+//     页面只展示最终生效的时间轴，不提供手动对时入口；
 //   - 页面只引用相对路径的图片与音频，不依赖任何外部 CDN。
 //
 // 图片在 multimedia/generated/<标题>/，音频在 audios/generated/<标题>/，
@@ -29,8 +29,8 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
-	"LunarSubsystem/LunarHarness/engine/musicgen"
 	"LunarSubsystem/LunarHarness/engine/resource"
+	"LunarSubsystem/LunarHarness/engine/selenode/musicgen"
 )
 
 // docResult MV 页面的落盘结果。
@@ -63,6 +63,10 @@ type mvShotView struct {
 	Image string
 	// Alt 无障碍描述
 	Alt string
+	// Start 该分镜开始显示的时间（秒）
+	Start string
+	// End 该分镜结束显示的时间（秒）：下一幅分镜的起点或整曲结尾
+	End string
 }
 
 // mvPage MV 页面模板数据。
@@ -96,8 +100,7 @@ func writeMV(ctx context.Context, plan mvPlan, audio musicgen.Result, shots []pa
 		duration = plan.Duration
 	}
 	// 时间轴用强制对齐拿真实起唱点：整曲 + 逐字文本一次前向，
-	// 人声分离只用于定位人声区间并校正首行。对齐不可用时退回字词权重估算，
-	// 页面标注「未校准」，用户仍可在「逐句对时」面板里手动修正。
+	// 人声分离只用于定位人声区间并校正首行。对齐不可用时退回字词权重估算。
 	calibrated := false
 	if starts, vocalEnd, ok := lyricsync.Align(ctx, audio.TrackPath, lyricTexts(plan.Lines)); ok {
 		applyAlignedTimeline(plan.Lines, starts, vocalEnd)
@@ -139,12 +142,18 @@ func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, durati
 		return mvPage{}, err
 	}
 	shotViews := make([]mvShotView, 0, len(shots))
-	for _, shot := range shots {
-		src, err := imageLink(docRootRel, shot.Handle)
+	for _, shot := range bindShotTimeline(shots, plan.Lines, duration) {
+		src, err := imageLink(docRootRel, shot.handle)
 		if err != nil {
 			return mvPage{}, err
 		}
-		shotViews = append(shotViews, mvShotView{Line: shot.Line, Image: src, Alt: shot.Alt})
+		shotViews = append(shotViews, mvShotView{
+			Line:  shot.line,
+			Image: src,
+			Alt:   shot.alt,
+			Start: strconv.FormatFloat(shot.start, 'f', 2, 64),
+			End:   strconv.FormatFloat(shot.end, 'f', 2, 64),
+		})
 	}
 
 	lineViews := make([]mvLineView, 0, len(plan.Lines))
@@ -170,6 +179,76 @@ func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, durati
 		LineCount:          len(lineViews),
 		TimelineCalibrated: calibrated,
 	}, nil
+}
+
+// boundShot 一幅分镜及其在整曲中的显示区间。
+type boundShot struct {
+	line   int
+	handle string
+	alt    string
+	start  float64
+	end    float64
+}
+
+// bindShotTimeline 把已绘制的分镜严格绑定到歌词时间轴。
+//
+// 规则：
+//   - 起点取所绑定歌词行的开始时间，终点取下一幅分镜的起点，最后一幅到整曲结束；
+//     因此相邻分镜的区间首尾相接、互不重叠，A 分镜的画面不会落进 B 分镜的展示区间；
+//   - 两幅分镜之间存在空档（例如中间某幅绘制失败）时，上一幅的区间自然延续到
+//     下一幅正式开始的时刻，播放器不会闪回第一幅；
+//   - 行号越界、不递增或起点重复的分镜直接丢弃（宁可少一幅，也不串位）。
+func bindShotTimeline(shots []paintedShot, lines []lyricLine, duration float64) []boundShot {
+	if len(shots) == 0 || len(lines) == 0 {
+		return nil
+	}
+	if duration <= 0 {
+		duration = lines[len(lines)-1].End
+	}
+
+	kept := make([]paintedShot, 0, len(shots))
+	prevLine := 0
+	for _, shot := range shots {
+		if shot.Line < 1 || shot.Line > len(lines) || shot.Line <= prevLine {
+			logger.Warn(module, "["+roleLabel+"] 分镜行号 %d 越界或未递增，已跳过", shot.Line)
+			continue
+		}
+		prevLine = shot.Line
+		kept = append(kept, shot)
+	}
+
+	out := make([]boundShot, 0, len(kept))
+	for _, shot := range kept {
+		start := clampSecond(lines[shot.Line-1].Start, duration)
+		if n := len(out); n > 0 && start <= out[n-1].start {
+			logger.Warn(module, "["+roleLabel+"] 第 %d 句分镜与上一幅起点重合，已合并", shot.Line)
+			continue
+		}
+		out = append(out, boundShot{
+			line:   shot.Line,
+			handle: shot.Handle,
+			alt:    shot.Alt,
+			start:  start,
+			end:    duration,
+		})
+	}
+	for i := range out {
+		if i+1 < len(out) {
+			out[i].end = out[i+1].start
+		}
+	}
+	return out
+}
+
+// clampSecond 把秒数夹紧到 [0, duration]。
+func clampSecond(value, duration float64) float64 {
+	if value < 0 {
+		return 0
+	}
+	if duration > 0 && value > duration {
+		return duration
+	}
+	return value
 }
 
 // renderMVPage 用固定模板渲染页面。

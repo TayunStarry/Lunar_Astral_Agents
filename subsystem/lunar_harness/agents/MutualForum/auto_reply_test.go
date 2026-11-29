@@ -8,11 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"testing"
-
-	"LunarSubsystem/LunarHarness/engine/activity"
-	engineconfig "LunarSubsystem/LunarHarness/engine/config"
 )
 
 // memoryReplyStore 内存版重试队列，记录读写次数。
@@ -62,7 +58,6 @@ type fakeRespondDeps struct {
 	generateCalls int
 	sendCalls     int
 	sentItems     []unreadReply
-	activityText  []string
 }
 
 func newFakeRespondDeps(items ...unreadReply) *fakeRespondDeps {
@@ -119,7 +114,6 @@ func (f *fakeRespondDeps) deps(maxRetries int) autoRespondDeps {
 			f.sentItems = append(f.sentItems, item)
 			return nil
 		},
-		setActivity: func(text string) { f.activityText = append(f.activityText, text) },
 	}
 }
 
@@ -191,9 +185,6 @@ func TestAutoRespondNoUnreadMakesNoReplyRequests(t *testing.T) {
 	if fake.pullCalls != 1 || fake.generateCalls != 0 || fake.sendCalls != 0 {
 		t.Fatalf("无未读时只应拉取一次，不生成也不提交: %+v", fake)
 	}
-	if len(fake.activityText) != 0 {
-		t.Fatalf("无未读时不应更新活动状态: %v", fake.activityText)
-	}
 }
 
 func TestAutoRespondProcessesEachUnreadInOrder(t *testing.T) {
@@ -219,11 +210,6 @@ func TestAutoRespondProcessesEachUnreadInOrder(t *testing.T) {
 	}
 	if len(fake.store.state.Items) != 0 {
 		t.Fatalf("全部成功后队列应清空: %+v", fake.store.state.Items)
-	}
-	if len(fake.activityText) != 1 ||
-		!strings.HasPrefix(fake.activityText[0], "月华刚刚回复了") ||
-		!strings.Contains(fake.activityText[0], "不记得了就回忆一下") {
-		t.Fatalf("处理完应更新活动状态，实际 %v", fake.activityText)
 	}
 }
 
@@ -336,40 +322,6 @@ func TestAutoRespondDropsItemAfterRetryLimit(t *testing.T) {
 	}
 	if fake.sendCalls != 3 {
 		t.Fatalf("放弃后不应再发送，实际发送 %d 次", fake.sendCalls)
-	}
-}
-
-func TestAutoRespondUpdatesActivityField(t *testing.T) {
-	oldDir := engineconfig.LocalDir
-	engineconfig.LocalDir = t.TempDir()
-	t.Cleanup(func() { engineconfig.LocalDir = oldDir })
-
-	fake := newFakeRespondDeps(
-		unreadReply{EventSeq: 1, TopicID: "t_111111111111", PostID: "p_111111111111"},
-		unreadReply{EventSeq: 2, TopicID: "t_222222222222", PostID: "p_222222222222"},
-	)
-	deps := fake.deps(3)
-	deps.setActivity = func(text string) { activity.Set(activity.KindForumReply, text) }
-
-	summary, err := autoRespond(context.Background(), deps)
-	if err != nil {
-		t.Fatalf("自动回应失败: %v", err)
-	}
-	if summary.Responded != 2 {
-		t.Fatalf("应回复两条，实际 %+v", summary)
-	}
-	var got string
-	for _, entry := range activity.Entries() {
-		if entry.Kind == activity.KindForumReply {
-			got = entry.Text
-		}
-	}
-	if !strings.HasPrefix(got, "月华刚刚回复了《互助论坛》") ||
-		!strings.Contains(got, "不记得了就回忆一下") {
-		t.Fatalf("活动状态字段未按预期更新: %q", got)
-	}
-	if line := activity.Line(); !strings.Contains(line, "月华刚刚回复了") {
-		t.Fatalf("运行时消息未包含活动描述: %q", line)
 	}
 }
 

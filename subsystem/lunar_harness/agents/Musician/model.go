@@ -1,6 +1,6 @@
 package Musician
 
-// model.go 音乐创作的模型调用：统一走 protocol/agentbase 的流式调用与循环监管。
+// model.go 音乐创作的模型调用约定：统一走 protocol/agentbase 的流式调用与循环监管。
 
 import (
 	"context"
@@ -11,13 +11,17 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// chatMessage 音乐 MV 导演请求的消息项（只含角色与文本）。
+// chatMessage 模型请求的消息项（只含角色与文本）。
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
 }
 
-// planMV 让主模型一次产出音乐描述、歌词、调参与分镜脚本。
+// planMV 应急的单次蓝图：一次调用产出音乐描述、歌词、调参与分镜。
+//
+// 常态走 stage.go 的分段创作（曲式 → 歌词 → 人设 → 分镜），只有分段入口
+// 自己就失败（提示词读不到、首段模型不可用）时才退回这里：单次调用出来的
+// 歌词体量偏小，成品会短，但总比只有兜底样例强。
 func planMV(ctx context.Context, instruction string) (mvPlan, error) {
 	system, err := prompts.Read(systemPromptPath)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // lastRunRecord 最近一次愿望管理执行记录。
@@ -50,8 +51,11 @@ func exportContext(includeImages bool) (any, error) {
 		"generated_at": time.Now().Format(time.RFC3339),
 		"wishes":       wishchain.All(),
 		"wish_summary": wishchain.FormatList(),
-		"mood":         wishchain.SnapshotMood().Label,
-		"links":        wishchain.RecentLinks(20),
+		"moods": map[string]string{
+			agentinfo.PersonaLunar:   wishchain.SnapshotMood(agentinfo.PersonaLunar).Label,
+			agentinfo.PersonaCrystal: wishchain.SnapshotMood(agentinfo.PersonaCrystal).Label,
+		},
+		"links": wishchain.RecentLinks(20),
 	}
 	if record == nil {
 		out["note"] = "本次进程内还没有执行过愿望管理"

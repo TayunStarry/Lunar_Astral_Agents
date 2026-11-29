@@ -93,19 +93,6 @@ type GenerateImageParams struct {
 	SuperResolution bool
 }
 
-// PaintingDetail 绘画作品详情。
-type PaintingDetail struct {
-	ToolName      string
-	PromptSummary string
-	Character     string
-	Chibi         bool
-	Expression    string
-	Posture       string
-	Environment   string
-	Roles         []string
-	Planning      string
-}
-
 // CustomCharacterProfile 自定义角色档案。
 type CustomCharacterProfile struct {
 	Name        string `json:"name"`
@@ -184,6 +171,8 @@ type session struct {
 	task         any
 	// produced 本次任务真正产出的图片句柄（不含任务开始前遗留的旧画作）。
 	produced []string
+	// positivePrompts 本次任务实际出图使用的正面提示词（按出图顺序），作为工具结果回填。
+	positivePrompts []string
 }
 
 // runtimeState 跨任务保留的运行时画作与最近作品路径。
