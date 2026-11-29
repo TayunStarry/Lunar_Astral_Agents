@@ -16,6 +16,15 @@ models:
   ngl: 99
   flash_attn: true
   kv_prefix_cache_mb: 4096
+  kv_cache_hot_agents_top_k: 5
+  kv_cache_hot_agents:
+    - dialogue_bridging
+    - memory_tagger
+    - memory_organizer
+    - life_planner
+    - diary_writer
+    - mutual_forum
+    - document_reader
   kv_cache:
     k: q8_0
     v: q8_0
@@ -37,6 +46,9 @@ models:
   ngl: 99
   flash_attn: true
   idle_unload_seconds: 60
+  # 0.6B 单 token KV 约 110KB，512MB 约可放 4500 token 的前缀；
+  # 该模型频繁空闲卸载，开启后「卸载-重载」可以直接恢复现场。
+  kv_prefix_cache_mb: 512
 # 文本嵌入模型（selenode_runtime_1.dll / Qwen3-Embedding-0.6B-Q8_0 / GGML）。
 - id: text_embedding
   kind: embedding
