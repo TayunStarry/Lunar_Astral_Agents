@@ -81,7 +81,8 @@ func TestSelenodeBenchIdleUnload(t *testing.T) {
 	// 重新装载：上下文快照应寄存并恢复。
 	sys := "你是空闲卸载后的回归测试助手：" + strings.Repeat("规则条目：回答保持简洁。", 80)
 	payload, _ := json.Marshal(map[string]any{
-		"cache_key": "idle_reload",
+		"cache_key":      "idle_reload",
+		"cache_priority": 1,
 		"messages": []map[string]string{
 			{"role": "system", "content": sys},
 			{"role": "user", "content": "只回复数字 9"},

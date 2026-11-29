@@ -11,11 +11,25 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	hconfig "LunarSubsystem/LunarHarness/engine/selenode/config"
 	"LunarSubsystem/LunarHarness/engine/selenode/native"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+)
+
+// schedulerModule 日志模块名（控制台按模块过滤）。
+const schedulerModule = "SelenodeScheduler"
+
+// 显存观测与等待参数（装载前后使用）。
+const (
+	// vramStableMiB 两次采样间空闲显存增长不超过该值即认为释放完成。
+	vramStableMiB = 32
+	// vramWaitStep / vramWaitMax 等待显存归还的轮询间隔与上限。
+	vramWaitStep = 100 * time.Millisecond
+	vramWaitMax  = 3 * time.Second
 )
 
 // state 单个槽位的装载状态
@@ -118,11 +132,7 @@ func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
 
 	lib := s.libFor(m)
 	if sl.state.modelID != modelID || sl.state.handle == 0 {
-		prevKind := ""
 		if sl.state.handle != 0 {
-			if prev, ok := s.models[sl.state.modelID]; ok {
-				prevKind = prev.Kind
-			}
 			prevLib := s.lib
 			if prev, ok := s.models[sl.state.modelID]; ok {
 				prevLib = s.libFor(prev)
@@ -135,12 +145,12 @@ func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
 			}
 			sl.state = state{}
 		}
-		// 绘图 / 音乐模型体量大，装载前把语音槽一起腾空：TTS 占着独立的
-		// tts 槽，不随 gpu_generate 切换自动释放，留着只会白占显存。
-		// 仅当上一份模型是语言模型（或本就空闲）时执行，避免打断正在进行的合成。
-		if (m.Kind == hconfig.KindImage || m.Kind == hconfig.KindMusic) &&
-			(prevKind == "" || prevKind == hconfig.KindLLM || prevKind == hconfig.KindVLM) {
+		// 切换模型前把显存真正腾空：语音槽（TTS）走独立槽位，不随
+		// gpu_generate 切换自动释放，留着会白占显存；卸完再等显存归还驱动。
+		// 显存没还回来就装载，放不下的层会被 WDDM 搬到共享内存，推理速度掉数倍。
+		if m.Slot == hconfig.SlotGPUGenerate && strings.TrimSpace(m.Backend) != "cpu" {
 			s.unloadTTSSlotBestEffort()
+			s.waitVRAMRelease("装载 " + modelID)
 		}
 		if lib == nil {
 			sl.mu.Unlock()
@@ -157,6 +167,9 @@ func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
 			return 0, nil, fmt.Errorf("加载模型 %s 失败: %w", modelID, err)
 		}
 		sl.state = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now()}
+		if m.Slot == hconfig.SlotGPUGenerate && strings.TrimSpace(m.Backend) != "cpu" {
+			s.reportVRAM(modelID)
+		}
 	} else {
 		sl.state.lastUsed = time.Now()
 	}
@@ -170,6 +183,100 @@ func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
 		})
 	}
 	return h, release, nil
+}
+
+// gpuFreeMiB 读取当前 GPU 设备的空闲/总显存（MiB）；查询不可用时返回 -1。
+//
+// 数字来自后端设备探测（CUDA 走 cudaMemGetInfo），是驱动侧的实时值，
+// 用来判断上一位模型是否真的把显存还回去了。
+func (s *Scheduler) gpuFreeMiB() (int, int) {
+	if s.lib == nil {
+		return -1, 0
+	}
+	raw, err := s.lib.BackendInfo()
+	if err != nil || raw == "" {
+		return -1, 0
+	}
+	type device struct {
+		Free  int `json:"memory_free_mib"`
+		Total int `json:"memory_total_mib"`
+	}
+	var info struct {
+		CUDA struct {
+			Devices []device `json:"devices"`
+		} `json:"cuda"`
+		Vulkan struct {
+			Devices []device `json:"devices"`
+		} `json:"vulkan"`
+	}
+	if err := json.Unmarshal([]byte(raw), &info); err != nil {
+		return -1, 0
+	}
+	devices := info.CUDA.Devices
+	if len(devices) == 0 {
+		devices = info.Vulkan.Devices
+	}
+	free, total := 0, 0
+	for _, d := range devices {
+		free += d.Free
+		total += d.Total
+	}
+	if total <= 0 {
+		return -1, 0
+	}
+	return free, total
+}
+
+// waitVRAMRelease 等上一位模型的显存真正归还驱动后再装载。
+//
+// 卸载本身是同步释放，但驱动回收与 DLL 侧收尾可能滞后；显存没还回来就装载，
+// 放不下的层会被搬到共享内存，推理速度掉数倍，比多等这一会儿贵得多。
+func (s *Scheduler) waitVRAMRelease(reason string) {
+	prev := -1
+	deadline := time.Now().Add(vramWaitMax)
+	for {
+		free, total := s.gpuFreeMiB()
+		if free < 0 {
+			return // 查询不可用（CPU 后端或旧原生库）：不做额外等待
+		}
+		if prev >= 0 && free <= prev+vramStableMiB {
+			logger.Info(schedulerModule, "显存已释放，空闲 %d/%d MiB（%s）", free, total, reason)
+			return
+		}
+		if time.Now().After(deadline) {
+			logger.Warn(schedulerModule, "等待显存释放超时，空闲 %d/%d MiB（%s）", free, total, reason)
+			return
+		}
+		prev = free
+		time.Sleep(vramWaitStep)
+	}
+}
+
+// reportVRAM 记录装载后的显存余量，便于事后对照日志排查换出/换入。
+func (s *Scheduler) reportVRAM(modelID string) {
+	free, total := s.gpuFreeMiB()
+	if free < 0 {
+		return
+	}
+	logger.Info(schedulerModule, "已装载 %s，空闲显存 %d/%d MiB", modelID, free, total)
+}
+
+// Peek 返回已加载模型的句柄；未加载时返回 false，不会触发装载。
+//
+// 供状态查询这类零副作用的观测使用：查询在位模型不能把闲置卸载的模型
+// 重新拉回显存（否则状态轮询会让闲置卸载形同虚设）。
+func (s *Scheduler) Peek(modelID string) (native.Handle, bool) {
+	m, ok := s.models[modelID]
+	if !ok {
+		return 0, false
+	}
+	sl := s.slotFor(m.Slot)
+	sl.mu.Lock()
+	defer sl.mu.Unlock()
+	if sl.state.modelID != modelID || sl.state.handle == 0 {
+		return 0, false
+	}
+	return sl.state.handle, true
 }
 
 // Unload 卸载指定模型（若已装载）。
@@ -364,6 +471,10 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 
 		"spec_draft_max":     m.SpecDraftMax,
 		"kv_prefix_cache_mb": kvPrefixMB,
+		// 跨调用保留快照的子智能体白名单；空列表表示只有人格快照跨轮保留。
+		// 名单按调用频次自动维护（装配层每跨百次调用重排一次），没有运行时名单时
+		// 才回落到 yaml 里的静态名单。
+		"kv_cache_hot_agents": hconfig.EffectiveKVCacheHotAgents(m.KVCacheHotAgents, m.KVCacheHotAgentsTopK),
 		// 图像生成专属
 		"vae":     m.VAE,
 		"clip_l":  m.ClipL,

@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 <#
 .SYNOPSIS
-    构建 Selenode 图像原生层 selenode_runtime_2.dll（sd.cpp / CUDA 13.2 / VS 18 Insiders / Ninja）。
+    构建 Selenode 图像原生层 selenode_runtime_2.dll（基于 stable-diffusion.cpp / CUDA 13.2 / VS 18 Insiders / Ninja）。
 .DESCRIPTION
     与 build_selenode.ps1 并列运行；两者共用 CUDA 与 VS 环境，但各自使用独立构建目录
     （build/out 与 build/out_image），可并行构建。
@@ -56,7 +56,7 @@ if ($Clean -and (Test-Path $outDir)) {
     Remove-Item -Recurse -Force $outDir
 }
 
-# CMake 缓存绑定源码根；out_image 若曾用于 sd.cpp 独立构建，必须先重新配置。
+# CMake 缓存绑定源码根；源码根变化时必须重建构建目录。
 $cacheFile = Join-Path $outDir 'CMakeCache.txt'
 if (Test-Path $cacheFile) {
     $cachedHome = ''

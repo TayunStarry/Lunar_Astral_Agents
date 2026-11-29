@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 
+	hconfig "LunarSubsystem/LunarHarness/engine/selenode/config"
 	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 )
 
@@ -23,7 +24,13 @@ func Synthesize(name string, req Request) (Result, error) {
 	if req.Instruct == "" {
 		req.Instruct = model.Instruct
 	}
-	payload, err := buildRequest(model.Engine, req)
+	// Qwen 音色克隆：speaker embedding 与解码采样共用一个磁盘缓存，
+	// 命中时随请求下发，原生层不再重跑 audio encoder。
+	refKey := ""
+	if model.Engine == EngineQwen && !model.VoiceDesign && len(req.RefAudio) > 0 {
+		refKey = speakerCacheKey(model.ID, req.RefAudio)
+	}
+	payload, err := buildRequest(model, req, refKey)
 	if err != nil {
 		return Result{}, err
 	}
@@ -31,13 +38,23 @@ func Synthesize(name string, req Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return parseResult(raw)
+	result, err := parseResult(raw)
+	if err != nil {
+		return Result{}, err
+	}
+	// 首次编码的 embedding 由原生层回传，这里写进统一缓存供重启后复用。
+	if refKey != "" {
+		if embedding, ok := parseSpeakerEmbedding(raw); ok {
+			storeSpeakerEmbedding(refKey, embedding)
+		}
+	}
+	return result, nil
 }
 
 // buildRequest 把统一请求转换为原生 JSON 字段。
 // 未设置的数值/字符串一律不下发，否则会覆盖原生默认值：
 // 例如 max_tokens=0 会被当作音频 token 上限 0，导致零帧、合成必然失败。
-func buildRequest(engine string, req Request) (string, error) {
+func buildRequest(model hconfig.Model, req Request, refKey string) (string, error) {
 	out := map[string]any{
 		"text": req.Text,
 	}
@@ -77,7 +94,7 @@ func buildRequest(engine string, req Request) (string, error) {
 	if req.RefLang != "" {
 		out["ref_lang"] = req.RefLang
 	}
-	switch engine {
+	switch model.Engine {
 	case EngineGPTSovits:
 		// GPT-SoVITS：参考音频整段 WAV + 参考文本创建音色，目标语言与参考语言可不同。
 		if len(req.RefAudio) > 0 {
@@ -108,6 +125,12 @@ func buildRequest(engine string, req Request) (string, error) {
 		// Qwen 直接接收完整 WAV 字节。
 		if len(req.RefAudio) > 0 {
 			out["ref_wav_b64"] = base64.StdEncoding.EncodeToString(req.RefAudio)
+			out["ref_wav_key"] = referenceHash(req.RefAudio)
+			if refKey != "" {
+				if embedding, ok := lookupSpeakerEmbedding(refKey); ok {
+					out["speaker_embedding_b64"] = encodePCM(embedding)
+				}
+			}
 		}
 	}
 	raw, err := json.Marshal(out)

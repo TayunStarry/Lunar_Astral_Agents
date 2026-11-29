@@ -37,11 +37,23 @@ var (
 	ttsLibs  map[string]*native.Library
 	sched    *scheduler.Scheduler
 	stopCh   chan struct{}
+	// backendInfoJSON 启动时的后端探测结果（CUDA → Vulkan → CPU）。
+	backendInfoJSON string
 )
 
+// BackendInfo 返回启动时的 GPU 后端探测结果 JSON；未启用或原生库过旧时为空。
+func BackendInfo() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return backendInfoJSON
+}
+
 // Init 加载 models.yaml 与原生库，并启动空闲卸载。
+//
+// 模型清单缺失时使用内嵌默认清单并落盘（隔离环境裸启动不再因缺少 models.yaml 直接失败）；
+// 清单存在但损坏时仍然报错，不静默覆盖用户配置。
 func Init(modelsPath, dllPath string) error {
-	f, err := hconfig.Load(modelsPath)
+	f, _, err := hconfig.LoadOrCreateDefault(modelsPath)
 	if err != nil {
 		return err
 	}
@@ -52,6 +64,11 @@ func Init(modelsPath, dllPath string) error {
 	if err := lib2.Init("{}"); err != nil {
 		lib2.Shutdown()
 		return fmt.Errorf("初始化原生引擎失败: %w", err)
+	}
+	// 后端在 ht_init 内已按 CUDA → Vulkan → CPU 探测并固定；取回结果供状态端点展示。
+	backendProbe := ""
+	if info, infoErr := lib2.BackendInfo(); infoErr == nil {
+		backendProbe = info
 	}
 	// 图像库为可选组件：存在则加载，缺失时图像模型不可用但不影响其余能力。
 	var imgLib *native.Library
@@ -134,6 +151,7 @@ func Init(modelsPath, dllPath string) error {
 
 	mu.Lock()
 	cfg, lib, imageLib, musicLib, alignLib, ttsLibs, sched, stopCh = f, lib2, imgLib, musLib, aliLib, tts, s, stop
+	backendInfoJSON = backendProbe
 	mu.Unlock()
 	return nil
 }
@@ -258,6 +276,8 @@ func SpeechLanguages(modelID string) (string, error) {
 }
 
 // SpeechVersion 返回指定语音模型的构建版本。
+//
+// 只读在位句柄：状态端点轮询不能把闲置卸载的语音模型重新装载回显存。
 func SpeechVersion(modelID string) (string, error) {
 	mu.RLock()
 	s, l := sched, lib
@@ -268,11 +288,10 @@ func SpeechVersion(modelID string) (string, error) {
 	if s == nil || l == nil {
 		return "", fmt.Errorf("语音合成引擎未启用")
 	}
-	h, release, err := s.Acquire(modelID)
-	if err != nil {
-		return "", err
+	h, ok := s.Peek(modelID)
+	if !ok {
+		return "", fmt.Errorf("语音模型未加载")
 	}
-	defer release()
 	return l.SpeechVersion(h)
 }
 
@@ -282,6 +301,42 @@ func lookupModelLocked(id string) (hconfig.Model, bool) {
 		return hconfig.Model{}, false
 	}
 	return cfg.Find(id)
+}
+
+// Prewarm 把指定模型装载到所属槽位；已加载时为空操作。
+//
+// 用于模型切换结束后的预热：轻量检索模型卸载后主动把主模型装回来，
+// 下一次人格回合就不必在用户等待期间再付一次装载时间。
+func Prewarm(modelID string) error {
+	mu.RLock()
+	s := sched
+	mu.RUnlock()
+	if s == nil {
+		return fmt.Errorf("统一推理引擎未初始化")
+	}
+	if modelID == "" {
+		modelID = DefaultChatModel
+	}
+	_, release, err := s.Acquire(modelID)
+	if err != nil {
+		return err
+	}
+	release()
+	return nil
+}
+
+// SetKVHotAgents 推送进程级热点智能体名单（跨调用保留 KV 快照的子智能体）。
+//
+// 装配层按调用频次自动维护名单后调用这里：名单立即进引擎，
+// 不必等下一次模型装载；老版本原生库不支持该导出时返回错误，由调用方忽略。
+func SetKVHotAgents(ids []string) error {
+	mu.RLock()
+	l := lib
+	mu.RUnlock()
+	if l == nil {
+		return fmt.Errorf("统一推理引擎未初始化")
+	}
+	return l.SetKVHotAgents(ids)
 }
 
 // Chat 执行一次对话，onDelta 接收增量文本。

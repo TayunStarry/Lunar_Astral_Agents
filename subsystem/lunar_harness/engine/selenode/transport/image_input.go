@@ -18,15 +18,28 @@ import (
 	"strings"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // imageFetchLimitBytes 单张图片的体积上限，避免把超大资源读进内存。
 const imageFetchLimitBytes = 64 << 20
 
+// imageSkippedText 单张图片读不出来时替换 content part 的文本占位。
+//
+// 历史消息里可能残留已失效的图片句柄，这类图取不到不应中断整轮推理；
+// 占位文案保持中性，不暴露内部路径。
+const imageSkippedText = "（这张图片暂时无法读取，已跳过）"
+
+// imageLogURLRunes 日志里图片地址的展示上限。仅用于日志，不承担信息传递。
+const imageLogURLRunes = 512
+
 var imageHTTPClient = &http.Client{Timeout: 60 * time.Second}
 
 // normalizeMessages 遍历消息数组，把 image_url 的值统一替换为 data URI。
+//
+// 单张图片读不出来时只把该 content part 换成文本占位并继续，不中断整轮请求。
 func normalizeMessages(messages any) (any, error) {
 	raw, err := json.Marshal(messages)
 	if err != nil {
@@ -53,24 +66,37 @@ func normalizeMessages(messages any) (any, error) {
 			if typ, _ := part["type"].(string); typ != "image_url" {
 				continue
 			}
-			switch v := part["image_url"].(type) {
-			case string:
-				uri, err := toDataURI(v)
-				if err != nil {
-					return nil, err
-				}
-				part["image_url"] = map[string]any{"url": uri}
-			case map[string]any:
-				rawURL, _ := v["url"].(string)
-				uri, err := toDataURI(rawURL)
-				if err != nil {
-					return nil, err
-				}
-				v["url"] = uri
+			rawURL, ok := imagePartURL(part)
+			if !ok {
+				continue
 			}
+			uri, err := toDataURI(rawURL)
+			if err != nil {
+				logger.Warn(transportLogModule, "图片读取失败，已跳过该图: %v（地址 %s）",
+					err, textutil.TruncateRunes(rawURL, imageLogURLRunes))
+				parts[j] = map[string]any{"type": "text", "text": imageSkippedText}
+				continue
+			}
+			if v, ok := part["image_url"].(map[string]any); ok {
+				v["url"] = uri
+				continue
+			}
+			part["image_url"] = map[string]any{"url": uri}
 		}
 	}
 	return msgs, nil
+}
+
+// imagePartURL 取出图片 part 里的地址：字符串形态或 {"url": ...} 对象形态。
+func imagePartURL(part map[string]any) (string, bool) {
+	switch v := part["image_url"].(type) {
+	case string:
+		return v, true
+	case map[string]any:
+		s, _ := v["url"].(string)
+		return s, true
+	}
+	return "", false
 }
 
 // toDataURI 把本机可读取的图片地址转换为 data URI。

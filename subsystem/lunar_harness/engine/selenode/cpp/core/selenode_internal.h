@@ -6,6 +6,7 @@
 
 #include "llama.h"
 #include "ggml.h"
+#include "ggml-backend.h"
 #include "kv_prefix_cache.h"
 #include "nlohmann/json.hpp"
 
@@ -19,6 +20,35 @@ struct mtmd_context;
 struct common_chat_templates;
 
 namespace ht {
+
+// ---------------------------------------------------------------- 后端探测
+// 进程启动时（ht_init）探测一次：CUDA 可用 → CUDA，否则 Vulkan 可用 → Vulkan，
+// 两者都不可用则退回 CPU。结果进程内固定，模型装载只按它挑选设备。
+enum class GpuApi { None, Cuda, Vulkan };
+
+struct BackendPlan {
+    GpuApi api = GpuApi::None;
+    std::string selected = "cpu";   // "cuda" / "vulkan" / "cpu"
+    bool cuda_available   = false;
+    bool vulkan_available = false;
+    // 各 API 枚举到的可参与切层的设备（离散 GPU 优先，无独显时用集显）。
+    std::vector<ggml_backend_dev_t> cuda_devices;
+    std::vector<ggml_backend_dev_t> vulkan_devices;
+    ggml_backend_dev_t cpu = nullptr;
+};
+
+// 探测并记录后端；重复调用返回首次结果。
+void                  init_backend_plan();
+const BackendPlan &   backend_plan();
+std::string           backend_plan_json();
+
+// 把模型配置里的 backend 解析成实际后端：
+//   auto   → CUDA → Vulkan → CPU
+//   cuda   → CUDA 不可用时回退 Vulkan，再无则 CPU
+//   vulkan → Vulkan 不可用时回退 CUDA，再无则 CPU
+//   cpu    → CPU
+// note 非空时带回回退原因，用于告警日志。
+bool resolve_backend(const std::string & requested, std::string & actual, std::string & note);
 
 struct ModelParams {
     std::string model_path;
@@ -56,6 +86,9 @@ struct ModelParams {
 
     // 按 cache_key 保存完整上下文 KV 快照的内存上限（MiB），0 表示关闭。
     int32_t kv_prefix_cache_mb = 1024;
+    // 跨调用保留快照的子智能体（系统提示词 + 工具前缀基本每次相同）。
+    // 未列出的智能体只在同一轮连续调用内复用现场 seq，换 key 即丢。
+    std::vector<std::string> kv_cache_hot_agents;
 
     uint32_t seed = LLAMA_DEFAULT_SEED;
 };
@@ -124,10 +157,15 @@ using Handle = ::ht_handle;
 // 全局错误与日志
 void        set_error(const char * fmt, ...);
 std::string last_error_text();
+// 通过已注册的日志回调输出一行（level 取 ggml_log_level），供非 llama 模块复用日志通道。
+void        log_message(int32_t level, const char * fmt, ...);
 
 // 后端生命周期
 bool ensure_backend();
 void shutdown_backend();
+
+// 进程级崩溃现场落盘（minidump 与异常摘要写到 local_data/logs）
+void install_crash_handler();
 
 // 句柄注册表
 bool     register_handle(Handle * h);

@@ -14,8 +14,9 @@ cpp/minimax_music/src/music.def        导出表（11 个 ht_* 符号）
 build_minimax_music.ps1                Windows 构建（VS 18 + Ninja + 共享 ggml）
 ```
 
-与 1/2 号库共用 `build_ggml.ps1` 产出的 `build/ggml/dist`（CUDA 后端），
-进程内只有一套 ggml 后端注册表与缓冲池；不再编入上游自带的 ggml 子模块。
+与 1/2 号库共用 `build_ggml.ps1` 产出的 `build/ggml/dist`（CUDA + Vulkan 后端，
+运行期由 1 号库的后端探测选定其一），进程内只有一套 ggml 后端注册表与缓冲池；
+不再编入上游自带的 ggml 子模块。
 
 ## 槽位
 

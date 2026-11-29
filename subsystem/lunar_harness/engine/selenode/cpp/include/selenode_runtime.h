@@ -55,6 +55,13 @@ HT_API int32_t ht_init(const char * cfg_json);
 HT_API void    ht_shutdown(void);
 HT_API void    ht_set_log_callback(ht_stream_cb cb, void * user);
 
+/* 后端探测结果：启动时按 CUDA → Vulkan → CPU 选定唯一 GPU 后端。
+   out_json: {selected:"cuda"|"vulkan"|"cpu", gpu:bool,
+              cuda:{available,count,devices:[{name,description,memory_free_mib,memory_total_mib}]},
+              vulkan:{...}}
+   由 ht_free_string 释放。 */
+HT_API int32_t ht_backend_info(char ** out_json);
+
 /* 模型装载：params_json 见 engine/selenode/README 或 Go 侧 native.ModelParams */
 HT_API int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** out);
 HT_API int32_t ht_unload_model(ht_handle * h);
@@ -62,6 +69,12 @@ HT_API int32_t ht_cancel(ht_handle * h);
 HT_API int32_t ht_status(const char * id, char * buf, int32_t len);
 HT_API int32_t ht_last_error(char * buf, int32_t len);
 HT_API void    ht_free_string(char * s);
+
+/* 进程级热点智能体名单（跨调用保留 KV 快照的子智能体）。
+   json 为字符串数组，例如 ["dialogue_bridging","memory_tagger"]；
+   传 "[]" 或空串清空。名单与每个句柄参数里的 kv_cache_hot_agents 取并集，
+   运行时推送即可生效，不必等下一次模型装载。 */
+HT_API int32_t ht_set_kv_hot_agents(const char * json);
 
 /* 推理 */
 HT_API int32_t ht_chat(ht_handle * h, const char * req_json, ht_stream_cb cb,

@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     构建 selenode_runtime_9.dll（GPT-SoVITS-cpp / ONNX Runtime / Ninja）。

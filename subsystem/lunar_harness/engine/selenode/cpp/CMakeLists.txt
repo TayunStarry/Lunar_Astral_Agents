@@ -39,11 +39,13 @@ find_package(CUDAToolkit REQUIRED)
 # ------------------------------------------------------------------- target
 set(HT_SOURCES
     core/api.cpp
+    core/backend.cpp
     core/model.cpp
     core/chat.cpp
     core/kv_prefix_cache.cpp
     core/embed.cpp
     core/completion.cpp
+    core/crash.cpp
 )
 
 add_library(selenode_runtime_1 SHARED ${HT_SOURCES})
@@ -78,6 +80,8 @@ set_target_properties(selenode_runtime_1 PROPERTIES
 
 if (MSVC)
     target_compile_options(selenode_runtime_1 PRIVATE /W3)
+    # 崩溃现场落盘（core/crash.cpp）
+    target_link_libraries(selenode_runtime_1 PRIVATE dbghelp)
     # llama.h 的旧版 batch API 仍可用，仅抑制弃用告警。
     target_compile_definitions(selenode_runtime_1 PRIVATE _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
 endif()

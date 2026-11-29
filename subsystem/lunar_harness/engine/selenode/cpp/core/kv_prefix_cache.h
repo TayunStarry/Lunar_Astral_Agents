@@ -39,12 +39,37 @@ struct KvKey {
 size_t common_prefix_len(const std::vector<KvKey> & a,
                          const std::vector<KvKey> & b);
 
+// 进程级缓存计数：save / restore / 各类放弃与淘汰，用于验证策略是否奏效。
+// 随每次响应的 kv_cache 字段下发，不写入日志流。
+struct KvStats {
+    int64_t live_hits      = 0;   // 同 key 直接复用现场 seq 的次数
+    int64_t saved          = 0;   // 落成快照的次数
+    int64_t saved_bytes    = 0;
+    int64_t skip_oversize  = 0;   // 单份快照超过预算被跳过
+    int64_t restored       = 0;   // 从快照恢复的次数
+    int64_t restored_bytes = 0;
+    int64_t skip_short     = 0;   // 公共前缀太短，不值得搬运整份快照
+    int64_t skip_missing   = 0;   // 目标 key 没有快照
+    int64_t dropped_bad    = 0;   // 快照与当前上下文不兼容，已丢弃
+    int64_t evicted        = 0;   // LRU 淘汰次数
+};
+
+KvStats kv_stats_snapshot();
+void    kv_note_live_hit();
+
+// 进程级热点名单：装配层按调用频次自动维护，运行时直接推送，
+// 不必等下一次模型装载才生效。名单与每个句柄的静态 kv_cache_hot_agents
+// 取并集：静态名单负责「默认可信」，运行时名单负责「按热度轮换」。
+void kv_set_hot_agents(const std::vector<std::string> & ids);
+bool kv_is_hot_agent(const std::string & key);
+
 // 最近使用顺序的 KV 快照表。快照包含提示词与已解码的生成 token，
 // 即 seq 0 的完整上下文。同一时刻只有一个快照位于 seq 0，
 // 其余快照以 host 内存形式保存，按字节上限淘汰。
 //
 // 淘汰顺序先看 priority（越大越不容易被淘汰），同级再按 LRU。
-// 人格智能体（琉璃 / 月华）写入的快照设为高优先级，其余默认 0。
+// 人格智能体（琉璃 / 月华）为 2，热点子智能体为 1，一次性智能体为 0
+// （0 只在同一轮连续调用里复用现场 seq，不落快照）。
 class KvPrefixCache {
 public:
     // limit_bytes <= 0 表示关闭上下文缓存。
@@ -52,26 +77,37 @@ public:
 
     bool enabled() const { return limit_bytes_ > 0; }
 
-    // 当前 seq 0 已写入的键序列及其来源 key。
-    void set_active(const std::string & key, std::vector<KvKey> keys);
+    // 当前 seq 0 已写入的键序列及其来源 key / 保留档位。
+    void set_active(const std::string & key, std::vector<KvKey> keys,
+                    int priority = 0);
     void clear_active();
+
+    // seq 0 在最近一次请求后可能已变更，但还没有落成快照。
+    void mark_dirty() { dirty_ = true; }
+    bool dirty() const { return dirty_; }
 
     const std::string & active_key() const { return active_key_; }
     const std::vector<KvKey> & active_keys() const { return active_keys_; }
 
+    // 把当前 seq 0 的活动状态落成快照（惰性保存，仅换 key / 卸载 / 退出时调用）。
+    // 返回 false 表示没有可保存的活动状态、档位为 0 或超过预算。
+    bool flush_active(llama_context * ctx);
+
+    // 恢复 key 的快照；common_out 输出与 prompt 的最长公共前缀键数。
+    // 先比较键再决定是否搬运：公共前缀太短时放弃恢复，由调用方全量 prefill。
+    bool restore(llama_context * ctx, const std::string & key,
+                 const std::vector<KvKey> & prompt, size_t & common_out);
+
     // 把当前 seq 0 的完整上下文存为 key 的快照（覆盖同 key 旧快照）。
     bool save(llama_context * ctx, const std::string & key,
               const std::vector<KvKey> & keys, int priority = 0);
-
-    // 恢复 key 的快照并输出其键序列；失败时返回 false。
-    bool load(llama_context * ctx, const std::string & key,
-              std::vector<KvKey> & keys);
 
     bool has(const std::string & key) const;
     void drop(const std::string & key);
     void clear();
 
     int64_t bytes() const { return total_bytes_; }
+    size_t  entries() const { return entries_.size(); }
 
 private:
     struct Entry {
@@ -89,6 +125,8 @@ private:
 
     std::string             active_key_;
     std::vector<KvKey>      active_keys_;
+    int                     active_priority_ = 0;
+    bool                    dirty_           = false;
 
     std::unordered_map<std::string, Entry> entries_;
 };

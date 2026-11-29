@@ -2,13 +2,24 @@
 package config
 
 import (
+	_ "embed"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"gopkg.in/yaml.v3"
 )
+
+// defaultModelsYAML 随二进制内嵌的标准模型清单：隔离环境（无 local_data/config/models.yaml）
+// 裸启动时用它落盘并继续初始化。路径全部指向 local_data/models 下的约定文件名，
+// 模型文件是否就绪由按需装载决定，不阻断启动。
+//
+//go:embed default_models.yaml
+var defaultModelsYAML []byte
 
 // 模型类型
 const (
@@ -51,6 +62,69 @@ const (
 
 // DefaultKVPrefixCacheMB 按智能体保存的完整上下文快照默认内存上限（MiB）。
 const DefaultKVPrefixCacheMB = 1024
+
+// DefaultKVCacheHotAgentsTopK 自动维护热点白名单的默认名额。
+const DefaultKVCacheHotAgentsTopK = 5
+
+// 热点智能体白名单的运行时覆盖。
+//
+// 由装配层按调用频次自动维护（每跨 100 次模型调用重排一次），用户手写的
+// yaml 名单只是重排前的兜底：两者都进同一个下发通道，原生层只认一份。
+var (
+	kvHotMu      sync.RWMutex
+	kvHotRuntime []string
+)
+
+// SetRuntimeKVCacheHotAgents 覆盖热点白名单（传空切片表示清空覆盖，回落到 yaml）。
+func SetRuntimeKVCacheHotAgents(ids []string) {
+	cloned := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" {
+			cloned = append(cloned, id)
+		}
+	}
+	kvHotMu.Lock()
+	kvHotRuntime = cloned
+	kvHotMu.Unlock()
+}
+
+// RuntimeKVCacheHotAgents 当前生效的运行时名单（可能为空）。
+func RuntimeKVCacheHotAgents() []string {
+	kvHotMu.RLock()
+	defer kvHotMu.RUnlock()
+	if len(kvHotRuntime) == 0 {
+		return nil
+	}
+	out := make([]string, len(kvHotRuntime))
+	copy(out, kvHotRuntime)
+	return out
+}
+
+// EffectiveKVCacheHotAgents 计算下发给原生层的热点名单：
+// 运行时名单优先，没有时用静态名单；两者都按 topK 截断（人格智能体固定保留，
+// 不占名额，由调用方在生成名单时排除）。
+func EffectiveKVCacheHotAgents(static []string, topK int) []string {
+	if topK <= 0 {
+		topK = DefaultKVCacheHotAgentsTopK
+	}
+	list := RuntimeKVCacheHotAgents()
+	if len(list) == 0 {
+		list = static
+	}
+	if len(list) > topK {
+		list = list[:topK]
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, id := range list {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
 
 // Sampling 采样默认值。
 type Sampling struct {
@@ -108,6 +182,15 @@ type Model struct {
 	// 快照包含提示词与已生成 token，并在模型卸载后寄存，供跨模型切换恢复。
 	// 缺省取 DefaultKVPrefixCacheMB，显式写 0 表示关闭上下文缓存。
 	KVPrefixCacheMB *int `yaml:"kv_prefix_cache_mb"`
+
+	// KVCacheHotAgents 跨调用保留 KV 快照的子智能体白名单。
+	// 这些智能体的系统提示词与工具 Schema 每次相同，快照起点稳定；
+	// 未列出的智能体只在本轮连续调用内复用现场 seq，换 key 即丢。
+	// 运行时名单（按调用频次自动维护）优先，这里是重排前的静态兜底。
+	KVCacheHotAgents []string `yaml:"kv_cache_hot_agents"`
+
+	// KVCacheHotAgentsTopK 自动维护白名单时保留的名额上限；0 表示沿用默认（5）。
+	KVCacheHotAgentsTopK int `yaml:"kv_cache_hot_agents_top_k"`
 
 	// SpecDraftMax MTP 每步最多草拟的 token 数。0 表示沿用原生默认值（2）。
 	// 草拟越长单步开销越大，需与接受率一起权衡。
@@ -216,6 +299,40 @@ func Load(path string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("读取模型配置失败: %w", err)
 	}
+	return parse(raw, path)
+}
+
+// LoadOrCreateDefault 读取 models.yaml；文件不存在时把内置默认清单写入该路径再解析。
+//
+// 只兜底「文件缺失」：清单存在但损坏、为空或校验不通过时照常返回错误，
+// 避免把用户的错误配置静默替换成默认值。写入失败（只读目录等）不阻断启动，
+// 直接使用内存里的默认清单。
+//
+// 返回 created 表示本次是否新建了文件，供上层记一条启动日志。
+func LoadOrCreateDefault(path string) (f *File, created bool, err error) {
+	f, err = Load(path)
+	if err == nil {
+		return f, false, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, err
+	}
+
+	if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr == nil {
+		if writeErr := os.WriteFile(path, defaultModelsYAML, 0o644); writeErr == nil {
+			created = true
+		}
+	}
+
+	f, parseErr := parse(defaultModelsYAML, path)
+	if parseErr != nil {
+		return nil, created, fmt.Errorf("内置默认模型清单无效: %w", parseErr)
+	}
+	return f, created, nil
+}
+
+// parse 解析并校验清单内容（文件与内置默认共用同一套规则）。
+func parse(raw []byte, path string) (*File, error) {
 	var f File
 	if err := yaml.Unmarshal(raw, &f); err != nil {
 		return nil, fmt.Errorf("解析模型配置失败: %w", err)
@@ -287,6 +404,9 @@ func applyDefaults(m *Model) {
 	if m.KVPrefixCacheMB == nil {
 		def := DefaultKVPrefixCacheMB
 		m.KVPrefixCacheMB = &def
+	}
+	if m.KVCacheHotAgentsTopK <= 0 {
+		m.KVCacheHotAgentsTopK = DefaultKVCacheHotAgentsTopK
 	}
 	if m.Sampling.Temperature == 0 {
 		m.Sampling.Temperature = 0.7
@@ -370,6 +490,9 @@ func validate(m *Model) error {
 	}
 	if m.KVPrefixCacheMB != nil && *m.KVPrefixCacheMB < 0 {
 		return fmt.Errorf("kv_prefix_cache_mb 不能为负")
+	}
+	if m.KVCacheHotAgentsTopK < 0 {
+		return fmt.Errorf("kv_cache_hot_agents_top_k 不能为负")
 	}
 	if m.Kind == KindTTS {
 		if m.ModelDir == "" {

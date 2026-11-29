@@ -152,7 +152,8 @@ void fill_params(const nlohmann::json & req, Qwen3TtsParams & p) {
 }
 
 int32_t write_audio(Qwen3Tts * tts, const Qwen3TtsAudio * audio, char ** out_json,
-                    bool cache_hit = false, double embedding_ms = 0.0) {
+                    bool cache_hit = false, double embedding_ms = 0.0,
+                    const std::vector<float> * embedding = nullptr) {
     if (!audio) {
         // 必须传引擎句柄：get_error(nullptr) 恒返回空串，会吞掉真实失败原因。
         set_error("合成失败: %s", qwen3_tts_get_error(tts));
@@ -164,6 +165,12 @@ int32_t write_audio(Qwen3Tts * tts, const Qwen3TtsAudio * audio, char ** out_jso
     out["sample_rate"] = audio->sample_rate;
     out["speaker_cache_hit"] = cache_hit;
     out["embedding_ms"]      = embedding_ms;
+    // 把本次使用的 speaker embedding 一并回传：Go 侧把它与解码采样写进同一个缓存文件，
+    // 重启后直接下发，不必再跑一遍 audio encoder。
+    if (embedding && !embedding->empty()) {
+        out["speaker_embedding_b64"] =
+            htspeech::pcm_to_base64(embedding->data(), embedding->size());
+    }
     const std::string text = out.dump();
     *out_json = htspeech::dup_string(text);
     qwen3_tts_free_audio(const_cast<Qwen3TtsAudio *>(audio));
@@ -307,25 +314,38 @@ HT_API int32_t ht_speech_synthesize(ht_handle * h, const char * req_json, char *
             const std::string key = h->model_key + "|" +
                 speaker_cache_key(wav, req.value("ref_wav_key", std::string()));
             std::vector<float> embed;
-            cache_hit = speaker_registry().lookup(key, embed);
-            if (!cache_hit) {
-                const auto t_embed_start = std::chrono::steady_clock::now();
-                constexpr int32_t kMaxEmbed = 4096;
-                embed.resize(kMaxEmbed);
-                const int32_t size = qwen3_tts_extract_embedding_memory(
-                    h->tts, reinterpret_cast<const uint8_t *>(wav.data()),
-                    int32_t(wav.size()), embed.data(), kMaxEmbed);
-                if (size <= 0) {
-                    set_error("提取 speaker embedding 失败");
-                    return HT_ERR_INTERNAL;
+            // Go 侧带了已缓存的 embedding：直接复用，不再跑 audio encoder。
+            const std::string provided = req.value("speaker_embedding_b64", std::string());
+            if (!provided.empty()) {
+                embed = htspeech::pcm_from_base64(provided);
+                if (embed.empty()) {
+                    set_error("speaker_embedding_b64 不是合法的 float32 数组");
+                    return HT_ERR_ARG;
                 }
-                embed.resize(size_t(size));
-                embedding_ms =
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_embed_start).count();
+                cache_hit = true;
                 speaker_registry().store(key, embed);
+            } else {
+                cache_hit = speaker_registry().lookup(key, embed);
+                if (!cache_hit) {
+                    const auto t_embed_start = std::chrono::steady_clock::now();
+                    constexpr int32_t kMaxEmbed = 4096;
+                    embed.resize(kMaxEmbed);
+                    const int32_t size = qwen3_tts_extract_embedding_memory(
+                        h->tts, reinterpret_cast<const uint8_t *>(wav.data()),
+                        int32_t(wav.size()), embed.data(), kMaxEmbed);
+                    if (size <= 0) {
+                        set_error("提取 speaker embedding 失败");
+                        return HT_ERR_INTERNAL;
+                    }
+                    embed.resize(size_t(size));
+                    embedding_ms =
+                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_embed_start).count();
+                    speaker_registry().store(key, embed);
+                }
             }
             audio = qwen3_tts_synthesize_with_embedding(
                 h->tts, text.c_str(), embed.data(), int32_t(embed.size()), &params);
+            return write_audio(h->tts, audio, out_json, cache_hit, embedding_ms, &embed);
         } else {
             if (!h->voice_design) {
                 set_error("音色克隆引擎需要参考音频（ref_wav_b64）");

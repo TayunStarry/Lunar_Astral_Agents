@@ -71,6 +71,14 @@ bool parse_params(const nlohmann::json & j, const std::string & id, ht::ModelPar
     htjson::get_u32(j, "seed", p.seed);
     htjson::get_int(j, "spec_draft_max", p.spec_draft_max);
     htjson::get_int(j, "kv_prefix_cache_mb", p.kv_prefix_cache_mb);
+    if (auto it = j.find("kv_cache_hot_agents"); it != j.end() && it->is_array()) {
+        p.kv_cache_hot_agents.clear();
+        for (const auto & v : *it) {
+            if (v.is_string()) {
+                p.kv_cache_hot_agents.push_back(v.get<std::string>());
+            }
+        }
+    }
 
     // 采样默认值：请求未显式给出的字段回落到这里，而不是硬编码常量。
     if (auto it = j.find("sampling"); it != j.end() && it->is_object()) {
@@ -155,6 +163,11 @@ void release_handle_resources(Handle * h) {
     }
     // 模型卸载后 GPU 上的 seq 0 已失效，但快照要留给同模型的后续装载：
     // 切换到绘图模型再切回主模型时，主模型上下文无需重新预填充。
+    // 惰性保存的最后一站：卸载前先把当前活动状态落成快照，再寄存整张表。
+    // loaded 为 false 说明本次是装载失败清理，seq 0 不可信，直接跳过。
+    if (h->ctx != nullptr && h->loaded.load(std::memory_order_acquire)) {
+        h->kv_prefix_cache.flush_active(h->ctx);
+    }
     h->kv_prefix_cache.clear_active();
     if (!h->kv_fingerprint.empty()) {
         kv_cache_registry().put(h->kv_fingerprint, std::move(h->kv_prefix_cache));
@@ -237,19 +250,18 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
 
     ht::ensure_backend();
 
-    if (p.backend == "vulkan") {
-        ht::set_error("ht_load_model: 本次构建未启用 Vulkan 后端");
-        return HT_ERR_UNSUPPORTED;
+    // 启动期探测已确定唯一 GPU 后端（CUDA → Vulkan → CPU）。
+    // 配置写 cuda 表示「需要 GPU 加速」：CUDA 不可用时回退 Vulkan，两者都没有才落回 CPU。
+    std::string actual_backend;
+    std::string backend_note;
+    if (!ht::resolve_backend(p.backend, actual_backend, backend_note)) {
+        return HT_ERR_ARG;
     }
-
-    // auto -> 有 GPU 走 cuda，否则 cpu
-    if (p.backend == "auto") {
-        p.backend = llama_supports_gpu_offload() ? "cuda" : "cpu";
+    if (!backend_note.empty()) {
+        ht::log_message(GGML_LOG_LEVEL_WARN, "ht_load_model: 模型 %s %s\n",
+                        id, backend_note.c_str());
     }
-    if (p.backend == "cuda" && !llama_supports_gpu_offload()) {
-        ht::set_error("ht_load_model: 模型 %s 请求 CUDA，但当前库没有可用 GPU 后端", id);
-        return HT_ERR_BACKEND;
-    }
+    p.backend = actual_backend;
 
     if (!file_exists(p.model_path)) {
         ht::set_error("ht_load_model: 模型文件不存在: %s", p.model_path.c_str());
@@ -264,8 +276,6 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
         return HT_ERR_IO;
     }
 
-    ht::ensure_backend();
-
     auto * h = new ht::Handle();
     h->id = sid;
     h->params = p;
@@ -279,19 +289,27 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
     mp.n_gpu_layers = (p.backend == "cpu") ? 0 : p.ngl;
     mp.load_mode = p.mmap ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
 
-    ggml_backend_dev_t cpu_dev = nullptr;
+    // 只把所选后端的设备交给加载器：CUDA 与 Vulkan 同时注册时若让它自选，
+    // 同一块物理卡会被两个后端按显存重复切层。
+    const ht::BackendPlan & plan = ht::backend_plan();
     std::vector<ggml_backend_dev_t> devices;
     if (p.backend == "cpu") {
-        cpu_dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
-        if (cpu_dev == nullptr) {
+        if (plan.cpu == nullptr) {
             delete h;
             ht::set_error("ht_load_model: 找不到 CPU 后端设备");
             return HT_ERR_BACKEND;
         }
-        devices.push_back(cpu_dev);
-        devices.push_back(nullptr);
-        mp.devices = devices.data();
+        devices.push_back(plan.cpu);
+    } else {
+        devices = (p.backend == "cuda") ? plan.cuda_devices : plan.vulkan_devices;
+        if (devices.empty()) {
+            delete h;
+            ht::set_error("ht_load_model: 模型 %s 所需的 %s 后端没有可用设备", id, p.backend.c_str());
+            return HT_ERR_BACKEND;
+        }
     }
+    devices.push_back(nullptr);
+    mp.devices = devices.data();
 
     h->model = llama_model_load_from_file(p.model_path.c_str(), mp);
     if (h->model == nullptr) {
@@ -394,7 +412,8 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
     if (!p.mmproj_path.empty()) {
         struct mtmd_context_params mcp = mtmd_context_params_default();
         mcp.use_gpu        = (p.backend != "cpu");
-        mcp.device         = cpu_dev;
+        // 显式指定所选后端的设备：CUDA 与 Vulkan 同时注册时，nullptr 会拿到 CUDA 设备。
+        mcp.device         = (p.backend == "cpu") ? plan.cpu : devices.front();
         mcp.print_timings  = false;
         mcp.warmup         = false;
         mcp.n_threads      = p.threads;

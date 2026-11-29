@@ -134,3 +134,105 @@ func TestNormalizeMessages(t *testing.T) {
 		t.Fatalf("图片未转为 data URI: %q", uri)
 	}
 }
+
+// TestNormalizeMessagesSkipsUnreadableImage 单张图片读取失败时只把该 part 换成
+// 文本占位，其余图片照常转 data URI，整体仍返回成功。
+func TestNormalizeMessagesSkipsUnreadableImage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "gone") {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(testPNG)
+	}))
+	defer srv.Close()
+
+	goodURL := srv.URL + "/file/miniature/multimedia/ok.png"
+	badURL := srv.URL + "/file/miniature/multimedia/gone.jpg"
+	msgs := []any{
+		map[string]any{
+			"role": "user",
+			"content": []any{
+				map[string]any{"type": "text", "text": "看看这两张图"},
+				map[string]any{"type": "image_url", "image_url": map[string]any{"url": goodURL}},
+				map[string]any{"type": "image_url", "image_url": map[string]any{"url": badURL}},
+				map[string]any{"type": "image_url", "image_url": goodURL},
+			},
+		},
+	}
+	out, err := normalizeMessages(msgs)
+	if err != nil {
+		t.Fatalf("单张图片失败不应中断整轮请求: %v", err)
+	}
+	first := out.([]any)[0].(map[string]any)
+	parts := first["content"].([]any)
+	if len(parts) != 4 {
+		t.Fatalf("content part 数量被改变: %d", len(parts))
+	}
+	if parts[0].(map[string]any)["type"] != "text" {
+		t.Fatalf("文本 part 被改动: %v", parts[0])
+	}
+	for _, idx := range []int{1, 3} {
+		part := parts[idx].(map[string]any)
+		if typ, _ := part["type"].(string); typ != "image_url" {
+			t.Fatalf("可读图片 part 类型错误: %v", part)
+		}
+		uri, _ := part["image_url"].(map[string]any)["url"].(string)
+		if !strings.HasPrefix(uri, "data:image/png;base64,") {
+			t.Fatalf("第 %d 张可读图片未转为 data URI: %q", idx, uri)
+		}
+	}
+	skipped := parts[2].(map[string]any)
+	if typ, _ := skipped["type"].(string); typ != "text" {
+		t.Fatalf("失败图片未替换为文本占位: %v", skipped)
+	}
+	text, _ := skipped["text"].(string)
+	if text != imageSkippedText {
+		t.Fatalf("占位文案不符: %q", text)
+	}
+	if strings.Contains(text, "multimedia") || strings.Contains(text, srv.URL) {
+		t.Fatalf("占位文案不应暴露内部地址: %q", text)
+	}
+	if _, ok := skipped["image_url"]; ok {
+		t.Fatalf("占位 part 不应残留 image_url: %v", skipped)
+	}
+}
+
+// TestNormalizeMessagesKeepsDataURI data URI 正常路径不受影响。
+func TestNormalizeMessagesKeepsDataURI(t *testing.T) {
+	dataURI := "data:image/png;base64," + base64.StdEncoding.EncodeToString(testPNG)
+	msgs := []any{
+		map[string]any{
+			"role": "user",
+			"content": []any{
+				map[string]any{"type": "text", "text": "看图"},
+				map[string]any{"type": "image_url", "image_url": dataURI},
+				map[string]any{"type": "image_url", "image_url": map[string]any{"url": dataURI, "detail": "high"}},
+			},
+		},
+	}
+	out, err := normalizeMessages(msgs)
+	if err != nil {
+		t.Fatalf("data URI 规范化失败: %v", err)
+	}
+	parts := out.([]any)[0].(map[string]any)["content"].([]any)
+	if len(parts) != 3 {
+		t.Fatalf("content part 数量被改变: %d", len(parts))
+	}
+	strPart := parts[1].(map[string]any)
+	if strPart["type"] != "image_url" {
+		t.Fatalf("字符串形态 data URI 的 part 被改动: %v", strPart)
+	}
+	if uri, _ := strPart["image_url"].(map[string]any)["url"].(string); uri != dataURI {
+		t.Fatalf("字符串形态 data URI 被改动: %q", uri)
+	}
+	mapPart := parts[2].(map[string]any)
+	imageURL := mapPart["image_url"].(map[string]any)
+	if uri, _ := imageURL["url"].(string); uri != dataURI {
+		t.Fatalf("对象形态 data URI 被改动: %q", uri)
+	}
+	if imageURL["detail"] != "high" {
+		t.Fatalf("图片附加字段被丢弃: %v", imageURL)
+	}
+}

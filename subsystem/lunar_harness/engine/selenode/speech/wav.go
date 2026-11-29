@@ -1,9 +1,7 @@
 package speech
 
 import (
-	"crypto/sha256"
 	"encoding/binary"
-	"encoding/hex"
 	"fmt"
 	"math"
 )
@@ -86,32 +84,6 @@ func loadWAVMono24k(data []byte) ([]float32, error) {
 	if sampleRate != SampleRate {
 		samples = resampleLinear(samples, int(sampleRate), SampleRate)
 	}
-	return samples, nil
-}
-
-// cachedRefSamples 解码参考音频并按内容哈希缓存 24kHz 单声道采样。
-func cachedRefSamples(data []byte) ([]float32, error) {
-	sum := sha256.Sum256(data)
-	key := hex.EncodeToString(sum[:])
-
-	refSampleCache.mu.Lock()
-	if samples, ok := refSampleCache.items[key]; ok {
-		refSampleCache.mu.Unlock()
-		return samples, nil
-	}
-	refSampleCache.mu.Unlock()
-
-	samples, err := loadWAVMono24k(data)
-	if err != nil {
-		return nil, err
-	}
-
-	refSampleCache.mu.Lock()
-	if refSampleCache.items == nil {
-		refSampleCache.items = make(map[string][]float32)
-	}
-	refSampleCache.items[key] = samples
-	refSampleCache.mu.Unlock()
 	return samples, nil
 }
 

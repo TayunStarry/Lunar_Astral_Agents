@@ -2,6 +2,7 @@
 package native
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -61,6 +62,7 @@ type Library struct {
 	status        *windows.LazyProc
 	lastError     *windows.LazyProc
 	freeString    *windows.LazyProc
+	backendInfo   *windows.LazyProc
 	chat          *windows.LazyProc
 	embedding     *windows.LazyProc
 	transcribe    *windows.LazyProc
@@ -74,6 +76,7 @@ type Library struct {
 	speechVersion *windows.LazyProc
 	align         *windows.LazyProc
 	separate      *windows.LazyProc
+	setKvHot      *windows.LazyProc
 
 	cbMu     sync.Map // uint32 -> EventFunc
 	cbSeq    atomic.Uint32
@@ -193,6 +196,8 @@ func (l *Library) bind() error {
 		{"ht_speech_version", &l.speechVersion},
 		{"ht_align", &l.align},
 		{"ht_separate", &l.separate},
+		{"ht_set_kv_hot_agents", &l.setKvHot},
+		{"ht_backend_info", &l.backendInfo},
 	}
 	for _, d := range optional {
 		proc := lazy.NewProc(d.name)
@@ -217,6 +222,30 @@ func (l *Library) SupportsMusic() bool { return l.musicGen != nil }
 
 // SupportsAlign 报告该库是否提供歌词强制对齐能力。
 func (l *Library) SupportsAlign() bool { return l.align != nil }
+
+// SupportsKVHotAgents 报告该库是否支持运行时推送热点智能体名单。
+func (l *Library) SupportsKVHotAgents() bool { return l.setKvHot != nil }
+
+// SetKVHotAgents 推送进程级热点智能体名单（跨调用保留 KV 快照的子智能体）。
+// 名单与每个模型参数里的 kv_cache_hot_agents 取并集，运行时立即生效。
+func (l *Library) SetKVHotAgents(ids []string) error {
+	if l.setKvHot == nil {
+		return fmt.Errorf("当前原生库不支持热点名单推送")
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	payload, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	cp, err := windows.BytePtrFromString(string(payload))
+	if err != nil {
+		return err
+	}
+	rc, _, _ := l.setKvHot.Call(uintptr(unsafe.Pointer(cp)))
+	return l.check(rc)
+}
 
 // SupportsSeparate 报告该库是否提供人声分离能力。
 func (l *Library) SupportsSeparate() bool { return l.separate != nil }
@@ -295,6 +324,19 @@ func (l *Library) Status(id string) string {
 		return ""
 	}
 	return string(buf[:clen(buf)])
+}
+
+// BackendInfo 返回启动时的 GPU 后端探测结果（CUDA → Vulkan → CPU）。
+func (l *Library) BackendInfo() (string, error) {
+	if l.backendInfo == nil {
+		return "", fmt.Errorf("当前原生库不支持后端探测")
+	}
+	var out *byte
+	rc, _, _ := l.backendInfo.Call(uintptr(unsafe.Pointer(&out)))
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
 }
 
 // Chat 执行一次对话；onEvent 接收 token 增量。

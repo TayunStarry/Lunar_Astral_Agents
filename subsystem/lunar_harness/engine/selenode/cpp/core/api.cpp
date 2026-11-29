@@ -56,6 +56,21 @@ std::string last_error_text() {
     return g_last_error;
 }
 
+void log_message(int32_t level, const char * fmt, ...) {
+    ht_stream_cb cb = g_log_cb.load(std::memory_order_acquire);
+    if (cb == nullptr || fmt == nullptr) {
+        return;
+    }
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    const int n = std::vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    const int len = n < 0 ? 0 : (n < static_cast<int>(sizeof(buf)) ? n : static_cast<int>(sizeof(buf)) - 1);
+    void * user = g_log_user.load(std::memory_order_acquire);
+    cb(0, HT_CB_LOG, buf, len, level, user);
+}
+
 bool ensure_backend() {
     std::lock_guard<std::mutex> lk(g_backend_mu);
     if (!g_backend_ready.load(std::memory_order_acquire)) {
@@ -154,8 +169,11 @@ int32_t ht_init(const char * cfg_json) {
     }
 
     ht::ensure_backend();
+    ht::install_crash_handler();
     llama_log_set(log_bridge, nullptr);
     mtmd_log_set(log_bridge, nullptr);
+    // 启动即完成一次 GPU 后端探测：CUDA → Vulkan → CPU，结果在进程内固定。
+    ht::init_backend_plan();
     return HT_OK;
 }
 
@@ -177,6 +195,31 @@ void ht_set_log_callback(ht_stream_cb cb, void * user) {
     }
 }
 
+// 进程级热点智能体名单：装配层按调用频次自动维护后直接推送，
+// 不必等下一次模型装载才生效。空串或 "[]" 表示清空。
+int32_t ht_set_kv_hot_agents(const char * json) {
+    std::vector<std::string> ids;
+    if (json != nullptr && json[0] != '\0') {
+        try {
+            auto arr = nlohmann::json::parse(json);
+            if (!arr.is_array()) {
+                ht::set_error("ht_set_kv_hot_agents: 参数必须是字符串数组");
+                return HT_ERR_ARG;
+            }
+            for (const auto & item : arr) {
+                if (item.is_string()) {
+                    ids.push_back(item.get<std::string>());
+                }
+            }
+        } catch (const std::exception & e) {
+            ht::set_error("ht_set_kv_hot_agents: 解析名单失败: %s", e.what());
+            return HT_ERR_ARG;
+        }
+    }
+    ht::kv_set_hot_agents(ids);
+    return HT_OK;
+}
+
 int32_t ht_last_error(char * buf, int32_t len) {
     std::string msg = ht::last_error_text();
     if (buf == nullptr || len <= 0) {
@@ -194,8 +237,17 @@ int32_t ht_last_error(char * buf, int32_t len) {
     return HT_OK;
 }
 
+// 后端探测结果（启动时确定）：{selected, gpu, cuda{available,count,devices[]}, vulkan{...}}
+int32_t ht_backend_info(char ** out_json) {    if (out_json == nullptr) {
+        ht::set_error("ht_backend_info: out_json 为空");
+        return HT_ERR_ARG;
+    }
+    *out_json = nullptr;
+    *out_json = ht::dup_cstr(ht::backend_plan_json());
+    return HT_OK;
+}
+
 void ht_free_string(char * s) {
     delete[] s;
 }
-
 } // extern "C"

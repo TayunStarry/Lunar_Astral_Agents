@@ -6,15 +6,16 @@
 的 `ht_*` C ABI（`ht_init / ht_load_model / ht_speech_*`），与其它语音库同构。
 内部换成 ONNX Runtime 版 GPT-SoVITS，不链接 ggml。
 
-- 1 号：llama.cpp / ggml（对话）
-- 2 号：sd.cpp / ggml（图像）
+- 1 号：Selenode 对话核心（llama.cpp / ggml；对话、轻推理、嵌入、ASR）
+- 2 号：Selenode 图像（stable-diffusion.cpp / ggml）
 - 3 号：Qwen3-TTS / ggml
 - 4 号：OmniVoice / ggml
 - 5 号：minimaxmusic.cpp / ggml（MiniMax Music 3 整曲生成）
-- 9 号：GPT-SoVITS-cpp（ONNX Runtime，参考音频 + 参考文本零样本克隆）
+- 6 号：歌词强制对齐（ggml）+ 人声分离（ONNX Runtime）
+- 9 号：GPT-SoVITS（ONNX Runtime，参考音频 + 参考文本零样本克隆）
 
-连续号（1~5）保留给 GGML 体系的项目；GPT-SoVITS 走 ONNX Runtime，序号退到 9 号位，
-与共享 ggml 的编号段隔开。
+连续号（1~5）保留给 GGML 体系的项目；6 号是 GGML 与 ONNX Runtime 混合；
+GPT-SoVITS 全程走 ONNX Runtime，序号退到 9 号位，与共享 ggml 的编号段隔开。
 
 ## 目录
 

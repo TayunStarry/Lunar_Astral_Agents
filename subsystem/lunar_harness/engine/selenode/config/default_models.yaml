@@ -1,0 +1,178 @@
+# 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
+# 路径相对于仓库根目录；slot 决定同一时间允许装载的数量约束。
+default_tts: tts_qwen_clone
+
+models:
+# 主推理模型（selenode_runtime_1.dll / gemma-4-12B-it-qat-UD-Q4_K_XL / GGML）。
+- id: primary_reasoning
+  kind: vlm
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+  draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
+  spec_draft_max: 2
+  mmproj: ./local_data/models/primary_reasoning/mmproj-BF16.gguf
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_prefix_cache_mb: 4096
+  kv_cache_hot_agents_top_k: 5
+  kv_cache_hot_agents:
+    - dialogue_bridging
+    - memory_tagger
+    - memory_organizer
+    - life_planner
+    - diary_writer
+    - mutual_forum
+    - document_reader
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.75
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+  idle_unload_seconds: 900
+# 轻推理模型（selenode_runtime_1.dll / Qwen3-0.6B-UD-Q4_K_XL / GGML）。
+- id: light_reasoning
+  kind: llm
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/light_reasoning/Qwen3-0.6B-UD-Q4_K_XL.gguf
+  ctx: 32768
+  ngl: 99
+  flash_attn: true
+  idle_unload_seconds: 60
+  # 0.6B 单 token KV 约 110KB，512MB 约可放 4500 token 的前缀；
+  # 该模型频繁空闲卸载，开启后「卸载-重载」可以直接恢复现场。
+  kv_prefix_cache_mb: 512
+# 文本嵌入模型（selenode_runtime_1.dll / Qwen3-Embedding-0.6B-Q8_0 / GGML）。
+- id: text_embedding
+  kind: embedding
+  slot: cpu_embed
+  backend: cpu
+  model: ./local_data/models/text_embedding/Qwen3-Embedding-0.6B-Q8_0.gguf
+  ctx: 4096
+  ngl: 0
+  embedding: true
+  pooling: mean
+  normalize: true
+# 音频转写模型（selenode_runtime_1.dll / Qwen3-ASR-0.6B-Q8_0 / GGML）。
+- id: audio_transcriber
+  kind: asr
+  slot: cpu_asr
+  backend: cpu
+  model: ./local_data/models/audio_transcriber/Qwen3-ASR-0.6B-Q8_0.gguf
+  mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+  ctx: 4096
+  ngl: 0
+  idle_unload_seconds: 120
+# 图像生成模型（selenode_runtime_2.dll / Qwen Image 2.1-Q4_K_M / GGML）。
+- id: image_generation
+  kind: image
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf
+  llm: ./local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+  mmproj: ./local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+  vae: ./local_data/models/image_generation/qwen_image_2.1_vae_bf16.safetensors
+  upscale: ./local_data/models/image_generation/4x-AnimeSharp.pth
+  # Qwen Image 2.1 官方推荐 20 步、CFG 6.0、euler + flux 调度。
+  # 但实测40步+CFG 1.0、euler 调度效果更好。
+  steps: 40
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+  idle_unload_seconds: 60
+# 音频生成模型（selenode_runtime_3.dll / Qwen3-tts-0.6b-q8_0 / GGML）。
+- id: tts_qwen_clone
+  kind: tts
+  slot: tts
+  engine: qwen
+  backend: cuda
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
+  threads: 8
+  language: zh
+  idle_unload_seconds: 300
+# 音频生成模型（selenode_runtime_3.dll / Qwen3-tts-1.7b-voicedesign-q4_k / GGML）。
+- id: tts_qwen_design
+  kind: tts
+  slot: tts
+  engine: qwen
+  backend: cuda
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
+  voice_design: true
+  threads: 8
+  language: zh
+  idle_unload_seconds: 300
+# 音频生成模型（selenode_runtime_4.dll / omnivoice-base-Q8_0 / GGML）。
+- id: tts_omnivoice
+  kind: tts
+  slot: tts
+  engine: omnivoice
+  backend: cuda
+  model_dir: ./local_data/models/speech_generation
+  model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
+  codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
+  threads: 8
+  idle_unload_seconds: 300
+# 音乐生成模型（selenode_runtime_5.dll / MiniMax-Music3-Q5_K_M / GGML）。
+- id: minimax_music3
+  kind: music
+  engine: minimax_music3
+  slot: gpu_generate
+  backend: cuda
+  model_dir: ./local_data/models/minimax_music3
+  model: MiniMax-Music3-language_model-Q5_K_M.gguf
+  depth: MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
+  cond: MiniMax-Music3-condition_encoder-F32.gguf
+  dit: MiniMax-Music3-transformer-Q4_K_M.gguf
+  vocoder: MiniMax-Music3-vocoder-F32.gguf
+  steps: 30
+  duration: 300
+  lm_cfg: 1.5
+  lm_top_k: 50
+  dit_cfg: 1.7
+  peak_clip: 10
+  max_batch: 1
+  use_fa: true
+  keep_loaded: false
+  threads: 8
+  language: zh
+  idle_unload_seconds: 60
+# 歌词强制对齐模型（selenode_runtime_6.dll / Qwen3-ForcedAligner-0.6B-Q8_0 / GGML）。
+- id: lyrics_aligner
+  kind: align
+  slot: cpu_align
+  backend: cpu
+  model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
+  idle_unload_seconds: 900
+# 人声分离模型（selenode_runtime_6.dll / Spleeter 2stems fp16 / ONNX Runtime）。
+- id: vocal_separator
+  kind: separate
+  slot: cpu_separate
+  backend: cpu
+  model: ./local_data/models/vocal_separator/vocals.fp16.onnx
+  accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
+  threads: 4
+  idle_unload_seconds: 900
+# 音频生成模型（selenode_runtime_9.dll / ONNX Runtime）。
+- id: tts_gpt_sovits
+  kind: tts
+  slot: tts
+  engine: gpt_sovits
+  backend: cpu
+  model_dir: ./local_data/models/gpt_sovits
+  model: ./local_data/models/gpt_sovits/config.json
+  resources: ./local_data/models/gpt_sovits/res
+  threads: 8
+  language: zh
+  idle_unload_seconds: 300

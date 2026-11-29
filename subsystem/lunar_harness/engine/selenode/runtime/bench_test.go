@@ -373,7 +373,8 @@ func TestSelenodeBench(t *testing.T) {
 		ask := func(key, system, user string) chatResp {
 			t.Helper()
 			payload, _ := json.Marshal(map[string]any{
-				"cache_key": key,
+				"cache_key":      key,
+				"cache_priority": 1,
 				"messages": []map[string]string{
 					{"role": "system", "content": system},
 					{"role": "user", "content": user},
@@ -391,7 +392,8 @@ func TestSelenodeBench(t *testing.T) {
 		a2 := ask("bench_agent_a", sysA, "只回复数字 1")
 		// 同一智能体继续一轮对话：历史整体增长，公共前缀应全部复用。
 		multi, _ := json.Marshal(map[string]any{
-			"cache_key": "bench_agent_a",
+			"cache_key":      "bench_agent_a",
+			"cache_priority": 1,
 			"messages": []map[string]string{
 				{"role": "system", "content": sysA},
 				{"role": "user", "content": "只回复数字 1"},
@@ -423,7 +425,8 @@ func TestSelenodeBench(t *testing.T) {
 		sys := "你是跨模型切换的测试助手。以下是长期稳定的规则说明：" +
 			strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 80)
 		payload, _ := json.Marshal(map[string]any{
-			"cache_key": "bench_kv_model",
+			"cache_key":      "bench_kv_model",
+			"cache_priority": 1,
 			"messages": []map[string]string{
 				{"role": "system", "content": sys},
 				{"role": "user", "content": "只回复数字 3"},

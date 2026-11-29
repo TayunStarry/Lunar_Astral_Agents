@@ -1786,25 +1786,45 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     // 命中时只解码后缀；未命中或缓存关闭时回退全量 prefill。
     std::string cache_key;
     htjson::get_string(req, "cache_key", cache_key);
-    // 快照优先级：人格智能体（琉璃 / 月华）由上层下发 2，淘汰时最后才换出。
+    // 保留档位（三档）：
+    //   2 = 人格智能体（琉璃 / 月华），完整上下文跨轮保留；
+    //   1 = 热点子智能体（静态 kv_cache_hot_agents 或运行时热点名单列出的），保留系统提示词+工具；
+    //   0 = 一次性智能体，只在同一轮连续调用里复用现场 seq，换 key 即丢。
     int32_t cache_priority = 0;
     htjson::get_int(req, "cache_priority", cache_priority);
+    int32_t cache_tier = cache_priority >= 2 ? 2 : 0;
+    if (cache_tier < 2 && !cache_key.empty()) {
+        const auto & hot = h->params.kv_cache_hot_agents;
+        if (std::find(hot.begin(), hot.end(), cache_key) != hot.end() ||
+            ht::kv_is_hot_agent(cache_key)) {
+            cache_tier = 1;
+        }
+    }
     ht::KvPrefixCache & kv_cache = h->kv_prefix_cache;
+    const bool cache_on   = kv_cache.enabled() && !cache_key.empty();
+    const bool cache_keep = cache_on && cache_tier >= 1;
 
     llama_pos n_past = 0;
     size_t cached_tokens = 0;
     bool prefix_ready = false;
-    if (kv_cache.enabled() && !cache_key.empty()) {
-        // 键序列（文本 token + 图片内容哈希）一致的位置才可复用。
-        std::vector<ht::KvKey> prefix;
+    // 惰性保存：seq 0 的活动状态只在换 key 时落成快照，同一 key 的连续调用
+    // （工具结果回填、多轮推理）不再每次都做一次整段 D2H 拷贝。
+    if (kv_cache.active_key() != cache_key) {
+        kv_cache.flush_active(h->ctx);
+    }
+    if (cache_on) {
+        size_t common = 0;
         if (kv_cache.active_key() == cache_key) {
-            prefix = kv_cache.active_keys();
+            // 现场 seq 仍在：零拷贝续算。
+            common = ht::common_prefix_len(kv_cache.active_keys(), prompt_keys);
             prefix_ready = true;
-        } else if (kv_cache.load(h->ctx, cache_key, prefix)) {
+            ht::kv_note_live_hit();
+        } else if (cache_keep &&
+                   kv_cache.restore(h->ctx, cache_key, prompt_keys, common)) {
+            // restore 内部已先 peek 公共前缀：太短就不搬运，交由下面全量 prefill。
             prefix_ready = true;
         }
         if (prefix_ready) {
-            size_t common = ht::common_prefix_len(prefix, prompt_keys);
             // 全量命中时要重算最后一个键，否则本次请求没有可用 logits：
             // 文本退 1 位，图片退整块（从图片起点重新解码）。
             if (common > 0 && common == prompt_keys.size()) {
@@ -1825,7 +1845,8 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
                 kv_cache.set_active(
                     cache_key,
                     std::vector<ht::KvKey>(prompt_keys.begin(),
-                                           prompt_keys.begin() + common));
+                                           prompt_keys.begin() + common),
+                    cache_tier);
             }
         }
     }
@@ -1863,8 +1884,8 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
             return HT_ERR_BACKEND;
         }
         kv_keys = prompt_keys;
-        if (kv_cache.enabled() && !cache_key.empty()) {
-            kv_cache.set_active(cache_key, prompt_keys);
+        if (cache_on) {
+            kv_cache.set_active(cache_key, prompt_keys, cache_tier);
         }
     }
     const size_t prompt_len = static_cast<size_t>(n_past);
@@ -1873,27 +1894,24 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     // 只统计生成阶段：预填充（尤其是长上下文）与模型装载不应算进输出速度。
     const auto gen_start = std::chrono::steady_clock::now();
 
-    // 请求结束时把 seq 0 的完整上下文写回该智能体的快照。同一智能体下一轮
-    // （例如工具结果回填）可直接从生成结束处继续，无需重算已生成 token；
-    // 快照同时会随模型卸载寄存到全局注册表，跨模型切换后仍可恢复。
+    // 请求结束时只更新「活动键序列」并置脏，真正的快照拷贝推迟到换 key /
+    // 卸载 / 退出（惰性保存）：同一智能体下一轮（工具结果回填）直接从生成
+    // 结束处续算，不再每次都做一次整段 D2H 拷贝。
     //
     // 键序列覆盖全部历史（含图片块）与生成 token，因此含图请求也能整段复用；
     // 图片以内容哈希入键，换图后公共前缀自然停在图片起点。
     struct KvSnapshotCommit {
         ht::KvPrefixCache * cache;
-        llama_context * ctx;
         const std::string * key;
         const std::vector<ht::KvKey> * prompt;
         const std::vector<llama_token> * generated;
-        int priority;
+        int tier;
         bool armed;
 
-        KvSnapshotCommit(ht::KvPrefixCache * c, llama_context * x,
-                         const std::string * k,
+        KvSnapshotCommit(ht::KvPrefixCache * c, const std::string * k,
                          const std::vector<ht::KvKey> * p,
-                         const std::vector<llama_token> * g, int pr, bool a)
-            : cache(c), ctx(x), key(k), prompt(p), generated(g),
-              priority(pr), armed(a) {}
+                         const std::vector<llama_token> * g, int t, bool a)
+            : cache(c), key(k), prompt(p), generated(g), tier(t), armed(a) {}
 
         ~KvSnapshotCommit() {
             if (!armed || cache == nullptr) {
@@ -1909,11 +1927,11 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
             if (seq.empty()) {
                 return;
             }
-            cache->set_active(*key, seq);
-            cache->save(ctx, *key, seq, priority);
+            cache->set_active(*key, seq, tier);
+            cache->mark_dirty();
         }
-    } kv_commit(&kv_cache, h->ctx, &cache_key, &kv_keys, &gen_tokens,
-                cache_priority, kv_cache.enabled() && !cache_key.empty());
+    } kv_commit(&kv_cache, &cache_key, &kv_keys, &gen_tokens,
+                cache_tier, cache_on);
 
     // MTP 草稿不预填 prompt：它共享主模型 KV，草拟与验证都由生成函数驱动。
     if (spec_active && h->draft_is_mtp) {
@@ -1982,6 +2000,26 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     out["prompt_tokens"] = prompt_len;
     out["cached_tokens"] = cached_tokens;
     out["prefill_ms"]    = prefill_ms;
+    // 缓存策略观测：保存 / 恢复 / 放弃 / 淘汰的累计计数。
+    // 配合 cached_tokens 才能判断「惰性保存 + peek 阈值 + 三档保留」是否奏效。
+    {
+        const ht::KvStats kvs = ht::kv_stats_snapshot();
+        out["kv_cache"] = {
+            {"tier", cache_tier},
+            {"live_hits", kvs.live_hits},
+            {"saved", kvs.saved},
+            {"saved_mb", static_cast<double>(kvs.saved_bytes) / (1024.0 * 1024.0)},
+            {"restored", kvs.restored},
+            {"restored_mb", static_cast<double>(kvs.restored_bytes) / (1024.0 * 1024.0)},
+            {"skip_oversize", kvs.skip_oversize},
+            {"skip_short", kvs.skip_short},
+            {"skip_missing", kvs.skip_missing},
+            {"dropped_bad", kvs.dropped_bad},
+            {"evicted", kvs.evicted},
+            {"resident_mb", static_cast<double>(kv_cache.bytes()) / (1024.0 * 1024.0)},
+            {"entries", static_cast<int64_t>(kv_cache.entries())},
+        };
+    }
     out["gen_ms"]        = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - gen_start).count();
     out["first_token_ms"] = bridge.has_first_emit

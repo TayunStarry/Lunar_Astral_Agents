@@ -206,22 +206,23 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Skip("未设置 HT_INTEGRATION_PRIMARY=1")
 		}
 		// 同一智能体的系统提示词稳定；切换到另一个 cache_key 再切回，
-		// 第二次应命中前缀快照，只解码后缀。
+		// 第二次应命中前缀快照，只解码后缀。档位 1（热点子智能体）才会跨 key 保留。
 		sysA := "你是一个严谨的测试助手。以下是长期稳定的规则说明，请务必遵守：" +
 			strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 80)
 		sysB := "你是另一个测试助手。以下是另一套长期稳定的规则说明：" +
 			strings.Repeat("规则条目：只输出数字，不要解释。", 80)
-		ask := func(t *testing.T, key, system, user string) (cached, prompt int, prefill, first float64) {
+		ask := func(t *testing.T, key, system, user string, priority int) (cached, prompt int, prefill, first float64) {
 			t.Helper()
 			payload, err := json.Marshal(map[string]any{
-				"cache_key": key,
+				"cache_key":      key,
+				"cache_priority": priority,
 				"messages": []map[string]string{
 					{"role": "system", "content": system},
 					{"role": "user", "content": user},
 				},
-				"max_tokens": 8,
+				"max_tokens":  8,
 				"temperature": 0.2,
-				"thinking":   false,
+				"thinking":    false,
 			})
 			if err != nil {
 				t.Fatalf("构造请求失败: %v", err)
@@ -242,9 +243,9 @@ func TestSelenodeIntegration(t *testing.T) {
 			return out.Cached, out.Prompt, out.Prefill, out.First
 		}
 
-		cachedA1, promptA1, prefillA1, firstA1 := ask(t, "kv_agent_a", sysA, "只回复数字 1")
-		cachedB1, _, prefillB1, _ := ask(t, "kv_agent_b", sysB, "只回复数字 2")
-		cachedA2, promptA2, prefillA2, firstA2 := ask(t, "kv_agent_a", sysA, "只回复数字 1")
+		cachedA1, promptA1, prefillA1, firstA1 := ask(t, "kv_agent_a", sysA, "只回复数字 1", 1)
+		cachedB1, _, prefillB1, _ := ask(t, "kv_agent_b", sysB, "只回复数字 2", 1)
+		cachedA2, promptA2, prefillA2, firstA2 := ask(t, "kv_agent_a", sysA, "只回复数字 1", 1)
 
 		t.Logf("A1 cached=%d/%d prefill=%.1fms first=%.1fms", cachedA1, promptA1, prefillA1, firstA1)
 		t.Logf("B1 cached=%d prefill=%.1fms", cachedB1, prefillB1)
@@ -255,6 +256,16 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		if cachedA2 <= 0 {
 			t.Fatalf("切回智能体后未命中前缀缓存: cached=%d/%d", cachedA2, promptA2)
+		}
+
+		// 档位 0（一次性智能体）：只在同一轮连续调用内复用现场 seq，
+		// 换 key 即丢，再回来必须重新 prefill。
+		cold1, coldPrompt1, _, _ := ask(t, "kv_agent_cold", sysA, "只回复数字 4", 0)
+		ask(t, "kv_agent_a", sysA, "只回复数字 1", 1) // 切走：触发冷 key 丢弃与热点 key 落盘
+		cold2, coldPrompt2, _, _ := ask(t, "kv_agent_cold", sysA, "只回复数字 4", 0)
+		t.Logf("cold1 cached=%d/%d cold2 cached=%d/%d", cold1, coldPrompt1, cold2, coldPrompt2)
+		if cold1 != 0 || cold2 != 0 {
+			t.Fatalf("档位 0 的智能体不应跨 key 命中: cold1=%d cold2=%d", cold1, cold2)
 		}
 		if cachedA2 < promptA2/2 {
 			t.Fatalf("命中长度过短: cached=%d prompt=%d", cachedA2, promptA2)
@@ -277,7 +288,8 @@ func TestSelenodeIntegration(t *testing.T) {
 		sys := "你是一个跨模型切换的测试助手。以下是长期稳定的规则说明：" +
 			strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 80)
 		payload, err := json.Marshal(map[string]any{
-			"cache_key": "kv_reload_a",
+			"cache_key":      "kv_reload_a",
+			"cache_priority": 1,
 			"messages": []map[string]string{
 				{"role": "system", "content": sys},
 				{"role": "user", "content": "只回复数字 3"},

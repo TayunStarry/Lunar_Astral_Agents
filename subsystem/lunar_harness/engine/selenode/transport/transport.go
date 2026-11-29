@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
@@ -107,37 +108,103 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	// 同步累计正文增量：解析器没给出正文时以流式正文为准，
 	// 实况里已经输出的内容不会被判成「空内容」。
 	var content strings.Builder
-	raw, err := runtime.Chat(model, string(body), func(kind, text string) bool {
+	// 解析器失效时会把思考当正文发出，这里按标记兜底分流后再交给实况与累计。
+	splitter := thinkStream{emit: func(kind, text string) {
 		if kind == "think" {
 			think.WriteString(text)
 		} else {
 			content.WriteString(text)
 		}
 		emit(kind, text)
+	}}
+	started := time.Now()
+	raw, err := runtime.Chat(model, string(body), func(kind, text string) bool {
+		splitter.write(kind, text)
 		return ctx.Err() == nil
 	})
+	splitter.finish()
 	if err != nil {
 		return agentbase.Reply{}, err
 	}
-
-	var out struct {
-		Text      string  `json:"text"`
-		Reasoning string  `json:"reasoning"`
-		Tokens    int     `json:"tokens"`
-		Stop      string  `json:"stop"`
-		Prompt    int     `json:"prompt_tokens"`
-		Cached    int     `json:"cached_tokens"`
-		PrefillMS float64 `json:"prefill_ms"`
-		GenMS     float64 `json:"gen_ms"`
-		ToolCalls []struct {
-			ID       string `json:"id"`
-			Type     string `json:"type"`
-			Function struct {
-				Name      string `json:"name"`
-				Arguments string `json:"arguments"`
-			} `json:"function"`
-		} `json:"tool_calls"`
+	reply, err := parseResult(raw, think.String(), content.String())
+	if err != nil {
+		return agentbase.Reply{}, err
 	}
+	logChatCall(model, reply, time.Since(started))
+	return reply, nil
+}
+
+// parsedChat 引擎响应体的字段映射（解析后的正文、思考、工具调用与耗时）。
+type parsedChat struct {
+	Text      string  `json:"text"`
+	Reasoning string  `json:"reasoning"`
+	Tokens    int     `json:"tokens"`
+	Stop      string  `json:"stop"`
+	Prompt    int     `json:"prompt_tokens"`
+	Cached    int     `json:"cached_tokens"`
+	PrefillMS float64 `json:"prefill_ms"`
+	GenMS     float64 `json:"gen_ms"`
+	FirstMS   float64 `json:"first_token_ms"`
+	// Accepted / Proposed 投机解码的接受数与草稿数：接受率过低说明草稿白跑。
+	Accepted int `json:"draft_accepted"`
+	Proposed int `json:"draft_proposed"`
+	// KVCache 引擎 KV 前缀缓存的进程级统计（启用跨调用缓存时才有）
+	KVCache *parsedKVCache `json:"kv_cache"`
+	ToolCalls []struct {
+		ID       string `json:"id"`
+		Type     string `json:"type"`
+		Function struct {
+			Name      string `json:"name"`
+			Arguments string `json:"arguments"`
+		} `json:"function"`
+	} `json:"tool_calls"`
+}
+
+// parsedKVCache 引擎 kv_cache 对象的字段映射（与原生 KvStats 一一对应）。
+type parsedKVCache struct {
+	Tier         int     `json:"tier"`
+	LiveHits     int64   `json:"live_hits"`
+	Saved        int64   `json:"saved"`
+	SavedMB      float64 `json:"saved_mb"`
+	Restored     int64   `json:"restored"`
+	RestoredMB   float64 `json:"restored_mb"`
+	SkipOversize int64   `json:"skip_oversize"`
+	SkipShort    int64   `json:"skip_short"`
+	SkipMissing  int64   `json:"skip_missing"`
+	DroppedBad   int64   `json:"dropped_bad"`
+	Evicted      int64   `json:"evicted"`
+	ResidentMB   float64 `json:"resident_mb"`
+	Entries      int     `json:"entries"`
+}
+
+// toStats 转成协议层的统计结构。
+func (p *parsedKVCache) toStats() *agentbase.KVCacheStats {
+	if p == nil {
+		return nil
+	}
+	return &agentbase.KVCacheStats{
+		Tier:         p.Tier,
+		LiveHits:     p.LiveHits,
+		Saved:        p.Saved,
+		SavedMB:      p.SavedMB,
+		Restored:     p.Restored,
+		RestoredMB:   p.RestoredMB,
+		SkipOversize: p.SkipOversize,
+		SkipShort:    p.SkipShort,
+		SkipMissing:  p.SkipMissing,
+		DroppedBad:   p.DroppedBad,
+		Evicted:      p.Evicted,
+		ResidentMB:   p.ResidentMB,
+		Entries:      p.Entries,
+	}
+}
+
+// parseResult 把引擎返回的响应体解析成统一回复。
+//
+// thinkFallback / contentFallback 是流式累计的增量：响应体没给出解析后的
+// 正文或思考时用它们兜底；有工具调用时不用正文兜底，避免把参数当成正文。
+func parseResult(raw, thinkFallback, contentFallback string) (agentbase.Reply, error) {
+	var out parsedChat
 	if raw != "" {
 		if err := json.Unmarshal([]byte(raw), &out); err != nil {
 			return agentbase.Reply{}, err
@@ -164,14 +231,19 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	}
 	reasoning := strings.TrimSpace(out.Reasoning)
 	if reasoning == "" {
-		// 引擎未返回解析后的思考正文时，退回流式累计的 think 增量。
-		reasoning = think.String()
+		reasoning = thinkFallback
 	}
 	text := strings.TrimSpace(out.Text)
 	if text == "" && len(calls) == 0 {
-		// 引擎没给出解析后的正文时，退回流式累计的正文增量（有工具调用时不回填，
-		// 避免把工具参数当成正文）。
-		text = strings.TrimSpace(content.String())
+		text = strings.TrimSpace(contentFallback)
+	}
+	// 解析器失效（没有给出思考）时思考会被当成正文：按标记拆回思考，
+	// 正文里不留收尾标记与模板回显。解析器已分流时不介入，避免误伤正文。
+	if strings.TrimSpace(reasoning) == "" {
+		if think, body := splitThink(text); think != "" {
+			reasoning = strings.TrimSpace(think)
+			text = strings.TrimSpace(body)
+		}
 	}
 	reply := agentbase.Reply{
 		Text:         text,
@@ -184,6 +256,10 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 			PromptCacheHitTokens: int64(out.Cached),
 			PromptMS:             out.PrefillMS,
 			GenerationMS:         out.GenMS,
+			FirstTokenMS:         out.FirstMS,
+			DraftAccepted:        out.Accepted,
+			DraftProposed:        out.Proposed,
+			KV:                   out.KVCache.toStats(),
 		},
 	}
 	if len(calls) > 0 {
@@ -194,6 +270,25 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 		}
 	}
 	return reply, nil
+}
+
+// logChatCall 打印一次调用的速度观测：预填充、生成、首 token 与投机接受率。
+// 排查「为什么慢」时先看这一行：前缀未命中、投机空转、反复装载各有各的数字。
+func logChatCall(model string, reply agentbase.Reply, elapsed time.Duration) {
+	u := reply.Usage
+	if u == nil {
+		logger.Info(transportLogModule, "%s 调用完成 elapsed=%s（无引擎用量）",
+			model, elapsed.Round(time.Millisecond))
+		return
+	}
+	tps := 0.0
+	if u.GenerationMS > 0 {
+		tps = float64(u.Completion) / (u.GenerationMS / 1000)
+	}
+	logger.Info(transportLogModule,
+		"%s prompt=%d cached=%d prefill=%.0fms gen=%.0fms first=%.0fms tokens=%d tps=%.1f draft=%d/%d elapsed=%s",
+		model, u.Prompt, u.PromptCacheHitTokens, u.PromptMS, u.GenerationMS, u.FirstTokenMS,
+		u.Completion, tps, u.DraftAccepted, u.DraftProposed, elapsed.Round(time.Millisecond))
 }
 
 // extractAudio 从消息数组中取出 input_audio 部件的 base64 与格式。

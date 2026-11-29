@@ -37,6 +37,12 @@ if (-not $repoRoot) { throw '未找到仓库根目录（subsystem\build_common.p
 $vsInstall = 'C:\Program Files\Microsoft Visual Studio\18\Insiders'
 $vsShell   = Join-Path $vsInstall 'Common7\Tools\Launch-VsDevShell.ps1'
 $cudaBin   = 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2\bin\x64'
+# nvcc 在 <CUDA_ROOT>\bin：精简 PATH 环境下显式补齐。
+$cudaRoot  = 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.2'
+$env:PATH  = (Join-Path $cudaRoot 'bin') + ';' + $cudaBin + ';' + $env:PATH
+if (Test-Path (Join-Path $env:SystemRoot 'System32')) {
+    $env:PATH = (Join-Path $env:SystemRoot 'System32') + ';' + $env:PATH
+}
 $destDir   = Join-Path $repoRoot 'local_data\engine'
 
 function Show-Tail {
@@ -77,7 +83,7 @@ if (-not (Test-Path $cacheFile)) {
     $ErrorActionPreference = 'Continue'
     & cmake -S $cppDir -B $outDir -G Ninja `
         -DCMAKE_BUILD_TYPE=Release `
-        -DCMAKE_CUDA_ARCHITECTURES=89 `
+        -DCMAKE_CUDA_ARCHITECTURES="75-virtual;80-virtual;86-real;89-real;120-real" `
         "-DHT_GGML_PREFIX=$ggmlPrefix" *> $cfgLog
     $code = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
