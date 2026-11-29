@@ -1,9 +1,7 @@
 package multimodal
 
-// video_media.go 视频来源本地化。
-//
-// 旧的 VideoToMedia（把视频切进派生缓存再交给 llama-server 按帧解码）
-// 已随抽帧理解链路一并移除：现在统一由 watch.go 现场抽帧，不再落盘片段文件。
+// video_media.go 视频来源本地化：把 HTTP(S) URL、data:video URI 与本地路径
+// 统一成可读文件路径，供抽取关键帧与观看管线现场读取，不落盘派生片段。
 
 import (
 	"encoding/base64"

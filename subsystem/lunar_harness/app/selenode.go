@@ -4,6 +4,7 @@ package app
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -16,6 +17,9 @@ import (
 // startSelenode 启动统一推理引擎并把 agentbase 切到进程内推理。
 func startSelenode() error {
 	dllPath := filepath.Join(config.SelenodeEngineDir, config.SelenodeCoreDLL)
+	if _, statErr := os.Stat(config.SelenodeModelsPath); os.IsNotExist(statErr) {
+		logger.Info("Selenode", "未找到模型清单，将写入内置默认清单：%s", config.SelenodeModelsPath)
+	}
 	if err := selenode.Init(config.SelenodeModelsPath, dllPath); err != nil {
 		return err
 	}

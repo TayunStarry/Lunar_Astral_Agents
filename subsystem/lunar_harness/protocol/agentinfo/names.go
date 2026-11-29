@@ -21,36 +21,38 @@ const (
 	NameDialogueBridging = "通讯桥接"
 	// NameMutualForum 互助论坛
 	NameMutualForum = "互助论坛"
-	// NameResponder 通用应答
-	NameResponder = "通用应答"
+	// DirectName 引擎直驱名称：外部调用方借用引擎推理时的默认直驱身份，不是智能体
+	DirectName = "通用智能"
 	// NameScreenshoter 屏幕截图
 	NameScreenshoter = "屏幕截图"
 	// NamePainter 图像绘制
 	NamePainter = "图像绘制"
 	// NameMusician 音乐创作
 	NameMusician = "音乐创作"
+	// NameMusicArchitect 曲式设计
+	NameMusicArchitect = "曲式设计"
+	// NameMusicLyricist 歌词书写
+	NameMusicLyricist = "歌词书写"
+	// NameMusicCast 人设设定
+	NameMusicCast = "人设设定"
+	// NameMusicShot 分镜设计
+	NameMusicShot = "分镜设计"
 	// NameSearchPlanner 搜索规划
 	NameSearchPlanner = "搜索规划"
 	// NameSearchSummarizer 搜索摘要
 	NameSearchSummarizer = "搜索摘要"
 	// NameViewerScreening 观影阅片
 	NameViewerScreening = "观影阅片"
-	// NameViewerCensor 观影审查
-	NameViewerCensor = "观影审查"
-	// NameViewerCritic 观影评论
-	NameViewerCritic = "观影评论"
-	// NameViewerShare 观影分享
-	NameViewerShare = "观影分享"
-	// NameViewerRemark 观影观感
-	NameViewerRemark = "观影观感"
+	// NameWatchSelect 观影选片
+	NameWatchSelect = "观影选片"
 	// NameDialogue 月华人格
 	NameDialogue = "月华人格"
 	// NameCrystal 琉璃人格
 	NameCrystal = "琉璃人格"
-	// NameLifeMemorizer 记忆整理
-	NameLifeMemorizer = "记忆整理"
-	// NameMemoryConsolidator 记忆整合
-	NameMemoryConsolidator = "记忆整合"
+	// NameLifePlanner 生活规划
+	NameLifePlanner = "生活规划"
+	// NameMemoryOrganizer 记忆整理（相似条目归类 / 超长精简与拆分）
+	NameMemoryOrganizer = "记忆整理"
 	// NameDesktopOperator 桌面操作
 	NameDesktopOperator = "桌面操作"
 	// NameDesktopPerceive 桌面感知
@@ -77,20 +79,12 @@ const (
 	NameStoryWriter = "故事创作"
 	// NameMemoryTagger 记忆标签
 	NameMemoryTagger = "记忆标签"
-	// NameMemoryFuser 记忆融合
-	NameMemoryFuser = "记忆融合"
 	// NameAudioTranscriber 语音转写
 	NameAudioTranscriber = "语音转写"
 	// NameAudioAligner 音频对齐
 	NameAudioAligner = "音频对齐"
 	// NameDiaryWriter 日记书写
 	NameDiaryWriter = "日记书写"
-	// NameMemoryCondenser 记忆精简
-	NameMemoryCondenser = "记忆精简"
-	// NameLifeChooser 生活选择
-	NameLifeChooser = "生活选择"
-	// NameLifeSpeaker 生活发言
-	NameLifeSpeaker = "生活发言"
 )
 
 // 人格说话人名：用于正式发言前缀与前端 Sender，区别于上面的实况显示名。
@@ -99,33 +93,40 @@ const (
 	SpeakerCrystal = "琉璃"
 )
 
+// 人格标识：批次路由、工具体系与心情存储都以它为准。
+const (
+	// PersonaLunar 月华人格（多媒体艺术创作）
+	PersonaLunar = "lunar"
+	// PersonaCrystal 琉璃人格（文件与配置的编辑与操作）
+	PersonaCrystal = "crystal"
+)
+
 // DisplayNames 智能体 ID → 显示名。
 var DisplayNames = map[string]string{
-	"vision":              NameVision,
-	"archive_ops":         NameArchiveOps,
-	"document_reader":     NameDocumentReader,
-	"wish_manager":        NameWishManager,
-	"dialogue_bridging":   NameDialogueBridging,
-	"mutual_forum":        NameMutualForum,
-	"responder":           NameResponder,
-	"screenshoter":        NameScreenshoter,
-	"painter":             NamePainter,
-	"musician":            NameMusician,
-	"search_planner":      NameSearchPlanner,
-	"search_summarizer":   NameSearchSummarizer,
-	"viewer_screening":    NameViewerScreening,
-	"viewer_censor":       NameViewerCensor,
-	"viewer_critic":       NameViewerCritic,
-	"viewer_share":        NameViewerShare,
-	"viewer_remark":       NameViewerRemark,
-	"dialogue":            NameDialogue,
-	"crystal":             NameCrystal,
-	"life_memorizer":      NameLifeMemorizer,
-	"memory_consolidator": NameMemoryConsolidator,
-	"desktop_operator":    NameDesktopOperator,
-	"desktop_perceive":    NameDesktopPerceive,
-	"desktop_plan":        NameDesktopPlan,
-	"desktop_execute":     NameDesktopExecute,
+	"vision":            NameVision,
+	"archive_ops":       NameArchiveOps,
+	"document_reader":   NameDocumentReader,
+	"wish_manager":      NameWishManager,
+	"dialogue_bridging": NameDialogueBridging,
+	"mutual_forum":      NameMutualForum,
+	"screenshoter":      NameScreenshoter,
+	"painter":           NamePainter,
+	"musician":          NameMusician,
+	"music_architect":   NameMusicArchitect,
+	"music_lyricist":    NameMusicLyricist,
+	"music_cast":        NameMusicCast,
+	"music_shot":        NameMusicShot,
+	"search_planner":    NameSearchPlanner,
+	"search_summarizer": NameSearchSummarizer,
+	"viewer_screening":  NameViewerScreening,
+	"watch_select":      NameWatchSelect,
+	"dialogue":          NameDialogue,
+	"crystal":           NameCrystal,
+	"memory_organizer":  NameMemoryOrganizer,
+	"desktop_operator":  NameDesktopOperator,
+	"desktop_perceive":  NameDesktopPerceive,
+	"desktop_plan":      NameDesktopPlan,
+	"desktop_execute":   NameDesktopExecute,
 
 	"storyboard_research": NameStoryboardResearch,
 	"storyboard_planner":  NameStoryboardPlan,
@@ -138,13 +139,10 @@ var DisplayNames = map[string]string{
 	"story_writer":       NameStoryWriter,
 
 	"memory_tagger":     NameMemoryTagger,
-	"memory_fuser":      NameMemoryFuser,
 	"audio_transcriber": NameAudioTranscriber,
 	"audio_aligner":     NameAudioAligner,
 	"diary_writer":      NameDiaryWriter,
-	"memory_condenser":  NameMemoryCondenser,
-	"life_chooser":      NameLifeChooser,
-	"life_speaker":      NameLifeSpeaker,
+	"life_planner":      NameLifePlanner,
 }
 
 // Name 返回智能体显示名；未登记的 ID 原样返回，便于调用方暴露真实 ID 排查。
@@ -153,4 +151,19 @@ func Name(id string) string {
 		return name
 	}
 	return id
+}
+
+// PersonaAgentIDs 两位人格智能体的标识 → 所属人格。
+//
+// 与 agents/Dialogue.AgentID（月华）和 agents/Crystal.AgentID（琉璃）保持一致：
+// 两人格各持一份独立的 KV 上下文快照，标识就是引擎的 cache_key。
+var PersonaAgentIDs = map[string]string{
+	"dialogue": PersonaLunar,
+	"crystal":  PersonaCrystal,
+}
+
+// IsPersonaAgent 判断标识是否属于两位人格智能体。
+func IsPersonaAgent(id string) bool {
+	_, ok := PersonaAgentIDs[id]
+	return ok
 }

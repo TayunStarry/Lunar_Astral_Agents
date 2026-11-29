@@ -69,6 +69,15 @@ type Video struct {
 	Danmaku  int64
 }
 
+// VideoBrief 候选视频的简要信息（热门列表的字段映射，够选片判断即可）。
+type VideoBrief struct {
+	Bvid     string
+	Title    string
+	Owner    string
+	Duration int
+	Desc     string
+}
+
 // Comment 一条评论（视频印象、风险复核与回应确认共用）。
 type Comment struct {
 	User    string `json:"user"`
@@ -112,6 +121,24 @@ type ReplyRequest struct {
 	Root    string
 	Parent  string
 	Targets []MentionTarget
+}
+
+// ReplyTarget 一条待回帖消息的回帖坐标。
+//
+// 只保留「发回哪里」所需的接口参数，不携带对方原评论、视频标题等关联上下文。
+type ReplyTarget struct {
+	// Venue 评论区所在场景：video / dynamic / article
+	Venue string `json:"venue"`
+	// Type 评论接口的 type 参数（1=视频，11=图片动态，12=专栏，17=纯文字动态）
+	Type int `json:"type"`
+	// Oid 评论区所属对象 ID（视频 aid / 动态 ID）
+	Oid string `json:"oid"`
+	// Root 根评论 ID（空表示发根评论）
+	Root string `json:"root,omitempty"`
+	// Parent 被回复评论 ID
+	Parent string `json:"parent,omitempty"`
+	// MessageID 消息中心条目 ID（去重用）
+	MessageID string `json:"message_id,omitempty"`
 }
 
 // CommentPager 逐页读取评论。

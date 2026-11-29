@@ -50,7 +50,7 @@ func NoteLink(kind, summary string) {
 	mu.Unlock()
 
 	if label, strength := linkMood(kind); label != "" {
-		NudgeMood(label, strength)
+		NudgeAllMoods(label, strength)
 	}
 	logger.Info(Module, "[心愿] 联动「%s」：%s", kind, summary)
 }

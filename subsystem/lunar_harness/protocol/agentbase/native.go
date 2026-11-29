@@ -289,6 +289,6 @@ func runNativeAttempt(ctx context.Context, cancel context.CancelFunc, req Stream
 	if req.ReportTools {
 		reportToolCalls(role, reply.ToolCalls)
 	}
-	reportReplyCall(body, reply, time.Since(attemptStart))
+	reportReplyCall(agentKey(req, role), body, reply, time.Since(attemptStart))
 	return reply, false, nil
 }

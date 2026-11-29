@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // fakeEmbed 把情绪标签 / 态度锚点映射到确定性单位向量。
@@ -208,15 +209,18 @@ func TestEmotionAnchorsAndNudge(t *testing.T) {
 	if err := Init(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := SnapshotMood().Label; got != "开心" {
+	if got := SnapshotMood(agentinfo.PersonaLunar).Label; got != "开心" {
 		t.Fatalf("初始心情应为开心，实际 %s", got)
 	}
-	if !NudgeMood("愤怒", 1) {
+	if !NudgeMood(agentinfo.PersonaLunar, "愤怒", 1) {
 		t.Fatal("锚点就绪后应能施加心情偏移")
 	}
-	snapshot := SnapshotMood()
+	snapshot := SnapshotMood(agentinfo.PersonaLunar)
 	if snapshot.Label != "愤怒" {
 		t.Fatalf("偏移后心情应为愤怒，实际 %s（%v）", snapshot.Label, snapshot.Weights)
+	}
+	if other := SnapshotMood(agentinfo.PersonaCrystal).Label; other != "开心" {
+		t.Fatalf("心情按人格各自演化，琉璃不应被月华的偏移带动，实际 %s", other)
 	}
 	if sum := weightsSum(snapshot.Weights); sum < 1-1e-9 || sum > 1+1e-9 {
 		t.Fatalf("心情权重总和应恒为 1，实际 %.12f", sum)
@@ -361,8 +365,8 @@ func TestUnifiedPersistenceFile(t *testing.T) {
 	if len(saved.Wishes) != 1 || saved.Wishes[0].ID != item.ID {
 		t.Fatalf("愿望未写入统一文件: %+v", saved.Wishes)
 	}
-	if saved.Mood.Label == "" || len(saved.Attitude.Users) == 0 {
-		t.Fatalf("心情与态度应写入同一文件: mood=%q users=%d", saved.Mood.Label, len(saved.Attitude.Users))
+	if saved.Moods[agentinfo.PersonaLunar] == nil || saved.Moods[agentinfo.PersonaLunar].Label == "" || len(saved.Attitude.Users) == 0 {
+		t.Fatalf("心情与态度应写入同一文件: moods=%v users=%d", saved.Moods, len(saved.Attitude.Users))
 	}
 }
 

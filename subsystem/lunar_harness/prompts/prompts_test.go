@@ -6,13 +6,11 @@ import (
 )
 
 // prompts_test.go 验证基础人设只有一份：各链通过 {base-persona} 引用
-// dialogueRole.md 的「我是谁」段落，且不携带对话场景独有的占位符。
+// lunarRole.md 的「我是谁」段落，且不携带对话场景独有的占位符。
 
 func TestBasePersonaInjectedIntoChains(t *testing.T) {
 	consumers := []string{
 		"lifeRole.md",
-		"lifeChooserRole.md",
-		"lifeSpeakerRole.md",
 		"storyboardPlanner.md",
 		"diaryWrite.md",
 	}
@@ -43,12 +41,57 @@ func TestBasePersonaSingleSource(t *testing.T) {
 	}
 }
 
+// TestPersonaSharedInjected 两个人格共用同一份行为约定：{persona-shared} 注入后
+// 每节只出现一次，骨架顺序固定，且共享段落里不再出现具体人格的名字。
+func TestPersonaSharedInjected(t *testing.T) {
+	shared := PersonaShared()
+	if strings.TrimSpace(shared) == "" {
+		t.Fatal("personaShared.md 为空")
+	}
+	for _, fragment := range []string{"## 被怎样对待", "## 身份底线", "## 工具通则", "## 回复风格", "## 输出前自检"} {
+		if !strings.Contains(shared, fragment) {
+			t.Fatalf("共享人格段落缺少 %s", fragment)
+		}
+	}
+	for _, name := range []string{"月华", "琉璃"} {
+		if strings.Contains(shared, name) {
+			t.Fatalf("共享人格段落不应出现人格名 %s", name)
+		}
+	}
+
+	order := []string{"## 我是谁", "## 家人样貌", "## 被怎样对待", "## 说话方式（最高优先级）", "## 任务分流", "## 能力边界", "## 资源句柄"}
+	for _, name := range []string{"lunarRole.md", "crystalRole.md"} {
+		text := mustReadPrompt(t, name)
+		for _, placeholder := range []string{BasePersonaPlaceholder, SharedResourcesPlaceholder, PersonaSharedPlaceholder} {
+			if strings.Contains(text, placeholder) {
+				t.Fatalf("%s 渲染后仍残留占位符 %s", name, placeholder)
+			}
+		}
+		for _, heading := range order[:len(order)-1] {
+			if strings.Count(text, heading) != 1 {
+				t.Fatalf("%s 的 %s 应恰好出现一次，实际 %d 次", name, heading, strings.Count(text, heading))
+			}
+		}
+		last := -1
+		for _, heading := range order {
+			idx := strings.Index(text, "\n"+heading)
+			if idx < 0 {
+				t.Fatalf("%s 缺少 %s", name, heading)
+			}
+			if idx < last {
+				t.Fatalf("%s 的段落顺序不符合骨架：%s", name, heading)
+			}
+			last = idx
+		}
+	}
+}
+
 // TestSharedResourcesInjected 资源句柄说明只有一份：人格提示词统一引用 sharedResources。
 //
-// 展开后 `### 记忆与资料` 必须落在 `## 任务分流` 段内（属于任务分支），
+// 展开后 `### 记忆与资料` 必须落在 `## 任务分流` 之后（属于任务分支），
 // `## 资源句柄` 则是它之后的独立顶级节；共享文件里不掺运行时信息。
 func TestSharedResourcesInjected(t *testing.T) {
-	for _, name := range []string{"dialogueRole.md", "crystalRole.md"} {
+	for _, name := range []string{"lunarRole.md", "crystalRole.md"} {
 		data, err := Read(name)
 		if err != nil {
 			t.Fatalf("读取 %s 失败: %v", name, err)
@@ -64,7 +107,7 @@ func TestSharedResourcesInjected(t *testing.T) {
 		memoryIdx := strings.Index(text, "### 记忆与资料：`fetch_resources`")
 		handleIdx := strings.Index(text, "## 资源句柄")
 		if taskIdx < 0 || memoryIdx < taskIdx {
-			t.Fatalf("%s 的「### 记忆与资料」不在「## 任务分流」段内", name)
+			t.Fatalf("%s 的「### 记忆与资料」不在「## 任务分流」之后", name)
 		}
 		if handleIdx < memoryIdx {
 			t.Fatalf("%s 的「## 资源句柄」不在「### 记忆与资料」之后", name)

@@ -7,27 +7,27 @@ import (
 )
 
 // TestPgKeysSwitchScreens 覆盖：PgUp/PgDn 是「快速换页」——按侧栏顺序切屏，
-// 不需要先按 Esc 回主菜单。主菜单上按 PgDn 进入首屏，功能屏上按 PgUp/PgDn 前后切。
+// 启动即详情，PgDn/PgUp 直接前后切分页。
 func TestPgKeysSwitchScreens(t *testing.T) {
 	m := newAppModel()
 	m.width, m.height = 120, 40
 
 	model, _ := m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 	next := model.(appModel)
-	if next.screen != navigableScreens()[0] {
-		t.Fatalf("主菜单按 PgDn 应进入首屏 %d，实得 %d", navigableScreens()[0], next.screen)
+	if next.screen != navigableScreens()[1] {
+		t.Fatalf("推理实况按 PgDn 应进入下一屏 %d，实得 %d", navigableScreens()[1], next.screen)
 	}
 
 	model, _ = next.Update(tea.KeyMsg{Type: tea.KeyPgDown})
 	after := model.(appModel)
-	if after.screen != navigableScreens()[1] {
-		t.Fatalf("PgDn 应切到下一屏 %d，实得 %d", navigableScreens()[1], after.screen)
+	if after.screen != navigableScreens()[2] {
+		t.Fatalf("PgDn 应切到下一屏 %d，实得 %d", navigableScreens()[2], after.screen)
 	}
 
 	model, _ = after.Update(tea.KeyMsg{Type: tea.KeyPgUp})
 	back := model.(appModel)
-	if back.screen != navigableScreens()[0] {
-		t.Fatalf("PgUp 应切回上一屏 %d，实得 %d", navigableScreens()[0], back.screen)
+	if back.screen != navigableScreens()[1] {
+		t.Fatalf("PgUp 应切回上一屏 %d，实得 %d", navigableScreens()[1], back.screen)
 	}
 }
 

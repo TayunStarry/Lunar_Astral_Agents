@@ -30,7 +30,6 @@ func agentKeys(s agentState) []keyHint {
 		kh("t", expand),
 		kh("f", "跟随"),
 		kh("c", "中断并重试"),
-		kh("Esc", "返回"),
 	}
 }
 
@@ -42,7 +41,6 @@ func (m appModel) updateAgent(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
-			m.screen = screenMenu
 			return m, nil
 		case "t":
 			// 展开/收起思考：内容行数随之变化，回到跟随以显示最新内容
@@ -84,6 +82,34 @@ func (m appModel) viewAgent() string {
 	streamW, railW := agentStreamWidth(w)
 	turns := GetTurns()
 	inner := maxInt(20, streamW-4)
+
+	// 启动/空闲态：左栏显示一张「开始使用」引导，而不是留一片空白。
+	// 右栏仍保留状态与速度指标，页面因此不会因为「还没有调用」而显得空荡。
+	if len(turns) == 0 {
+		left := centerBlockV(m.agentWelcomeLines(inner), streamW, h)
+		body := left
+		if railW > 0 {
+			rail := m.agentStatusRail(railW, h, turns)
+			sep := ruleStyle.Render(" │ ")
+			body = make([]string, h)
+			for i := 0; i < h; i++ {
+				l, r := "", ""
+				if i < len(left) {
+					l = fitWidth(left[i], streamW)
+				} else {
+					l = fitWidth("", streamW)
+				}
+				if i < len(rail) {
+					r = fitWidth(rail[i], railW)
+				}
+				body[i] = l + sep + r
+			}
+		} else {
+			f.status = dimStyle.Render("等待首次推理")
+		}
+		return f.render(body)
+	}
+
 	turnGap, sectionGap := agentGapsFor(h)
 	lines := agentTurnLines(turns, inner, m.agent.expand, turnGap, sectionGap)
 	m.agent.total = len(lines)
@@ -93,7 +119,7 @@ func (m appModel) viewAgent() string {
 
 	body := win
 	if railW > 0 {
-		rail := m.agentStatusRail(railW, turns)
+		rail := m.agentStatusRail(railW, h, turns)
 		sep := ruleStyle.Render(" │ ")
 		body = make([]string, h)
 		for i := 0; i < h; i++ {
@@ -121,8 +147,8 @@ func (m appModel) viewAgent() string {
 // 数值按「侧栏 + 外框 + 左右两栏都还能读」反推，低于它时单栏更实用。
 const (
 	agentRailFrom = 84
-	agentRailMin  = 20
-	agentRailMax  = 24
+	agentRailMin  = 24
+	agentRailMax  = 32
 )
 
 // agentStreamWidth 构造实况屏分栏：返回正文宽度与右侧状态栏宽度（railW=0 表示不分栏）。
@@ -131,7 +157,7 @@ func agentStreamWidth(bodyW int) (streamW, railW int) {
 	if bodyW < agentRailFrom {
 		return bodyW, 0
 	}
-	railW = clampInt(bodyW/4, agentRailMin, agentRailMax)
+	railW = clampInt(bodyW/3, agentRailMin, agentRailMax)
 	streamW = bodyW - railW - 3
 	if streamW < 30 {
 		return bodyW, 0
@@ -140,14 +166,18 @@ func agentStreamWidth(bodyW int) (streamW, railW int) {
 }
 
 // agentStatusRail 右侧状态栏：轮次 / 本轮用时 / 平均用时 / 最大用时 /
-// 工具调用 / 当前模型 / 自动滚动。只留推理时真正要看的数字，
-// 正文区完整让给思考与输出。
-func (m appModel) agentStatusRail(width int, turns []*AgentTurn) []string {
+// 工具调用 / 当前模型 / 自动滚动，并在高度允许时追加「速度与命中」指标。
+// 推理实况承担速度、峰值与缓存命中率；运行实况只保留用量与系统参数。
+func (m appModel) agentStatusRail(width, height int, turns []*AgentTurn) []string {
 	tools := 0
-	current := "—"
 	for _, turn := range turns {
-		current = turn.Role
 		tools += len(turn.Tools)
+	}
+	// 「当前模型」只取最近一轮上报的实测模型名：没有上报时明确留空，
+	// 不拿角色标签或其他派生值顶替（角色说明的是谁在推理，不是哪个模型在推理）。
+	model := "—"
+	if n := len(turns); n > 0 && turns[n-1].Model != "" {
+		model = turns[n-1].Model
 	}
 
 	now := time.Now()
@@ -167,9 +197,12 @@ func (m appModel) agentStatusRail(width int, turns []*AgentTurn) []string {
 		scroll = warnStyle.Render("‖ 禁用")
 	}
 
-	// 标签列宽 10 列：四字标签（8 列）之后留 2 列间隔，标题与数值不再贴在一起
+	// 标签列宽 10 列：四字标签（8 列）之后留 2 列间隔，标题与数值不再贴在一起。
+	// 模型名长度不可控（primary_reasoning 这类标识比数值列宽得多），
+	// 因此标签独占一行、名字在下一行按侧栏宽度折行完整显示：
+	// 截断成 primary_reaso… 就分不清主模型与轻推理模型了。
 	const labelW = 10
-	return []string{
+	rows := []string{
 		sectionRule("状态", width),
 		"",
 		kvRow("轮次", fmt.Sprintf("%d", len(turns)), labelW),
@@ -177,9 +210,33 @@ func (m appModel) agentStatusRail(width int, turns []*AgentTurn) []string {
 		statusLabelValue("平均用时", avgText, avgStyle, labelW),
 		statusLabelValue("最大用时", maxText, maxStyle, labelW),
 		kvRow("工具调用", fmt.Sprintf("%d 次", tools), labelW),
-		kvRow("当前模型", current, labelW),
-		dimStyle.Render(fitWidth("自动滚动", labelW)) + scroll,
+		dimStyle.Render(fitWidth("当前模型", labelW)),
 	}
+	for _, l := range wrapPlain(model, maxInt(8, width-2)) {
+		rows = append(rows, labelStyle.Render("  "+l))
+	}
+
+	// 速度与命中率：只在高度足够时插入，优先保证「状态」与「自动滚动」可见。
+	// 指标按重要性排序，先显示命中率、输入 / 输出速度与耗时；KV 快照的
+	// 驻留与恢复情况接在后面——预算不够时先被裁掉的就是它。
+	metrics := statsSpeedRailRows(m.stats.snap.Stats)
+	if m.stats.snap.HasKV {
+		metrics = append(metrics, statsKVRows(m.stats.snap)...)
+	}
+	tail := dimStyle.Render(fitWidth("自动滚动", labelW)) + scroll
+	if budget := height - len(rows) - 1 - 2; budget >= 3 {
+		if budget < len(metrics) {
+			metrics = metrics[:budget]
+		}
+		rows = append(rows, "", sectionRule("速度与命中", width))
+		rows = append(rows, statsRailRows(width, metrics, 8)...)
+	}
+	// 「自动滚动」钉在栏底：指标不多时把剩余高度放在指标与底行之间，
+	// 而不是让底行浮在半空、下面再拖一条空白。
+	if pad := height - len(rows) - 2; pad > 0 {
+		rows = append(rows, make([]string, pad)...)
+	}
+	return append(rows, "", tail)
 }
 
 // durationStyle 用时按档位着色：绿（轻快）/ 蓝（偏慢）/ 黄（明显偏慢）/ 红（过慢）。
@@ -291,6 +348,65 @@ func agentGapsFor(bodyH int) (turnGap, sectionGap int) {
 // agentLines 构建实况内容行（历史轮次 + 进行中轮次）
 func (m appModel) agentLines(width int, expand bool, turnGap, sectionGap int) []string {
 	return agentTurnLines(GetTurns(), width, expand, turnGap, sectionGap)
+}
+
+// agentWelcomeLines 空闲态引导：告诉用户「去哪里发起、这里会看到什么」，
+// 并用两张小卡把启动状态与入口一起交代清楚，避免整幅正文只剩一句话。
+func (m appModel) agentWelcomeLines(w int) []string {
+	blockW := minInt(maxInt(38, w), 64)
+	head := []string{
+		"",
+		selectStyle.Render("✦ 等待第一次推理"),
+		"",
+		dimStyle.Render("在前端群聊发起一次对话后，"),
+		dimStyle.Render("这里会实时显示思考、工具与输出。"),
+		"",
+	}
+	head = padBlockTo(head, blockW)
+
+	if blockW < 56 {
+		head = append(head, hintStyle.Render("[2] 共享 · [3] 日志 · [4] 导出"))
+		return padBlockTo(head, blockW)
+	}
+
+	cardW := (blockW - 3) / 2
+	left := panel("快速入口", []string{
+		"  " + keyStyle.Render("[2]") + hintStyle.Render(" 共享与前端"),
+		"  " + keyStyle.Render("[3]") + hintStyle.Render(" 系统日志"),
+		"  " + keyStyle.Render("[4]") + hintStyle.Render(" 数据导出"),
+	}, cardW, 5)
+
+	online, known := frontendOnline(statusChat)
+	frontText, frontStyle := onlineBadge(online, known)
+	shareText, shareStyle := "○ 未启动", warnStyle
+	if m.proxy.running {
+		shareText, shareStyle = "● 运行中", okStyle
+	}
+	calls := m.stats.snap.Stats.Calls
+	modelText := "等待首次调用"
+	if calls > 0 {
+		modelText = fmt.Sprintf("已调用 %s 次", thousands(calls))
+	}
+	rightBody := []string{
+		"  " + dimStyle.Render(fitWidth("前端群聊", 10)) + frontStyle.Render(frontText),
+		"  " + dimStyle.Render(fitWidth("共享接入", 10)) + shareStyle.Render(shareText),
+		"  " + dimStyle.Render(fitWidth("模型", 10)) + valueStyle.Render(modelText),
+	}
+	right := panel("当前状态", rightBody, blockW-cardW-3, 5)
+	head = append(head, zipUneven(left, right, cardW, blockW-cardW-3, blockW)...)
+	return head
+}
+
+// padBlockTo 把每行补到同一宽度，供 centerBlockV 统一左对齐。
+func padBlockTo(lines []string, width int) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if d := dispWidth(l); d < width {
+			l += strings.Repeat(" ", width-d)
+		}
+		out[i] = l
+	}
+	return out
 }
 
 // agentTurnLines 按给定轮次构建实况内容行（渲染与状态栏共用同一份快照）

@@ -78,6 +78,10 @@ func sampleOnce() {
 		Goroutines:   runtime.NumGoroutine(),
 		Stats:        GetModelCallStats(),
 	}
+	kv, kvAgent, _, hasKV := GetKVCacheStats()
+	snap.HasKV = hasKV
+	snap.KV = kv
+	snap.KVAgent = kvAgent
 
 	statsMu.Lock()
 	latestStats = snap

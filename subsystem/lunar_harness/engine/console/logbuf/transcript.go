@@ -43,15 +43,15 @@ func BuildTranscript() TranscriptDump {
 		if t == nil {
 			continue
 		}
+		// 思考内容不进入导出：它只在 TUI 屏幕上的实况流里显示，
+		// 引擎内部过程不落盘、不对外提供。
 		item := TranscriptTurn{
 			Role:        t.Role,
 			Active:      t.Active,
 			StartedAt:   t.StartedAt.Format("2006-01-02 15:04:05.000"),
-			Thinking:    t.Thinking,
 			Content:     t.Content,
 			Tools:       t.Tools,
 			ToolCount:   len(t.Tools),
-			ThinkingLen: len(t.Thinking),
 			ContentLen:  len(t.Content),
 		}
 		if !t.FinishedAt.IsZero() {
@@ -62,7 +62,7 @@ func BuildTranscript() TranscriptDump {
 			item.Tools = []string{} // 显式空数组，便于 jq 直接 .tools[]
 		}
 		// 文本达到上限即认为发生过尾部截断（appendTurnText 只保留尾部）
-		item.Truncated = len(t.Thinking) >= info.TextCap || len(t.Content) >= info.TextCap
+		item.Truncated = len(t.Content) >= info.TextCap
 		out = append(out, item)
 	}
 
@@ -70,7 +70,8 @@ func BuildTranscript() TranscriptDump {
 		Kind:        "lunar-agent-transcript",
 		GeneratedAt: time.Now().Format(time.RFC3339),
 		Source:      "TUI 核心智能实况（模型调用轮次缓冲）",
-		Note: "思考/输出为未按界面摘要截断的全文；轮次与单轮文本均受环形上限约束，" +
+		Note: "输出为未按界面摘要截断的全文；轮次与单轮文本均受环形上限约束，" +
+			"思考内容只在 TUI 实况屏显示，不进入导出。" +
 			"created_total 与 dropped 反映累计与淘汰量，truncated 标记该轮是否只保留了尾部。",
 		HistoryCap: info.HistoryCap,
 		HistoryLen: info.HistoryLen,

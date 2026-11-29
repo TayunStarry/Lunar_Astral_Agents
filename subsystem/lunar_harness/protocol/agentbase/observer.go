@@ -3,7 +3,7 @@ package agentbase
 // observer.go 模型调用的实况推送与计量回调。
 //
 // 各智能体传入自己的角色标签（如「视觉理解」「文献解析」），控制台据此在同一块
-// 实况屏里区分来源；计量回调让 Go 侧智能体的模型调用一并进入「运行状态」统计。
+// 实况屏里区分来源；计量回调让 Go 侧智能体的模型调用一并进入「运行实况」统计。
 
 import (
 	"strings"
@@ -15,6 +15,8 @@ import (
 type Observer struct {
 	// Begin 实况开始
 	Begin func(role string)
+	// Model 本轮实际使用的模型名（解析端点后上报，实况屏据此显示「当前模型」）
+	Model func(role, model string)
 	// Delta 实况增量（kind: think/content）
 	Delta func(role, kind, text string)
 	// End 实况结束
@@ -23,8 +25,11 @@ type Observer struct {
 	Tool func(role, name, args string)
 	// ToolResult 工具结果登记（名称 + 三态 + 一句人话），与 Tool 成对出现；nil 时行为不变。
 	ToolResult func(role, name string, state ToolResultState, summary string)
-	// Meter 模型调用计量（promptGen 为预填充耗时，generation 为生成耗时）
-	Meter func(prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool)
+	// Meter 模型调用计量（agent 为该次调用的智能体标识，promptGen 为预填充耗时，
+	// generation 为生成耗时）
+	Meter func(agent string, prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool)
+	// KV 引擎 KV 前缀缓存的运行统计（仅进程内引擎回传时触发；agent 为该次调用的智能体标识）
+	KV func(agent string, stats KVCacheStats)
 }
 
 // ToolResultState 工具结果三态：只描述「动作是否有证据表明在桌面上生效」。
@@ -101,6 +106,16 @@ func observeBegin(role string) {
 	}
 }
 
+// observeModel 通知本轮实际使用的模型名
+func observeModel(role, model string) {
+	observerMu.Lock()
+	fn := observer.Model
+	observerMu.Unlock()
+	if fn != nil {
+		fn(role, model)
+	}
+}
+
 // observeDelta 通知实况增量（kind: think/content）
 func observeDelta(role, kind, text string) {
 	if strings.TrimSpace(text) == "" {
@@ -134,12 +149,18 @@ func observeEnd(role string) {
 	}
 }
 
-// reportModelCall 把一次调用计入「运行状态」的模型计量：
+// reportModelCall 把一次调用计入「运行实况」的模型计量：
 // 优先用服务端回传的真实 usage，缺失时按请求体与输出文本长度估算（标记 estimated）。
-func reportModelCall(requestBody []byte, reply Reply, elapsed time.Duration) {
+// agent 为该次调用的智能体标识，供调用频次统计与热点白名单自动维护使用。
+func reportModelCall(agent string, requestBody []byte, reply Reply, elapsed time.Duration) {
 	observerMu.Lock()
 	fn := observer.Meter
+	kvFn := observer.KV
 	observerMu.Unlock()
+	// KV 统计独立于 token 计量：没有 usage 的调用同样可能是缓存命中。
+	if kvFn != nil && reply.Usage != nil && reply.Usage.KV != nil {
+		kvFn(agent, *reply.Usage.KV)
+	}
 	if fn == nil {
 		return
 	}
@@ -162,7 +183,7 @@ func reportModelCall(requestBody []byte, reply Reply, elapsed time.Duration) {
 		if reply.Usage.PromptMS > 0 {
 			promptGen = time.Duration(reply.Usage.PromptMS * float64(time.Millisecond))
 		}
-		fn(reply.Usage.Prompt, reply.Usage.Completion, cached, promptGen, generation, false)
+		fn(agent, reply.Usage.Prompt, reply.Usage.Completion, cached, promptGen, generation, false)
 		return
 	}
 	completion := int64(utf8.RuneCountInString(StringOf(reply.Message.Content)) +
@@ -171,5 +192,5 @@ func reportModelCall(requestBody []byte, reply Reply, elapsed time.Duration) {
 		completion += int64(utf8.RuneCountInString(call.Function.Arguments))
 	}
 	prompt := int64(utf8.RuneCountInString(string(requestBody))) / 3
-	fn(prompt, completion, 0, 0, elapsed, true)
+	fn(agent, prompt, completion, 0, 0, elapsed, true)
 }

@@ -135,7 +135,6 @@ func (m appModel) updateDump(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
-			m.screen = screenMenu
 			return m, nil
 		case "backspace":
 			m.dump.keyBuf = ""
@@ -262,7 +261,6 @@ func dumpKeys(s dumpState) []keyHint {
 	return []keyHint{
 		kh("↑/↓", "选择"),
 		kh("Enter", "导出"),
-		kh("Esc", "返回"),
 	}
 }
 

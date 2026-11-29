@@ -1,10 +1,12 @@
 package life
 
-// steps.go 生活链每轮固定动作的顺序编排。
+// steps.go 生活体系每轮固定维护的顺序编排。
 //
-// 顺序硬编码为：结算愿望 → 更新心情 → 更新对他人态度 → 合并记忆待处理条目 → 模因剪裁。
-// 各动作彼此独立：任一步失败只记录失败并继续后续步骤，
-// 避免一次嵌入/数据库抖动同时丢掉本轮的愿望联动、心情、态度、记忆整理与表情包剪裁。
+// 顺序硬编码为：结算愿望 → 更新心情 → 更新对他人态度 → 整理记忆。
+// 各步彼此独立：任一步失败只记录并继续后续步骤，避免一次嵌入/数据库抖动
+// 同时丢掉本轮的愿望联动、心情、态度与记忆整理。
+//
+// 这里没有业务动作：看视频、发帖、创作、演绎都由人格在回合里用工具完成。
 
 import (
 	"context"
@@ -15,7 +17,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
-// runFixedSteps 按固定顺序执行五个固定动作，返回失败列表（调用方无需中断 Tick）。
+// runFixedSteps 按固定顺序执行四个维护动作，返回失败列表。
 func runFixedSteps(ctx context.Context) []error {
 	var failures []error
 	exec := func(name string, hook func(context.Context) error) {
@@ -30,17 +32,8 @@ func runFixedSteps(ctx context.Context) []error {
 	exec("结算愿望", wishStepHook)
 	exec("更新心情", moodStepHook)
 	exec("更新对他人态度", affectionStepHook)
-	exec("合并记忆待处理条目", memoryPendingStepHook)
-	exec("模因剪裁", memeTrimStepHook)
+	exec("整理记忆", memoryPendingStepHook)
 	return failures
-}
-
-// fixedStepActivity 固定五步结束后写入的状态文案：全部完成与部分失败分开表述。
-func fixedStepActivity(failures []error) string {
-	if len(failures) == 0 {
-		return "刚结算完愿望，整理完心情、对他人的态度和记忆，顺手剪裁了表情包"
-	}
-	return "想整理愿望、心情和记忆，但没整理完（" + truncateAtSentence(failures[0].Error(), activityReasonLimit) + "）"
 }
 
 // settleWishesStep 固定步骤一：把延期 / 临近 / 完成 / 逾期映射为心情偏移，
@@ -54,8 +47,7 @@ func settleWishesStep(_ context.Context) error {
 	return nil
 }
 
-// updateMoodStep 固定步骤二：用最近 5 轮对话更新心情。
-// 窗口未前移时跳过，避免生活续跑步骤重复调用嵌入服务。
+// updateMoodStep 固定步骤二：用最近若干轮对话更新心情。
 func updateMoodStep(ctx context.Context) error {
 	mu.Lock()
 	roundsHook := dialogueRoundsHook
@@ -67,7 +59,6 @@ func updateMoodStep(ctx context.Context) error {
 }
 
 // updateAffectionStep 固定步骤三：按「每个角色最近若干轮」逐人更新情感认知。
-// 窗口未前移的角色由引擎内部跳过，不会重复嵌入。
 func updateAffectionStep(ctx context.Context) error {
 	mu.Lock()
 	roundsHook := dialogueRoundsHook
@@ -79,16 +70,12 @@ func updateAffectionStep(ctx context.Context) error {
 	return err
 }
 
-// mergePendingMemories 固定步骤四：扫描全库聊天记录，把高相似记录合并成一条或多条。
-//
-// 没有可合并的相似组时立即返回，不产生模型调用；记忆整理不是可挑选事件，
-// 这里是它唯一的入口，每回合固定步骤只会调用一次。
+// mergePendingMemories 固定步骤四：扫描全库聊天记录，把高相似记录整理成一条或多条。
 func mergePendingMemories(ctx context.Context) error {
 	return memoryMergeRunHook(ctx)
 }
 
-// runMemoryBatches 复用 memory_event.go 的 memoryRun 实现跑完整理：
-// 模型给出合并结果后，用引擎替换接口一次性替换整组旧记录。
+// runMemoryBatches 跑完整整理：模型给出合并结果后，用引擎替换接口一次性替换整组旧记录。
 func runMemoryBatches(ctx context.Context) error {
 	run := &memoryRun{}
 	if err := run.Start(ctx, Env{}); err != nil {
@@ -103,15 +90,6 @@ func runMemoryBatches(ctx context.Context) error {
 			return err
 		}
 		if step.Done {
-			if step.Record != "" {
-				mu.Lock()
-				if state.LastRecords == nil {
-					state.LastRecords = map[string]string{}
-				}
-				state.LastRecords["memory"] = step.Record
-				saveStateLocked()
-				mu.Unlock()
-			}
 			return nil
 		}
 	}

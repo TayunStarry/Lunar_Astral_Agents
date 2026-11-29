@@ -72,7 +72,7 @@ const (
 	// veryLongSegmentSeconds 超长切片直接取最高档的时长阈值（秒）
 	veryLongSegmentSeconds = 300.0
 	// MaxMediaWidth 采样帧的最大长边（像素，宽或高均受限）。
-	// llama-server 的多模态批处理要求非因果注意力块整体落入单个 ubatch，
+	// 月枢引擎的多模态批处理要求非因果注意力块整体落入单个 ubatch，
 	// 高分辨率单帧的视觉 token 数会超出 n_ubatch 上限；长边压到 640px 后每帧落在安全范围。
 	MaxMediaWidth = 640
 	// minFrameInterval 相邻采样点的最小间隔（秒）。

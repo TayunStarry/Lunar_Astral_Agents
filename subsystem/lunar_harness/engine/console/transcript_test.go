@@ -45,11 +45,19 @@ func TestBuildTranscriptCapturesTurns(t *testing.T) {
 	if turn.Active {
 		t.Fatal("已结束的轮次不应标记为进行中")
 	}
-	if turn.Thinking != "先看图，再回答" {
-		t.Fatalf("思考内容错误: %q", turn.Thinking)
-	}
 	if turn.Content != "这是回答" {
 		t.Fatalf("输出内容错误: %q", turn.Content)
+	}
+	// 思考只在 TUI 实况屏显示，不得出现在任何导出里。
+	text, err := BuildTranscriptJSON()
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	if strings.Contains(text, "先看图") {
+		t.Fatalf("思考内容被导出：\n%s", text)
+	}
+	if md, _ := logbuf.BuildTranscriptMD(); strings.Contains(md, "先看图") {
+		t.Fatalf("思考内容被导出到 Markdown:\n%s", md)
 	}
 	if turn.ToolCount != 1 || len(turn.Tools) != 1 || !strings.HasPrefix(turn.Tools[0], "list_images") {
 		t.Fatalf("工具调用记录错误: %#v", turn.Tools)

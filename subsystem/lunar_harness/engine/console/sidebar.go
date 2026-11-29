@@ -4,15 +4,11 @@ import "strings"
 
 // ==== 侧边导航栏（nav rail）====
 //
-// 为什么要有它：早期界面是「主菜单 → 功能屏 → Esc 返回」两级结构，用户在功能屏里
-// 看不到自己处在整个程序的什么位置，也不知道还有哪些屏，只能记住快捷键或退回主菜单。
-// 主流终端程序（lazygit / k9s / yazi）都用常驻侧栏解决这件事：**位置与入口同时可见**。
-//
-// 两条刻意的取舍：
-//   - 只在 **非主菜单屏**且足够宽时出现：主菜单本身就是导航，再放侧栏是重复；
-//     窄终端（<navShowFrom）收起侧栏，避免把内容区挤到不可用。
+// 主菜单层已删除：启动即进入详情页，左侧目录成为唯一导航。
+// 两条刻意取舍：
+//   - 窄终端（<navShowFrom）收起侧栏，避免把内容区挤到不可用；
 //   - 条目一律来自 menuItems（快捷键、标题、分组、目标屏都在那张表里），
-//     侧栏因此不会与主菜单、帮助页漂移。
+//     侧栏因此不会与帮助页、数字直达漂移。
 //
 // 侧栏不画自己的外框：它嵌在外框里，右侧用一条竖线分隔（见 layout.go 的 frame.render）。
 
@@ -39,9 +35,10 @@ type navRow struct {
 	group string
 }
 
-// navVisible 当前是否显示侧栏
+// navVisible 当前是否显示侧栏。主菜单层已删除，侧栏是唯一目录，
+// 只有帮助页和过窄/过矮终端才收起。
 func (m appModel) navVisible() bool {
-	if m.help || m.screen == screenMenu {
+	if m.help {
 		return false
 	}
 	if m.width < navShowFrom || m.height < navMinHeight {
@@ -85,7 +82,7 @@ func navRows() []navRow {
 	return rows
 }
 
-// menuIndexOf 目标屏在主菜单表里的下标（未命中返回 -1）
+// menuIndexOf 目标屏在侧栏条目表里的下标（未命中返回 -1）
 func menuIndexOf(id screenID) int {
 	for i, it := range menuItems {
 		if it.screen == id && id != screenMenu {
@@ -95,7 +92,7 @@ func menuIndexOf(id screenID) int {
 	return -1
 }
 
-// screenGroup 当前屏所属分组（面包屑用；主菜单无分组）
+// screenGroup 当前屏所属分组（面包屑用）
 func (m appModel) screenGroup() string {
 	if i := menuIndexOf(m.screen); i >= 0 {
 		return menuItems[i].group
@@ -104,9 +101,6 @@ func (m appModel) screenGroup() string {
 }
 
 // navLines 渲染恰好 h 行的侧栏内容。
-//
-// 高度不足时不是简单截断，而是**围绕当前屏开窗**：当前位置永远可见——
-// 侧栏若把「我在哪」滚掉了，它的存在意义就没了。
 func (m appModel) navLines(w, h int) []string {
 	if w <= 0 || h <= 0 {
 		return nil

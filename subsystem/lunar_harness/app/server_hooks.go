@@ -3,7 +3,7 @@ package app
 // server_hooks.go 装配层向 HTTP 层注入跨层能力。
 //
 // server 只声明函数变量（见 server/variable.go），由这里把编排层与智能体实现接上，
-// 保证 HTTP 层不 import chain/* 与 agents/Responder。
+// 保证 HTTP 层不 import chain/* 与 agents/*。
 
 import (
 	"bytes"
@@ -11,26 +11,31 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
-	"LunarSubsystem/LunarHarness/agents/MemoryCondenser"
-	"LunarSubsystem/LunarHarness/agents/Responder"
-	"LunarSubsystem/LunarHarness/chain/storyboard"
-	"LunarSubsystem/LunarHarness/chain/thinking"
+	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
+	"LunarSubsystem/LunarHarness/agents/Storyboard"
+	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/persistence/httpapi"
+	selenodeapi "LunarSubsystem/LunarHarness/engine/selenode/httpapi"
 	"LunarSubsystem/LunarHarness/server"
 )
 
 // wireServerHooks 在 server.Start 之前完成全部注入。
 func wireServerHooks() {
-	server.MessageBatchHandlerFunc = thinking.MessageBatchHandler
-	server.VisionReadFunc = thinking.VisionReadBlob
-	server.AgentPendingFunc = Responder.Pending
-	server.AgentEnqueueFunc = enqueueExternalAgent
-	server.AgentPrepareMessagesFunc = prepareAgentMessages
-	// 记忆库精简入口：前端只提交原文与上限，精简提示词与模型调用都在后端完成。
+	server.MessageBatchHandlerFunc = persona.MessageBatchHandler
+	server.VisionReadFunc = persona.VisionReadBlob
+	// 外部推理端点由月枢模块内置（selenode/httpapi 直驱 transport），
+	// 这里只接线多模态消息信封预处理，避免端点绕过声明校验。
+	selenodeapi.PrepareMessagesFunc = prepareAgentMessages
+	// 记忆库精简入口：前端只提交原文与上限；精简或拆分由记忆整理智能体决定。
 	httpapi.CondenseMemoryFunc = func(ctx context.Context, text string, limit int) (string, error) {
-		return MemoryCondenser.Condense(ctx, MemoryCondenser.Request{Text: text, Limit: limit})
+		entries, err := MemoryOrganizer.Fit(ctx, text, limit)
+		if err != nil {
+			return "", err
+		}
+		return strings.Join(entries, "\n"), nil
 	}
 	// 资源库创作入口：HTTP 层只收参，规划执行由创作链完成。
 	server.LibraryCreationSubmitFunc = submitLibraryCreation
@@ -49,7 +54,7 @@ func wireServerHooks() {
 
 // submitLibraryStoryboard 把资源库请求转成演绎任务。
 func submitLibraryStoryboard(req server.LibraryStoryboardRequest) (server.LibraryStoryboardTask, error) {
-	view, err := storyboard.SubmitTask(storyboard.SubmitRequest{
+	view, err := Storyboard.SubmitTask(Storyboard.SubmitRequest{
 		Text:           req.Text,
 		Handle:         req.Handle,
 		Title:          req.Title,
@@ -62,7 +67,7 @@ func submitLibraryStoryboard(req server.LibraryStoryboardRequest) (server.Librar
 
 // libraryStoryboardStatus 查询单个演绎任务。
 func libraryStoryboardStatus(taskID string) (server.LibraryStoryboardTask, bool) {
-	view, ok := storyboard.TaskStatus(taskID)
+	view, ok := Storyboard.TaskStatus(taskID)
 	if !ok {
 		return server.LibraryStoryboardTask{}, false
 	}
@@ -71,7 +76,7 @@ func libraryStoryboardStatus(taskID string) (server.LibraryStoryboardTask, bool)
 
 // libraryStoryboardList 查询最近演绎任务。
 func libraryStoryboardList(limit int) []server.LibraryStoryboardTask {
-	views := storyboard.TaskList(limit)
+	views := Storyboard.TaskList(limit)
 	out := make([]server.LibraryStoryboardTask, 0, len(views))
 	for _, view := range views {
 		out = append(out, toLibraryStoryboardTask(view))
@@ -81,9 +86,9 @@ func libraryStoryboardList(limit int) []server.LibraryStoryboardTask {
 
 // confirmLibraryStoryboard 把审查稿转成演绎链的确认请求。
 func confirmLibraryStoryboard(taskID, title string, shots []server.LibraryStoryboardShotInput) (server.LibraryStoryboardTask, error) {
-	input := make([]storyboard.ReviewShot, 0, len(shots))
+	input := make([]Storyboard.ReviewShot, 0, len(shots))
 	for _, shot := range shots {
-		input = append(input, storyboard.ReviewShot{
+		input = append(input, Storyboard.ReviewShot{
 			Index:     shot.Index,
 			Act:       shot.Act,
 			Scene:     shot.Scene,
@@ -93,30 +98,30 @@ func confirmLibraryStoryboard(taskID, title string, shots []server.LibraryStoryb
 			Ratio:     shot.Ratio,
 		})
 	}
-	view, err := storyboard.ConfirmTask(taskID, title, input)
+	view, err := Storyboard.ConfirmTask(taskID, title, input)
 	return toLibraryStoryboardTask(view), err
 }
 
 // pauseLibraryStoryboard 暂停演绎任务。
 func pauseLibraryStoryboard(taskID string) (server.LibraryStoryboardTask, error) {
-	view, err := storyboard.PauseTask(taskID)
+	view, err := Storyboard.PauseTask(taskID)
 	return toLibraryStoryboardTask(view), err
 }
 
 // resumeLibraryStoryboard 继续已暂停的演绎任务。
 func resumeLibraryStoryboard(taskID string) (server.LibraryStoryboardTask, error) {
-	view, err := storyboard.ResumeTask(taskID)
+	view, err := Storyboard.ResumeTask(taskID)
 	return toLibraryStoryboardTask(view), err
 }
 
 // cancelLibraryStoryboard 终止演绎任务。
 func cancelLibraryStoryboard(taskID, reason string) (server.LibraryStoryboardTask, error) {
-	view, err := storyboard.CancelTask(taskID, reason)
+	view, err := Storyboard.CancelTask(taskID, reason)
 	return toLibraryStoryboardTask(view), err
 }
 
 // toLibraryStoryboardTask 把演绎链任务视图映射为 HTTP 层结构。
-func toLibraryStoryboardTask(view storyboard.TaskView) server.LibraryStoryboardTask {
+func toLibraryStoryboardTask(view Storyboard.TaskView) server.LibraryStoryboardTask {
 	return server.LibraryStoryboardTask{
 		TaskID:    view.TaskID,
 		Status:    view.Status,
@@ -143,7 +148,7 @@ func toLibraryStoryboardTask(view storyboard.TaskView) server.LibraryStoryboardT
 }
 
 // toLibraryStoryboardShots 映射镜头列表；空列表保持为空，避免推送出现多余的空数组。
-func toLibraryStoryboardShots(source []storyboard.ShotView) []server.LibraryStoryboardShot {
+func toLibraryStoryboardShots(source []Storyboard.ShotView) []server.LibraryStoryboardShot {
 	if len(source) == 0 {
 		return nil
 	}
@@ -198,11 +203,11 @@ func prepareAgentMessages(raw json.RawMessage) (json.RawMessage, error) {
 	if !hasMedia {
 		return raw, nil
 	}
-	var messages []thinking.PostMessage
+	var messages []persona.PostMessage
 	if err := json.Unmarshal(raw, &messages); err != nil {
 		return nil, fmt.Errorf("messages 解析失败: %v", err)
 	}
-	converted, err := json.Marshal(thinking.ResourcesConversionHandle(messages))
+	converted, err := json.Marshal(persona.ResourcesConversionHandle(messages))
 	if err != nil {
 		return nil, fmt.Errorf("messages 清洗失败: %v", err)
 	}
@@ -268,33 +273,4 @@ func messageHasEnvelope(content json.RawMessage) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// enqueueExternalAgent 把 server 的排队请求适配为响应者智能体的入队请求，
-// 并把异步回执转回 HTTP 层使用的结构（两者字段一致，仅类型不同）。
-func enqueueExternalAgent(req *server.AgentRequest) error {
-	inner := &Responder.Request{
-		Messages: req.Messages,
-		Params:   req.Params,
-		Reply:    make(chan Responder.Result, 1),
-	}
-	if err := Responder.Enqueue(inner); err != nil {
-		return err
-	}
-	go func() {
-		result := <-inner.Reply
-		converted := server.AgentResult{
-			Content:      result.Content,
-			Reasoning:    result.Reasoning,
-			ToolCalls:    result.ToolCalls,
-			FinishReason: result.FinishReason,
-			Err:          result.Err,
-		}
-		// 请求超时后 handler 已返回，此时丢弃结果即可（缓冲为 1，正常路径不会阻塞）
-		select {
-		case req.Reply <- converted:
-		default:
-		}
-	}()
-	return nil
 }

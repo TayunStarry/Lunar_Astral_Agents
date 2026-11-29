@@ -4,7 +4,7 @@ import "testing"
 
 // TestRouteLogRecordSeparatesMediaFromDraw 钉住日志路由边界：
 // 视频抽帧/关键帧/图片缩放（MediaAnalysis）不得进入绘图屏，
-// 绘图屏只接收 sd.cpp 绘图链路（MultimodalAnalysis）。
+// 绘图屏只接收月枢图像引擎的绘图链路（MultimodalAnalysis）。
 func TestRouteLogRecordSeparatesMediaFromDraw(t *testing.T) {
 	ClearLogs(SourceRaw)
 	ClearLogs(SourceDraw)
@@ -21,7 +21,7 @@ func TestRouteLogRecordSeparatesMediaFromDraw(t *testing.T) {
 		t.Fatalf("视频切片日志仍应进入原始日志，实际 %d 条", len(got))
 	}
 
-	routeLogRecord("INFO", "MultimodalAnalysis", "", "sd.cpp 采样 10/20")
+	routeLogRecord("INFO", "MultimodalAnalysis", "", "Selenode 采样 10/20")
 	if got := GetLogs(SourceDraw); len(got) != 1 {
 		t.Fatalf("绘图模块日志应进入绘图屏，实际 %d 条", len(got))
 	}
@@ -51,10 +51,10 @@ func TestRouteLogRecordCategories(t *testing.T) {
 		t.Fatalf("生活系统相关模块日志应全部进入「生活」，实际 %d 条", len(got))
 	}
 
-	for _, module := range []string{"TickLoop", "通用应答", "AgentEndpoint"} {
+	for _, module := range []string{"TickLoop", "AgentEndpoint"} {
 		routeLogRecord("INFO", module, "", module+" 输出")
 	}
-	if got := GetLogs(SourceLogistics); len(got) != 3 {
+	if got := GetLogs(SourceLogistics); len(got) != 2 {
 		t.Fatalf("后勤系统相关模块日志应全部进入「后勤」，实际 %d 条", len(got))
 	}
 

@@ -10,8 +10,8 @@ import "strings"
 
 // EditableConfigNames 可被前端 / 智能体读取与写回的配置文件名（不含扩展名）。
 var EditableConfigNames = []string{
-	"general", "archive", "layout", "labels",
-	"bilibili", "forum", "napcat", "user", "release",
+	"general", "layout", "labels",
+	"bilibili", "forum", "napcat", "user",
 }
 
 // IsEditableConfig 判断配置名是否在白名单内。
@@ -36,14 +36,12 @@ func trimConfigName(name string) string {
 // defaultTemplates 默认配置文件内容（缺失时原样写入）。
 var defaultTemplates = map[string]string{
 	"general":  generalTemplate,
-	"archive":  archiveTemplate,
 	"layout":   "[]\n",
 	"labels":   labelsTemplate,
 	"bilibili": bilibiliTemplate,
 	"forum":    forumTemplate,
 	"napcat":   napcatTemplate,
 	"user":     userTemplate,
-	"release":  releaseTemplate,
 	"remote":   remoteTemplate,
 }
 
@@ -98,44 +96,6 @@ web_search:
   text_total_chars: 60000
 `
 
-const archiveTemplate = `archive:
-  - ./local_data/package/archive/7z.exe
-  - C:/Program Files/7-Zip/7z.exe
-  - C:/Program Files (x86)/7-Zip/7z.exe
-exclude:
-  - "*.log"
-  - "*.tmp"
-  - "*.bak"
-  - "*.7z"
-  - ".git/"
-  - "node_modules/"
-  - "__pycache__/"
-  - "*.pyc"
-  - "*.pyo"
-  - "*.egg-info/"
-  - "dist/"
-  - "build/"
-  - ".DS_Store"
-  - "*.ts"
-  - "*.go"
-exclude_dirs_with:
-  - metadata.json
-import:
-  - Lunar_Astral_Agents.exe
-  - Lunar_Update_Applier.exe
-  - local_data/config/archive.yaml
-  - local_data/config/labels.yaml
-  - local_data/config/general.yaml
-  - local_data/config/models.yaml
-  - local_data/multimedia/background
-  - local_data/package
-  - local_data/audios
-  - local_data/models
-level: 5
-output: ./local_data/archive/Lunar-Astral-Agents-Release
-size: 2048
-`
-
 const labelsTemplate = `models: 模型配置
 server: 服务器配置
 agent: 智能体配置
@@ -145,7 +105,6 @@ bridging: QQ 桥接配置
 tts: 语音合成配置
 web_search: 网络搜索配置
 client: 前端显示配置
-release: Gitee 发布配置
 developer: 开发者模式
 allow_lan: 允许局域网访问
 image_input: 静态图思维链形态(url/base64)
@@ -184,7 +143,8 @@ target_dir: 程序根目录
 package_dir: LTPX 包根目录
 `
 
-const bilibiliTemplate = `preference_keywords:
+const bilibiliTemplate = `allow_publish: false
+preference_keywords:
   - AI
   - 人工智能
   - Qwen
@@ -236,25 +196,6 @@ avatars:
   version: 1
 desktoppet:
   size: 0
-`
-
-const releaseTemplate = `backup_keep: 3
-exclude: []
-exclude_dirs_with:
-  - metadata.json
-gitee_owner: null
-gitee_repo: null
-gitee_token: null
-include:
-  - local_data/references
-  - local_data/engine
-pack_level: 5
-pack_size_mb: 95
-package_dir: null
-program_files: []
-restart_args: []
-seven_zip: null
-target_dir: "."
 `
 
 const remoteTemplate = `remote_bridge_key: null

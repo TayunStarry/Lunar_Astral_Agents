@@ -22,9 +22,14 @@ import (
 	"sync"
 	"time"
 
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"LunarSubsystem/LunarHarness/protocol/loopguard"
 	"LunarSubsystem/LunarHarness/protocol/modellease"
 )
+
+// personaCachePriority 两位人格智能体快照的保留优先级：数值越大越晚被换出，
+// 与原生 KvPrefixCache 的 priority 口径一致（其它智能体默认 0）。
+const personaCachePriority = 2
 
 // resolveModel 解析模型端点（仅首次调用）。
 //
@@ -107,6 +112,9 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 	if override := strings.TrimSpace(req.Model); override != "" {
 		name = override
 	}
+	// 模型名是实测值：端点解析完成后立刻登记到本轮，实况屏「当前模型」据此显示，
+	// 不再拿角色标签顶替（角色只说明是谁在推理，不是哪个模型在推理）。
+	observeModel(role, name)
 	payload := map[string]any{
 		"model":    name,
 		"messages": req.Messages,
@@ -141,24 +149,23 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 		}
 		payload[key] = value
 	}
-	// 原生引擎按智能体标识复用完整上下文 KV 快照（提示词 + 已生成 token）：
-	// 智能体互调时各自持有一份快照，返回后可从中断处继续；模型卸载时快照寄存，
-	// 切回同一模型仍能恢复。远程 HTTP 端点不下发未知字段。
+	// 原生引擎按智能体标识复用完整上下文 KV 快照：每一次模型调用都带稳定的 cache_key，
+	// 引擎自己按最长公共前缀决定复用到哪——可能是「系统提示词 + 工具」这一段，
+	// 也可能连整段历史一起复用；只从分叉处续算。智能体互调时各自持有一份快照，
+	// 返回后可从中断处继续；模型卸载时快照寄存，切回同一模型仍能恢复。
+	// 远程 HTTP 端点不下发未知字段。
 	if NativeChatEnabled() {
-		key := strings.TrimSpace(req.Agent)
-		if key == "" {
-			key = role
-		}
+		key := agentKey(req, role)
 		// 进程内调用不经过 payload/body，cache_key 必须随 Extra 一并交给原生实现。
 		extra := make(map[string]any, len(req.Extra)+1)
 		for k, v := range req.Extra {
 			extra[k] = v
 		}
 		extra["cache_key"] = key
-		// 人格智能体（琉璃 crystal / 月华 dialogue）的上下文最优先保留：
-		// 缓存预算不足时先换出其它智能体的快照，人格快照留在最后。
-		if key == "crystal" || key == "dialogue" {
-			extra["cache_priority"] = 2
+		// 两位人格智能体（月华 dialogue / 琉璃 crystal）的快照保留优先级最高：
+		// 跨轮缓存可用余额耗尽时先换出其它智能体，这两份留到最后。
+		if agentinfo.IsPersonaAgent(key) {
+			extra["cache_priority"] = personaCachePriority
 		}
 		req.Extra = extra
 	}
@@ -259,7 +266,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 		if req.ReportTools {
 			reportToolCalls(role, reply.ToolCalls)
 		}
-		reportReplyCall(body, reply, time.Since(attemptStart))
+		reportReplyCall(agentKey(req, role), body, reply, time.Since(attemptStart))
 		return reply, false, nil
 	}
 
@@ -273,7 +280,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 	if req.ReportTools {
 		reportToolCalls(role, reply.ToolCalls)
 	}
-	reportReplyCall(body, reply, time.Since(attemptStart))
+	reportReplyCall(agentKey(req, role), body, reply, time.Since(attemptStart))
 	return reply, false, nil
 }
 
@@ -546,9 +553,20 @@ func buildWholeReply(completion wholeResponse, role string, req StreamRequest) (
 	}, nil
 }
 
-// reportReplyCall 把一次调用计入「运行状态」的模型计量。
-func reportReplyCall(requestBody []byte, reply Reply, elapsed time.Duration) {
-	reportModelCall(requestBody, reply, elapsed)
+// agentKey 本次调用的智能体标识（即原生引擎的 cache_key）。
+// 未声明时回落到角色标签：两者必须同一处推导，否则「计入缓存的 key」与
+// 「计量统计用的 key」会出现两套名字，热点白名单永远对不上。
+func agentKey(req StreamRequest, role string) string {
+	key := strings.TrimSpace(req.Agent)
+	if key == "" {
+		key = role
+	}
+	return key
+}
+
+// reportReplyCall 把一次调用计入「运行实况」的模型计量与 KV 缓存统计。
+func reportReplyCall(agent string, requestBody []byte, reply Reply, elapsed time.Duration) {
+	reportModelCall(agent, requestBody, reply, elapsed)
 }
 
 // reportToolCalls 把工具调用登记到推理实况（由装配层注入的 Observer.Tool 消费）。

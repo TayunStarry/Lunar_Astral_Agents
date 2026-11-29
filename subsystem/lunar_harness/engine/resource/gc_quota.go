@@ -4,7 +4,8 @@ package resource
 //
 // 这里刻意只回收「归档私有副本」（blob_owned = 1），并且：
 //   - 有文本描述的句柄只降级为 lost，不删除句柄；
-//   - 无文本描述的句柄按 GC 表 1 规则移出主表并进入空闲池。
+//   - 无文本描述的句柄按 GC 表 1 规则移出主表并进入空闲池；
+//   - 实体被其它在册句柄共用时不回收，避免留下指向空文件的 active 句柄。
 
 import "os"
 
@@ -40,6 +41,11 @@ func (d *store) runQuotaGCLocked() int {
 			}
 			abs := localAbs(res.BlobPath)
 			if _, statErr := os.Stat(abs); statErr != nil {
+				continue
+			}
+			// 实体被别的在册句柄共用时不能删：删了那些句柄仍在 active，
+			// 视觉读取会一直 404，甚至让整轮模型调用失败。
+			if shared, sharedErr := d.blobSharedLocked(res); sharedErr != nil || shared {
 				continue
 			}
 			if err := os.Remove(abs); err != nil {

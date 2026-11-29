@@ -73,7 +73,6 @@ func (s toolsState) toolCount() int {
 func toolsKeys() []keyHint {
 	return []keyHint{
 		kh("↑/↓", "选择"),
-		kh("Esc", "返回"),
 	}
 }
 
@@ -88,7 +87,6 @@ func (m appModel) updateTools(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
-		m.screen = screenMenu
 		return m, nil
 	case "up", "k":
 		m.tools.index = listMove(m.tools.index, -1, len(entries), true)

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"LunarSubsystem/LunarHarness/engine/config"
 )
 
 // writeRootImage 在多媒体根目录写入一张最小 PNG，返回相对路径
@@ -18,6 +20,28 @@ func writeRootImage(t *testing.T, root, name string) string {
 		0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04,
 		0x08, 0x02, 0x00, 0x00, 0x00,
 	}
+	rel := "multimedia/" + name
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
+		t.Fatalf("创建目录失败: %v", err)
+	}
+	if err := os.WriteFile(abs, png, 0644); err != nil {
+		t.Fatalf("写入图片失败: %v", err)
+	}
+	return rel
+}
+
+// writeUniqueImage 写入内容互不相同的多媒体根目录图片，返回相对路径。
+// 内容寻址会按字节判重，构造「多句柄共用实体」时两文件必须不同。
+func writeUniqueImage(t *testing.T, root, name string, tail byte) string {
+	t.Helper()
+	png := []byte{
+		0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+		0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04,
+		0x08, 0x02, 0x00, 0x00, 0x00,
+	}
+	png = append(png, tail)
 	rel := "multimedia/" + name
 	abs := filepath.Join(root, filepath.FromSlash(rel))
 	if err := os.MkdirAll(filepath.Dir(abs), 0755); err != nil {
@@ -282,5 +306,61 @@ func TestGC_AvatarDirOutOfScope(t *testing.T) {
 	routed, _ := RouteStorageReader("avatars/0123456789abcdef.png", bytes.NewReader([]byte{0x89, 'P', 'N', 'G'}))
 	if routed != "avatars/0123456789abcdef.png" {
 		t.Fatalf("头像目录上传不应被改写，实际: %s", routed)
+	}
+}
+
+// TestQuotaGCKeepsSharedBlob 同一实体被多个句柄共用时，配额回收不能删它。
+// 删掉共用实体会让仍在册的句柄指向空文件，后续视觉读取一直 404，
+// 整轮模型调用都会失败。
+func TestQuotaGCKeepsSharedBlob(t *testing.T) {
+	tmp := setupArchiveTest(t)
+	// 两份内容不同，登记后各自有独立的实体路径
+	relA := writeUniqueImage(t, tmp, "shared-a.png", 1)
+	relB := writeUniqueImage(t, tmp, "shared-b.png", 2)
+	if err := SyncStorageHandles(); err != nil {
+		t.Fatalf("同步失败: %v", err)
+	}
+	first, ok := ForPath(relA)
+	if !ok {
+		t.Fatal("第一张图未登记")
+	}
+	second, ok := ForPath(relB)
+	if !ok {
+		t.Fatal("第二张图未登记")
+	}
+	if first.BlobPath == second.BlobPath {
+		t.Fatalf("两张图应各自占一份实体，实际都是 %s", first.BlobPath)
+	}
+	// 让第二个句柄共用第一份实体：同一份字节被登记两次时就会出现这种布局
+	result, err := archiveDB.db.Exec(`UPDATE url_master SET blob_path = ? WHERE blob_path = ?`,
+		first.BlobPath, second.BlobPath)
+	if err != nil {
+		t.Fatalf("构造共用实体失败: %v", err)
+	}
+	if affected, _ := result.RowsAffected(); affected != 1 {
+		t.Fatalf("应恰好改写 1 行，实际 %d", affected)
+	}
+	// 配额回收只处理归档自有副本，且总量要超过配额才会启动
+	if _, err := archiveDB.db.Exec(`UPDATE url_master SET blob_owned = 1, size_bytes = ?`,
+		int64(2)<<20); err != nil {
+		t.Fatalf("调整回收前提失败: %v", err)
+	}
+	origQuota := config.ArchiveQuotaMB
+	config.ArchiveQuotaMB = 1
+	t.Cleanup(func() { config.ArchiveQuotaMB = origQuota })
+
+	if err := RunQuotaGC(); err != nil {
+		t.Fatalf("配额回收失败: %v", err)
+	}
+	if _, err := os.Stat(localAbs(first.BlobPath)); err != nil {
+		t.Fatalf("共用实体不应被删除: %v", err)
+	}
+	var active int
+	if err := archiveDB.db.QueryRow(`SELECT COUNT(*) FROM url_master WHERE blob_path = ? AND state = ?`,
+		first.BlobPath, StateActive).Scan(&active); err != nil {
+		t.Fatalf("统计失败: %v", err)
+	}
+	if active != 2 {
+		t.Fatalf("共用实体的两个句柄都应保持 active，实际 %d", active)
 	}
 }

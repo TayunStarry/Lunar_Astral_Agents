@@ -2,12 +2,33 @@ package resource
 
 // gc.go 配额回收与目录统计的查询原语（GC 判据 / 运维视图）
 
+import "strings"
+
 // totalActiveBytes 统计 state=active 且已绑定句柄的资源总体积
 func (d *store) totalActiveBytes() (int64, error) {
 	var total int64
 	err := d.db.QueryRow(`SELECT COALESCE(SUM(size_bytes),0) FROM url_master
 		WHERE state = ? AND bound_handle <> ''`, StateActive).Scan(&total)
 	return total, err
+}
+
+// blobSharedLocked 同一份实体是否还被其它在册句柄引用。
+//
+// 内容寻址让多个句柄可能指向同一个 blob_path（同一份字节登记过两次时尤其常见）。
+// 删除实体等于让仍在册的句柄立刻指向空文件，后续视觉读取就是 404，
+// 因此配额回收只在「没有别的句柄还引用它」时才动手。
+func (d *store) blobSharedLocked(res Resource) (bool, error) {
+	if strings.TrimSpace(res.BlobPath) == "" {
+		return false, nil
+	}
+	var count int
+	err := d.db.QueryRow(`SELECT COUNT(*) FROM url_master
+		WHERE blob_path = ? AND id <> ? AND state = ? AND bound_handle <> ''`,
+		res.BlobPath, res.ID, StateActive).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // collectCandidates 取指定保留等级的回收候选：active，按 used_at 升序（最久未用优先）

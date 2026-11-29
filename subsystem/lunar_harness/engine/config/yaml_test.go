@@ -49,7 +49,7 @@ func TestEnsureConfigFiles(t *testing.T) {
 	if err := EnsureConfigFiles(dir); err != nil {
 		t.Fatalf("补齐配置文件失败: %v", err)
 	}
-	for _, name := range []string{"general", "archive", "labels", "layout", "bilibili", "forum", "napcat", "user", "release"} {
+	for _, name := range []string{"general", "labels", "layout", "bilibili", "forum", "napcat", "user"} {
 		if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err != nil {
 			t.Fatalf("缺少默认配置文件 %s.yaml: %v", name, err)
 		}
@@ -95,6 +95,37 @@ func TestEnsureConfigFiles(t *testing.T) {
 	}
 	if !containsKey(jsonDoc, "loop_similarity") {
 		t.Fatal("缺失配置项 loop_similarity 未被补齐")
+	}
+}
+
+// TestDescribeConfigItems 配置项列举必须覆盖末级项，并带上磁盘注释作为说明。
+func TestDescribeConfigItems(t *testing.T) {
+	raw := []byte(`# 文件头
+system:
+  # 开发者模式：输出调试日志
+  developer: false
+  nest:
+    # 子项说明
+    child: 1
+  empty: {}
+  list:
+    - a
+`)
+	items, err := DescribeConfigItems(raw)
+	if err != nil {
+		t.Fatalf("列举配置项失败: %v", err)
+	}
+	got := make(map[string]string, len(items))
+	for _, item := range items {
+		got[item.Path] = item.Comment
+	}
+	for _, path := range []string{"system.developer", "system.nest.child", "system.empty", "system.list"} {
+		if _, ok := got[path]; !ok {
+			t.Fatalf("缺少配置项 %s：%v", path, got)
+		}
+	}
+	if got["system.developer"] != "开发者模式：输出调试日志" {
+		t.Fatalf("未取到 system.developer 的说明: %q", got["system.developer"])
 	}
 }
 

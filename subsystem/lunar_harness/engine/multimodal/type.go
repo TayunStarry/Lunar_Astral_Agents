@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// engineLogWriter 绘图引擎（sd.cpp）输出流的分行写入器：
+// engineLogWriter 图像引擎（月枢图像原生层）输出流的分行写入器：
 // 引擎按 1KB 块输出、进度用 \r 原地刷新，不切行会让宿主收到半截行而无法排版；
 // 未注入日志钩子时（桌面构建）保持原始直写，进度条行为与之前一致。
 type engineLogWriter struct {

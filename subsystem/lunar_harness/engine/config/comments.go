@@ -8,6 +8,7 @@ package config
 
 import (
 	"bytes"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -16,13 +17,11 @@ import (
 var configHeaderComments = map[string]string{
 	"general": `# 星月智能 · 通用配置
 # 五节：system / agent / tts / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。`,
-	"archive": `# 星月智能 · 资源打包配置
-# 供控制台「打包归档」读取：扫描 import 范围、按 exclude 过滤后分卷压缩。`,
 	"layout": `# 星月智能 · 控制台桌面布局
 # 数组下标即网格槽位，元素为页面 id；null 表示空槽位。
 # 由琉璃桌面拖动图标自动维护，通常无需手工编辑。`,
 	"labels": `# 星月智能 · 配置项显示名
-# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client / release 显示为分节标题。`,
+# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client 显示为分节标题。`,
 	"bilibili": `# 星月智能 · 哔哩观影配置
 # 选片偏好词与待看列表补齐的时间预算；未写或 null 时使用机制默认值。`,
 	"forum": `# 星月智能 · 互助论坛配置
@@ -32,8 +31,6 @@ var configHeaderComments = map[string]string{
 	"user": `# 星月智能 · 用户配置
 # 三节：profile（用户信息）/ avatars（用户名到头像地址）/ desktoppet（悬浮窗参数）。
 # 用户称呼与头像由前端自动维护，悬浮窗尺寸也可在此手工调整。`,
-	"release": `# 星月智能 · 更新器配置
-# 含 Gitee 私人令牌，请勿提交到公开仓库；由 Lunar_Update_Applier 读取。`,
 	"remote": `# 星月智能 · 远程桥接配置
 # 含中转地址与设备密钥，本文件已 gitignore；本机与手机端必须填写同一组值。`,
 }
@@ -83,33 +80,6 @@ var configKeyComments = map[string]map[string]string{
 		"document_reader.scan_chunk_runes": "扫描单片字符上限",
 	},
 
-	"archive": {
-		"import":            "打包包含的文件与目录（相对程序根目录）",
-		"exclude":           "排除模式：支持 *.ext 与目录名/；目录项以 / 结尾",
-		"exclude_dirs_with": "目录内直接子项含这些文件时整目录排除（LTPX 包由包管理分发）",
-		"archive":           "7z.exe 候选路径，按顺序取第一个存在的",
-		"output":            "压缩包输出目录及基础文件名",
-		"size":              "分卷单包大小（MB）",
-		"level":             "压缩等级（1~9）",
-	},
-
-	"release": {
-		"gitee_owner":       "Gitee 仓库属主",
-		"gitee_repo":        "Gitee 仓库名",
-		"gitee_token":       "Gitee 私人令牌（需 Release 读写权限；留空则发布时输入）",
-		"include":           "除 program_files 外还要随更新包分发的目录与文件（含 TTS 引擎 DLL）",
-		"program_files":     "主程序文件清单（必填；更新前后按此判断进程是否在运行）",
-		"exclude":           "更新包排除模式；空数组表示使用内建默认清单",
-		"exclude_dirs_with": "目录内直接子项含这些文件时整目录排除",
-		"backup_keep":       "覆盖前备份的保留次数",
-		"restart_args":      "更新完成后重启主程序时附加的参数",
-		"target_dir":        "程序根目录；相对路径以可执行文件目录为基准，. 表示同级",
-		"package_dir":       "打包工作目录（分卷与清单的临时落点）",
-		"pack_size_mb":      "分卷单包大小（MB，需在 Gitee 单文件上限内）",
-		"pack_level":        "压缩等级（1~9）",
-		"seven_zip":         "自定义 7z.exe 路径；null 使用内置或系统 7z",
-	},
-
 	"remote": {
 		"remote_bridge_url": "远程桥接中转地址（wss://…）；与 remote_bridge_key 同时填写才启用",
 		"remote_bridge_key": "远程桥接身份密钥；同时用于派生房间号与端到端加密密钥",
@@ -146,6 +116,7 @@ var configKeyComments = map[string]map[string]string{
 	},
 
 	"bilibili": {
+		"allow_publish":                  "发布开关：false（默认）时只允许观看，不发评论、不回评论、不发动态",
 		"preference_keywords":            "选片偏好词：标题/标签/评论命中即加分",
 		"watchlist_budget_sec":           "待看列表补齐整阶段的时间上限（秒）；null 用机制默认值",
 		"watchlist_candidate_budget_sec": "单个候选（采集+审核+下载）的子预算（秒）；null 用机制默认值",
@@ -174,7 +145,6 @@ var configKeyComments = map[string]map[string]string{
 		"tts":        "分节标题：语音合成配置",
 		"web_search": "分节标题：网络搜索配置",
 		"client":     "分节标题：前端显示配置",
-		"release":    "分节标题：Gitee 发布配置",
 	},
 }
 
@@ -184,6 +154,61 @@ var configFieldComments = map[string]map[string]string{}
 // AnnotateYAML 为已生成的 YAML 文档补齐该配置的标准注释（供其他写盘方复用）。
 func AnnotateYAML(name string, doc []byte) ([]byte, error) {
 	return annotateYAML(trimConfigName(name), doc)
+}
+
+// ConfigItem 配置项的点分路径与该行的说明（说明取自磁盘上的 YAML 注释，可能为空）。
+type ConfigItem struct {
+	Path    string
+	Comment string
+}
+
+// DescribeConfigItems 按 YAML 注释列出配置项，顺序与文件一致。
+//
+// 只列可写的末级项：映射逐层下钻，数组与空映射整体算一项，
+// 因此列举结果与配置文件里能填写的项一一对应。
+func DescribeConfigItems(raw []byte) ([]ConfigItem, error) {
+	var root yaml.Node
+	if err := yaml.Unmarshal(raw, &root); err != nil {
+		return nil, err
+	}
+	if len(root.Content) == 0 {
+		return nil, nil
+	}
+	items := make([]ConfigItem, 0, 32)
+	collectConfigItems(root.Content[0], "", &items)
+	return items, nil
+}
+
+// collectConfigItems 递归收集末级配置项。
+func collectConfigItems(node *yaml.Node, path string, items *[]ConfigItem) {
+	if node.Kind != yaml.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		childPath := key.Value
+		if path != "" {
+			childPath = path + "." + key.Value
+		}
+		if value.Kind == yaml.MappingNode && len(value.Content) > 0 {
+			collectConfigItems(value, childPath, items)
+			continue
+		}
+		*items = append(*items, ConfigItem{Path: childPath, Comment: yamlCommentText(key.HeadComment)})
+	}
+}
+
+// yamlCommentText 把 YAML 注释节点还原成一行说明（去掉每行的 # 前缀）。
+func yamlCommentText(raw string) string {
+	lines := strings.Split(strings.TrimSpace(raw), "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "#"))
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // annotateYAML 为 YAML 文档补齐该配置的标准注释，并在最前面加上文件头说明。

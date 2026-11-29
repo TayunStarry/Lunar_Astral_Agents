@@ -1,45 +1,29 @@
 package console
 
 import (
-	"strconv"
+	"fmt"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
-
-	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
-// ==== 运行状态屏 ====
+// ==== 运行实况屏 ====
 //
-// 这一屏回答「程序此刻是什么状态」。版式按实测反馈固定为两块：
-//   - 左侧「系统参数」整列：进程健康度（运行 / CPU / 内存 / 可用 / Go 堆 / 协程）、
-//     模型计量与构建版本按重要性自上而下同列排列；
-//   - 右侧自上而下：局域共享（文本信息 + 二维码 + 前端存活/重启）→
-//     创作进度显示（音乐 / 演绎 / 观影 / 绘图统一入口）→ 桌面操作（含输入框）。
-//
-// 原「概览」通栏已并进「系统参数」：它独占一条横栏只为放六项进程指标，
-// 与同属运行参数的模型计量分处两地，读一屏要上下扫两次；合并后省掉一条分隔线，
-// 同类数值集中在一列里从上往下读。
-//
-// 这样排的理由：系统参数是纵向长表，放左侧才不会把右侧的二维码挤成一条；
-// 进度与桌面操作都是「当前正在发生的事」，必须和局域共享同列连续阅读，
-// 不再出现「进度在系统日志、状态在运行状态」这种东一块西一口的分裂。
-//
-// 局域共享曾是独立屏，但它本质是「对外可达性」这一运行状态的一部分：
-// 拆开既要求用户来回切屏，也让同一份状态分散在两处。合并后启动、停止、
-// 端点调整与扫码接入都与其它状态同屏可见。
+// 这一屏只回答「程序用了多少资源、现在在做什么」：系统参数与调用用量并排，
+// 中间一条活动摘要（创作 + 生活），底部通栏桌面操作。速度、峰值、缓存命中与
+// 最近一次调用的代价都在「推理实况」。
+// 宽屏仪表盘；窄屏按「系统参数 → 调用用量 → 活动 → 桌面操作」整列堆叠。
 
-// statsWideMin 采用「左系统参数 + 右三块」双列版式所需的最小内容区宽度。
-// 再窄时右侧的二维码会被压到无法扫描，因此整列堆叠。
-const statsWideMin = 86
+// statsWideMin 采用仪表盘版式所需的最小内容区宽度；再窄时整列堆叠。
+const statsWideMin = 68
 
-// statsState 运行状态屏状态
+// statsState 运行实况屏状态
 type statsState struct {
 	snap   Snapshot
-	scroll int // 整页纵向滚动偏移：二维码优先完整显示，放不下时滚动整页
+	scroll int // 整页纵向滚动偏移
 }
 
-// updateStats 运行状态屏事件：采样刷新、桌面操纵入口、局域共享设置
+// updateStats 运行实况屏事件：桌面操纵入口与整页滚动
 func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case statsTickMsg:
@@ -49,22 +33,13 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
-		// 桌面操纵任务输入优先：此时所有字符都属于任务文本
-		if m.engine.inputMode {
+		// 桌面操作：密钥输入优先，此时所有字符都属于密钥
+		if m.engine.keyMode {
 			return m.updateEngine(msg)
 		}
-		// 局域共享设置聚焦时，字符属于端口输入；Esc 只收起设置，不离开本屏
-		if m.proxy.focused {
-			return m.updateSharedPanel(msg)
-		}
 		switch msg.String() {
-		case "esc":
-			m.screen = screenMenu
-			return m, nil
-		case "1":
-			return m.frontendRelaunch()
 		case "p", "P":
-			return m, m.enterSharedPanel()
+			return m, m.enterScreen(screenShared)
 		case "i", "I":
 			return m.updateEngine(msg)
 		case "up", "k", "K":
@@ -80,8 +55,7 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "end", "G":
 			m.stats.scroll = m.statsScrollMax()
 		case "x", "X":
-			// 桌面操纵运行时 x 是本地「中断 / 强制结束」；空闲时与其他屏一致退出，
-			// 否则这里会变成一个按了只提示「未运行」的死键。
+			// 桌面操纵运行时 x 是本地「中断 / 强制结束」；空闲时与其他屏一致退出。
 			if m.xQuitsOnStats() {
 				return m, tea.Quit
 			}
@@ -95,13 +69,13 @@ func (m appModel) updateStats(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // statsPageStep 翻页步长：半屏，避免整屏跳过后失去上下文。
 func (m appModel) statsPageStep() int {
-	_, h := m.frameFor("运行状态", "", nil).bodySize()
+	_, h := m.frameFor("运行实况", "", nil).bodySize()
 	return maxInt(3, h/2)
 }
 
 // statsViewport 当前屏正文可见高度。
 func (m appModel) statsViewport() (int, int) {
-	return m.frameFor("运行状态", "", nil).bodySize()
+	return m.frameFor("运行实况", "", nil).bodySize()
 }
 
 // statsScrollMax 整页滚动的最大偏移；内容不超过一屏时为 0。
@@ -110,30 +84,17 @@ func (m appModel) statsScrollMax() int {
 	return maxInt(0, len(m.statsContent(w, h))-h)
 }
 
-// xQuitsOnStats 运行状态屏的 x 是否应走全局退出：
+// xQuitsOnStats 运行实况屏的 x 是否应走全局退出：
 // 只有宿主已接入且桌面操纵确实在运行时，才保留本地中断语义。
 func (m appModel) xQuitsOnStats() bool {
 	status, wired := getDesktopOperatorStatus()
 	return !wired || !status.Running
 }
 
-// statsKeys 运行状态屏键位：随「任务输入 / 局域共享聚焦 / 桌面操纵运行」变化
+// statsKeys 运行实况屏键位：随「密钥输入 / 桌面操纵运行」变化
 func statsKeys(m appModel) []keyHint {
-	if m.engine.inputMode {
-		return []keyHint{kh("Enter", "启动"+agentinfo.NameDesktopOperator), kh("Esc", "取消输入")}
-	}
-	if m.proxy.focused {
-		if m.proxy.running {
-			return []keyHint{kh("Enter", "停止共享"), kh("Esc", "收起设置")}
-		}
-		if m.proxy.stopping {
-			return []keyHint{kh("Esc", "收起设置")}
-		}
-		return []keyHint{
-			kh("↑/↓ Tab", "切换输入框 / 绑定 IP"),
-			kh("Enter", "启动共享"),
-			kh("Esc", "收起设置"),
-		}
+	if m.engine.keyMode {
+		return []keyHint{kh("Enter", "解锁桌面操作"), kh("Esc", "取消输入")}
 	}
 	xLabel := "退出"
 	if status, wired := getDesktopOperatorStatus(); wired && status.Running {
@@ -143,39 +104,36 @@ func statsKeys(m appModel) []keyHint {
 		}
 	}
 	keys := []keyHint{
-		kh("1", "重启前端群聊"),
-		kh("p", "局域共享"),
+		kh("p", "共享与前端"),
 	}
 	if m.statsScrollMax() > 0 {
 		keys = append(keys, kh("↑/↓", "滚动"))
 	}
-	return append(keys,
-		kh("i", "桌面操作"),
-		kh("x", xLabel),
-		kh("Esc", "返回"),
-	)
-}
-
-// statsContext 标题栏上下文：只在局域共享有明确状态时占用
-func statsContext(m appModel) string {
-	switch {
-	case m.proxy.stopping:
-		return "局域共享 · 停止中"
-	case m.proxy.running:
-		return "局域共享 · " + m.proxy.info.IP + ":" + strconv.Itoa(m.proxy.info.ProxyPort)
-	case m.proxy.focused:
-		return "正在设置局域共享"
+	keys = append(keys, kh("i", "输入桌面密钥"))
+	if state, wired := getDesktopKeyState(); wired && state.Unlocked {
+		keys = append(keys, kh("l", "上锁"))
 	}
-	return ""
+	return append(keys, kh("x", xLabel))
 }
 
-// viewStats 运行状态屏渲染：整页内容按自然高度排，超出视口时整体滚动。
-// 二维码属于首屏内容，窗口再矮也不会被裁掉，只是下面的进度/桌面操作需要滚动查看。
+// statsContext 标题栏上下文：一眼看到调用规模，细节留在「调用用量」面板。
+func statsContext(m appModel) string {
+	stats := m.stats.snap.Stats
+	if stats.Calls <= 0 && stats.UnmeteredCalls <= 0 {
+		return "尚无模型调用"
+	}
+	return fmt.Sprintf("调用 %s 次", thousands(stats.Calls))
+}
+
+// viewStats 运行实况屏渲染：内容比视口矮时整体垂直居中，超出视口时整体滚动。
 func (m appModel) viewStats() string {
-	f := m.frameFor("运行状态", statsContext(m), statsKeys(m))
+	f := m.frameFor("运行实况", statsContext(m), statsKeys(m))
 	w, h := f.bodySize()
 
 	full := m.statsContent(w, h)
+	if len(full) < h {
+		full = centerBlockV(full, w, h)
+	}
 	maxOffset := maxInt(0, len(full)-h)
 	offset := clampInt(m.stats.scroll, 0, maxOffset)
 	visible := full
@@ -185,93 +143,124 @@ func (m appModel) viewStats() string {
 	return f.render(fitLines(visible, h))
 }
 
-// statsContent 运行状态整页内容（未裁剪）：系统参数 / 局域共享与进度。
+// statsContent 运行实况整页内容：系统参数 / 调用用量 / 活动 / 桌面操作。
 func (m appModel) statsContent(w, h int) []string {
 	if w >= statsWideMin {
-		return m.statsColumns(w, h)
+		return m.statsDashboard(w, h)
 	}
 	return m.statsStacked(w, h)
 }
 
-// statsColumns 双列版式：左「系统参数」整列，右「局域共享 → 进度 → 桌面操作」。
-// 桌面操作优先被压缩；仍放不下时由整页滚动解决。
-func (m appModel) statsColumns(w, avail int) []string {
-	leftW := clampInt(w*34/100, 28, 48)
+// statsDashboard 仪表盘式双列：上排系统 + 用量，中排一条活动摘要，底部通栏桌面操作。
+//
+// 比「左整列 / 右三段」更能利用横向空间：两张主面板等高分走，活动与桌面操作横跨
+// 整幅，避免某一列只剩一行动作、另一列却堆到框外。
+func (m appModel) statsDashboard(w, avail int) []string {
+	leftW := clampInt(w*43/100, 32, 54)
 	rightW := w - leftW - 3
-	if rightW < 52 {
+	if rightW < 30 {
 		return m.statsStacked(w, avail)
+	}
+
+	topH := clampInt(avail*34/100, 9, 14)
+	if topH > avail-8 {
+		topH = maxInt(8, avail-8)
 	}
 	system := statsSystemBody(leftW-4, m.stats.snap)
-	right := m.statsRightColumn(rightW, avail)
-	if len(right) == 0 {
-		return m.statsStacked(w, avail)
+	usage := statsUsageBody(rightW-4, m.stats.snap, topH-2)
+	top := zipUneven(
+		panel("系统参数", system, leftW, topH),
+		panel("调用用量", usage, rightW, topH),
+		leftW, rightW, w,
+	)
+
+	var lines []string
+	lines = append(lines, top...)
+
+	if avail >= 27 {
+		midH := clampInt(avail*16/100, 5, 7)
+		lines = append(lines, "")
+		lines = append(lines, panel("活动", m.statsActivityBody(w-4, midH-2), w, midH)...)
+	} else {
+		lines = append(lines, "")
+		lines = append(lines, panel("活动", []string{m.statsActivityLine(w - 4)}, w, 3)...)
 	}
-	// 左列可能比右列长：按自身内容补高，整页超出视口时由外层滚动接管。
-	left := panel("系统参数", system, leftW, maxInt(len(right), len(system)+2))
-	return zipUneven(left, right, leftW, rightW, w)
+
+	bottomBudget := avail - len(lines) - 1
+	if bottomBudget < 5 {
+		bottomBudget = 5
+	}
+	bottomH := clampInt(bottomBudget, 5, 12)
+	desktop := m.desktopPanelBody(w-4, bottomH-2)
+	lines = append(lines, "")
+	lines = append(lines, panel("桌面操作", desktop, w, bottomH)...)
+	return lines
 }
 
-// statsRightColumn 右侧三段：局域共享（文本左 / 二维码右）/ 创作进度 / 桌面操作。
-// 桌面操作优先被压缩，最低只留底部输入框；仍放不下时整页滚动。
-func (m appModel) statsRightColumn(w, avail int) []string {
-	shared := m.sharedControlBody(w - 4)
-	sharedH := len(shared) + 2
-
-	progress := taskProgressBody(w-4, 4)
-	progressH := maxInt(3, len(progress)+2)
-
-	natural := m.desktopPanelBody(w-4, 0)
-	naturalH := maxInt(5, len(natural)+2)
-	budget := avail - sharedH - progressH - 2
-	desktopH := clampInt(budget, 5, naturalH)
-	desktop := m.desktopPanelBody(w-4, desktopH-2)
-
-	var out []string
-	// 二维码提示放在面板标题右段，不占内容行；未运行时不显示以免误导。
-	qrNote := ""
-	if m.proxy.running && m.proxy.qrText != "" {
-		qrNote = "扫码接入"
-	}
-	out = append(out, titledPanel("局域共享", qrNote, shared, w, sharedH)...)
-	out = append(out, "")
-	out = append(out, panel("创作进度", progress, w, progressH)...)
-	out = append(out, "")
-	out = append(out, panel("桌面操作", desktop, w, desktopH)...)
-	return out
+// statsActivityLine 活动摘要：创作进度 + 生活动态，一行讲清「后台在做什么、生活侧刚做了什么」。
+//
+// 缓存与 token 明细不在这里：本面板回答的是「正在发生什么」，
+// 缓存命中与最近一次调用的代价属于「调用用量」与「推理实况」。
+func (m appModel) statsActivityLine(w int) string {
+	left := "  创作  " + valueStyle.Render(m.statsProgressLine())
+	right := "生活  " + m.statsLifeLine()
+	return newRow(maxInt(10, w), false).L(left).R(dimStyle.Render(right)).String()
 }
 
-// statsStacked 窄屏整列堆叠：按「共享 → 进度 → 桌面操作 → 系统参数」。
-// 不做隐藏，整页自然高度，放不下由外层滚动。
+// statsActivityBody 活动面板内容：创作进度与生活动态，各占一行。
+func (m appModel) statsActivityBody(w, h int) []string {
+	lines := []string{
+		"  创作  " + valueStyle.Render(m.statsProgressLine()),
+		"  生活  " + dimStyle.Render(m.statsLifeLine()),
+	}
+	return fitLines(lines, h)
+}
+
+// statsProgressLine 当前最靠前的后台任务摘要；没有任务时给出明确空态。
+func (m appModel) statsProgressLine() string {
+	if e, ok := firstProgress(); ok {
+		label := e.Label
+		if e.Stage != "" {
+			label += " · " + progressStageLabel(e.Stage)
+		}
+		return fmt.Sprintf("%s %d%%", label, e.Percent)
+	}
+	return "暂无任务"
+}
+
+// statsLifeLine 生活侧最近做了什么（含完全不调模型的纯空闲活动）。
+func (m appModel) statsLifeLine() string {
+	return lifeStatusLine()
+}
+
+// statsStacked 窄屏整列堆叠：系统参数 → 调用用量 → 活动 → 桌面操作。
+// 只保留必要留白，放不下由外层滚动。
 func (m appModel) statsStacked(w, avail int) []string {
-	shared := m.sharedControlBody(w - 4)
-	progress := taskProgressBody(w-4, 3)
 	system := statsSystemBody(w-4, m.stats.snap)
+	usage := statsUsageBody(w-4, m.stats.snap, 0)
+	activity := m.statsActivityBody(w-4, 2)
 
 	natural := m.desktopPanelBody(w-4, 0)
 	naturalH := maxInt(5, len(natural)+2)
-	budget := avail - (len(shared) + 2) - (len(progress) + 2) - (len(system) + 2) - 3
-	desktopH := clampInt(budget, 5, naturalH)
+	fixed := (len(system) + 2) + (len(usage) + 2) + (len(activity) + 2) + 3
+	budget := avail - fixed
+	desktopH := clampInt(budget, 5, minInt(12, naturalH))
 	desktop := m.desktopPanelBody(w-4, desktopH-2)
 
-	qrNote := ""
-	if m.proxy.running && m.proxy.qrText != "" {
-		qrNote = "扫码接入"
-	}
 	var lines []string
 	for _, block := range []struct {
 		title string
-		note  string
 		body  []string
 	}{
-		{"局域共享", qrNote, shared},
-		{"创作进度", "", progress},
-		{"桌面操作", "", desktop},
-		{"系统参数", "", system},
+		{"系统参数", system},
+		{"调用用量", usage},
+		{"活动", activity},
+		{"桌面操作", desktop},
 	} {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, titledPanel(block.title, block.note, block.body, w, len(block.body)+2)...)
+		lines = append(lines, panel(block.title, block.body, w, len(block.body)+2)...)
 	}
 	return lines
 }

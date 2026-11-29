@@ -1,11 +1,11 @@
-﻿# Lunar_Astral_Agents - 编译脚本
+﻿# Lunar Harness - 编译脚本
 # 统一构建「Lunar Harness」（月华 + 琉璃）：
 #   1. 图标同步（exe 用 rsrc 写入 icon.syso；安卓端由同一份 icon.ico 生成 mipmap PNG）
-#   2. 关闭运行中的 Lunar_Astral_Agents.exe
+#   2. 关闭运行中的 Lunar_Harness.exe
 #   3. 统一推理引擎原生库按需构建（共享 ggml → 核心 → 图像 → 语音 → 音乐 → 歌词对齐/人声分离 → GPT-SoVITS，统一开关）
 #   4. 端点自述文档生成（解析 server/variable.go 的统一路由注册表）
-#   5. CGO 编译输出到仓库根目录：Lunar_Astral_Agents.exe
-#   6. 同步编译安卓版，APK 输出到仓库根目录：Lunar_Astral_Agents_Android.apk
+#   5. CGO 编译输出到仓库根目录：Lunar_Harness.exe
+#   6. 同步编译安卓版，APK 输出到仓库根目录：Lunar_Android.apk
 #
 # 版本号：默认取构建时刻的 YY.MMDD.HHmm；可用 -Version 显式覆盖。
 # 同一次构建把同一个值注入 Go（-ldflags）、OpenAPI 生成器与 Android Gradle。
@@ -277,7 +277,7 @@ function Invoke-NativeCommand {
 # 运行中的进程会占用输出可执行文件，且会锁住 TTS 引擎 DLL，必须先关闭。
 function Stop-RunningCore {
     $processes = @()
-    foreach ($name in @("Lunar_Astral_Agents", "Lunar_Astral_Agents_Desktop")) {
+    foreach ($name in @("Lunar_Harness")) {
         $processes += Get-Process -Name $name -ErrorAction SilentlyContinue
     }
     if (-not $processes) {
@@ -424,7 +424,7 @@ function Invoke-AndroidBuild {
     if (-not (Test-Path $apkPath)) {
         throw "未找到安卓构建产物: $apkPath"
     }
-    $targetApk = Join-Path $repoRoot "Lunar_Astral_Agents_Android.apk"
+    $targetApk = Join-Path $repoRoot "Lunar_Android.apk"
     Copy-Item -LiteralPath $apkPath -Destination $targetApk -Force
     Write-Host "✓ 安卓版构建成功: $targetApk" -ForegroundColor Green
 }
@@ -432,7 +432,7 @@ function Invoke-AndroidBuild {
 # ---------- 编译主流程 ----------
 try {
     Write-Host ""
-    Write-Host "  Lunar_Astral_Agents 构建 (目标: $TargetOS / $TargetArch)" -ForegroundColor Cyan
+    Write-Host "  Lunar Harness 构建 (目标: $TargetOS / $TargetArch)" -ForegroundColor Cyan
     Write-Host ""
 
     # 编译图标
@@ -444,7 +444,7 @@ try {
     # VC++ 运行库随包携带：DLL 已存在时也要补齐，避免换机后缺库加载失败。
     Copy-VCRuntime -DestDir (Join-Path $repoRoot "local_data\engine")
 
-    $binaryName = "Lunar_Astral_Agents.exe"
+    $binaryName = "Lunar_Harness.exe"
     if ($TargetOS -ne "windows") { $binaryName = $binaryName -replace '\.exe$', '' }
 
     # 按需构建统一推理引擎原生库（共享 ggml → 核心 → 图像 → 语音 → 音乐 → 歌词对齐/人声分离 → GPT-SoVITS）
@@ -493,9 +493,9 @@ try {
     Invoke-AndroidBuild
 
     Write-Host ""
-    Write-Host "✓ Lunar_Astral_Agents 构建成功: $outputPath" -ForegroundColor Green
+    Write-Host "✓ Lunar Harness 构建成功: $outputPath" -ForegroundColor Green
 }
 catch {
-    Write-Host "`n[ERROR] Lunar_Astral_Agents 构建失败: $_" -ForegroundColor Red
+    Write-Host "`n[ERROR] Lunar Harness 构建失败: $_" -ForegroundColor Red
     exit 1
 }

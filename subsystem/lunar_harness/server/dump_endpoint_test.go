@@ -200,13 +200,16 @@ func TestDataDumpTranscriptExportsLiveTurns(t *testing.T) {
 	}
 	content := readDump(t, resp.Path)
 
-	// 推理实况改为 Markdown 排版：标题 + 轮次 + 思考/正文/工具调用
+	// 推理实况导出：轮次 + 正文 + 工具调用；思考只在 TUI 实况屏显示，不进导出。
 	if !strings.HasPrefix(content, "# 推理实况") {
 		t.Fatalf("导出内容不是 Markdown 推理实况:\n%s", content)
 	}
-	for _, want := range []string{"第 1 轮", "先看图再回答", "这是回答 a -> b", "list_images", "对话者"} {
+	for _, want := range []string{"第 1 轮", "这是回答 a -> b", "list_images", "对话者"} {
 		if !strings.Contains(content, want) {
 			t.Fatalf("导出内容缺少 %q:\n%s", want, content)
 		}
+	}
+	if strings.Contains(content, "先看图再回答") {
+		t.Fatalf("思考内容被导出（只允许在 TUI 实况屏显示）:\n%s", content)
 	}
 }

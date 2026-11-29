@@ -116,16 +116,12 @@ func writeContextCall(out *strings.Builder, call agentbase.ContextCall,
 	}
 }
 
-// writeContextReply 渲染本轮助手回复（思考 / 正文 / 工具调用）。
+// writeContextReply 渲染本轮助手回复（正文 / 工具调用）。
+//
+// 思考内容不导出：它是引擎内部过程，只允许出现在 TUI 实况里。
 func writeContextReply(out *strings.Builder, call agentbase.ContextCall) {
 	fmt.Fprintf(out, "### 回复 · 第 %d 轮 · assistant\n\n", call.Round)
 	empty := true
-	if strings.TrimSpace(call.Reasoning) != "" {
-		empty = false
-		out.WriteString("#### 思考\n\n")
-		out.WriteString(codeFence(call.Reasoning, "text"))
-		out.WriteString("\n")
-	}
 	if strings.TrimSpace(call.Content) != "" {
 		empty = false
 		out.WriteString("#### 正文\n\n")

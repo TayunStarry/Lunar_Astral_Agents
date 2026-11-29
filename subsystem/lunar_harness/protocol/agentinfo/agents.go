@@ -12,7 +12,7 @@ import "sort"
 var nonAgentIDs = map[string]struct{}{
 	// agents/file/ArchiveOps：归档写操作工具库，由「归档操纵」智能体调用
 	"archive_ops": {},
-	// chain/desktop：桌面操纵链的链级标签（模型调用分别由感知/规划/执行三个智能体承担）
+	// 桌面编排：桌面操纵的编排层标签（模型调用分别由感知/规划/执行三个智能体承担）
 	"desktop_operator": {},
 }
 

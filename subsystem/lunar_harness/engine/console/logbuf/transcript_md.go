@@ -47,16 +47,10 @@ func BuildTranscriptMD() (string, int) {
 		}
 		out.WriteString("\n\n")
 		if turn.Truncated {
-			out.WriteString("> 该轮思考或输出超过单轮文本上限，仅保留了尾部。\n\n")
+			out.WriteString("> 该轮输出超过单轮文本上限，仅保留了尾部。\n\n")
 		}
 
 		empty := true
-		if strings.TrimSpace(turn.Thinking) != "" {
-			empty = false
-			out.WriteString("### 思考\n\n")
-			out.WriteString(markdownFence(turn.Thinking, "text"))
-			out.WriteString("\n")
-		}
 		if strings.TrimSpace(turn.Content) != "" {
 			empty = false
 			out.WriteString("### 正文\n\n")

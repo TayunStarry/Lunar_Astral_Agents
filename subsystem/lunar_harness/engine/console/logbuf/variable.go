@@ -29,7 +29,7 @@ const (
 	SourceRaw LogSource = iota
 	// SourceWarn 警告：仅系统警告类信息（WARN / ERROR / FATAL）
 	SourceWarn
-	// SourceDraw 绘图：sd.cpp 引擎输出与绘图模块编排日志
+	// SourceDraw 绘图：月枢图像原生层（selenode_runtime_2）输出与绘图模块编排日志
 	SourceDraw
 	// SourceDialogue 对话：月华-对话系统（LunarCore）日志
 	SourceDialogue
@@ -131,6 +131,6 @@ var (
 var (
 	// buildVersionMu 保护宿主注入的构建版本号
 	buildVersionMu sync.RWMutex
-	// buildVersion 宿主注入的构建版本号（显示于「运行状态」屏与自述文档）
+	// buildVersion 宿主注入的构建版本号（显示于「运行实况」屏与自述文档）
 	buildVersion string
 )

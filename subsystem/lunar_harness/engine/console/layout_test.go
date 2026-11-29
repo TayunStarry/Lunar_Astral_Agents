@@ -10,8 +10,8 @@ import (
 // 全部屏幕的清单：新增屏幕时请一并加进来，宽度不变式对它们同样生效。
 func allScreens() []screenID {
 	return []screenID{
-		screenMenu, screenAgent, screenStats, screenLogs,
-		screenArchive, screenPorts, screenDump, screenTools,
+		screenAgent, screenStats, screenShared,
+		screenLogs, screenPorts, screenDump, screenTools,
 	}
 }
 
@@ -49,15 +49,15 @@ func TestFrameNeverExceedsTerminal(t *testing.T) {
 	}
 }
 
-// 覆盖：侧栏的显隐规则——主菜单不需要（它本身就是导航）、窄终端不显示、
-// 宽屏功能屏显示，且显示时内容区确实变窄（否则会与外框撞上）。
+// 覆盖：侧栏的显隐规则——窄终端不显示，宽屏分页显示，
+// 且显示时内容区确实变窄（否则会与外框撞上）。主菜单层已删除，侧栏是唯一目录。
 func TestSidebarResponsive(t *testing.T) {
 	cases := []struct {
 		screen screenID
 		w, h   int
 		want   bool
 	}{
-		{screenMenu, 200, 40, false},
+		{screenAgent, 200, 40, true},
 		{screenStats, 200, 40, true},
 		{screenStats, navShowFrom, 30, true},
 		{screenStats, navShowFrom - 1, 30, false},
@@ -86,7 +86,7 @@ func TestSidebarResponsive(t *testing.T) {
 	}
 }
 
-// 覆盖：侧栏条目与主菜单同源——每一项（除退出哨兵）都必须能被 [ / ] 顺序访问，
+// 覆盖：侧栏条目就是唯一目录——每一项（退出哨兵除外）都必须能被 [ / ] 顺序访问，
 // 并且当前屏在侧栏里处于高亮态所需的定位信息（menuIndexOf）可用。
 func TestSidebarMirrorsMenu(t *testing.T) {
 	navs := navigableScreens()
@@ -106,7 +106,7 @@ func TestSidebarMirrorsMenu(t *testing.T) {
 			t.Fatalf("屏幕 %d 无法在菜单表中定位", id)
 		}
 	}
-	// 分组面包屑：功能屏都应有分组名
+	// 分组面包屑：每个分页都应有分组名
 	for _, id := range navs {
 		m := newAppModel()
 		m.screen = id
@@ -114,26 +114,25 @@ func TestSidebarMirrorsMenu(t *testing.T) {
 			t.Fatalf("屏幕 %d 缺少面包屑分组", id)
 		}
 	}
-	m := newAppModel()
-	m.screen = screenMenu
-	if m.screenGroup() != "" {
-		t.Fatalf("主菜单不该有面包屑分组，实得 %q", m.screenGroup())
-	}
 }
 
-// 覆盖：顺序切屏的边界行为——首尾环绕，且在主菜单上 [ 落到末屏、] 落到首屏。
+// 覆盖：启动直接进入详情（推理实况），不再落在主菜单；顺序切屏首尾环绕。
 func TestSwitchScreenCycles(t *testing.T) {
 	navs := navigableScreens()
 
 	m := newAppModel()
-	if id := func() screenID { m.switchScreen(1); return m.screen }(); id != navs[0] {
-		t.Fatalf("主菜单按 ] 应进入首屏 %d，实得 %d", navs[0], id)
+	if m.screen != screenAgent {
+		t.Fatalf("启动应直接进入推理实况，实得 %d", m.screen)
+	}
+	m.switchScreen(1)
+	if m.screen != navs[1] {
+		t.Fatalf("推理实况按 ] 应进入 %d，实得 %d", navs[1], m.screen)
 	}
 
 	m = newAppModel()
 	m.switchScreen(-1)
 	if m.screen != navs[len(navs)-1] {
-		t.Fatalf("主菜单按 [ 应进入末屏 %d，实得 %d", navs[len(navs)-1], m.screen)
+		t.Fatalf("首屏按 [ 应环绕到末屏 %d，实得 %d", navs[len(navs)-1], m.screen)
 	}
 
 	m = newAppModel()
@@ -141,13 +140,6 @@ func TestSwitchScreenCycles(t *testing.T) {
 	m.switchScreen(1)
 	if m.screen != navs[0] {
 		t.Fatalf("末屏按 ] 应环绕回首屏 %d，实得 %d", navs[0], m.screen)
-	}
-
-	// 进入功能屏时主菜单高亮要跟着走，否则「Esc 回主菜单」会停在旧位置
-	m = newAppModel()
-	m.switchScreen(1)
-	if want := menuIndexOf(m.screen); m.menu != want {
-		t.Fatalf("进入屏幕后主菜单下标应同步为 %d，实得 %d", want, m.menu)
 	}
 }
 
@@ -222,6 +214,8 @@ func TestAgentStatusRailTracksTiming(t *testing.T) {
 	defer resetTurnStore()
 
 	StreamBegin("对话者")
+	// 模型名是实测值：状态栏「当前模型」应显示它，而不是角色标签。
+	StreamModel("对话者", "primary_reasoning")
 	StreamDelta("对话者", KindThink, "先想想。")
 
 	lineOf := func(out, key string) string {
@@ -240,6 +234,7 @@ func TestAgentStatusRailTracksTiming(t *testing.T) {
 	for _, want := range []string{
 		"轮次", "本轮用时", "平均用时", "最大用时",
 		"工具调用", "当前模型", "自动滚动", "对话者", "启用",
+		"primary_reasoning",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("分栏状态应显示 %q，实得:\n%s", want, out)

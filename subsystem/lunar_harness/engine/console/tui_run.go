@@ -12,7 +12,6 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/archive"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 
 	"LunarSubsystem/LunarHarness/engine/console/portrelease"
@@ -24,8 +23,6 @@ func (m *appModel) quitCleanup() {
 	if m.streamUnsub != nil {
 		m.streamUnsub()
 	}
-	archive.SetLogHook(nil)
-	archive.SetProgressHook(nil)
 	proxy.SetLogHook(nil)
 	portrelease.SetLogHook(nil)
 	config.DrawProgressHook = nil
@@ -155,13 +152,11 @@ func Run() error {
 		go watchTerminalSize(prog.Send, func() (int, int, bool) { return consoleSize(out) }, done)
 	}
 
-	// 功能子包钩子注入：日志并入统一管线，进度推送到 TUI。
+	// 功能子包钩子注入：日志并入统一管线。
 	taskLog := func(msg string) {
 		PushTaskLog(msg)
 		prog.Send(taskLogMsg(msg))
 	}
-	archive.SetLogHook(taskLog)
-	archive.SetProgressHook(func(percent int) { prog.Send(progressMsg(percent)) })
 	// 原生绘图进度：只刷新进度条，不再逐步骤写日志
 	config.DrawProgressHook = func(step, total int) {
 		noteDrawProgress(step, total)

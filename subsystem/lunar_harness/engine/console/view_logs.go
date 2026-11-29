@@ -94,7 +94,6 @@ func (m appModel) updateLogs(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return m, tea.Quit
 		case "esc":
-			m.screen = screenMenu
 			return m, nil
 		case "left", "h":
 			m.switchLogCategory(-1)
@@ -142,7 +141,6 @@ func logsKeys() []keyHint {
 		kh("↑↓", "滚动"),
 		kh("f", "跟随"),
 		kh("c", "清空"),
-		kh("Esc", "返回"),
 	}
 }
 

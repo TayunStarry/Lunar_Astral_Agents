@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// versionBeacon 与更新器侧 VersionBeacon 字段一致（读取方在 subsystem/update_applier）。
+// versionBeacon 与更新器侧 VersionBeacon 字段一致（读取方在 subsystem/lunar_updater）。
 type versionBeacon struct {
 	Version string `json:"version"`
 	WriteAt string `json:"write_at"`

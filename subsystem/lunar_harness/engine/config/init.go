@@ -53,7 +53,7 @@ type ModelConfig struct {
 		AppendSettings []string `json:"append_settings"`
 	} `json:"agent"`
 	// 网络搜索智能体（web_search）：检索词提炼、统一摘要与浏览器滚动策略。
-	// 仅由搜索链（chain/search → 网页抓取执行体 executors/WebCrawler）消费，与其余配置节统一在此解析，
+	// 仅由搜索能力（agents/Search → 网页抓取执行体 executors/WebCrawler）消费，与其余配置节统一在此解析，
 	// 智能体侧只读取解析后的全局值，不再自行读取 config/general.yaml。
 	WebSearch struct {
 		MaxPages        int   `json:"max_pages"`               // 页面条目总数：首页恒占 1 条，其余为同时打开的详情页
@@ -85,7 +85,7 @@ type ModelConfig struct {
 		DisablePostproc *bool   `json:"disable_postproc,omitempty"` // 关闭输出后处理（OmniVoice；其余忽略）
 	} `json:"tts"`
 	// Gitee Release 发布通道不出现在 general.yaml，也不由主程序读取：
-	// 它属于独立更新器，配置在 local_data/config/release.yaml（含令牌，已 gitignore）。
+	// 更新器读 local_data/config/updater.yaml，发布器读 publisher.yaml（含令牌，已 gitignore）。
 }
 
 // init 加载配置文件

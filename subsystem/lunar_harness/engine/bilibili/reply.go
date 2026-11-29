@@ -29,7 +29,11 @@ func CSRFToken(cookie string) string {
 // PostReply 调 x/v2/reply/add 发布评论/回复，是唯一的接口发布实现。
 //
 // Root/Parent 同时为空表示发布根评论；Targets 非空时写入 at_name/at_mid 产生真实 @。
+// 发布开关关闭时直接拒绝，保证任何调用方都无法绕过配置发评论。
 func PostReply(p Page, req ReplyRequest) error {
+	if !AllowPublish() {
+		return ErrPublishDisabled
+	}
 	message := strings.TrimSpace(req.Message)
 	if message == "" {
 		return fmt.Errorf("评论内容为空")

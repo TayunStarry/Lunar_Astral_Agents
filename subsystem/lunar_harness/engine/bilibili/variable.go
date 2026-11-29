@@ -22,6 +22,8 @@ const (
 	tagsURL = "https://api.bilibili.com/x/tag/archive/tags?bvid="
 	// playURL 播放地址
 	playURL = "https://api.bilibili.com/x/player/playurl"
+	// popularURL 热门列表（ps=单页条数）
+	popularURL = "https://api.bilibili.com/x/web-interface/popular?ps=%d&pn=1"
 	// commentURL 评论列表
 	commentURL = "https://api.bilibili.com/x/v2/reply"
 	// replyAddURL 发布评论/回复

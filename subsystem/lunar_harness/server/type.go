@@ -90,53 +90,6 @@ type SystemEndpoint struct {
 	Description string `json:"description"`
 }
 
-// AgentChatMessage /agent 非流式补全的助手消息
-type AgentChatMessage struct {
-	Role             string          `json:"role"`
-	Content          string          `json:"content"`
-	ReasoningContent string          `json:"reasoning_content,omitempty"`
-	ToolCalls        json.RawMessage `json:"tool_calls,omitempty"`
-}
-
-// AgentChatChoice /agent 非流式补全的单条选项
-type AgentChatChoice struct {
-	Index        int              `json:"index"`
-	Message      AgentChatMessage `json:"message"`
-	FinishReason string           `json:"finish_reason"`
-}
-
-// AgentChatResponse /agent 端点响应（非流式补全或错误）
-type AgentChatResponse struct {
-	Object  string            `json:"object"`
-	Model   string            `json:"model,omitempty"`
-	Choices []AgentChatChoice `json:"choices,omitempty"`
-	Error   *AgentChatError   `json:"error,omitempty"`
-}
-
-// AgentChatError /agent 端点错误主体
-type AgentChatError struct {
-	Message string `json:"message"`
-}
-
-// AgentRequest 外部推理排队请求（server 只声明结构，入队实现由装配层注入）
-type AgentRequest struct {
-	// Messages 完整消息数组（原样透传给模型）
-	Messages json.RawMessage
-	// Params 其余请求参数（temperature / top_p / max_tokens 等）
-	Params map[string]json.RawMessage
-	// Reply 结果回执（有且仅有一次写入）
-	Reply chan AgentResult
-}
-
-// AgentResult 外部推理结果
-type AgentResult struct {
-	Content      string
-	Reasoning    string
-	ToolCalls    json.RawMessage
-	FinishReason string
-	Err          error
-}
-
 // LibraryCreationRequest 创作提交请求体（WS 命令 creation.submit）：资源句柄 + 自然语言描述。
 type LibraryCreationRequest struct {
 	// Mode assigned（默认，需要 description）或 random（随机目标池自主选题）

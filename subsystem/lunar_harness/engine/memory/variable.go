@@ -80,7 +80,7 @@ const (
 	GroupStoryboard = "月华·演绎"
 	// GroupForum 互助论坛链的记忆分组。
 	GroupForum = "月华·论坛"
-	// GroupDiary 生活日记的记忆分组（每天最多一篇，汇总最近 24 小时的全部记忆）。
+	// GroupDiary 日记的记忆分组（月华与琉璃共享同一份，写入完整一篇正文）。
 	GroupDiary = "月华·日记"
 
 	// MaxManagedContentRunes 记忆内容管理界面单条正文的字符上限。

@@ -24,6 +24,22 @@ func StreamBegin(role string) {
 	emitStream(StreamEvent{Role: role, Kind: KindBegin})
 }
 
+// StreamModel 登记本轮实际使用的模型名（由 protocol/agentbase 在解析端点后上报）。
+//
+// 只写进行中的同角色轮次：模型名是实测值，迟到的上报不能去改历史轮次，
+// 否则实况屏会把旧轮次标成新模型。角色不匹配或当前没有进行中轮次时静默忽略。
+func StreamModel(role, model string) {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return
+	}
+	streamMu.Lock()
+	defer streamMu.Unlock()
+	if currentTurn != nil && currentTurn.Role == role {
+		currentTurn.Model = model
+	}
+}
+
 // StreamDelta 追加一段流式增量（思考/输出）
 func StreamDelta(role string, kind StreamKind, text string) {
 	if text == "" {
@@ -237,18 +253,29 @@ func ResetTurns() {
 
 // ==== 模型调用计量器（流式桥在每次调用完成时入账） ====
 
-// RecordModelCall 入账一次模型调用：
-// promptTokens/completionTokens/cachedTokens 来自响应 usage（缺失时由调用方估算并置 estimated；
-// cachedTokens 表示其中命中提示缓存的输入 token，估算调用固定为 0；
-// promptGeneration 为预填充耗时，generation 为生成耗时）。
-func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
+// RecordModelCall 入账一次实测模型调用：
+// agent 为该次调用的智能体标识（原生引擎的 cache_key），promptTokens/completionTokens/cachedTokens
+// 来自响应 usage（cachedTokens 表示其中命中提示缓存的输入 token）；
+// promptGeneration 为预填充耗时，generation 为生成耗时。
+//
+// 「运行实况」只呈现实测值：没有 usage 的调用（estimated=true）不进入任何累计，
+// 只累加「无用量调用」计数，由界面提示这部分未计入——按字符数估出来的 token
+// 与用整轮耗时顶替的速度都不是引擎实测，混进总量会让整张表都不可信。
+// 但调用频次统计不受此限：估算调用同样是「这个智能体被叫了一次」。
+func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
 	meterMu.Lock()
+	recordAgentCallLocked(agent)
+	if estimated {
+		meterStats.UnmeteredCalls++
+		meterDirty = true
+		meterMu.Unlock()
+		scheduleMeterSave()
+		return
+	}
 	meterStats.Calls++
 	meterStats.PromptTokens += promptTokens
 	meterStats.CompletionTokens += completionTokens
-	if !estimated {
-		meterStats.CachedPromptTokens += cachedTokens
-	}
+	meterStats.CachedPromptTokens += cachedTokens
 	if promptTokens > meterStats.MaxPromptTokens {
 		meterStats.MaxPromptTokens = promptTokens
 	}
@@ -263,15 +290,24 @@ func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, promptG
 		}
 	}
 	meterStats.GenerationNanos += int64(generation)
-	if estimated {
-		meterStats.EstimatedCalls++
-	}
 	meterStats.LastCallAt = time.Now()
 	meterStats.LastDuration = generation
 	meterStats.LastCompletion = completionTokens
 	meterDirty = true
 	meterMu.Unlock()
 	scheduleMeterSave()
+}
+
+// recordAgentCallLocked 累加某个智能体的调用次数（调用方需持有 meterMu）。
+func recordAgentCallLocked(agent string) {
+	agent = strings.TrimSpace(agent)
+	if agent == "" {
+		agent = unknownAgent
+	}
+	if meterStats.AgentCalls == nil {
+		meterStats.AgentCalls = make(map[string]int64, 8)
+	}
+	meterStats.AgentCalls[agent]++
 }
 
 // GetModelCallStats 返回计量数据副本

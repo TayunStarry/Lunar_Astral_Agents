@@ -143,8 +143,8 @@ func Start(backendPort, proxyPort int, localIP string) (*Handle, Info, error) {
 	logf("  证书来源: %s", certPath)
 
 	// 先独占绑定端口：抢占别人的端口（Windows 允许多次绑定）必须变成明确失败，
-	// 否则代理会悄悄接管该端口上原有的服务（实测：占用模型服务端口后，
-	// 程序自己的模型请求打到 TLS 代理上，报 TLS 握手错误与连接重置）。
+	// 否则代理会悄悄接管该端口上原有的服务（实测：占用本程序其它服务端口后，
+	// 那个服务收到的请求打到 TLS 代理上，报 TLS 握手错误与连接重置）。
 	ln, err := listenExclusive(proxyPort)
 	if err != nil {
 		return nil, Info{}, err

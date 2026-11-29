@@ -105,3 +105,19 @@ func centerBlock(lines []string, width int) []string {
 	}
 	return out
 }
+
+// centerBlockV 同时按宽度与高度居中：先横向居中，再在顶部补空行。
+// 内容高于区域时不裁切，顶部对齐交由外层 fitLines 处理（二维码必须完整）。
+func centerBlockV(lines []string, width, height int) []string {
+	out := centerBlock(lines, width)
+	if height <= len(out) {
+		return out
+	}
+	top := (height - len(out)) / 2
+	blank := strings.Repeat(" ", maxInt(0, width))
+	pad := make([]string, top)
+	for i := range pad {
+		pad[i] = blank
+	}
+	return append(pad, out...)
+}

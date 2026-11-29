@@ -74,7 +74,6 @@ func TestRenderAgentContextMD(t *testing.T) {
 		"## 第 1 轮",
 		"## 第 2 轮",
 		"![图片](http://127.0.0.1:8080/file/read/logs/dump/media/abc.png)",
-		"#### 思考",
 		"#### 工具调用",
 		"### 工具结果",
 		"画好了",
@@ -82,6 +81,10 @@ func TestRenderAgentContextMD(t *testing.T) {
 		if !strings.Contains(markdown, want) {
 			t.Fatalf("Markdown 缺少 %q:\n%s", want, markdown)
 		}
+	}
+	// 思考只允许出现在 TUI 实况里：上下文导出必须完全丢弃。
+	if strings.Contains(markdown, "先看构图") || strings.Contains(markdown, "#### 思考") {
+		t.Fatalf("思考内容进入了上下文导出:\n%s", markdown)
 	}
 	// 第二轮请求是上一轮的延续：system/user 消息不应重复展开
 	if got := strings.Count(markdown, "只写感受"); got != 1 {

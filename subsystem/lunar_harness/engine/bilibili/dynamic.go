@@ -8,8 +8,11 @@ import (
 	"strings"
 )
 
-// PublishDynamic 把一段纯文本作为动态发布，返回 dynamic_id。
+// PublishDynamic 把一段纯文本作为动态发布，返回 dynamic_id；发布开关关闭时直接拒绝。
 func PublishDynamic(p Page, text string) (string, error) {
+	if !AllowPublish() {
+		return "", ErrPublishDisabled
+	}
 	csrf := p.CSRFToken()
 	if csrf == "" {
 		return "", fmt.Errorf("页面里读不到 bili_jct，无法发动态")

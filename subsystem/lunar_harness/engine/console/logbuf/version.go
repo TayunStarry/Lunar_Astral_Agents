@@ -1,6 +1,6 @@
 package logbuf
 
-// version.go 构建版本号（宿主注入，供运行状态与自述文档读取）。
+// version.go 构建版本号（宿主注入，供运行实况与自述文档读取）。
 
 // SetBuildVersion 注入构建版本号（宿主启动时调用一次）。
 func SetBuildVersion(version string) {

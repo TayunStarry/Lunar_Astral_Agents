@@ -19,7 +19,7 @@ func Reset() {
 	state = State{}
 	loaded = false
 	initialized = false
-	lastMoodWindowKey = ""
+	lastMoodWindowKeys = map[string]string{}
 	mu.Unlock()
 }
 
@@ -72,9 +72,18 @@ func ensureLoadedLocked() {
 		saved.Attitude.Users[name] = affection
 	}
 	// 标签与权重不一致时按权重校准，避免旧文件把错误标签带进来。
-	if len(saved.Mood.Weights) > 0 {
-		if corrected := dominantLabel(saved.Mood.Weights, labels, defaultLabel); corrected != saved.Mood.Label {
-			saved.Mood.Label = corrected
+	if saved.Moods == nil {
+		saved.Moods = map[string]*MoodState{}
+	}
+	for persona, mood := range saved.Moods {
+		if mood == nil {
+			delete(saved.Moods, persona)
+			continue
+		}
+		if len(mood.Weights) > 0 {
+			if corrected := dominantLabel(mood.Weights, labels, defaultLabel); corrected != mood.Label {
+				mood.Label = corrected
+			}
 		}
 	}
 	state = saved
@@ -88,12 +97,15 @@ func anchorsReady(saved State) bool {
 	if saved.Model != config.AgentEmbeddingModel || saved.Dim <= 0 {
 		return false
 	}
-	if len(saved.Mood.Vector) != saved.Dim {
-		return false
-	}
-	for _, label := range labels {
-		if len(saved.Mood.Base[label]) != saved.Dim {
+	for _, persona := range moodOwners {
+		mood := saved.Moods[persona]
+		if mood == nil || len(mood.Vector) != saved.Dim {
 			return false
+		}
+		for _, label := range labels {
+			if len(mood.Base[label]) != saved.Dim {
+				return false
+			}
 		}
 	}
 	for _, name := range attitudeAnchorNames() {

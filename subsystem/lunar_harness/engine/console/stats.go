@@ -4,7 +4,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logbuf"
 )
 
-// SetBuildVersion 注入构建版本号（宿主启动时调用一次，显示在「运行状态」屏）
+// SetBuildVersion 注入构建版本号（宿主启动时调用一次，显示在「运行实况」屏）
 func SetBuildVersion(version string) { logbuf.SetBuildVersion(version) }
 
 // BuildVersion 返回宿主注入的构建版本号（未注入时为空串）

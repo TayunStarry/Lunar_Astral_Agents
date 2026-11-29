@@ -1,6 +1,9 @@
 package wishchain
 
 // mood.go 心情生命周期：锚点初始化、快照、按最近 5 轮对话更新、愿望联动偏移。
+//
+// 心情是人格属性：两个人格各有一份（见 moodOwners），互不覆盖；
+// 愿望、态度与联动记录仍是全库共享的一份，共享事件会同时推动两份心情。
 
 import (
 	"context"
@@ -23,90 +26,136 @@ func Init(ctx context.Context) error {
 	ready := initialized
 	mu.Unlock()
 	if ready {
-		logger.Info(Module, "[心愿] 已恢复，当前心情=%s", SnapshotMood().Label)
+		logger.Info(Module, "[心愿] 已恢复，当前心情=%s", moodLabelSummary())
 		return nil
 	}
 	return initializeAnchors(ctx)
 }
 
-// SnapshotMood 返回只读心情快照；未初始化时返回兜底「开心」。
-func SnapshotMood() MoodSnapshot {
+// SnapshotMood 返回指定人格的只读心情快照；未初始化时返回兜底「开心」。
+func SnapshotMood(persona string) MoodSnapshot {
 	mu.Lock()
 	defer mu.Unlock()
 	ensureLoadedLocked()
-	label := state.Mood.Label
+	mood := moodLocked(persona)
+	label := mood.Label
 	if label == "" {
 		label = defaultLabel
 	}
-	weights := make(map[string]float64, len(state.Mood.Weights))
-	maps.Copy(weights, state.Mood.Weights)
-	return MoodSnapshot{Label: label, Weights: weights, Vector: append([]float32(nil), state.Mood.Vector...)}
+	weights := make(map[string]float64, len(mood.Weights))
+	maps.Copy(weights, mood.Weights)
+	return MoodSnapshot{Label: label, Weights: weights, Vector: append([]float32(nil), mood.Vector...)}
 }
 
-// UpdateMoodFromText 基于单段文本更新心情（兼容入口）。
-func UpdateMoodFromText(ctx context.Context, text string) error {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return nil
-	}
-	return updateMoodText(ctx, text)
-}
-
-// UpdateMoodFromRounds 用最近 5 轮「用户发言 + 月华回应」更新心情。
+// UpdateMoodFromRounds 用最近 5 轮「用户发言 + 人格回应」更新对应人格的心情。
 //
-// 窗口最新一轮没有前移时直接跳过，避免每轮生活 Tick 重复嵌入同一段内容。
+// 轮次按回应所属人格分组，各人格只吃自己的那几轮；窗口最新一轮没有前移时直接跳过，
+// 避免每轮生活 Tick 重复嵌入同一段内容。
 func UpdateMoodFromRounds(ctx context.Context, rounds []Round) error {
-	segment := lastMoodRounds(rounds, moodRoundWindow)
-	if len(segment) == 0 {
-		return nil
+	grouped := make(map[string][]Round, len(moodOwners))
+	for _, round := range rounds {
+		persona := strings.TrimSpace(round.Persona)
+		if persona == "" {
+			persona = moodOwners[0]
+		}
+		grouped[persona] = append(grouped[persona], round)
 	}
-	key := strings.TrimSpace(segment[len(segment)-1].Key)
-	if key == "" {
-		key = segment[len(segment)-1].UserText + "\x00" + segment[len(segment)-1].ReplyText
-	}
-	mu.Lock()
-	if key == lastMoodWindowKey {
+	for _, persona := range moodOwners {
+		segment := lastMoodRounds(grouped[persona], moodRoundWindow)
+		if len(segment) == 0 {
+			continue
+		}
+		key := strings.TrimSpace(segment[len(segment)-1].Key)
+		if key == "" {
+			last := segment[len(segment)-1]
+			key = last.UserText + "\x00" + last.ReplyText
+		}
+		mu.Lock()
+		if key == lastMoodWindowKeys[persona] {
+			mu.Unlock()
+			continue
+		}
 		mu.Unlock()
-		return nil
+		if err := updateMoodText(ctx, persona, joinRounds(segment)); err != nil {
+			return err
+		}
+		mu.Lock()
+		lastMoodWindowKeys[persona] = key
+		mu.Unlock()
 	}
-	mu.Unlock()
-
-	if err := updateMoodText(ctx, joinRounds(segment)); err != nil {
-		return err
-	}
-	mu.Lock()
-	lastMoodWindowKey = key
-	mu.Unlock()
 	return nil
 }
 
-// NudgeMood 把当前心情朝指定锚点偏移；返回是否实际施加。
-//
-// 愿望联动（延期 / 临近 / 完成 / 逾期）统一走这里，保持与对话更新的同一套
-// 向量空间与权重体系，避免出现两套互不相干的心情数值。
-func NudgeMood(label string, strength float64) bool {
-	label = strings.TrimSpace(label)
-	if label == "" {
+// NudgeMood 把指定人格的心情朝指定锚点偏移；返回是否实际施加。
+func NudgeMood(persona, label string, strength float64) bool {
+	persona = strings.TrimSpace(persona)
+	if persona == "" {
+		persona = moodOwners[0]
+	}
+	label, strength, ok := normalizeNudge(label, strength)
+	if !ok {
 		return false
 	}
-	if strength <= 0 {
+	mu.Lock()
+	defer mu.Unlock()
+	ensureLoadedLocked()
+	if !nudgeMoodLocked(persona, label, strength) {
 		return false
+	}
+	saveLocked()
+	logger.Info(Module, "[心愿] %s 的心情向「%s」偏移 %.2f，当前=%s",
+		persona, label, strength, moodLocked(persona).Label)
+	return true
+}
+
+// NudgeAllMoods 把两个人格各自的心情朝同一锚点偏移；返回是否至少有一份被推动。
+//
+// 愿望结算与机制联动这类共享事件走这里，保证两份心情都被同一个事实推动。
+func NudgeAllMoods(label string, strength float64) bool {
+	label, strength, ok := normalizeNudge(label, strength)
+	if !ok {
+		return false
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	ensureLoadedLocked()
+	applied := false
+	for _, persona := range moodOwners {
+		if nudgeMoodLocked(persona, label, strength) {
+			applied = true
+		}
+	}
+	if applied {
+		saveLocked()
+		logger.Info(Module, "[心愿] 两份心情向「%s」偏移 %.2f，当前=%s", label, strength, moodLabelSummary())
+	}
+	return applied
+}
+
+// normalizeNudge 校验并收敛一次偏移的入参。
+func normalizeNudge(label string, strength float64) (string, float64, bool) {
+	label = strings.TrimSpace(label)
+	if label == "" || strength <= 0 {
+		return "", 0, false
 	}
 	if strength > 1 {
 		strength = 1
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	ensureLoadedLocked()
-	target := state.Mood.Base[label]
+	return label, strength, true
+}
+
+// nudgeMoodLocked 单人份的心情偏移实现（调用方需持有锁，并按需 saveLocked）。
+func nudgeMoodLocked(persona, label string, strength float64) bool {
+	mood := moodLocked(persona)
+	target := mood.Base[label]
 	if len(target) == 0 {
 		return false
 	}
-	current := state.Mood.Vector
+	current := mood.Vector
 	next := normalize(lerp(current, target, 1-strength))
 	weights := make(map[string]float64, len(labels))
 	for _, name := range labels {
-		weights[name] = state.Mood.Weights[name] * (1 - strength)
+		weights[name] = mood.Weights[name] * (1 - strength)
 	}
 	weights[label] += strength
 	// 归一化，保证权重总和恒为 1。
@@ -119,23 +168,22 @@ func NudgeMood(label string, strength float64) bool {
 			weights[name] /= sum
 		}
 	}
-	state.Mood.Vector = next
-	state.Mood.Weights = weights
-	state.Mood.Label = dominantLabel(weights, labels, label)
-	state.Mood.UpdatedAt = time.Now().Unix()
-	saveLocked()
-	logger.Info(Module, "[心愿] 心情向「%s」偏移 %.2f，当前=%s", label, strength, state.Mood.Label)
+	mood.Vector = next
+	mood.Weights = weights
+	mood.Label = dominantLabel(weights, labels, label)
+	mood.UpdatedAt = time.Now().Unix()
 	return true
 }
 
-// updateMoodText 用文本嵌入计算目标情绪并融入当前心情。
-func updateMoodText(ctx context.Context, text string) error {
+// updateMoodText 用文本嵌入计算目标情绪并融入指定人格的心情。
+func updateMoodText(ctx context.Context, persona, text string) error {
 	if err := initializeAnchors(ctx); err != nil {
 		return err
 	}
 	mu.Lock()
-	base := copyBase(state.Mood.Base)
-	current := append([]float32(nil), state.Mood.Vector...)
+	mood := moodLocked(persona)
+	base := copyBase(mood.Base)
+	current := append([]float32(nil), mood.Vector...)
 	mu.Unlock()
 	if len(base) == 0 {
 		return fmt.Errorf("基础情绪向量为空")
@@ -166,13 +214,14 @@ func updateMoodText(ctx context.Context, text string) error {
 	label := dominantLabel(weights, labels, defaultLabel)
 
 	mu.Lock()
-	state.Mood.Vector = next
-	state.Mood.Weights = weights
-	state.Mood.Label = label
-	state.Mood.UpdatedAt = time.Now().Unix()
+	mood = moodLocked(persona)
+	mood.Vector = next
+	mood.Weights = weights
+	mood.Label = label
+	mood.UpdatedAt = time.Now().Unix()
 	saveLocked()
 	mu.Unlock()
-	logger.Info(Module, "[心愿] 心情更新完成，标签=%s", label)
+	logger.Info(Module, "[心愿] %s 的心情更新完成，标签=%s", persona, label)
 	return nil
 }
 
@@ -234,45 +283,96 @@ func initializeAnchors(ctx context.Context) error {
 
 	mu.Lock()
 	defer mu.Unlock()
-	weights := make(map[string]float64, len(labels))
-	if len(state.Mood.Weights) == len(labels) && len(state.Mood.Vector) == dim {
-		maps.Copy(weights, state.Mood.Weights)
-	} else {
-		// 初始权重偏向开心：开心 70%，其余锚点均分剩下的 30%。
-		for i, label := range labels {
-			if i == 0 {
-				weights[label] = 0.70
-				continue
-			}
-			weights[label] = 0.30 / float64(len(labels)-1)
-		}
-	}
-	weightList := make([]float64, len(labels))
-	for i, label := range labels {
-		weightList[i] = weights[label]
-	}
-	vector := normalize(weightedVector(base, weightList, labels))
 	state.Model = config.AgentEmbeddingModel
 	state.Dim = dim
-	state.Mood.Base = base
-	state.Mood.Vector = vector
-	state.Mood.Weights = weights
-	state.Mood.Label = dominantLabel(weights, labels, defaultLabel)
-	state.Mood.UpdatedAt = time.Now().Unix()
+	if state.Moods == nil {
+		state.Moods = make(map[string]*MoodState, len(moodOwners))
+	}
+	for _, persona := range moodOwners {
+		weights := make(map[string]float64, len(labels))
+		if previous := state.Moods[persona]; previous != nil && len(previous.Weights) == len(labels) && len(previous.Vector) == dim {
+			maps.Copy(weights, previous.Weights)
+		} else {
+			// 初始权重偏向开心：开心 70%，其余锚点均分剩下的 30%。
+			for i, label := range labels {
+				if i == 0 {
+					weights[label] = 0.70
+					continue
+				}
+				weights[label] = 0.30 / float64(len(labels)-1)
+			}
+		}
+		weightList := make([]float64, len(labels))
+		for i, label := range labels {
+			weightList[i] = weights[label]
+		}
+		state.Moods[persona] = &MoodState{
+			Base:      copyBase(base),
+			Vector:    normalize(weightedVector(base, weightList, labels)),
+			Weights:   weights,
+			Label:     dominantLabel(weights, labels, defaultLabel),
+			UpdatedAt: time.Now().Unix(),
+		}
+	}
 	state.Attitude.Anchors = anchors
 	state.Attitude.UpdatedAt = time.Now().Unix()
 	initialized = true
 	saveLocked()
-	logger.Info(Module, "[心愿] 锚点初始化完成，维度=%d，心情=%s", dim, state.Mood.Label)
+	logger.Info(Module, "[心愿] 锚点初始化完成，维度=%d，心情=%s", dim, moodLabelSummary())
 	return nil
+}
+
+// moodLocked 取出指定人格的心情状态；缺失时就地补一条兜底记录。
+//
+// 基础情绪锚点是模型指纹的纯函数，可直接从已有人格的心情里复制，不必重新嵌入。
+func moodLocked(persona string) *MoodState {
+	if persona == "" {
+		persona = moodOwners[0]
+	}
+	if state.Moods == nil {
+		state.Moods = make(map[string]*MoodState, len(moodOwners))
+	}
+	if mood, ok := state.Moods[persona]; ok && mood != nil {
+		return mood
+	}
+	mood := &MoodState{}
+	for _, candidate := range state.Moods {
+		if candidate != nil && len(candidate.Base) > 0 {
+			mood.Base = candidate.Base
+			mood.Vector = candidate.Vector
+			mood.Weights = candidate.Weights
+			break
+		}
+	}
+	if mood.Label == "" {
+		mood.Label = defaultLabel
+	}
+	state.Moods[persona] = mood
+	return mood
+}
+
+// moodLabelSummary 两个人格的心情标签摘要（日志用）。
+func moodLabelSummary() string {
+	parts := make([]string, 0, len(moodOwners))
+	for _, persona := range moodOwners {
+		label := defaultLabel
+		if mood := state.Moods[persona]; mood != nil && mood.Label != "" {
+			label = mood.Label
+		}
+		parts = append(parts, persona+"="+label)
+	}
+	return strings.Join(parts, " ")
 }
 
 // markFallbackMood 嵌入不可用时至少给出兜底标签，愿望仍可正常读写。
 func markFallbackMood() {
 	mu.Lock()
 	defer mu.Unlock()
-	if state.Mood.Label == "" {
-		state.Mood.Label = defaultLabel
+	for _, persona := range moodOwners {
+		mood := moodLocked(persona)
+		if mood.Label == "" {
+			mood.Label = defaultLabel
+		}
 	}
 }
 
@@ -290,6 +390,7 @@ func lastMoodRounds(rounds []Round, window int) []Round {
 			UserName:  round.UserName,
 			UserText:  userText,
 			ReplyText: replyText,
+			Persona:   round.Persona,
 		})
 	}
 	if len(valid) > window {

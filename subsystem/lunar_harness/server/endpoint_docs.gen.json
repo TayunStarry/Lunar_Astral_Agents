@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1126.1505",
+    "version": "26.1129.0816",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -29,12 +29,38 @@
         }
       }
     },
+    "/agent/audio/alignments": {
+      "post": {
+        "summary": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
+        "description": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
+        "operationId": "selenodeapi.AlignmentsHandler",
+        "x-handler": "selenodeapi.AlignmentsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/audio/separations": {
+      "post": {
+        "summary": "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）",
+        "description": "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）",
+        "operationId": "selenodeapi.SeparationsHandler",
+        "x-handler": "selenodeapi.SeparationsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/agent/audio/transcriptions": {
       "post": {
         "summary": "语音转写（JSON：audio_b64/format/model）",
         "description": "语音转写（JSON：audio_b64/format/model）",
-        "operationId": "SelenodeTranscriptionsHandler",
-        "x-handler": "SelenodeTranscriptionsHandler",
+        "operationId": "selenodeapi.TranscriptionsHandler",
+        "x-handler": "selenodeapi.TranscriptionsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -44,10 +70,10 @@
     },
     "/agent/chat/completions": {
       "post": {
-        "summary": "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）",
-        "description": "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）",
-        "operationId": "AgentChatHandler",
-        "x-handler": "AgentChatHandler",
+        "summary": "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）",
+        "description": "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）",
+        "operationId": "selenodeapi.ChatHandler",
+        "x-handler": "selenodeapi.ChatHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -59,8 +85,8 @@
       "post": {
         "summary": "外部文本嵌入（非流式；模型名固定 text_embedding）",
         "description": "外部文本嵌入（非流式；模型名固定 text_embedding）",
-        "operationId": "AgentEmbeddingHandler",
-        "x-handler": "AgentEmbeddingHandler",
+        "operationId": "selenodeapi.EmbeddingHandler",
+        "x-handler": "selenodeapi.EmbeddingHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -72,8 +98,8 @@
       "post": {
         "summary": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
         "description": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
-        "operationId": "SelenodeImagesHandler",
-        "x-handler": "SelenodeImagesHandler",
+        "operationId": "selenodeapi.ImagesHandler",
+        "x-handler": "selenodeapi.ImagesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -85,8 +111,8 @@
       "get": {
         "summary": "统一推理引擎模型清单与槽位状态",
         "description": "统一推理引擎模型清单与槽位状态",
-        "operationId": "SelenodeModelsHandler",
-        "x-handler": "SelenodeModelsHandler",
+        "operationId": "selenodeapi.ModelsHandler",
+        "x-handler": "selenodeapi.ModelsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -98,8 +124,8 @@
       "post": {
         "summary": "显式加载模型（body: model）",
         "description": "显式加载模型（body: model）",
-        "operationId": "SelenodeModelActionHandler",
-        "x-handler": "SelenodeModelActionHandler",
+        "operationId": "selenodeapi.ModelActionHandler",
+        "x-handler": "selenodeapi.ModelActionHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -111,8 +137,21 @@
       "post": {
         "summary": "显式卸载模型（body: model）",
         "description": "显式卸载模型（body: model）",
-        "operationId": "SelenodeModelActionHandler",
-        "x-handler": "SelenodeModelActionHandler",
+        "operationId": "selenodeapi.ModelActionHandler",
+        "x-handler": "selenodeapi.ModelActionHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/music/generations": {
+      "post": {
+        "summary": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）",
+        "description": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）",
+        "operationId": "selenodeapi.MusicHandler",
+        "x-handler": "selenodeapi.MusicHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -124,8 +163,8 @@
       "get": {
         "summary": "统一推理引擎运行状态",
         "description": "统一推理引擎运行状态",
-        "operationId": "SelenodeStatusHandler",
-        "x-handler": "SelenodeStatusHandler",
+        "operationId": "selenodeapi.StatusHandler",
+        "x-handler": "selenodeapi.StatusHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -388,8 +427,8 @@
     },
     "/broadcaster/synthesize": {
       "post": {
-        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
-        "description": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "description": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
         "operationId": "broadcaster.SynthesizeHandler",
         "x-handler": "broadcaster.SynthesizeHandler",
         "responses": {
@@ -766,8 +805,8 @@
     },
     "/debug/dump/transcript": {
       "post": {
-        "summary": "导出核心智能实况的模型调用轮次（思考/输出/工具序列/时长）为 Markdown（.md）",
-        "description": "导出核心智能实况的模型调用轮次（思考/输出/工具序列/时长）为 Markdown（.md）",
+        "summary": "导出核心智能实况的模型调用轮次（输出/工具序列/时长）为 Markdown（.md）",
+        "description": "导出核心智能实况的模型调用轮次（输出/工具序列/时长）为 Markdown（.md）",
         "operationId": "DataDumpTranscriptHandler",
         "x-handler": "DataDumpTranscriptHandler",
         "responses": {

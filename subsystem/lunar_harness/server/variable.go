@@ -1,15 +1,15 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
-	broadcaster "LunarSubsystem/LunarHarness/engine/broadcaster"
 	"LunarSubsystem/LunarHarness/engine/dbadmin"
 	"LunarSubsystem/LunarHarness/engine/library"
 	media "LunarSubsystem/LunarHarness/engine/media/httpapi"
 	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
 	file "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
+	broadcaster "LunarSubsystem/LunarHarness/engine/selenode/broadcaster"
+	selenodeapi "LunarSubsystem/LunarHarness/engine/selenode/httpapi"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
 )
 
@@ -100,7 +100,7 @@ var SystemEndpoints = []SystemEndpoint{
 
 	// ==================== 控制台数据导出 ====================
 	{Path: "/debug/dump/logs", Handler: DataDumpLogsHandler, Method: "POST", Description: "导出原始日志为 JSON Lines（.log）"},
-	{Path: "/debug/dump/transcript", Handler: DataDumpTranscriptHandler, Method: "POST", Description: "导出核心智能实况的模型调用轮次（思考/输出/工具序列/时长）为 Markdown（.md）"},
+	{Path: "/debug/dump/transcript", Handler: DataDumpTranscriptHandler, Method: "POST", Description: "导出核心智能实况的模型调用轮次（输出/工具序列/时长）为 Markdown（.md）"},
 	{Path: "/debug/dump/context", Handler: DataDumpContextHandler, Method: "POST", Description: "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / bilibili / desktop / dialogue_bridging 通讯桥接 / mutual_forum 互助论坛）"},
 
 	// ==================== 知识库与记忆库 ====================
@@ -126,20 +126,23 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/gguf/metadata", Handler: media.GGUFMetadataHandler, Method: "POST", Description: "GGUF模型元数据解析"},
 
 	// ==================== 模型服务 ====================
-	{Path: "/agent/chat/completions", Handler: AgentChatHandler, Method: "POST", Description: "外部多模态推理（非流式；模型名固定 primary_reasoning；请求经响应者智能体排队，由响应者独立 Tick 在主调度空档期依次处理）"},
-	{Path: "/agent/embeddings", Handler: AgentEmbeddingHandler, Method: "POST", Description: "外部文本嵌入（非流式；模型名固定 text_embedding）"},
-	{Path: "/agent/models", Handler: SelenodeModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
-	{Path: "/agent/models/load", Handler: SelenodeModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
-	{Path: "/agent/models/unload", Handler: SelenodeModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
-	{Path: "/agent/status", Handler: SelenodeStatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
-	{Path: "/agent/audio/transcriptions", Handler: SelenodeTranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
-	{Path: "/agent/images/generations", Handler: SelenodeImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
+	{Path: "/agent/chat/completions", Handler: selenodeapi.ChatHandler, Method: "POST", Description: "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）"},
+	{Path: "/agent/embeddings", Handler: selenodeapi.EmbeddingHandler, Method: "POST", Description: "外部文本嵌入（非流式；模型名固定 text_embedding）"},
+	{Path: "/agent/models", Handler: selenodeapi.ModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
+	{Path: "/agent/models/load", Handler: selenodeapi.ModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
+	{Path: "/agent/models/unload", Handler: selenodeapi.ModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
+	{Path: "/agent/status", Handler: selenodeapi.StatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
+	{Path: "/agent/audio/transcriptions", Handler: selenodeapi.TranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
+	{Path: "/agent/audio/alignments", Handler: selenodeapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
+	{Path: "/agent/audio/separations", Handler: selenodeapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
+	{Path: "/agent/images/generations", Handler: selenodeapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
+	{Path: "/agent/music/generations", Handler: selenodeapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）"},
 
 	// ==================== 代理请求 ====================
 	{Path: "/proxy", Handler: proxyHandler, Method: "POST", Description: "代理访问服务"},
 
 	// ==================== 语音播报（Broadcaster 统一链路） ====================
-	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
+	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
 	{Path: "/broadcaster/status", Handler: broadcaster.StatusHandler, Method: "GET", Description: "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）"},
 	{Path: "/broadcaster/activate", Handler: broadcaster.ActivateHandler, Method: "POST", Description: "显式激活播报引擎（预加载/切换槽位，body: engine）"},
 	{Path: "/broadcaster/release", Handler: broadcaster.ReleaseHandler, Method: "POST", Description: "显式卸载在位播报引擎（幂等）"},
@@ -160,16 +163,6 @@ var SystemEndpoints = []SystemEndpoint{
 // 与搜索能力的注入做法一致：server 只声明 handler 需要的函数变量，
 // 具体实现由装配层（app）注入。这样 HTTP 层不会 import 编排层与智能体实现。
 
-// AgentEnqueueFunc 外部推理入队实现（装配层注入 agents/Responder.Enqueue 的适配）
-var AgentEnqueueFunc func(req *AgentRequest) error
-
-// AgentPendingFunc 当前外部推理排队条数（装配层注入 agents/Responder.Pending）
-var AgentPendingFunc func() int
-
-// AgentPrepareMessagesFunc 外部推理消息的入站信封预处理（装配层注入 chain/thinking）。
-// 含多模态内容时把 messages 走一遍「声明校验 → 落盘 → 清洗」，避免该端点成为绕过信封协议的后门。
-var AgentPrepareMessagesFunc func(messages json.RawMessage) (json.RawMessage, error)
-
 // VisionReadFunc 视觉副本读取实现（装配层注入 chain/thinking.VisionReadBlob）
 var VisionReadFunc func(relPath, tag string, side int) ([]byte, string, error)
 
@@ -185,25 +178,25 @@ var LibraryCreationStatusFunc func(taskID string) (LibraryCreationTask, bool)
 // LibraryCreationListFunc 资源库创作任务列表（装配层注入文件操作智能体任务入口）
 var LibraryCreationListFunc func(limit int) []LibraryCreationTask
 
-// LibraryStoryboardSubmitFunc 演绎任务受理（装配层注入 chain/storyboard.SubmitTask）
+// LibraryStoryboardSubmitFunc 演绎任务受理（装配层注入 agents/Storyboard.SubmitTask）
 var LibraryStoryboardSubmitFunc func(req LibraryStoryboardRequest) (LibraryStoryboardTask, error)
 
-// LibraryStoryboardStatusFunc 演绎任务状态查询（装配层注入 chain/storyboard.TaskStatus）
+// LibraryStoryboardStatusFunc 演绎任务状态查询（装配层注入 agents/Storyboard.TaskStatus）
 var LibraryStoryboardStatusFunc func(taskID string) (LibraryStoryboardTask, bool)
 
-// LibraryStoryboardListFunc 演绎任务列表（装配层注入 chain/storyboard.TaskList）
+// LibraryStoryboardListFunc 演绎任务列表（装配层注入 agents/Storyboard.TaskList）
 var LibraryStoryboardListFunc func(limit int) []LibraryStoryboardTask
 
-// LibraryStoryboardConfirmFunc 审查稿确认（装配层注入 chain/storyboard.ConfirmTask）
+// LibraryStoryboardConfirmFunc 审查稿确认（装配层注入 agents/Storyboard.ConfirmTask）
 var LibraryStoryboardConfirmFunc func(taskID, title string, shots []LibraryStoryboardShotInput) (LibraryStoryboardTask, error)
 
-// LibraryStoryboardPauseFunc 暂停演绎任务（装配层注入 chain/storyboard.PauseTask）
+// LibraryStoryboardPauseFunc 暂停演绎任务（装配层注入 agents/Storyboard.PauseTask）
 var LibraryStoryboardPauseFunc func(taskID string) (LibraryStoryboardTask, error)
 
-// LibraryStoryboardResumeFunc 继续演绎任务（装配层注入 chain/storyboard.ResumeTask）
+// LibraryStoryboardResumeFunc 继续演绎任务（装配层注入 agents/Storyboard.ResumeTask）
 var LibraryStoryboardResumeFunc func(taskID string) (LibraryStoryboardTask, error)
 
-// LibraryStoryboardCancelFunc 终止演绎任务（装配层注入 chain/storyboard.CancelTask）
+// LibraryStoryboardCancelFunc 终止演绎任务（装配层注入 agents/Storyboard.CancelTask）
 var LibraryStoryboardCancelFunc func(taskID, reason string) (LibraryStoryboardTask, error)
 
 // ==== 数据导出类型常量 ====

@@ -33,15 +33,18 @@ const (
 	BasePersonaPlaceholder = "{base-persona}"
 	// SharedResourcesPlaceholder 各处提示词引用共享资源句柄说明的占位符。
 	SharedResourcesPlaceholder = "{shared-resources}"
+	// PersonaSharedPlaceholder 两份人格提示词引用共享人格段落的占位符。
+	PersonaSharedPlaceholder = "{persona-shared}"
 )
 
 // Read 读取内嵌提示词。
 //
-// name 为 prompts/ 下的文件名（如 "dialogueRole.md"），也接受带 "prompts/"
-// 前缀的写法——TypeScript 侧的调用形态正是 `fileView('prompts/dialogueRole.md')`。
+// name 为 prompts/ 下的文件名（如 "lunarRole.md"），也接受带 "prompts/"
+// 前缀的写法——TypeScript 侧的调用形态正是 `fileView('prompts/lunarRole.md')`。
 //
-// 含 {base-persona} 时自动注入 dialogueRole.md 的基础人设段落，
-// 让生活 / 创作 / 演绎等链共用同一份人格描述，避免出现第二套人设。
+// 含 {base-persona} 时自动注入 lunarRole.md 的基础人设段落，
+// 让生活 / 创作 / 演绎等链共用同一份人格描述，避免出现第二套人设；
+// 含 {persona-shared} 时注入两个人格共用的行为约定。
 func Read(name string) ([]byte, error) {
 	if name == "" {
 		return nil, fmt.Errorf("提示词名称为空")
@@ -57,7 +60,19 @@ func Read(name string) ([]byte, error) {
 	if strings.Contains(string(data), SharedResourcesPlaceholder) {
 		data = []byte(strings.ReplaceAll(string(data), SharedResourcesPlaceholder, SharedResources()))
 	}
+	if strings.Contains(string(data), PersonaSharedPlaceholder) {
+		data = []byte(strings.ReplaceAll(string(data), PersonaSharedPlaceholder, PersonaShared()))
+	}
 	return data, nil
+}
+
+// PersonaShared 返回月华与琉璃共用的人格段落（被怎样对待、身份底线、工具通则、回复风格、输出前自检）。
+func PersonaShared() string {
+	data, err := readEmbedded("personaShared.md")
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 // SharedResources 返回资源句柄体系与 fetch_resources 用法的共享说明。
@@ -91,7 +106,7 @@ func ReadOr(name, fallback string) string {
 // 只提取跨场景通用的名字、性格、家人与厌恶，供生活 / 创作 / 演绎提示词
 // 通过 {base-persona} 引用；资源句柄说明由 sharedResources.md 单独提供。
 func BasePersona() string {
-	data, err := readEmbedded("dialogueRole.md")
+	data, err := readEmbedded("lunarRole.md")
 	if err != nil {
 		return ""
 	}

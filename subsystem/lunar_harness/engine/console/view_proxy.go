@@ -12,7 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/proxy"
 )
 
-// proxyState 局域共享状态（配置 → 运行 两阶段；渲染在「运行状态」屏的右栏）
+// proxyState 局域共享状态（配置 → 运行 两阶段；渲染在「共享与前端」页左栏）
 type proxyState struct {
 	activated bool // 首次聚焦时已初始化
 	focused   bool // 设置面板是否聚焦：聚焦时字符进入端口输入，Esc 只收起面板
@@ -31,11 +31,9 @@ type proxyState struct {
 
 // proxyPortDefaults 局域共享的端口提示与校验基准（宿主注入真实配置）。
 //
-// 教训（实测故障）：这里原先把**代理端口**的提示写成写死的 "36790"——那正是
-// ModelPort（BasicPort+1）即**模型服务端口**。用户照着提示填 36790，代理就把模型服务的
-// 端口接管了：程序自身发往模型服务的请求打到 TLS 代理上，于是出现
-// `client sent an HTTP request to an HTTPS server`、连接被重置、嵌入请求 unexpected EOF、
-// 记忆库查询失败。提示值必须来自真实配置，且必须拦住与自身服务撞车的端口。
+// 提示值必须来自真实配置，不得写死：Windows 允许同一端口被多次绑定，代理
+// 若选中了本程序其它服务已占用的端口，会把该服务悄悄接管——那个服务收到的请求
+// 随即打到 TLS 代理上，报 TLS 握手错误与连接重置。Reserved 用来拦住与自身服务撞车的端口。
 type proxyPortDefaults struct {
 	BackendHint string // 后端端口（Web 服务）
 	FrontHint   string // 代理端口
@@ -142,7 +140,7 @@ func validateProxyPorts(backend, front int) error {
 }
 
 // ensureSharedIPs 枚举本机可绑定 IP（只在首次需要时执行一次）。
-// 放在进入「运行状态」屏时做：端点表单即使未聚焦也要显示真实 IP，
+// 放在进入「运行实况」屏时做：端点表单即使未聚焦也要显示真实 IP，
 // 否则用户看到「未检测到可用 IP」会误判网络异常。
 func (m *appModel) ensureSharedIPs() {
 	if m.proxy.activated {

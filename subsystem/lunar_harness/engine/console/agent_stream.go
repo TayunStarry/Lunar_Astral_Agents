@@ -16,6 +16,9 @@ func StreamBegin(role string) { logbuf.StreamBegin(role) }
 // StreamDelta 追加一段流式增量（思考/输出）
 func StreamDelta(role string, kind StreamKind, text string) { logbuf.StreamDelta(role, kind, text) }
 
+// StreamModel 登记本轮实测模型名（实况屏「当前模型」的数据源）
+func StreamModel(role, model string) { logbuf.StreamModel(role, model) }
+
 // StreamTool 记录一次工具调用（聚合完成事件：名称 + 参数摘要）
 func StreamTool(role, name, args string) { logbuf.StreamTool(role, name, args) }
 
@@ -34,10 +37,28 @@ func GetTurns() []*AgentTurn { return logbuf.GetTurns() }
 // GetTurnStoreInfo 返回轮次缓冲的容量与淘汰情况
 func GetTurnStoreInfo() TurnStoreInfo { return logbuf.GetTurnStoreInfo() }
 
-// RecordModelCall 入账一次模型调用
-func RecordModelCall(promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
-	logbuf.RecordModelCall(promptTokens, completionTokens, cachedTokens, promptGeneration, generation, estimated)
+// RecordModelCall 入账一次模型调用（agent 为智能体标识，用于热点白名单统计）
+func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
+	logbuf.RecordModelCall(agent, promptTokens, completionTokens, cachedTokens, promptGeneration, generation, estimated)
 }
 
 // GetModelCallStats 返回计量数据副本
 func GetModelCallStats() ModelCallStats { return logbuf.GetModelCallStats() }
+
+// RebalanceHotAgents 若调用数跨过新的整数百次边界则重排热点智能体名单
+// （exclude 用于排除固定重要级的人格智能体；名单为空表示没有候选）
+func RebalanceHotAgents(topK int, exclude func(string) bool) ([]string, bool) {
+	return logbuf.RebalanceHotAgents(topK, exclude)
+}
+
+// AgentCallCounts 各智能体的累计调用次数
+func AgentCallCounts() map[string]int64 { return logbuf.AgentCallCounts() }
+
+// RecordKVCache 记录引擎回传的 KV 前缀缓存统计
+func RecordKVCache(agent string, stats KVCacheStats) { logbuf.RecordKVCache(agent, logbuf.KVStats(stats)) }
+
+// GetKVCacheStats 返回最近一次的 KV 缓存统计
+func GetKVCacheStats() (KVCacheStats, string, time.Time, bool) {
+	stats, agent, at, ok := logbuf.KVCacheSnapshot()
+	return KVCacheStats(stats), agent, at, ok
+}

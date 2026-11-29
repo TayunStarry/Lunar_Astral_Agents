@@ -125,6 +125,25 @@ func Align(ctx context.Context, trackPath string, lines []string) (starts []floa
 	return starts, vocalEnd, true
 }
 
+// Normalize 归一化单行歌词：转小写，只留文字与数字，去掉标点、空格与模板标记。
+func Normalize(text string) string {
+	return normalizeText(text)
+}
+
+// NormalizeLines 归一化歌词文本：按行去掉标点、空格与模板标记，空行丢弃。
+// 返回的每行只含文字与数字，供强制对齐与按行聚合使用。
+func NormalizeLines(text string) []string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	raw := strings.Split(text, "\n")
+	out := make([]string, 0, len(raw))
+	for _, line := range raw {
+		if norm := normalizeText(line); norm != "" {
+			out = append(out, norm)
+		}
+	}
+	return out
+}
+
 // splitChars 把每行切成单个字符并合并成一个逐字列表。
 func splitChars(norm []string) []string {
 	out := make([]string, 0, 64)

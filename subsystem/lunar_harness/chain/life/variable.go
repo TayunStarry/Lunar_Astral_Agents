@@ -1,20 +1,19 @@
 package life
 
+// variable.go 生活体系的常量、状态与依赖注入点。
+
 import (
 	"context"
+	"fmt"
 	"math/rand"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
-	"LunarSubsystem/LunarHarness/agents/DiaryWriter"
-	"LunarSubsystem/LunarHarness/agents/LifeChooser"
-	"LunarSubsystem/LunarHarness/agents/LifeSpeaker"
-	"LunarSubsystem/LunarHarness/agents/MemoryCondenser"
-	"LunarSubsystem/LunarHarness/agents/MemoryConsolidator"
-	"LunarSubsystem/LunarHarness/agents/MutualForum"
-	"LunarSubsystem/LunarHarness/chain/viewer"
-	"LunarSubsystem/LunarHarness/engine/activity"
+	"LunarSubsystem/LunarHarness/agents/LifePlanner"
+	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
+	"LunarSubsystem/LunarHarness/engine/bilibili"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
@@ -24,69 +23,47 @@ const (
 	Module = "Life"
 	// stateFile 生活状态文件（相对 LocalDir）
 	stateFile = "database/life/life_state.json"
-	// defaultIdleThreshold 默认生活冷却：600 个空闲 Tick（10 分钟）
-	defaultIdleThreshold = 600
+	// idleActivation 生活激活阈值：空闲满 15 分钟才判定一次是否执行生活。
+	// 判定按墙钟时长表达，具体 Tick 数由 SetTickInterval 按实际 Tick 间隔换算。
+	idleActivation = 15 * time.Minute
+	// defaultTickInterval 未注入 Tick 间隔时的默认值（与调度器 5Hz 一致）
+	defaultTickInterval = 200 * time.Millisecond
+	// planCooldown 两次规划之间的最小间隔：空闲激活很频繁，规划不必每次都给
+	planCooldown = 30 * time.Minute
+	// pureIdlePercent 激活后判定为纯空闲（发呆 / 逛街 / 休息）的百分比：
+	// 这类活动不调用任何模型、不推送消息，只更新生活状态，避免每次醒来都跑规划
+	pureIdlePercent = 40
 	// wishWindow 未来愿望摘要窗口
 	wishWindow = time.Hour
 	// memoryClusterThreshold 相似条目聚类阈值
 	memoryClusterThreshold float32 = 0.90
-	// memoryGroupMaxItems 单个合并组的条目上限，避免模型输入过大
+	// memoryGroupMaxItems 单个合并组的条目上限（限制的是模型输入，不是正文）
 	memoryGroupMaxItems = 8
-	// forumPostCooldown 自主发帖冷却：回复不限次，发新话题至少隔这么久，避免每轮都刷帖
-	forumPostCooldown = 6 * time.Hour
-	// diaryWindow 日记的 24 小时窗口：距离上次写完不足该时长时不触发、不消耗额度。
-	diaryWindow = 24 * time.Hour
-	// diaryDigestMaxLookback 日记汇总的记忆时间范围。
-	diaryDigestMaxLookback = diaryWindow
-	// activityTextLimit 状态字段文案上限（按句读截断，避免长记录把状态撑爆）
-	activityTextLimit = 80
-	// activityReasonLimit 失败 / 早退原因在状态字段里的长度上限
-	activityReasonLimit = 40
-	// dazeChance 每轮进入生活事件判定时的发呆概率（百分比）。
-	dazeChance = 50
+	// biliPullInterval B 站消息中心拉取间隔
+	biliPullInterval = 5 * time.Minute
+	// biliMaxPages 单次拉取的最大翻页数
+	biliMaxPages = 2
+	// biliSeenLimit 已处理消息 ID 的保留条数（去重集合，不是正文）
+	biliSeenLimit = 200
+	// biliRepliedLimit 已回评论坐标的保留条数（去重集合，不是正文）
+	biliRepliedLimit = 200
+	// biliReplyMaxAttempts 回帖失败的最大尝试次数
+	biliReplyMaxAttempts = 3
+	// planCategoryWatch 观影能力标识：与其他能力一样走「聊天里点名对方」，不再由生活后台派发
+	planCategoryWatch = "watch"
 )
 
-// 默认事件额度：单位为「次/自然日」，跨日清零。
-//
-// 权重随机机制已移除，事件类型只由「生活选择」智能体在仍有额度的事件里挑选：
-//
-//	| 事件     | 每日额度 | 依据                                                      |
-//	|----------|----------|-----------------------------------------------------------|
-//	| watch    | 12 次    | 正式分支；有已下载片段才有意义，占用最高的资源               |
-//	| forum    | 6 次     | 模型驱动休闲；发帖另有冷却                                  |
-//	| creative | 32 次    | 低频高价值；超过额度后自然退出可选列表                       |
-//	| diary    | 1 次     | 每天最多一篇；另有 24 小时窗口，写完后当天不会再次触发         |
-//	| speak    | 6 次     | 随口说一句，可推前端或发给随机白名单群友/群聊                |
-//
-// daze 不是可选事件：它由每轮固定 50% 概率或额度耗尽时直接触发，不消耗额度。
-// 记忆整理与更新心情等仍是每轮固定步骤，不占额度。storyboard 只接受强制事件。
-var defaultQuotas = map[string]int{
-	"watch":    12,
-	"forum":    6,
-	"creative": 32,
-	"diary":    1,
-	"speak":    6,
-	// 以下事件不作为日常可选类型，只接受工具/命令强制触发。
-	"daze":       0,
-	"storyboard": 0,
-}
-
-// eventParams 单个事件的每日额度。
-type eventParams struct {
-	Quota int
-}
-
-func paramsOf(id string) eventParams {
-	if quota, ok := defaultQuotas[id]; ok {
-		return eventParams{Quota: quota}
-	}
-	return eventParams{Quota: 1}
-}
-
 var (
-	mu       sync.Mutex
-	state    = State{Version: 1, Used: map[string]int{}}
-	registry []Event
+	mu    sync.Mutex
+	state = State{Version: 1}
+	// tickInterval 当前 Tick 间隔（由人格链在启动时注入，默认按 5Hz 计）
+	tickInterval = defaultTickInterval
+	// idleThreshold 生活激活阈值（空闲 Tick 数，按 idleActivation 与 tickInterval 换算）
+	idleThreshold = int(idleActivation / defaultTickInterval)
+	// idleActivities 纯空闲活动：醒来但什么都不做，不调用模型、不推送消息
+	idleActivities = []string{"发呆", "逛街", "休息"}
+	// lifeRandHook 生活随机源（纯空闲判定与活动挑选）；测试可替换为确定性实现
+	lifeRandHook = rand.Intn
 
 	// wishDueHook 到期愿望入队（由 lunar 注入，返回入队条数）
 	wishDueHook func() int
@@ -94,99 +71,238 @@ var (
 	wishUpcomingHook func(time.Time, time.Duration) string
 	// dialogueRoundsHook 各角色最近若干轮的成对交互（由 lunar 注入）
 	dialogueRoundsHook func() []wishchain.Round
-	// idleThreshold 可通过配置覆盖（当前先用默认值）
-	idleThreshold = defaultIdleThreshold
 
-	// 以下为外部依赖注入点：生产环境直接落到引擎/智能体，测试替换为确定性桩，
-	// 避免单元测试依赖全局记忆库实例、真实嵌入服务与模型服务。
-
-	// mergeHook 相似组的模型整合：返回合并正文，或「整组没有可整理正文」的舍弃决定。
-	mergeHook = func(ctx context.Context, contents []string) (MemoryConsolidator.Result, error) {
-		return MemoryConsolidator.Consolidate(ctx, MemoryConsolidator.Request{Contents: contents})
+	// mergeHook 相似组的模型整理：返回事实条目，或「整组没有可整理正文」的舍弃决定
+	mergeHook = func(ctx context.Context, contents []string) (MemoryOrganizer.Result, error) {
+		return MemoryOrganizer.Organize(ctx, contents)
 	}
-	// randHook 生活链随机源（50% 发呆判定）；生产用 math/rand.Intn，测试可替换。
-	randHook = rand.Intn
-	// chooseLifeEventHook 生活选择智能体：在仍有额度的事件类型里挑一个。
-	chooseLifeEventHook = func(ctx context.Context, req ChoiceRequest) (string, error) {
-		candidates := make([]LifeChooser.Candidate, 0, len(req.Candidates))
-		for _, candidate := range req.Candidates {
-			candidates = append(candidates, LifeChooser.Candidate{
-				ID: candidate.ID, Label: candidate.Label, Remaining: candidate.Remaining,
+	// fitHook 超长整理产物的处理：由记忆整理智能体决定精简还是拆分成多条
+	fitHook = func(ctx context.Context, text string, limit int) ([]string, error) {
+		return MemoryOrganizer.Fit(ctx, text, limit)
+	}
+
+	// plannerHook 生活规划智能体：产出归属人格与设想正文
+	plannerHook = func(ctx context.Context, req PlanRequest) (Plan, error) {
+		abilities := make([]LifePlanner.Ability, 0, len(req.Abilities))
+		for _, ability := range req.Abilities {
+			abilities = append(abilities, LifePlanner.Ability{
+				ID: ability.ID, Label: ability.Label, Owner: ability.Owner, Hint: ability.Hint,
 			})
 		}
-		return LifeChooser.Choose(ctx, LifeChooser.Request{
-			Now: req.Now, Mood: req.Mood, Records: req.Records, Candidates: candidates,
-		})
-	}
-	// speakHook 生活发言智能体：按人设、刚刚做过的事与当前时间构造一句发言。
-	speakHook = func(ctx context.Context, req SpeakRequest) (SpeakResult, error) {
-		result, err := LifeSpeaker.Speak(ctx, LifeSpeaker.Request{
-			Now: req.Now, Mood: req.Mood, Records: req.Records,
+		result, err := LifePlanner.Plan(ctx, LifePlanner.Request{
+			Now: req.Now, Voices: req.Voices, Moods: req.Moods, Records: req.Records, Abilities: abilities,
 		})
 		if err != nil {
-			return SpeakResult{}, err
+			return Plan{}, err
 		}
-		return SpeakResult{Text: result.Text, Channel: result.Channel}, nil
+		return Plan{Owner: result.Owner, Category: result.Category, Message: result.Message}, nil
 	}
-	// pushUtteranceHook 以月华名义推送文本到前端并写入近期记忆；由装配层注入。
-	pushUtteranceHook = func(text string) {
-		logger.Warn(Module, "[生活] 前端推送钩子未注入，这句发言没有送到前端")
+	// emitPlanHook 以 sender 人格名义把规划正文推入未读队列，并 @ addressed 人格
+	emitPlanHook = func(sender, addressed, text string) {
+		logger.Warn(Module, "[生活] 规划推送钩子未注入，本次规划没有送出")
 	}
-	// recordUtteranceHook 只写入近期记忆、不推送前端；由装配层注入。
-	recordUtteranceHook = func(text string) {
-		logger.Warn(Module, "[生活] 近期记忆写入钩子未注入，这句发言没有进入近期记忆")
-	}
-	// whitelistTargetHook 从白名单群友/群聊里随机挑一个投递目标。
-	whitelistTargetHook = func() (WhitelistTarget, bool) {
-		target, ok := DialogueBridging.RandomWhitelistTarget()
-		if !ok {
-			return WhitelistTarget{}, false
-		}
-		return WhitelistTarget{Kind: target.Kind, ID: target.ID, Name: target.Name}, true
-	}
-	// bridgeSendHook 调度通讯桥接智能体执行一次投递。
-	bridgeSendHook = func(instruction string) (string, error) {
-		return DialogueBridging.Run(instruction)
-	}
+	// personaVoiceHook 取某人格的完整人设（直接引用人格系统提示词，规划正文按它说话）
+	personaVoiceHook = func(string) string { return "" }
 
-	// 以下为每轮固定步骤的注入点，测试可替换为记录调用顺序的桩。
-	// 顺序在 steps.go 的 runFixedSteps 中显式书写，不依赖任何表遍历。
+	// biliEnqueueHook 把一条 B 站消息投递给对话者（由 lunar 注入）
+	biliEnqueueHook = func(message BiliMessage) bool { return false }
+	// biliPullHook 拉取消息中心（测试可替换为确定性桩）
+	biliPullHook = pullInbox
+	// biliPostHook 发布回帖（测试可替换为记录调用次数的桩）
+	biliPostHook = postBiliReply
 
-	// wishStepHook 固定步骤一：结算愿望并联动心情。
-	wishStepHook = settleWishesStep
-	// moodStepHook 固定步骤二：更新心情。
-	moodStepHook = updateMoodStep
-	// affectionStepHook 固定步骤三：更新对他人态度。
-	affectionStepHook = updateAffectionStep
-	// memoryPendingStepHook 固定步骤四：合并记忆待处理条目。
+	// 固定步骤注入点，测试可替换为记录调用顺序的桩
+	wishStepHook          = settleWishesStep
+	moodStepHook          = updateMoodStep
+	affectionStepHook     = updateAffectionStep
 	memoryPendingStepHook = mergePendingMemories
-	// memoryMergeRunHook 固定步骤四的实际整理执行器；测试可替换以统计调用次数。
-	memoryMergeRunHook = runMemoryBatches
-	// memeTrimStepHook 固定步骤五：表情包候选入库与模因剪裁。
-	memeTrimStepHook = memeTrimStep
-
-	// 以下为回合第 2~4 步「机会性维护」的注入点。
-	// 三步按固定顺序执行，任一步失败或条件不满足都只记录、不中断后续步骤。
-
-	// ensureWatchlistHook 第 2 步：待看列表为空时补齐候选、审核、入库与切片下载。
-	ensureWatchlistHook func(context.Context) (viewer.WatchlistResult, error) = viewer.EnsureWatchlist
-	// biliAutoRespondHook 第 3 步：回应 B 站 @ 与自己的视频/动态评论区。
-	biliAutoRespondHook func(context.Context) (viewer.AutoRespondResult, error) = viewer.AutoRespondOnBilibili
-	// forumAutoRespondHook 第 4 步：回应互助论坛的未读消息。
-	forumAutoRespondHook func(context.Context) (MutualForum.Summary, error) = MutualForum.AutoRespondUnread
-	// pauseHook 协作式让出判定：复用观影链的 SetPauseHook / ErrPaused 机制，不引入抢占式中断。
-	pauseHook func() bool = viewer.PauseRequested
-
-	// watchStepHook 看视频分支：生活事件分支与工具触发共用同一实现。
-	watchStepHook func(context.Context, string) (viewer.WatchOutcome, error) = viewer.WatchNextSegment
-	// diaryWriteHook 日记分支：把最近 24 小时的记忆整理成一篇日记正文。
-	diaryWriteHook = func(ctx context.Context, material string) (string, error) {
-		return DiaryWriter.Write(ctx, DiaryWriter.Request{Material: material})
-	}
-	// condenseHook 整理产物超过单条上限时的自动精简实现。
-	condenseHook = func(ctx context.Context, text string, limit int) (string, error) {
-		return MemoryCondenser.Condense(ctx, MemoryCondenser.Request{Text: text, Limit: limit})
-	}
-	// setActivityHook 按事件类型写入「我刚刚在干的事情」状态字段。
-	setActivityHook func(kind, text string) = activity.Set
+	memoryMergeRunHook    = runMemoryBatches
 )
+
+// planAbilities 可规划的能力清单：告诉规划智能体「人格各能做什么」。
+var planAbilities = []PlanAbility{
+	{ID: planCategoryWatch, Label: "看视频", Owner: "lunar", Hint: "打开 B 站挑一个视频看一段，再把看到的说给对方听"},
+	{ID: "paint", Label: "画画", Owner: "lunar", Hint: "创作一张图像"},
+	{ID: "music", Label: "唱歌", Owner: "lunar", Hint: "创作歌曲、纯音乐或音乐 MV"},
+	{ID: "perform", Label: "演绎", Owner: "lunar", Hint: "把一段故事演绎成分镜并逐镜绘制"},
+	{ID: "forum", Label: "逛论坛", Owner: "lunar", Hint: "去互助论坛发帖或回帖"},
+	{ID: "web", Label: "上网看看", Owner: "lunar", Hint: "检索网页、读文章"},
+	{ID: "file_edit", Label: "整理文件", Owner: "crystal", Hint: "读写、整理文档与压缩包"},
+	{ID: "story", Label: "写故事", Owner: "crystal", Hint: "新建故事或续写下一章"},
+	{ID: "config", Label: "调配置", Owner: "crystal", Hint: "查看或修改 local_data/config 下的配置"},
+}
+
+// biliSeenSet 把去重列表转成集合。
+func biliSeenSetLocked() map[string]bool {
+	seen := make(map[string]bool, len(state.BiliSeen))
+	for _, id := range state.BiliSeen {
+		if id != "" {
+			seen[id] = true
+		}
+	}
+	return seen
+}
+
+// markBiliSeenLocked 记录已处理的消息 ID，超出上限时丢弃最早的。
+func markBiliSeenLocked(id string) {
+	if id == "" {
+		return
+	}
+	state.BiliSeen = append(state.BiliSeen, id)
+	if len(state.BiliSeen) > biliSeenLimit {
+		state.BiliSeen = state.BiliSeen[len(state.BiliSeen)-biliSeenLimit:]
+	}
+}
+
+// biliUserKey 同一位 B 站用户的去重键：优先用 UID，缺失时退回昵称。
+func biliUserKey(mid int64, user string) string {
+	if mid > 0 {
+		return "mid:" + strconv.FormatInt(mid, 10)
+	}
+	user = strings.TrimSpace(user)
+	if user == "" {
+		return ""
+	}
+	return "name:" + user
+}
+
+// biliReplyKey 回帖坐标的去重键。
+//
+// 以「被回复的那条评论」（parent）为准：同一条评论无论从「回复我的」还是「@我的」
+// 通知进来，parent 都指向它，因此只会产生一个键；根评论没有 parent 时退回 root。
+func biliReplyKey(target bilibili.ReplyTarget) string {
+	if strings.TrimSpace(target.Oid) == "" {
+		return ""
+	}
+	anchor := strings.TrimSpace(target.Parent)
+	if anchor == "" {
+		anchor = strings.TrimSpace(target.Root)
+	}
+	if anchor == "" {
+		return ""
+	}
+	return fmt.Sprintf("%s|%d|%s|%s", target.Venue, target.Type, target.Oid, anchor)
+}
+
+// biliRepliedSetLocked 已回评论坐标的集合。
+func biliRepliedSetLocked() map[string]bool {
+	replied := make(map[string]bool, len(state.BiliReplied))
+	for _, key := range state.BiliReplied {
+		if key != "" {
+			replied[key] = true
+		}
+	}
+	return replied
+}
+
+// biliPendingSetsLocked 待投递队列里的坐标集合与用户集合（同一用户只排一条）。
+func biliPendingSetsLocked() (keys, users map[string]bool) {
+	keys = make(map[string]bool, len(state.BiliPending))
+	users = make(map[string]bool, len(state.BiliPending))
+	for _, pending := range state.BiliPending {
+		if key := biliReplyKey(pending.Target); key != "" {
+			keys[key] = true
+		}
+		if userKey := biliUserKey(pending.Mid, ""); userKey != "" {
+			users[userKey] = true
+		}
+	}
+	return keys, users
+}
+
+// pickBiliCandidates 从一次拉取结果里挑出真正要投递的消息（纯函数，便于测试）。
+//
+// 过滤顺序：
+//  1. 时间水位：早于 watermark 的消息视为已经回应过；
+//  2. 消息 ID 去重（seen）；
+//  3. 评论坐标去重（已回过 / 已在待投递队列）；
+//  4. 同一用户去重：该用户已有待投递消息则跳过；同一批里每位用户只保留最新一条。
+//
+// seenIDs 是需要记入 BiliSeen 的条目（被去重掉的也要记，避免下次再被翻出来）；
+// newest 是本批所有条目的最新时间，用于推进水位。
+func pickBiliCandidates(
+	fetched []bilibili.InboxMessage,
+	seen, replied, pendingKeys, pendingUsers map[string]bool,
+	watermark int64,
+) (accepted []BiliMessage, seenIDs []string, newest int64) {
+	type candidate struct {
+		item  bilibili.InboxMessage
+		order int
+	}
+	byUser := make(map[string]candidate, len(fetched))
+	order := make([]string, 0, len(fetched))
+	appendPlain := func(item bilibili.InboxMessage) {
+		// 发言人用消息中心给出的真实昵称；昵称缺失时才退回固定名（无法获取时的兜底）。
+		user := strings.TrimSpace(item.User)
+		if user == "" {
+			user = biliFallbackUser
+		}
+		accepted = append(accepted, BiliMessage{
+			MessageID: item.MessageID,
+			Mid:       item.Mid,
+			User:      user,
+			Body:      strings.TrimSpace(item.Message),
+			Target:    replyTargetOf(item),
+			Time:      item.Time,
+		})
+		seenIDs = append(seenIDs, item.MessageID)
+	}
+
+	for _, item := range fetched {
+		if item.Time > newest {
+			newest = item.Time
+		}
+		if item.MessageID == "" || seen[item.MessageID] {
+			continue
+		}
+		if strings.TrimSpace(item.Message) == "" {
+			continue
+		}
+		// 时间水位：早于已处理最新时间的一律视为已经回应过。
+		if watermark > 0 && item.Time > 0 && item.Time < watermark {
+			continue
+		}
+		target := replyTargetOf(item)
+		if key := biliReplyKey(target); key != "" && (replied[key] || pendingKeys[key]) {
+			seenIDs = append(seenIDs, item.MessageID)
+			continue
+		}
+		userKey := biliUserKey(item.Mid, item.User)
+		if userKey == "" {
+			appendPlain(item)
+			continue
+		}
+		if pendingUsers[userKey] {
+			seenIDs = append(seenIDs, item.MessageID)
+			continue
+		}
+		if prev, ok := byUser[userKey]; ok {
+			// 同一批里同一位用户只保留最新的一条，其余记为已处理。
+			if prev.item.Time >= item.Time {
+				seenIDs = append(seenIDs, item.MessageID)
+				continue
+			}
+			seenIDs = append(seenIDs, prev.item.MessageID)
+			byUser[userKey] = candidate{item: item, order: prev.order}
+			continue
+		}
+		byUser[userKey] = candidate{item: item, order: len(order)}
+		order = append(order, userKey)
+	}
+	for _, userKey := range order {
+		item := byUser[userKey].item
+		appendPlain(item)
+	}
+	return accepted, seenIDs, newest
+}
+
+// markBiliRepliedLocked 记录一条已经成功发布的回帖坐标，超出上限时丢弃最早的。
+func markBiliRepliedLocked(key string) {
+	if key == "" {
+		return
+	}
+	state.BiliReplied = append(state.BiliReplied, key)
+	if len(state.BiliReplied) > biliRepliedLimit {
+		state.BiliReplied = state.BiliReplied[len(state.BiliReplied)-biliRepliedLimit:]
+	}
+}

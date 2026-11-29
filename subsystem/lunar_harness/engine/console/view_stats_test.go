@@ -1,6 +1,6 @@
 package console
 
-// view_stats_test.go「运行状态」屏：前端窗口已并入本屏，只保留前端群聊入口。
+// view_stats_test.go 运行实况 / 共享与前端两页的职责与排版。
 
 import (
 	"strings"
@@ -9,170 +9,189 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/proxy"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 )
 
-func TestStatsScreenMergesFrontendSection(t *testing.T) {
+// TestRuntimeShowsUsageAndSystem 运行实况只承担系统参数、调用用量与活动摘要；
+// 速度、命中率、扫码接入、前端群聊都不应再出现在这一屏。
+func TestRuntimeShowsUsageAndSystem(t *testing.T) {
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
 
 	m := newAppModel()
 	m.width, m.height = 140, 40
 	m.screen = screenStats
-	out := m.View()
+	m.stats.snap.Stats.Calls = 114
+	m.stats.snap.Stats.PromptTokens = 882316
+	m.stats.snap.Stats.CompletionTokens = 62028
+	out := ansi.Strip(m.View())
 	for _, want := range []string{
-		"运行状态", "局域共享", "[1] 前端群聊",
-		"● 在线", "桌面操作", "调用总量", "总输入量", "输入速度", "总输出量", "输出速度",
-		"局域共享", "后端端口", "代理端口",
+		"运行实况", "系统参数", "调用用量", "活动",
+		"CPU", "内存", "协程",
+		"调用次数", "调用总量", "缓存命中", "总输出量",
+		"桌面操作",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("运行状态屏缺少 %q:\n%s", want, out)
+			t.Fatalf("运行实况缺少 %q:\n%s", want, out)
 		}
 	}
-
-	for _, banned := range []string{"琉璃前端", "资源库", "[2] 琉璃", "[3] 资源库"} {
-		if strings.Contains(out, banned) {
-			t.Fatalf("运行状态屏不应再出现 %q:\n%s", banned, out)
-		}
-	}
-
-	// 原独立「前端页面」菜单项不应再出现
-	for _, item := range menuItems {
-		if item.title == "前端页面" {
-			t.Fatal("前端页面应已并入运行状态，不再作为独立菜单项")
+	body := strings.Join(m.statsContent(140, 36), "\n")
+	for _, banned := range []string{
+		"共享与前端", "扫码接入", "前端群聊",
+		"命中率", "输入速度", "输出速度", "峰值输入", "峰值输出",
+	} {
+		if strings.Contains(body, banned) {
+			t.Fatalf("运行实况正文不应出现 %q（应归推理实况或共享页）:\n%s", banned, body)
 		}
 	}
 }
 
-func TestStatsHotkeyRelaunchFrontend(t *testing.T) {
-	SetFrontendHooks(nil, func() error { return nil })
-	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
-
-	m := newAppModel()
-	m.screen = screenStats
-	updated, _ := m.updateStats(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("1")})
-	if got := updated.(appModel); !got.frontend.busyChat {
-		t.Fatal("按 1 应发起前端群聊重新唤起")
+// TestRuntimeAdaptiveLayout 宽屏仪表盘、窄屏堆叠，两种宽度都必须满高且不缺关键面板。
+func TestRuntimeAdaptiveLayout(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
+	for _, size := range []struct{ w, h int }{
+		{140, 40}, {120, 36}, {100, 30}, {80, 24}, {60, 20},
+	} {
+		m := newAppModel()
+		m.width, m.height = size.w, size.h
+		m.screen = screenStats
+		out := ansi.Strip(m.View())
+		if got := len(strings.Split(out, "\n")); got != size.h {
+			t.Fatalf("%dx%d 渲染 %d 行，应为 %d:\n%s", size.w, size.h, got, size.h, out)
+		}
+		bodyW, bodyH := m.statsViewport()
+		content := strings.Join(m.statsContent(bodyW, bodyH), "\n")
+		for _, want := range []string{"系统参数", "调用用量", "活动", "桌面操作"} {
+			if !strings.Contains(content, want) {
+				t.Fatalf("%dx%d 整页内容缺少 %q:\n%s", size.w, size.h, want, content)
+			}
+		}
 	}
 }
 
-// TestStatsBuildVersionInSystemParams 构建版本放在系统参数列最下方：完整可读，且不进数值网格。
+// TestStatsBuildVersionInSystemParams 构建版本放在系统参数面板最下方，完整可读。
 func TestStatsBuildVersionInSystemParams(t *testing.T) {
-	SetFrontendHooks(func() bool { return true }, nil)
-	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
-
 	m := newAppModel()
 	m.width, m.height = 140, 40
 	m.screen = screenStats
-	m.stats.snap.BuildVersion = "v26.1122.1230"
+	m.stats.snap.BuildVersion = "v26.1128.2100"
 	out := m.View()
-	if !strings.Contains(out, "v26.1122.1230") {
+	if !strings.Contains(out, "v26.1128.2100") {
 		t.Fatalf("构建版本应完整显示:\n%s", out)
 	}
 
 	body := strings.Join(statsSystemBody(120, m.stats.snap), "\n")
-	for _, banned := range []string{"前端群聊", "在线"} {
-		if strings.Contains(body, banned) {
-			t.Fatalf("系统参数不应出现 %q（前端状态只保留在前端群聊入口）:\n%s", banned, body)
+	if strings.Contains(body, "调用次数") || strings.Contains(body, "命中率") {
+		t.Fatalf("系统参数不应再混入用量/速度指标:\n%s", body)
+	}
+}
+
+// TestStatsPartition 用量与速度指标分组不重叠：用量进运行实况，速度/命中率进推理实况。
+func TestStatsPartition(t *testing.T) {
+	var stats ModelCallStats
+	stats.Calls = 9
+	stats.PromptTokens = 1200
+	stats.CompletionTokens = 300
+	stats.CachedPromptTokens = 800
+	stats.PromptNanos = 1e9
+	stats.GenerationNanos = 2e9
+
+	usage := strings.Join(statsUsageBody(80, Snapshot{Stats: stats}, 0), "\n")
+	for _, want := range []string{"调用次数", "调用总量", "缓存命中", "总输出量"} {
+		if !strings.Contains(usage, want) {
+			t.Fatalf("调用用量缺少 %q:\n%s", want, usage)
+		}
+	}
+	for _, banned := range []string{"命中率", "输入速度", "输出速度", "预填充耗时"} {
+		if strings.Contains(usage, banned) {
+			t.Fatalf("调用用量不应出现 %q:\n%s", banned, usage)
+		}
+	}
+
+	speed := strings.Join(statsSpeedBody(80, stats), "\n")
+	for _, want := range []string{"命中率", "输入速度", "输出速度", "预填充耗时", "生成耗时"} {
+		if !strings.Contains(speed, want) {
+			t.Fatalf("速度指标缺少 %q:\n%s", want, speed)
+		}
+	}
+	for _, banned := range []string{"调用次数", "调用总量", "总输出量"} {
+		if strings.Contains(speed, banned) {
+			t.Fatalf("速度指标不应出现 %q:\n%s", banned, speed)
 		}
 	}
 }
 
-// TestStatsSystemParamsOrder 系统参数列自上而下：进程健康度 → 调用规模 → 输入 / 输出明细 → 构建版本。
-func TestStatsSystemParamsOrder(t *testing.T) {
+// TestUnmeteredCallsHiddenWhenZero 未报用量只在真正发生时才占一行；
+// 为 0 时不出现，避免用户把一个永远为 0 的行当成主指标。
+func TestUnmeteredCallsHiddenWhenZero(t *testing.T) {
+	var stats ModelCallStats
+	stats.Calls = 9
+	if body := strings.Join(statsUsageBody(80, Snapshot{Stats: stats}, 0), "\n"); strings.Contains(body, "未报用量") {
+		t.Fatalf("未报用量为 0 时不应占行:\n%s", body)
+	}
+
+	stats.UnmeteredCalls = 2
+	body := strings.Join(statsUsageBody(80, Snapshot{Stats: stats}, 0), "\n")
+	if !strings.Contains(body, "未报用量") {
+		t.Fatalf("未报用量 >0 时应显示:\n%s", body)
+	}
+	if !strings.Contains(body, "模型未返回 token 用量") {
+		t.Fatalf("未报用量应附一句解释:\n%s", body)
+	}
+}
+
+// TestAgentSpeedRail 推理实况右栏追加速度与命中率指标；窄屏仍退回底栏。
+func TestAgentSpeedRail(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
+	resetTurnStore()
+	defer resetTurnStore()
+	StreamBegin("对话者")
+	StreamDelta("对话者", KindContent, "测试。")
+	StreamEnd("对话者")
+
 	m := newAppModel()
-	m.width, m.height = 140, 40
-	m.screen = screenStats
-	m.stats.snap.BuildVersion = "v26.1122.1230"
-	out := m.View()
-	if strings.Contains(out, "概览") {
-		t.Fatalf("概览通栏应已并入系统参数:\n%s", out)
-	}
-	if !strings.Contains(out, "系统参数") {
-		t.Fatalf("缺少系统参数面板:\n%s", out)
-	}
-
-	body := strings.Join(statsSystemBody(120, m.stats.snap), "\n")
-	prev := -1
-	for _, label := range []string{
-		"运行", "CPU", "内存", "可用", "Go 堆", "协程",
-		"调用次数", "调用总量", "平均消耗",
-		"总输入量", "输入速度", "峰值输入", "平均输入",
-		"总输出量", "输出速度", "峰值输出", "平均输出",
-		"构建 v26.1122.1230",
-	} {
-		idx := strings.Index(body, label)
-		if idx < 0 {
-			t.Fatalf("系统参数缺少 %q:\n%s", label, body)
+	m.width, m.height = 120, 40
+	m.screen = screenAgent
+	m.stats.snap.Stats.Calls = 10
+	m.stats.snap.Stats.PromptTokens = 1000
+	m.stats.snap.Stats.CachedPromptTokens = 500
+	m.stats.snap.Stats.GenerationNanos = 1e9
+	out := ansi.Strip(m.View())
+	for _, want := range []string{"速度与命中", "命中率", "输入速度", "输出速度", "预填充", "生成", "自动滚动"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("推理实况缺少 %q:\n%s", want, out)
 		}
-		if idx < prev {
-			t.Fatalf("%q 应排在上一项之后:\n%s", label, body)
+	}
+	for _, banned := range []string{"调用次数", "总输出量", "系统参数"} {
+		if strings.Contains(out, banned) {
+			t.Fatalf("推理实况不应出现 %q:\n%s", banned, out)
 		}
-		prev = idx
 	}
 }
 
-// TestStatsQRAlwaysVisible 二维码必须完整显示，且信息在左、二维码在右；
-// 高度不足时整页滚动，二维码仍保留在首屏而不是被裁掉或收起。
-func TestStatsQRAlwaysVisible(t *testing.T) {
+// TestAgentIdleWelcome 空闲态给出入口与当前状态，不只剩一句等待。
+func TestAgentIdleWelcome(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
+	resetTurnStore()
+	defer resetTurnStore()
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
 
-	qrText := generateQRText("https://192.168.1.23:36794")
-	qr := qrLines(qrText, 200)
-
 	m := newAppModel()
-	m.screen = screenStats
-	m.proxy.running = true
-	m.proxy.info = proxy.Info{IP: "192.168.1.23", BackendPort: 36789, ProxyPort: 36794}
-	m.proxy.qrText = qrText
-	m.width, m.height = 92, 24
-
-	out := m.View()
-	for _, line := range qr {
-		if !strings.Contains(out, line) {
-			t.Fatalf("矮窗口首屏必须完整显示二维码，缺少行 %q:\n%s", line, out)
-		}
-	}
-	for _, want := range []string{
-		"局域共享", "扫码接入",
-		"目标 HTTP", "http://192.168.1.23:36789",
-		"接入 HTTPS", "https://192.168.1.23:36794",
-		"连接数", "[1] 前端群聊",
-	} {
+	m.width, m.height = 120, 40
+	m.screen = screenAgent
+	out := ansi.Strip(m.View())
+	for _, want := range []string{"等待第一次推理", "快速入口", "当前状态", "前端群聊", "共享接入", "模型"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("局域共享缺少 %q:\n%s", want, out)
+			t.Fatalf("空闲态缺少 %q:\n%s", want, out)
 		}
-	}
-	if max := m.statsScrollMax(); max <= 0 {
-		t.Fatal("矮窗口内容应超过一屏，允许整页滚动")
-	}
-
-	updated, _ := m.updateStats(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
-	if got := updated.(appModel).stats.scroll; got != 1 {
-		t.Fatalf("按下方向键应滚动 1 行，实际 %d", got)
-	}
-
-	updated, _ = m.updateStats(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("G")})
-	if got := updated.(appModel).stats.scroll; got != m.statsScrollMax() {
-		t.Fatalf("G 应滚到底部，实际 %d != %d", got, m.statsScrollMax())
-	}
-
-	// 高窗口同样并排，不必滚动。
-	m.width, m.height = 140, 40
-	full := m.View()
-	for _, line := range qr {
-		if !strings.Contains(full, line) {
-			t.Fatalf("高窗口缺少完整二维码行 %q:\n%s", line, full)
-		}
-	}
-	if !strings.Contains(full, "局域共享") || !strings.Contains(full, "扫码接入") {
-		t.Fatalf("高窗口也应保持文本左 / 二维码右:\n%s", full)
 	}
 }
 
-// TestStatsQRNeverClipped 局域共享二维码要么完整显示、要么横向空间不足时退回文字地址：
-// 竖向绝不裁切二维码。
-func TestStatsQRNeverClipped(t *testing.T) {
+// TestSharedPageMergesQRAndFrontend 共享与前端合并为一页：二维码、端点、前端状态同屏，
+// 不再拆成两个左侧目录条目。
+func TestSharedPageMergesQRAndFrontend(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
 
@@ -183,27 +202,99 @@ func TestStatsQRNeverClipped(t *testing.T) {
 	qr := qrLines(qrText, 200)
 
 	m := newAppModel()
-	m.screen = screenStats
+	m.screen = screenShared
 	m.proxy.running = true
 	m.proxy.info = proxy.Info{IP: "192.168.1.23", BackendPort: 36789, ProxyPort: 36794}
 	m.proxy.qrText = qrText
+	m.width, m.height = 120, 40
 
-	for _, size := range []struct{ w, h int }{
-		{140, 42}, {120, 36}, {100, 29}, {92, 24}, {80, 24}, {62, 24},
-	} {
-		m.width, m.height = size.w, size.h
-		out := m.View()
-		if got := len(strings.Split(out, "\n")); got != size.h {
-			t.Fatalf("%dx%d 行数 %d != %d", size.w, size.h, got, size.h)
+	out := ansi.Strip(m.View())
+	for _, line := range qr {
+		if !strings.Contains(out, line) {
+			t.Fatalf("共享与前端页缺少二维码行 %q:\n%s", line, out)
 		}
-		// 视口可以只露出整页的一部分（滚动查看），但整页内容里的二维码必须完整，
-		// 不能在任何面板内部被竖向裁断。
-		w, h := m.statsViewport()
-		content := strings.Join(m.statsContent(w, h), "\n")
+	}
+	for _, want := range []string{
+		"共享与前端", "扫码接入", "前端群聊", "共享端点", "接入提示",
+		"● 运行中", "● 在线", "https://192.168.1.23:36794",
+		"本地 HTTP", "手机 HTTPS", "绑定 IP", "按 r 重新唤起前端窗口",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("共享与前端页缺少 %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "前端状态") {
+		t.Fatalf("不应再出现旧的前端独立页标题:\n%s", out)
+	}
+}
+
+// TestSharedPageNarrowKeepsQR 80x24 / 60x20 下二维码不能被裁切，仍可完整扫描。
+func TestSharedPageNarrowKeepsQR(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
+	qrText := generateQRText("https://192.168.1.23:36794")
+	if qrText == "" {
+		t.Fatal("二维码生成失败")
+	}
+	qr := qrLines(qrText, 200)
+
+	for _, size := range [][2]int{{80, 24}, {60, 20}} {
+		m := newAppModel()
+		m.screen = screenShared
+		m.proxy.running = true
+		m.proxy.info = proxy.Info{IP: "192.168.1.23", BackendPort: 36789, ProxyPort: 36794}
+		m.proxy.qrText = qrText
+		m.width, m.height = size[0], size[1]
+		out := ansi.Strip(m.View())
 		for _, line := range qr {
-			if !strings.Contains(content, line) {
-				t.Fatalf("%dx%d 整页二维码被裁切，缺少行 %q", size.w, size.h, line)
+			if !strings.Contains(out, line) {
+				t.Fatalf("%dx%d 二维码行被裁切 %q:\n%s", size[0], size[1], line, out)
 			}
 		}
+	}
+}
+
+// TestSharedIdlePage 未启动时给启动入口，不伪造二维码。
+func TestSharedIdlePage(t *testing.T) {
+	t.Setenv(colorModeEnv, "")
+	m := newAppModel()
+	m.screen = screenShared
+	m.width, m.height = 100, 28
+	out := ansi.Strip(m.View())
+	for _, want := range []string{"共享与前端", "未启动", "Enter 启动共享", "p 调整端点", "前端群聊"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("未启动的共享页缺少 %q:\n%s", want, out)
+		}
+	}
+}
+
+// TestSharedHotkeyStartStop 共享页 Enter 启动/停止、p 展开端点、r 唤起前端。
+func TestSharedHotkeyStartStop(t *testing.T) {
+	m := newAppModel()
+	m.screen = screenShared
+	m.proxy.running = true
+	m.proxy.handle = nil
+	updated, cmd := m.updateShared(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("运行中按 Enter 应发出停止共享命令")
+	}
+	if !updated.(appModel).proxy.stopping {
+		t.Fatal("运行中按 Enter 后应进入停止中状态")
+	}
+
+	m = newAppModel()
+	m.screen = screenShared
+	model, _ := m.updateShared(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("p")})
+	if !model.(appModel).proxy.focused {
+		t.Fatal("按 p 应展开端点设置")
+	}
+
+	m = newAppModel()
+	m.screen = screenShared
+	model, cmd = m.updateShared(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	if cmd == nil {
+		t.Fatal("按 r 应发出重新唤起前端命令")
+	}
+	if !model.(appModel).frontend.busyChat {
+		t.Fatal("按 r 后应进入唤起中状态")
 	}
 }

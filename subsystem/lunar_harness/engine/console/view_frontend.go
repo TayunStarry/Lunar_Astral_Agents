@@ -12,10 +12,10 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/portrelease"
 )
 
-// 注：原独立「前端页面」屏已并入「运行状态」屏的右栏，
-// 状态探测与窗口唤起能力保持不变，入口键为 1（前端群聊）。
+// 「共享与前端」页的前端区块：只负责前端窗口在线状态、访问地址与唤起结果；
+// 扫码、端点和接入步骤由 view_shared.go 统一排版，避免两页重复。
 
-// ==== 前端窗口区块（并入「运行状态」屏） ====
+// ==== 前端群聊区块 ====
 
 // frontendState 前端窗口状态
 type frontendState struct {
@@ -73,19 +73,44 @@ func statusBadge(online, known bool) string {
 	return style.Render(text)
 }
 
-// frontendStrip 局域共享底部的单行前端状态：标题 + 存活徽标，
-// 重启入口写在底栏 [1]，这里不再占两行。
-func (m appModel) frontendStrip(w int) []string {
+// frontendPanelBody 前端状态面板内容：badge / 地址 / 唤起结果 / 说明。
+// 高度不足时先保留 badge 与地址，说明最后才让位。
+func (m appModel) frontendPanelBody(w, h int) []string {
 	online, known := frontendOnline(statusChat)
 	badge := statusBadge(online, known)
 	if m.frontend.busyChat {
 		badge = warnStyle.Render(m.spinner.View() + " 唤起中")
 	}
-	line := "  " + labelStyle.Render("[1] 前端群聊") + "   " + badge
-	if m.frontend.msg != "" {
-		line += "   " + dimStyle.Render(m.frontend.msg)
+	lines := []string{"  " + badge}
+	if m.proxy.running {
+		url := "https://" + m.proxy.info.IP + ":" + strconv.Itoa(m.proxy.info.ProxyPort)
+		if dispWidth(url) <= maxInt(8, w-2) {
+			lines = append(lines, "  "+labelStyle.Render(url))
+		} else {
+			// 窄栏不把 URL 从中间折断：拆成「HTTPS 端口 + IP」两行更易读。
+			lines = append(lines,
+				"  "+labelStyle.Render(fmt.Sprintf("HTTPS :%d", m.proxy.info.ProxyPort)),
+				"  "+dimStyle.Render("IP "+m.proxy.info.IP),
+			)
+		}
+	} else {
+		lines = append(lines, "  "+dimStyle.Render("共享未启动；扫码接入后可用"))
 	}
-	return []string{fitWidth(line, maxInt(8, w))}
+	if h >= 5 {
+		lines = append(lines, "  "+dimStyle.Render("按 r 重新唤起前端窗口"))
+	}
+	if m.frontend.msg != "" {
+		lines = append(lines, "  "+fitWidth(m.frontend.msg, maxInt(8, w-2)))
+	}
+	if h >= 8 {
+		lines = append(lines, "", "  "+dimStyle.Render("网页前端与 TUI 共用同一套会话。"))
+	}
+	if h >= 11 {
+		for _, l := range wrapPlain("窗口关闭后按 r 重新打开，聊天记录仍保留。", maxInt(8, w-2)) {
+			lines = append(lines, "  "+dimStyle.Render(l))
+		}
+	}
+	return fitLines(lines, h)
 }
 
 // ==== 端口释放屏 ====
@@ -134,7 +159,6 @@ func portsKeys() []keyHint {
 	return []keyHint{
 		kh("↑/↓ Tab", "切换输入框"),
 		kh("Enter", "开始扫描并释放"),
-		kh("Esc", "返回菜单"),
 	}
 }
 
@@ -151,7 +175,6 @@ func (m appModel) updatePorts(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.ports.running {
 				return m, nil // 运行中不允许退出屏（后台任务继续）
 			}
-			m.screen = screenMenu
 			return m, nil
 		case "up", "left", "down", "right", "tab":
 			m.applyPortsFocus((m.ports.focus + 1) % 2)

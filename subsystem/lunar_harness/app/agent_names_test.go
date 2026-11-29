@@ -47,8 +47,8 @@ func TestAgentDisplayNames(t *testing.T) {
 	}
 }
 
-func TestLifeMemorizerFixedName(t *testing.T) {
-	if got := agentinfo.Name("life_memorizer"); got != "记忆整理" {
+func TestMemoryOrganizerFixedName(t *testing.T) {
+	if got := agentinfo.Name("memory_organizer"); got != "记忆整理" {
 		t.Fatalf("记忆整理必须保持用户点名的固定名，实际 %q", got)
 	}
 }

@@ -26,6 +26,10 @@ import (
 func main() {
 	flag.Parse()
 
+	// 崩溃输出必须最早期接管：此后任何 goroutine 的未恢复 panic 都会写进
+	// local_data/logs/crash.log，而不是只落在被管道接走、随进程一起消失的 stderr。
+	installCrashOutput()
+
 	// 单实例闸门：必须在装配任何子系统之前。
 	// Windows 允许同一端口被多个套接字绑定（Go 不再设置 SO_EXCLUSIVEADDRUSE），
 	// 重复启动时两个实例会同时「监听成功」——后启动者接管 HTTP 端口、两边各自拉起模型服务
@@ -41,12 +45,12 @@ func main() {
 	// 日志管线安装必须最早期：接管 stdout/stderr，启动期日志不逃逸到终端
 	console.Install()
 
-	// 构建版本号注入控制台：运行状态屏显示本次编译产物的版本。
+	// 构建版本号注入控制台：运行实况屏显示本次编译产物的版本。
 	console.SetBuildVersion(version.Tag())
 
 	// 版本信标：启动时把本次构建版本写到 local_data/config/version.json。
 	// 这是主程序唯一与更新相关的动作——更新器只读该文件判断当前版本，
-	// 下载 / 安装 / 回滚全部由 subsystem/update_applier 独立完成。
+	// 下载 / 安装 / 回滚全部由 subsystem/lunar_updater 独立完成。
 	if err := writeVersionBeacon(version.Tag()); err != nil {
 		logger.Warn("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
 	}
@@ -66,7 +70,6 @@ func main() {
 
 	// 前端管理钩子：在线探针与窗口唤起器注入 TUI 管理屏
 	app.WireTUIFrontendHooks()
-	app.WireTUIMaintenanceHook()
 
 	// 数据导出钩子：控制台「数据导出」屏据此把原始日志 / 智能体上下文落盘
 	app.WireTUIDataDumpHooks()
@@ -77,9 +80,9 @@ func main() {
 	// 打开前端群聊窗口（/）。资源库与琉璃应用界面不再由后端启动，统一由前端按需打开。
 	// 开发者模式（system.developer 或 --developer）下**不主动弹出前端**：
 	// 调试时只看控制台即可，避免窗口抢占焦点、遮挡日志；
-	// 需要看页面时仍可在「运行状态」屏的前端窗口区块手动唤起（入口键 1）。
+	// 需要看页面时仍可在「运行实况」屏的前端窗口区块手动唤起（入口键 1）。
 	if config.Developer {
-		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口（可在控制台「运行状态」按 1 手动唤起）")
+		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口（可在控制台「运行实况」按 1 手动唤起）")
 	} else {
 		app.OpenFrontendChat()
 	}

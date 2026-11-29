@@ -151,7 +151,8 @@ func getToolCatalog() []agentinfo.Agent {
 // ==== 桌面操纵钩子 ====
 //
 // 桌面操纵直接操作真实桌面键鼠，存在安全风险：不从月华 LTPX 工具链暴露，
-// 只能在「运行状态」屏由人工输入要求后启动，并支持随时中断。
+// 控制台也不再发起任务。本屏只做两件事：展示桌面操纵的运行状态并允许随时中断，
+// 以及展示 / 接收桌面操作密钥——琉璃必须先由用户在本机输入密钥解锁，才能操作桌面。
 
 // DesktopOperatorStatus 桌面操纵运行状态摘要（渲染数据源，由宿主注入的 status 钩子提供）
 type DesktopOperatorStatus struct {
@@ -164,36 +165,43 @@ type DesktopOperatorStatus struct {
 	Error       string    // 失败/中断原因（空串表示无）
 }
 
+// DesktopKeyState 桌面操作密钥与解锁状态（渲染数据源，由宿主注入的 state 钩子提供）
+type DesktopKeyState struct {
+	Key      string // 当前桌面操作密钥：完整展示，用户需照抄输入才能解锁
+	Unlocked bool   // 是否已解锁；解锁后琉璃才能操作桌面
+}
+
 var (
 	// desktopOperatorHookMu 保护桌面操纵控制钩子
 	desktopOperatorHookMu sync.RWMutex
-	// desktopOperatorStartHook 启动一次任务
-	desktopOperatorStartHook func(instruction string) error
 	// desktopOperatorStopHook 中断当前任务（返回是否确有任务在运行）
 	desktopOperatorStopHook func() bool
 	// desktopOperatorStatusHook 读取运行状态
 	desktopOperatorStatusHook func() DesktopOperatorStatus
+	// desktopKeyStateHook 读取桌面操作密钥与解锁状态
+	desktopKeyStateHook func() DesktopKeyState
+	// desktopKeyUnlockHook 校验密钥并解锁（密钥不符时返回错误且保持锁定）
+	desktopKeyUnlockHook func(key string) error
+	// desktopKeyLockHook 撤销解锁
+	desktopKeyLockHook func()
 )
 
-// SetDesktopOperatorHooks 注入桌面操纵控制能力（宿主在 TUI 启动前调用；nil 表示不支持）
+// SetDesktopOperatorHooks 注入桌面操纵的中断与状态能力（宿主在 TUI 启动前调用；nil 表示不支持）
 // stop 返回是否确有任务被中断，便于调用方决定是否提示。
-func SetDesktopOperatorHooks(start func(instruction string) error, stop func() bool, status func() DesktopOperatorStatus) {
+func SetDesktopOperatorHooks(stop func() bool, status func() DesktopOperatorStatus) {
 	desktopOperatorHookMu.Lock()
 	defer desktopOperatorHookMu.Unlock()
-	desktopOperatorStartHook = start
 	desktopOperatorStopHook = stop
 	desktopOperatorStatusHook = status
 }
 
-// startDesktopOperator 启动桌面操纵（未注入时返回 errNotWired）
-func startDesktopOperator(instruction string) error {
-	desktopOperatorHookMu.RLock()
-	hook := desktopOperatorStartHook
-	desktopOperatorHookMu.RUnlock()
-	if hook == nil {
-		return errNotWired
-	}
-	return hook(instruction)
+// SetDesktopKeyHooks 注入桌面操作密钥的读取与解锁 / 上锁能力（宿主在 TUI 启动前调用）。
+func SetDesktopKeyHooks(state func() DesktopKeyState, unlock func(key string) error, lock func()) {
+	desktopOperatorHookMu.Lock()
+	defer desktopOperatorHookMu.Unlock()
+	desktopKeyStateHook = state
+	desktopKeyUnlockHook = unlock
+	desktopKeyLockHook = lock
 }
 
 // stopDesktopOperator 中断桌面操纵并返回是否确有任务在运行（未注入时返回 false）
@@ -216,4 +224,36 @@ func getDesktopOperatorStatus() (DesktopOperatorStatus, bool) {
 		return DesktopOperatorStatus{}, false
 	}
 	return hook(), true
+}
+
+// getDesktopKeyState 读取桌面操作密钥与解锁状态；未注入时返回 false。
+func getDesktopKeyState() (DesktopKeyState, bool) {
+	desktopOperatorHookMu.RLock()
+	hook := desktopKeyStateHook
+	desktopOperatorHookMu.RUnlock()
+	if hook == nil {
+		return DesktopKeyState{}, false
+	}
+	return hook(), true
+}
+
+// unlockDesktopKey 校验并解锁桌面操作（未注入时返回 errNotWired）。
+func unlockDesktopKey(key string) error {
+	desktopOperatorHookMu.RLock()
+	hook := desktopKeyUnlockHook
+	desktopOperatorHookMu.RUnlock()
+	if hook == nil {
+		return errNotWired
+	}
+	return hook(key)
+}
+
+// lockDesktopKey 撤销桌面操作解锁（未注入时静默）。
+func lockDesktopKey() {
+	desktopOperatorHookMu.RLock()
+	hook := desktopKeyLockHook
+	desktopOperatorHookMu.RUnlock()
+	if hook != nil {
+		hook()
+	}
 }

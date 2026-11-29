@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
-	"LunarSubsystem/LunarHarness/chain/thinking"
+	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/clients/napcat"
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -17,7 +17,7 @@ import (
 )
 
 // assembleLunar 装配月华人格局的生产者部分：模型代理与 QQ 桥接。
-// TTS 引擎不再于装配期 eager 初始化：三引擎均由统一播报链路 engine/broadcaster
+// TTS 引擎不再于装配期 eager 初始化：三引擎均由统一播报链路 engine/selenode/broadcaster
 // 单载槽位管理（首次合成请求时加载，5 分钟无调用自动卸载）。
 // JavaScript 智能体运行时（思考循环）属消费层，由 startLunarAgent 在装配末段启动。
 func assembleLunar() error {
@@ -50,12 +50,12 @@ func assembleLunar() error {
 // startLunarAgent 启动月华的 Go 原生智能体（每秒思考循环）。
 // 该循环一经启动即可能消费愿望到期等任务，故必须排在全部服务层与琉璃消费层之后启动。
 func startLunarAgent() error {
-	return thinking.Start()
+	return persona.Start()
 }
 
 // shutdownLunar 关闭月华人格局持有的资源
 func shutdownLunar() {
-	thinking.Stop()
+	persona.Stop()
 	DialogueBridging.StopBridge()
 	stopSelenode()
 }
@@ -89,7 +89,7 @@ func initNapcatBridge() {
 	// QQ 消息（OpenAI 格式）按到达顺序推送到智能体统一未读队列
 	DialogueBridging.SendMessageToAgent = func(messages []map[string]any) {
 		for _, msg := range messages {
-			thinking.EnqueueMessage(thinking.PostMessage{
+			persona.EnqueueMessage(persona.PostMessage{
 				Role:    "user",
 				Content: msg["content"],
 				Source:  "qq",
@@ -100,7 +100,7 @@ func initNapcatBridge() {
 	// 音频多模态对象按到达顺序写入统一未读队列
 	DialogueBridging.SendAudioToAgent = func(objects []mediaobject.Object) {
 		for _, object := range objects {
-			thinking.EnqueueAudioObject(object, "qq")
+			persona.EnqueueAudioObject(object, "qq")
 		}
 	}
 

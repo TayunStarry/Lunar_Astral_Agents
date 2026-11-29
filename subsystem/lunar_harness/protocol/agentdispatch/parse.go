@@ -26,11 +26,20 @@ func Parse(args map[string]any) (Call, error) {
 		return Call{}, err
 	}
 	if raw, exists := args[FieldType]; exists {
-		text, ok := raw.(string)
-		if !ok {
+		// 契约里 type 是一个字符串；模型偶尔会写成单元素数组（如 ["search"]），
+		// 这里只把「唯一元素」归一化成字符串，多元素或非字符串仍判格式错误。
+		switch value := raw.(type) {
+		case string:
+			call.Type = strings.TrimSpace(value)
+		case []any, []string:
+			single, ok := singleTypeValue(value)
+			if !ok {
+				return Call{}, ErrTypeType
+			}
+			call.Type = strings.TrimSpace(single)
+		default:
 			return Call{}, ErrTypeType
 		}
-		call.Type = strings.TrimSpace(text)
 	}
 	if call.Type == "" {
 		return Call{}, ErrTypeRequired
@@ -67,7 +76,10 @@ func Parse(args map[string]any) (Call, error) {
 // branchDesc 描述 type 的取值含义；branches 非空时写入枚举；
 // handleDesc 用于补充该工具对目标句柄的额外约定。
 func Schema(branchDesc string, branches []string, instructionDesc, handleDesc string) map[string]any {
-	typeProp := map[string]any{"type": "string", "description": branchDesc}
+	typeProp := map[string]any{
+		"type":        "string",
+		"description": branchDesc + "（type 是单个字符串，只能取一个枚举值，不要传数组）",
+	}
 	if len(branches) > 0 {
 		typeProp["enum"] = append([]string(nil), branches...)
 	}
@@ -108,6 +120,29 @@ func rejectUnknownFields(args map[string]any) error {
 	}
 	sort.Strings(unknown)
 	return fmt.Errorf("%s；收到不支持的字段：%s", unknownFieldHint, strings.Join(unknown, "、"))
+}
+
+// singleTypeValue 取单元素数组里的唯一条目；元素多于一个或不是字符串时返回 false。
+func singleTypeValue(raw any) (string, bool) {
+	items := make([]string, 0, 1)
+	switch value := raw.(type) {
+	case []string:
+		items = append(items, value...)
+	case []any:
+		for _, item := range value {
+			text, ok := item.(string)
+			if !ok {
+				return "", false
+			}
+			items = append(items, text)
+		}
+	default:
+		return "", false
+	}
+	if len(items) != 1 {
+		return "", false
+	}
+	return items[0], true
 }
 
 // parseHandles 解析 handle 字段：只接受字符串数组，空元素会被丢弃。

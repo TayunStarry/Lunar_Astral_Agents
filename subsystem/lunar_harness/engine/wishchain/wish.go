@@ -361,7 +361,7 @@ func Settle(now time.Time) Settlement {
 	applied := make([]MoodChange, 0, len(candidates))
 	settled := make(map[string]map[string]bool)
 	for _, item := range candidates {
-		if !NudgeMood(item.label, moodStrength(item.reason)) {
+		if !NudgeAllMoods(item.label, moodStrength(item.reason)) {
 			continue
 		}
 		applied = append(applied, MoodChange{WishID: item.wishID, Reason: item.reason, Label: item.label})

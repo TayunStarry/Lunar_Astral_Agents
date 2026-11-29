@@ -1,10 +1,12 @@
 package life
 
+// registry.go 生活体系的依赖注入点（由装配层显式接线，不在 init 里改全局状态）。
+
 import (
-	"strings"
+	"context"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/activity"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
@@ -12,8 +14,12 @@ import (
 func SetWishHooks(due func() int, upcoming func(time.Time, time.Duration) string) {
 	mu.Lock()
 	defer mu.Unlock()
-	wishDueHook = due
-	wishUpcomingHook = upcoming
+	if due != nil {
+		wishDueHook = due
+	}
+	if upcoming != nil {
+		wishUpcomingHook = upcoming
+	}
 }
 
 // SetDialogueRoundsProvider 注入各角色最近若干轮对话读取能力（由 lunar 包提供）。
@@ -23,159 +29,54 @@ func SetDialogueRoundsProvider(provider func() []wishchain.Round) {
 	dialogueRoundsHook = provider
 }
 
-// SetUtteranceHooks 注入生活发言的投递能力：
-//   - push 以月华名义推送到前端并写入近期记忆；
-//   - record 只写入近期记忆，不推送前端。
-func SetUtteranceHooks(push, record func(string)) {
+// SetPlanHooks 注入规划智能体与规划推送出口。
+//
+// emit 以 sender 人格名义把规划正文推入未读队列，并把路由指向 addressed 人格。
+func SetPlanHooks(
+	planner func(context.Context, PlanRequest) (Plan, error),
+	emit func(sender, addressed, text string),
+) {
 	mu.Lock()
 	defer mu.Unlock()
-	if push != nil {
-		pushUtteranceHook = push
+	if planner != nil {
+		plannerHook = planner
 	}
-	if record != nil {
-		recordUtteranceHook = record
+	if emit != nil {
+		emitPlanHook = emit
 	}
 }
 
-// RegisterEvent 注册生活事件；重复 ID 忽略。
-func RegisterEvent(event Event) {
-	if event == nil || event.ID() == "" {
+// SetTickInterval 注入 Tick 间隔，并按它把 15 分钟空闲换算成 Tick 数。
+//
+// 空闲阈值只在这一处换算：调度器改频率时，生活侧不需要再手改一份口径不同的常数。
+func SetTickInterval(interval time.Duration) {
+	if interval <= 0 {
 		return
 	}
 	mu.Lock()
-	defer mu.Unlock()
-	for _, item := range registry {
-		if item.ID() == event.ID() {
-			return
-		}
-	}
-	registry = append(registry, event)
+	tickInterval = interval
+	idleThreshold = int(idleActivation / interval)
+	threshold := idleThreshold
+	mu.Unlock()
+	logger.Info(Module, "[生活] 空闲阈值换算为 %d 个 Tick（间隔 %s，空闲 %s）",
+		threshold, interval, idleActivation)
 }
 
-func registerBuiltinLocked() {
-	builtins := []Event{
-		newDazeEvent(),
-		newWatchEvent(),
-		newForumEvent(),
-		newCreativeEvent(),
-		newStoryboardEvent(),
-		newDiaryEvent(),
-		newSpeakEvent(),
-	}
-	for _, event := range builtins {
-		if eventByIDLocked(event.ID()) != nil {
-			continue
-		}
-		registry = append(registry, event)
-	}
-}
-
-func eventByID(id string) Event {
+// SetPersonaVoice 注入人格设定的读取入口：规划正文直接按该人格的系统提示词说话，
+// 不在生活侧另写一份语气规则。
+func SetPersonaVoice(provider func(persona string) string) {
 	mu.Lock()
 	defer mu.Unlock()
-	return eventByIDLocked(id)
-}
-
-func eventByIDLocked(id string) Event {
-	for _, event := range registry {
-		if event.ID() == id {
-			return event
-		}
-	}
-	return nil
-}
-
-// availableEventsLocked 返回当前仍有额度、可作为日常选项的事件类型。
-//
-// daze 不是可选事件（它由 50% 概率或额度耗尽直接触发）；额度 <= 0 的事件
-// 只接受强制触发；日记额外受 24 小时窗口约束。调用方需持有 life 锁。
-func availableEventsLocked(now time.Time) []Event {
-	available := make([]Event, 0, len(registry))
-	for _, event := range registry {
-		if eventHasQuotaLocked(event, now) {
-			available = append(available, event)
-		}
-	}
-	return available
-}
-
-// eventHasQuotaLocked 判断事件是否仍可作为日常选项。
-func eventHasQuotaLocked(event Event, now time.Time) bool {
-	if event == nil {
-		return false
-	}
-	if event.DailyQuota() <= 0 {
-		return false
-	}
-	if event.ID() == "diary" && !diaryDueLocked(now) {
-		return false
-	}
-	return usedLocked(event.ID()) < event.DailyQuota()
-}
-
-// containsEvent 判断候选列表里是否有指定 ID。
-func containsEvent(events []Event, id string) bool {
-	for _, event := range events {
-		if event.ID() == id {
-			return true
-		}
-	}
-	return false
-}
-
-// recordsOf 返回「刚刚做过的事」清单，供智能体输入使用。
-//
-// 优先读当日活动条目（按事件类型分条、跨日自动清空）；
-// 没有活动条目时回退到生活状态里的记录，保证测试与强制事件仍有上下文。
-func recordsOf(env Env) []string {
-	entries := activity.Entries()
-	if len(entries) > 0 {
-		out := make([]string, 0, len(entries))
-		for _, entry := range entries {
-			out = append(out, entry.Label+"："+entry.Text)
-		}
-		return out
-	}
-	if len(env.LastRecords) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(env.LastRecords))
-	for _, text := range env.LastRecords {
-		if trimmed := strings.TrimSpace(text); trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
-
-// eventLabel 事件类型的中文展示名。
-func eventLabel(id string) string {
-	switch id {
-	case "watch":
-		return "看视频"
-	case "forum":
-		return "逛互助论坛"
-	case "creative":
-		return "创作"
-	case "diary":
-		return "写日记"
-	case "speak":
-		return "随口说一句"
-	case "storyboard":
-		return "演绎故事"
-	case "daze":
-		return "发呆"
-	default:
-		return id
+	if provider != nil {
+		personaVoiceHook = provider
 	}
 }
 
-func envFromStateLocked(now time.Time) Env {
-	// 注意：这里不再注入最新用户发言。生活事件（尤其创作）需要方向时，
-	// 统一读取心愿链路的愿望清单，不从对话历史截取。
-	records := make(map[string]string, len(state.LastRecords))
-	for kind, text := range state.LastRecords {
-		records[kind] = text
+// SetBiliHook 注入 B 站消息投递出口：把一条待处理消息变成对话者的未读消息。
+func SetBiliHook(enqueue func(BiliMessage) bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if enqueue != nil {
+		biliEnqueueHook = enqueue
 	}
-	return Env{Now: now, LastRecords: records, MoodLabel: wishchain.SnapshotMood().Label}
 }

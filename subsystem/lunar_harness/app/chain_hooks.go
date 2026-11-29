@@ -9,10 +9,10 @@ import (
 	"errors"
 
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
+	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/chain/life"
-	"LunarSubsystem/LunarHarness/chain/search"
-	"LunarSubsystem/LunarHarness/chain/thinking"
+	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
 )
@@ -23,11 +23,11 @@ func wireChainHooks() {
 	// 资源解读：engine/resourcehub 只声明钩子，视觉 / 文献 / 归档 / 网页 / B 站的
 	// 具体实现由思维链提供，供对话者与生活-创造者共用同一套取回逻辑。
 	resourcehub.SetHooks(resourcehub.Hooks{
-		DescribeMedia:      thinking.DescribeMedia,
-		DescribeVideo:      thinking.DescribeVideoURL,
-		InspectText:        thinking.InspectTextResource,
-		ReadPage:           thinking.ReadPage,
-		BilibiliImpression: thinking.BilibiliImpression,
+		DescribeMedia:      persona.DescribeMedia,
+		DescribeVideo:      persona.DescribeVideoURL,
+		InspectText:        persona.InspectTextResource,
+		ReadPage:           persona.ReadPage,
+		BilibiliImpression: persona.BilibiliImpression,
 		IsArchiveExt: func(ext string) bool {
 			return ArchiveReader.IsArchiveExt(ext) || ArchiveReader.IsGGUFExt(ext)
 		},
@@ -37,21 +37,29 @@ func wireChainHooks() {
 		},
 	})
 
-	// 对话者工具执行器：宿主推送 / 检索 / 生活事件能力由链侧实现，工具声明留在智能体包。
-	host := thinking.PainterHost{}
+	// 对话者工具执行器：宿主推送 / 检索 / 创作能力由链侧实现，工具声明留在智能体包。
+	host := persona.PainterHost{}
 	Dialogue.PushImages = host.PushImages
-	Dialogue.PushMusic = thinking.PushAssistantMusic
+	Dialogue.PushMusic = persona.PushAssistantMusic
 	Dialogue.VisionCopy = host.VisionCopy
 	Dialogue.VisionReference = host.VisionReference
 	Dialogue.ReadImageBytes = host.ReadImageBytes
-	Dialogue.ResolveImageRef = thinking.ResolveImageRef
-	Dialogue.SaveImage = thinking.SaveImage
-	Dialogue.WebSearch = search.Run
-	Dialogue.RequestLifeEvent = life.RequestEvent
+	Dialogue.ResolveImageRef = persona.ResolveImageRef
+	Dialogue.SaveImage = persona.SaveImage
+	Dialogue.WebSearch = Search.Run
+	// 主动推送：与人格终稿共用同一出口（先 TTS、再补名字前缀）。
+	Dialogue.PushMessage = func(text string) error {
+		return persona.EmitProactiveText(persona.PersonaLunar, text)
+	}
 
-	// 生活发言的投递出口：前端推送与近期记忆写入都复用对话链的同一套语义。
-	life.SetUtteranceHooks(
-		func(text string) { thinking.PushLunarUtterance(text) },
-		func(text string) { thinking.RecordLunarUtterance(text) },
-	)
+	// 观影 / 论坛 / 演绎：全部是月华的主动工具，由她自己的回合受理。
+	// 观影结果只回到她的工具结果里，再由她在聊天里说给琉璃，不向群聊外发。
+	wirePersonaCapabilities()
+
+	// 生活规划：规划智能体沿用默认实现，规划正文以人格名义推入未读队列。
+	life.SetPlanHooks(nil, persona.EnqueueSystemMessage)
+	// 规划正文直接沿用人格系统提示词：不在生活侧另写一份语气规则。
+	life.SetPersonaVoice(persona.VoicePrompt)
+	// B 站消息投递：固定交给月华，只带消息本体与回帖坐标。
+	life.SetBiliHook(persona.EnqueueBilibiliMessage)
 }

@@ -242,6 +242,47 @@ type Usage struct {
 	PromptMS float64 `json:"prefill_ms,omitempty"`
 	// GenerationMS 引擎报告的实际生成耗时（毫秒，不含预填充与模型装载）
 	GenerationMS float64 `json:"generation_ms,omitempty"`
+	// FirstTokenMS 引擎报告的首个增量延迟（毫秒，含预填充）
+	FirstTokenMS float64 `json:"first_token_ms,omitempty"`
+	// DraftAccepted 投机解码被接受的草稿 token 数
+	DraftAccepted int `json:"draft_accepted,omitempty"`
+	// DraftProposed 投机解码提出的草稿 token 数
+	DraftProposed int `json:"draft_proposed,omitempty"`
+	// KV 引擎 KV 前缀缓存的运行统计（进程内引擎每次调用回传的当前值）
+	KV *KVCacheStats `json:"kv_cache,omitempty"`
+}
+
+// KVCacheStats 引擎 KV 前缀缓存的运行统计。
+//
+// 这是引擎侧的进程级累计值（不是单次调用的增量），字段名与原生响应里的
+// kv_cache 对象一一对应，界面据此判断「快照有没有真的存下来、恢复值不值得」。
+type KVCacheStats struct {
+	// Tier 本次调用实际使用的保留档位：2 人格 / 1 热点 / 0 一次性
+	Tier int `json:"tier"`
+	// LiveHits 换 key 前就地命中现场 seq 的次数（零拷贝）
+	LiveHits int64 `json:"live_hits"`
+	// Saved 惰性保存落成快照的次数
+	Saved int64 `json:"saved"`
+	// SavedMB 已保存快照的累计体积（MiB）
+	SavedMB float64 `json:"saved_mb"`
+	// Restored 从快照恢复成功的次数
+	Restored int64 `json:"restored"`
+	// RestoredMB 恢复搬运的累计体积（MiB）
+	RestoredMB float64 `json:"restored_mb"`
+	// SkipOversize 单份快照超预算而放弃保存的次数
+	SkipOversize int64 `json:"skip_oversize"`
+	// SkipShort 公共前缀太短而放弃恢复的次数
+	SkipShort int64 `json:"skip_short"`
+	// SkipMissing 没有该 key 的快照而回退全量预填充的次数
+	SkipMissing int64 `json:"skip_missing"`
+	// DroppedBad 快照与当前上下文不兼容被丢弃的次数
+	DroppedBad int64 `json:"dropped_bad"`
+	// Evicted 预算不足被淘汰的快照数
+	Evicted int64 `json:"evicted"`
+	// ResidentMB 当前驻留快照总体积（MiB）
+	ResidentMB float64 `json:"resident_mb"`
+	// Entries 当前驻留快照份数
+	Entries int `json:"entries"`
 }
 
 // PromptTokenDetails 输入 token 的细分

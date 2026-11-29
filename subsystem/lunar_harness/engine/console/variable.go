@@ -19,7 +19,7 @@ const (
 	turnTextCap = logbuf.TurnTextCap
 	// turnHistoryCap 历史轮次最大保留数（实际存储位于 logbuf）
 	turnHistoryCap = logbuf.TurnHistoryCap
-	// statsInterval 运行状态采样间隔
+	// statsInterval 运行实况采样间隔
 	statsInterval = time.Second
 )
 

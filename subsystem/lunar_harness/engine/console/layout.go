@@ -21,12 +21,13 @@ func kh(key, label string) keyHint { return keyHint{key: key, label: label} }
 // 翻页/首尾这类「处处可用」的键放在这里而不是各屏底栏：底栏宽度有限（窄终端要与
 // 右侧状态争宽），全局键写进帮助页才既完整又不挤掉当前屏真正的操作提示。
 var globalKeys = []keyHint{
+	kh("0-6", "直达左侧目录对应分页"),
 	kh("↑/↓ k/j", "移动选择"),
 	kh("PgUp/PgDn", "快速换页（切上一屏 / 下一屏）"),
 	kh("Ctrl+U/Ctrl+D", "屏内翻页（日志 / 列表）"),
 	kh("Home/End g/G", "跳到首 / 尾"),
-	kh("Enter", "确认 / 进入"),
-	kh("Esc", "返回主菜单"),
+	kh("Enter", "确认 / 启动 / 导出"),
+	kh("Esc", "取消输入 / 收起设置"),
 	kh("[ / ]", "按侧栏顺序切上一屏 / 下一屏"),
 	kh("?", "键位帮助"),
 	kh("X", "退出程序（大小写均可，输入框聚焦时让位）"),

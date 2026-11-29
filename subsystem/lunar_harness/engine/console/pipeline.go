@@ -30,9 +30,7 @@ const (
 	drawModule = "MultimodalAnalysis"
 	// tickModule 后勤 Tick 调度
 	tickModule = "TickLoop"
-	// responderModule 通用应答（后勤 Tick 内处理外部推理）
-	responderModule = "通用应答"
-	// agentEndpointModule 外部推理接入端点（后勤请求入口）
+	// agentEndpointModule 外部推理直驱入口
 	agentEndpointModule = "AgentEndpoint"
 )
 
@@ -83,9 +81,13 @@ func Install() {
 		// ==== logger 结构化日志钩子 ====
 		logger.SetLogHook(routeLogRecord)
 
-		// ==== 运行状态采样器 ====
+		// ==== 运行实况采样器 ====
 		initSampler()
 		go samplerLoop()
+
+		// ==== 旁路落盘：进程被原生层 abort / panic 杀掉后仍可诊断 ====
+		appendLogFile("INFO", "TUI", "日志管线",
+			"管线已接管；落盘 local_data/logs/app-"+time.Now().Format("20060102")+".log")
 	})
 }
 
@@ -123,6 +125,7 @@ func scanPipeLines(r *os.File) {
 			continue
 		}
 		for _, line := range lines {
+			appendLogFile("RAW", "stdout", "", line)
 			pushLog(LogLine{
 				Time:   time.Now(),
 				Source: "stdout",
@@ -149,6 +152,7 @@ func routeLogRecord(level, module, sub, msg string) {
 	if text == "" {
 		return
 	}
+	appendLogFile(level, module, sub, text)
 	line := LogLine{
 		Time:   time.Now(),
 		Source: "log",
@@ -170,8 +174,8 @@ func routeLogRecord(level, module, sub, msg string) {
 	// 绘图：绘图编排模块日志
 	case drawModule:
 		pushLog(line, SourceDraw)
-	// 后勤：Tick 调度 / 通用应答 / 外部推理接入
-	case tickModule, responderModule, agentEndpointModule:
+	// 后勤：Tick 调度 / 外部推理直驱
+	case tickModule, agentEndpointModule:
 		pushLog(line, SourceLogistics)
 	}
 
@@ -188,7 +192,7 @@ func pushLog(line LogLine, source LogSource) {
 	wakeTUI()
 }
 
-// PushEngineLog 绘图引擎（sd.cpp）单行日志出口：由 multimodal 模块的引擎日志钩子调用。
+// PushEngineLog 图像引擎（月枢图像原生层）单行日志出口：由 multimodal 模块的引擎日志钩子调用。
 // 同时并入原始日志与绘图引擎视图（与 PushTaskLog 同构）。
 func PushEngineLog(stream, line string) {
 	// 引擎输出带大量 \r 进度刷新与 ANSI 控制：清洗后按拆分出的行逐条入缓冲，
@@ -198,10 +202,11 @@ func PushEngineLog(stream, line string) {
 			Time:   time.Now(),
 			Source: "engine",
 			Level:  classifyEngineLevel(text),
-			Module: "sd.cpp",
+			Module: "Selenode",
 			Sub:    stream,
 			Text:   text,
 		}
+		appendLogFile(l.Level, l.Module, l.Sub, text)
 		pushLog(l, SourceRaw)
 		pushLog(l, SourceDraw)
 	}
@@ -230,6 +235,7 @@ func PushTaskLog(msg string) {
 			Level:  classifyTaskLevel(text),
 			Text:   text,
 		}
+		appendLogFile(line.Level, "task", "", text)
 		pushLog(line, SourceRaw)
 		pushLog(line, SourceTask)
 	}
@@ -268,6 +274,7 @@ func ClearLogs(source LogSource) {
 // 避免"管线入口洗了、别的入口没洗"的两套标准。
 func pushScrubbedLog(source LogSource, level, module, sub, text string) {
 	for _, line := range scrubLogText(text) {
+		appendLogFile(level, module, sub, line)
 		pushLog(LogLine{
 			Time:   time.Now(),
 			Source: "stdout",

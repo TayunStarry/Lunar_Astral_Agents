@@ -19,7 +19,7 @@ const (
 	SourceRaw = logbuf.SourceRaw
 	// SourceWarn 警告：仅系统警告类信息（WARN / ERROR / FATAL）
 	SourceWarn = logbuf.SourceWarn
-	// SourceDraw 绘图：sd.cpp 引擎输出与绘图模块编排日志
+	// SourceDraw 绘图：月枢图像原生层（selenode_runtime_2）输出与绘图模块编排日志
 	SourceDraw = logbuf.SourceDraw
 	// SourceDialogue 对话：月华-对话系统（LunarCore）日志
 	SourceDialogue = logbuf.SourceDialogue
@@ -32,7 +32,7 @@ const (
 )
 
 // logCategories 「系统日志」屏的分类顺序（左右方向键依次切换）。
-// 绘画不设专属分页：采样进度已统一进入「运行状态 · 创作进度」，这里只保留
+// 绘画不设专属分页：采样进度已统一进入「运行实况 · 创作进度」，这里只保留
 // 原始 / 警告 / 对话 / 生活 / 后勤 五类。
 var logCategories = []LogSource{
 	SourceRaw, SourceWarn, SourceDialogue, SourceLife, SourceLogistics,
@@ -81,7 +81,10 @@ type TurnStoreInfo = logbuf.TurnStoreInfo
 // ModelCallStats 模型调用累计计量
 type ModelCallStats = logbuf.ModelCallStats
 
-// Snapshot 运行状态快照（运行状态屏渲染数据源）
+// KVCacheStats 引擎 KV 前缀缓存的运行统计
+type KVCacheStats = logbuf.KVStats
+
+// Snapshot 运行实况快照（运行实况屏渲染数据源）
 type Snapshot struct {
 	BuildVersion string         `json:"build_version"`  // 构建版本号（宿主注入，取自端点自述文档）
 	Uptime       time.Duration  `json:"uptime"`         // 运行时间
@@ -91,4 +94,7 @@ type Snapshot struct {
 	SysAvailMB   float64        `json:"sys_avail_mb"`   // 系统可用物理内存（MB）
 	Goroutines   int            `json:"goroutines"`     // goroutine 数量
 	Stats        ModelCallStats `json:"stats"`          // 模型调用计量
+	HasKV        bool           `json:"has_kv"`         // 是否已收到引擎的 KV 缓存统计
+	KV           KVCacheStats   `json:"kv"`             // KV 前缀缓存统计（HasKV 为 false 时无意义）
+	KVAgent      string         `json:"kv_agent"`       // 最近一次回传统计的智能体标识
 }

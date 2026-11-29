@@ -29,6 +29,19 @@ func TestParseValidCall(t *testing.T) {
 	}
 }
 
+// 模型偶尔把单分支写成单元素数组：归一化成字符串后照常执行。
+func TestParseNormalizesSingleElementType(t *testing.T) {
+	for _, raw := range []any{[]any{"search"}, []string{"search"}} {
+		call, err := Parse(map[string]any{"type": raw, "instruction": "查一下"})
+		if err != nil {
+			t.Fatalf("单元素数组应归一化为字符串: %v", err)
+		}
+		if call.Type != "search" {
+			t.Fatalf("type 应为 search，实际 %q", call.Type)
+		}
+	}
+}
+
 func TestParseRejectsMalformedInput(t *testing.T) {
 	cases := []struct {
 		name string
@@ -38,6 +51,7 @@ func TestParseRejectsMalformedInput(t *testing.T) {
 		{"未知字段", map[string]any{"type": "painter", "tool": "painter"}, "不支持的字段"},
 		{"缺 type", map[string]any{"instruction": "x"}, "type 不能为空"},
 		{"type 类型错误", map[string]any{"type": 1}, "type 必须是字符串"},
+		{"type 多元素数组", map[string]any{"type": []any{"search", "read"}}, "type 必须是字符串"},
 		{"instruction 类型错误", map[string]any{"type": "painter", "instruction": 1}, "instruction 必须是字符串"},
 		{"handle 类型错误", map[string]any{"type": "painter", "handle": "@I.003"}, "handle 必须是字符串数组"},
 		{"handle 元素类型错误", map[string]any{"type": "painter", "handle": []any{1}}, "每一项都必须是字符串"},

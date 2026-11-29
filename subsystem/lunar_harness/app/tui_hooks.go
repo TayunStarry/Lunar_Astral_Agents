@@ -8,31 +8,29 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Crystal"
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/DocumentReader"
-	"LunarSubsystem/LunarHarness/agents/LifeChooser"
-	"LunarSubsystem/LunarHarness/agents/LifeSpeaker"
-	"LunarSubsystem/LunarHarness/agents/MemoryConsolidator"
+	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
 	"LunarSubsystem/LunarHarness/agents/Musician"
 	"LunarSubsystem/LunarHarness/agents/MutualForum"
 	"LunarSubsystem/LunarHarness/agents/Painter"
 	"LunarSubsystem/LunarHarness/agents/Screenshoter"
+	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/SearchPlanner"
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
 	"LunarSubsystem/LunarHarness/agents/StoryboardPlanner"
 	"LunarSubsystem/LunarHarness/agents/StoryboardResearch"
+	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/agents/WishManager"
+	desktopaccess "LunarSubsystem/LunarHarness/agents/desktop/access"
 	desktopexecute "LunarSubsystem/LunarHarness/agents/desktop/execute"
+	desktoporch "LunarSubsystem/LunarHarness/agents/desktop/orchestrator"
 	desktopperceive "LunarSubsystem/LunarHarness/agents/desktop/perceive"
 	desktopplan "LunarSubsystem/LunarHarness/agents/desktop/plan"
 	filecatalog "LunarSubsystem/LunarHarness/agents/file/catalog"
 	viewercatalog "LunarSubsystem/LunarHarness/agents/viewer/catalog"
-	"LunarSubsystem/LunarHarness/chain/desktop"
-	"LunarSubsystem/LunarHarness/chain/search"
-	"LunarSubsystem/LunarHarness/chain/thinking"
-	"LunarSubsystem/LunarHarness/chain/viewer"
+	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/console"
-	"LunarSubsystem/LunarHarness/engine/console/archive"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
 	"LunarSubsystem/LunarHarness/executors/WebCrawler"
@@ -60,18 +58,7 @@ func WireTUIFrontendHooks() {
 	)
 }
 
-// WireTUIMaintenanceHook 把「打包期间暂停思维链」注入打包归档：
-//
-// 7z 压缩会长时间占用 CPU 与磁盘，若 Tick 同时推进思维链，会突然拉起
-// primary_reasoning / light_reasoning / text_embedding。这里在压缩前后暂停 Tick 并卸载模型，
-// 压缩完成后再恢复调度。这是归档与主程序运行状态的必要联动，更新器不参与。
-func WireTUIMaintenanceHook() {
-	archive.SetMaintenanceHook(func(fn func() error) error {
-		resume := thinking.BeginMaintenance()
-		defer resume()
-		return fn()
-	})
-}
+// WireTUIMaintenanceHook 已移除：打包归档整体迁移到独立发布器，主程序不再在打包前暂停思维链。
 
 // WireTUIDataDumpHooks 把「数据导出」能力注入控制台：控制台只负责触发与展示回执，
 // 取数与落盘直接调用 server 的数据导出服务函数（server.DataDump），不再经 HTTP 自调。
@@ -96,7 +83,7 @@ func WireTUIDataDumpHooks() {
 // WireTUIEngineHooks 把控制台需要的观测与人工入口注入宿主：
 //   - 工具列表：汇总全部 Go 智能体的工具目录（控制台只负责展示）；
 //   - 核心智能实况与模型计量：各 Go 智能体的模型调用统一进实况与计量；
-//   - 桌面操纵：唯一人工入口在「运行状态」屏（输入要求启动 / 随时中断）。
+//   - 桌面操纵：控制台只展示运行状态、随时中断，并展示 / 接收桌面操作密钥解锁。
 //
 // 思维链状态重建（自动/手动）已整体移除：实测无法真正恢复正常运行，
 // 控制台不再提供该入口。
@@ -104,17 +91,24 @@ func WireTUIEngineHooks() {
 	// 「工具列表」屏：宿主汇总全部 Go 智能体的工具目录（控制台只负责展示）。
 	console.SetToolCatalogHook(buildToolCatalog)
 
+	// 运行实况「活动」面板的生活动态：直接读生活链的持久化状态。
+	console.SetLifeStatusProvider(life.StatusLine)
+
 	// 「推理实况」屏 c 键：取消进行中的模型请求，由基座原地重新执行。
 	console.SetModelInterruptHook(agentbase.InterruptAll)
 
 	// 哔哩观影的模型调用也进「推理实况」，用户不用只盯着日志干等。
-	// 计量回调让这些 Go 侧调用一并计入「运行状态」的模型计量。
-	meter := func(prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool) {
-		console.RecordModelCall(prompt, completion, cached, promptGen, generation, estimated)
+	// 计量回调让这些 Go 侧调用一并计入「运行实况」的模型计量，
+	// 顺带按调用频次维护「跨调用保留 KV 快照」的热点智能体名单。
+	meter := func(agent string, prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool) {
+		console.RecordModelCall(agent, prompt, completion, cached, promptGen, generation, estimated)
+		refreshHotAgents()
 	}
 	// 网络搜索、视觉理解、文献解析、通讯桥接、互助论坛、桌面操纵与哔哩观影
 	// 的模型调用统一经 protocol/agentbase 进入实况与计量。
 	streamObserver := func(role string) { console.StreamBegin(role) }
+	// 本轮实测模型名进了「推理实况」的「当前模型」，不再用角色标签顶替。
+	streamModel := func(role, model string) { console.StreamModel(role, model) }
 	streamDelta := func(role, kind, text string) {
 		streamKind := console.KindContent
 		if kind == "think" {
@@ -129,6 +123,7 @@ func WireTUIEngineHooks() {
 	// 所有 Go 智能体统一经 protocol/agentbase 登记推理实况与模型计量。
 	agentbase.SetObserver(agentbase.Observer{
 		Begin: streamObserver,
+		Model: streamModel,
 		Delta: streamDelta,
 		End:   streamEnd,
 		Tool:  streamTool,
@@ -136,15 +131,20 @@ func WireTUIEngineHooks() {
 			console.StreamToolResult(role, state.Label()+" "+name+"："+summary)
 		},
 		Meter: meter,
+		// 引擎 KV 前缀缓存的运行统计：只做呈现（驻留体积、恢复命中率），
+		// 判断「缓存到底有没有省下预填充」不看猜，看这里的计数。
+		KV: func(agent string, stats agentbase.KVCacheStats) {
+			console.RecordKVCache(agent, toConsoleKV(stats))
+		},
 	})
-	// 桌面操纵智能体：唯一入口在控制台「运行状态」屏（人工输入要求启动、随时中断）。
+	// 桌面操纵：控制台只展示运行状态、随时中断，并展示 / 接收桌面操作密钥。
+	// 控制台不再发起任务——桌面操作由琉璃在用户解锁后调用。
 	// 同时把中断器注入对话者：对话者开始推理与应答前会自动终止桌面操纵，
 	// 避免它继续抢占桌面键鼠、与本轮响应互相干扰。
 	console.SetDesktopOperatorHooks(
-		desktopchain.Start,
-		desktopchain.Stop,
+		desktoporch.Stop,
 		func() console.DesktopOperatorStatus {
-			state := desktopchain.Snapshot()
+			state := desktoporch.Snapshot()
 			return console.DesktopOperatorStatus{
 				Running:     state.Running,
 				Stopping:    state.Stopping,
@@ -156,12 +156,28 @@ func WireTUIEngineHooks() {
 			}
 		},
 	)
-	thinking.SetDesktopActorStopHook(desktopchain.Stop)
+	console.SetDesktopKeyHooks(
+		func() console.DesktopKeyState {
+			state := desktopaccess.Current()
+			return console.DesktopKeyState{Key: state.Key, Unlocked: state.Unlocked}
+		},
+		desktopaccess.Unlock,
+		desktopaccess.Lock,
+	)
+	persona.SetDesktopActorStopHook(desktoporch.Stop)
+	// 琉璃的 desktop 工具同样走这条编排：agents 不 import chain，由装配层注入。
+	// 未解锁时直接拒绝——密钥只能由用户在本机控制台输入，模型无法自行解锁。
+	Crystal.DesktopRun = func(ctx context.Context, instruction string) (string, error) {
+		if !desktopaccess.Unlocked() {
+			return "", errors.New("桌面操作已锁定：请让用户在控制台「运行实况」屏输入桌面操作密钥解锁后再试")
+		}
+		return desktoporch.RunTracked(ctx, instruction)
+	}
 }
 
 // buildToolCatalog 汇总全部 Go 智能体的工具目录（供控制台「工具列表」屏扫描展示）。
 func buildToolCatalog() []agentinfo.Agent {
-	out := thinking.ToolCatalog()
+	out := persona.ToolCatalog()
 	// 思维链内的扁平智能体按既有展示顺序紧随对话者。
 	out = append(out, Painter.ToolCatalog()...)
 	out = append(out, Musician.ToolCatalog()...)
@@ -173,18 +189,16 @@ func buildToolCatalog() []agentinfo.Agent {
 	out = append(out, filecatalog.ToolCatalogs()...)
 	out = append(out, WishManager.ToolCatalog()...)
 	out = append(out, DialogueBridging.ToolCatalog()...)
-	out = append(out, search.ToolCatalog()...)
+	out = append(out, Search.ToolCatalog()...)
 	out = append(out, SearchPlanner.ToolCatalog()...)
 	out = append(out, SearchSummarizer.ToolCatalog()...)
 	out = append(out, viewercatalog.ToolCatalogs()...)
-	out = append(out, viewer.ToolCatalog()...)
+	out = append(out, viewercatalog.ToolCatalogs()...)
 	out = append(out, desktopperceive.ToolCatalog()...)
 	out = append(out, desktopplan.ToolCatalog()...)
 	out = append(out, desktopexecute.ToolCatalog()...)
 	out = append(out, MutualForum.ToolCatalog()...)
-	out = append(out, MemoryConsolidator.ToolCatalog()...)
-	out = append(out, LifeChooser.ToolCatalog()...)
-	out = append(out, LifeSpeaker.ToolCatalog()...)
+	out = append(out, MemoryOrganizer.ToolCatalog()...)
 	out = append(out, Crystal.ToolCatalog()...)
 	out = append(out, StoryboardResearch.ToolCatalog()...)
 	out = append(out, StoryboardPlanner.ToolCatalog()...)

@@ -1,144 +1,49 @@
 package life
 
+// state.go 生活状态的载入、落盘与对外只读访问。
+
 import (
 	"encoding/json"
-	"strings"
+	"fmt"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/persistence"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
-// RequestEvent 登记一次强制生活事件：下一 Tick 优先执行指定事件。
-// handles 为工具触发时携带的资源句柄。
-func RequestEvent(eventID, instruction string, handles []string) bool {
-	eventID = strings.TrimSpace(eventID)
-	if eventID == "" {
-		return false
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if eventByIDLocked(eventID) == nil {
-		logger.Warn(Module, "[生活] 请求的强制事件 %s 未注册", eventID)
-		return false
-	}
-	state.PendingEvent = eventID
-	state.PendingInstruction = strings.TrimSpace(instruction)
-	state.PendingHandles = cleanEventHandles(handles)
-	saveStateLocked()
-	logger.Info(Module, "[生活] 已登记强制事件 %s，下一 Tick 优先执行", eventID)
-	return true
-}
-
-// cleanEventHandles 清洗强制事件携带的句柄。
-func cleanEventHandles(handles []string) []string {
-	out := make([]string, 0, len(handles))
-	seen := map[string]bool{}
-	for _, handle := range handles {
-		handle = strings.TrimSpace(handle)
-		if handle == "" || seen[handle] {
-			continue
-		}
-		seen[handle] = true
-		out = append(out, handle)
-	}
-	return out
-}
-
-// HasPendingEvent 是否有等待执行的强制事件。
-func HasPendingEvent() bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return strings.TrimSpace(state.PendingEvent) != ""
-}
-
-// Init 载入生活状态并注册内置事件；可重复调用。
+// Init 载入生活状态；可重复调用。
 func Init() {
 	mu.Lock()
 	loadStateLocked()
 	ensureDateLocked()
-	registerBuiltinLocked()
-	// 兼容旧状态：memory 已收敛为固定步骤，清掉历史遗留的强制事件，
-	// 避免升级后仍尝试走事件分发。
-	if state.PendingEvent == "memory" {
-		state.PendingEvent, state.PendingInstruction = "", ""
-		state.PendingHandles = nil
-		saveStateLocked()
-	}
-	used := state.Used
-	lastRecords := state.LastRecords
-	active := state.Active
+	pending := len(state.BiliPending)
+	unsolved := len(state.BiliReplyPending)
 	mu.Unlock()
-	logger.Info(Module, "[生活] 初始化完成，今日额度=%v，上次记录=%v", used, lastRecords)
-	if active != nil {
-		logger.Info(Module, "[生活] 发现未完成事件 %s，将在空闲 Tick 续跑", active.Event)
-	}
+	logger.Info(Module, "[生活] 初始化完成，待投递 B 站消息 %d 条，待回帖 %d 条", pending, unsolved)
 }
 
-// HasActiveRun 是否有未完成事件或未走完的回合。
-func HasActiveRun() bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return state.Active != nil || state.Round != nil
-}
-
-// RoundInProgress 是否有回合正在推进。
-func RoundInProgress() bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return state.Round != nil
-}
-
-// LastRoundSummary 最近一次完成的回合摘要，供外部观测。
-func LastRoundSummary() (RoundSummary, bool) {
-	mu.Lock()
-	defer mu.Unlock()
-	if state.LastRound == nil {
-		return RoundSummary{}, false
-	}
-	return *state.LastRound, true
-}
-
-// Snapshot 返回只读快照。
-func Snapshot() LifeSnapshot {
-	mu.Lock()
-	defer mu.Unlock()
-	records := make(map[string]string, len(state.LastRecords))
-	for kind, text := range state.LastRecords {
-		records[kind] = text
-	}
-	out := LifeSnapshot{LastRecords: records, WishSummary: state.WishSummary}
-	if state.Active != nil {
-		out.ActiveEvent = state.Active.Event
-	}
-	return out
-}
-
-// IdleThreshold 返回生活冷却阈值。
+// IdleThreshold 返回生活激活阈值（空闲 Tick 数）。
 func IdleThreshold() int {
+	mu.Lock()
+	defer mu.Unlock()
 	return idleThreshold
 }
 
 func loadStateLocked() {
 	raw, ok := persistence.ReadFileBytes(stateFile)
 	if !ok {
-		state = State{Version: 1, Used: map[string]int{}, LastRecords: map[string]string{}}
+		state = State{Version: 1}
 		return
 	}
 	var saved State
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		logger.Warn(Module, "[生活] 状态文件损坏，使用默认状态: %v", err)
-		state = State{Version: 1, Used: map[string]int{}, LastRecords: map[string]string{}}
+		state = State{Version: 1}
 		return
 	}
 	if saved.Version == 0 {
 		saved.Version = 1
-	}
-	if saved.Used == nil {
-		saved.Used = map[string]int{}
-	}
-	if saved.LastRecords == nil {
-		saved.LastRecords = map[string]string{}
 	}
 	state = saved
 }
@@ -156,19 +61,135 @@ func saveStateLocked() {
 	}
 }
 
-// ensureDateLocked 跨自然日清零事件额度；生活记录与计划摘要保留。
+// ensureDateLocked 跨自然日刷新日期；愿望摘要保留。
 func ensureDateLocked() {
 	today := time.Now().Format("2006-01-02")
 	if state.Date == today {
 		return
 	}
 	state.Date = today
-	state.Used = map[string]int{}
-	state.LastRecords = map[string]string{}
 	saveStateLocked()
-	logger.Info(Module, "[生活] 跨日，事件额度与生活记录已清零")
 }
 
-func usedLocked(event string) int {
-	return state.Used[event]
+// planDueLocked 判断本次激活是否需要产出规划。
+func planDueLocked(now time.Time) bool {
+	if state.LastPlanAt <= 0 {
+		return true
+	}
+	return now.Sub(time.Unix(state.LastPlanAt, 0)) >= planCooldown
+}
+
+// markPlanned 记录本次规划时间、归属与正文摘要（供运行实况与 TUI 观测）。
+func markPlanned(now time.Time, owner, category, text string) {
+	mu.Lock()
+	state.LastPlanAt = now.Unix()
+	state.LastPlanOwner = owner
+	state.LastPlanText = text
+	state.LastActivity = activityLabel(category, text)
+	state.LastActivityKind = activityKindPlan
+	state.LastActivityAt = now.Unix()
+	saveStateLocked()
+	mu.Unlock()
+}
+
+// lastPlanText 上一条规划的正文；没有记录时返回空串。
+func lastPlanText() string {
+	mu.Lock()
+	defer mu.Unlock()
+	return state.LastPlanText
+}
+
+// markIdle 记录一次纯空闲活动（发呆 / 逛街 / 休息）：不调用模型、不推送消息。
+func markIdle(now time.Time, label string) {
+	mu.Lock()
+	state.LastActivity = label
+	state.LastActivityKind = activityKindIdle
+	state.LastActivityAt = now.Unix()
+	saveStateLocked()
+	mu.Unlock()
+}
+
+// StatusLine 生活状态的单行摘要：运行实况「活动」面板用它显示生活侧刚做了什么。
+//
+// 只读取状态，不做任何判定；没有记录时给出明确空态。
+func StatusLine() string {
+	mu.Lock()
+	kind := state.LastActivityKind
+	label := state.LastActivity
+	owner := state.LastPlanOwner
+	at := state.LastActivityAt
+	mu.Unlock()
+
+	if at <= 0 || label == "" {
+		return "尚无生活记录"
+	}
+	ago := time.Since(time.Unix(at, 0))
+	if ago < 0 {
+		ago = 0
+	}
+	when := elapsedLabel(ago) + " 前"
+	if ago < time.Minute {
+		when = "刚刚"
+	}
+	if kind == activityKindPlan {
+		if speaker := speakerOf(owner); speaker != "" {
+			return fmt.Sprintf("规划「%s」由 %s 接手 · %s", label, speaker, when)
+		}
+		return fmt.Sprintf("规划「%s」· %s", label, when)
+	}
+	return fmt.Sprintf("%s · %s", label, when)
+}
+
+// activityLabel 规划类别到中文标签；类别未知时直接用原文（不隐藏信息）。
+func activityLabel(category, text string) string {
+	switch category {
+	case planCategoryWatch:
+		return "看视频"
+	case "paint":
+		return "画画"
+	case "music":
+		return "唱歌"
+	case "perform":
+		return "演绎"
+	case "forum":
+		return "逛论坛"
+	case "web":
+		return "上网看看"
+	case "file_edit":
+		return "整理文件"
+	case "story":
+		return "写故事"
+	case "config":
+		return "调配置"
+	}
+	if category != "" {
+		return category
+	}
+	if text != "" {
+		return text
+	}
+	return "规划"
+}
+
+// speakerOf 人格标识到称呼。
+func speakerOf(persona string) string {
+	switch persona {
+	case agentinfo.PersonaLunar:
+		return agentinfo.SpeakerLunar
+	case agentinfo.PersonaCrystal:
+		return agentinfo.SpeakerCrystal
+	}
+	return ""
+}
+
+// elapsedLabel 时长的口语写法：秒 / 分 / 小时。
+func elapsedLabel(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%d 秒", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%d 分钟", int(d.Minutes()))
+	default:
+		return fmt.Sprintf("%d 小时 %d 分钟", int(d.Hours()), int(d.Minutes())%60)
+	}
 }

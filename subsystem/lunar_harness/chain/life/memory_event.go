@@ -177,25 +177,36 @@ func processConsolidationGroup(ctx context.Context, group consolidationGroup) er
 		logger.Info(Module, "[记忆整理] 舍弃分区 %q 的 %d 条记录：%s", group.Namespace, len(oldIDs), reason)
 		return nil
 	}
-	merged := strings.TrimSpace(result.Content)
-	// 整合结果同样走统一记忆格式：压成单段纯文本，去掉模型可能残留的标题/列表符号。
-	merged = memory.ContextRecord{Detail: merged}.String()
-	if merged == "" {
-		return fmt.Errorf("整合结果为空")
+	merged := make([]string, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		// 统一记忆格式：压成单段纯文本，去掉模型可能残留的标题/列表符号。
+		normalized := memory.ContextRecord{Detail: entry}.String()
+		if normalized != "" {
+			merged = append(merged, normalized)
+		}
 	}
-	// 单条记忆必须落在字符上限内：超长时先按上限自动精简；
-	// 精简失败就放弃本组、保留原记录，绝不在本地静默截断。
-	if len([]rune(merged)) > memory.MaxManagedContentRunes {
-		condensed, err := condenseHook(ctx, merged, memory.MaxManagedContentRunes)
+	if len(merged) == 0 {
+		return fmt.Errorf("整理结果为空")
+	}
+	// 单条超限时交给记忆整理智能体决定精简还是拆分：绝不在本地静默截断。
+	final := make([]string, 0, len(merged))
+	for _, entry := range merged {
+		if len([]rune(entry)) <= memory.MaxManagedContentRunes {
+			final = append(final, entry)
+			continue
+		}
+		fitted, err := fitHook(ctx, entry, memory.MaxManagedContentRunes)
 		if err != nil {
-			return fmt.Errorf("精简超长记忆失败: %w", err)
+			return fmt.Errorf("处理超长记忆失败: %w", err)
 		}
-		merged = memory.ContextRecord{Detail: condensed}.String()
-		if merged == "" {
-			return fmt.Errorf("精简结果为空")
+		for _, piece := range fitted {
+			normalized := memory.ContextRecord{Detail: piece}.String()
+			if normalized != "" {
+				final = append(final, normalized)
+			}
 		}
 	}
-	return memory.ReplaceChatRecords(ctx, oldIDs, []string{merged})
+	return memory.ReplaceChatRecords(ctx, oldIDs, final)
 }
 
 // groupSimilarItems 按分区聚合同义记录：与组内首条余弦相似度达到阈值即归入同组。

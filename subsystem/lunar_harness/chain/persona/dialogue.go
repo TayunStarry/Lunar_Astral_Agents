@@ -1,0 +1,118 @@
+package persona
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"LunarSubsystem/LunarHarness/agents/Dialogue"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/memory"
+)
+
+// newDialogueRole 创建对话者角色
+func newDialogueRole() *DialogueRole {
+	builder := newModelBuilder(Dialogue.AgentID, Dialogue.SystemPrompt(), Dialogue.Role, maxCacheMessages)
+	builder.ArchiveDiscarded = true
+	return &DialogueRole{ModelBuilder: builder}
+}
+
+// generateDialogue 生成聊天对话（一次应答周期的入口）
+func (role *DialogueRole) generateDialogue(cache *ChatCache) {
+	stateMu.Lock()
+	lastFailure = ""
+	stateMu.Unlock()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.Error(lunarCoreModule, "["+Dialogue.Role+"] 应答周期异常: %v", recovered)
+			stateMu.Lock()
+			lastFailure = fmt.Sprintf("内部异常: %v", recovered)
+			stateMu.Unlock()
+		}
+	}()
+	role.runToolLoop(cache)
+}
+
+// speakAssistantText 推送模型「边说边调工具」时产出的正文。
+//
+// 这段文本是模型真实说出的话，不是按台词池拼装的快速应答：走 TTS 合成语音。
+// auto=true 只表示「这是本轮尚未收尾的旁白」——QQ 桥接据此不置 responseStarted、
+// 不消费群 @ 回执与引用候选，把一次性份额留给终稿；否则中间正文一推送就会提前
+// 释放应答份额，队列里的下一个请求可能顶替 currentTarget，终稿就会投错会话。
+func (role *DialogueRole) speakAssistantText(content string) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return
+	}
+	audio := synthesizeSpeechFor(role.Persona, cleanTextForTTS(content))
+	assistantTextPushHook("text", content, audio, true)
+}
+
+func (role *DialogueRole) fail(err error) {
+	reason := err.Error()
+	logger.Error(lunarCoreModule, "["+Dialogue.Role+"] 请求处理错误: %s", reason)
+	stateMu.Lock()
+	lastFailure = reason
+	stateMu.Unlock()
+	reportAgentFailure(reason)
+}
+
+// formatHistoricalMessages 格式化历史消息
+func (role *DialogueRole) formatHistoricalMessages() {
+	if len(role.Messages) == 0 {
+		return
+	}
+	lastRole := role.Messages[len(role.Messages)-1].Role
+	if lastRole == RoleUser || lastRole == RoleTool {
+		return
+	}
+	role.writeContext(PostMessage{Role: RoleUser, Content: "继续"})
+}
+
+// analyzeModelResponse 处理模型响应
+func analyzeModelResponse(body ModelResponseBody, cache *ChatCache) {
+	if len(body.Choices) == 0 {
+		return
+	}
+	message := body.Choices[0].Message
+	if message.Content != "" {
+		cache.DescriptionContent = message.Content
+	}
+	for _, call := range message.ToolCalls {
+		raw := strings.TrimSpace(call.Function.Arguments)
+		if raw != "" && raw != "{}" {
+			var parsed map[string]any
+			if json.Unmarshal([]byte(raw), &parsed) != nil {
+				logger.Warn(lunarCoreModule, "["+Dialogue.Role+"] 工具调用参数解析失败，已跳过: %s", call.Function.Name)
+				continue
+			}
+		}
+		cache.ToolCalls = append(cache.ToolCalls, call)
+	}
+}
+
+// historyReply 把一段人格输出整理成历史记录：先清洗正文，再补说话人前缀。
+//
+// 前缀在写入前就拼好，历史里每条人格发言都自带 `[用户: 名字]: `；
+// 装配提示词时不再剥离或补写（见 model.go 的 dialogMessage），
+// 因此谁说的在记录里本来就是明确的，重启后从缓存重放也不丢说话人。
+func historyReply(persona, text string) PostMessage {
+	body := displayAnswerText(text)
+	if body == "" {
+		return PostMessage{Role: RoleAssistant}
+	}
+	return PostMessage{Role: RoleAssistant, Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body)}
+}
+
+// messageFromAssistant 把助手消息转成历史记录（清洗 + 前缀 + 工具调用）。
+//
+// 思考区先剥掉再入历史：历史会进上下文、进记忆库、进前端的聊天记录，
+// 这三处都不允许出现思考内容。
+func messageFromAssistant(persona string, message AssistantMessage) PostMessage {
+	_, body := extractThinkingBlocks(message.Content)
+	result := historyReply(persona, body)
+	if len(message.ToolCalls) > 0 {
+		result.ToolCalls = message.ToolCalls
+	}
+	return result
+}

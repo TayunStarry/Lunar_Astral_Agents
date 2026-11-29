@@ -51,7 +51,7 @@ type proxyReadyMsg struct {
 // proxyFailMsg 代理服务启动失败
 type proxyFailMsg struct{ err error }
 
-// proxyStoppedMsg 代理服务已停止（后台收尾完成；离开运行状态屏后仍需生效，故在顶层处理）
+// proxyStoppedMsg 代理服务已停止（后台收尾完成；离开运行实况屏后仍需生效，故在顶层处理）
 type proxyStoppedMsg struct{}
 
 // ==== 屏幕编号 ====
@@ -59,52 +59,47 @@ type proxyStoppedMsg struct{}
 type screenID int
 
 const (
+	// screenMenu 只作为「退出程序」条目的哨兵，不再是可显示屏幕。
 	screenMenu screenID = iota
 	screenAgent
 	screenStats
+	screenShared // 共享与前端：扫码接入、端点与前端群聊状态合并为一页
 	screenLogs
-	screenArchive
 	screenPorts
 	screenDump
 	screenTools
 )
 
-// menuItem 主菜单条目：快捷键、分组与目标屏幕均显式声明。
+// menuItem 侧栏条目：快捷键、分组与目标屏幕均显式声明。
 // 进入哪个屏由 screen 字段决定（而非下标推算），故调整排版或条目顺序
 // 都不会造成「显示与实际功能对应不上」。
 type menuItem struct {
 	key    string   // 快捷键标签（单字符可直接按；空串=仅回车进入；退出项为 "X"）
 	title  string   // 条目名称
-	desc   string   // 条目说明（宽屏显示于右侧详情栏）
+	desc   string   // 条目说明（帮助页与提示使用）
 	group  string   // 分组（渲染时在该组首条之前插入分隔标题）
 	screen screenID // 目标屏幕；值为 screenMenu 时表示退出程序（哨兵）
 }
 
-// menuItems 主菜单条目表：顺序即显示顺序，按「运行观测 / 系统管理 / 退出」
-// 分组组织：先用得上的是观测与运维，退出沉到最后。
+// menuItems 侧栏条目表：顺序即显示顺序，按「运行观测 / 系统管理 / 退出」
+// 分组组织。主菜单层已删除，这些条目直接就是左侧常驻目录。
 //
-// 功能屏的快捷键按显示顺序依次占用 0-9：用户只需记住「第几个」即可，不必再记
-// 每屏各自的历史助记键。新增条目时按顺序追加，不要插空或跳号。
-// 末项「退出程序」是哨兵，不占项号——界面统一显示 X（大小写 x/X 都可按），
-// 与全局退出键一致，避免出现「标签是 8、实际按 x」两套东西不同步。
-//
-// 更新（打包上传 / 下载安装）已整体迁移到独立程序 subsystem/update_applier，主程序不再提供更新入口。
-// 「打包归档」是主程序的本地留存能力，与更新包互不相关：只把当前程序与资源打成 7z 分卷放在本地，
-// 不上传、不安装、不参与版本比对；打包期间会暂停思维链并卸载对话模型。
+// 数字键 0-6 与条目顺序一一对应：任何分页里按数字都直接切到对应分页
+// （桌面密钥、端口号等正在输入时除外）。末项「退出程序」是哨兵，不占项号。
 var menuItems = []menuItem{
 	{key: "0", title: "推理实况", group: "运行观测", screen: screenAgent,
-		desc: "月华思考 / 输出 / 工具调用的流式显示"},
-	{key: "1", title: "运行状态", group: "运行观测", screen: screenStats,
-		desc: "运行环境 / 模型计量 / 局域共享（端点设置 + 扫码）/ 前端窗口 / " + agentinfo.NameDesktopOperator},
-	{key: "2", title: "系统日志", group: "运行观测", screen: screenLogs,
+		desc: "月华思考 / 输出 / 工具调用的流式显示；右栏附速度与缓存命中"},
+	{key: "1", title: "运行实况", group: "运行观测", screen: screenStats,
+		desc: "系统参数 / 调用用量 / 创作进度 / " + agentinfo.NameDesktopOperator},
+	{key: "2", title: "共享与前端", group: "运行观测", screen: screenShared,
+		desc: "扫码接入、共享端点与前端群聊状态合并为一页"},
+	{key: "3", title: "系统日志", group: "运行观测", screen: screenLogs,
 		desc: "统一日志屏：左右方向键切换 原始 / 警告 / 对话 / 生活 / 后勤"},
-	{key: "3", title: "数据导出", group: "运行观测", screen: screenDump,
+	{key: "4", title: "数据导出", group: "运行观测", screen: screenDump,
 		desc: "导出原始日志、推理实况、以及 Go 智能体上下文"},
 
-	{key: "4", title: "工具列表", group: "系统管理", screen: screenTools,
+	{key: "5", title: "工具列表", group: "系统管理", screen: screenTools,
 		desc: "扫描并展示全部 Go 智能体的工具与说明"},
-	{key: "5", title: "打包归档", group: "系统管理", screen: screenArchive,
-		desc: "本地 7z 分卷留存（不发布、不安装）；打包期间暂停思维链并卸载对话模型"},
 	{key: "6", title: "端口释放", group: "系统管理", screen: screenPorts,
 		desc: "扫描指定端口范围，终止占用进程并验证释放"},
 
@@ -127,8 +122,6 @@ func menuHotkeyIndex(k string) int {
 // appModel 全应用模型：屏幕切换 + 各屏状态聚合 + 框体级状态
 type appModel struct {
 	screen screenID
-	menu   int // 主菜单选中项
-	menuPl listPane
 
 	width, height int
 	help          bool // 键位帮助页（模态）
@@ -150,7 +143,6 @@ type appModel struct {
 	stats    statsState
 	frontend frontendState
 	proxy    proxyState
-	archive  archiveState
 	ports    portsState
 	dump     dumpState
 	engine   engineState
@@ -163,13 +155,12 @@ type appModel struct {
 // newAppModel 构建初始模型
 func newAppModel() appModel {
 	return appModel{
-		screen:  screenMenu,
+		screen:  screenAgent,
 		spinner: newSpinner(),
 		agent:   agentState{follow: true}, // 实况屏默认跟随最新轮次
 		logCat:  SourceRaw,
 		logView: newLogsState(SourceRaw),
 		proxy:   newProxyState(),
-		archive: newArchiveState(),
 		ports:   newPortsState(),
 	}
 }

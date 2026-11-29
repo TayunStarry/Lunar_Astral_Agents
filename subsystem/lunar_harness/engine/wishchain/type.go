@@ -141,20 +141,24 @@ type AttitudeState struct {
 
 // State 心愿链路的完整持久化状态（单一文件）。
 type State struct {
-	Version   int           `json:"version"`
-	Model     string        `json:"model"`
-	Dim       int           `json:"dim"`
-	Mood      MoodState     `json:"mood"`
-	Attitude  AttitudeState `json:"attitude"`
-	Wishes    []Wish        `json:"wishes"`
-	Links     []LinkRecord  `json:"links,omitempty"`
-	UpdatedAt int64         `json:"updated_at"`
+	Version int    `json:"version"`
+	Model   string `json:"model"`
+	Dim     int    `json:"dim"`
+	// Moods 按人格保存的心情（key 为 agentinfo.PersonaLunar / PersonaCrystal）。
+	// 愿望、态度与联动记录是全库共享的一份，只有心情按人格各自演化。
+	Moods     map[string]*MoodState `json:"moods"`
+	Attitude  AttitudeState         `json:"attitude"`
+	Wishes    []Wish                `json:"wishes"`
+	Links     []LinkRecord          `json:"links,omitempty"`
+	UpdatedAt int64                 `json:"updated_at"`
 }
 
-// Round 一轮「用户发言 + 月华回应」的成对交互。
+// Round 一轮「用户发言 + 人格回应」的成对交互。
 type Round struct {
 	Key       string
 	UserName  string
 	UserText  string
 	ReplyText string
+	// Persona 作出回应的人格标识（心情按它归属，态度评估不分人格）
+	Persona string
 }

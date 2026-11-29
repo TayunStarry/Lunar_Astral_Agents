@@ -1,6 +1,6 @@
 package console
 
-// view_progress.go 后台任务进度的统一呈现：标题栏一条、运行状态屏一块。
+// view_progress.go 后台任务进度的统一呈现：标题栏一条、运行实况屏一块。
 //
 // 数据来自 engine/taskprogress，这里只做「阶段名 → 人话」的映射与进度条排版，
 // 不再各自维护任务状态。
@@ -63,7 +63,7 @@ func headerProgress(e taskprogress.Entry) string {
 	return label + " " + valueStyle.Render(fmt.Sprintf("%d%%", e.Percent))
 }
 
-// taskProgressBody 运行状态屏的「任务进度」面板内容：每个任务两行
+// taskProgressBody 运行实况屏的「任务进度」面板内容：每个任务两行
 // （名称 + 阶段，进度条），最多显示 limit 个，其余折叠成一行说明。
 func taskProgressBody(w int, limit int) []string {
 	list := taskprogress.List()

@@ -46,8 +46,9 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	useTempLocalDir(t)
 	resetMeter(t)
 
-	RecordModelCall(1200, 300, 800, 1500*time.Millisecond, 2*time.Second, false)
-	RecordModelCall(900, 150, 0, 0, time.Second, true)
+	RecordModelCall("agent_a", 1200, 300, 800, 1500*time.Millisecond, 2*time.Second, false)
+	// 未回传用量的调用只记次数：估算值不进任何累计，界面只呈现实测数据。
+	RecordModelCall("agent_a", 900, 150, 0, 0, time.Second, true)
 	if err := SaveModelStats(); err != nil {
 		t.Fatalf("保存计量失败: %v", err)
 	}
@@ -62,16 +63,16 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	}
 
 	got := GetModelCallStats()
-	if got.Calls != 2 || got.PromptTokens != 2100 || got.CompletionTokens != 450 {
-		t.Fatalf("累计值不正确: %+v", got)
+	if got.Calls != 1 || got.PromptTokens != 1200 || got.CompletionTokens != 300 {
+		t.Fatalf("累计值不正确（估算调用不应计入）: %+v", got)
 	}
 	if got.CachedPromptTokens != 800 {
-		t.Fatalf("估算调用不应累计缓存命中，实际 %d", got.CachedPromptTokens)
+		t.Fatalf("缓存命中累计不正确: %d", got.CachedPromptTokens)
 	}
 	if got.MaxPromptTokens != 1200 || got.MaxCompletionTokens != 300 {
 		t.Fatalf("峰值不正确: %+v", got)
 	}
-	if got.GenerationNanos != int64(3*time.Second) {
+	if got.GenerationNanos != int64(2*time.Second) {
 		t.Fatalf("生成耗时累计不正确: %d", got.GenerationNanos)
 	}
 	if got.PromptNanos != int64(1500*time.Millisecond) {
@@ -84,8 +85,11 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	if speed := got.InputSpeedTokensPerSec(); speed != 400/1.5 {
 		t.Fatalf("输入速度不正确: %.3f", speed)
 	}
-	if got.EstimatedCalls != 1 {
-		t.Fatalf("估算调用计数不正确: %d", got.EstimatedCalls)
+	if rate := got.CacheHitRate(); rate != 800.0/1200.0 {
+		t.Fatalf("缓存命中率不正确: %.3f", rate)
+	}
+	if got.UnmeteredCalls != 1 {
+		t.Fatalf("无用量调用计数不正确: %d", got.UnmeteredCalls)
 	}
 }
 

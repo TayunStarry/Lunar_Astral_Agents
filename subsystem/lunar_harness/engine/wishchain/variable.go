@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/memory"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 const (
@@ -125,6 +126,9 @@ var timeLayouts = []string{
 	"2006/1/2 15:04:05", "2006/1/2 15:04",
 }
 
+// moodOwners 心情的所有者：两个人格各一份心情，其余状态共享。
+var moodOwners = []string{agentinfo.PersonaLunar, agentinfo.PersonaCrystal}
+
 var (
 	// mu 保护整份心愿链路状态
 	mu sync.Mutex
@@ -136,8 +140,8 @@ var (
 	loaded bool
 	// initialized 心情与态度锚点是否已就绪
 	initialized bool
-	// lastMoodWindowKey 上次用于心情更新的窗口最新一轮标识，避免重复计算
-	lastMoodWindowKey string
+	// lastMoodWindowKeys 各人格上次用于心情更新的窗口最新一轮标识，避免重复计算
+	lastMoodWindowKeys = map[string]string{}
 
 	// 以下参数允许测试覆盖。
 	currentMoodAlpha           = moodAlpha

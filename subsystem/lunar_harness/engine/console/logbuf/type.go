@@ -37,6 +37,7 @@ type StreamEvent struct {
 // AgentTurn 智能体实况屏的单轮渲染内容
 type AgentTurn struct {
 	Role       string    `json:"role"`       // 角色标签
+	Model      string    `json:"model"`      // 本轮实测模型名（由 protocol/agentbase 上报；未知时为空）
 	Thinking   string    `json:"thinking"`   // 思考累计文本（超限截断保留尾部）
 	Content    string    `json:"content"`    // 输出累计文本
 	Tools      []string  `json:"tools"`      // 工具调用记录
@@ -62,9 +63,12 @@ type TurnStoreInfo struct {
 
 // ==== 运行状态类型 ====
 
-// ModelCallStats 模型调用累计计量
+// ModelCallStats 模型调用累计计量。
+//
+// 所有累计值都只来自引擎回传的实测 usage 与耗时：没有 usage 的调用不计入
+// （只记 UnmeteredCalls），因此界面上的总量、速度、命中率都是可以逐项复核的实测值。
 type ModelCallStats struct {
-	Calls               int64         `json:"calls"`                 // 调用次数
+	Calls               int64         `json:"calls"`                 // 有实测用量的调用次数
 	PromptTokens        int64         `json:"prompt_tokens"`         // 输入（上下文）token 累计
 	CompletionTokens    int64         `json:"completion_tokens"`     // 输出 token 累计
 	CachedPromptTokens  int64         `json:"cached_prompt_tokens"`  // 命中提示缓存的输入 token 累计
@@ -73,10 +77,12 @@ type ModelCallStats struct {
 	PromptNanos         int64         `json:"prompt_nanos"`          // 预填充耗时累计（纳秒，仅含有耗时的调用）
 	PrefillTokens       int64         `json:"prefill_tokens"`        // 预填充实际解码的输入 token 累计（与 PromptNanos 同一批调用）
 	GenerationNanos     int64         `json:"generation_nanos"`      // 生成耗时累计（纳秒）
-	EstimatedCalls      int64         `json:"estimated_calls"`       // 使用估算的调用次数
+	UnmeteredCalls      int64         `json:"unmetered_calls"`       // 未回传用量的调用次数（不计入以上任何累计）
 	LastCallAt          time.Time     `json:"last_call_at"`          // 最近一次调用时刻
 	LastDuration        time.Duration `json:"last_duration"`         // 最近一次生成耗时
 	LastCompletion      int64         `json:"last_completion"`       // 最近一次输出 token
+	AgentCalls          map[string]int64 `json:"agent_calls,omitempty"` // 按智能体标识累计的调用次数（含无用量调用）
+	HotRebalanceCalls   int64         `json:"hot_rebalance_calls,omitempty"` // 上次重排热点白名单时的累计调用次数
 }
 
 // Total 消耗总量（prompt + completion）
@@ -139,19 +145,19 @@ func (s ModelCallStats) InputSpeedTokensPerSec() float64 {
 // ==== 实况导出结构 ====
 
 // TranscriptTurn 一轮模型调用的导出结构
+//
+// 不含思考字段：思考只在 TUI 实况屏显示，不进入任何导出与对外接口。
 type TranscriptTurn struct {
-	Role        string   `json:"role"`
-	Active      bool     `json:"active"`      // 进行中（未收到结束事件）
-	StartedAt   string   `json:"started_at"`  // 本地时间（毫秒），如 2026-10-16 21:20:31.482
-	FinishedAt  string   `json:"finished_at"` // 进行中时为空
-	DurationMS  int64    `json:"duration_ms"`
-	Thinking    string   `json:"thinking"`
-	Content     string   `json:"content"`
-	Tools       []string `json:"tools"`
-	ToolCount   int      `json:"tool_count"`
-	ThinkingLen int      `json:"thinking_len"` // 字符数（含首尾空白）
-	ContentLen  int      `json:"content_len"`
-	// Truncated 真表示该轮思考或输出达到 turnTextCap、只保留了尾部
+	Role       string   `json:"role"`
+	Active     bool     `json:"active"`      // 进行中（未收到结束事件）
+	StartedAt  string   `json:"started_at"`  // 本地时间（毫秒），如 2026-10-16 21:20:31.482
+	FinishedAt string   `json:"finished_at"` // 进行中时为空
+	DurationMS int64    `json:"duration_ms"`
+	Content    string   `json:"content"`
+	Tools      []string `json:"tools"`
+	ToolCount  int      `json:"tool_count"`
+	ContentLen int      `json:"content_len"`
+	// Truncated 真表示该轮输出达到 turnTextCap、只保留了尾部
 	Truncated bool `json:"truncated"`
 }
 
