@@ -1,0 +1,5 @@
+ok  	LunarSubsystem/LunarHarness/engine/console	0.283s
+ok  	LunarSubsystem/LunarHarness/engine/console/logbuf	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console/logger	(cached)
+?   	LunarSubsystem/LunarHarness/engine/console/portrelease	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/console/proxy	(cached)

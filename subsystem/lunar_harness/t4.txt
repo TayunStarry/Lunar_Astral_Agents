@@ -1,0 +1,15 @@
+# LunarSubsystem/LunarHarness/agents/Musician
+agents\Musician\variable.go:109:20: undefined: agentinfo.NameMusicArchitect
+agents\Musician\variable.go:113:20: undefined: agentinfo.NameMusicLyricist
+agents\Musician\variable.go:117:20: undefined: agentinfo.NameMusicCast
+agents\Musician\variable.go:121:20: undefined: agentinfo.NameMusicShot
+agents\Musician\catalog.go:24:41: undefined: agentinfo.NameMusicArchitect
+agents\Musician\catalog.go:27:40: undefined: agentinfo.NameMusicLyricist
+agents\Musician\catalog.go:30:36: undefined: agentinfo.NameMusicCast
+agents\Musician\catalog.go:33:36: undefined: agentinfo.NameMusicShot
+agents\Musician\stage.go:96:91: undefined: agentinfo.NameMusicLyricist
+agents\Musician\stage.go:109:97: undefined: agentinfo.NameMusicCast
+agents\Musician\stage.go:109:97: too many errors
+FAIL	LunarSubsystem/LunarHarness/chain/persona [build failed]
+ok  	LunarSubsystem/LunarHarness/chain/persona/tickloop	(cached)
+FAIL

@@ -1,0 +1,3 @@
+# LunarSubsystem/LunarHarness/chain/life
+# [LunarSubsystem/LunarHarness/chain/life]
+vet.exe: chain\life\plan_test.go:40:30: undefined: planMessage

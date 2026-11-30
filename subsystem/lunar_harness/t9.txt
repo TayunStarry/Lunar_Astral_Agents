@@ -1,0 +1,129 @@
+?   	LunarSubsystem/LunarHarness	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents	(cached)
+?   	LunarSubsystem/LunarHarness/agents/AudioAligner	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/AudioTranscriber	[no test files]
+# LunarSubsystem/LunarHarness/chain/persona [LunarSubsystem/LunarHarness/chain/persona.test]
+chain\persona\dialogue_tools_test.go:112:23: undefined: Dialogue.WatchRequest
+chain\persona\dialogue_tools_test.go:113:11: undefined: Dialogue.WatchRequest
+chain\persona\dialogue_tools_test.go:119:30: undefined: Dialogue.WatchRequest
+chain\persona\dialogue_tools_test.go:121:57: not enough arguments in call to Dialogue.ExecuteWatch
+	have (map[string]any)
+	want (context.Context, map[string]any)
+ok  	LunarSubsystem/LunarHarness/agents/Crystal	1.091s
+ok  	LunarSubsystem/LunarHarness/agents/Dialogue	0.992s
+ok  	LunarSubsystem/LunarHarness/agents/DialogueBridging	(cached)
+?   	LunarSubsystem/LunarHarness/agents/Diary	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/DiaryWriter	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/DocumentReader	(cached)
+?   	LunarSubsystem/LunarHarness/agents/LifePlanner	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/MemoryOrganizer	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/MemoryTagger	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Musician	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/MutualForum	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Painter	(cached)
+?   	LunarSubsystem/LunarHarness/agents/Screenshoter	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Search	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/SearchPlanner	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/SearchSummarizer	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Storyboard	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/StoryboardPlanner	(cached)
+?   	LunarSubsystem/LunarHarness/agents/StoryboardResearch	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Vision	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Watch	0.449s
+ok  	LunarSubsystem/LunarHarness/agents/WishManager	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/desktop	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/desktop/access	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/desktop/execute	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/desktop/orchestrator	(cached)
+?   	LunarSubsystem/LunarHarness/agents/desktop/perceive	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/desktop/plan	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/file	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/ArchiveOps	(cached)
+?   	LunarSubsystem/LunarHarness/agents/file/CodeExecution	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/file/ContentRollback	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/FileEditor	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/file/FileOperations	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/file/FileSupport	(cached)
+?   	LunarSubsystem/LunarHarness/agents/file/ManipulateArchive	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/ManipulateFiles	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/file/StoryWriter	(cached)
+?   	LunarSubsystem/LunarHarness/agents/file/catalog	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/viewer	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/viewer/ViewerScreening	(cached)
+?   	LunarSubsystem/LunarHarness/agents/viewer/catalog	[no test files]
+ok  	LunarSubsystem/LunarHarness/app	0.265s
+ok  	LunarSubsystem/LunarHarness/assets	(cached)
+ok  	LunarSubsystem/LunarHarness/chain/life	(cached)
+FAIL	LunarSubsystem/LunarHarness/chain/persona [build failed]
+ok  	LunarSubsystem/LunarHarness/chain/persona/tickloop	(cached)
+ok  	LunarSubsystem/LunarHarness/clients	(cached)
+ok  	LunarSubsystem/LunarHarness/clients/napcat	(cached)
+?   	LunarSubsystem/LunarHarness/cmd/endpointdocs	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/agentstatus	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/avatar	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/bilibili	(cached)
+?   	LunarSubsystem/LunarHarness/engine/browser	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/capture	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/config	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console/logbuf	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console/logger	(cached)
+?   	LunarSubsystem/LunarHarness/engine/console/portrelease	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/console/proxy	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/dbadmin	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/dbopen	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/debugsnap	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/desktop	(cached)
+?   	LunarSubsystem/LunarHarness/engine/desktoppet	[no test files]
+?   	LunarSubsystem/LunarHarness/engine/endpointdocs	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/forum	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/knowledge	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/library	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/lyricsync	(cached)
+?   	LunarSubsystem/LunarHarness/engine/media	[no test files]
+?   	LunarSubsystem/LunarHarness/engine/media/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/mediaobject	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/memory	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/multimodal	(cached)
+?   	LunarSubsystem/LunarHarness/engine/multimodal/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/netsource	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/persistence	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/persistence/httpapi	(cached)
+?   	LunarSubsystem/LunarHarness/engine/protocolwire	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/remote	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/resource	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/resourcehub	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/broadcaster	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/config	(cached)
+?   	LunarSubsystem/LunarHarness/engine/selenode/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/selenode/musicgen	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/native	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/runtime	(cached)
+?   	LunarSubsystem/LunarHarness/engine/selenode/scheduler	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/selenode/speech	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/transport	(cached)
+?   	LunarSubsystem/LunarHarness/engine/sound	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/taskprogress	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/userconfig	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/viewerstore	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/weather	(cached)
+?   	LunarSubsystem/LunarHarness/engine/websocket	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/wishchain	(cached)
+ok  	LunarSubsystem/LunarHarness/executors/ArchiveReader	(cached)
+ok  	LunarSubsystem/LunarHarness/executors/WebCrawler	(cached)
+ok  	LunarSubsystem/LunarHarness/internal/asciipath	(cached)
+?   	LunarSubsystem/LunarHarness/internal/testenv	[no test files]
+ok  	LunarSubsystem/LunarHarness/internal/textutil	(cached)
+ok  	LunarSubsystem/LunarHarness/internal/version	(cached)
+ok  	LunarSubsystem/LunarHarness/prompts	(cached)
+ok  	LunarSubsystem/LunarHarness/protocol/agentbase	(cached)
+ok  	LunarSubsystem/LunarHarness/protocol/agentdispatch	(cached)
+ok  	LunarSubsystem/LunarHarness/protocol/agentdump	(cached)
+?   	LunarSubsystem/LunarHarness/protocol/agentinfo	[no test files]
+ok  	LunarSubsystem/LunarHarness/protocol/loopguard	(cached)
+?   	LunarSubsystem/LunarHarness/protocol/ltpx	[no test files]
+?   	LunarSubsystem/LunarHarness/protocol/modellease	[no test files]
+?   	LunarSubsystem/LunarHarness/protocol/toolreg	[no test files]
+ok  	LunarSubsystem/LunarHarness/server	0.266s
+ok  	LunarSubsystem/LunarHarness/server/ltpxhost	(cached)
+FAIL

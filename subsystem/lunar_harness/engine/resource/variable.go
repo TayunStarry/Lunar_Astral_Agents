@@ -11,7 +11,7 @@ package resource
 //     六张纯映射表：句柄 ⇄ 目标 URL（本地资源统一指向 /file/read/ 路由）
 //   - doc_sections 文档段落（按 URL 关联）
 //   - cache       统一缓存表：视频抽帧 / 图片缩影 → 源文件 URL
-//   - 派生缓存已扁平到 local_data/cache/（四棵树之外），旧目录仅作历史兜底不入句柄索引
+//   - 派生缓存已扁平到 local_data/cache/（四棵树之外），不入句柄索引
 
 import (
 	"regexp"
@@ -27,7 +27,7 @@ const (
 	KindAudio    = "A" // 音频
 	KindAnimated = "G" // 动图（多帧 GIF / APNG / 动态 WebP）
 	KindURL      = "U" // 网页（链接：只记录地址与解析文本）
-	// KindTable 历史表格类型码（新体系并入 KindDocument，仅保留常量供旧代码编译判断）
+	// KindTable 表格类型码：与 KindDocument 按同一套文本资源处理
 	KindTable = "T"
 )
 

@@ -116,7 +116,7 @@ func TestSidebarMirrorsMenu(t *testing.T) {
 	}
 }
 
-// 覆盖：启动直接进入详情（推理实况），不再落在主菜单；顺序切屏首尾环绕。
+// 覆盖：启动直接进入详情（推理实况），顺序切屏首尾环绕。
 func TestSwitchScreenCycles(t *testing.T) {
 	navs := navigableScreens()
 

@@ -1,0 +1,4 @@
+ok  	LunarSubsystem/LunarHarness/chain/life	0.405s
+?   	LunarSubsystem/LunarHarness/agents/LifePlanner	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Dialogue	0.869s
+ok  	LunarSubsystem/LunarHarness/agents/Watch	0.358s

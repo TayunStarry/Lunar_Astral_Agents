@@ -1,0 +1,121 @@
+?   	LunarSubsystem/LunarHarness	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents	2.486s
+?   	LunarSubsystem/LunarHarness/agents/AudioAligner	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/AudioTranscriber	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Crystal	2.119s
+ok  	LunarSubsystem/LunarHarness/agents/Dialogue	1.742s
+ok  	LunarSubsystem/LunarHarness/agents/DialogueBridging	1.764s
+?   	LunarSubsystem/LunarHarness/agents/Diary	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/DiaryWriter	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/DocumentReader	1.003s
+?   	LunarSubsystem/LunarHarness/agents/LifePlanner	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/MemoryOrganizer	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/MemoryTagger	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Musician	1.440s
+ok  	LunarSubsystem/LunarHarness/agents/MutualForum	5.408s
+ok  	LunarSubsystem/LunarHarness/agents/Painter	0.921s
+?   	LunarSubsystem/LunarHarness/agents/Screenshoter	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Search	0.720s
+ok  	LunarSubsystem/LunarHarness/agents/SearchPlanner	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/SearchSummarizer	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/Storyboard	1.411s
+ok  	LunarSubsystem/LunarHarness/agents/StoryboardPlanner	(cached)
+?   	LunarSubsystem/LunarHarness/agents/StoryboardResearch	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/Vision	1.077s
+ok  	LunarSubsystem/LunarHarness/agents/Watch	0.695s
+ok  	LunarSubsystem/LunarHarness/agents/WishManager	1.232s
+ok  	LunarSubsystem/LunarHarness/agents/desktop	0.607s
+ok  	LunarSubsystem/LunarHarness/agents/desktop/access	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/desktop/execute	0.558s
+ok  	LunarSubsystem/LunarHarness/agents/desktop/orchestrator	0.665s
+?   	LunarSubsystem/LunarHarness/agents/desktop/perceive	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/desktop/plan	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/file	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/ArchiveOps	1.281s
+?   	LunarSubsystem/LunarHarness/agents/file/CodeExecution	[no test files]
+?   	LunarSubsystem/LunarHarness/agents/file/ContentRollback	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/FileEditor	2.317s
+ok  	LunarSubsystem/LunarHarness/agents/file/FileOperations	1.196s
+ok  	LunarSubsystem/LunarHarness/agents/file/FileSupport	2.063s
+?   	LunarSubsystem/LunarHarness/agents/file/ManipulateArchive	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/file/ManipulateFiles	1.614s
+ok  	LunarSubsystem/LunarHarness/agents/file/StoryWriter	1.282s
+?   	LunarSubsystem/LunarHarness/agents/file/catalog	[no test files]
+ok  	LunarSubsystem/LunarHarness/agents/viewer	(cached)
+ok  	LunarSubsystem/LunarHarness/agents/viewer/ViewerScreening	(cached)
+?   	LunarSubsystem/LunarHarness/agents/viewer/catalog	[no test files]
+ok  	LunarSubsystem/LunarHarness/app	0.463s
+ok  	LunarSubsystem/LunarHarness/assets	(cached)
+ok  	LunarSubsystem/LunarHarness/chain/life	1.189s
+ok  	LunarSubsystem/LunarHarness/chain/persona	2.747s
+ok  	LunarSubsystem/LunarHarness/chain/persona/tickloop	(cached)
+ok  	LunarSubsystem/LunarHarness/clients	(cached)
+ok  	LunarSubsystem/LunarHarness/clients/napcat	(cached)
+?   	LunarSubsystem/LunarHarness/cmd/endpointdocs	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/agentstatus	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/avatar	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/bilibili	0.646s
+?   	LunarSubsystem/LunarHarness/engine/browser	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/capture	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/config	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console/logbuf	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/console/logger	(cached)
+?   	LunarSubsystem/LunarHarness/engine/console/portrelease	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/console/proxy	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/dbadmin	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/dbopen	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/debugsnap	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/desktop	0.992s
+?   	LunarSubsystem/LunarHarness/engine/desktoppet	[no test files]
+?   	LunarSubsystem/LunarHarness/engine/endpointdocs	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/forum	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/knowledge	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/library	1.262s
+ok  	LunarSubsystem/LunarHarness/engine/lyricsync	1.334s
+?   	LunarSubsystem/LunarHarness/engine/media	[no test files]
+?   	LunarSubsystem/LunarHarness/engine/media/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/mediaobject	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/memory	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/multimodal	2.222s
+?   	LunarSubsystem/LunarHarness/engine/multimodal/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/netsource	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/persistence	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/persistence/httpapi	1.142s
+?   	LunarSubsystem/LunarHarness/engine/protocolwire	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/remote	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/resource	3.561s
+ok  	LunarSubsystem/LunarHarness/engine/resourcehub	2.377s
+ok  	LunarSubsystem/LunarHarness/engine/selenode/broadcaster	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/config	(cached)
+?   	LunarSubsystem/LunarHarness/engine/selenode/httpapi	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/selenode/musicgen	0.758s
+ok  	LunarSubsystem/LunarHarness/engine/selenode/native	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/runtime	(cached)
+?   	LunarSubsystem/LunarHarness/engine/selenode/scheduler	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/selenode/speech	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/selenode/transport	1.249s
+?   	LunarSubsystem/LunarHarness/engine/sound	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/taskprogress	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/userconfig	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/viewerstore	(cached)
+ok  	LunarSubsystem/LunarHarness/engine/weather	(cached)
+?   	LunarSubsystem/LunarHarness/engine/websocket	[no test files]
+ok  	LunarSubsystem/LunarHarness/engine/wishchain	(cached)
+ok  	LunarSubsystem/LunarHarness/executors/ArchiveReader	1.024s
+ok  	LunarSubsystem/LunarHarness/executors/WebCrawler	0.909s
+ok  	LunarSubsystem/LunarHarness/internal/asciipath	(cached)
+?   	LunarSubsystem/LunarHarness/internal/testenv	[no test files]
+ok  	LunarSubsystem/LunarHarness/internal/textutil	(cached)
+ok  	LunarSubsystem/LunarHarness/internal/version	(cached)
+ok  	LunarSubsystem/LunarHarness/prompts	0.643s
+ok  	LunarSubsystem/LunarHarness/protocol/agentbase	(cached)
+ok  	LunarSubsystem/LunarHarness/protocol/agentdispatch	(cached)
+ok  	LunarSubsystem/LunarHarness/protocol/agentdump	(cached)
+?   	LunarSubsystem/LunarHarness/protocol/agentinfo	[no test files]
+ok  	LunarSubsystem/LunarHarness/protocol/loopguard	(cached)
+?   	LunarSubsystem/LunarHarness/protocol/ltpx	[no test files]
+?   	LunarSubsystem/LunarHarness/protocol/modellease	[no test files]
+?   	LunarSubsystem/LunarHarness/protocol/toolreg	[no test files]
+ok  	LunarSubsystem/LunarHarness/server	0.351s
+ok  	LunarSubsystem/LunarHarness/server/ltpxhost	(cached)
