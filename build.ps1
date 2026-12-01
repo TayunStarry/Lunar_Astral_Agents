@@ -1,27 +1,38 @@
 ﻿# Lunar Harness - 统一构建脚本（仓库根目录）
 #
-# 构建目标：
-#   1. subsystem/lunar_harness  星月智能主程序（月华 + 琉璃）
-#        ├─ 图标编译（rsrc）
-#        ├─ 关闭运行中的主程序（释放输出文件与 TTS 引擎 DLL 占用）
-#        ├─ 原生推理层按需构建（engine/selenode/build_*.ps1 → 运行时 DLL）
-#        ├─ 端点自述文档生成（server/variable.go 统一路由注册表）
-#        └─ CGO 编译输出到仓库根目录：Lunar_Harness.exe
-#   2. subsystem/lunar_updater   更新器 → Lunar_Updater.exe（仓库根目录，与主程序同层）
-#   3. subsystem/lunar_publisher 发布器 → Lunar_Publisher.exe（仓库根目录，与主程序同层）
+# 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
+#   build  全量统一编译：依次编译全部子项目（含安卓）并产出可发布产物到仓库根目录
+#          （安卓为 Lunar_Android.apk）。统一推理引擎等重量级依赖仍按需增量构建，
+#          已存在的原生库不会被强制重建；确需跳过安卓时加 -SkipAndroid。
+#   test   依次执行全部子项目的单元测试，输出执行结果与覆盖率
 #
-# 更新器与发布器是两个完全独立的 Go module，互不依赖，也不依赖主程序内部包。
+# 构建目标（build 模式）：
+#   1. subsystem/lunar_harness  星月智能主程序（月华 + 琉璃）→ Lunar_Harness.exe
+#   2. subsystem/lunar_updater   更新器 → Lunar_Updater.exe
+#   3. subsystem/lunar_publisher 发布器 → Lunar_Publisher.exe
+#   4. subsystem/lunar_launcher  月枢启动器 → Lunar_Launcher.exe（仓库根目录，与主程序同层）
+#   5. subsystem/lunar_android   安卓版 → Lunar_Android.apk（-SkipAndroid 可跳过）
 #
 # 各子构建脚本自身向上查找仓库根，可被本脚本或手工从任意目录调用。
 #
-# 用法: .\build.ps1 [-TargetOS windows|linux|darwin] [-TargetArch amd64|arm64]
+# 用法: .\build.ps1 [-Mode build|test] [-TargetOS windows|linux|darwin] [-TargetArch amd64|arm64]
+#                   [-SkipAndroid] [-Version YY.MMDD.HHmm]
 
 param(
+    [ValidateSet("build", "test")]
+    [string]$Mode = "build",
+
     [ValidateSet("windows", "linux", "darwin")]
     [string]$TargetOS = "windows",
 
     [ValidateSet("amd64", "arm64")]
-    [string]$TargetArch = "amd64"
+    [string]$TargetArch = "amd64",
+
+    # 跳过独立的安卓子系统（默认参与全量统一编译）
+    [switch]$SkipAndroid,
+
+    # 发布版本号（YY.MMDD.HHmm）；省略时按本次编译时间生成
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,118 +46,98 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "subsystem\build_comm
 if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 . (Join-Path $repoRoot "subsystem\build_common.ps1")
 
-# ---------- 环境检查函数 ----------
 function Test-CommandExists {
     param([string]$Command)
     $null -ne (Get-Command $Command -ErrorAction SilentlyContinue)
 }
 
-function Check-GoEnvironment {
-    Write-Host "[检查] Go 编程环境..." -ForegroundColor Cyan
+function Assert-BuildEnvironment {
+    Write-Stage "环境与依赖检查"
 
     # 复用共享定位：PATH -> 常见安装目录 -> %USERPROFILE%\sdk\go*（取最新版本）
-    # 注意 PATH 里通常没有 %USERPROFILE%\sdk 布局的 Go，只查 PATH 会误报"未安装"
     $script:GoToolchain = Resolve-Go -Purpose "统一构建"
     $goVersion = & $script:GoToolchain version 2>&1
-    Write-Host "  OK $goVersion" -ForegroundColor Green
-    Write-Host "  Go 路径: $script:GoToolchain" -ForegroundColor DarkGray
+    Write-Ok $goVersion
+    Write-Info "Go 路径: $script:GoToolchain"
 
     if ($TargetOS -eq "windows") {
         if (-not (Test-CommandExists "gcc")) {
             throw "未找到 GCC 编译器，CGO 支持需要 GCC (请安装 MinGW-w64 或 TDM-GCC)"
         }
         $gccVersion = gcc --version 2>&1 | Select-Object -First 1
-        Write-Host "  OK $gccVersion" -ForegroundColor Green
+        Write-Ok $gccVersion
     }
+
+    # 测试模式不产出 exe，不需要 rsrc
+    if ($Mode -eq "test" -or $TargetOS -ne "windows") { return }
+
+    # 复用共享定位：PATH -> %USERPROFILE%\go\bin -> go env GOPATH\bin。
+    # 缺工具时直接报错而不是静默产出无图标 exe。
+    $rsrc = Find-Rsrc -GoPath $script:GoToolchain
+    if (-not $rsrc) {
+        throw "未找到 rsrc（github.com/akavel/rsrc），无法嵌入 exe 图标。请运行 go install github.com/akavel/rsrc@latest，或把 $env:USERPROFILE\go\bin 加入 PATH。"
+    }
+    Write-Ok $rsrc
 }
 
-function Check-RsrcTool {
-    if ($TargetOS -eq "windows") {
-        Write-Host "[检查] rsrc 图标编译工具..." -ForegroundColor Cyan
-
-        if (-not (Test-CommandExists "rsrc")) {
-            Write-Host "  [WARN] 未找到 rsrc，将跳过 exe 图标嵌入" -ForegroundColor Yellow
-            Write-Host "         如需图标: go install github.com/akavel/rsrc@latest" -ForegroundColor DarkGray
-            return
-        }
-
-        Write-Host "  OK rsrc 工具已安装" -ForegroundColor Green
-    }
-}
-
-# ---------- 统一构建函数 ----------
-function Invoke-Build {
+function Invoke-SubBuild {
     param(
-        [string]$Path,
-        [string]$Name,
+        [Parameter(Mandatory = $true)][string]$Path,
+        [Parameter(Mandatory = $true)][string]$Name,
         [hashtable]$ExtraArgs = @{}
     )
 
-    Write-Host ""
-    Write-Host "========== 构建 $Name ==========" -ForegroundColor Magenta
-
+    Write-Stage "$Name"
     $buildScript = Join-Path $Path "build.ps1"
-
     if (-not (Test-Path $buildScript)) {
         throw "未找到构建脚本: $buildScript"
     }
 
-    $originalLocation = Get-Location
-    Set-Location -Path $Path
-
-    # TargetOS/TargetArch 为通用参数；ExtraArgs 用于透传子系统专属开关
-    $splat = @{ TargetOS = $TargetOS; TargetArch = $TargetArch }
+    $splat = @{ Mode = $Mode; TargetOS = $TargetOS; TargetArch = $TargetArch }
     foreach ($key in $ExtraArgs.Keys) { $splat[$key] = $ExtraArgs[$key] }
 
-    try {
-        & $buildScript @splat
-    }
-    catch {
-        Set-Location -Path $originalLocation
-        throw "构建 $Name 失败: $_"
-    }
-
-    Set-Location -Path $originalLocation
-    Write-Host "========== $Name 构建完成 ==========" -ForegroundColor Magenta
-    Write-Host ""
+    & $buildScript @splat
+    if ($LASTEXITCODE -ne 0) { throw "$Name $Mode 失败 (exit code: $LASTEXITCODE)" }
 }
 
-# ---------- 构建主流程 ----------
-try {
-    Write-Host ""
-    Write-Host "  Lunar Harness - 统一构建系统" -ForegroundColor Cyan
-    Write-Host ""
-    Write-Host "目标平台: $TargetOS / $TargetArch" -ForegroundColor Yellow
-    Write-Host ""
+Invoke-BuildScript -Name "Lunar 统一构建" -Body {
+    Write-Banner -Title "Lunar Harness - 统一构建系统" -Detail "模式: $Mode / 目标: $TargetOS-$TargetArch"
 
-    # 阶段 1: 环境检查
-    Write-Host "--- 阶段 1: 环境与依赖检查 ---" -ForegroundColor Yellow
+    Assert-BuildEnvironment
 
-    Check-GoEnvironment
-    Check-RsrcTool
+    if ($Mode -eq "test") {
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness"
 
-    Write-Host ""
-    Write-Host "[OK] 所有环境检查通过！" -ForegroundColor Green
-    Write-Host ""
+        if (-not $SkipAndroid) {
+            Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_android" -Name "Lunar Android"
+        }
+        else {
+            Write-Info "已跳过安卓单元测试 (-SkipAndroid)"
+        }
 
-    # 阶段 2: 编译项目
-    Write-Host "--- 阶段 2: 项目编译 ---" -ForegroundColor Yellow
+        Write-Ok "全部单元测试执行完成"
+        return
+    }
 
-    # [ 月之华 ]主程序
-    Invoke-Build -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness"
+    # 本次构建统一版本号：主程序与（可选的）安卓同批构建时取同一个值
+    $buildVersion = New-BuildVersion -Version $Version
+    Write-Info "构建版本: $buildVersion"
 
-    # 更新器
-    Invoke-Build -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness" -ExtraArgs @{ Version = $buildVersion }
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"
 
-    # 发布器
-    Invoke-Build -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
+    # 安卓子系统：与主程序共用同一版本号；-SkipAndroid 时跳过
+    if (-not $SkipAndroid) {
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_android" -Name "Lunar Android" -ExtraArgs @{ Version = $buildVersion }
+    }
+    else {
+        Write-Info "已跳过安卓版 (-SkipAndroid)；可单独运行 subsystem\lunar_android\build.ps1"
+    }
 
-    Write-Host ""
-    Write-Host "  全部构建成功完成！" -ForegroundColor Green
-    Write-Host ""
-}
-catch {
-    Write-Host ""
-    Write-Host "[ERROR] 构建失败: $_" -ForegroundColor Red
-    exit 1
+    Write-Ok "全部构建成功完成"
 }
