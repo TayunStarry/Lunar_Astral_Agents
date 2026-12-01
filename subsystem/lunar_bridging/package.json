@@ -1,0 +1,12 @@
+{
+  "name": "lunar-bridging",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Lunar Bridging：手机端远程连接本地服务器所需的桥接器与端到端加密中转。",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}

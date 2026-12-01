@@ -537,7 +537,7 @@ const sweeper = setInterval(() => {
 sweeper.unref();
 
 server.listen(PORT, HOST, () => {
-  console.log(`remote link relay listening on ${HOST}:${PORT}`);
+  console.log(`lunar bridging relay listening on ${HOST}:${PORT}`);
 });
 
 process.on('SIGTERM', () => {
