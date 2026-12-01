@@ -57,9 +57,9 @@ func (builder *ModelBuilder) writeContext(message PostMessage) {
 	}
 	if len(builder.Messages) >= limit {
 		cut := trimWindow(builder.Messages, limit/2)
-		discarded := builder.Messages[:cut]
+		discarded := archiveableMessages(builder.Messages[:cut])
 		builder.Messages = append([]PostMessage{}, builder.Messages[cut:]...)
-		if builder.ArchiveDiscarded {
+		if builder.ArchiveDiscarded && len(discarded) > 0 {
 			unreadMu.Lock()
 			unreadRecords = append(unreadRecords, discarded...)
 			unreadMu.Unlock()
@@ -69,6 +69,19 @@ func (builder *ModelBuilder) writeContext(message PostMessage) {
 		}
 	}
 	builder.Messages = append(builder.Messages, cleaned)
+}
+
+// archiveableMessages 过滤掉只服务于模型上下文的记录（纯追加模式下的
+// 运行时状态与记忆召回），它们不进入持久化，也不进记忆归档。
+func archiveableMessages(messages []PostMessage) []PostMessage {
+	out := make([]PostMessage, 0, len(messages))
+	for _, message := range messages {
+		if message.ContextOnly {
+			continue
+		}
+		out = append(out, message)
+	}
+	return out
 }
 
 // trimWindow 计算批量淘汰的切点，返回保留窗口的起始下标。
@@ -112,6 +125,25 @@ func defaultModelRun(builder *ModelBuilder, appendContext []PostMessage, tools [
 
 // assembleMessages 组装一次请求的消息数组（顺序见下方注释）。
 func (builder *ModelBuilder) assembleMessages(appendContext []PostMessage) []PostMessage {
+	messages, _ := builder.assembleMessagesWithLayout(appendContext)
+	return messages
+}
+
+// assembleMessagesWithLayout 同 assembleMessages，并返回稳定历史（不含本轮尾巴）
+// 的条数：首次启用纯追加时，调用方据此把「真实发出的前缀」连同 ID 固化下来。
+func (builder *ModelBuilder) assembleMessagesWithLayout(appendContext []PostMessage) ([]PostMessage, int) {
+	// 纯追加模型：历史本身就是逐轮追加的完整流（运行时状态与记忆召回也按轮
+	// 写在其中），这里不再插入任何变化内容、不回改角色，保证新提示词是
+	// 上一轮已生成序列的严格延长，从引擎快照末尾直接续算。
+	if builder.AppendOnly {
+		rawMessages := make([]PostMessage, 0, 1+len(builder.Messages))
+		rawMessages = append(rawMessages, PostMessage{Role: RoleSystem, Content: builder.SystemPrompt})
+		for _, message := range builder.Messages {
+			message.ID = ""
+			rawMessages = append(rawMessages, message)
+		}
+		return rawMessages, len(builder.Messages)
+	}
 	rawMessages := make([]PostMessage, 0, 2+len(builder.RuntimeMessages)+len(appendContext)+len(builder.Messages))
 	rawMessages = append(rawMessages, PostMessage{Role: RoleSystem, Content: builder.SystemPrompt})
 	// 顺序即缓存命中率与提示词形状：系统提示词 + 历史（不含本轮尾巴）排在最前，
@@ -137,12 +169,19 @@ func (builder *ModelBuilder) assembleMessages(appendContext []PostMessage) []Pos
 	for index, message := range builder.Messages[:stable] {
 		rawMessages = append(rawMessages, dialogMessage(message, index == latestReply))
 	}
-	rawMessages = append(rawMessages, builder.RuntimeMessages...)
-	rawMessages = append(rawMessages, appendContext...)
+	// 运行时状态与记忆召回只服务于本轮上下文：标记后不进入持久化与记忆归档。
+	for _, message := range builder.RuntimeMessages {
+		message.ContextOnly = true
+		rawMessages = append(rawMessages, message)
+	}
+	for _, message := range appendContext {
+		message.ContextOnly = true
+		rawMessages = append(rawMessages, message)
+	}
 	for offset, message := range builder.Messages[stable:] {
 		rawMessages = append(rawMessages, dialogMessage(message, stable+offset == latestReply))
 	}
-	return rawMessages
+	return rawMessages, stable
 }
 
 // latestReplyIndex 返回最新一条纯文本应答的下标（没有时返回 -1）。
@@ -162,7 +201,7 @@ func latestReplyIndex(messages []PostMessage) int {
 //
 // 历史里每个人格发言在写入前就补好了 `[用户: 名字]: ` 前缀，这里不剥离或补写：
 // 所有发言统一按 user 回放，只有最新一条应答保留 assistant；
-// 工具调用与工具结果保持协议要求的角色不变。
+// 工具调用与工具结果保持协议要求的角色不变。ID 只用于缓存对齐，不进提示词。
 func dialogMessage(message PostMessage, latestReply bool) PostMessage {
 	message.ID = ""
 	if message.Role != RoleAssistant || len(message.ToolCalls) > 0 {
@@ -176,9 +215,23 @@ func dialogMessage(message PostMessage, latestReply bool) PostMessage {
 
 // run 运行模型
 func (builder *ModelBuilder) run(appendContext []PostMessage, tools []ToolCall) (*ModelResponse, error) {
-	rawMessages := builder.assembleMessages(appendContext)
+	rawMessages, stable := builder.assembleMessagesWithLayout(appendContext)
 	// 出站图片闸门：任何非视觉读取产物的图片一律替换为文本占位（见 image_guard.go）
 	rawMessages, _ = guardRequestImages(rawMessages)
+	// 固化本轮真实发出的消息序列（不含 system、保留 ID）：首次得知模型只能纯追加时，
+	// 直接把它作为历史底座，下一轮从这份真实前缀末尾续算，避免多一次整段重算。
+	sent := append([]PostMessage(nil), rawMessages[1:]...)
+	if !builder.AppendOnly {
+		// assemble 出站时会清空 ID（ID 只用于缓存对齐），固化前缀时从历史回填，
+		// 供窗口淘汰时精确判断持久化缓存该退到哪里。
+		for i := 0; i < stable && i < len(sent) && i < len(builder.Messages); i++ {
+			sent[i].ID = builder.Messages[i].ID
+		}
+		tailStart := stable + len(builder.RuntimeMessages) + len(appendContext)
+		for i := stable; i < len(builder.Messages) && tailStart+i-stable < len(sent); i++ {
+			sent[tailStart+i-stable].ID = builder.Messages[i].ID
+		}
+	}
 
 	extra := map[string]any{
 		"chat_template_kwargs": map[string]any{
@@ -187,6 +240,11 @@ func (builder *ModelBuilder) run(appendContext []PostMessage, tools []ToolCall) 
 	}
 	if builder.DisableThinking {
 		extra["chat_template_kwargs"].(map[string]any)["enable_thinking"] = false
+	}
+	if builder.AppendOnly {
+		// 纯追加模型：历史里的 assistant 段必须连思考一起原样重放，
+		// 否则模板会丢掉 <think> 区，提示词与快照在该位置分叉。
+		extra["chat_template_kwargs"].(map[string]any)["preserve_thinking"] = true
 	}
 	timeout := time.Duration(config.SyncFetchTimeout) * time.Second
 	if timeout <= 0 {
@@ -211,13 +269,21 @@ func (builder *ModelBuilder) run(appendContext []PostMessage, tools []ToolCall) 
 	if err != nil {
 		return nil, err
 	}
+	// 引擎按模型架构报告能否裁剪 KV 尾部。首次得知当前模型只能纯追加时，
+	// 把本轮实际发出的消息（含运行时状态与记忆召回）固化成历史底座，
+	// 之后每轮都在这段真实前缀后追加，不再重排。
+	if reply.AppendOnly && !builder.AppendOnly {
+		builder.Messages = sent
+	}
+	builder.AppendOnly = reply.AppendOnly
 	return buildModelResponse(reply), nil
 }
 
 // buildModelResponse 把统一 Reply 映射为月华内部的模型响应结构。
-// 思考正文有意不带入：它只在本轮 TUI 实况里出现，不参与上下文与前端消息。
+// 思考正文默认不带入上下文与前端消息；纯追加模型需要它来还原已生成段，
+// 由调用方按 AppendOnly 决定是否写进历史。
 func buildModelResponse(reply agentbase.Reply) *ModelResponse {
-	message := AssistantMessage{Role: RoleAssistant, Content: reply.Text}
+	message := AssistantMessage{Role: RoleAssistant, Content: reply.Text, Reasoning: reply.Reasoning}
 	for _, call := range reply.ToolCalls {
 		message.ToolCalls = append(message.ToolCalls, ToolCallItem{
 			ID:   call.ID,

@@ -152,6 +152,12 @@ type PostMessage struct {
 	Audio string `json:"audio,omitempty"`
 	// ReplyTarget B 站回帖坐标：非空时回合结束把终稿发回该评论区
 	ReplyTarget *bilibili.ReplyTarget `json:"reply_target,omitempty"`
+	// ReasoningContent 已生成段的思考正文：纯追加模型按原样回填，
+	// 让下一轮提示词与引擎快照里的 token 序列保持一致。
+	ReasoningContent string `json:"reasoning_content,omitempty"`
+	// ContextOnly 只参与模型上下文、不进入持久化与记忆归档
+	// （纯追加模式下运行时状态与记忆召回也按轮写进历史）。
+	ContextOnly bool `json:"-"`
 }
 
 // ==== 工具调用 ====
@@ -198,6 +204,7 @@ type ToolHandler func(args map[string]any) ToolResult
 type AssistantMessage struct {
 	Role      string         `json:"role"`
 	Content   string         `json:"content"`
+	Reasoning string         `json:"-"`
 	ToolCalls []ToolCallItem `json:"tool_calls,omitempty"`
 }
 
@@ -397,6 +404,9 @@ type ModelBuilder struct {
 	ContextLimit      int
 	// ArchiveDiscarded 超出窗口的消息是否移入未读记录（月华对话窗口使用）
 	ArchiveDiscarded bool
+	// AppendOnly 当前模型只能按纯追加复用上下文（混合 / 循环架构）：
+	// 历史逐轮追加，不剥离思考、不回改已生成段。
+	AppendOnly bool
 }
 
 // DialogueRole 对话者角色（唯一的对话者实例：人格只改系统提示词、工具与心情）

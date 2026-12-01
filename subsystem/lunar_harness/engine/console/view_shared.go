@@ -1,6 +1,6 @@
 package console
 
-// view_shared.go 「共享与前端」分页：把扫码接入、共享端点与前端群聊状态收在一页。
+// view_shared.go 「交流窗口」分页：把扫码接入、共享端点与前端群聊状态收在一页。
 //
 // 排版取舍：
 //   - 宽屏两栏：左栏二维码 + 端点，右栏前端状态 + 接入提示；
@@ -23,7 +23,7 @@ const (
 	accessGap = 3
 )
 
-// sharedKeys 共享与前端页键位
+// sharedKeys 交流窗口页键位
 func sharedKeys(m appModel) []keyHint {
 	if m.proxy.focused {
 		if m.proxy.running {
@@ -63,7 +63,7 @@ func sharedContext(m appModel) string {
 	return "未启动"
 }
 
-// updateShared 共享与前端页事件：Enter 启停、p 展开端点、r 重新唤起前端。
+// updateShared 交流窗口页事件：Enter 启停、p 展开端点、r 重新唤起前端。
 func (m appModel) updateShared(msg tea.Msg) (tea.Model, tea.Cmd) {
 	key, ok := msg.(tea.KeyMsg)
 	if !ok {
@@ -96,9 +96,9 @@ func (m appModel) updateShared(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// viewShared 共享与前端页渲染。
+// viewShared 交流窗口页渲染。
 func (m appModel) viewShared() string {
-	f := m.frameFor("共享与前端", sharedContext(m), sharedKeys(m))
+	f := m.frameFor("交流窗口", sharedContext(m), sharedKeys(m))
 	w, h := f.bodySize()
 
 	body := m.accessBody(w, h)

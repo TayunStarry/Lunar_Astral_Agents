@@ -223,9 +223,9 @@ var notifyIdleHook = DialogueBridging.NotifyAgentIdle
 // fastAckPushHook 快速应答推送入口（带发送者）；测试可替换，生产默认写入上下文缓存。
 var fastAckPushHook = pushAssistantContextFrom
 
-// assistantTextPushHook 模型在工具调用轮次中产出的正文推送入口；
+// assistantTextPushHook 模型在工具调用轮次中产出的正文推送入口（带发送者）；
 // 测试可替换，生产默认写入上下文缓存。
-var assistantTextPushHook = pushAssistantContext
+var assistantTextPushHook = pushAssistantContextFrom
 
 // synthesizeSpeech 语音合成入口（前端不在线时返回空串）；测试可替换。
 var synthesizeSpeech = synthesizeSpeechImpl

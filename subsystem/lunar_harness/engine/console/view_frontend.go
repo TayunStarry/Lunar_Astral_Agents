@@ -12,7 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/portrelease"
 )
 
-// 「共享与前端」页的前端区块：只负责前端窗口在线状态、访问地址与唤起结果；
+// 「交流窗口」页的前端区块：只负责前端窗口在线状态、访问地址与唤起结果；
 // 扫码、端点和接入步骤由 view_shared.go 统一排版，避免两页重复。
 
 // ==== 前端群聊区块 ====

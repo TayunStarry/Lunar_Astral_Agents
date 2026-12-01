@@ -308,11 +308,6 @@ func pushContext(kind, content, audio string, auto bool) bool {
 	return true
 }
 
-// pushAssistantContext 推送助手上下文并写入缓存
-func pushAssistantContext(kind, content, audio string, auto bool) bool {
-	return pushAssistantContextFrom("", kind, content, audio, auto)
-}
-
 // pushAssistantContextFrom 以指定发言者推送助手上下文并写入缓存
 //
 // 月华（sender 为空）的正式发言在推送前补说话人前缀；过程产物（auto）不补。

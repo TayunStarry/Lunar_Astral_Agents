@@ -140,6 +140,8 @@ type parsedChat struct {
 	Reasoning string  `json:"reasoning"`
 	Tokens    int     `json:"tokens"`
 	Stop      string  `json:"stop"`
+	// AppendOnly 该模型只能按纯追加方式复用上下文（混合 / 循环架构）。
+	AppendOnly bool `json:"append_only"`
 	Prompt    int     `json:"prompt_tokens"`
 	Cached    int     `json:"cached_tokens"`
 	PrefillMS float64 `json:"prefill_ms"`
@@ -248,6 +250,7 @@ func parseResult(raw, thinkFallback, contentFallback string) (agentbase.Reply, e
 	reply := agentbase.Reply{
 		Text:         text,
 		Reasoning:    reasoning,
+		AppendOnly:   out.AppendOnly,
 		FinishReason: out.Stop,
 		ToolCalls:    calls,
 		Usage: &agentbase.Usage{

@@ -14,6 +14,7 @@ type Decision struct {
 type routePipeline struct {
 	ID          string // 管线标识（模型只能从中选）
 	Description string // 给模型看的用途说明
+	NeedsQuery  bool   // 是否必须给出 query（false 时空 query 属正常，不回落指令）
 }
 
 // chatMessage 聊天消息

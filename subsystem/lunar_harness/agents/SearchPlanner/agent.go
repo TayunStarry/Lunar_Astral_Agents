@@ -41,7 +41,8 @@ func Plan(ctx context.Context, instruction, model string) (decision Decision, er
 	if parseErr != nil {
 		return fallback, fmt.Errorf("路由工具参数校验失败，按检索管线处理: %w", parseErr)
 	}
-	if strings.TrimSpace(decision.Query) == "" {
+	// 只有依赖检索词的管线才用原始指令兜底；天气等管线空 query 属正常
+	if strings.TrimSpace(decision.Query) == "" && pipelineNeedsQuery(decision.Pipeline) {
 		decision.Query = instruction
 	}
 	recordLastPlan(instruction, decision)

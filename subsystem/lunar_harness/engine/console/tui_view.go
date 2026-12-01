@@ -38,7 +38,7 @@ func (m appModel) screenMeta() (name, context string, keys []keyHint) {
 	case screenStats:
 		return "运行实况", statsContext(m), statsKeys(m)
 	case screenShared:
-		return "共享与前端", sharedContext(m), sharedKeys(m)
+		return "交流窗口", sharedContext(m), sharedKeys(m)
 	case screenLogs:
 		return "系统日志 · " + logCategoryTitles[m.logCat], "", logsKeys()
 	case screenPorts:

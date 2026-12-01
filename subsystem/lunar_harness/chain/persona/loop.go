@@ -155,13 +155,24 @@ func runDialogueTurn(incoming []PostMessage) {
 
 	updatePreviousMemories()
 
-	// 本回合消息进入唯一历史数组：谁回答都写同一份，不存在两套上下文。
-	drainTurnContextToHistory()
-
 	// 双人格共享一份历史：路由只决定本轮归属的智能体标识、系统提示词、工具清单与心情，
 	// 历史数组、远期记忆、愿望与当前时间全部沿用同一份实现。
 	persona := RoutePersona(incoming)
 	dialogueRole.applyPersona(personaConfig(persona))
+
+	// 纯追加模型：运行时状态与记忆召回也按轮写进唯一历史，下一轮原样重放，
+	// 保证新提示词严格延长上一轮已生成的 token 序列。二者只进模型上下文，
+	// 不进入持久化与记忆归档。
+	if dialogueRole.AppendOnly {
+		dialogueRole.writeContext(contextOnlyMessage(buildRuntimeGlobalMessage(persona)))
+		for _, message := range dialogueRole.RagMessages {
+			dialogueRole.writeContext(contextOnlyMessage(message))
+		}
+		dialogueRole.RagMessages = nil
+	}
+
+	// 本回合消息进入唯一历史数组：谁回答都写同一份，不存在两套上下文。
+	drainTurnContextToHistory()
 
 	cache := &ChatCache{}
 	dialogueRole.generateDialogue(cache)
@@ -209,7 +220,7 @@ func runDialogueTurn(incoming []PostMessage) {
 
 	// 思考只存在于引擎内部（TUI 实况另走 agentbase 的实况通道），
 	// 这里只把代码块等正文派生内容送给前端，绝不推送思考块。
-	pushProcessBlocks(parsed.CodeBlocks)
+	pushProcessBlocks(persona, parsed.CodeBlocks)
 	emitPersonaText(persona, "text", replyText, false)
 	postBiliReplies(incoming, replyText)
 }
@@ -219,9 +230,13 @@ func runDialogueTurn(incoming []PostMessage) {
 // 思考内容不在此列：思考只在引擎内部与 TUI 实况里存在，不进前端、不进聊天记录、
 // 不进任何智能体上下文。auto=true 保证这些块既不消费 QQ 的 @ / 引用回执，
 // 也不会提前置位「已回应」把排队请求顶上 currentTarget；终稿才负责收尾。
-func pushProcessBlocks(codeBlocks []string) {
+//
+// 代码块是当前人格产出的一部分，发送者必须跟随本轮人格：Sender 为空会被前端
+// 当作默认人格月华，琉璃的代码块就会顶着月华的名字单独成条。
+func pushProcessBlocks(persona string, codeBlocks []string) {
+	sender := fastAckSender(persona)
 	for _, code := range codeBlocks {
-		pushAssistantContext("text", code, "", true)
+		pushAssistantContextFrom(sender, "text", code, "", true)
 	}
 }
 

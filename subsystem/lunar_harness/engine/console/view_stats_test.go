@@ -1,6 +1,6 @@
 package console
 
-// view_stats_test.go 运行实况 / 共享与前端两页的职责与排版。
+// view_stats_test.go 运行实况 / 交流窗口两页的职责与排版。
 
 import (
 	"strings"
@@ -37,7 +37,7 @@ func TestRuntimeShowsUsageAndSystem(t *testing.T) {
 	}
 	body := strings.Join(m.statsContent(140, 36), "\n")
 	for _, banned := range []string{
-		"共享与前端", "扫码接入", "前端群聊",
+		"交流窗口", "扫码接入", "前端群聊",
 		"命中率", "输入速度", "输出速度", "峰值输入", "峰值输出",
 	} {
 		if strings.Contains(body, banned) {
@@ -188,7 +188,7 @@ func TestAgentIdleWelcome(t *testing.T) {
 	}
 }
 
-// TestSharedPageMergesQRAndFrontend 共享与前端合并为一页：二维码、端点、前端状态同屏，
+// TestSharedPageMergesQRAndFrontend 交流窗口合并为一页：二维码、端点、前端状态同屏，
 // 不再拆成两个左侧目录条目。
 func TestSharedPageMergesQRAndFrontend(t *testing.T) {
 	t.Setenv(colorModeEnv, "")
@@ -211,16 +211,16 @@ func TestSharedPageMergesQRAndFrontend(t *testing.T) {
 	out := ansi.Strip(m.View())
 	for _, line := range qr {
 		if !strings.Contains(out, line) {
-			t.Fatalf("共享与前端页缺少二维码行 %q:\n%s", line, out)
+			t.Fatalf("交流窗口页缺少二维码行 %q:\n%s", line, out)
 		}
 	}
 	for _, want := range []string{
-		"共享与前端", "扫码接入", "前端群聊", "共享端点", "接入提示",
+		"交流窗口", "扫码接入", "前端群聊", "共享端点", "接入提示",
 		"● 运行中", "● 在线", "https://192.168.1.23:36794",
 		"本地 HTTP", "手机 HTTPS", "绑定 IP", "按 r 重新唤起前端窗口",
 	} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("共享与前端页缺少 %q:\n%s", want, out)
+			t.Fatalf("交流窗口页缺少 %q:\n%s", want, out)
 		}
 	}
 	if strings.Contains(out, "前端状态") {
@@ -260,7 +260,7 @@ func TestSharedIdlePage(t *testing.T) {
 	m.screen = screenShared
 	m.width, m.height = 100, 28
 	out := ansi.Strip(m.View())
-	for _, want := range []string{"共享与前端", "未启动", "Enter 启动共享", "p 调整端点", "前端群聊"} {
+	for _, want := range []string{"交流窗口", "未启动", "Enter 启动共享", "p 调整端点", "前端群聊"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("未启动的共享页缺少 %q:\n%s", want, out)
 		}

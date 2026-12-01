@@ -63,7 +63,7 @@ const (
 	screenMenu screenID = iota
 	screenAgent
 	screenStats
-	screenShared // 共享与前端：扫码接入、端点与前端群聊状态合并为一页
+	screenShared // 交流窗口：扫码接入、端点与前端群聊状态合并为一页
 	screenLogs
 	screenPorts
 	screenDump
@@ -91,7 +91,7 @@ var menuItems = []menuItem{
 		desc: "月华思考 / 输出 / 工具调用的流式显示；右栏附速度与缓存命中"},
 	{key: "1", title: "运行实况", group: "运行观测", screen: screenStats,
 		desc: "系统参数 / 调用用量 / 创作进度 / " + agentinfo.NameDesktopOperator},
-	{key: "2", title: "共享与前端", group: "运行观测", screen: screenShared,
+	{key: "2", title: "交流窗口", group: "运行观测", screen: screenShared,
 		desc: "扫码接入、共享端点与前端群聊状态合并为一页"},
 	{key: "3", title: "系统日志", group: "运行观测", screen: screenLogs,
 		desc: "统一日志屏：左右方向键切换 原始 / 警告 / 对话 / 生活 / 后勤"},

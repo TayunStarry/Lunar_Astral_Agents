@@ -95,8 +95,11 @@ public:
 
     // 恢复 key 的快照；common_out 输出与 prompt 的最长公共前缀键数。
     // 先比较键再决定是否搬运：公共前缀太短时放弃恢复，由调用方全量 prefill。
+    // extend_only 为 true 时要求 prompt 完整覆盖整份快照（且仍有新增内容），
+    // 供无法裁剪序列尾部的混合 / 循环架构使用。stored_len_out 输出快照键数。
     bool restore(llama_context * ctx, const std::string & key,
-                 const std::vector<KvKey> & prompt, size_t & common_out);
+                 const std::vector<KvKey> & prompt, size_t & common_out,
+                 size_t * stored_len_out = nullptr, bool extend_only = false);
 
     // 把当前 seq 0 的完整上下文存为 key 的快照（覆盖同 key 旧快照）。
     bool save(llama_context * ctx, const std::string & key,

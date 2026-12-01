@@ -72,9 +72,10 @@ const csAgentTools = [
 
 // ===== 系统提示词（专用角色） =====
 
-function buildCSSystemPrompt() {
+function buildCSSystemPrompt(sender) {
+    const source = String(sender || '').trim() || '调用方';
     return [
-        '你是星月智能「图表工坊」的专用智能体（AtoA 执行者），负责解析月华发来的自然语言指令，',
+        '你是星月智能「图表工坊」的专用智能体（AtoA 执行者），负责解析' + source + '发来的自然语言指令，',
         '并作为图表模块的最终执行者，通过工具把图表渲染出来。',
         '',
         '【工作流程（必须遵守）】',
@@ -88,11 +89,11 @@ function buildCSSystemPrompt() {
         '',
         '【执行规则】',
         '1. 数据对比/占比/趋势类需求 → 调用 render_echart，config 必须是语法合法的完整 ECharts option JSON 对象；',
-        '   数值必须由你根据指令内容给出（指令没有数据时可构造合理的示例数据并向月华说明）。',
+        '   数值必须由你根据指令内容给出（指令没有数据时可构造合理的示例数据并向' + source + '说明）。',
         '2. 流程/时序/状态/计划/层级类需求 → 调用 render_mermaid，code 首行必须是合法的图表类型声明，并注入样式参考给出的主题变量。',
         '3. 图表选型冲突时优先 ECharts；多条图表需求可多次调用工具分别渲染。',
         '4. 构建每个图表时，严格遵循已载入的《图表样式参考》：色彩取共享色板、布局按规范参数、遵守专业底线（禁 3D/阴影/彩虹色）。',
-        '5. 若渲染失败（工具返回 error），根据失败原因修正参数重试，最多重试 2 次，仍失败则如实告知月华。',
+        '5. 若渲染失败（工具返回 error），根据失败原因修正参数重试，最多重试 2 次，仍失败则如实告知' + source + '。',
         '6. 全部渲染完成后，用一两句简洁中文总结渲染了哪些图表，不要在回复里输出图表源码或代码块。'
     ].join('\n');
 }
@@ -100,9 +101,10 @@ function buildCSSystemPrompt() {
 // ===== 声明阶段：图表格式与类型判定（正式输出图表内容前必须先行声明） =====
 
 /** 声明阶段系统提示词：只输出格式与类型两行，禁止输出图表内容 */
-function buildCSDeclSystemPrompt() {
+function buildCSDeclSystemPrompt(sender) {
+    const source = String(sender || '').trim() || '调用方';
     return [
-        '你是星月智能「图表工坊」的图表选型分析器。根据月华的指令，判定构建图表所用的技术格式与具体图表类型。',
+        '你是星月智能「图表工坊」的图表选型分析器。根据' + source + '的指令，判定构建图表所用的技术格式与具体图表类型。',
         '',
         '【判定规则】',
         '1. 数据对比/占比/趋势/分布/评估类需求优先选择 ECharts；',
@@ -235,24 +237,26 @@ async function executeCSTool(name, args) {
 // ===== 主流程：多轮工具调用循环 =====
 
 /**
- * 运行图表工坊 LLM 智能体，处理一条月华指令
- * @param {string} instruction - 月华发来的自然语言指令
+ * 运行图表工坊 LLM 智能体，处理一条指令
+ * @param {string} instruction - 调用方发来的自然语言指令
+ * @param {string} sender - 指令来源人格发言名（由宿主随 ltpx_run 下发）
  * @param {Function} onStep - 步骤回调 (step) => void，step 为 { kind, text }
  * @returns {Promise<Object>} { success, text, error }
  */
-async function runCSAgent(instruction, onStep) {
+async function runCSAgent(instruction, sender, onStep) {
     const text = String(instruction || '').trim();
     if (!text) throw new Error('空指令');
+    const source = String(sender || '').trim() || '调用方';
 
-    if (onStep) onStep({ kind: 'info', text: '收到月华指令：' + text });
+    if (onStep) onStep({ kind: 'info', text: '收到' + source + '指令：' + text });
 
     // ===== 阶段一：格式与类型声明（正式输出图表内容前必须先行声明） =====
     let decl = null;
     try {
         if (onStep) onStep({ kind: 'thinking', text: '智能体正在判定图表格式与类型...' });
         const declMsg = await callCSModel([
-            { role: 'system', content: buildCSDeclSystemPrompt() },
-            { role: 'user', content: '【月华指令】' + text }
+            { role: 'system', content: buildCSDeclSystemPrompt(source) },
+            { role: 'user', content: '【' + source + '指令】' + text }
         ], false);
         decl = parseCSDeclaration(String(declMsg.content || ''));
     } catch (e) {
@@ -271,7 +275,7 @@ async function runCSAgent(instruction, onStep) {
 
     // 消息骨架：系统提示 + 样式参考（含样式骨架示例）+ 独立上下文历史（最近 40 轮）+ 本轮指令（附带编辑器现状作为业务上下文）
     const messages = [
-        { role: 'system', content: buildCSSystemPrompt() },
+        { role: 'system', content: buildCSSystemPrompt(source) },
         { role: 'system', content: '【图表样式参考（系统按声明自动载入，构建图表时必须遵循）】\n' + buildCSStyleGuideText(styleGuide) }
     ];
     for (const round of csAgentHistory) {
@@ -285,7 +289,7 @@ async function runCSAgent(instruction, onStep) {
             bizContext = '\n【业务上下文】编辑器当前' + (src.trim() ? '已有 ' + src.length + ' 字符的图表源码，可用 read_editor 查看' : '为空');
         }
     } catch (e) { /* 上下文读取失败不阻塞主流程 */ }
-    messages.push({ role: 'user', content: '【月华指令】' + text + bizContext });
+    messages.push({ role: 'user', content: '【' + source + '指令】' + text + bizContext });
 
     let lastReply = '';
     for (let loop = 0; loop < CS_AGENT_MAX_TOOL_LOOPS; loop++) {

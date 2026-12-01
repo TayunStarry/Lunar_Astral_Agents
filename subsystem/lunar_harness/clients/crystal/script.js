@@ -1490,7 +1490,9 @@ function deliverLTPXRun() {
         type: 'ltpx_run',
         request_id: call.request_id,
         tool: call.tool,
-        arguments: call.arguments
+        arguments: call.arguments,
+        // 指令来源由后端随调用下发，包内智能体据此标注发送者（LTPX 调用方是琉璃）
+        sender: call.sender || ''
     }, '*');
     console.log('[LTPX] 投递执行指令:', call.tool, '(app=' + call.app_id + ', request_id=' + call.request_id + ')');
     // 投递即启动心跳：包全程无回执时由此兜底回执失败，避免月华空等

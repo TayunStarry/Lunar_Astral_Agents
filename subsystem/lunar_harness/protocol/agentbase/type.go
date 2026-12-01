@@ -100,6 +100,9 @@ type Reply struct {
 	Text string
 	// Reasoning 思考全文（仅流式响应有值）
 	Reasoning string
+	// AppendOnly 引擎报告该模型只能按「纯追加」复用上下文（混合 / 循环架构）：
+	// 调用方必须原样保留已生成段（含思考），下一轮才能命中前缀复用。
+	AppendOnly bool
 	// ToolCalls 本次响应中的工具调用（按 index 顺序）
 	ToolCalls []ToolCall
 	// Usage 服务端回传的 token 用量（未回传时为 nil）

@@ -119,14 +119,14 @@ func TestRuntimeGlobalMessageCarriesTimeAndAddress(t *testing.T) {
 	testenv.Isolate(t)
 
 	original := config.ServerAddress
-	config.ServerAddress = []string{"江苏省", "南京市"}
+	config.ServerAddress = []string{"示例省", "示例市"}
 	t.Cleanup(func() { config.ServerAddress = original })
 
 	content, _ := buildRuntimeGlobalMessage(PersonaLunar).Content.(string)
 	if !strings.Contains(content, "现在的时间") {
 		t.Fatalf("运行时消息缺少时间: %q", content)
 	}
-	if !strings.Contains(content, "江苏省 南京市") {
+	if !strings.Contains(content, "示例省 示例市") {
 		t.Fatalf("运行时消息缺少所在地: %q", content)
 	}
 	if !strings.Contains(content, "- 月华的心情") {

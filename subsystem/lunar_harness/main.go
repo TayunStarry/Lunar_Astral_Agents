@@ -11,6 +11,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/sound"
+	"LunarSubsystem/LunarHarness/internal/instance"
 	"LunarSubsystem/LunarHarness/internal/version"
 	"LunarSubsystem/LunarHarness/server"
 )
@@ -26,6 +27,12 @@ import (
 func main() {
 	flag.Parse()
 
+	// 关闭助手模式：由单实例闸门或编译脚本自拉起，处置旧实例后立即退出。
+	// 必须在崩溃接管与子系统装配之前分流，避免助手进程自己也去抢端口。
+	if pid, ok := instance.CloseInstanceArg(flag.Args()); ok {
+		os.Exit(instance.CloseInstance(pid))
+	}
+
 	// 崩溃输出必须最早期接管：此后任何 goroutine 的未恢复 panic 都会写进
 	// local_data/logs/crash.log，而不是只落在被管道接走、随进程一起消失的 stderr。
 	installCrashOutput()
@@ -34,10 +41,18 @@ func main() {
 	// Windows 允许同一端口被多个套接字绑定（Go 不设置 SO_EXCLUSIVEADDRUSE），
 	// 重复启动时两个实例会同时「监听成功」——后启动者接管 HTTP 端口、两边各自拉起模型服务
 	// 并互抢端口，表现为「前端 404 → 前后端一起崩溃退出」，且因为没有可见提示而被当成崩溃。
+	//
+	// 端口被占用且确有本程序的旧实例在运行时，销毁旧的、启动新的：
+	// 关闭旧实例的控制台窗口让它按正常路径退出（同时收掉终端页面），超时再强制终止。
 	ln, err := server.ListenInstance(config.BasicPort, config.AllowLAN)
 	if err != nil {
-		exitVisible(err.Error() + "\n  已有一个「星月智能」在运行：请勿重复启动。\n" +
-			"  如需并存多个实例，请用 -basic-port 指定不同端口。")
+		if instance.TerminateRunning() {
+			ln, err = server.ListenInstance(config.BasicPort, config.AllowLAN)
+		}
+		if err != nil {
+			exitVisible(err.Error() + "\n  端口仍被占用：未发现可关闭的旧实例，或旧实例未能退出。\n" +
+				"  请检查占用端口的程序，或用 -basic-port 指定不同端口。")
+		}
 	}
 	// 预绑定监听器交由 HTTP 服务复用（避免预检与正式绑定之间的竞态窗口）
 	server.SetPreboundListener(ln)
@@ -94,6 +109,10 @@ func main() {
 
 	// 控制台退出后优雅关闭全部子系统
 	app.GracefulShutdown("TUI 控制台已退出")
+
+	// 关闭终端：一般退出时一并解除控制台挂接，独立控制台随最后一个客户端离开销毁，
+	// 避免在编译等场景下遗留一个已经失去机能的终端页面（与用户共用终端时不影响对方）。
+	instance.ReleaseConsole()
 
 	// 确保进程彻底退出（Windows 上 WebView2 COM 可能残留引用）
 	os.Exit(0)

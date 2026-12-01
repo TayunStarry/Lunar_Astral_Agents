@@ -349,6 +349,11 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
         cp.n_outputs_max         = static_cast<uint32_t>(n_out_max);
         cp.n_outputs_max_per_seq = static_cast<uint32_t>(n_out_max);
     }
+    // 投机验证要把主模型序列回退到被拒绝草稿之前。混合 / 循环架构只能依靠
+    // 逐 token 的状态快照（n_rs_seq）做到这一点；不支持的架构会被原生层清零。
+    if (!p.draft_path.empty()) {
+        cp.n_rs_seq = static_cast<uint32_t>(p.spec_draft_max);
+    }
     // 手工按 token 做 mean/cls/last 池化，因此上下文本身不做池化。
     cp.pooling_type    = LLAMA_POOLING_TYPE_NONE;
 
@@ -360,6 +365,12 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
         return HT_ERR_BACKEND;
     }
     llama_set_embeddings(h->ctx, p.embedding);
+
+    // 混合 / 循环架构（如 qwen35 的 SSM 层）的状态不在逐 token 的 KV 里，
+    // llama_memory_seq_rm 无法把序列裁剪到任意位置。此时前缀复用只能走
+    // 「新提示词完整覆盖已有序列、直接往后续算」这一条路径。
+    h->kv_can_trim_tail =
+        !llama_model_is_hybrid(h->model) && !llama_model_is_recurrent(h->model);
 
     if (!p.draft_path.empty()) {
         struct llama_model_params dmp = mp;
@@ -395,6 +406,8 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
             dcp.ctx_other = h->ctx;
             dcp.n_outputs_max = 1;
             dcp.n_outputs_max_per_seq = 1;
+            // MTP 头没有自己的状态层，不需要回退快照。
+            dcp.n_rs_seq = 0;
         }
         h->draft_ctx = llama_init_from_model(h->draft_model, dcp);
         if (h->draft_ctx == nullptr) {

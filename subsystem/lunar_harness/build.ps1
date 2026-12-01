@@ -44,21 +44,37 @@ if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.p
 
 # ---------- 关闭已启动的月华服务 ----------
 # 运行中的进程会占用输出可执行文件，且会锁住 TTS 引擎 DLL，必须先关闭。
+# 优先让旧实例自己收尾：调用其内部开关关闭控制台窗口，TUI 会走正常退出路径还原屏幕；
+# 直接强杀会让备用屏幕停在那里，留下一个已经失去机能的终端页面。
 function Stop-RunningCore {
-    $processes = @()
-    foreach ($name in @("Lunar_Harness")) {
-        $processes += Get-Process -Name $name -ErrorAction SilentlyContinue
-    }
+    $processes = @(Get-Process -Name "Lunar_Harness" -ErrorAction SilentlyContinue)
     if (-not $processes) {
         Write-Info "未检测到运行中的月华服务"
         return
     }
 
     foreach ($process in $processes) {
+        $closed = $false
+        try {
+            $exe = $process.Path
+            if ($exe -and (Test-Path $exe)) {
+                # 位置参数（不是 -flag）：config 包会在 main 之前解析命令行，未知标志会直接退出
+                & $exe close-instance $process.Id | Out-Null
+                $closed = $process.WaitForExit(10000)
+            }
+        }
+        catch {
+            $closed = $false
+        }
+        if ($closed) {
+            Write-Ok "已关闭月华服务 (PID $($process.Id))"
+            continue
+        }
+
         try {
             $process.Kill()
             $process.WaitForExit(5000) | Out-Null
-            Write-Ok "已关闭月华服务 (PID $($process.Id))"
+            Write-Ok "已强制关闭月华服务 (PID $($process.Id))"
         }
         catch {
             Write-Warn "关闭月华服务失败 (PID $($process.Id)): $_"

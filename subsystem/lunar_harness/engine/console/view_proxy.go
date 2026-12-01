@@ -12,7 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/proxy"
 )
 
-// proxyState 局域共享状态（配置 → 运行 两阶段；渲染在「共享与前端」页左栏）
+// proxyState 局域共享状态（配置 → 运行 两阶段；渲染在「交流窗口」页左栏）
 type proxyState struct {
 	activated bool // 首次聚焦时已初始化
 	focused   bool // 设置面板是否聚焦：聚焦时字符进入端口输入，Esc 只收起面板

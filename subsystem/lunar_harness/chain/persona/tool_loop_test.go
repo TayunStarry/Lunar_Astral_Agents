@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"LunarSubsystem/LunarHarness/protocol/toolreg"
 )
 
@@ -124,23 +125,36 @@ func TestProcessBlocksPushedWithoutClaimingTurn(t *testing.T) {
 		config.LocalDir = oldDir
 	})
 
-	pushProcessBlocks([]string{"```go\nfmt.Println(1)\n```"})
+	cases := []struct {
+		persona    string
+		wantSender string
+	}{
+		{PersonaLunar, ""},
+		{PersonaCrystal, agentinfo.SpeakerCrystal},
+	}
+	for _, tc := range cases {
+		records = records[:0]
+		pushProcessBlocks(tc.persona, []string{"```go\nfmt.Println(1)\n```"})
 
-	if len(records) != 1 {
-		t.Fatalf("只应推送代码块 1 次（思考不进前端），实际 %d 次", len(records))
-	}
-	if got := records[0].Content; strings.Contains(got, "先想一想") {
-		t.Fatalf("思考内容被推送到前端: %q", got)
-	}
-	for i, ctx := range records {
-		if ctx.Type != "text" {
-			t.Fatalf("第 %d 条过程内容类型不符: %q", i+1, ctx.Type)
+		if len(records) != 1 {
+			t.Fatalf("%s: 只应推送代码块 1 次（思考不进前端），实际 %d 次", tc.persona, len(records))
 		}
-		if ctx.Audio != "" {
-			t.Fatalf("第 %d 条过程内容不应合成语音", i+1)
+		if got := records[0].Content; strings.Contains(got, "先想一想") {
+			t.Fatalf("%s: 思考内容被推送到前端: %q", tc.persona, got)
 		}
-		if !ctx.Auto {
-			t.Fatalf("第 %d 条过程内容不是终稿，应标记 auto=true", i+1)
+		for i, ctx := range records {
+			if ctx.Type != "text" {
+				t.Fatalf("%s: 第 %d 条过程内容类型不符: %q", tc.persona, i+1, ctx.Type)
+			}
+			if ctx.Audio != "" {
+				t.Fatalf("%s: 第 %d 条过程内容不应合成语音", tc.persona, i+1)
+			}
+			if !ctx.Auto {
+				t.Fatalf("%s: 第 %d 条过程内容不是终稿，应标记 auto=true", tc.persona, i+1)
+			}
+			if ctx.Sender != tc.wantSender {
+				t.Fatalf("%s: 过程内容发送者错误，期望 %q，实际 %q", tc.persona, tc.wantSender, ctx.Sender)
+			}
 		}
 	}
 }
@@ -159,9 +173,9 @@ func captureAssistantText(t *testing.T) func() []fastAckPushRecord {
 	previous := assistantTextPushHook
 	var mu sync.Mutex
 	records := make([]fastAckPushRecord, 0, 4)
-	assistantTextPushHook = func(kind, content, audio string, auto bool) bool {
+	assistantTextPushHook = func(sender, kind, content, audio string, auto bool) bool {
 		mu.Lock()
-		records = append(records, fastAckPushRecord{kind: kind, content: content, audio: audio, auto: auto})
+		records = append(records, fastAckPushRecord{sender: sender, kind: kind, content: content, audio: audio, auto: auto})
 		mu.Unlock()
 		return true
 	}
@@ -209,6 +223,9 @@ func TestToolRoundTextPushedAsNormalMessage(t *testing.T) {
 	if records[0].audio == "" {
 		t.Fatal("模型正文应走 TTS，音频不应为空")
 	}
+	if records[0].sender != "" {
+		t.Fatalf("月华的中间正文沿用空发送者，实际 %q", records[0].sender)
+	}
 	// auto 只表达「本轮尚未收尾、不占用 QQ 应答份额与 @ 回执」；
 	// 它必须为 true，否则中间正文会提前释放应答份额，终稿可能被投到下一个请求的会话。
 	if !records[0].auto {
@@ -219,6 +236,33 @@ func TestToolRoundTextPushedAsNormalMessage(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&executions); got != 1 {
 		t.Fatalf("工具应执行 1 次，实得 %d 次", got)
+	}
+}
+
+// TestSpeakAssistantTextCarriesPersonaSender 工具轮次的中间正文按当前人格带发送者：
+// 琉璃的正文不能因为 Sender 为空被前端显示成月华。
+func TestSpeakAssistantTextCarriesPersonaSender(t *testing.T) {
+	resetDialogueGlobals(t)
+	role := newLoopTestRole()
+	pushes := captureAssistantText(t)
+
+	role.Persona = PersonaCrystal
+	role.speakAssistantText("我先看一下")
+	role.Persona = PersonaLunar
+	role.speakAssistantText("我也看看")
+
+	records := pushes()
+	if len(records) != 2 {
+		t.Fatalf("两条中间正文都应推送，实际 %d 次", len(records))
+	}
+	wantSenders := []string{agentinfo.SpeakerCrystal, ""}
+	for i, want := range wantSenders {
+		if records[i].sender != want {
+			t.Fatalf("第 %d 条中间正文发送者错误，期望 %q，实际 %q", i+1, want, records[i].sender)
+		}
+		if records[i].kind != "text" || !records[i].auto {
+			t.Fatalf("第 %d 条中间正文类型或 auto 标记错误: %#v", i+1, records[i])
+		}
 	}
 }
 

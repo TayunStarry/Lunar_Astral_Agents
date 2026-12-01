@@ -83,8 +83,9 @@ type LTPXRemoteToolDef struct {
 
 // LTPXRemoteCallRequest 调用琉璃工具的请求体
 type LTPXRemoteCallRequest struct {
-	Tool      string         `json:"tool"`      // 工具名
-	Arguments map[string]any `json:"arguments"` // 工具参数
+	Tool      string         `json:"tool"`            // 工具名
+	Arguments map[string]any `json:"arguments"`       // 工具参数
+	Sender    string         `json:"sender,omitempty"` // 发起调用的人格发言名；缺省为琉璃
 }
 
 // LTPXRemoteCallResponse 工具执行后的返回体

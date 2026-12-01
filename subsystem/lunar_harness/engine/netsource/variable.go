@@ -27,15 +27,21 @@ const (
 
 	// addressModule 位置查询告警的日志模块名
 	addressModule = "LunarHarness"
+
+	// addressCacheFile 位置缓存文件（相对 LocalDir）：查询成功后落盘，重启直接复用
+	addressCacheFile = "database/system/location.json"
 )
 
 var (
-	// defaultAddress 位置查询失败时的兜底地址（省份、城市）
-	defaultAddress = []string{"江苏省", "南京市"}
+	// defaultAddress 位置查询失败时的兜底地址：明确写「未知」，不臆造具体城市
+	defaultAddress = []string{"未知"}
 
 	// addressMu 保护地址缓存与查询时刻
 	addressMu sync.Mutex
 
 	// addressAttemptAt 最近一次外网查询的时刻（失败也记录，避免每次都重试）
 	addressAttemptAt time.Time
+
+	// addressCacheLoaded 是否已尝试读取过落盘缓存（避免失败后每回合重复读盘）
+	addressCacheLoaded bool
 )

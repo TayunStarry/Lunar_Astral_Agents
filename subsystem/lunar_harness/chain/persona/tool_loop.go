@@ -83,7 +83,7 @@ func (role *DialogueRole) roundReply(ctx context.Context, round int, cache *Chat
 	assistantWritten := false
 
 	if len(calls) > 0 {
-		role.writeContext(messageFromAssistant(role.Persona, message))
+		role.writeContext(role.replyMessage(message))
 		assistantWritten = true
 		if hasExecutableTool(calls) {
 			// 模型一边说话一边调用工具：这段正文是模型真实产出的对话，按正常消息推送并合成语音（不并入终稿，也不当快速应答）。
@@ -95,7 +95,7 @@ func (role *DialogueRole) roundReply(ctx context.Context, round int, cache *Chat
 	}
 
 	if !assistantWritten {
-		role.writeContext(messageFromAssistant(role.Persona, message))
+		role.writeContext(role.replyMessage(message))
 	}
 	notifyAgentSuccess()
 	stateMu.Lock()
@@ -118,6 +118,11 @@ func (role *DialogueRole) prepareRoundContext() {
 		role.writeContext(message)
 	}
 	role.formatHistoricalMessages()
+	if role.AppendOnly {
+		// 纯追加模型：运行时状态已在回合开始时写进历史，不能再插到中间。
+		role.RuntimeMessages = nil
+		return
+	}
 	role.RuntimeMessages = []PostMessage{buildRuntimeGlobalMessage(role.Persona)}
 }
 
@@ -130,13 +135,14 @@ func (role *DialogueRole) personaTools() []ToolCall {
 func (role *DialogueRole) finalizeReply() agentbase.Reply {
 	response, err := dialogueModelRun(role.ModelBuilder, role.RagMessages, nil)
 	if err == nil && len(response.Body.Choices) > 0 {
-		_, body := extractThinkingBlocks(response.Body.Choices[0].Message.Content)
+		message := response.Body.Choices[0].Message
+		_, body := extractThinkingBlocks(message.Content)
 		content := strings.TrimSpace(body)
 		if content != "" {
 			stateMu.Lock()
 			finalResponse = content
 			stateMu.Unlock()
-			role.writeContext(historyReply(role.Persona, content))
+			role.writeContext(role.replyMessage(message))
 			return agentbase.Reply{
 				Message: agentbase.Message{Role: RoleAssistant, Content: content},
 				Text:    content,

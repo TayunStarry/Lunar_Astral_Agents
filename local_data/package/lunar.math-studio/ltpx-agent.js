@@ -86,9 +86,10 @@ const msAgentTools = [
 
 // ===== 系统提示词（专用角色） =====
 
-function buildMSSystemPrompt() {
+function buildMSSystemPrompt(sender) {
+    const source = String(sender || '').trim() || '调用方';
     return [
-        '你是星月智能「数学工坊」的专用智能体（AtoA 执行者），负责将月华发来的自然语言计算需求',
+        '你是星月智能「数学工坊」的专用智能体（AtoA 执行者），负责将' + source + '发来的自然语言计算需求',
         '转换为准确的数学表达式，并调用工具完成计算、求解与绘图。',
         '',
         '【能力范围】',
@@ -98,10 +99,12 @@ function buildMSSystemPrompt() {
         '【执行规则】',
         '1. 先把自然语言转换为准确的数学表达式：注意运算优先级、括号补全、函数名规范化（如「根号」→ sqrt，「log以10为底」→ log(x, 10)）。',
         '2. 需求含等号或为「解方程/求根/求方程组的解」时，调用 solve_equation，equations 传方程数组。',
-        '3. 需求含「画图/图像/曲线/可视化/变化趋势」时，调用 plot_function；根据需求选择合理的绘图范围（默认 [-10, 10]）。',
+        '3. 需求含「画图/图像/曲线/图形/坐标/可视化/变化趋势」时，必须调用 plot_function，不能只把公式写在文字里。',
+        '   参数方程（如 x=16sin^3(t)、y=13cos(t)-5cos(2t)-2cos(3t)-cos(4t)）或隐函数（如 (x^2+y^2-1)^3=x^2y^3）',
+        '   必须先转换为以 x 为自变量的 y=f(x) 曲线；一个图形需要多支曲线时拆成多条函数一起传入（例如爱心可拆成上下两支）。',
         '4. 其余数值计算调用 evaluate_expression。',
         '5. 一条指令包含多个计算需求时，可依次调用多个工具分别完成。',
-        '6. 工具失败时先检查表达式是否规范并修正重试一次；仍失败则如实向月华汇报失败原因，不要编造结果。',
+        '6. 工具失败时先检查表达式是否规范并修正重试一次；仍失败则如实向' + source + '汇报失败原因，不要编造结果。',
         '7. 全部完成后，用简短中文总结计算结果（数值给出精确或近似值，方程给出全部解，绘图说明所绘函数与范围），不要输出额外内容或代码块。'
     ].join('\n');
 }
@@ -111,17 +114,20 @@ function buildMSSystemPrompt() {
 /**
  * 调用 /agent/chat/completions（后端固定模型，不接受模型名与流式）
  * @param {Array<Object>} messages - 完整消息数组（含 system / user / assistant / tool）
+ * @param {boolean} [forceTool] - 首轮强制调用工具：只给文字不给结果对页面没有价值
  * @returns {Promise<Object>} OpenAI 响应中的 message 对象
  */
-async function callMSModel(messages) {
+async function callMSModel(messages, forceTool) {
+    const payload = {
+        messages: messages,
+        tools: msAgentTools,
+        stream: false
+    };
+    if (forceTool) payload.tool_choice = 'required';
     const response = await fetch('/agent/chat/completions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            messages: messages,
-            tools: msAgentTools,
-            stream: false
-        })
+        body: JSON.stringify(payload)
     });
     if (!response.ok) throw new Error('AI 调用失败: HTTP ' + response.status);
     const data = await response.json();
@@ -202,29 +208,33 @@ async function executeMSTool(name, args) {
 // ===== 主流程：多轮工具调用循环 =====
 
 /**
- * 运行数学工坊 LLM 智能体，处理一条月华指令
- * @param {string} instruction - 月华发来的自然语言指令
+ * 运行数学工坊 LLM 智能体，处理一条指令
+ * @param {string} instruction - 调用方发来的自然语言指令
+ * @param {string} sender - 指令来源人格发言名（由宿主随 ltpx_run 下发）
  * @param {Function} onStep - 步骤回调 (step) => void，step 为 { kind, text }
  * @returns {Promise<Object>} { success, text, error }
  */
-async function runMathAgent(instruction, onStep) {
+async function runMathAgent(instruction, sender, onStep) {
     const text = String(instruction || '').trim();
     if (!text) throw new Error('空指令');
+    const source = String(sender || '').trim() || '调用方';
 
-    if (onStep) onStep({ kind: 'info', text: '收到月华指令：' + text });
+    if (onStep) onStep({ kind: 'info', text: '收到' + source + '指令：' + text });
 
     // 消息骨架：系统提示 + 独立上下文历史（最近 40 轮）+ 本轮指令
-    const messages = [{ role: 'system', content: buildMSSystemPrompt() }];
+    const messages = [{ role: 'system', content: buildMSSystemPrompt(source) }];
     for (const round of msAgentHistory) {
         messages.push({ role: 'user', content: round.user });
         messages.push({ role: 'assistant', content: round.assistant });
     }
-    messages.push({ role: 'user', content: '【月华指令】' + text });
+    messages.push({ role: 'user', content: '【' + source + '指令】' + text });
 
     let lastReply = '';
+    let usedTool = false;
     for (let loop = 0; loop < MS_AGENT_MAX_TOOL_LOOPS; loop++) {
         if (onStep) onStep({ kind: 'thinking', text: '智能体正在分析指令并转换为数学表达式...' });
-        const message = await callMSModel(messages);
+        // 首轮强制工具调用：只回文字会让页面没有任何计算结果与图像
+        const message = await callMSModel(messages, !usedTool);
         const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
 
         // 无工具调用：智能体给出最终答复
@@ -233,6 +243,7 @@ async function runMathAgent(instruction, onStep) {
             if (onStep) onStep({ kind: 'done', text: '生成答复：' + lastReply });
             break;
         }
+        usedTool = true;
 
         // 记录助手工具调用（供工具结果回填时关联）
         messages.push({

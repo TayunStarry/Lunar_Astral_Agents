@@ -3,7 +3,7 @@ package netsource
 // address.go 公网出口位置解析
 //
 // 思维链需要把「当前位置」写进系统提示词，但外网查询本身属于底层网络能力：
-// 请求、超时、失败退避与进程级缓存都收在这里，链只调用一次入口。
+// 请求、超时、失败退避与进程级 / 落盘缓存都收在这里，链只调用一次入口。
 
 import (
 	"encoding/json"
@@ -15,30 +15,44 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/persistence"
 )
 
 // ResolveAddress 取本机公网出口位置（省份、城市）。
 //
-// 永远返回非空结果：查询失败时用兜底地址而不是空串。空串会让系统提示词里的
-// 「当前位置：」整行为空，模型就只能反问或编造——这正是「月华不知道自己在哪个城市」的成因。
+// 永远返回非空结果：查询失败时用兜底地址（明确为「未知」）而不是空串。空串会让
+// 系统提示词里的「当前位置：」整行为空，模型就只能反问或编造。
 //
-// 进程级缓存在 config.ServerAddress；失败也记录查询时刻，退避间隔内不再重试。
+// 查询成功的结果同时写进进程缓存 config.ServerAddress 与落盘缓存 addressCacheFile，
+// 重启后直接复用，不必第一回合重查；查询失败记录时刻，退避间隔内不再重试。
 func ResolveAddress() []string {
 	addressMu.Lock()
 	defer addressMu.Unlock()
 	if len(config.ServerAddress) >= 2 {
 		return config.ServerAddress
 	}
+	if !addressCacheLoaded {
+		addressCacheLoaded = true
+		if location := loadAddressCache(); len(location) >= 2 {
+			config.ServerAddress = location
+			return location
+		}
+	}
 	// 失败结果保留重试能力：间隔内直接复用兜底，之后重新查询
 	if !addressAttemptAt.IsZero() && time.Since(addressAttemptAt) < addressRetryInterval {
 		return defaultAddress
 	}
 	addressAttemptAt = time.Now()
-	if location, err := queryAddress(); err == nil && len(location) >= 2 {
+	location, err := queryAddress()
+	if err == nil && len(location) >= 2 {
 		config.ServerAddress = location
+		saveAddressCache(location)
 		return location
 	}
-	logger.Warn(addressModule, "位置查询不可用，暂用兜底地址：%s", strings.Join(defaultAddress, " "))
+	if err == nil {
+		err = fmt.Errorf("位置结果不完整")
+	}
+	logger.Warn(addressModule, "位置查询失败，暂用兜底地址：%s（原因：%v）", strings.Join(defaultAddress, " "), err)
 	return defaultAddress
 }
 
@@ -52,7 +66,8 @@ func queryAddress() ([]string, error) {
 		{"http://ip-api.com/json/?lang=zh-CN&fields=status,message,regionName,city", parseIPApi},
 		{"https://ipapi.co/json/", parseIPApiCo},
 	}
-	client := NewHTTPClient(addressTimeout, false)
+	// 位置查询走系统代理：国内直连 IP 接口（ip-api 免费版仅 HTTP）经常超时或被拦截
+	client := NewHTTPClientOnTransport(NewHTTPTransport(false, true), addressTimeout)
 	var lastErr error
 	for _, item := range endpoints {
 		response, err := client.Get(item.url)
@@ -129,4 +144,33 @@ func splitRegionCity(region, city string) ([]string, error) {
 func readAllAndClose(response *http.Response) ([]byte, error) {
 	defer response.Body.Close()
 	return io.ReadAll(response.Body)
+}
+
+// loadAddressCache 读取落盘的位置缓存；缺失或内容不完整时返回 nil。
+func loadAddressCache() []string {
+	raw, ok := persistence.ReadFileBytes(addressCacheFile)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	var location []string
+	if err := json.Unmarshal(raw, &location); err != nil {
+		logger.Warn(addressModule, "位置缓存损坏，忽略: %v", err)
+		return nil
+	}
+	if len(location) != 2 || strings.TrimSpace(location[0]) == "" || strings.TrimSpace(location[1]) == "" {
+		return nil
+	}
+	return location
+}
+
+// saveAddressCache 把查询成功的位置写入落盘缓存；失败只记日志，不影响主流程。
+func saveAddressCache(location []string) {
+	raw, err := json.MarshalIndent(location, "", "  ")
+	if err != nil {
+		logger.Warn(addressModule, "位置缓存序列化失败: %v", err)
+		return
+	}
+	if err := persistence.WriteFileAtomic(addressCacheFile, raw); err != nil {
+		logger.Warn(addressModule, "位置缓存写入失败: %v", err)
+	}
 }

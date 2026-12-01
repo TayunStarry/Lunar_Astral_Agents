@@ -12,6 +12,48 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/proxy"
 )
 
+// TestAddressCacheRoundTrip 查询成功的位置必须落盘，重启后直接复用。
+func TestAddressCacheRoundTrip(t *testing.T) {
+	oldDir := config.LocalDir
+	config.LocalDir = t.TempDir()
+	t.Cleanup(func() { config.LocalDir = oldDir })
+
+	if got := loadAddressCache(); got != nil {
+		t.Fatalf("缓存缺失时应返回 nil，实得 %v", got)
+	}
+
+	saveAddressCache([]string{"示例省", "示例市"})
+	got := loadAddressCache()
+	if len(got) != 2 || got[0] != "示例省" || got[1] != "示例市" {
+		t.Fatalf("缓存读取不正确: %v", got)
+	}
+}
+
+// TestAddressCacheRejectsIncomplete 字段不全的缓存按缺失处理，不能把脏值写进提示词。
+func TestAddressCacheRejectsIncomplete(t *testing.T) {
+	oldDir := config.LocalDir
+	config.LocalDir = t.TempDir()
+	t.Cleanup(func() { config.LocalDir = oldDir })
+
+	abs := filepath.Join(config.LocalDir, filepath.FromSlash(addressCacheFile))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatalf("创建目录失败: %v", err)
+	}
+	if err := os.WriteFile(abs, []byte(`["示例省"]`), 0o644); err != nil {
+		t.Fatalf("写入缓存失败: %v", err)
+	}
+	if got := loadAddressCache(); got != nil {
+		t.Fatalf("不完整的缓存应返回 nil，实得 %v", got)
+	}
+}
+
+// TestDefaultAddressIsUnknown 兜底地址必须是明确的「未知」，不得臆造具体城市。
+func TestDefaultAddressIsUnknown(t *testing.T) {
+	if len(defaultAddress) != 1 || defaultAddress[0] != "未知" {
+		t.Fatalf("兜底地址应为 [未知]，实得 %v", defaultAddress)
+	}
+}
+
 // TestRegisteredOriginResolvesLocalFile 公网入口登记后，其 /file/read/... 地址直接落到本地文件。
 //
 // 这正是「图片与文件经 HTTPS 代理远程发送时被拦截」的成因：未识别的公网 origin

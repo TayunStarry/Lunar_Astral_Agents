@@ -599,6 +599,21 @@ async function runPlot(functions, xMin, xMax) {
     const lo = (xMin === undefined || xMin === null || xMin === '') ? PLOT_X_MIN : Number(xMin);
     const hi = (xMax === undefined || xMax === null || xMax === '') ? PLOT_X_MAX : Number(xMax);
     if (!isFinite(lo) || !isFinite(hi)) throw new Error('绘图范围必须是数字');
+    // 采样校验：隐函数、参数方程或不含 x 的表达式在 y=f(x) 下取不到值，直接报错让智能体改写成可绘制形式
+    const from = Math.min(lo, hi);
+    const to = Math.max(lo, hi);
+    const drawable = list.some(f => {
+        for (let i = 0; i <= 50; i++) {
+            try {
+                const v = math.evaluate(f.expr, { x: from + (to - from) * i / 50 });
+                if (typeof v === 'number' && isFinite(v) && Math.abs(v) < 1e6) return true;
+            } catch (e) { /* 继续采样 */ }
+        }
+        return false;
+    });
+    if (!drawable) {
+        throw new Error('函数在绘图范围内取不到有效数值；请转换为以 x 为自变量的 y=f(x) 表达式（参数方程/隐函数拆成多支曲线）后重试');
+    }
     const payload = { type: 'plot', functions: list, x_min: lo, x_max: hi };
     renderResult(payload);
     const names = list.map(f => f.expr).join('、');
@@ -723,19 +738,21 @@ window.addEventListener('message', async (event) => {
     if (!data || typeof data !== 'object' || data.type !== 'ltpx_run') return;
 
     const instruction = (data.arguments || {}).instruction || '';
+    // 指令来源随 ltpx_run 下发，缺省按「调用方」标注（LTPX 调用方是琉璃）
+    const sender = String(data.sender || '').trim() || '调用方';
     clearStepPanel();
     try {
-        const result = await runMathAgent(instruction, (step) => appendStep(step.kind, step.text));
-        // 回执 = 结构化计算汇总（传回月华系统）+ 智能体答复
+        const result = await runMathAgent(instruction, sender, (step) => appendStep(step.kind, step.text));
+        // 回执 = 结构化计算汇总（传回调用方系统）+ 智能体答复
         const receipt = buildReceiptText() + '\n答复：' + (result.text || '');
         postLTPXResult(data.request_id, result.success, receipt, result.error);
         // 将智能体执行结果写入历史记录
-        addHistory('agent', '月华指令：' + instruction, lastResult || { type: 'error', error: result.text || '执行失败' });
+        addHistory('agent', sender + '指令：' + instruction, lastResult || { type: 'error', error: result.text || '执行失败' });
     } catch (e) {
         console.error('LTPX AtoA 执行失败:', e);
         appendStep('error', '执行失败：' + (e.message || e));
         renderResult({ type: 'error', error: (e.message || '执行失败') });
-        addHistory('error', '月华指令执行失败：' + instruction, { type: 'error', error: (e.message || '执行失败') });
+        addHistory('error', sender + '指令执行失败：' + instruction, { type: 'error', error: (e.message || '执行失败') });
         postLTPXResult(data.request_id, false, '', e.message || '执行失败');
     }
 });

@@ -8,10 +8,9 @@ models:
   kind: vlm
   slot: gpu_generate
   backend: cuda
-  model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
-  draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
+  model: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-Q2_0-mtp.gguf
+  mmproj: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
   spec_draft_max: 2
-  mmproj: ./local_data/models/primary_reasoning/mmproj-BF16.gguf
   ctx: 20480
   ngl: 99
   flash_attn: true

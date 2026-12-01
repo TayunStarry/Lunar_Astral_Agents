@@ -104,7 +104,7 @@ func statsKeys(m appModel) []keyHint {
 		}
 	}
 	keys := []keyHint{
-		kh("p", "共享与前端"),
+		kh("p", "交流窗口"),
 	}
 	if m.statsScrollMax() > 0 {
 		keys = append(keys, kh("↑/↓", "滚动"))

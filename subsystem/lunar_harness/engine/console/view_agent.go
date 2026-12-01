@@ -371,7 +371,7 @@ func (m appModel) agentWelcomeLines(w int) []string {
 
 	cardW := (blockW - 3) / 2
 	left := panel("快速入口", []string{
-		"  " + keyStyle.Render("[2]") + hintStyle.Render(" 共享与前端"),
+		"  " + keyStyle.Render("[2]") + hintStyle.Render(" 交流窗口"),
 		"  " + keyStyle.Render("[3]") + hintStyle.Render(" 系统日志"),
 		"  " + keyStyle.Render("[4]") + hintStyle.Render(" 数据导出"),
 	}, cardW, 5)

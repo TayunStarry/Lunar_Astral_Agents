@@ -5,7 +5,8 @@
 //
 //	-ldflags "-X LunarSubsystem/LunarHarness/internal/version.buildVersion=..."
 //
-// 注入；OpenAPI 生成器与 Android Gradle 在同一次构建中接收同一个值。
+// 注入；OpenAPI 生成器在同一次构建中接收同一个值。安卓子系统（subsystem/lunar_android）
+// 使用同一版本号格式，由它自己的 build.ps1 注入 Gradle。
 //
 // 未注入时使用合法占位值，保证 go test / go run 仍可启动。
 package version
@@ -37,7 +38,7 @@ func Scheme() string { return scheme }
 // Tag 返回更新器使用的 tag，如 v26.1122.1230。
 func Tag() string { return "v" + buildVersion }
 
-// Code 返回 Android 使用的整数版本号。
+// Code 返回按版本号换算的整数版本号（与安卓 versionCode 同一算法）。
 //
 // 计算方式：yy*10_000_000 + 当年第几天*10_000 + hhmm。
 // 该值在 2000-2099 年内单调递增，且远小于 Android versionCode 的 32 位上限。

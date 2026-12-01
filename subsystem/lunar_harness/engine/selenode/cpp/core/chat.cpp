@@ -1147,8 +1147,12 @@ static int32_t generate_spec(Handle * h, llama_sampler * main_sampler,
         }
 
         const llama_pos sync_pos = n_past + accepted;
-        llama_memory_seq_rm(llama_get_memory(h->ctx), 0, sync_pos, -1);
-        llama_memory_seq_rm(llama_get_memory(h->draft_ctx), 0, sync_pos, -1);
+        // 回退失败说明主 / 草稿模型无法丢弃被拒绝的草稿，继续解码会污染 KV。
+        if (!llama_memory_seq_rm(llama_get_memory(h->ctx), 0, sync_pos, -1) ||
+            !llama_memory_seq_rm(llama_get_memory(h->draft_ctx), 0, sync_pos, -1)) {
+            set_error("投机: KV 回退失败");
+            return HT_ERR_BACKEND;
+        }
 
         if (have_correction && correction != LLAMA_TOKEN_NULL &&
             !llama_vocab_is_eog(vocab, correction)) {
@@ -1432,7 +1436,10 @@ static int32_t generate_spec_mtp(Handle * h, llama_sampler * main_sampler,
 
         // 保留 [sampled, 已接受草稿] 的 KV，丢掉被拒绝的草稿位置。
         n_past += 1 + accepted;
-        llama_memory_seq_rm(llama_get_memory(h->ctx), 0, n_past, -1);
+        if (!llama_memory_seq_rm(llama_get_memory(h->ctx), 0, n_past, -1)) {
+            set_error("投机: KV 回退失败");
+            return HT_ERR_BACKEND;
+        }
         if (kv_tokens != nullptr) {
             kv_tokens->push_back(sampled);
             for (int32_t i = 0; i < accepted; ++i) {
@@ -1712,6 +1719,12 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     // 投机与语法链都要求 CPU 全量 logits；懒语法在触发前本身不生效，
     // 因此带工具时也可以让 MTP 继续加速。图片只影响预填充，不阻碍投机。
     bool spec_active = h->draft_ctx != nullptr && h->params.spec_draft_max > 0;
+    // 混合 / 循环架构的主模型靠逐 token 状态快照回退被拒绝的草稿；快照数量
+    // 不足时投机验证无法回退，直接关闭投机比污染 KV 更安全。
+    if (spec_active && !h->kv_can_trim_tail &&
+        llama_n_rs_seq(h->ctx) < static_cast<uint32_t>(h->params.spec_draft_max)) {
+        spec_active = false;
+    }
 
     llama_sampler * sampler = nullptr;
     bool backend_sampling = false;
@@ -1814,39 +1827,65 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
     }
     if (cache_on) {
         size_t common = 0;
+        size_t stored = 0;   // 现有序列（现场或快照）的键数
+        bool from_live = false;
+        bool candidate = false;
         if (kv_cache.active_key() == cache_key) {
-            // 现场 seq 仍在：零拷贝续算。
-            common = ht::common_prefix_len(kv_cache.active_keys(), prompt_keys);
-            prefix_ready = true;
-            ht::kv_note_live_hit();
+            stored    = kv_cache.active_keys().size();
+            common    = ht::common_prefix_len(kv_cache.active_keys(), prompt_keys);
+            from_live = true;
+            candidate = common > 0;
         } else if (cache_keep &&
-                   kv_cache.restore(h->ctx, cache_key, prompt_keys, common)) {
-            // restore 内部已先 peek 公共前缀：太短就不搬运，交由下面全量 prefill。
-            prefix_ready = true;
+                   kv_cache.restore(h->ctx, cache_key, prompt_keys, common, &stored,
+                                    /*extend_only=*/!h->kv_can_trim_tail)) {
+            candidate = true;
         }
-        if (prefix_ready) {
-            // 全量命中时要重算最后一个键，否则本次请求没有可用 logits：
-            // 文本退 1 位，图片退整块（从图片起点重新解码）。
-            if (common > 0 && common == prompt_keys.size()) {
-                --common;
+        // 混合 / 循环架构（如 qwen35 的 SSM 层）没有逐 token 的 KV，序列无法
+        // 从尾部回退。此时只有新提示词完整覆盖现有序列、并且还有新增内容，
+        // 才能不裁剪直接续算；其余情况必须整段重算。
+        if (candidate && !h->kv_can_trim_tail &&
+            (common < stored || prompt_keys.size() <= stored)) {
+            candidate = false;
+        }
+        if (candidate) {
+            size_t keep = common;
+            if (h->kv_can_trim_tail) {
+                // 全量命中时要重算最后一个键，否则本次请求没有可用 logits：
+                // 文本退 1 位，图片退整块（从图片起点重新解码）。
+                if (keep > 0 && keep == prompt_keys.size()) {
+                    --keep;
+                }
+            } else {
+                keep = stored;
             }
             llama_pos pos = 0;
-            for (size_t i = 0; i < common; ++i) {
+            for (size_t i = 0; i < keep; ++i) {
                 pos += prompt_keys[i].n_pos;
             }
-            if (common == 0) {
-                prefix_ready = false;
-            } else {
-                llama_memory_seq_rm(llama_get_memory(h->ctx), 0, pos, -1);
+            // 只有能裁剪尾部时才需要移除公共前缀之后的内容；循环架构走
+            // 「完整覆盖」分支，原序列本身就是新提示词的前缀，无需裁剪。
+            bool kv_ok = true;
+            if (h->kv_can_trim_tail) {
+                kv_ok = llama_memory_seq_rm(llama_get_memory(h->ctx), 0, pos, -1);
+            }
+            if (keep > 0 && kv_ok) {
                 n_past        = pos;
                 cached_tokens = static_cast<size_t>(pos);
+                prefix_ready  = true;
                 // 裁剪后 seq 0 只剩公共前缀：活动声明同步收缩，避免中途失败时
                 // 声明比实际 KV 更长。
                 kv_cache.set_active(
                     cache_key,
                     std::vector<ht::KvKey>(prompt_keys.begin(),
-                                           prompt_keys.begin() + common),
+                                           prompt_keys.begin() + keep),
                     cache_tier);
+                if (from_live) {
+                    ht::kv_note_live_hit();
+                }
+            } else if (!kv_ok) {
+                // 现场 seq 与当前上下文不兼容（快照/裁剪失败）：丢掉快照并整段
+                // 重算，避免后续请求反复撞上同一份坏状态。
+                kv_cache.drop(cache_key);
             }
         }
     }
@@ -2077,6 +2116,9 @@ int32_t chat_impl(Handle * h, const char * req_json, ht_stream_cb cb,
         out["reasoning"] = result_reasoning;
     }
     out["text"] = result_text;
+    // 混合 / 循环架构没有逐 token 的 KV，调用方需要把历史按纯追加拼装
+    // （保留思考段、不回改已生成内容），下一轮才能从快照末尾直接续算。
+    out["append_only"] = !h->kv_can_trim_tail;
     if (!ignored.empty()) {
         out["ignored"] = ignored;
     }

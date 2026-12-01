@@ -45,7 +45,8 @@ func (role *DialogueRole) speakAssistantText(content string) {
 		return
 	}
 	audio := synthesizeSpeechFor(role.Persona, cleanTextForTTS(content))
-	assistantTextPushHook("text", content, audio, true)
+	// 中间正文同样属于当前人格：Sender 为空会被前端当成默认人格月华。
+	assistantTextPushHook(fastAckSender(role.Persona), "text", content, audio, true)
 }
 
 func (role *DialogueRole) fail(err error) {
@@ -102,6 +103,33 @@ func historyReply(persona, text string) PostMessage {
 		return PostMessage{Role: RoleAssistant}
 	}
 	return PostMessage{Role: RoleAssistant, Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body)}
+}
+
+// contextOnlyMessage 标记只服务于模型上下文的记录：可进入纯追加历史，
+// 但不进入持久化缓存与记忆归档。
+func contextOnlyMessage(message PostMessage) PostMessage {
+	message.ContextOnly = true
+	return message
+}
+
+// appendOnlyReply 纯追加模型的已生成段：正文、思考与工具调用原样保留。
+//
+// 不改写角色、不加说话人前缀、不剥思考——下一轮模板会按 reasoning_content
+// 重建同一段 token，提示词才能是上一轮序列的严格延长。
+func appendOnlyReply(message AssistantMessage) PostMessage {
+	return PostMessage{
+		Role:             RoleAssistant,
+		Content:          message.Content,
+		ReasoningContent: message.Reasoning,
+		ToolCalls:        append([]ToolCallItem(nil), message.ToolCalls...),
+	}
+}
+
+func (role *DialogueRole) replyMessage(message AssistantMessage) PostMessage {
+	if role.AppendOnly {
+		return appendOnlyReply(message)
+	}
+	return messageFromAssistant(role.Persona, message)
 }
 
 // messageFromAssistant 把助手消息转成历史记录（清洗 + 前缀 + 工具调用）。

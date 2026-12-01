@@ -5,6 +5,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/websocket"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"encoding/json"
 	"fmt"
 	"math/rand"
@@ -232,6 +233,12 @@ func LTPRemoteCallHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 指令来源：LTPX 工具挂在琉璃名下，缺省按她记；调用方显式给出时原样透传。
+	sender := strings.TrimSpace(req.Sender)
+	if sender == "" {
+		sender = agentinfo.SpeakerCrystal
+	}
+
 	// 前端包工具：广播给前端，前端负责打开对应包页面并投递执行（tool 传实际目标工具名便于前端复用同包页面）
 	msg, _ := json.Marshal(map[string]any{
 		"type":       "ltpx_call",
@@ -239,9 +246,10 @@ func LTPRemoteCallHandler(w http.ResponseWriter, r *http.Request) {
 		"tool":       targetTool,
 		"app_id":     appID,
 		"arguments":  req.Arguments,
+		"sender":     sender,
 	})
 	argsJSON, _ := json.Marshal(req.Arguments)
-	logger.Info("CrystalAstral", "月华调用 LTPX 工具 → %s (app=%s, request_id=%s)\n请求参数: %s", targetTool, appID, requestID, string(argsJSON))
+	logger.Info("CrystalAstral", "%s调用 LTPX 工具 → %s (app=%s, request_id=%s)\n请求参数: %s", sender, targetTool, appID, requestID, string(argsJSON))
 	// 异步受理：立即返回 request_id，实际派发在后台 goroutine 完成。
 	// 琉璃前端可能已被用户关闭（LTPX 功能依托前端执行），派发前经前端守护唤起并等待
 	// 重新就绪，但等待有硬上限（frontendReviveTimeout）：就绪仍失败则立刻回执失败，

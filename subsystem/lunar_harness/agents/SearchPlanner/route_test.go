@@ -44,6 +44,12 @@ func TestDecisionFromToolCall(t *testing.T) {
 			query:    "明天",
 		},
 		{
+			name:     "天气管线允许空检索词",
+			args:     `{"pipeline":"weather","query":"","args":{"city":"北京"},"confidence":0.9}`,
+			pipeline: PipelineWeather,
+			query:    "",
+		},
+		{
 			name:     "缺省把握视为可信",
 			args:     `{"pipeline":"weather","query":"杭州","args":{"city":"杭州"}}`,
 			pipeline: PipelineWeather,
@@ -58,7 +64,7 @@ func TestDecisionFromToolCall(t *testing.T) {
 		if decision.Pipeline != c.pipeline {
 			t.Fatalf("%s 管线应为 %s，实得 %s", c.name, c.pipeline, decision.Pipeline)
 		}
-		if c.query != "" && decision.Query != c.query {
+		if decision.Query != c.query {
 			t.Fatalf("%s 检索词应为 %q，实得 %q", c.name, c.query, decision.Query)
 		}
 	}

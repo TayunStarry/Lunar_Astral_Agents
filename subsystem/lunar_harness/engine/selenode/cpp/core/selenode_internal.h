@@ -144,6 +144,9 @@ struct ht_handle {
     // 跨请求、跨模型切换的上下文快照；卸载时寄存到全局注册表。
     ht::KvPrefixCache kv_prefix_cache;
     std::string       kv_fingerprint;
+    // 混合 / 循环架构（如 qwen35 的 SSM 层）没有逐 token 的 KV，序列不能回退到
+    // 任意位置；为 false 时前缀复用只允许「新提示词完整覆盖现有序列」的续算。
+    bool kv_can_trim_tail = true;
 
     std::mutex        mu;
     std::atomic<bool> cancel{false};

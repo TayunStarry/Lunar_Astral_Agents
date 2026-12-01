@@ -66,8 +66,9 @@ func decisionFromToolCall(call agentbase.ToolCall) (Decision, error) {
 	}
 
 	decision.Query = strings.Trim(strings.TrimSpace(decision.Query), "\"“”「」")
-	if decision.Query == "" {
-		logger.Warn("CrystalAstral", "路由工具未给出 query，将按用户指令检索")
+	// 只有依赖检索词的管线才需要 query；天气等管线空 query 属正常，不回落用户指令
+	if decision.Query == "" && pipelineNeedsQuery(decision.Pipeline) {
+		logger.Warn("CrystalAstral", "检索管线未给出 query，将按用户指令检索")
 	}
 	if runes := []rune(decision.Query); len(runes) > routeQueryMaxRunes {
 		decision.Query = strings.TrimSpace(string(runes[:routeQueryMaxRunes]))
@@ -83,6 +84,16 @@ func knownPipeline(id string) bool {
 		}
 	}
 	return false
+}
+
+// pipelineNeedsQuery 判断管线是否必须给出 query；未知管线按检索管线的要求处理。
+func pipelineNeedsQuery(id string) bool {
+	for _, pipeline := range routePipelines {
+		if pipeline.ID == id {
+			return pipeline.NeedsQuery
+		}
+	}
+	return true
 }
 
 // decisionConfidence 未给出把握时按「可信」处理

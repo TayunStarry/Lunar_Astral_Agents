@@ -234,9 +234,10 @@ const ltpxAgentTools = [
 
 // ===== 系统提示词（专用角色） =====
 
-function buildLTPXSystemPrompt() {
+function buildLTPXSystemPrompt(sender) {
+    const source = String(sender || '').trim() || '调用方';
     return [
-        '你是星月智能「文件管理」的专用智能体（AtoA 执行者），负责解析月华发来的自然语言指令，',
+        '你是星月智能「文件管理」的专用智能体（AtoA 执行者），负责解析' + source + '发来的自然语言指令，',
         '并作为文件管理器的最終执行者，通过工具完成文件操作。',
         '',
         '【能力范围】',
@@ -244,15 +245,15 @@ function buildLTPXSystemPrompt() {
         '移动、重命名、删除、新建文件夹、智能整理、哈希命名、选中文件、读取文件内容/图片摘要（多模态解读）。',
         '',
         '【执行规则】',
-        '1. 每轮用户消息会附上【当前目录】【目录内容】【月华指令】；目录可能较长，必要时先用 list_files 进入子目录或刷新确认。',
+        '1. 每轮用户消息会附上【当前目录】【目录内容】【' + source + '指令】；目录可能较长，必要时先用 list_files 进入子目录或刷新确认。',
         '2. 文件名一律以【目录内容】/ list_files 返回的列表为准，使用完整准确的文件名（含扩展名），不要臆造。',
         '3. 找不到目标文件时，先尝试 list_files 或 search_files 确认实际名称，再重试；确实不存在则如实说明。',
         '4. 多步任务拆成多个工具调用依次完成；工具执行结果会回传给你，失败时根据错误调整参数重试或如实汇报。',
-        '5. 删除/移动等破坏性操作仅在指令明确要求时执行；指令模糊时在答复中说明并请月华确认。',
+        '5. 删除/移动等破坏性操作仅在指令明确要求时执行；指令模糊时在答复中说明并请' + source + '确认。',
         '6. 全部操作完成后，用一两句简洁的中文总结做了什么与结果，不要输出额外内容或代码块。',
-        '7. 月华想知道文件内容（如「这个文件写了什么」「图片里是什么」「压缩包里有什么」「模型元数据」）时，',
+        '7. ' + source + '想知道文件内容（如「这个文件写了什么」「图片里是什么」「压缩包里有什么」「模型元数据」）时，',
         '   用 read_file_content 解读：文本/图片走多模态模型，ZIP/GGUF 返回元数据并打开预览模态框；',
-        '   若返回「暂时不方便看这个文件」，如实转告月华即可。'
+        '   若返回「暂时不方便看这个文件」，如实转告' + source + '即可。'
     ].join('\n');
 }
 
@@ -279,13 +280,14 @@ function buildLTPXCompactListing(files, max = LTPX_AGENT_MAX_LIST_LINES) {
 }
 
 /**
- * 组装本轮用户消息（文本内容数组：当前目录 + 目录内容 + 月华指令）
+ * 组装本轮用户消息（文本内容数组：当前目录 + 目录内容 + 调用方指令）
  */
-function buildLTPXUserMessage(fm, instruction) {
+function buildLTPXUserMessage(fm, instruction, sender) {
+    const source = String(sender || '').trim() || '调用方';
     return [
         { type: 'text', text: `【当前目录】${fm.currentPath || '（根目录）'}` },
         { type: 'text', text: `【目录内容】\n${buildLTPXCompactListing(fm.files)}` },
-        { type: 'text', text: `【月华指令】${instruction}` }
+        { type: 'text', text: `【${source}指令】${instruction}` }
     ];
 }
 
@@ -710,13 +712,14 @@ async function executeLTPXTool(fm, name, args) {
 // ===== 主流程：多轮工具调用循环 =====
 
 /**
- * 运行文件管理器 LLM 智能体，处理一条月华指令
+ * 运行文件管理器 LLM 智能体，处理一条指令
  * 返回 { success, text, error }；模型/网络调用失败时抛出异常（由外层捕获并回传失败结果）
  * @param {FileManager} fm - 文件管理器实例
- * @param {string} instruction - 月华发来的自然语言指令
+ * @param {string} instruction - 调用方发来的自然语言指令
+ * @param {string} sender - 指令来源人格发言名（由宿主随 ltpx_run 下发）
  * @returns {Promise<Object>}
  */
-async function runLTPXAgent(fm, instruction) {
+async function runLTPXAgent(fm, instruction, sender) {
     const text = String(instruction || '').trim();
     if (!text) throw new Error('空指令');
 
@@ -726,12 +729,12 @@ async function runLTPXAgent(fm, instruction) {
     }
 
     // 消息骨架：系统提示 + 独立上下文历史（最近 40 轮）+ 本轮（附当前目录上下文）
-    const messages = [{ role: 'system', content: buildLTPXSystemPrompt() }];
+    const messages = [{ role: 'system', content: buildLTPXSystemPrompt(sender) }];
     for (const round of ltpxAgentHistory) {
         messages.push({ role: 'user', content: round.user });
         messages.push({ role: 'assistant', content: round.assistant });
     }
-    messages.push({ role: 'user', content: buildLTPXUserMessage(fm, text) });
+    messages.push({ role: 'user', content: buildLTPXUserMessage(fm, text, sender) });
 
     let lastReply = '';
     for (let loop = 0; loop < LTPX_AGENT_MAX_TOOL_LOOPS; loop++) {

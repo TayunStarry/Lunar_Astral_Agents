@@ -261,9 +261,11 @@ window.addEventListener('message', async (event) => {
     if (!data || typeof data !== 'object' || data.type !== 'ltpx_run') return;
 
     const instruction = (data.arguments || {}).instruction || '';
+    // 指令来源随 ltpx_run 下发，缺省按「调用方」标注
+    const sender = String(data.sender || '').trim() || '调用方';
     clearStepPanel();
     try {
-        const result = await runCSAgent(instruction, (step) => appendStep(step.kind, step.text));
+        const result = await runCSAgent(instruction, sender, (step) => appendStep(step.kind, step.text));
         postLTPXResult(data.request_id, result.success, result.text, result.error);
     } catch (e) {
         console.error('LTPX AtoA 执行失败:', e);

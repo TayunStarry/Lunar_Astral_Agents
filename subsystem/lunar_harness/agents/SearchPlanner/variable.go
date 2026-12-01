@@ -31,9 +31,11 @@ var routePipelines = []routePipeline{
 	{
 		ID:          PipelineSearch,
 		Description: "联网检索：查资料、新闻、百科、网页内容或任何实时信息",
+		NeedsQuery:  true,
 	},
 	{
 		ID:          PipelineWeather,
 		Description: "天气查询：当前天气、气温、降水、预报、空气质量",
+		NeedsQuery:  false,
 	},
 }

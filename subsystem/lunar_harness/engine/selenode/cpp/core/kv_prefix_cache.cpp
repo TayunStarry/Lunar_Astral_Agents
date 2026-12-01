@@ -163,8 +163,12 @@ bool KvPrefixCache::flush_active(llama_context * ctx) {
 
 bool KvPrefixCache::restore(llama_context * ctx, const std::string & key,
                             const std::vector<KvKey> & prompt,
-                            size_t & common_out) {
+                            size_t & common_out, size_t * stored_len_out,
+                            bool extend_only) {
     common_out = 0;
+    if (stored_len_out != nullptr) {
+        *stored_len_out = 0;
+    }
     if (!enabled() || ctx == nullptr || key.empty()) {
         return false;
     }
@@ -173,10 +177,21 @@ bool KvPrefixCache::restore(llama_context * ctx, const std::string & key,
         g_stats.skip_missing.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    if (stored_len_out != nullptr) {
+        *stored_len_out = it->second.keys.size();
+    }
 
     // 先 peek 算公共前缀，再决定是否整份搬运：恢复要把存量长度的 KV 全部
     // H2D 拷一遍，公共前缀太短时不如直接重算。
     const size_t common = common_prefix_len(it->second.keys, prompt);
+    common_out = common;
+    // 混合 / 循环架构的状态不能从尾部回退：只有 prompt 完整覆盖整份快照、
+    // 并且还有新增内容时，恢复后才可以不裁剪直接续算。
+    if (extend_only &&
+        (common < it->second.keys.size() || prompt.size() <= it->second.keys.size())) {
+        g_stats.skip_short.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
     llama_pos common_pos = 0;
     for (size_t i = 0; i < common; ++i) {
         common_pos += prompt[i].n_pos;
@@ -206,7 +221,6 @@ bool KvPrefixCache::restore(llama_context * ctx, const std::string & key,
     g_stats.restored.fetch_add(1, std::memory_order_relaxed);
     g_stats.restored_bytes.fetch_add(
         static_cast<int64_t>(it->second.state.size()), std::memory_order_relaxed);
-    common_out = common;
     return true;
 }
 

@@ -72,7 +72,7 @@ func TestSidebarListsMergedAccess(t *testing.T) {
 	m := newAppModel()
 	m.width, m.height = 120, 40
 	nav := ansi.Strip(strings.Join(m.navLines(26, 30), "\n"))
-	for _, want := range []string{"共享与前端", "[2]"} {
+	for _, want := range []string{"交流窗口", "[2]"} {
 		if !strings.Contains(nav, want) {
 			t.Fatalf("左侧目录缺少 %q:\n%s", want, nav)
 		}
