@@ -1,17 +1,29 @@
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import org.gradle.testing.jacoco.tasks.JacocoReport
 
 plugins {
     id("com.android.application")
+    jacoco
 }
 
-// APK 内置的是原生界面实际会用到的本地资源（头像图标 / 壁纸 / 悬浮窗图集），
-// 不再同步网页聊天页与人物渲染脚本：安卓端消息界面已改为纯原生实现。
-val lunarRoot = rootProject.projectDir.parentFile
+// 单元测试覆盖率：build.ps1 -Mode test 会执行 jacocoTestReport。
+// 无测试用例时不会产生 .exec 执行数据，报告任务自动跳过。
+jacoco {
+    toolVersion = "0.8.13"
+}
+
+// APK 内置的是原生界面实际会用到的本地资源（头像图标 / 壁纸 / 悬浮窗图集）。
+// 这些资源由 Harness 与安卓共用，统一维护在 subsystem/lunar_harness/assets，
+// 本工程只读引用，避免同一份资源在两处各存一份而失同步。
+val lunarRoot = rootProject.projectDir.parentFile.resolve("lunar_harness")
+require(lunarRoot.resolve("assets").isDirectory) {
+    "未找到 Harness 共享资源目录: ${lunarRoot.resolve("assets")}（subsystem/lunar_android 需与 subsystem/lunar_harness 同仓库）"
+}
 
 // 版本号：build.ps1 通过 -PappVersionName 传入同一次构建的值；
-// 单独执行 Gradle 时按当前编译时间生成，不再依赖任何写死的版本文件。
+// 单独执行 Gradle 时按当前编译时间生成。
 val appVersionName = (findProperty("appVersionName") as String?)
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
@@ -47,6 +59,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+        }
+        debug {
+            // 单元测试覆盖率采集（JaCoCo）；只影响测试执行，不改变 APK 运行行为
+            enableUnitTestCoverage = true
         }
     }
 
@@ -85,4 +101,30 @@ val syncWebUI = tasks.register<Sync>("syncWebUI") {
 
 tasks.named("preBuild") {
     dependsOn(syncWebUI)
+}
+
+// 单元测试覆盖率报告：读取 testDebugUnitTest 的执行数据，输出 XML/HTML。
+tasks.register<JacocoReport>("jacocoTestReport") {
+    group = "verification"
+    description = "生成 JVM 单元测试覆盖率报告"
+    dependsOn("testDebugUnitTest")
+
+    val execData = fileTree(layout.buildDirectory) {
+        include("outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec")
+    }
+    executionData.setFrom(execData)
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory) {
+            include("intermediates/javac/debug/**/classes/**")
+            exclude("**/R.class", "**/R$*.class", "**/BuildConfig.*", "**/Manifest*.*")
+        }
+    )
+    sourceDirectories.setFrom(files("src/main/java"))
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+        csv.required.set(false)
+    }
+    // 没有测试用例时 Gradle 不生成 .exec，直接跳过而不是让构建失败
+    onlyIf { execData.files.any { it.exists() } }
 }
