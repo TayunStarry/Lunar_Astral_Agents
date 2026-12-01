@@ -2,35 +2,63 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
-// defaultConfigPath 返回可执行文件同目录下的默认配置路径
-func defaultConfigPath() string {
+// defaultConfigPath 返回统一配置目录下的 launcher.yaml。
+// 可执行文件可能位于仓库任意层级（源码目录或仓库根目录），这里从可执行文件
+// 所在目录逐级向上查找，直到找到包含 local_data/config/launcher.yaml 的仓库根。
+func defaultConfigPath() (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return DefaultConfigName
+		return "", fmt.Errorf("定位可执行文件失败: %w", err)
 	}
-	return filepath.Join(filepath.Dir(exe), DefaultConfigName)
+	start := filepath.Dir(exe)
+
+	dir := start
+	for {
+		candidate := filepath.Join(dir, filepath.FromSlash(ConfigRelDir), ConfigFileName)
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			return candidate, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return "", fmt.Errorf("未找到统一配置 %s（从 %s 逐级向上查找 %s）", ConfigFileName, start, ConfigRelDir)
 }
 
-// loadConfig 读取并解析配置文件；等待区间缺省时回落到默认值
+// configBaseDir 返回启动项相对路径的基准目录。
+// 统一配置目录 local_data/config 的上一级即仓库根目录；自定义 -config 路径
+// 位于别处时，以配置文件所在目录为基准。
+func configBaseDir(configPath string) string {
+	dir := filepath.Dir(configPath)
+	if filepath.Base(dir) == "config" && filepath.Base(filepath.Dir(dir)) == "local_data" {
+		return filepath.Dir(filepath.Dir(dir))
+	}
+	return dir
+}
+
+// loadConfig 读取并解析 YAML 配置；等待区间缺省时回落到默认值
 func loadConfig(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("读取配置失败: %w", err)
 	}
-	// 兼容 Windows 记事本 / PowerShell 5.1 写出的 UTF-8 BOM，否则 JSON 解析会因首字节报错
+	// 兼容 Windows 记事本 / PowerShell 5.1 写出的 UTF-8 BOM
 	data = bytes.TrimPrefix(data, utf8BOM)
 
 	cfg := &Config{}
-	dec := json.NewDecoder(bytes.NewReader(data))
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	// 拼错字段名时直接报错，避免配置静默失效
-	dec.DisallowUnknownFields()
+	dec.KnownFields(true)
 	if err := dec.Decode(cfg); err != nil {
 		return nil, fmt.Errorf("解析配置失败: %w", err)
 	}
@@ -56,7 +84,7 @@ func loadSequence(configPath string) (*Config, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	items, err := resolveItems(cfg.Items, filepath.Dir(configPath))
+	items, err := resolveItems(cfg.Items, configBaseDir(configPath))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -64,7 +92,7 @@ func loadSequence(configPath string) (*Config, []string, error) {
 }
 
 // resolveItems 校验并规范化启动项：展开环境变量、补全相对路径、检查扩展名与文件是否存在
-func resolveItems(items []string, configDir string) ([]string, error) {
+func resolveItems(items []string, baseDir string) ([]string, error) {
 	if len(items) == 0 {
 		return nil, fmt.Errorf("配置中 items 为空，至少需要一个 exe / bat / cmd / ps1 路径")
 	}
@@ -77,7 +105,7 @@ func resolveItems(items []string, configDir string) ([]string, error) {
 			return nil, fmt.Errorf("items[%d] 为空", i)
 		}
 		if !filepath.IsAbs(item) {
-			item = filepath.Join(configDir, item)
+			item = filepath.Join(baseDir, item)
 		}
 		item = filepath.Clean(item)
 

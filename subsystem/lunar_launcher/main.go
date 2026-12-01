@@ -9,16 +9,20 @@ import (
 	"time"
 )
 
-// main 入口：RunSequentially [-config <配置文件>] [-dry-run]
+// main 入口：Lunar_Launcher [-config <配置文件>] [-dry-run]
 func main() {
 	initConsole()
-	configPath := flag.String("config", "", "配置文件路径（缺省为可执行文件同目录的 "+DefaultConfigName+"）")
+	configPath := flag.String("config", "", "配置文件路径（缺省为统一配置目录 "+ConfigRelDir+"/"+ConfigFileName+"）")
 	dryRun := flag.Bool("dry-run", false, "只打印启动计划与等待时长，不真正启动")
 	flag.Parse()
 
 	path := *configPath
 	if path == "" {
-		path = defaultConfigPath()
+		var err error
+		path, err = defaultConfigPath()
+		if err != nil {
+			fail("%v", err)
+		}
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {

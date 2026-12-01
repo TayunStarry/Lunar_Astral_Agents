@@ -4,10 +4,13 @@ package main
 
 const (
 	// AppName 控制台输出中显示的程序名
-	AppName = "依律执行 RunSequentially"
+	AppName = "月枢启动器 Lunar Launcher"
 
-	// DefaultConfigName 默认配置文件名（位于可执行文件同目录）
-	DefaultConfigName = "run_sequentially.json"
+	// ConfigRelDir 统一配置目录（相对仓库根目录）
+	ConfigRelDir = "local_data/config"
+
+	// ConfigFileName 唯一配置源文件名（位于统一配置目录）
+	ConfigFileName = "launcher.yaml"
 
 	// DefaultMinDelaySeconds 相邻两次启动之间的随机等待下限（秒）
 	DefaultMinDelaySeconds = 5

@@ -21,8 +21,8 @@ func writeTestFile(t *testing.T, path, content string) {
 func TestLoadSequenceDefaultsAndRelativePath(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, filepath.Join(dir, "boot.exe"), "")
-	cfgPath := filepath.Join(dir, "cfg.json")
-	writeTestFile(t, cfgPath, `{"items":["boot.exe"]}`)
+	cfgPath := filepath.Join(dir, "launcher.yaml")
+	writeTestFile(t, cfgPath, "items:\n  - boot.exe\n")
 
 	cfg, items, err := loadSequence(cfgPath)
 	if err != nil {
@@ -38,8 +38,8 @@ func TestLoadSequenceDefaultsAndRelativePath(t *testing.T) {
 }
 
 func TestLoadConfigOverridesDelay(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "cfg.json")
-	writeTestFile(t, cfgPath, `{"min_delay_seconds":2,"max_delay_seconds":4,"items":[]}`)
+	cfgPath := filepath.Join(t.TempDir(), "launcher.yaml")
+	writeTestFile(t, cfgPath, "min_delay_seconds: 2\nmax_delay_seconds: 4\nitems: []\n")
 
 	cfg, err := loadConfig(cfgPath)
 	if err != nil {
@@ -51,8 +51,8 @@ func TestLoadConfigOverridesDelay(t *testing.T) {
 }
 
 func TestLoadConfigAcceptsUTF8BOM(t *testing.T) {
-	cfgPath := filepath.Join(t.TempDir(), "bom.json")
-	writeTestFile(t, cfgPath, "\uFEFF"+`{"items":[]}`)
+	cfgPath := filepath.Join(t.TempDir(), "bom.yaml")
+	writeTestFile(t, cfgPath, "\uFEFF"+"items: []\n")
 
 	if _, err := loadConfig(cfgPath); err != nil {
 		t.Fatalf("带 BOM 的配置应能解析: %v", err)
@@ -66,19 +66,33 @@ func TestLoadConfigErrors(t *testing.T) {
 		content string
 		want    string
 	}{
-		{"未知字段", `{"items":[],"typo":1}`, "解析配置失败"},
-		{"下限大于上限", `{"min_delay_seconds":20,"max_delay_seconds":5,"items":[]}`, "等待下限不能大于上限"},
-		{"负数等待", `{"min_delay_seconds":-1,"max_delay_seconds":5,"items":[]}`, "等待时间不能为负数"},
+		{"未知字段", "items: []\ntypo: 1\n", "解析配置失败"},
+		{"下限大于上限", "min_delay_seconds: 20\nmax_delay_seconds: 5\nitems: []\n", "等待下限不能大于上限"},
+		{"负数等待", "min_delay_seconds: -1\nmax_delay_seconds: 5\nitems: []\n", "等待时间不能为负数"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			cfgPath := filepath.Join(dir, c.name+".json")
+			cfgPath := filepath.Join(dir, c.name+".yaml")
 			writeTestFile(t, cfgPath, c.content)
 			_, err := loadConfig(cfgPath)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("期望错误包含 %q，实际: %v", c.want, err)
 			}
 		})
+	}
+}
+
+// TestConfigBaseDir 统一配置目录下的启动项相对仓库根目录解析
+func TestConfigBaseDir(t *testing.T) {
+	root := filepath.Join(string(filepath.Separator), "repo")
+	unified := filepath.Join(root, "local_data", "config", ConfigFileName)
+	if got := configBaseDir(unified); got != root {
+		t.Errorf("统一配置应相对仓库根目录: got %s want %s", got, root)
+	}
+
+	custom := filepath.Join(root, "custom", ConfigFileName)
+	if got := configBaseDir(custom); got != filepath.Dir(custom) {
+		t.Errorf("自定义配置应相对配置文件目录: got %s want %s", got, filepath.Dir(custom))
 	}
 }
 

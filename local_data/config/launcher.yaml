@@ -1,0 +1,15 @@
+# 星月智能 · 月枢启动器配置
+# 本文件是启动器的唯一配置源，位于仓库统一配置目录 local_data/config。
+# 启动器从可执行文件所在目录逐级向上查找本文件。
+
+schema: 1
+
+# 相邻启动项之间的随机等待区间（秒）
+min_delay_seconds: 5
+max_delay_seconds: 15
+
+# 按顺序启动的程序 / 脚本；相对路径以仓库根目录（local_data 的上一级）为基准
+items:
+  - 'D:\Trae CN\Trae CN.exe'
+  - 'D:\NapCat.Shell.Windows.OneKey\NapCat.41785.Shell\napcat.bat'
+  - 'Lunar_Harness.exe'
