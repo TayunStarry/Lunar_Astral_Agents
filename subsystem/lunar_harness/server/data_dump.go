@@ -126,7 +126,7 @@ func dumpLogs() (DataDumpResponse, error) {
 // 为什么单独一条：实况轮次（每轮的角色 / 输出全文 / 工具调用序列 / 时长）
 // 是**独一份**的运行时资料，任何日志通道都不覆盖——
 //   - 原始日志只有一行行启动与工具文本，没有"轮次"结构；
-//   - 月华日志是思维链运行输出，与模型调用轮次没有一一对应关系；
+//   - 月华日志是人格层运行输出，与模型调用轮次没有一一对应关系；
 //   - `/debug/dump/context` 导出的是**给模型看的 messages（输入）**，
 //     不含工具调用顺序与耗时。
 //
@@ -151,15 +151,13 @@ func dumpTranscript() (DataDumpResponse, error) {
 
 // dumpContext 导出 Go 智能体上下文/状态为 JSON。
 //
-// agent 取值来自 protocol/agentdump 的注册表：dialogue（对话者与主上下文）、web_search、
-// bilibili、desktop、dialogue_bridging、mutual_forum 等。旧目标 core / lunar 作为兼容
-// 别名映射到 dialogue（保留一个发布周期，待调用方与文档全部迁移后移除）。
+// agent 取值来自 protocol/agentdump 的注册表：lunar（月华人格 + 双人格共享上下文）、
+// dialogue_bridging、mutual_forum 等；空值按 lunar 处理。
 // includeImages 为真时保留图片原始 base64（体积很大，仅深度排查用）。
 func dumpContext(agent string, includeImages bool) (DataDumpResponse, error) {
 	agent = strings.TrimSpace(agent)
-	switch agent {
-	case "", "core", "lunar":
-		agent = "dialogue"
+	if agent == "" {
+		agent = "lunar"
 	}
 
 	content, err := agentdump.Export(agent, includeImages)

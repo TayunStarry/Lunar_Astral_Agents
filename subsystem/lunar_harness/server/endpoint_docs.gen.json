@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1201.2319",
+    "version": "26.1205.2325",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -18,17 +18,6 @@
     "variable.go"
   ],
   "paths": {
-    "/": {
-      "get": {
-        "summary": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
-        "description": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/agent/audio/alignments": {
       "post": {
         "summary": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
@@ -148,8 +137,8 @@
     },
     "/agent/music/generations": {
       "post": {
-        "summary": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）",
-        "description": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）",
+        "summary": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
+        "description": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
         "operationId": "selenodeapi.MusicHandler",
         "x-handler": "selenodeapi.MusicHandler",
         "responses": {
@@ -217,17 +206,6 @@
         "description": "扫描包目录",
         "operationId": "ltpxhost.ScanPackagesHandler",
         "x-handler": "ltpxhost.ScanPackagesHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/assets/": {
-      "get": {
-        "summary": "前端公共资源（共享 ES Module / 第三方依赖 / 渲染引擎，内嵌 assets 资源）",
-        "description": "前端公共资源（共享 ES Module / 第三方依赖 / 渲染引擎，内嵌 assets 资源）",
         "responses": {
           "200": {
             "description": "成功"
@@ -427,8 +405,8 @@
     },
     "/broadcaster/synthesize": {
       "post": {
-        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
-        "description": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "summary": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
+        "description": "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）",
         "operationId": "broadcaster.SynthesizeHandler",
         "x-handler": "broadcaster.SynthesizeHandler",
         "responses": {
@@ -608,17 +586,6 @@
         "description": "列出文件夹中的图片文件",
         "operationId": "media.ListImagesHandler",
         "x-handler": "media.ListImagesHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/database-ui/": {
-      "get": {
-        "summary": "数据库管理静态前端（内嵌 clients/database 资源，由前端群聊入口打开）",
-        "description": "数据库管理静态前端（内嵌 clients/database 资源，由前端群聊入口打开）",
         "responses": {
           "200": {
             "description": "成功"
@@ -816,17 +783,6 @@
         }
       }
     },
-    "/desktop/": {
-      "get": {
-        "summary": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
-        "description": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/favicon.ico": {
       "get": {
         "summary": "站点默认图标（月华；兜住浏览器对根路径的自动请求）",
@@ -937,19 +893,6 @@
         "description": "文件列表（内容仓库内文件返回句柄 / 类型 / 内容哈希）",
         "operationId": "file.FileListHandler",
         "x-handler": "file.FileListHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/file/miniature/": {
-      "get": {
-        "summary": "视觉读取端点（仅图片：返回缩放到约束尺寸并叠印句柄标签的副本，动图原样直通）",
-        "description": "视觉读取端点（仅图片：返回缩放到约束尺寸并叠印句柄标签的副本，动图原样直通）",
-        "operationId": "VisionReadHandler",
-        "x-handler": "VisionReadHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1074,19 +1017,6 @@
         }
       }
     },
-    "/file/thumb/": {
-      "get": {
-        "summary": "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）",
-        "description": "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）",
-        "operationId": "file.ThumbnailHandler",
-        "x-handler": "file.ThumbnailHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/file/write": {
       "post": {
         "summary": "文件保存（自动登记句柄；判重键为内容哈希 + 扩展名，文件名不参与判定，重复内容收敛到既有实体）",
@@ -1113,36 +1043,12 @@
         }
       }
     },
-    "/keyframe": {
-      "post": {
-        "summary": "视频关键帧提取",
-        "description": "视频关键帧提取",
-        "operationId": "image.ExtractKeyFramesHandler",
-        "x-handler": "image.ExtractKeyFramesHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/knowledge/": {
       "post": {
         "summary": "知识库管理",
         "description": "知识库管理",
         "operationId": "file.KnowledgeHandler",
         "x-handler": "file.KnowledgeHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/library/": {
-      "get": {
-        "summary": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
-        "description": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
         "responses": {
           "200": {
             "description": "成功"
@@ -1204,8 +1110,8 @@
     },
     "/library/api/move": {
       "post": {
-        "summary": "资源库移动（限 4 个存储根）",
-        "description": "资源库移动（限 4 个存储根）",
+        "summary": "资源库移动（限 3 个存储根）",
+        "description": "资源库移动（限 3 个存储根）",
         "operationId": "library.MoveHandler",
         "x-handler": "library.MoveHandler",
         "responses": {
@@ -1217,8 +1123,8 @@
     },
     "/library/api/rename": {
       "post": {
-        "summary": "资源库重命名（限 4 个存储根）",
-        "description": "资源库重命名（限 4 个存储根）",
+        "summary": "资源库重命名（限 3 个存储根）",
+        "description": "资源库重命名（限 3 个存储根）",
         "operationId": "library.RenameHandler",
         "x-handler": "library.RenameHandler",
         "responses": {
@@ -1230,8 +1136,8 @@
     },
     "/library/api/tree": {
       "get": {
-        "summary": "资源库递归清单（documents / audios / multimedia / unknown）",
-        "description": "资源库递归清单（documents / audios / multimedia / unknown）",
+        "summary": "资源库递归清单（documents / multimedia / unknown）",
+        "description": "资源库递归清单（documents / multimedia / unknown）",
         "operationId": "library.TreeHandler",
         "x-handler": "library.TreeHandler",
         "responses": {
@@ -1299,17 +1205,6 @@
         "description": "共享视频平台域名表（前端抽取 webpage 信封时声明 web_video 的唯一来源）",
         "operationId": "mediaPlatformHostsHandler",
         "x-handler": "mediaPlatformHostsHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/memory-ui/": {
-      "get": {
-        "summary": "记忆库内容管理静态前端（内嵌 clients/memory 资源，由前端群聊入口打开）",
-        "description": "记忆库内容管理静态前端（内嵌 clients/memory 资源，由前端群聊入口打开）",
         "responses": {
           "200": {
             "description": "成功"
@@ -1416,17 +1311,6 @@
         }
       }
     },
-    "/mobile/": {
-      "get": {
-        "summary": "月华移动端静态前端（内嵌 clients/mobile 资源）",
-        "description": "月华移动端静态前端（内嵌 clients/mobile 资源）",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/proxy": {
       "post": {
         "summary": "代理访问服务",
@@ -1446,19 +1330,6 @@
         "description": "人物渲染引擎可用列表（atlas/bedrock/live2d/gif，仅返回本机已具备模型资源的引擎）",
         "operationId": "RendererOptionsHandler",
         "x-handler": "RendererOptionsHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/resize": {
-      "post": {
-        "summary": "图片缩放",
-        "description": "图片缩放",
-        "operationId": "image.HandleResizeImage",
-        "x-handler": "image.HandleResizeImage",
         "responses": {
           "200": {
             "description": "成功"
@@ -1610,17 +1481,6 @@
         "description": "消息写入队列（文本/六类内容信封数组）",
         "operationId": "messageBatchHandler",
         "x-handler": "messageBatchHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/ws": {
-      "get": {
-        "summary": "WebSocket 消息通道（结构化消息投递给全部连接；引擎总线原始帧仅投递给显式订阅 ?bus=1 的同频道连接）",
-        "description": "WebSocket 消息通道（结构化消息投递给全部连接；引擎总线原始帧仅投递给显式订阅 ?bus=1 的同频道连接）",
         "responses": {
           "200": {
             "description": "成功"

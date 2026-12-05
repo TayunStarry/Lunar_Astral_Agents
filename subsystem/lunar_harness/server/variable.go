@@ -62,8 +62,6 @@ var SystemEndpoints = []SystemEndpoint{
 	// ==================== 文件操作 ====================
 	{Path: "/file/write", Handler: file.SaveHandler, Method: "POST", Description: "文件保存（自动登记句柄；判重键为内容哈希 + 扩展名，文件名不参与判定，重复内容收敛到既有实体）"},
 	{Path: "/file/read/", Handler: file.ReadHandler, Method: "GET", Description: "文件读取（内容仓库内路径自动续期，失效句柄同步清理）"},
-	{Path: "/file/miniature/", Handler: VisionReadHandler, Method: "GET", Description: "视觉读取端点（仅图片：返回缩放到约束尺寸并叠印句柄标签的副本，动图原样直通）"},
-	{Path: "/file/thumb/", Handler: file.ThumbnailHandler, Method: "GET", Description: "聊天图片缩略图（仅 multimedia/ 图片；只取首帧、不叠印，长边由 size 控制）"},
 	{Path: "/file/delete/", Handler: file.DeleteHandler, Method: "DELETE", Description: "文件删除（同步移除对应句柄）"},
 	{Path: "/file/list/", Handler: file.FileListHandler, Method: "POST", Description: "文件列表（内容仓库内文件返回句柄 / 类型 / 内容哈希）"},
 	{Path: "/file/move", Handler: file.MoveHandler, Method: "POST", Description: "文件移动操作（含冲突处理，同步改写句柄路径）"},
@@ -76,11 +74,11 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/file/hash-rename", Handler: file.HashRenameHandler, Method: "POST", Description: "哈希命名（MD5前16位）"},
 
 	// ==================== 资源库（内嵌前端） ====================
-	{Path: "/library/api/tree", Handler: library.TreeHandler, Method: "GET", Description: "资源库递归清单（documents / audios / multimedia / unknown）"},
+	{Path: "/library/api/tree", Handler: library.TreeHandler, Method: "GET", Description: "资源库递归清单（documents / multimedia / unknown）"},
 	{Path: "/library/api/edits", Handler: library.EditsHandler, Method: "GET", Description: "资源库文件状态与最近 10 次操作（支持 since 增量、offset/limit 分页）"},
 	{Path: "/library/api/meta", Handler: library.MetaHandler, Method: "GET", Description: "资源库文件详情（入库时间 / 句柄 / 引用积分 / 描述状态）"},
-	{Path: "/library/api/rename", Handler: library.RenameHandler, Method: "POST", Description: "资源库重命名（限 4 个存储根）"},
-	{Path: "/library/api/move", Handler: library.MoveHandler, Method: "POST", Description: "资源库移动（限 4 个存储根）"},
+	{Path: "/library/api/rename", Handler: library.RenameHandler, Method: "POST", Description: "资源库重命名（限 3 个存储根）"},
+	{Path: "/library/api/move", Handler: library.MoveHandler, Method: "POST", Description: "资源库移动（限 3 个存储根）"},
 	{Path: "/library/api/delete", Handler: library.DeleteHandler, Method: "POST", Description: "资源库删除文件（同步清理句柄）"},
 	{Path: "/library/api/archive", Handler: library.ArchiveHandler, Method: "GET", Description: "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）"},
 
@@ -118,8 +116,6 @@ var SystemEndpoints = []SystemEndpoint{
 	// ==================== 截图与图像处理 ====================
 	{Path: "/capture", Handler: image.HandleCapture, Method: "ANY", Description: "统一截图（auto/window/fullscreen/display/region）"},
 	{Path: "/capture/displays", Handler: image.HandleGetDisplays, Method: "GET", Description: "屏幕列表"},
-	{Path: "/resize", Handler: image.HandleResizeImage, Method: "POST", Description: "图片缩放"},
-	{Path: "/keyframe", Handler: image.ExtractKeyFramesHandler, Method: "POST", Description: "视频关键帧提取"},
 	{Path: "/convert/image", Handler: media.ConvertImageHandler, Method: "POST", Description: "单张图片格式转换"},
 	{Path: "/convert/batch", Handler: media.BatchConvertHandler, Method: "POST", Description: "批量图片格式转换"},
 	{Path: "/convert/list", Handler: media.ListImagesHandler, Method: "POST", Description: "列出文件夹中的图片文件"},
@@ -136,13 +132,13 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/agent/audio/alignments", Handler: selenodeapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
 	{Path: "/agent/audio/separations", Handler: selenodeapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
 	{Path: "/agent/images/generations", Handler: selenodeapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
-	{Path: "/agent/music/generations", Handler: selenodeapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 audios/generated 并返回可播放 URL）"},
+	{Path: "/agent/music/generations", Handler: selenodeapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）"},
 
 	// ==================== 代理请求 ====================
 	{Path: "/proxy", Handler: proxyHandler, Method: "POST", Description: "代理访问服务"},
 
 	// ==================== 语音播报（Broadcaster 统一链路） ====================
-	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice/GPTSovits；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
+	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
 	{Path: "/broadcaster/status", Handler: broadcaster.StatusHandler, Method: "GET", Description: "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）"},
 	{Path: "/broadcaster/activate", Handler: broadcaster.ActivateHandler, Method: "POST", Description: "显式激活播报引擎（预加载/切换槽位，body: engine）"},
 	{Path: "/broadcaster/release", Handler: broadcaster.ReleaseHandler, Method: "POST", Description: "显式卸载在位播报引擎（幂等）"},
@@ -163,10 +159,7 @@ var SystemEndpoints = []SystemEndpoint{
 // 与搜索能力的注入做法一致：server 只声明 handler 需要的函数变量，
 // 具体实现由装配层（app）注入。这样 HTTP 层不会 import 编排层与智能体实现。
 
-// VisionReadFunc 视觉副本读取实现（装配层注入 chain/thinking.VisionReadBlob）
-var VisionReadFunc func(relPath, tag string, side int) ([]byte, string, error)
-
-// MessageBatchHandlerFunc 消息写入队列处理器（装配层注入 chain/thinking.MessageBatchHandler）
+// MessageBatchHandlerFunc 消息写入队列处理器（装配层注入 chain/persona.MessageBatchHandler）
 var MessageBatchHandlerFunc http.HandlerFunc
 
 // LibraryCreationSubmitFunc 资源库创作任务受理（装配层注入文件操作智能体任务入口）
