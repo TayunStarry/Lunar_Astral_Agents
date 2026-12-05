@@ -2,7 +2,7 @@ package viewerstore
 
 // text.go 观影正文的通用文本处理：BV 号转调。
 //
-// 机械内容判定属于观影偏好策略，已上移到 chain/viewer。
+// 机械内容判定属于观影偏好策略，已上移到 agents/viewer。
 
 import (
 	"LunarSubsystem/LunarHarness/internal/textutil"
@@ -10,7 +10,7 @@ import (
 
 // ==== BV 号规则 ====
 // 唯一实现在 internal/textutil/bvid.go：它是无依赖的叶子包，
-// 可同时被 engine/resource、本包与 chain/viewer 引用；依赖方向始终是 chain → engine，
+// 可同时被 engine/resource、本包与 agents/viewer 引用；依赖方向始终是 agents → engine，
 // 不会出现 engine 包之间的横向依赖。这里只保留包内转调入口。
 
 // ExtractBVID 从任意文本里提取第一个 BV 号；找不到返回空串。

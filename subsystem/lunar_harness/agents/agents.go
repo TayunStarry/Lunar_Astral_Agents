@@ -20,9 +20,10 @@
 //   - 智能体 ID 与显示名：protocol/agentinfo
 //   - 边界自查命令与新增智能体清单：.trae/rules/agent-chain-boundary.md
 //
-// 跨多智能体的链路编排不在本目录，而在 chain/ 的七条链：thinking（思维链）、
-// search（搜索链）、life（生活链）、viewer（观影链）、storyboard（分镜链）、
-// forum（论坛链）、desktop（桌控链，包名 desktopchain）。页面注入型智能体脚本
+// 跨多个智能体的流程编排不在本目录：调度只有 chain/persona 一条链（Tick、批次、
+// 人格回合、统一输出），chain/life 只做固定维护、空闲唤醒与 B 站消息投递。
+// 观影、检索、演绎、桌面、论坛的编排分别在各智能体包内（Watch、Search、Storyboard、
+// desktop、MutualForum），由人格工具或既有编排调用。页面注入型智能体脚本
 // （Mini-LTP / Self-LTP / SharedInput）由 server/ltpxhost 经 go:embed 内嵌在
 // scripts/*.js 中单独下发，源码与下发方同包，随二进制一起发布。
 package agents

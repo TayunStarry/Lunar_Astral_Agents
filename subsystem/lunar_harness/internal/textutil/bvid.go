@@ -2,7 +2,7 @@ package textutil
 
 // bvid.go B 站视频号（BV 号）的解析与替换。
 //
-// 全仓 BV 号规则唯一实现在此：engine/resource、engine/viewerstore 与 chain/viewer
+// 全仓 BV 号规则唯一实现在此：engine/resource、engine/viewerstore 与 agents/viewer
 // 均引用本文件，禁止各自再建一份正则。放在 internal 纯文本层而非 engine 内某个包，
 // 是因为它必须是无依赖的叶子包：依赖方向只允许 chain → engine 单向，
 // 规则落在 engine 任一侧都会给上层带来不必要的横向依赖。

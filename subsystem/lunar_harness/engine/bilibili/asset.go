@@ -1,29 +1,18 @@
 package bilibili
 
-// asset.go 视频自身的辅助信息：弹幕 XML 与封面图。
+// asset.go 视频自身的辅助信息：弹幕 XML。
 //
-// 封面原图常见 webp/avif、尺寸动辄数 MB；原样 base64 塞进多模态请求时，
-// 请求体可达数 MB，本地/中转模型端点容易直接返回 500。这里复用 multimodal
-// 已有的解码与缩放能力（ToRGBA / ResizeToFit），把封面统一收敛为
-// 长边 ≤ coverMaxDim 的 JPEG，格式与体积都稳定。
+// 封面等媒体一律以原始 URL + 句柄交给原生媒体层处理，Go 侧不再下载、解码或转码。
 
 import (
-	"bytes"
-	"encoding/base64"
 	"fmt"
 	"html"
-	"image"
-	"image/jpeg"
-	_ "image/png"
 	"io"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/multimodal"
-
-	_ "golang.org/x/image/webp"
 )
 
 // danmakuRe 弹幕 XML 里的单条内容：<d p="...">文本</d>
@@ -66,60 +55,4 @@ func FetchDanmaku(cid int64, max int) []string {
 		}
 	}
 	return out
-}
-
-// FetchCoverDataURL 取封面并统一转码成小尺寸 JPEG data URI。
-//
-// 优先让 CDN 直接输出缩略图（@480w_270h.jpg），失败再取原图自行转码。
-func FetchCoverDataURL(pic string) string {
-	base := strings.TrimSpace(pic)
-	if base == "" {
-		return ""
-	}
-	// B 站图片地址可能自带 @ 缩放后缀，先裁掉，再按需要重新拼
-	if idx := strings.Index(base, "@"); idx > 0 {
-		base = base[:idx]
-	}
-	candidates := []string{base + "@480w_270h.jpg", base}
-	for _, candidate := range candidates {
-		if data := downloadCoverJPEG(candidate); data != "" {
-			return data
-		}
-	}
-	return ""
-}
-
-// downloadCoverJPEG 下载一张图片并转成规范化的 JPEG data URI；任何一步失败返回空串。
-func downloadCoverJPEG(target string) string {
-	req, err := newRequest(http.MethodGet, target, nil)
-	if err != nil {
-		return ""
-	}
-	// 明确只要位图格式，避免 CDN 按 Accept 协商返回 webp/avif
-	req.Header.Set("Accept", "image/jpeg,image/png,image/*;q=0.8")
-	resp, err := apiClient.Do(req)
-	if err != nil {
-		logger.Warn("BilibiliViewer", "下载视频封面失败（改用纯文字材料）: %v", err)
-		return ""
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return ""
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxCoverBytes+1))
-	if err != nil || len(data) == 0 || len(data) > maxCoverBytes {
-		return ""
-	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		logger.Warn("BilibiliViewer", "封面解码失败（改用纯文字材料）: %v", err)
-		return ""
-	}
-	// 复用 multimodal 的图元转换与等比缩放，统一控制长边尺寸
-	rgba := multimodal.ResizeToFit(multimodal.ToRGBA(img), coverMaxDim, coverMaxDim)
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, rgba, &jpeg.Options{Quality: coverJPEGQuality}); err != nil {
-		return ""
-	}
-	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
 }

@@ -1,10 +1,10 @@
 // Package prompts 收纳月华（Lunar）与内部智能体的全部提示词，统一在此维护。
 //
 // 使用方包括：
-//   - Go 原生月华思维链（lunar 包，经 prompts.Read 读取）；
+//   - Go 原生月华人格层（lunar 包，经 prompts.Read 读取）；
 //   - Go 侧内置智能体（agents/Vision 视觉理解、agents/DocumentReader 文献解析、
 //     executors/ArchiveReader 归档解析、agents/SearchPlanner 搜索者-规划、
-//     agents/SearchSummarizer 搜索者-摘要、chain/viewer 哔哩观影、agents/desktop 桌面操纵、
+//     agents/SearchSummarizer 搜索者-摘要、agents/viewer 哔哩观影、agents/desktop 桌面操纵、
 //     agents/DialogueBridging 通讯桥接、agents/MutualForum 互助论坛、
 //     agents/file/ManipulateFiles 文件操纵、agents/file/ManipulateArchive 归档操纵、
 //     agents/file/CodeExecution 代码执行、agents/file/ContentRollback 内容回滚、

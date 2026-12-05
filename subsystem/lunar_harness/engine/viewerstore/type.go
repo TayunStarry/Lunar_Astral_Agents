@@ -3,7 +3,7 @@ package viewerstore
 // type.go 观影记忆存储层的共享类型定义。
 //
 // 存储层只负责 viewer.db 的读写与上限维持；提示词渲染、选片口味重算、启动时序
-// 等编排逻辑仍留在 chain/viewer。
+// 等编排逻辑仍留在 agents/viewer。
 
 // WatchStatus 待看视频的审核状态。
 type WatchStatus string
@@ -33,7 +33,7 @@ type TopicPool interface {
 
 // TopicBumpFunc 视频刚看完时把主题词并入偏好池的策略实现。
 //
-// 由 chain/viewer 提供，在片段标记事务内执行，保证「完成状态翻转」与「偏好加权」同事务。
+// 由 agents/viewer 提供，在片段标记事务内执行，保证「完成状态翻转」与「偏好加权」同事务。
 type TopicBumpFunc func(pool TopicPool, topics []string, at int64) error
 
 // SegmentInput 入队 / 重切时提交的一个片段（序号由存储层按时间顺序分配）。

@@ -3,7 +3,7 @@ package bilibili
 // type.go B 站接口客户端的对外类型。
 //
 // 本包只负责接口协议：请求组装、参数与签名、分页、响应解包与字段映射。
-// 选片、打分、审核、提示词与人设、入队与状态推进等业务判断留在 chain/viewer。
+// 选片、打分、审核、提示词与人设、入队与状态推进等业务判断留在 agents/viewer。
 
 import (
 	"fmt"
@@ -33,7 +33,7 @@ func (id *FlexibleID) UnmarshalJSON(data []byte) error {
 // Fetcher 是已登录 B 站页面上下文里的请求通道。
 //
 // 页面请求必须走浏览器 fetch 才能自动携带 HttpOnly 登录 cookie，
-// 生产实现是 chain/viewer 的浏览器会话，测试可替换为假实现。
+// 生产实现是 agents/viewer 的浏览器会话，测试可替换为假实现。
 type Fetcher interface {
 	FetchText(method, target, contentType, body string, timeout time.Duration) (string, error)
 	FetchForm(target string, fields map[string]string, timeout time.Duration) (string, error)
