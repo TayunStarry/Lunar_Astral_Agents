@@ -9,8 +9,7 @@ import (
 
 const validateGeneralFixture = `{
   "system": {"developer": false, "character_renderer": "bedrock"},
-  "agent": {"image_input": "url", "vision_max_side": 1280},
-  "tts": {"engine": "Qwen", "speed": 1, "seed": 0},
+  "agent": {},
   "web_search": {"max_pages": 3},
   "document_reader": {"scan_threshold": 20000}
 }`
@@ -18,6 +17,14 @@ const validateGeneralFixture = `{
 func TestValidateGeneralAcceptsCurrentShape(t *testing.T) {
 	if err := ValidateGeneral([]byte(validateGeneralFixture)); err != nil {
 		t.Fatalf("现行结构应通过校验: %v", err)
+	}
+}
+
+// 语音合成配置已迁到 models.yaml：general.yaml 里再出现 tts 节必须被拒绝。
+func TestValidateGeneralRejectsTTSSection(t *testing.T) {
+	err := ValidateGeneral([]byte(`{"tts": {"instruct": "温柔"}}`))
+	if err == nil || !strings.Contains(err.Error(), "tts") {
+		t.Fatalf("tts 节应被拒绝，实际: %v", err)
 	}
 }
 

@@ -1,5 +1,5 @@
 # 星月智能 · 配置项显示名
-# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client / release 显示为分节标题。
+# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client 显示为分节标题。
 
 # 分节标题：智能体配置
 agent: 智能体配置
@@ -31,6 +31,7 @@ developer: 开发者模式
 diffusion: 图像生成配置
 diffusion_model: 扩散模型
 disable_postproc: 关闭输出后处理
+disable_thinking: 禁用思考
 engine: 语音引擎(Qwen/QwenDesign/OmniVoice)
 exclude: 更新包排除规则
 exclude_dirs_with: 含此文件的目录整体排除
@@ -58,8 +59,6 @@ prompt_analysis_model: 提示词精炼模型
 prompt_mmproj_model: 多模态提示分析模型
 real_esrgan_model: 图像增强模型
 ref_text: 参考音频转写文本
-
-# 分节标题：Gitee 发布配置
 release: Gitee 发布配置
 restart_args: 重启主程序参数
 schemes: 绘图模型方案
@@ -87,8 +86,7 @@ target_dir: 程序根目录
 # 分节标题：语音合成配置
 tts: 语音合成配置
 variational_model: 变分模型
-vision_cache_cap_mb: 视觉副本缓存池上限(MB)
-vision_max_side: 视觉读取副本最大边长(像素)
+vision_max_side: 视觉媒体默认最大边长(像素)
 voice: 音色名称
 
 # 分节标题：网络搜索配置

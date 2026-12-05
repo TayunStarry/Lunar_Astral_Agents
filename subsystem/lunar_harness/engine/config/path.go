@@ -5,17 +5,7 @@ var (
 	LocalDir = "local_data"
 	// CacheDirName 派生缓存目录名（相对 LocalDir）：可再生的派生件统一落在这一层
 	CacheDirName = "cache"
-	// CacheVisionDirName 视觉副本子目录名（相对 CacheDir）
-	CacheVisionDirName = "vision"
-	// CacheSliceDirName 视频 / 动图切片抽帧子目录名（相对 CacheDir）
-	CacheSliceDirName = "slice"
-	// CacheThumbDirName 聊天缩略图子目录名（相对 CacheDir）
-	CacheThumbDirName = "thumb"
-	// ThumbnailDefaultSide 聊天缩略图默认长边（像素）
-	ThumbnailDefaultSide = 480
-	// ThumbnailMaxSide 聊天缩略图最大长边（像素）
-	ThumbnailMaxSide = 2048
-	// CacheDir 派生缓存目录路径，用于存储视觉缩影 / 视频抽帧 / TTS 嵌入等可再生产物
+	// CacheDir 派生缓存目录路径，用于存储 TTS 嵌入等可再生产物
 	CacheDir = LocalDir + "/" + CacheDirName
 	// CertFile 证书文件路径，用于 HTTPS 加密通信
 	CertFile = LocalDir + "/cert/localhost.pem"

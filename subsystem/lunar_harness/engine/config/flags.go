@@ -46,17 +46,6 @@ func RegisterFlags() {
 	flag.IntVar(&MaxHeight, "max-height", MaxHeight, "最大高度")
 	flag.IntVar(&JPEGQuality, "jpeg-quality", JPEGQuality, "JPEG 压缩质量 (1-100)")
 	flag.StringVar(&Format, "format", Format, "图片格式 (png, jpg, jpeg)")
-	flag.StringVar(&FfmpegPath, "ffmpeg-path", FfmpegPath, "ffmpeg 可执行文件路径，若为空则使用系统 PATH 中的 ffmpeg")
-	flag.StringVar(&ImageInputMode, "image-input", ImageInputMode, "静态图思维链形态: url/file-read 端点 / base64")
-	flag.IntVar(&VisionMaxSide, "vision-max-side", VisionMaxSide, "视觉读取副本最大边长(像素)")
-	flag.IntVar(&VisionCacheCapMB, "vision-cache-cap-mb", VisionCacheCapMB, "视觉副本缓存池容量上限(MB), 0=不限制")
-
-	// ==== TTS ====
-	flag.StringVar(&TTSRefText, "tts-ref-text", TTSRefText, "TTS 参考音频转写文本（OmniVoice）")
-	flag.StringVar(&TTSLang, "tts-lang", TTSLang, "TTS 语言提示")
-	flag.StringVar(&TTSInstruct, "tts-instruct", TTSInstruct, "TTS 音色属性关键词（OmniVoice）")
-	flag.Uint64Var(&TTSSeed, "tts-seed", TTSSeed, "TTS 随机种子（OmniVoice）")
-	flag.BoolVar(&TTSDisablePostproc, "tts-disable-postproc", TTSDisablePostproc, "关闭 TTS 输出后处理（OmniVoice）")
 
 	// ==== WebView ====
 	flag.StringVar(&WebViewTitle, "webview-title", WebViewTitle, "webview 窗口标题")

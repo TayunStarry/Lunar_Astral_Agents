@@ -29,11 +29,7 @@ var generalSectionFields = map[string]map[string]bool{
 		"loop_node_runes", "loop_segment_runes", "loop_similarity",
 	),
 	"agent": fieldSet(
-		"image_input", "vision_max_side", "vision_cache_cap_mb", "append_settings",
-	),
-	"tts": fieldSet(
-		"engine", "ref_text", "voice", "mix", "speed", "lang",
-		"instruct", "seed", "disable_postproc", "idle_unload_minutes",
+		"append_settings", "disable_thinking",
 	),
 	"web_search": fieldSet(
 		"max_pages", "max_results", "summary_max_chars", "max_run_seconds",
@@ -69,7 +65,7 @@ func ValidateGeneral(raw []byte) error {
 	}
 	for key := range fields {
 		if _, ok := generalSectionFields[key]; !ok {
-			return fmt.Errorf("general.yaml 含未知配置节 %q（允许：system / agent / tts / web_search / document_reader）", key)
+			return fmt.Errorf("general.yaml 含未知配置节 %q（允许：system / agent / web_search / document_reader；语音合成配置在 models.yaml）", key)
 		}
 	}
 	for section, allowed := range generalSectionFields {
@@ -101,11 +97,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	default:
 		return fmt.Errorf("system.character_renderer 只能是 atlas / bedrock / live2d / gif，当前 %q", cfg.System.CharacterRenderer)
 	}
-	switch cfg.Agent.ImageInput {
-	case "", "url", "base64":
-	default:
-		return fmt.Errorf("agent.image_input 只能是 url / base64，当前 %q", cfg.Agent.ImageInput)
-	}
 	if cfg.System.ChatVRAMGuardMiB != nil && *cfg.System.ChatVRAMGuardMiB <= 0 {
 		return fmt.Errorf("system.chat_vram_guard_mib 必须大于 0，当前 %d", *cfg.System.ChatVRAMGuardMiB)
 	}
@@ -117,9 +108,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	}
 	if cfg.System.LoopSimilarity != nil && (*cfg.System.LoopSimilarity <= 0 || *cfg.System.LoopSimilarity >= 1) {
 		return fmt.Errorf("system.loop_similarity 必须在 (0,1) 之间，当前 %v", *cfg.System.LoopSimilarity)
-	}
-	if cfg.Agent.VisionMaxSide < 0 || cfg.Agent.VisionCacheCapMB < 0 {
-		return fmt.Errorf("agent.vision_max_side / vision_cache_cap_mb 不能为负数")
 	}
 	for name, value := range map[string]int{
 		"web_search.max_pages":           cfg.WebSearch.MaxPages,

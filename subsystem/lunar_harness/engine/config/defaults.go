@@ -60,9 +60,7 @@ var defaultDocuments = func() map[string]string {
 
 const generalTemplate = `agent:
   append_settings: []
-  image_input: url
-  vision_cache_cap_mb: 512
-  vision_max_side: 1024
+  disable_thinking: false
 document_reader:
   scan_chunk_runes: 8000
   scan_max_chunks: 60
@@ -78,12 +76,6 @@ system:
   loop_node_runes: 1024
   loop_segment_runes: 128
   loop_similarity: 0.65
-tts:
-  disable_postproc: false
-  instruct: null
-  lang: null
-  ref_text: null
-  seed: 0
 web_search:
   cache_enabled: true
   cache_ttl_days: 7
@@ -102,14 +94,10 @@ agent: 智能体配置
 chat: 聊天显存配置
 diffusion: 图像生成配置
 bridging: QQ 桥接配置
-tts: 语音合成配置
 web_search: 网络搜索配置
 client: 前端显示配置
 developer: 开发者模式
 allow_lan: 允许局域网访问
-image_input: 静态图思维链形态(url/base64)
-vision_max_side: 视觉读取副本最大边长(像素)
-vision_cache_cap_mb: 视觉副本缓存池上限(MB)
 append_settings: 追加设定(每项一行,附加到提示词末尾)
 chat_vram_guard: 聊天显存守卫
 chat_vram_guard_mib: 聊天显存守卫阈值(MiB)

@@ -5,6 +5,6 @@ var (
 	SelenodeModelsPath = LocalDir + "/config/models.yaml"
 	// SelenodeEngineDir 统一推理引擎的 DLL 输出目录
 	SelenodeEngineDir = LocalDir + "/engine"
-	// SelenodeCoreDLL 统一推理引擎核心库文件名（LLM/VLM/ASR/嵌入）
-	SelenodeCoreDLL = "selenode_runtime_1.dll"
+	// SelenodeCoreDLL 统一推理引擎核心库文件名（LLM/VLM/ASR/嵌入/媒体转码）
+	SelenodeCoreDLL = "selenode_runtime.dll"
 )

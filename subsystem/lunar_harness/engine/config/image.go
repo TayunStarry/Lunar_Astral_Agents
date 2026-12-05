@@ -9,14 +9,6 @@ var (
 	JPEGQuality = 90
 	// Format 图片格式 (png, jpg, jpeg)
 	Format = "jpg"
-	// FfmpegPath ffmpeg 可执行文件路径（空则使用系统 PATH）
-	FfmpegPath = ""
-	// ImageInputMode 静态图思维链形态: url / base64
-	ImageInputMode = "url"
-	// VisionMaxSide 视觉读取副本的最大边长(像素)
-	VisionMaxSide = 1080
-	// VisionCacheCapMB 视觉副本缓存池容量上限(MB)，0=不限制
-	VisionCacheCapMB = 512
 )
 
 // DrawProgressHook 原生绘图采样进度回调（step/total），由控制台注入用于刷新进度条；

@@ -40,17 +40,13 @@ type SystemSettings struct {
 type ModelConfig struct {
 	// 系统级设置：运行/安全、日志、聊天显存守卫、前端显示共用同一个根对象
 	System SystemSettings `json:"system"`
-	// 月华 Agent：多模态输入方式 + 追加设定（模型路由为本地固定值，不开放配置）
+	// 月华 Agent：多模态输入默认参数 + 追加设定（模型路由为本地固定值，不开放配置）
 	Agent struct {
-		// 静态图思维链形态：url=视觉读取端点 URL（默认）/ base64=变换管线直出 data URI（云端服务用）
-		ImageInput string `json:"image_input"`
-		// 视觉读取副本最大边长（像素），默认 1080
-		VisionMaxSide int `json:"vision_max_side"`
-		// 视觉副本缓存池容量上限（MB），超限按最久未用淘汰，默认 512
-		VisionCacheCapMB int `json:"vision_cache_cap_mb"`
-		// 追加设定：逐行附加到「月华 · 对话者」系统提示词末尾（由 Go 思维链读取；
+		// 追加设定：逐行附加到「月华 · 对话者」系统提示词末尾（由 Go 人格层读取；
 		// 未配置或空数组时不追加任何内容）
 		AppendSettings []string `json:"append_settings"`
+		// 禁用思考：显式关闭人格回合的模型思考；未配置或 false 时沿用模型默认行为
+		DisableThinking bool `json:"disable_thinking"`
 	} `json:"agent"`
 	// 网络搜索智能体（web_search）：检索词提炼、统一摘要与浏览器滚动策略。
 	// 仅由搜索能力（agents/Search → 网页抓取执行体 executors/WebCrawler）消费，与其余配置节统一在此解析，
@@ -75,15 +71,8 @@ type ModelConfig struct {
 		ScanChunkRunes int   `json:"scan_chunk_runes"`     // 扫描单片字符上限
 	} `json:"document_reader"`
 	// 记忆库不再有独立的模型路由：嵌入与多模态模型统一复用 agent 分组
-	// 月华语音合成（TTS）：统一效果参数。
-	// 默认引擎由 models.yaml 的 default_tts 决定；模型路径与默认模型也在 models.yaml 中配置。
-	TTS struct {
-		RefText         string  `json:"ref_text"`                   // 参考音频转写文本（OmniVoice 声音克隆必填；其余忽略）
-		Lang            string  `json:"lang"`                       // 语言提示（OmniVoice / Qwen）
-		Instruct        string  `json:"instruct"`                   // 音色属性关键词（OmniVoice / QwenDesign）
-		Seed            *uint64 `json:"seed,omitempty"`             // 随机种子（OmniVoice；其余忽略）
-		DisablePostproc *bool   `json:"disable_postproc,omitempty"` // 关闭输出后处理（OmniVoice；其余忽略）
-	} `json:"tts"`
+	// 月华语音合成的引擎、模型路径与效果默认值都在 models.yaml 的 kind=tts 条目里，
+	// 这里不再保留全局 TTS 配置。
 	// Gitee Release 发布通道不出现在 general.yaml，也不由主程序读取：
 	// 更新器读 local_data/config/updater.yaml，发布器读 publisher.yaml（含令牌，已 gitignore）。
 }
@@ -159,44 +148,10 @@ func applyConfig(parameter *ModelConfig) {
 	// ==== 核心智能体配置（agent） ====
 	// 模型路由（embedding / multimodal / ASR 的 url、model、key）已收敛为本地固定参数，
 	// 不再从配置文件或命令行开放；旧配置中的对应字段在 JSON 解码时被忽略。
-	// Go 原生思维链直接消费的追加设定
+	// Go 原生人格层直接消费的追加设定
 	AgentAppendSettings = append([]string(nil), parameter.Agent.AppendSettings...)
-	// ==== 静态图思维链形态（agent.image_input / agent.vision_max_side） ====
-	// url=视觉读取端点（默认）；base64=视觉读取管线直出的副本（供无法回取本机 URL 的云端模型）。
-	// 两种形态都是 ≤ vision_max_side 的副本，原图永远不进入思维链。
-	switch parameter.Agent.ImageInput {
-	case "url":
-		ImageInputMode = "url"
-	case "base64":
-		ImageInputMode = "base64"
-	case "":
-		// 未配置时保持默认
-	default:
-		log.Printf("[Config][WARN] -> agent.image_input 取值非法: %q（允许 url/base64），保持默认 %s", parameter.Agent.ImageInput, ImageInputMode)
-	}
-	if parameter.Agent.VisionMaxSide > 0 {
-		VisionMaxSide = parameter.Agent.VisionMaxSide
-	}
-	if parameter.Agent.VisionCacheCapMB > 0 {
-		VisionCacheCapMB = parameter.Agent.VisionCacheCapMB
-	}
-	// ==== 月华语音合成（tts） ====
-	// 默认引擎与模型路径由 models.yaml 提供；这里只保留全局效果默认值。
-	if parameter.TTS.RefText != "" {
-		TTSRefText = parameter.TTS.RefText
-	}
-	if parameter.TTS.Lang != "" {
-		TTSLang = parameter.TTS.Lang
-	}
-	if parameter.TTS.Instruct != "" {
-		TTSInstruct = parameter.TTS.Instruct
-	}
-	if parameter.TTS.Seed != nil {
-		TTSSeed = *parameter.TTS.Seed
-	}
-	if parameter.TTS.DisablePostproc != nil {
-		TTSDisablePostproc = *parameter.TTS.DisablePostproc
-	}
+	// 人格回合的思考开关：显式配置为 true 时才关闭，未配置沿用模型默认行为
+	AgentDisableThinking = parameter.Agent.DisableThinking
 	// ==== 月华客户端显示配置（system.character_renderer） ====
 	// 渲染器枚举：仅接受 atlas / bedrock / live2d / gif，未配置保持默认 atlas，非法取值告警并保留默认
 	switch parameter.System.CharacterRenderer {

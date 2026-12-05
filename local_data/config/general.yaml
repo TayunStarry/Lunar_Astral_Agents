@@ -1,15 +1,13 @@
 # 星月智能 · 通用配置
-# 五节：system / agent / tts / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。
+# 四节：system / agent / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。
+# 语音合成的引擎、模型路径与效果参数在 models.yaml 的 kind=tts 条目里。
 
-# 月华智能体：多模态输入与追加设定
+# 月华智能体：多模态输入默认值、追加设定与思考开关
 agent:
   # 逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加
   append_settings: []
-  # 静态图思维链形态：url=视觉读取端点（默认）/ base64=直出 data URI
-  image_input: url
-  # 视觉副本缓存池上限（MB），超限按最久未用淘汰
-  vision_cache_cap_mb: 512
-  # 视觉读取副本最大边长（像素）
+  # 禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）
+  disable_thinking: true
   vision_max_side: 1024
 
 # 文献解析：大文件轻量扫描通道
@@ -43,19 +41,6 @@ system:
   loop_segment_runes: 128
   # 重复输出检测：平均相似度阈值（0~1，默认 0.65）
   loop_similarity: 0.65
-
-# 月华语音合成：统一效果参数（默认引擎与模型路径见 models.yaml）
-tts:
-  # 关闭输出后处理（OmniVoice）
-  disable_postproc: false
-  # 音色属性关键词（OmniVoice / QwenDesign）
-  instruct: null
-  # 语言提示（OmniVoice / Qwen）
-  lang: null
-  # 参考音频转写文本（OmniVoice 声音克隆必填；参考音色固定用内嵌模板）
-  ref_text: null
-  # 随机种子（OmniVoice；0 表示随机）
-  seed: 0
 
 # 网络搜索智能体：检索词提炼、页面抓取与摘要预算
 web_search:

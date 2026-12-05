@@ -16,12 +16,13 @@ import (
 // configHeaderComments 各配置文件的文件头注释（写在文件第一行之前）。
 var configHeaderComments = map[string]string{
 	"general": `# 星月智能 · 通用配置
-# 五节：system / agent / tts / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。`,
+# 四节：system / agent / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。
+# 语音合成的引擎、模型路径与效果参数在 models.yaml 的 kind=tts 条目里。`,
 	"layout": `# 星月智能 · 控制台桌面布局
 # 数组下标即网格槽位，元素为页面 id；null 表示空槽位。
 # 由琉璃桌面拖动图标自动维护，通常无需手工编辑。`,
 	"labels": `# 星月智能 · 配置项显示名
-# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client 显示为分节标题。`,
+# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / web_search / client 显示为分节标题。`,
 	"bilibili": `# 星月智能 · 哔哩观影配置
 # 选片偏好词与待看列表补齐的时间预算；未写或 null 时使用机制默认值。`,
 	"forum": `# 星月智能 · 互助论坛配置
@@ -49,18 +50,9 @@ var configKeyComments = map[string]map[string]string{
 		"system.loop_segment_runes":  "重复输出检测：每个节点的字段数（默认 128）",
 		"system.loop_similarity":     "重复输出检测：平均相似度阈值（0~1，默认 0.65）",
 
-		"agent":                     "月华智能体：多模态输入与追加设定",
-		"agent.image_input":         "静态图思维链形态：url=视觉读取端点（默认）/ base64=直出 data URI",
-		"agent.vision_max_side":     "视觉读取副本最大边长（像素）",
-		"agent.vision_cache_cap_mb": "视觉副本缓存池上限（MB），超限按最久未用淘汰",
-		"agent.append_settings":     "逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加",
-
-		"tts":                  "月华语音合成：统一效果参数（默认引擎与模型路径见 models.yaml）",
-		"tts.ref_text":         "参考音频转写文本（OmniVoice 声音克隆必填；参考音色固定用内嵌模板）",
-		"tts.lang":             "语言提示（OmniVoice / Qwen）",
-		"tts.instruct":         "音色属性关键词（OmniVoice / QwenDesign）",
-		"tts.seed":             "随机种子（OmniVoice；0 表示随机）",
-		"tts.disable_postproc": "关闭输出后处理（OmniVoice）",
+		"agent":                  "月华智能体：多模态输入默认值、追加设定与思考开关",
+		"agent.append_settings":  "逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加",
+		"agent.disable_thinking": "禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）",
 
 		"web_search":                   "网络搜索智能体：检索词提炼、页面抓取与摘要预算",
 		"web_search.max_pages":         "单次搜索的页面条目总数：首页恒占 1 条，其余为详情页",
@@ -142,7 +134,6 @@ var configKeyComments = map[string]map[string]string{
 		"chat":       "分节标题：聊天显存配置",
 		"diffusion":  "分节标题：图像生成配置",
 		"bridging":   "分节标题：QQ 桥接配置",
-		"tts":        "分节标题：语音合成配置",
 		"web_search": "分节标题：网络搜索配置",
 		"client":     "分节标题：前端显示配置",
 	},
