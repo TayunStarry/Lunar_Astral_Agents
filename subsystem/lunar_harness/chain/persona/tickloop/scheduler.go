@@ -8,7 +8,7 @@ package tickloop
 //  3. 无就绪体系 → 空闲 Tick：冷却 +1，并通知空闲钩子（生活体系据此激活）；
 //  4. 实现在独立 goroutine 中执行，返回即释放 Tick。
 //
-// 同一时刻最多一个步骤：人格回合、生活规划、后台任务都在这一个槽位里轮流推进，
+// 同一时刻最多一个步骤：人格回合、空闲唤醒、后台任务都在这一个槽位里轮流推进，
 // 不存在并行车道，因此也不需要特许运行与响应抢占。
 
 import (
@@ -210,7 +210,7 @@ func (s *Scheduler[S]) WaitIdle(timeout time.Duration) bool {
 // Stop 取消在跑任务并等待退出。
 func (s *Scheduler[S]) Stop() {
 	s.cancel()
-	// 后台步骤（生活规划等）可能仍在模型调用中：先等它们收尾，再等前台 goroutine。
+	// 后台步骤（记忆整理等）可能仍在模型调用中：先等它们收尾，再等前台 goroutine。
 	for _, system := range s.systems {
 		waiter, ok := system.(StepWaiter)
 		if !ok {

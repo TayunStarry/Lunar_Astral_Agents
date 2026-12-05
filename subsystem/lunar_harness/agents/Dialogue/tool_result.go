@@ -8,6 +8,7 @@ package Dialogue
 import (
 	"encoding/json"
 
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 )
 
@@ -28,8 +29,9 @@ var (
 	SubmitStoryboard func(instruction string, handles []string) (string, error)
 	// PushImages 推送图片消息并返回可引用句柄（月华宿主）
 	PushImages func(images []string) []string
-	// PushMusic 推送可播放音乐消息（月华宿主）；完整 MV 同时带上 MV 页面打开参数
-	PushMusic func(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string) bool
+	// PushMusic 推送可播放音乐消息（月华宿主）；完整 MV 同时带上 MV 页面打开参数。
+	// lyrics 是带演唱时间轴的歌词行，前端播放时据此做同步高亮；纯音乐为空。
+	PushMusic func(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string, lyrics []lyricsync.Line) bool
 	// VisionCopy 生成视觉副本并返回宽高（月华宿主）
 	VisionCopy func(relPath, tag string) (width, height int, err error)
 	// VisionReference 登记视觉参考描述（月华宿主）

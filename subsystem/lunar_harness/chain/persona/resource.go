@@ -44,7 +44,7 @@ func forgetResourceSource(source string) {
 	rel := ""
 	if index := strings.Index(raw, fileReadPath); index >= 0 {
 		rel = raw[index+len(fileReadPath):]
-	} else if strings.HasPrefix(raw, "multimedia/") || strings.HasPrefix(raw, "audios/") {
+	} else if strings.HasPrefix(raw, "multimedia/") {
 		rel = raw
 	}
 	rel = strings.TrimPrefix(strings.TrimSpace(rel), "/")

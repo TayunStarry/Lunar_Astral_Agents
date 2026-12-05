@@ -150,7 +150,7 @@ func (role *DialogueRole) finalizeReply() agentbase.Reply {
 		}
 	}
 	if err != nil {
-		logger.Warn(lunarCoreModule, "[思维链] 收尾模型调用失败: %v", err)
+		logger.Warn(lunarCoreModule, "[人格回合] 收尾模型调用失败: %v", err)
 	}
 	fallback := "这轮步骤有点多了，我先停在这里，你可以接着往下说。"
 	stateMu.Lock()

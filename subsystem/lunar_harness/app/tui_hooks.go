@@ -18,7 +18,6 @@ import (
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
 	"LunarSubsystem/LunarHarness/agents/StoryboardPlanner"
 	"LunarSubsystem/LunarHarness/agents/StoryboardResearch"
-	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/agents/WishManager"
 	desktopaccess "LunarSubsystem/LunarHarness/agents/desktop/access"
@@ -28,6 +27,7 @@ import (
 	desktopplan "LunarSubsystem/LunarHarness/agents/desktop/plan"
 	filecatalog "LunarSubsystem/LunarHarness/agents/file/catalog"
 	viewercatalog "LunarSubsystem/LunarHarness/agents/viewer/catalog"
+	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/console"
@@ -172,7 +172,7 @@ func WireTUIEngineHooks() {
 // buildToolCatalog 汇总全部 Go 智能体的工具目录（供控制台「工具列表」屏扫描展示）。
 func buildToolCatalog() []agentinfo.Agent {
 	out := persona.ToolCatalog()
-	// 思维链内的扁平智能体按既有展示顺序紧随对话者。
+	// 人格回合内的扁平智能体按既有展示顺序紧随对话者。
 	out = append(out, Painter.ToolCatalog()...)
 	out = append(out, Musician.ToolCatalog()...)
 	out = append(out, Screenshoter.ToolCatalog()...)

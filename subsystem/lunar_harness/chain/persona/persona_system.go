@@ -1,9 +1,8 @@
 package persona
 
-// persona_system.go 系统代发消息与 B 站回帖桥接。
+// persona_system.go B 站回帖与消息桥接。
 //
-// 系统代发（生活规划、愿望到期）与 B 站消息都从这里进入未读队列：
-// 正文带说话人前缀、语音先合成、路由靠 Persona 字段或正文 @ 决定。
+// B 站消息从这里进入未读队列：正文带说话人前缀，路由由 Persona 字段决定。
 
 import (
 	"strings"
@@ -12,22 +11,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
-
-// EnqueueSystemMessage 以某人格名义把一条消息推入未读队列，并把路由指向 addressed 人格。
-func EnqueueSystemMessage(sender, addressed, text string) {
-	body := strings.TrimSpace(memory.SplitConversationPrefix(text).Body)
-	if body == "" {
-		return
-	}
-	audio := synthesizeSpeechFor(sender, cleanTextForTTS(body))
-	EnqueueMessage(PostMessage{
-		Role:    RoleUser,
-		Content: memory.WithSpeakerPrefix(personaSpeaker(sender), body),
-		Persona: addressed,
-		Audio:   audio,
-		Source:  "system",
-	})
-}
 
 // EnqueueBilibiliMessage 把一条 B 站消息转成未读消息。
 //

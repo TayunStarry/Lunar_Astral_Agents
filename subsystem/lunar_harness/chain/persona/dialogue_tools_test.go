@@ -96,7 +96,7 @@ func TestWebRejectsMalformedInput(t *testing.T) {
 	}
 }
 
-// TestWatchToolIsAvailable 观影是月华的主动工具：生活规划点名后由她自己在回合里受理。
+// TestWatchToolIsAvailable 观影是月华的主动工具：对方在聊天里点名后由她自己在回合里受理。
 func TestWatchToolIsAvailable(t *testing.T) {
 	names := make([]string, 0, 8)
 	hasWatch := false

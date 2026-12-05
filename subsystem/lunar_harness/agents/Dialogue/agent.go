@@ -1,7 +1,7 @@
 package Dialogue
 
 // agent.go 对话者：模型调用、推理实况、循环监管与故障上报。
-// 会话历史、未读队列与资源转换等上下文管理留在思维链（chain/thinking）。
+// 会话历史、未读队列与资源转换等上下文管理留在人格层（chain/persona）。
 
 import (
 	"context"

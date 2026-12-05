@@ -34,35 +34,26 @@ import (
 	"LunarSubsystem/LunarHarness/engine/resource"
 	broadcaster "LunarSubsystem/LunarHarness/engine/selenode/broadcaster"
 	"LunarSubsystem/LunarHarness/engine/websocket"
-	"LunarSubsystem/LunarHarness/internal/asciipath"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/server"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
 )
 
-// Assemble 装配各子系统：传输层 → HTTP 服务 → 服务层（月华生产者 / 琉璃）→ 消费层（Go 思维链）。
+// Assemble 装配各子系统：引导与计量 → protocol 配置注入 → 跨层能力注入 →
+// 传输层 → HTTP 服务 → 远程桥接 → 人格层（月华 / 琉璃）→ LTPX 前端依赖 → 消费层启动。
 // 各层按依赖顺序初始化，跨层依赖（引擎上行观测、结构化消息桥接）在此注入，
 // 避免包间反向依赖，亦避免各人格包互相 import。
-// 消费层（月华思维链与 LTP9 插件沙箱）排在末段启动，
-// 保证其思考循环/插件加载之时，HTTP、llama 代理、记忆库与 LTPX 协调层均已就绪。
+// 消费层（月华 200ms Tick 驱动的人格回合与 LTPX 前端沙箱）排在末段启动，
+// 保证其回合循环/前端调用之时，HTTP、llama 代理、记忆库与 LTPX 协调层均已就绪。
 //
-// 装配遵循 Lunar Harness Flash：简单、快速、轻量。上下文预算优先给记忆、人格状态、
-// 工具结果与路径快照这类当下最有用的内容；为此允许打断前缀缓存复用（代价是重复
-// prefill 与首 token 变慢），不为了缓存命中率把无关内容常驻在上下文里。
+// 装配遵循 Lunar Harness Flash：轻上下文密度 + 快速上下文交接。上下文预算优先给
+// 记忆、人格状态、工具结果与路径快照这类当下最有用的内容；同一份系统提示词与工具
+// Schema 对同一人格保持稳定，让引擎按「模型指纹 + 智能体标识」保存的 KV 快照能够命中。
+// 不为了塞进更多无关内容而打断可复用的上下文前缀。
 func Assemble() {
 	// ==== 首次启动：模型目录缺失时的下载引导 ====
 	// 必须在统一引擎装配之前完成目录创建；下载页与图文指南异步拉起，不阻塞装配。
 	ensureModelsSkeleton()
-	// ==== 外部程序 ASCII 中间物：启动清空 ====
-	// local_data/cache/ascii-alias 与 cache/ascii-out 是 ffmpeg 等外部程序
-	// 的输入别名与输出暂存，不在内容仓库四棵树内（不参与扫描与哈希去重），但别名
-	// 是硬链接，源文件删除后仍会占着同一份内容；异常中断也会残留暂存件。启动时在
-	// 任何外部程序调用之前整体清空，避免跨轮堆积。清理失败只告警，不阻断启动。
-	if removed, err := asciipath.Cleanup(config.LocalDir); err != nil {
-		logger.Warn("LunarHarness", "清理外部程序 ASCII 中间物失败（不影响启动）: %v", err)
-	} else if removed > 0 {
-		logger.Info("LunarHarness", "已清理上轮外部程序 ASCII 中间物 %d 个", removed)
-	}
 	// ==== 模型调用计量：读回上次累计值 ====
 	// 调用次数、上下文总量、缓存命中、峰值与平均输出保存在 local_data/database，
 	// 重启后接着累加，而不是从零开始。
@@ -217,7 +208,7 @@ func Assemble() {
 	}
 
 	// ==== HTTP 服务：单端口承载两个前端与全部端点 ====
-	// 必须在人格层之前启动：月华的智能体运行时一经装配即开始运行思考链，
+	// 必须在人格层之前启动：月华的智能体运行时一经装配即开始人格回合，
 	// 其内部会经本机端点回调静态资源与媒体文件，若此时监听尚未就绪，
 	// 这些回调会因连接被拒而失败。
 	srv, err := server.Start(StaticRootsProvider())
@@ -253,7 +244,7 @@ func Assemble() {
 
 	// ==== 琉璃前端依赖：LTPX 派发的自动唤起与就绪探针 ====
 	// 月华的机制运行不依赖前端（前端仅显示与记录），但 LTPX 的功能实现依托前端
-	// （ltpx_call 派发与 LTP9 插件沙箱都在琉璃桌面页面执行）。琉璃调用 LTPX 工具时，
+	// （ltpx_call 派发与 LTPX 前端沙箱都在琉璃桌面页面执行）。琉璃调用 LTPX 工具时，
 	// 经与 /window/open（id=crystal）完全相同的开窗路径自动唤起其桌面前端：
 	// 未打开则创建、已打开则置前，用户手动关闭后下次调用仍会重新打开。
 	// 这条自动唤起只服务于 LTPX 派发，不恢复 TUI 里的启动选项。
@@ -267,10 +258,10 @@ func Assemble() {
 	// TTS 引擎由统一推理引擎调度器按 models.yaml 的 idle_unload_seconds 回收，
 	// 首次合成请求时经 engine/selenode/broadcaster 惰性加载。
 
-	// ==== 消费层启动：月华 Go 原生思维链（每秒思考循环） ====
-	// 必须最后启动：思考循环一经运行即可能消费愿望到期等任务，若此时 llama 模型、
-	// 记忆库、LTP9/LTPX 协调层尚未就绪，到期任务会在依赖缺失下执行。
-	if err := startLunarAgent(); err != nil {
+	// ==== 消费层启动：月华 Go 原生人格回合（200ms Tick） ====
+	// 必须最后启动：回合循环一经运行即可能消费愿望到期等任务，若此时 llama 模型、
+	// 记忆库、LTPX 协调层尚未就绪，到期任务会在依赖缺失下执行。
+	if err := startLunarPersona(); err != nil {
 		logger.Fatal("LunarHarness", "月华智能体运行时启动失败: %v", err)
 	}
 }

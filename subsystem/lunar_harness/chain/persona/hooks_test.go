@@ -6,13 +6,11 @@ package persona
 // 测试需要按同样方式显式接上默认实现，避免测试隐式依赖包初始化顺序。
 
 import (
-	"errors"
 	"os"
 	"testing"
 
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
 	"LunarSubsystem/LunarHarness/agents/Search"
-	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
 )
@@ -28,9 +26,6 @@ func TestMain(m *testing.M) {
 			return ArchiveReader.IsArchiveExt(ext) || ArchiveReader.IsGGUFExt(ext)
 		},
 		InspectArchive: ArchiveReader.Inspect,
-		IsVideoExpired: func(err error) bool {
-			return errors.Is(err, Vision.ErrVideoExpired)
-		},
 	})
 
 	host := PainterHost{}

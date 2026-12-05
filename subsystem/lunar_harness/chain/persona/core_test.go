@@ -74,19 +74,20 @@ func TestAsItemsAcceptsQQContentSlice(t *testing.T) {
 	}
 }
 
-// 回归：出站图片闸门必须拦下非视觉读取产物的图片（远程 URL / 直读地址）。
-func TestGuardRequestImagesBlocksRawSources(t *testing.T) {
+// 出站闸门只拦明显无效的图片项：空地址或把视频塞进图片位。
+// 远程 URL 与原图读取地址都由引擎媒体层统一取回、缩放与叠印，因此放行。
+func TestGuardRequestImagesBlocksInvalidSources(t *testing.T) {
 	messages := []PostMessage{{
 		Role: RoleUser,
 		Content: []ContentItem{
 			{Type: ContentText, Text: "看看这个"},
-			{Type: ContentImageURL, ImageURL: &URLPayload{URL: "https://gchat.qpic.cn/gchatpic_new/0/0-0-abc/0"}},
-			{Type: ContentImageURL, ImageURL: &URLPayload{URL: "/file/read/multimedia/raw.jpg"}},
+			{Type: ContentImageURL, ImageURL: &URLPayload{URL: "  "}},
+			{Type: ContentImageURL, ImageURL: &URLPayload{URL: "data:video/mp4;base64,AAAA"}},
 		},
 	}}
 	guarded, blocked := guardRequestImages(messages)
 	if len(blocked) != 2 {
-		t.Fatalf("应拦截 2 张原始图片，实得 %d", len(blocked))
+		t.Fatalf("应拦截 2 个无效图片项，实得 %d", len(blocked))
 	}
 	items := asItems(guarded[0].Content)
 	for _, item := range items[1:] {
@@ -96,19 +97,21 @@ func TestGuardRequestImagesBlocksRawSources(t *testing.T) {
 	}
 }
 
-// 视觉读取端点产出的图片必须放行。
-func TestGuardRequestImagesAllowsVisionEndpoint(t *testing.T) {
-	visionURL := config.LocalBaseURL() + "/file/miniature/multimedia/demo.jpg?tag=%40I.001"
+// 原图读取地址与远程地址必须放行，由引擎媒体层处理。
+func TestGuardRequestImagesAllowsRawSources(t *testing.T) {
 	messages := []PostMessage{{
-		Role:    RoleUser,
-		Content: []ContentItem{{Type: ContentImageURL, ImageURL: &URLPayload{URL: visionURL}}},
+		Role: RoleUser,
+		Content: []ContentItem{
+			{Type: ContentImageURL, ImageURL: &URLPayload{URL: config.LocalBaseURL() + "/file/read/multimedia/demo.jpg"}},
+			{Type: ContentImageURL, ImageURL: &URLPayload{URL: "https://gchat.qpic.cn/gchatpic_new/0/0-0-abc/0"}},
+		},
 	}}
 	guarded, blocked := guardRequestImages(messages)
 	if len(blocked) != 0 {
-		t.Fatalf("视觉读取端点不应被拦截: %#v", blocked)
+		t.Fatalf("原始图片地址不应被拦截: %#v", blocked)
 	}
 	items := asItems(guarded[0].Content)
-	if len(items) != 1 || items[0].Type != ContentImageURL {
+	if len(items) != 2 {
 		t.Fatalf("放行的图片被改写: %#v", items)
 	}
 }

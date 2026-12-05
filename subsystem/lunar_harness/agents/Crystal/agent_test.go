@@ -21,16 +21,7 @@ const validGeneralJSON = `{
     "character_renderer": "bedrock",
     "chat_vram_guard_mib": 1024
   },
-  "agent": {
-    "image_input": "url",
-    "vision_max_side": 1280
-  },
-  "tts": {
-    "engine": "Qwen",
-    "speed": 1,
-    "seed": 0,
-    "ref_text": null
-  },
+  "agent": {},
   "web_search": {
     "max_pages": 3
   },

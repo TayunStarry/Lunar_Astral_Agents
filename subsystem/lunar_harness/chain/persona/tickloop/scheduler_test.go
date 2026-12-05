@@ -226,7 +226,7 @@ func TestSchedulerRegisterExtension(t *testing.T) {
 }
 
 // TestSchedulerForcedEventOnlyRunsLife 强制事件抢占不存在：
-// 生活事件按优先级自然让位（见 chain/thinking/life_trigger_test.go）。
+// 生活事件按优先级自然让位（见 chain/persona/life_trigger_test.go）。
 
 // backgroundSystem 模拟把长步骤放到后台的体系：Run 立即返回，步骤在后台阻塞。
 type backgroundSystem struct {

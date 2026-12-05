@@ -155,14 +155,14 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 	// 返回后可从中断处继续；模型卸载时快照寄存，切回同一模型仍能恢复。
 	// 远程 HTTP 端点不下发未知字段。
 	if NativeChatEnabled() {
-		key := agentKey(req, role)
+		key := cacheKeyFor(req, role)
 		// 进程内调用不经过 payload/body，cache_key 必须随 Extra 一并交给原生实现。
 		extra := make(map[string]any, len(req.Extra)+1)
 		for k, v := range req.Extra {
 			extra[k] = v
 		}
 		extra["cache_key"] = key
-		// 两位人格智能体（月华 dialogue / 琉璃 crystal）的快照保留优先级最高：
+		// 两位人格智能体（月华 lunar / 琉璃 crystal）的快照保留优先级最高：
 		// 跨轮缓存可用余额耗尽时先换出其它智能体，这两份留到最后。
 		if agentinfo.IsPersonaAgent(key) {
 			extra["cache_priority"] = personaCachePriority
@@ -266,7 +266,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 		if req.ReportTools {
 			reportToolCalls(role, reply.ToolCalls)
 		}
-		reportReplyCall(agentKey(req, role), body, reply, time.Since(attemptStart))
+		reportReplyCall(cacheKeyFor(req, role), body, reply, time.Since(attemptStart))
 		return reply, false, nil
 	}
 
@@ -280,7 +280,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 	if req.ReportTools {
 		reportToolCalls(role, reply.ToolCalls)
 	}
-	reportReplyCall(agentKey(req, role), body, reply, time.Since(attemptStart))
+	reportReplyCall(cacheKeyFor(req, role), body, reply, time.Since(attemptStart))
 	return reply, false, nil
 }
 
@@ -553,10 +553,10 @@ func buildWholeReply(completion wholeResponse, role string, req StreamRequest) (
 	}, nil
 }
 
-// agentKey 本次调用的智能体标识（即原生引擎的 cache_key）。
+// cacheKeyFor 返回本次调用的 KV 快照键（即原生引擎的 cache_key）。
 // 未声明时回落到角色标签：两者必须同一处推导，否则「计入缓存的 key」与
 // 「计量统计用的 key」会出现两套名字，热点白名单永远对不上。
-func agentKey(req StreamRequest, role string) string {
+func cacheKeyFor(req StreamRequest, role string) string {
 	key := strings.TrimSpace(req.Agent)
 	if key == "" {
 		key = role

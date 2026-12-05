@@ -25,7 +25,6 @@ import (
 // wireServerHooks 在 server.Start 之前完成全部注入。
 func wireServerHooks() {
 	server.MessageBatchHandlerFunc = persona.MessageBatchHandler
-	server.VisionReadFunc = persona.VisionReadBlob
 	// 外部推理端点由月枢模块内置（selenode/httpapi 直驱 transport），
 	// 这里只接线多模态消息信封预处理，避免端点绕过声明校验。
 	selenodeapi.PrepareMessagesFunc = prepareAgentMessages

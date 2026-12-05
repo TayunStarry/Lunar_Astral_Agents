@@ -16,7 +16,7 @@ import (
 
 func init() {
 	agentdump.Register(agentdump.Provider{
-		ID:          "dialogue",
+		ID:          "lunar",
 		Label:       Dialogue.Role,
 		Group:       "Go 智能体",
 		Description: Dialogue.Role + " + 双人格共享上下文",
@@ -26,13 +26,13 @@ func init() {
 	})
 }
 
-// DumpAgentContext 保留旧入口：对话者统一导出；旧目标 core / lunar 作为兼容别名。
+// DumpAgentContext 导出人格上下文：月华与琉璃共用同一份基座，因此只有 lunar 一个目标。
 func DumpAgentContext(agent string, includeImages bool) (string, error) {
 	agent = strings.TrimSpace(agent)
-	if agent == "" || agent == "lunar" || agent == "core" || agent == "dialogue" {
-		return agentdump.Export("dialogue", includeImages)
+	if agent == "" || agent == "lunar" {
+		return agentdump.Export("lunar", includeImages)
 	}
-	return "", fmt.Errorf("分角色导出已合并为「%s」：请使用 agent=dialogue（原目标 %s 已移除）", Dialogue.Role, agent)
+	return "", fmt.Errorf("人格上下文只有 lunar 一个导出目标（对话者与双人格共享上下文），收到: %s", agent)
 }
 
 // dumpCoreContext 组装对话者与主上下文。

@@ -63,8 +63,8 @@ func (role *DialogueRole) formatHistoricalMessages() {
 	if len(role.Messages) == 0 {
 		return
 	}
-	lastRole := role.Messages[len(role.Messages)-1].Role
-	if lastRole == RoleUser || lastRole == RoleTool {
+	last := messageForPersona(role.Messages[len(role.Messages)-1], role.Persona)
+	if last.Role == RoleUser || last.Role == RoleTool {
 		return
 	}
 	role.writeContext(PostMessage{Role: RoleUser, Content: "继续"})
@@ -100,9 +100,13 @@ func analyzeModelResponse(body ModelResponseBody, cache *ChatCache) {
 func historyReply(persona, text string) PostMessage {
 	body := displayAnswerText(text)
 	if body == "" {
-		return PostMessage{Role: RoleAssistant}
+		return PostMessage{Role: RoleAssistant, Speaker: personaSpeaker(persona)}
 	}
-	return PostMessage{Role: RoleAssistant, Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body)}
+	return PostMessage{
+		Role:    RoleAssistant,
+		Speaker: personaSpeaker(persona),
+		Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body),
+	}
 }
 
 // contextOnlyMessage 标记只服务于模型上下文的记录：可进入纯追加历史，
@@ -116,9 +120,11 @@ func contextOnlyMessage(message PostMessage) PostMessage {
 //
 // 不改写角色、不加说话人前缀、不剥思考——下一轮模板会按 reasoning_content
 // 重建同一段 token，提示词才能是上一轮序列的严格延长。
-func appendOnlyReply(message AssistantMessage) PostMessage {
+// Speaker 只是记忆归属元数据，不进提示词，用来补上无前缀发言的归属。
+func appendOnlyReply(persona string, message AssistantMessage) PostMessage {
 	return PostMessage{
 		Role:             RoleAssistant,
+		Speaker:          personaSpeaker(persona),
 		Content:          message.Content,
 		ReasoningContent: message.Reasoning,
 		ToolCalls:        append([]ToolCallItem(nil), message.ToolCalls...),
@@ -127,7 +133,7 @@ func appendOnlyReply(message AssistantMessage) PostMessage {
 
 func (role *DialogueRole) replyMessage(message AssistantMessage) PostMessage {
 	if role.AppendOnly {
-		return appendOnlyReply(message)
+		return appendOnlyReply(role.Persona, message)
 	}
 	return messageFromAssistant(role.Persona, message)
 }

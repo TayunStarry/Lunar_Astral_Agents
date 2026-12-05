@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"LunarSubsystem/LunarHarness/agents/Crystal"
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/avatar"
 	"LunarSubsystem/LunarHarness/engine/config"
@@ -26,7 +27,7 @@ func assembleCrystal() error {
 	}
 
 	// ==== 统一句柄库（SQLite handles.db：URL 主表 / 六类句柄 / 段落 / 缓存） ====
-	// 必须先于月华智能体运行时启动：入库层在思维链里即被调用。
+	// 必须先于月华智能体运行时启动：入库层在人格回合里即被调用。
 	if err := resource.Init(config.ArchiveDBPath); err != nil {
 		logger.Warn("LunarHarness", "统一句柄库初始化失败: %v (不影响服务启动)", err)
 	}
@@ -50,6 +51,9 @@ func assembleCrystal() error {
 
 	// ==== LTPX 协调：注入进程内实现，月华侧直接调用 ====
 	ltpx.SetBroker(ltpxhost.NewBroker())
+	// 扩展应用清单在启动时一次固定：工具声明与 type 枚举之后不再随包增删变化，
+	// 保证琉璃的提示词与工具 Schema 稳定、引擎 KV 前缀快照可持续命中。
+	Crystal.FreezePrograms()
 
 	return nil
 }

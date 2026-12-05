@@ -21,9 +21,12 @@ func writeMessage(message PostMessage) {
 		if message.ID == "" {
 			message.ID = newID()
 		}
-		// 入队时可能已经写入过同一 ID 的记录（含即时广播），这里按 ID 去重
-		appendUserRecord(buildUserRecordWithID(message.ID, message.Content))
-		rememberUserUtterance(message.Content)
+		// 空闲唤醒与人格转发只是调度状态：不写前端记录，也不参与用户发言统计。
+		if !isInternalSource(message.Source) {
+			// 入队时可能已经写入过同一 ID 的记录（含即时广播），这里按 ID 去重
+			appendUserRecord(buildUserRecordWithID(message.ID, message.Content))
+			rememberUserUtterance(message.Content)
+		}
 	}
 	unreadMu.Lock()
 	turnContext = append(turnContext, message)
@@ -55,39 +58,46 @@ func normalizeIncomingContent(content any) any {
 	return content
 }
 
-// updatePreviousMemories 更新远期记忆摘要
-func updatePreviousMemories() {
+// updatePreviousMemories 用本轮用户消息构建三段 RAG。
+func updatePreviousMemories(persona string) {
 	unreadMu.Lock()
-	records := append([]PostMessage(nil), unreadRecords...)
 	pending := append([]PostMessage(nil), turnContext...)
 	unreadMu.Unlock()
-	if len(records) >= 1 && memorizerRole != nil {
-		memorizerRole.persistUnreadRecords()
-	}
 	userMessages := make([]string, 0)
 	for _, message := range pending {
-		if message.Role != RoleUser {
+		if message.Role != RoleUser || isInternalSource(message.Source) {
 			continue
 		}
 		text := strings.TrimSpace(messageText(message))
-		if text != "" {
-			userMessages = append(userMessages, text)
+		if text == "" || isDueWishNotice(text) {
+			continue
 		}
+		userMessages = append(userMessages, text)
 	}
-	// RAG 上下文：唯一检索入口，月华与琉璃读同一段文本；没有用户消息时整段不出现
-	applySharedRag(userMessages)
+	// RAG 上下文：唯一检索入口，按本轮应答人格与用户消息召回三段记忆。
+	applyRag(persona, userMessages)
+}
+
+// persistPendingMemories 把本轮被挤出近期窗口的消息写入记忆库。
+//
+// 在回合末调用：淘汰发生时同一轮就落库，不再等下一轮开始。
+func persistPendingMemories() {
+	if memorizerRole == nil {
+		return
+	}
+	memorizerRole.persistUnreadRecords()
 }
 
 // normalizeToolImage 把工具返回的图片统一转换为视觉读取引用
 //
 // 工具（截图者等）天然产出 base64 data URI，尺寸可能大于视觉上限；直接放进
-// 上下文会被出站闸门拦截。这里先入库拿句柄，再按思维链形态（视觉读取端点）
+// 上下文会被出站闸门拦截。这里先入库拿句柄，再按人格回合形态（视觉读取端点）
 // 生成引用，模型看到的永远是受约束的副本。
 func normalizeToolImage(image string) string {
 	if image == "" {
 		return ""
 	}
-	if handle := handleFromVisionURL(image); handle != "" {
+	if isFileReadReference(image) {
 		return image
 	}
 	admitted := admitImageDataURI(image, imageNameFor(image, resource.KindImage, ""), resource.KindImage)

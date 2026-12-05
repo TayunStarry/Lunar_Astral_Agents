@@ -7,7 +7,7 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
-// ToolCatalog 返回思维链对话者的工具清单。
+// ToolCatalog 返回人格回合对话者的工具清单。
 //
 // 其它智能体（绘制者、音乐 MV 导演、截图者等）各自在自己包的 catalog.go 里提供
 // ToolCatalog()，由装配层汇总，链侧从注册表派生工具目录。

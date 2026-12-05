@@ -6,8 +6,9 @@ package persona
 // 这里给出该人格的智能体标识、系统提示词、工具清单与实况角色标签。
 // 历史数组、远期记忆、愿望、当前时间与工具循环只有一份实现，两个人格共用。
 //
-// 标识上视作两个智能体：月华用 dialogue、琉璃用 crystal，引擎按标识各存一份
+// 标识上视作两个智能体：月华用 lunar、琉璃用 crystal，引擎按标识各存一份
 // KV 上下文快照（各自的系统提示词 + 工具 + 同一份近期历史），切换人格不互相冲掉缓存。
+// dialogue 是两个人格共享的基座标识，只用于工具注册与上下文导出。
 
 import (
 	"strings"
@@ -40,7 +41,7 @@ func personaConfig(persona string) personaProfile {
 	}
 	return personaProfile{
 		Persona: PersonaLunar,
-		AgentID: Dialogue.AgentID,
+		AgentID: Dialogue.AgentIDLunar,
 		RoleTag: Dialogue.Role,
 		Prompt:  withAppendSettings(Dialogue.SystemPrompt()),
 	}
@@ -54,13 +55,7 @@ func (role *DialogueRole) applyPersona(profile personaProfile) {
 	role.AgentID = profile.AgentID
 	role.RoleTag = profile.RoleTag
 	role.SystemPrompt = profile.Prompt
-}
-
-// VoicePrompt 返回某人格的完整设定，与回合里交给模型的系统提示词是同一份。
-//
-// 生活规划要按发送方人格的口吻写话，直接引用这里，不在生活侧另写一份语气规则。
-func VoicePrompt(persona string) string {
-	return personaConfig(persona).Prompt
+	role.ModelBuilder.Persona = profile.Persona
 }
 
 // withAppendSettings 把追加设定拼到系统提示词末尾。

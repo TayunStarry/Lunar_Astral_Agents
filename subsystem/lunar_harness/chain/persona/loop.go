@@ -41,10 +41,10 @@ func Start() error {
 	// 读取演绎任务落盘现场：已完成 / 审查 / 暂停的原样还原，
 	// 其余未完成任务在进程退出时已无法继续，导出分镜文案后放弃，不再重启续跑。
 	Storyboard.RecoverInterrupted()
-	// 这两处是链内运行时注入，不是装配点：入参依赖思考链的实时状态
+	// 这两处是链内运行时注入，不是装配点：入参依赖人格回合的实时状态
 	// （愿望推送、最近对话轮次），装配层拿不到这些上下文，
 	// 故不随 init() 一起上移到 app。
-	life.SetWishHooks(pushDueWishItems, upcomingWishSummary)
+	life.SetWishHooks(pushDueWishItems)
 	life.SetDialogueRoundsProvider(recentAffectionRounds)
 	go func() {
 		if err := wishchain.Init(context.Background()); err != nil {
@@ -127,8 +127,20 @@ func pullContext() []PostMessage {
 	return ResourcesConversionHandle(messages)
 }
 
-// runDialogueTurn 思维链一次完整回合
+// runDialogueTurn 人格回合一次完整回合
 func runDialogueTurn(incoming []PostMessage) {
+	// 空闲会话只在本批全部来自空闲唤醒/人格转发时继续；真实消息一到就交还主导权。
+	idleTurn := isIdleBatch(incoming)
+	inboundSeq := realInboundSeq.Load()
+	if !idleTurn {
+		endIdleSession()
+	}
+	forwarded := false
+	defer func() {
+		if idleTurn && !forwarded {
+			endIdleSession()
+		}
+	}()
 	// 本轮推理开始：由回合本身上报「思考中」，前端不再从消息内容反推。
 	agentstatus.Push(agentstatus.Thinking)
 	// 回合结束主动收尾；若最后一步已切到「发消息」，Clear 不会覆盖它（消息由心跳短时收尾）。
@@ -141,6 +153,8 @@ func runDialogueTurn(incoming []PostMessage) {
 	finalResponse = ""
 	stateMu.Unlock()
 	defer func() {
+		// 本轮被挤出近期窗口的消息在回合末即时落库，不再等下一轮。
+		persistPendingMemories()
 		// 兜底清空本回合缓冲：任何提前返回的分支都不能把消息留在队列里
 		clearTurnContext()
 		persistConversation()
@@ -153,12 +167,11 @@ func runDialogueTurn(incoming []PostMessage) {
 		writeMessage(message)
 	}
 
-	updatePreviousMemories()
-
 	// 双人格共享一份历史：路由只决定本轮归属的智能体标识、系统提示词、工具清单与心情，
-	// 历史数组、远期记忆、愿望与当前时间全部沿用同一份实现。
+	// 历史数组、愿望与当前时间全部沿用同一份实现；RAG 三段按本轮人格召回。
 	persona := RoutePersona(incoming)
 	dialogueRole.applyPersona(personaConfig(persona))
+	updatePreviousMemories(persona)
 
 	// 纯追加模型：运行时状态与记忆召回也按轮写进唯一历史，下一轮原样重放，
 	// 保证新提示词严格延长上一轮已生成的 token 序列。二者只进模型上下文，
@@ -184,7 +197,7 @@ func runDialogueTurn(incoming []PostMessage) {
 	if strings.TrimSpace(finalText) == "" {
 		if failure != "" {
 			emitPersonaText(persona, "text", failureReply, false)
-			logger.Warn(lunarCoreModule, "[思维链] 本轮应答失败: %s", failure)
+			logger.Warn(lunarCoreModule, "[人格回合] 本轮应答失败: %s", failure)
 			return
 		}
 		emitPersonaText(persona, "text", randomDefaultMessage(), false)
@@ -198,7 +211,7 @@ func runDialogueTurn(incoming []PostMessage) {
 	}
 	cleaned := strings.TrimSpace(strings.Join(validMessage, "\n"))
 	if cleaned == "" {
-		logger.Error(lunarCoreModule, "[思维链] 清洗后的文本为空")
+		logger.Error(lunarCoreModule, "[人格回合] 清洗后的文本为空")
 		emitPersonaText(persona, "text", randomDefaultMessage(), false)
 		return
 	}
@@ -207,7 +220,7 @@ func runDialogueTurn(incoming []PostMessage) {
 		replyText = cleaned
 	}
 
-	// 动作由前端引擎根据推送消息自行匹配；思维链只负责表情包
+	// 动作由前端引擎根据推送消息自行匹配；人格回合只负责表情包
 	if len(parsed.ActionBlocks) > 0 {
 		if sticker := queryStickerMatched(cleaned); sticker != "" {
 			pushAssistantImage([]string{sticker}, true)
@@ -222,6 +235,11 @@ func runDialogueTurn(incoming []PostMessage) {
 	// 这里只把代码块等正文派生内容送给前端，绝不推送思考块。
 	pushProcessBlocks(persona, parsed.CodeBlocks)
 	emitPersonaText(persona, "text", replyText, false)
+	// 空闲会话：把这一轮交给对方。对方能看到刚才那句发言，也能接着用工具。
+	// 生成期间若有真实消息到达，就让出主导权，本轮的终稿不再转给对方。
+	if idleTurn && realInboundSeq.Load() == inboundSeq && forwardToPeer(persona, replyText) {
+		forwarded = true
+	}
 	postBiliReplies(incoming, replyText)
 }
 
@@ -270,6 +288,14 @@ func EnqueueMessage(messages ...PostMessage) {
 	}
 	unreadContext = append(unreadContext, accepted...)
 	unreadMu.Unlock()
+
+	// 真实消息到达即视为对空闲会话的打断：正在生成的那一轮不再转给对方。
+	for _, message := range accepted {
+		if message.Role == RoleUser && !isInternalSource(message.Source) {
+			realInboundSeq.Add(1)
+			break
+		}
+	}
 
 	for _, message := range accepted {
 		if message.Role != RoleUser {

@@ -2,9 +2,10 @@ package Crystal
 
 // ltpx_tool.go use_the_program 扩展应用工具：LTPX 调用的唯一收口点。
 //
-// 声明是动态枚举：枚举值来自 LTPX 协调层的运行时应用清单，
-// 经 toolreg.RegisterProvider 在查询时重新计算；执行仅经 protocol/ltpx
-// 进程内协调层，不依赖任何链包。月华不再直接持有这条调用路径。
+// 声明在启动装配阶段一次性固定：枚举值来自当时的 LTPX 应用清单，
+// 之后包增删不再改变工具声明，保证同一智能体的提示词与工具 Schema 稳定、
+// 引擎 KV 前缀快照可持续命中。执行仅经 protocol/ltpx 进程内协调层，
+// 不依赖任何链包。月华不再直接持有这条调用路径。
 
 import (
 	"context"
@@ -27,11 +28,25 @@ type programRef struct {
 var (
 	// programMu 保护应用清单缓存
 	programMu sync.RWMutex
+	// programOnce 保证应用清单只在启动时加载一次：之后包增删不再影响工具声明
+	programOnce sync.Once
 	// programTools 可调用应用清单
 	programTools []programRef
 	// programLoggedNames 上次打日志的应用名清单
 	programLoggedNames []string
 )
+
+// FreezePrograms 在启动装配阶段固定扩展应用清单。
+//
+// 工具声明与 type 枚举由此刻的清单决定，运行期间不再重新扫描包目录；
+// 新增或卸载扩展包需要重启后才会反映到工具列表，换取稳定的 KV 前缀缓存。
+func FreezePrograms() {
+	programOnce.Do(func() {
+		if !syncLTPXPrograms() {
+			logger.Warn(Module, "LTPX 工具链未就绪，扩展应用清单按空清单固定（重启后生效）")
+		}
+	})
+}
 
 // syncLTPXPrograms 读取进程内工具链并写入应用清单缓存；返回是否同步成功。
 func syncLTPXPrograms() bool {
@@ -85,14 +100,9 @@ func programNames() []string {
 	return names
 }
 
-// programSchemas 读取扩展应用聚合工具声明（动态枚举）。
+// programSchemas 读取扩展应用聚合工具声明（启动时固定的枚举）。
 func programSchemas() []toolreg.Schema {
-	programMu.RLock()
-	empty := len(programTools) == 0
-	programMu.RUnlock()
-	if empty {
-		syncLTPXPrograms()
-	}
+	FreezePrograms()
 	names := programNames()
 	branchDesc := "要使用的扩展应用名，只能取枚举值；只填本项表示打开该应用"
 	if len(names) == 0 {
@@ -110,7 +120,7 @@ func programSchemas() []toolreg.Schema {
 	}}
 }
 
-// queryProgramDetails 按应用名返回职能范围描述。
+// queryProgramDetails 按应用名返回职能范围描述（名称取自启动时固定的清单）。
 func queryProgramDetails(name string) (string, bool) {
 	programMu.RLock()
 	var found *programRef
@@ -122,17 +132,6 @@ func queryProgramDetails(name string) (string, bool) {
 	}
 	programMu.RUnlock()
 	if found == nil {
-		syncLTPXPrograms()
-		programMu.RLock()
-		for i := range programTools {
-			if programTools[i].Name == name {
-				found = &programRef{Name: programTools[i].Name, Description: programTools[i].Description}
-				break
-			}
-		}
-		programMu.RUnlock()
-	}
-	if found == nil {
 		return "未找到应用 " + name + "；当前可用应用：" + strings.Join(programNames(), "、") + "。", false
 	}
 	description := found.Description
@@ -142,11 +141,9 @@ func queryProgramDetails(name string) (string, bool) {
 	return "【" + found.Name + "】" + description + "\n\n用法：只打开该应用传 type=" + found.Name + "；要它执行任务再填 instruction。", true
 }
 
-// ProgramListText 返回当前可用扩展应用及职能说明。
+// ProgramListText 返回当前可用扩展应用及职能说明（启动时固定的清单）。
 func ProgramListText() string {
-	if len(programNames()) == 0 {
-		syncLTPXPrograms()
-	}
+	FreezePrograms()
 	programMu.RLock()
 	defer programMu.RUnlock()
 	if len(programTools) == 0 {
@@ -221,12 +218,8 @@ func executeUseTheProgram(args map[string]any) agentdispatch.Result {
 	if err != nil {
 		return agentdispatch.Failure(err.Error(), nil)
 	}
+	FreezePrograms()
 	available := programNames()
-	if len(available) == 0 {
-		// 工具链可能刚装好但尚未同步：执行前补一次，避免把合法应用误判成不存在
-		syncLTPXPrograms()
-		available = programNames()
-	}
 	if !containsProgramName(available, call.Type) {
 		names := strings.Join(available, "、")
 		if names == "" {
@@ -249,7 +242,6 @@ func executeUseTheProgram(args map[string]any) agentdispatch.Result {
 	// 扩展应用内部可能有多轮页面侧推理：直接同步等待其返回（含失败）。
 	// 引擎直驱不受 Tick 约束，这里不再需要特许运行。
 	text, err := callLTPXProgram(ToolUseTheProgram, argsJSON)
-	syncLTPXPrograms()
 	if err != nil {
 		return agentdispatch.Failure("【工具调用失败】"+err.Error(), call.Handle)
 	}

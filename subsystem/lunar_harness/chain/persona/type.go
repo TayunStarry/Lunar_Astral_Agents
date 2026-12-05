@@ -7,6 +7,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
 	"LunarSubsystem/LunarHarness/chain/persona/tickloop"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
@@ -105,30 +106,50 @@ type ContentItem struct {
 // 月枢引擎按 OpenAI 兼容格式严格解析，缺少 text 键会直接报错；
 // 空文本项若因 omitempty 省略该键，整次请求都会失败。
 func (c ContentItem) MarshalJSON() ([]byte, error) {
+	type modelImageJSON struct {
+		*mediaobject.Object
+		Handle string `json:"handle,omitempty"`
+	}
+	type modelVideoJSON struct {
+		*mediaobject.VideoPayload
+		Handle string `json:"handle,omitempty"`
+	}
 	type contentItemJSON struct {
 		Type          string                            `json:"type"`
 		Text          *string                           `json:"text,omitempty"`
-		ImageURL      *URLPayload                       `json:"image_url,omitempty"`
+		ImageURL      *modelImageJSON                   `json:"image_url,omitempty"`
 		AudioHandle   *AudioHandlePayload               `json:"audio_handle,omitempty"`
 		Quote         *QuotePayload                     `json:"quote,omitempty"`
 		ImageStatic   *mediaobject.ImageStaticPayload   `json:"image_static,omitempty"`
 		ImageAnimated *mediaobject.ImageAnimatedPayload `json:"image_animated,omitempty"`
-		Video         *mediaobject.VideoPayload         `json:"video,omitempty"`
+		Video         *modelVideoJSON                   `json:"video,omitempty"`
 		Audio         *mediaobject.AudioPayload         `json:"audio,omitempty"`
 		File          *mediaobject.FilePayload          `json:"file,omitempty"`
 		Webpage       *mediaobject.WebpagePayload       `json:"webpage,omitempty"`
 	}
+	var imageURL *modelImageJSON
+	if c.ImageURL != nil {
+		imageURL = &modelImageJSON{Object: c.ImageURL, Handle: c.ResourceHandle}
+	}
+	var video *modelVideoJSON
+	if c.Video != nil {
+		video = &modelVideoJSON{VideoPayload: c.Video, Handle: c.ResourceHandle}
+	}
 	out := contentItemJSON{
 		Type:          c.Type,
-		ImageURL:      c.ImageURL,
+		ImageURL:      imageURL,
 		AudioHandle:   c.AudioHandle,
 		Quote:         c.Quote,
 		ImageStatic:   c.ImageStatic,
 		ImageAnimated: c.ImageAnimated,
-		Video:         c.Video,
+		Video:         video,
 		Audio:         c.Audio,
 		File:          c.File,
 		Webpage:       c.Webpage,
+	}
+	// 引擎的模型侧片段类型是 video；video_url 只是服务端内部清洗产物的类型名。
+	if c.Type == ContentVideoURL {
+		out.Type = "video"
 	}
 	if c.Type == ContentText {
 		text := c.Text
@@ -148,6 +169,8 @@ type PostMessage struct {
 	ToolCalls  []ToolCallItem `json:"tool_calls,omitempty"`
 	// Persona 结构化路由提示：非空时优先于正文里的 @ 判定（系统代发与 B 站回复使用）
 	Persona string `json:"persona,omitempty"`
+	// Speaker 人格发言的归属（月华 / 琉璃），只用于记忆写入，不进提示词与持久化缓存
+	Speaker string `json:"-"`
 	// Audio 消息附带的语音地址（系统代发消息使用，先合成再入队）
 	Audio string `json:"audio,omitempty"`
 	// ReplyTarget B 站回帖坐标：非空时回合结束把终稿发回该评论区
@@ -256,11 +279,13 @@ type CachedMessage struct {
 	Quotes      []QuotedMessage    `json:"quotes,omitempty"`
 	ImageSrc    string             `json:"imageSrc,omitempty"`
 	ImageLabel  string             `json:"imageLabel,omitempty"`
-	// Audio 助手语音的 /file/read/audios/... 地址（历史 base64 仍按原值播放）
+	// Audio 助手语音的 /file/read/multimedia/... 地址（历史 base64 仍按原值播放）
 	Audio         string  `json:"audio,omitempty"`
 	MusicTitle    string  `json:"musicTitle,omitempty"`
 	MusicSummary  string  `json:"musicSummary,omitempty"`
 	MusicDuration float64 `json:"musicDuration,omitempty"`
+	// MusicLyrics 带演唱时间轴的歌词行（历史记录里恢复音乐卡片时用于同步显示）
+	MusicLyrics []lyricsync.Line `json:"musicLyrics,omitempty"`
 	// MVURL MV 页面的打开地址（仅完整 MV 的音乐消息；前端可直接在 WebView/内嵌视图中渲染）
 	MVURL string `json:"mvUrl,omitempty"`
 	// MVHandle MV 页面的资源句柄（供聊天记录按句柄追溯同一份页面）
@@ -329,6 +354,9 @@ type PushContextData struct {
 	MVHandle string `json:"mvHandle,omitempty"`
 	// MVPath MV 页面相对 local_data 的路径
 	MVPath string `json:"mvPath,omitempty"`
+	// Lyrics 带演唱时间轴的歌词行：前端播放时按时间高亮并滚动。
+	// 纯音乐为空；历史消息与本轮推送使用同一结构。
+	Lyrics []lyricsync.Line `json:"lyrics,omitempty"`
 	// BiliURL 视频卡片打开地址（B 站，带 ?t=<秒> 观看起点）；两个前端优先用它建卡
 	BiliURL string `json:"biliUrl,omitempty"`
 	// BiliTitle 视频卡片标题（片子名）；缺省时前端退回 BV 号
@@ -392,8 +420,10 @@ type ParsedContent struct {
 // ModelBuilder 模型构建器（角色共享的上下文与请求逻辑）
 type ModelBuilder struct {
 	// AgentID 本回合的智能体标识（dialogue / crystal）：引擎按它分配独立的 KV 上下文快照
-	AgentID           string
-	RoleTag           string
+	AgentID string
+	RoleTag string
+	// Persona 本回合回答的人格标识：共享历史装配时据此还原双方发言的角色。
+	Persona           string
 	ReasoningStrength string
 	EnableTools       bool
 	DisableThinking   bool

@@ -11,6 +11,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	memory "LunarSubsystem/LunarHarness/engine/memory"
 	persistence "LunarSubsystem/LunarHarness/engine/persistence"
@@ -71,9 +72,6 @@ func toDisplaySource(source string) string {
 	path := pathPartOf(raw)
 	if index := strings.Index(path, fileReadPath); index >= 0 {
 		return path[index:]
-	}
-	if index := strings.Index(path, visionReadPath); index >= 0 {
-		return fileReadPath + path[index+len(visionReadPath):]
 	}
 	if strings.HasPrefix(path, "multimedia/") {
 		return fileReadPath + path
@@ -348,10 +346,11 @@ func pushAssistantRawCard(sender, kind, content, audio string, auto bool, biliUR
 // 两个前端共用同一份数据：音频地址 + 标题 + 描述 + 时长；完整 MV 再附带
 // MV 页面的打开地址、资源句柄与相对路径，前端可直接在 WebView / 内嵌视图中
 // 渲染页面，无需用户去本地目录里找文件。
-func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string) bool {
+// lyrics 是带演唱时间轴的歌词行，与音频同批下发，前端播放时据此同步高亮。
+func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string, lyrics []lyricsync.Line) bool {
 	PushMessageFunc("context", PushContextData{
 		Type: "music", Audio: audio, Title: title, Summary: summary, Duration: duration,
-		MVURL: mvURL, MVHandle: mvHandle, MVPath: mvPath,
+		MVURL: mvURL, MVHandle: mvHandle, MVPath: mvPath, Lyrics: lyrics,
 	})
 	appendCachedMessage(CachedMessage{
 		ID:            newID(),
@@ -361,6 +360,7 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 		MusicTitle:    title,
 		MusicSummary:  summary,
 		MusicDuration: duration,
+		MusicLyrics:   lyrics,
 		MVURL:         mvURL,
 		MVHandle:      mvHandle,
 		MVPath:        mvPath,
@@ -405,7 +405,7 @@ func registerPushedImage(raw string) string {
 	switch {
 	case strings.HasPrefix(raw, fileReadPath):
 		rel = strings.TrimPrefix(raw, fileReadPath)
-	case strings.HasPrefix(raw, "multimedia/"), strings.HasPrefix(raw, "audios/"):
+	case strings.HasPrefix(raw, "multimedia/"):
 		rel = raw
 	default:
 		return raw
@@ -626,8 +626,8 @@ func cachedToContext(record CachedMessage) *PostMessage {
 	if text == "" {
 		return nil
 	}
-	// 助手记录统一回放为 assistant：正文写入历史前就带好了 `[用户: 名字]: ` 前缀，
-	// 装配提示词时按 user 回放（见 model.go 的 dialogMessage），这里不做剥离。
+	// 助手记录回放为 assistant：正文写入历史前就带好了 `[用户: 名字]: ` 前缀，
+	// 装配提示词时角色原样保留（见 model.go 的 dialogMessage），这里不做剥离。
 	return &PostMessage{Role: RoleAssistant, Content: text}
 }
 

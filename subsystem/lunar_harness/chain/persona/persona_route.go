@@ -26,6 +26,15 @@ import (
 
 // RoutePersona 判定本批消息归属的人格。
 func RoutePersona(messages []PostMessage) string {
+	// 空闲唤醒与人格转发是调度消息：Persona 字段直接决定归属，且不更新「上次被点名」，
+	// 否则内部接话会污染真实用户无点名时的路由偏好。
+	if isIdleBatch(messages) {
+		for _, message := range messages {
+			if message.Persona != "" {
+				return normalizePersona(message.Persona)
+			}
+		}
+	}
 	atLunar, atCrystal := scanMentions(messages)
 	switch {
 	case atLunar && !atCrystal:
@@ -48,6 +57,9 @@ func RoutePersona(messages []PostMessage) string {
 // 没有结构化提示时再逐条扫正文里的 @月华 / @琉璃。
 func scanMentions(messages []PostMessage) (atLunar, atCrystal bool) {
 	for _, message := range messages {
+		if isInternalSource(message.Source) {
+			continue
+		}
 		switch strings.TrimSpace(message.Persona) {
 		case PersonaLunar:
 			return true, false

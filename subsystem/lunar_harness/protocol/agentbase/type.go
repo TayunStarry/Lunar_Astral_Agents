@@ -29,18 +29,31 @@ type Message struct {
 
 // ContentPart 图文混排内容片段
 type ContentPart struct {
-	// Type 内容类型（text/image_url）
+	// Type 内容类型（text/image_url/video）
 	Type string `json:"type"`
 	// Text 文本内容（type=text）
 	Text string `json:"text,omitempty"`
 	// ImageURL 图片地址（type=image_url）
 	ImageURL *ImageURL `json:"image_url,omitempty"`
+	// Video 视频地址（type=video）
+	Video *VideoURL `json:"video,omitempty"`
 }
 
-// ImageURL 图片地址（data URI）
+// ImageURL 图片地址；缩放由原生媒体层完成，句柄叠印只用于视觉理解
 type ImageURL struct {
-	// URL 图片地址
+	// URL 原始资源地址或 data URI
 	URL string `json:"url"`
+	// Handle 资源句柄；仅在视觉理解路径由引擎叠印到画面，
+	// 生成/放大的参考图不得携带（它们直接读取原图字节）。
+	Handle string `json:"handle,omitempty"`
+}
+
+// VideoURL 视频地址；抽帧尺寸/数量/帧率由原生媒体层自动定档
+type VideoURL struct {
+	URL    string  `json:"url"`
+	Handle string  `json:"handle,omitempty"`
+	Start  float64 `json:"start,omitempty"`
+	End    float64 `json:"end,omitempty"`
 }
 
 // ToolCall 模型返回的工具调用

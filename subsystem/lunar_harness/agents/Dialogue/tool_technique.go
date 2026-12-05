@@ -104,9 +104,10 @@ func dispatchMusician(instruction string, _ []string) agentdispatch.Result {
 	}
 	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长；
 	// 完整 MV 再附带页面打开参数，前端可直接在 WebView / 内嵌视图中渲染 MV。
+	// 歌词带演唱时间轴一起下发：播放器据此做同步高亮，不需要前端自己猜位置。
 	if PushMusic != nil {
 		PushMusic(result.Title, result.Description, result.Duration, result.AudioURL,
-			result.MVURL, result.MVHandle, result.MVPath)
+			result.MVURL, result.MVHandle, result.MVPath, result.LyricTimeline)
 	}
 	// MV 页面句柄作为文件回传，对话者可以像普通文件一样展示与打开。
 	return agentdispatch.Success(result.Summary, result.Handles)

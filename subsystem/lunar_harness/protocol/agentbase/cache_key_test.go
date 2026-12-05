@@ -56,9 +56,9 @@ func TestNativeRequestCacheKeyFallsBackToRole(t *testing.T) {
 // 人格智能体（琉璃 / 月华）的 KV 快照必须带最高优先级，淘汰时最后才换出。
 func TestNativeRequestCarriesCachePriorityForPersonas(t *testing.T) {
 	cases := map[string]any{
-		"dialogue": 2,
-		"crystal":  2,
-		"vision":   nil,
+		"lunar":   2,
+		"crystal": 2,
+		"vision":  nil,
 	}
 	SetNativeChat(func(_ context.Context, req StreamRequest, _ func(kind, text string)) (Reply, error) {
 		return Reply{Text: "ok"}, nil

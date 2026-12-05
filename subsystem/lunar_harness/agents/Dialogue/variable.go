@@ -5,11 +5,13 @@ package Dialogue
 import "LunarSubsystem/LunarHarness/protocol/agentinfo"
 
 const (
-	// AgentID 智能体标识（与数据导出 ID 一致）
+	// AgentID 共享基座标识：工具注册与上下文导出按它归属，不随人格变化
 	AgentID = "dialogue"
+	// AgentIDLunar 月华回合的智能体标识：引擎按它保存月华自己的 KV 上下文快照
+	AgentIDLunar = "lunar"
 	// Role 推理实况、工具目录与数据导出共用的显示名
 	Role = agentinfo.NameDialogue
-	// LoggerModule 日志分类（沿用思维链既有分类）
+	// LoggerModule 日志分类（沿用对话者既有分类）
 	LoggerModule = "Dialogue"
 	// retryLoopAttempts 模型输出陷入重复时，单次调用的额外重试次数
 	retryLoopAttempts = 1
