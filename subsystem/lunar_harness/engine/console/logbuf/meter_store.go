@@ -40,6 +40,27 @@ func LoadModelStats() error {
 	return nil
 }
 
+// cloneModelStats 复制计量数据，连同两张按智能体拆分的 map 一起复制。
+//
+// 读快照与落盘都可能在入账之后继续执行；只复制结构体会共享 map，
+// 与并发写入相撞时既可能读到半更新状态，也可能直接触发并发 map 读写。
+func cloneModelStats(stats ModelCallStats) ModelCallStats {
+	out := stats
+	if stats.AgentCalls != nil {
+		out.AgentCalls = make(map[string]int64, len(stats.AgentCalls))
+		for agent, calls := range stats.AgentCalls {
+			out.AgentCalls[agent] = calls
+		}
+	}
+	if stats.AgentUsage != nil {
+		out.AgentUsage = make(map[string]AgentUsage, len(stats.AgentUsage))
+		for agent, usage := range stats.AgentUsage {
+			out.AgentUsage[agent] = usage
+		}
+	}
+	return out
+}
+
 // SaveModelStats 立即落盘；没有新数据时不重复写。
 func SaveModelStats() error {
 	meterMu.Lock()
@@ -47,7 +68,7 @@ func SaveModelStats() error {
 		meterMu.Unlock()
 		return nil
 	}
-	snapshot := meterStats
+	snapshot := cloneModelStats(meterStats)
 	meterDirty = false
 	meterLastSave = time.Now()
 	meterMu.Unlock()

@@ -14,7 +14,7 @@ import (
 
 // 日志分类模块标签（与各子系统 logger 模块名保持一致，避免反向依赖具体包）。
 const (
-	// lunarModule 月华-对话系统（Go 原生思维链、心愿链路、记忆与资源统一使用 LunarCore）
+	// lunarModule 月华-对话系统（Go 原生人格层、心愿链路、记忆与资源统一使用 LunarCore）
 	lunarModule = "LunarCore"
 	// lifeModule 月华-生活系统
 	lifeModule = "Life"
@@ -65,7 +65,7 @@ func Install() {
 			// 上面换掉的只是 Go 层输出，**进程级标准句柄与 CRT 的 fd 1/2 仍指向真实控制台**。
 			// OmniVoice TTS 引擎以 DLL 形式在进程内加载（engine/selenode/cpp/omnivoice_tts），其
 			// maskgit-tts.h 的逐步骤 fprintf(stderr, "[MaskGIT-Step] 25/32 demask=12 …")
-			// 与 backend.h 的 ggml 日志桥 fputs(text, stderr) 就这样一帧帧打在 TUI 界面上
+			// 与 backend.h 的内核日志桥 fputs(text, stderr) 就这样一帧帧打在 TUI 界面上
 			// （实测故障：合成语音时整屏被进度行刷乱）。把标准句柄槽与 CRT 的 fd 1/2 一并接到
 			// 本管道后，原生输出与 Go 输出同一口径：只进「原始日志」视图。
 			// 仅在渲染目标已是自取句柄时执行——否则接管会把界面正在用的句柄关掉（见 console.go）。
@@ -165,7 +165,7 @@ func routeLogRecord(level, module, sub, msg string) {
 	pushLog(line, SourceRaw)
 
 	switch module {
-	// 对话：月华-对话系统（思维链 / 心愿链路 / 记忆 / 资源）
+	// 对话：月华-对话系统（人格层 / 心愿链路 / 记忆 / 资源）
 	case lunarModule:
 		pushLog(line, SourceDialogue)
 	// 生活：生活系统 / 哔哩观影 / 创作 / 文件编辑 / 私有 js 运行时

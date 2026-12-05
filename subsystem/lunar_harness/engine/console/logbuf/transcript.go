@@ -4,7 +4,7 @@ package logbuf
 //
 // 实况屏的数据是**独一份**的运行时资料，任何日志通道都不覆盖它：
 //   - 原始日志：只有启动/工具/模型调用的一行行文本，没有任何"轮次"结构；
-//   - 月华日志：思维链运行输出，与模型调用轮次没有一一对应关系；
+//   - 月华日志：人格层运行输出，与模型调用轮次没有一一对应关系；
 //   - 智能体上下文：给模型看的 messages（`/debug/dump/context`），是**输入**，
 //     不含模型的思考流、也不含每轮的工具调用顺序与耗时。
 //
@@ -46,13 +46,13 @@ func BuildTranscript() TranscriptDump {
 		// 思考内容不进入导出：它只在 TUI 屏幕上的实况流里显示，
 		// 引擎内部过程不落盘、不对外提供。
 		item := TranscriptTurn{
-			Role:        t.Role,
-			Active:      t.Active,
-			StartedAt:   t.StartedAt.Format("2006-01-02 15:04:05.000"),
-			Content:     t.Content,
-			Tools:       t.Tools,
-			ToolCount:   len(t.Tools),
-			ContentLen:  len(t.Content),
+			Role:       t.Role,
+			Active:     t.Active,
+			StartedAt:  t.StartedAt.Format("2006-01-02 15:04:05.000"),
+			Content:    t.Content,
+			Tools:      t.Tools,
+			ToolCount:  len(t.Tools),
+			ContentLen: len(t.Content),
 		}
 		if !t.FinishedAt.IsZero() {
 			item.FinishedAt = t.FinishedAt.Format("2006-01-02 15:04:05.000")

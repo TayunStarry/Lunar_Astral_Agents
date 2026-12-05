@@ -19,7 +19,7 @@ const (
 	SourceRaw = logbuf.SourceRaw
 	// SourceWarn 警告：仅系统警告类信息（WARN / ERROR / FATAL）
 	SourceWarn = logbuf.SourceWarn
-	// SourceDraw 绘图：月枢图像原生层（selenode_runtime_2）输出与绘图模块编排日志
+	// SourceDraw 绘图：月枢图像原生层（selenode_image.dll）输出与绘图模块编排日志
 	SourceDraw = logbuf.SourceDraw
 	// SourceDialogue 对话：月华-对话系统（LunarCore）日志
 	SourceDialogue = logbuf.SourceDialogue
@@ -80,6 +80,9 @@ type TurnStoreInfo = logbuf.TurnStoreInfo
 
 // ModelCallStats 模型调用累计计量
 type ModelCallStats = logbuf.ModelCallStats
+
+// AgentUsage 单个智能体的实测 token 用量
+type AgentUsage = logbuf.AgentUsage
 
 // KVCacheStats 引擎 KV 前缀缓存的运行统计
 type KVCacheStats = logbuf.KVStats

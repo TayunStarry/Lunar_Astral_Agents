@@ -186,6 +186,13 @@ func (m appModel) statsDashboard(w, avail int) []string {
 		lines = append(lines, panel("活动", []string{m.statsActivityLine(w - 4)}, w, 3)...)
 	}
 
+	// 智能体命中：人格自己那一跳与全体命中并排解释，按输入 token 降序展开。
+	// 内容可能超过一屏，由 viewStats 的整页滚动承接。
+	if agent := statsAgentBody(w-4, m.stats.snap.Stats); len(agent) > 0 {
+		lines = append(lines, "")
+		lines = append(lines, panel("智能体命中", agent, w, len(agent)+2)...)
+	}
+
 	bottomBudget := avail - len(lines) - 1
 	if bottomBudget < 5 {
 		bottomBudget = 5
@@ -239,24 +246,39 @@ func (m appModel) statsStacked(w, avail int) []string {
 	system := statsSystemBody(w-4, m.stats.snap)
 	usage := statsUsageBody(w-4, m.stats.snap, 0)
 	activity := m.statsActivityBody(w-4, 2)
+	agent := statsAgentBody(w-4, m.stats.snap.Stats)
 
 	natural := m.desktopPanelBody(w-4, 0)
 	naturalH := maxInt(5, len(natural)+2)
 	fixed := (len(system) + 2) + (len(usage) + 2) + (len(activity) + 2) + 3
+	if len(agent) > 0 {
+		fixed += len(agent) + 2 + 1
+	}
 	budget := avail - fixed
 	desktopH := clampInt(budget, 5, minInt(12, naturalH))
 	desktop := m.desktopPanelBody(w-4, desktopH-2)
 
-	var lines []string
-	for _, block := range []struct {
+	blocks := []struct {
 		title string
 		body  []string
 	}{
 		{"系统参数", system},
 		{"调用用量", usage},
 		{"活动", activity},
-		{"桌面操作", desktop},
-	} {
+	}
+	if len(agent) > 0 {
+		blocks = append(blocks, struct {
+			title string
+			body  []string
+		}{"智能体命中", agent})
+	}
+	blocks = append(blocks, struct {
+		title string
+		body  []string
+	}{"桌面操作", desktop})
+
+	var lines []string
+	for _, block := range blocks {
 		if len(lines) > 0 {
 			lines = append(lines, "")
 		}

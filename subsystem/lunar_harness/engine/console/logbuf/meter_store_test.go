@@ -91,6 +91,17 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	if got.UnmeteredCalls != 1 {
 		t.Fatalf("无用量调用计数不正确: %d", got.UnmeteredCalls)
 	}
+	// 按智能体的分项只累计实测调用：估算调用没有真实 token，不能进命中率分母。
+	agent, ok := got.AgentUsage["agent_a"]
+	if !ok {
+		t.Fatalf("缺少 agent_a 的分项用量: %+v", got.AgentUsage)
+	}
+	if agent.Calls != 1 || agent.PromptTokens != 1200 || agent.CachedPromptTokens != 800 {
+		t.Fatalf("agent_a 分项不正确: %+v", agent)
+	}
+	if rate := agent.CacheHitRate(); rate != 800.0/1200.0 {
+		t.Fatalf("agent_a 命中率不正确: %.3f", rate)
+	}
 }
 
 func TestLoadModelStatsMissingFileStartsFromZero(t *testing.T) {

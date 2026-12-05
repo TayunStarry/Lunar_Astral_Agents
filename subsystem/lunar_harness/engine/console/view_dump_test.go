@@ -55,7 +55,7 @@ func TestDumpScreenActionsAreListEntries(t *testing.T) {
 		}
 	}
 	// 旧的链级 / 功能分组不得残留
-	for _, legacy := range []string{"web_search", "bilibili", "desktop", "web_crawler", "archive_reader", "core", "lunar"} {
+	for _, legacy := range []string{"web_search", "bilibili", "desktop", "web_crawler", "archive_reader", "core"} {
 		if agentKeys[legacy] {
 			t.Fatalf("旧功能分组 %s 不应再作为导出项", legacy)
 		}

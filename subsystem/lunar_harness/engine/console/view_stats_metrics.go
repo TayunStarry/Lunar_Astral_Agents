@@ -12,7 +12,9 @@ package console
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
@@ -65,16 +67,22 @@ func statsUsageRows(stats ModelCallStats) []statsSystemRow {
 func statsSpeedRows(stats ModelCallStats) []statsSystemRow {
 	rows := []statsSystemRow{
 		{"命中率", fmt.Sprintf("%.1f", stats.CacheHitRate()*100), "%", valueStyle},
-		{"输入速度", fmt.Sprintf("%.1f", stats.InputSpeedTokensPerSec()), "token/s", valueStyle},
-		{"输出速度", fmt.Sprintf("%.1f", stats.SpeedTokensPerSec()), "token/s", valueStyle},
-		{"预填充耗时", elapsedText(time.Duration(stats.PromptNanos)), "", valueStyle},
-		{"生成耗时", elapsedText(time.Duration(stats.GenerationNanos)), "", valueStyle},
-		{"峰值输入", thousands(stats.MaxPromptTokens), "token", valueStyle},
-		{"峰值输出", thousands(stats.MaxCompletionTokens), "token", valueStyle},
-		{"平均输入", fmt.Sprintf("%.0f", stats.AvgContext()), "token", valueStyle},
-		{"平均输出", fmt.Sprintf("%.0f", stats.AvgCompletionPerCall()), "token", valueStyle},
 	}
-	return append(rows, statsRecentRows(stats, false)...)
+	if persona, ok := personaUsage(stats); ok {
+		rows = append(rows, statsSystemRow{
+			"人格命中", fmt.Sprintf("%.1f", persona.CacheHitRate()*100), "%", valueStyle,
+		})
+	}
+	return append(append(rows,
+		statsSystemRow{"输入速度", fmt.Sprintf("%.1f", stats.InputSpeedTokensPerSec()), "token/s", valueStyle},
+		statsSystemRow{"输出速度", fmt.Sprintf("%.1f", stats.SpeedTokensPerSec()), "token/s", valueStyle},
+		statsSystemRow{"预填充耗时", elapsedText(time.Duration(stats.PromptNanos)), "", valueStyle},
+		statsSystemRow{"生成耗时", elapsedText(time.Duration(stats.GenerationNanos)), "", valueStyle},
+		statsSystemRow{"峰值输入", thousands(stats.MaxPromptTokens), "token", valueStyle},
+		statsSystemRow{"峰值输出", thousands(stats.MaxCompletionTokens), "token", valueStyle},
+		statsSystemRow{"平均输入", fmt.Sprintf("%.0f", stats.AvgContext()), "token", valueStyle},
+		statsSystemRow{"平均输出", fmt.Sprintf("%.0f", stats.AvgCompletionPerCall()), "token", valueStyle},
+	), statsRecentRows(stats, false)...)
 }
 
 // statsSpeedRailRows 推理实况右栏的紧凑版速度指标：数值改用 k/M 缩写，
@@ -82,16 +90,22 @@ func statsSpeedRows(stats ModelCallStats) []statsSystemRow {
 func statsSpeedRailRows(stats ModelCallStats) []statsSystemRow {
 	rows := []statsSystemRow{
 		{"命中率", fmt.Sprintf("%.1f", stats.CacheHitRate()*100), "%", valueStyle},
-		{"输入速度", compactSpeed(stats.InputSpeedTokensPerSec()), "t/s", valueStyle},
-		{"输出速度", compactSpeed(stats.SpeedTokensPerSec()), "t/s", valueStyle},
-		{"预填充", elapsedText(time.Duration(stats.PromptNanos)), "", valueStyle},
-		{"生成", elapsedText(time.Duration(stats.GenerationNanos)), "", valueStyle},
-		{"峰值输入", compactTokens(stats.MaxPromptTokens), "", dimStyle},
-		{"峰值输出", compactTokens(stats.MaxCompletionTokens), "", dimStyle},
-		{"平均输入", compactTokens(int64(stats.AvgContext())), "", dimStyle},
-		{"平均输出", compactTokens(int64(stats.AvgCompletionPerCall())), "", dimStyle},
 	}
-	return append(rows, statsRecentRows(stats, true)...)
+	if persona, ok := personaUsage(stats); ok {
+		rows = append(rows, statsSystemRow{
+			"人格命中", fmt.Sprintf("%.1f", persona.CacheHitRate()*100), "%", valueStyle,
+		})
+	}
+	return append(append(rows,
+		statsSystemRow{"输入速度", compactSpeed(stats.InputSpeedTokensPerSec()), "t/s", valueStyle},
+		statsSystemRow{"输出速度", compactSpeed(stats.SpeedTokensPerSec()), "t/s", valueStyle},
+		statsSystemRow{"预填充", elapsedText(time.Duration(stats.PromptNanos)), "", valueStyle},
+		statsSystemRow{"生成", elapsedText(time.Duration(stats.GenerationNanos)), "", valueStyle},
+		statsSystemRow{"峰值输入", compactTokens(stats.MaxPromptTokens), "", dimStyle},
+		statsSystemRow{"峰值输出", compactTokens(stats.MaxCompletionTokens), "", dimStyle},
+		statsSystemRow{"平均输入", compactTokens(int64(stats.AvgContext())), "", dimStyle},
+		statsSystemRow{"平均输出", compactTokens(int64(stats.AvgCompletionPerCall())), "", dimStyle},
+	), statsRecentRows(stats, true)...)
 }
 
 // statsRecentRows 最近一次调用的时间与输出量：属于「推理实况」的单次观测，
@@ -234,6 +248,144 @@ func statsUsageBody(w int, s Snapshot, h int) []string {
 // 完整宽面板在帮助或独立布局中也可复用）。
 func statsSpeedBody(w int, stats ModelCallStats) []string {
 	return statsRowsBody(w, statsSpeedRows(stats), 12)
+}
+
+// personaAgentKeys 两个人格的引擎标识：月华 / 琉璃。
+var personaAgentKeys = []string{"lunar", "crystal"}
+
+// isPersonaAgent 判断标识是否属于人格本体（不含子智能体）。
+func isPersonaAgent(agent string) bool {
+	for _, key := range personaAgentKeys {
+		if agent == key {
+			return true
+		}
+	}
+	return false
+}
+
+// personaUsage 两个人格的实测用量合计；没有分项数据时 ok=false。
+func personaUsage(stats ModelCallStats) (AgentUsage, bool) {
+	var sum AgentUsage
+	for _, key := range personaAgentKeys {
+		usage, ok := stats.AgentUsage[key]
+		if !ok {
+			continue
+		}
+		sum.Calls += usage.Calls
+		sum.PromptTokens += usage.PromptTokens
+		sum.CachedPromptTokens += usage.CachedPromptTokens
+	}
+	return sum, sum.PromptTokens > 0
+}
+
+// agentUsageRow 按智能体拆分的表格行。
+type agentUsageRow struct {
+	Agent string
+	Usage AgentUsage
+}
+
+// agentUsageSorted 只保留有实测输入的智能体，按输入 token 降序（同量按标识升序）。
+func agentUsageSorted(stats ModelCallStats) []agentUsageRow {
+	rows := make([]agentUsageRow, 0, len(stats.AgentUsage))
+	for agent, usage := range stats.AgentUsage {
+		if usage.PromptTokens <= 0 {
+			continue
+		}
+		rows = append(rows, agentUsageRow{Agent: agent, Usage: usage})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Usage.PromptTokens != rows[j].Usage.PromptTokens {
+			return rows[i].Usage.PromptTokens > rows[j].Usage.PromptTokens
+		}
+		return rows[i].Agent < rows[j].Agent
+	})
+	return rows
+}
+
+// statsAgentSummary 一行讲清「人格自己多少、全体多少、被谁稀释」。
+func statsAgentSummary(stats ModelCallStats, rows []agentUsageRow) string {
+	parts := make([]string, 0, 3)
+	if persona, ok := personaUsage(stats); ok {
+		parts = append(parts, fmt.Sprintf("人格合计 %.1f%%", persona.CacheHitRate()*100))
+	}
+	if stats.PromptTokens > 0 {
+		parts = append(parts, fmt.Sprintf("全体 %.1f%%", stats.CacheHitRate()*100))
+	}
+	var top *agentUsageRow
+	for i := range rows {
+		if isPersonaAgent(rows[i].Agent) {
+			continue
+		}
+		// 按「实际解码 token」挑稀释者：输入再大，只要命中就基本不拖慢预填充。
+		if top == nil || rows[i].Usage.DecodedTokens() > top.Usage.DecodedTokens() {
+			top = &rows[i]
+		}
+	}
+	if top != nil && stats.PromptTokens > 0 {
+		share := float64(top.Usage.PromptTokens) * 100 / float64(stats.PromptTokens)
+		parts = append(parts, fmt.Sprintf(
+			"最大稀释 %s 占输入 %.1f%% / 命中 %.1f%%",
+			top.Agent, share, top.Usage.CacheHitRate()*100))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// statsAgentBody 「智能体命中」面板：每个智能体的调用 / 输入 / 命中与输入占比。
+//
+// 人格行直接回答「人格自己那一跳是多少」；按输入 token 降序排列，
+// 排在前面的非人格智能体就是稀释全体命中率的主要来源。
+func statsAgentBody(w int, stats ModelCallStats) []string {
+	rows := agentUsageSorted(stats)
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(rows)+2)
+	for _, line := range wrapPlain(statsAgentSummary(stats, rows), maxInt(10, w-2)) {
+		out = append(out, "  "+dimStyle.Render(line))
+	}
+
+	const callsW, promptW, decodedW, hitW, shareW = 6, 8, 8, 7, 7
+	agentW := w - 2 - (callsW + promptW + decodedW + hitW + shareW + 5)
+	if agentW < 12 {
+		// 窄屏退化为一人一行，避免把智能体标识截断成无法辨认的前缀。
+		for _, row := range rows {
+			text := fmt.Sprintf("%s %.1f%% · %s次 · 输入 %s / 解码 %s",
+				row.Agent, row.Usage.CacheHitRate()*100,
+				thousands(row.Usage.Calls),
+				compactTokens(row.Usage.PromptTokens), compactTokens(row.Usage.DecodedTokens()))
+			for _, line := range wrapPlain(text, maxInt(10, w-2)) {
+				out = append(out, "  "+line)
+			}
+		}
+		return out
+	}
+
+	out = append(out, "",
+		"  "+dimStyle.Render(fitWidth("智能体", agentW))+
+			" "+rightAlign("调用", dimStyle, callsW)+
+			" "+rightAlign("输入", dimStyle, promptW)+
+			" "+rightAlign("解码", dimStyle, decodedW)+
+			" "+rightAlign("命中率", dimStyle, hitW)+
+			" "+rightAlign("占比", dimStyle, shareW))
+	for _, row := range rows {
+		hit := row.Usage.CacheHitRate()
+		hitStyle := okStyle
+		if hit < 0.5 {
+			hitStyle = warnStyle
+		}
+		share := 0.0
+		if stats.PromptTokens > 0 {
+			share = float64(row.Usage.PromptTokens) * 100 / float64(stats.PromptTokens)
+		}
+		out = append(out, "  "+
+			labelStyle.Render(fitWidth(row.Agent, agentW))+
+			" "+rightAlign(thousands(row.Usage.Calls), dimStyle, callsW)+
+			" "+rightAlign(compactTokens(row.Usage.PromptTokens), valueStyle, promptW)+
+			" "+rightAlign(compactTokens(row.Usage.DecodedTokens()), valueStyle, decodedW)+
+			" "+rightAlign(fmt.Sprintf("%.1f%%", hit*100), hitStyle, hitW)+
+			" "+rightAlign(fmt.Sprintf("%.1f%%", share), dimStyle, shareW))
+	}
+	return out
 }
 
 // statsRowsBody 统一的数值网格：标签定宽、数值右对齐、单位独立成列。

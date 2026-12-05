@@ -276,6 +276,7 @@ func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens 
 	meterStats.PromptTokens += promptTokens
 	meterStats.CompletionTokens += completionTokens
 	meterStats.CachedPromptTokens += cachedTokens
+	recordAgentUsageLocked(agent, promptTokens, cachedTokens)
 	if promptTokens > meterStats.MaxPromptTokens {
 		meterStats.MaxPromptTokens = promptTokens
 	}
@@ -300,21 +301,40 @@ func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens 
 
 // recordAgentCallLocked 累加某个智能体的调用次数（调用方需持有 meterMu）。
 func recordAgentCallLocked(agent string) {
-	agent = strings.TrimSpace(agent)
-	if agent == "" {
-		agent = unknownAgent
-	}
+	agent = normalizeAgent(agent)
 	if meterStats.AgentCalls == nil {
 		meterStats.AgentCalls = make(map[string]int64, 8)
 	}
 	meterStats.AgentCalls[agent]++
 }
 
-// GetModelCallStats 返回计量数据副本
+// recordAgentUsageLocked 累加某个智能体的实测 token 用量（调用方需持有 meterMu）。
+func recordAgentUsageLocked(agent string, promptTokens, cachedTokens int64) {
+	agent = normalizeAgent(agent)
+	if meterStats.AgentUsage == nil {
+		meterStats.AgentUsage = make(map[string]AgentUsage, 8)
+	}
+	usage := meterStats.AgentUsage[agent]
+	usage.Calls++
+	usage.PromptTokens += promptTokens
+	usage.CachedPromptTokens += cachedTokens
+	meterStats.AgentUsage[agent] = usage
+}
+
+// normalizeAgent 统一智能体标识：空标识归并到 unknown，避免同名键拆成两份。
+func normalizeAgent(agent string) string {
+	agent = strings.TrimSpace(agent)
+	if agent == "" {
+		return unknownAgent
+	}
+	return agent
+}
+
+// GetModelCallStats 返回计量数据副本（map 一并复制，避免界面读取时与入账并发）。
 func GetModelCallStats() ModelCallStats {
 	meterMu.Lock()
 	defer meterMu.Unlock()
-	return meterStats
+	return cloneModelStats(meterStats)
 }
 
 // summarizeArgs 规整工具参数（只去首尾空白，不截断）

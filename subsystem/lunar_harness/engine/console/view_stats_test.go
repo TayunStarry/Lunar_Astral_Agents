@@ -12,8 +12,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-// TestRuntimeShowsUsageAndSystem 运行实况只承担系统参数、调用用量与活动摘要；
-// 速度、命中率、扫码接入、前端群聊都不应再出现在这一屏。
+// TestRuntimeShowsUsageAndSystem 运行实况承担系统参数、调用用量、活动摘要与
+// 按智能体拆分的缓存分布；输入 / 输出速度与峰值仍归推理实况。
 func TestRuntimeShowsUsageAndSystem(t *testing.T) {
 	SetFrontendHooks(func() bool { return true }, nil)
 	t.Cleanup(func() { SetFrontendHooks(nil, nil) })
@@ -24,11 +24,17 @@ func TestRuntimeShowsUsageAndSystem(t *testing.T) {
 	m.stats.snap.Stats.Calls = 114
 	m.stats.snap.Stats.PromptTokens = 882316
 	m.stats.snap.Stats.CompletionTokens = 62028
+	m.stats.snap.Stats.CachedPromptTokens = 441158
+	m.stats.snap.Stats.AgentUsage = map[string]AgentUsage{
+		"lunar":            {Calls: 40, PromptTokens: 400000, CachedPromptTokens: 388000},
+		"memory_organizer": {Calls: 60, PromptTokens: 482316},
+	}
 	out := ansi.Strip(m.View())
 	for _, want := range []string{
-		"运行实况", "系统参数", "调用用量", "活动",
+		"运行实况", "系统参数", "调用用量", "活动", "智能体命中",
 		"CPU", "内存", "协程",
 		"调用次数", "调用总量", "缓存命中", "总输出量",
+		"人格合计", "lunar", "memory_organizer",
 		"桌面操作",
 	} {
 		if !strings.Contains(out, want) {
@@ -38,7 +44,7 @@ func TestRuntimeShowsUsageAndSystem(t *testing.T) {
 	body := strings.Join(m.statsContent(140, 36), "\n")
 	for _, banned := range []string{
 		"交流窗口", "扫码接入", "前端群聊",
-		"命中率", "输入速度", "输出速度", "峰值输入", "峰值输出",
+		"输入速度", "输出速度", "峰值输入", "峰值输出",
 	} {
 		if strings.Contains(body, banned) {
 			t.Fatalf("运行实况正文不应出现 %q（应归推理实况或共享页）:\n%s", banned, body)

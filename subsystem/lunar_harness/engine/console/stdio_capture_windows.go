@@ -8,7 +8,7 @@ package console
 // 进程内加载的原生库用的是 CRT 的 printf/fprintf —— 典型是 OmniVoice TTS 引擎（以 DLL 形式
 // 经 LoadLibraryExW 进来，源码在 engine/selenode/cpp/omnivoice_tts/src）：
 //   - maskgit-tts.h 每步打印 `[MaskGIT-Step] 25/32 demask=12 remaining=239`；
-//   - backend.h 的 ggml 日志桥 `fputs(text, stderr)`；
+//   - backend.h 的内核日志桥 `fputs(text, stderr)`；
 //   - bpe.h / gguf-weights.h / dac-*.h / hubert-enc.h 的加载信息与告警。
 // 这些字节直写 STD_ERROR_HANDLE 指向的控制台屏幕缓冲区，正好落在 TUI 帧上（实测：合成
 // 语音时界面被进度行逐行刷乱）。按设计，这类引擎诊断只应出现在「原始日志」视图里。

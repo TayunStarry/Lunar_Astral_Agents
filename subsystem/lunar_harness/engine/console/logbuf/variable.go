@@ -29,7 +29,7 @@ const (
 	SourceRaw LogSource = iota
 	// SourceWarn 警告：仅系统警告类信息（WARN / ERROR / FATAL）
 	SourceWarn
-	// SourceDraw 绘图：月枢图像原生层（selenode_runtime_2）输出与绘图模块编排日志
+	// SourceDraw 绘图：月枢图像原生层（selenode_image.dll）输出与绘图模块编排日志
 	SourceDraw
 	// SourceDialogue 对话：月华-对话系统（LunarCore）日志
 	SourceDialogue
