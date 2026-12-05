@@ -126,7 +126,7 @@ func TestDialoguePromptUsesCapabilityTools(t *testing.T) {
 			t.Fatalf("提示词缺少愿望机能描述 %q", description)
 		}
 	}
-	// 观影是月华的主动工具：生活规划只在聊天里点名，由她自己在回合里受理。
+	// 观影是月华的主动工具：对方只在聊天里点名，由她自己在回合里受理。
 	if !strings.Contains(prompt, "观影：`watch`") {
 		t.Fatal("提示词缺少观影工具的分流说明")
 	}

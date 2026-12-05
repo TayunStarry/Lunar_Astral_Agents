@@ -12,7 +12,6 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/Crystal"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
-	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // dueWishMessage 到期提醒要推送给人格对话的文本，格式保持「XX愿望到期」。
@@ -63,17 +62,4 @@ func obsessionText() string {
 		parts = append(parts, "「"+content+"」")
 	}
 	return "请寻找办法完成已失约的 " + strings.Join(parts, "、") + " 愿望"
-}
-
-// upcomingWishText 返回未来 window 内即将到期的愿望摘要；没有则返回空串。
-func upcomingWishText(now time.Time, window time.Duration) string {
-	parts := make([]string, 0)
-	for _, item := range wishchain.List() {
-		due, ok := wishchain.ParseDue(item.Due)
-		if !ok || !due.After(now) || due.After(now.Add(window)) {
-			continue
-		}
-		parts = append(parts, due.Format("15:04")+" "+textutil.TruncateRunes(item.Content, 128))
-	}
-	return strings.Join(parts, "；")
 }

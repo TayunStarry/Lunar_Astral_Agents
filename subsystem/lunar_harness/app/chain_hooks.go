@@ -6,11 +6,8 @@ package app
 // 显式决定，读一遍调用顺序即可知道「谁在什么之前拿到实现」。
 
 import (
-	"errors"
-
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
 	"LunarSubsystem/LunarHarness/agents/Search"
-	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
@@ -18,10 +15,10 @@ import (
 )
 
 // wireChainHooks 注入对话者工具执行器与统一资源基座需要的能力。
-// 必须在 server.Start 与思考链启动之前调用：资源取回与工具执行都依赖这些实现。
+// 必须在 server.Start 与人格回合启动之前调用：资源取回与工具执行都依赖这些实现。
 func wireChainHooks() {
 	// 资源解读：engine/resourcehub 只声明钩子，视觉 / 文献 / 归档 / 网页 / B 站的
-	// 具体实现由思维链提供，供对话者与生活-创造者共用同一套取回逻辑。
+	// 具体实现由人格回合提供，供对话者与生活-创造者共用同一套取回逻辑。
 	resourcehub.SetHooks(resourcehub.Hooks{
 		DescribeMedia:      persona.DescribeMedia,
 		DescribeVideo:      persona.DescribeVideoURL,
@@ -32,9 +29,6 @@ func wireChainHooks() {
 			return ArchiveReader.IsArchiveExt(ext) || ArchiveReader.IsGGUFExt(ext)
 		},
 		InspectArchive: ArchiveReader.Inspect,
-		IsVideoExpired: func(err error) bool {
-			return errors.Is(err, Vision.ErrVideoExpired)
-		},
 	})
 
 	// 对话者工具执行器：宿主推送 / 检索 / 创作能力由链侧实现，工具声明留在智能体包。
@@ -56,10 +50,8 @@ func wireChainHooks() {
 	// 观影结果只回到她的工具结果里，再由她在聊天里说给琉璃，不向群聊外发。
 	wirePersonaCapabilities()
 
-	// 生活规划：规划智能体沿用默认实现，规划正文以人格名义推入未读队列。
-	life.SetPlanHooks(nil, persona.EnqueueSystemMessage)
-	// 规划正文直接沿用人格系统提示词：不在生活侧另写一份语气规则。
-	life.SetPersonaVoice(persona.VoicePrompt)
+	// 空闲唤醒：生活链只叫醒一个人格，聊什么、做什么全部由人格自己的回合决定。
+	life.SetIdleHook(persona.EnqueueIdleTurn)
 	// B 站消息投递：固定交给月华，只带消息本体与回帖坐标。
 	life.SetBiliHook(persona.EnqueueBilibiliMessage)
 }

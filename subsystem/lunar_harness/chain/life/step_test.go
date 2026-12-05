@@ -1,8 +1,9 @@
 package life
 
-// plan_test.go 生活规划、纯空闲判定与 B 站逐条投递的回归用例。
+// step_test.go 生活空闲唤醒、状态摘要与 B 站逐条投递的回归用例。
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -24,77 +25,35 @@ func resetState(t *testing.T) {
 	mu.Unlock()
 }
 
-// 规划归属决定谁开口：归属琉璃 → 月华喊琉璃；归属月华 → 琉璃喊月华。
-func TestPlanPartiesMapping(t *testing.T) {
-	cases := []struct {
-		owner     string
-		sender    string
-		addressed string
-	}{
-		{agentinfo.PersonaCrystal, agentinfo.PersonaLunar, agentinfo.PersonaCrystal},
-		{agentinfo.PersonaLunar, agentinfo.PersonaCrystal, agentinfo.PersonaLunar},
+// 空闲唤醒在两个人格之间交替，双方都有发起对话的机会。
+func TestNextIdlePersonaAlternates(t *testing.T) {
+	resetState(t)
+	if got := nextIdlePersona(); got != agentinfo.PersonaLunar {
+		t.Fatalf("首次应唤醒月华，实际 %s", got)
 	}
-	for _, tc := range cases {
-		sender, addressed := planParties(tc.owner)
-		if sender != tc.sender || addressed != tc.addressed {
-			t.Fatalf("归属 %s 应以 %s 名义点名 %s，实际 %s → %s",
-				tc.owner, tc.sender, tc.addressed, sender, addressed)
-		}
+	markWoke(time.Now(), agentinfo.PersonaLunar)
+	if got := nextIdlePersona(); got != agentinfo.PersonaCrystal {
+		t.Fatalf("月华之后应唤醒琉璃，实际 %s", got)
+	}
+	markWoke(time.Now(), agentinfo.PersonaCrystal)
+	if got := nextIdlePersona(); got != agentinfo.PersonaLunar {
+		t.Fatalf("琉璃之后应唤醒月华，实际 %s", got)
 	}
 }
 
-// 纯空闲判定按百分比抽样，且不调用任何模型：结果只影响「这轮做不做事」。
-func TestSkipPlanningFollowsPercent(t *testing.T) {
-	previous := lifeRandHook
-	t.Cleanup(func() { lifeRandHook = previous })
-
-	lifeRandHook = func(int) int { return 0 }
-	if !skipPlanning() {
-		t.Fatal("抽样落在 0 时应判定为纯空闲")
-	}
-	lifeRandHook = func(int) int { return pureIdlePercent - 1 }
-	if !skipPlanning() {
-		t.Fatalf("抽样落在阈值内（%d）应判定为纯空闲", pureIdlePercent-1)
-	}
-	lifeRandHook = func(int) int { return pureIdlePercent }
-	if skipPlanning() {
-		t.Fatalf("抽样等于阈值（%d）不应判定为纯空闲", pureIdlePercent)
-	}
-}
-
-// 纯空闲活动从固定清单里挑，不会为空。
-func TestIdleActivityFromList(t *testing.T) {
-	previous := lifeRandHook
-	t.Cleanup(func() { lifeRandHook = previous })
-
-	for i := 0; i < len(idleActivities); i++ {
-		index := i
-		lifeRandHook = func(int) int { return index }
-		if got := idleActivity(); got != idleActivities[index] {
-			t.Fatalf("第 %d 个空闲活动应为 %q，实际 %q", index, idleActivities[index], got)
-		}
-	}
-}
-
-// 生活状态单行摘要：纯空闲只给活动与时间，规划给出类别与接手人格。
-func TestStatusLineReportsActivity(t *testing.T) {
+// 生活状态单行摘要只报告最近一次空闲唤醒。
+func TestStatusLineReportsWake(t *testing.T) {
 	resetState(t)
 	if got := StatusLine(); got != "尚无生活记录" {
 		t.Fatalf("没有记录时应给空态，实际 %q", got)
 	}
-
-	markIdle(time.Now(), "发呆")
-	if got := StatusLine(); !strings.Contains(got, "发呆") {
-		t.Fatalf("纯空闲状态应包含活动名，实际 %q", got)
-	}
-
-	markPlanned(time.Now(), agentinfo.PersonaLunar, planCategoryWatch, "琉璃，看段深海纪录片吧")
+	markWoke(time.Now(), agentinfo.PersonaCrystal)
 	got := StatusLine()
-	if !strings.Contains(got, "看视频") {
-		t.Fatalf("规划状态应包含类别标签，实际 %q", got)
+	if !strings.Contains(got, agentinfo.SpeakerCrystal) {
+		t.Fatalf("状态应包含被唤醒人格，实际 %q", got)
 	}
-	if !strings.Contains(got, agentinfo.SpeakerLunar) {
-		t.Fatalf("规划状态应包含接手人格，实际 %q", got)
+	if !strings.Contains(got, "刚刚") {
+		t.Fatalf("刚唤醒时应显示「刚刚」，实际 %q", got)
 	}
 }
 
@@ -118,6 +77,45 @@ func TestIdleThresholdFollowsTickInterval(t *testing.T) {
 	SetTickInterval(time.Second)
 	if got, want := IdleThreshold(), 900; got != want {
 		t.Fatalf("1s 间隔下阈值应为 %d，实际 %d", want, got)
+	}
+}
+
+// 生活 Tick 只做维护与唤醒，不生成任何聊天正文。
+func TestStepWakesNextPersona(t *testing.T) {
+	resetState(t)
+	previousIdle := idleHook
+	previousWish := wishStepHook
+	previousMood := moodStepHook
+	previousAffection := affectionStepHook
+	previousMemory := memoryPendingStepHook
+	previousPull := biliPullHook
+	biliPublishAllowed = func() bool { return false }
+	idleHook = nil
+	wishStepHook = nil
+	moodStepHook = nil
+	affectionStepHook = nil
+	memoryPendingStepHook = nil
+	biliPullHook = func(context.Context) int { return 0 }
+	t.Cleanup(func() {
+		idleHook = previousIdle
+		wishStepHook = previousWish
+		moodStepHook = previousMood
+		affectionStepHook = previousAffection
+		memoryPendingStepHook = previousMemory
+		biliPullHook = previousPull
+	})
+
+	woken := make([]string, 0, 2)
+	idleHook = func(persona string) { woken = append(woken, persona) }
+
+	if err := Step(context.Background()); err != nil {
+		t.Fatalf("生活 Tick 不应报错: %v", err)
+	}
+	if err := Step(context.Background()); err != nil {
+		t.Fatalf("生活 Tick 不应报错: %v", err)
+	}
+	if len(woken) != 2 || woken[0] != agentinfo.PersonaLunar || woken[1] != agentinfo.PersonaCrystal {
+		t.Fatalf("应按月华 → 琉璃顺序唤醒，实际 %v", woken)
 	}
 }
 

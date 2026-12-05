@@ -90,14 +90,6 @@ func pullInbox(_ context.Context) int {
 	return pending
 }
 
-// recentRecords 供规划使用的最近记忆摘要（当前只带愿望摘要，避免再引回「最近在做的事」）。
-func recentRecords(wish string) []string {
-	if strings.TrimSpace(wish) == "" {
-		return nil
-	}
-	return []string{"近期愿望：" + wish}
-}
-
 // replyTargetOf 从消息中心条目推出回帖坐标。
 func replyTargetOf(item bilibili.InboxMessage) bilibili.ReplyTarget {
 	target := bilibili.ReplyTarget{

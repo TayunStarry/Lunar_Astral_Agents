@@ -49,8 +49,6 @@ const (
 	NameDialogue = "月华人格"
 	// NameCrystal 琉璃人格
 	NameCrystal = "琉璃人格"
-	// NameLifePlanner 生活规划
-	NameLifePlanner = "生活规划"
 	// NameMemoryOrganizer 记忆整理（相似条目归类 / 超长精简与拆分）
 	NameMemoryOrganizer = "记忆整理"
 	// NameDesktopOperator 桌面操作
@@ -120,7 +118,7 @@ var DisplayNames = map[string]string{
 	"search_summarizer": NameSearchSummarizer,
 	"viewer_screening":  NameViewerScreening,
 	"watch_select":      NameWatchSelect,
-	"dialogue":          NameDialogue,
+	"lunar":             NameDialogue,
 	"crystal":           NameCrystal,
 	"memory_organizer":  NameMemoryOrganizer,
 	"desktop_operator":  NameDesktopOperator,
@@ -142,7 +140,6 @@ var DisplayNames = map[string]string{
 	"audio_transcriber": NameAudioTranscriber,
 	"audio_aligner":     NameAudioAligner,
 	"diary_writer":      NameDiaryWriter,
-	"life_planner":      NameLifePlanner,
 }
 
 // Name 返回智能体显示名；未登记的 ID 原样返回，便于调用方暴露真实 ID 排查。
@@ -155,11 +152,11 @@ func Name(id string) string {
 
 // PersonaAgentIDs 两位人格智能体的标识 → 所属人格。
 //
-// 与 agents/Dialogue.AgentID（月华）和 agents/Crystal.AgentID（琉璃）保持一致：
+// 与 agents/Dialogue.AgentIDLunar（月华）和 agents/Crystal.AgentID（琉璃）保持一致：
 // 两人格各持一份独立的 KV 上下文快照，标识就是引擎的 cache_key。
 var PersonaAgentIDs = map[string]string{
-	"dialogue": PersonaLunar,
-	"crystal":  PersonaCrystal,
+	"lunar":   PersonaLunar,
+	"crystal": PersonaCrystal,
 }
 
 // IsPersonaAgent 判断标识是否属于两位人格智能体。

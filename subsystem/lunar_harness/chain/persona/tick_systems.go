@@ -142,7 +142,7 @@ func (s lifeSystem) Ready(snapshot TickSnapshot) (bool, string) {
 	if s.step != nil && s.step.active() {
 		return false, ""
 	}
-	// 有未读消息时先回应消息：生活规划只在空档产出，避免和人格回合抢话。
+	// 有未读消息时先回应消息：空闲唤醒只在空档发出，避免和人格回合抢话。
 	if snapshot.Unread > 0 {
 		return false, ""
 	}

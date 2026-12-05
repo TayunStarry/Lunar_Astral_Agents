@@ -130,26 +130,3 @@ func TestDueWishEnqueuesAsCrystal(t *testing.T) {
 		t.Fatalf("近期记忆应以琉璃名义入库: %#v", records)
 	}
 }
-
-// TestUpcomingWishTextWindow 即将到期摘要只包含窗口内的愿望。
-func TestUpcomingWishTextWindow(t *testing.T) {
-	testenv.Isolate(t)
-	wishchain.Reset()
-	t.Cleanup(wishchain.Reset)
-	now := time.Now()
-	near := now.Add(30 * time.Minute)
-	far := now.Add(2 * time.Hour)
-	if _, err := wishchain.Add("看电影", near.Format("2006-01-02 15:04:05"), wishchain.AutoPriority); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := wishchain.Add("去海边", far.Format("2006-01-02 15:04:05"), wishchain.AutoPriority); err != nil {
-		t.Fatal(err)
-	}
-	text := upcomingWishText(now, time.Hour)
-	if !strings.Contains(text, near.Format("15:04")+" 看电影") {
-		t.Fatalf("窗口内愿望应进入摘要: %s", text)
-	}
-	if strings.Contains(text, "去海边") {
-		t.Fatalf("窗口外愿望不应进入摘要: %s", text)
-	}
-}

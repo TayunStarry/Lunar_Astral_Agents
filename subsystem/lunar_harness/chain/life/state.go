@@ -16,7 +16,6 @@ import (
 func Init() {
 	mu.Lock()
 	loadStateLocked()
-	ensureDateLocked()
 	pending := len(state.BiliPending)
 	unsolved := len(state.BiliReplyPending)
 	mu.Unlock()
@@ -61,66 +60,35 @@ func saveStateLocked() {
 	}
 }
 
-// ensureDateLocked 跨自然日刷新日期；愿望摘要保留。
-func ensureDateLocked() {
-	today := time.Now().Format("2006-01-02")
-	if state.Date == today {
-		return
-	}
-	state.Date = today
-	saveStateLocked()
-}
-
-// planDueLocked 判断本次激活是否需要产出规划。
-func planDueLocked(now time.Time) bool {
-	if state.LastPlanAt <= 0 {
-		return true
-	}
-	return now.Sub(time.Unix(state.LastPlanAt, 0)) >= planCooldown
-}
-
-// markPlanned 记录本次规划时间、归属与正文摘要（供运行实况与 TUI 观测）。
-func markPlanned(now time.Time, owner, category, text string) {
-	mu.Lock()
-	state.LastPlanAt = now.Unix()
-	state.LastPlanOwner = owner
-	state.LastPlanText = text
-	state.LastActivity = activityLabel(category, text)
-	state.LastActivityKind = activityKindPlan
-	state.LastActivityAt = now.Unix()
-	saveStateLocked()
-	mu.Unlock()
-}
-
-// lastPlanText 上一条规划的正文；没有记录时返回空串。
-func lastPlanText() string {
+// nextIdlePersona 下一次空闲唤醒谁：在两个人格之间交替。
+func nextIdlePersona() string {
 	mu.Lock()
 	defer mu.Unlock()
-	return state.LastPlanText
+	if state.LastWakePersona == agentinfo.PersonaLunar {
+		return agentinfo.PersonaCrystal
+	}
+	return agentinfo.PersonaLunar
 }
 
-// markIdle 记录一次纯空闲活动（发呆 / 逛街 / 休息）：不调用模型、不推送消息。
-func markIdle(now time.Time, label string) {
+// markWoke 记录本次空闲唤醒。
+func markWoke(now time.Time, persona string) {
 	mu.Lock()
-	state.LastActivity = label
-	state.LastActivityKind = activityKindIdle
-	state.LastActivityAt = now.Unix()
+	state.LastWakeAt = now.Unix()
+	state.LastWakePersona = persona
 	saveStateLocked()
 	mu.Unlock()
 }
 
-// StatusLine 生活状态的单行摘要：运行实况「活动」面板用它显示生活侧刚做了什么。
+// StatusLine 生活状态的单行摘要：运行实况「活动」面板用它显示最近一次空闲唤醒。
 //
 // 只读取状态，不做任何判定；没有记录时给出明确空态。
 func StatusLine() string {
 	mu.Lock()
-	kind := state.LastActivityKind
-	label := state.LastActivity
-	owner := state.LastPlanOwner
-	at := state.LastActivityAt
+	persona := state.LastWakePersona
+	at := state.LastWakeAt
 	mu.Unlock()
 
-	if at <= 0 || label == "" {
+	if at <= 0 || persona == "" {
 		return "尚无生活记录"
 	}
 	ago := time.Since(time.Unix(at, 0))
@@ -131,44 +99,10 @@ func StatusLine() string {
 	if ago < time.Minute {
 		when = "刚刚"
 	}
-	if kind == activityKindPlan {
-		if speaker := speakerOf(owner); speaker != "" {
-			return fmt.Sprintf("规划「%s」由 %s 接手 · %s", label, speaker, when)
-		}
-		return fmt.Sprintf("规划「%s」· %s", label, when)
+	if speaker := speakerOf(persona); speaker != "" {
+		return fmt.Sprintf("空闲唤醒 %s · %s", speaker, when)
 	}
-	return fmt.Sprintf("%s · %s", label, when)
-}
-
-// activityLabel 规划类别到中文标签；类别未知时直接用原文（不隐藏信息）。
-func activityLabel(category, text string) string {
-	switch category {
-	case planCategoryWatch:
-		return "看视频"
-	case "paint":
-		return "画画"
-	case "music":
-		return "唱歌"
-	case "perform":
-		return "演绎"
-	case "forum":
-		return "逛论坛"
-	case "web":
-		return "上网看看"
-	case "file_edit":
-		return "整理文件"
-	case "story":
-		return "写故事"
-	case "config":
-		return "调配置"
-	}
-	if category != "" {
-		return category
-	}
-	if text != "" {
-		return text
-	}
-	return "规划"
+	return fmt.Sprintf("空闲唤醒 · %s", when)
 }
 
 // speakerOf 人格标识到称呼。

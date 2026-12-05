@@ -5,16 +5,13 @@ package life
 import (
 	"context"
 	"fmt"
-	"math/rand"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/agents/LifePlanner"
 	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
@@ -23,18 +20,11 @@ const (
 	Module = "Life"
 	// stateFile 生活状态文件（相对 LocalDir）
 	stateFile = "database/life/life_state.json"
-	// idleActivation 生活激活阈值：空闲满 15 分钟才判定一次是否执行生活。
+	// idleActivation 生活激活阈值：空闲满 15 分钟才唤醒一次人格。
 	// 判定按墙钟时长表达，具体 Tick 数由 SetTickInterval 按实际 Tick 间隔换算。
 	idleActivation = 15 * time.Minute
 	// defaultTickInterval 未注入 Tick 间隔时的默认值（与调度器 5Hz 一致）
 	defaultTickInterval = 200 * time.Millisecond
-	// planCooldown 两次规划之间的最小间隔：空闲激活很频繁，规划不必每次都给
-	planCooldown = 30 * time.Minute
-	// pureIdlePercent 激活后判定为纯空闲（发呆 / 逛街 / 休息）的百分比：
-	// 这类活动不调用任何模型、不推送消息，只更新生活状态，避免每次醒来都跑规划
-	pureIdlePercent = 40
-	// wishWindow 未来愿望摘要窗口
-	wishWindow = time.Hour
 	// memoryClusterThreshold 相似条目聚类阈值
 	memoryClusterThreshold float32 = 0.90
 	// memoryGroupMaxItems 单个合并组的条目上限（限制的是模型输入，不是正文）
@@ -49,8 +39,6 @@ const (
 	biliRepliedLimit = 200
 	// biliReplyMaxAttempts 回帖失败的最大尝试次数
 	biliReplyMaxAttempts = 3
-	// planCategoryWatch 观影能力标识：与其他能力一样走「聊天里点名对方」，不由生活后台派发
-	planCategoryWatch = "watch"
 )
 
 var (
@@ -60,17 +48,13 @@ var (
 	tickInterval = defaultTickInterval
 	// idleThreshold 生活激活阈值（空闲 Tick 数，按 idleActivation 与 tickInterval 换算）
 	idleThreshold = int(idleActivation / defaultTickInterval)
-	// idleActivities 纯空闲活动：醒来但什么都不做，不调用模型、不推送消息
-	idleActivities = []string{"发呆", "逛街", "休息"}
-	// lifeRandHook 生活随机源（纯空闲判定与活动挑选）；测试可替换为确定性实现
-	lifeRandHook = rand.Intn
 
 	// wishDueHook 到期愿望入队（由 lunar 注入，返回入队条数）
 	wishDueHook func() int
-	// wishUpcomingHook 未来窗口内愿望摘要（由 lunar 注入）
-	wishUpcomingHook func(time.Time, time.Duration) string
 	// dialogueRoundsHook 各角色最近若干轮的成对交互（由 lunar 注入）
 	dialogueRoundsHook func() []wishchain.Round
+	// idleHook 长时间空闲时唤醒一个人格（由 lunar 注入）
+	idleHook func(persona string)
 
 	// mergeHook 相似组的模型整理：返回事实条目，或「整组没有可整理正文」的舍弃决定
 	mergeHook = func(ctx context.Context, contents []string) (MemoryOrganizer.Result, error) {
@@ -80,29 +64,6 @@ var (
 	fitHook = func(ctx context.Context, text string, limit int) ([]string, error) {
 		return MemoryOrganizer.Fit(ctx, text, limit)
 	}
-
-	// plannerHook 生活规划智能体：产出归属人格与设想正文
-	plannerHook = func(ctx context.Context, req PlanRequest) (Plan, error) {
-		abilities := make([]LifePlanner.Ability, 0, len(req.Abilities))
-		for _, ability := range req.Abilities {
-			abilities = append(abilities, LifePlanner.Ability{
-				ID: ability.ID, Label: ability.Label, Owner: ability.Owner, Hint: ability.Hint,
-			})
-		}
-		result, err := LifePlanner.Plan(ctx, LifePlanner.Request{
-			Now: req.Now, Voices: req.Voices, Moods: req.Moods, Records: req.Records, Abilities: abilities,
-		})
-		if err != nil {
-			return Plan{}, err
-		}
-		return Plan{Owner: result.Owner, Category: result.Category, Message: result.Message}, nil
-	}
-	// emitPlanHook 以 sender 人格名义把规划正文推入未读队列，并 @ addressed 人格
-	emitPlanHook = func(sender, addressed, text string) {
-		logger.Warn(Module, "[生活] 规划推送钩子未注入，本次规划没有送出")
-	}
-	// personaVoiceHook 取某人格的完整人设（直接引用人格系统提示词，规划正文按它说话）
-	personaVoiceHook = func(string) string { return "" }
 
 	// biliEnqueueHook 把一条 B 站消息投递给对话者（由 lunar 注入）
 	biliEnqueueHook = func(message BiliMessage) bool { return false }
@@ -118,19 +79,6 @@ var (
 	memoryPendingStepHook = mergePendingMemories
 	memoryMergeRunHook    = runMemoryBatches
 )
-
-// planAbilities 可规划的能力清单：告诉规划智能体「人格各能做什么」。
-var planAbilities = []PlanAbility{
-	{ID: planCategoryWatch, Label: "看视频", Owner: "lunar", Hint: "打开 B 站挑一个视频看一段，再把看到的说给对方听"},
-	{ID: "paint", Label: "画画", Owner: "lunar", Hint: "创作一张图像"},
-	{ID: "music", Label: "唱歌", Owner: "lunar", Hint: "创作歌曲、纯音乐或音乐 MV"},
-	{ID: "perform", Label: "演绎", Owner: "lunar", Hint: "把一段故事演绎成分镜并逐镜绘制"},
-	{ID: "forum", Label: "逛论坛", Owner: "lunar", Hint: "去互助论坛发帖或回帖"},
-	{ID: "web", Label: "上网看看", Owner: "lunar", Hint: "检索网页、读文章"},
-	{ID: "file_edit", Label: "整理文件", Owner: "crystal", Hint: "读写、整理文档与压缩包"},
-	{ID: "story", Label: "写故事", Owner: "crystal", Hint: "新建故事或续写下一章"},
-	{ID: "config", Label: "调配置", Owner: "crystal", Hint: "查看或修改 local_data/config 下的配置"},
-}
 
 // biliSeenSet 把去重列表转成集合。
 func biliSeenSetLocked() map[string]bool {
