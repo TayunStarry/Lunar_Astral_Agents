@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="640" viewBox="0 0 1140 640" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b5b7a"/>
+    </marker>
+  </defs>
+  <rect width="1140" height="640" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">引擎槽位与显存</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">同一槽位同一时刻只装一个模型；生成槽由主推理 / 图像 / 音乐轮流占用</text>
+
+  <!-- GPU 区 -->
+  <rect x="36" y="88" width="700" height="236" rx="10" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="54" y="116" font-size="14" font-weight="700" fill="#3b5b7a">GPU（CUDA，12GB 级家用卡）</text>
+
+  <rect x="54" y="130" width="664" height="76" rx="8" fill="#ffffff" stroke="#b7c6d6"/>
+  <text x="70" y="154" font-size="14" font-weight="700" fill="#1f2933">gpu_generate · 生成槽（互斥）</text>
+  <g font-size="12" fill="#1f2933">
+    <rect x="70" y="164" width="150" height="32" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="86" y="185">主推理 VLM</text>
+    <rect x="228" y="164" width="120" height="32" rx="6" fill="#f4eef7" stroke="#b39ac9"/><text x="244" y="185">图像生成</text>
+    <rect x="356" y="164" width="120" height="32" rx="6" fill="#eef4f4" stroke="#8fb8b9"/><text x="372" y="185">音乐生成</text>
+    <rect x="484" y="164" width="100" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="498" y="185">轻推理</text>
+    <text x="600" y="185" font-size="11" fill="#6b7280">同一时刻只有一个</text>
+  </g>
+
+  <rect x="54" y="218" width="664" height="86" rx="8" fill="#ffffff" stroke="#b7c6d6"/>
+  <text x="70" y="242" font-size="14" font-weight="700" fill="#1f2933">tts · 语音合成槽（单载，可被生成槽抢占）</text>
+  <g font-size="12" fill="#1f2933">
+    <rect x="70" y="252" width="150" height="32" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="86" y="273">Qwen 克隆</text>
+    <rect x="228" y="252" width="150" height="32" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="244" y="273">Qwen 音色设计</text>
+    <rect x="386" y="252" width="130" height="32" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="402" y="273">OmniVoice</text>
+    <text x="530" y="273" font-size="11" fill="#6b7280">切换：等合成完 → 卸载 → 装载</text>
+  </g>
+
+  <!-- CPU 区 -->
+  <rect x="756" y="88" width="348" height="236" rx="10" fill="#fbfaf7" stroke="#cfc8b8"/>
+  <text x="774" y="116" font-size="14" font-weight="700" fill="#6b5b3e">CPU 槽位（不抢显存）</text>
+  <g font-size="12">
+    <rect x="774" y="130" width="312" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
+    <text x="790" y="150" font-weight="700" fill="#1f2933">cpu_embed · 文本嵌入</text>
+    <text x="790" y="166" fill="#6b7280">常驻；记忆召回与索引重建</text>
+    <rect x="774" y="182" width="312" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
+    <text x="790" y="202" font-weight="700" fill="#1f2933">cpu_asr · 语音转写</text>
+    <text x="790" y="218" fill="#6b7280">按需装载，空闲回收（120s）</text>
+    <rect x="774" y="234" width="150" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
+    <text x="790" y="254" font-weight="700" fill="#1f2933">cpu_align</text>
+    <text x="790" y="270" fill="#6b7280">歌词对齐</text>
+    <rect x="936" y="234" width="150" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
+    <text x="952" y="254" font-weight="700" fill="#1f2933">cpu_separate</text>
+    <text x="952" y="270" fill="#6b7280">人声分离（ORT）</text>
+    <text x="774" y="302" font-size="11" fill="#6b7280">对齐与分离各自独占槽位，避免互相挤掉</text>
+  </g>
+
+  <!-- 切换序列 -->
+  <rect x="36" y="344" width="700" height="126" rx="10" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="54" y="372" font-size="14" font-weight="700" fill="#8a6d3b">一次生成槽切换的固定序列</text>
+  <g font-size="12" fill="#1f2933">
+    <rect x="54" y="384" width="124" height="40" rx="6" fill="#fff" stroke="#e0d5bf"/><text x="66" y="409">① 等待在位完成</text>
+    <rect x="190" y="384" width="112" height="40" rx="6" fill="#fff" stroke="#e0d5bf"/><text x="202" y="409">② 卸载在位</text>
+    <rect x="314" y="384" width="124" height="40" rx="6" fill="#fff" stroke="#e0d5bf"/><text x="326" y="409">③ 等显存归还</text>
+    <rect x="450" y="384" width="112" height="40" rx="6" fill="#fff" stroke="#e0d5bf"/><text x="462" y="409">④ 装载目标</text>
+    <rect x="574" y="384" width="124" height="40" rx="6" fill="#fff" stroke="#e0d5bf"/><text x="586" y="409">⑤ 执行本次调用</text>
+    <text x="54" y="450" font-size="11" fill="#6b7280">③ 每 100ms 采样空闲显存，连续两次增长不超过 32MiB 视为释放完成；最多等 3 秒。</text>
+    <text x="54" y="466" font-size="11" fill="#6b7280">显存没还回来就装载，放不下的层会被驱动搬到共享内存，速度掉数倍。</text>
+  </g>
+
+  <!-- 空闲卸载 -->
+  <rect x="756" y="344" width="348" height="126" rx="10" fill="#eef4f4" stroke="#2f6f73"/>
+  <text x="774" y="372" font-size="14" font-weight="700" fill="#2f6f73">空闲卸载</text>
+  <g font-size="12" fill="#4b5563">
+    <text x="774" y="396">· 每个模型自带 idle_unload_seconds</text>
+    <text x="774" y="418">· 主推理 900s，轻推理 60s，ASR 120s</text>
+    <text x="774" y="440">· 卸载不丢上下文：KV 快照寄存</text>
+    <text x="774" y="462">· 状态查询用 Peek，不触发重载</text>
+  </g>
+
+  <!-- 显存预算条 -->
+  <rect x="36" y="496" width="1068" height="108" rx="10" fill="#ffffff" stroke="#d9cdb4"/>
+  <text x="54" y="522" font-size="14" font-weight="700" fill="#1f2933">12GB 卡的显存预算（典型配置）</text>
+  <rect x="54" y="536" width="1032" height="22" rx="4" fill="#f3efe6" stroke="#e0d5bf"/>
+  <rect x="54" y="536" width="700" height="22" fill="#3b5b7a" opacity="0.85"/>
+  <rect x="754" y="536" width="150" height="22" fill="#8a6d3b" opacity="0.8"/>
+  <rect x="904" y="536" width="80" height="22" fill="#2f6f73" opacity="0.8"/>
+  <rect x="984" y="536" width="102" height="22" fill="#b9b2a3" opacity="0.7"/>
+  <g font-size="11" fill="#4b5563">
+    <text x="54" y="578">主推理权重 + KV 快照 ≈ 7GB</text>
+    <text x="420" y="578">桌面与系统余量</text>
+    <text x="760" y="578">图像 / 音乐权重</text>
+    <text x="910" y="578">TTS</text>
+    <text x="990" y="578">其他</text>
+    <text x="54" y="596" fill="#6b7280">图像与主推理不同时驻留；文本在跑时画图，主模型会被换出，画完再换回并从快照恢复。</text>
+  </g>
+</svg>

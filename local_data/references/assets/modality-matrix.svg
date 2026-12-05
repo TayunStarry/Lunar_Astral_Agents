@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <rect width="1120" height="560" fill="#ffffff"/>
+  <text x="36" y="44" font-size="22" font-weight="700" fill="#1f2933">全模态能力矩阵</text>
+  <text x="36" y="68" font-size="12" fill="#6b7280">输入 → 理解 → 行动 → 表达，全部在本机完成</text>
+
+  <g font-size="12">
+    <!-- 表头 -->
+    <rect x="36" y="90" width="104" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
+    <text x="58" y="115" font-weight="700" fill="#1f2933">模态</text>
+    <rect x="140" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
+    <text x="162" y="115" font-weight="700" fill="#1f2933">输入</text>
+    <rect x="370" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
+    <text x="392" y="115" font-weight="700" fill="#1f2933">理解 / 行动</text>
+    <rect x="600" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
+    <text x="622" y="115" font-weight="700" fill="#1f2933">输出</text>
+    <rect x="830" y="90" width="254" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
+    <text x="852" y="115" font-weight="700" fill="#1f2933">承载</text>
+
+    <!-- 文本 -->
+    <rect x="36" y="130" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="168" font-weight="700">文本</text>
+    <rect x="140" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="158">键盘 / 文件 / 网页</text><text x="156" y="178" fill="#6b7280">QQ / 剪贴板</text>
+    <rect x="370" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="158">对话、检索、解析</text><text x="386" y="178" fill="#6b7280">任务规划与工具调度</text>
+    <rect x="600" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="158">流式回复 / 推送</text><text x="616" y="178" fill="#6b7280">日记 / 故事 / 分镜稿</text>
+    <rect x="830" y="130" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="158">主推理模型（Gemma 4 / Qwen4）</text><text x="846" y="178" fill="#6b7280">+ 轻推理模型</text>
+
+    <!-- 图像 -->
+    <rect x="36" y="194" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="232" font-weight="700">图像</text>
+    <rect x="140" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="222">截图 / 上传 / 网页图</text><text x="156" y="242" fill="#6b7280">视频抽帧</text>
+    <rect x="370" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="222">视觉理解、文字识别</text><text x="386" y="242" fill="#6b7280">画面描述与比对</text>
+    <rect x="600" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="222">生成图 / 超分 / 表情包</text><text x="616" y="242" fill="#6b7280">分镜图 / 海报</text>
+    <rect x="830" y="194" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="222">Qwen-Image 2.1 + VAE</text><text x="846" y="242" fill="#6b7280">4x-AnimeSharp 超分</text>
+
+    <!-- 音频 -->
+    <rect x="36" y="258" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="296" font-weight="700">音频</text>
+    <rect x="140" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="286">录音 / 语音消息</text><text x="156" y="306" fill="#6b7280">参考音频 / 歌曲</text>
+    <rect x="370" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="286">语音转写、音色克隆</text><text x="386" y="306" fill="#6b7280">歌词对齐、人声分离</text>
+    <rect x="600" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="286">语音播报（流式）</text><text x="616" y="306" fill="#6b7280">带情绪的朗读</text>
+    <rect x="830" y="258" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="286">Qwen3-ASR / Qwen TTS</text><text x="846" y="306" fill="#6b7280">OmniVoice / 强制对齐</text>
+
+    <!-- 音乐 -->
+    <rect x="36" y="322" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="360" font-weight="700">音乐</text>
+    <rect x="140" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="350">主题 / 歌词 / 曲式</text><text x="156" y="370" fill="#6b7280">MV 分镜要求</text>
+    <rect x="370" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="350">曲式设计、歌词书写</text><text x="386" y="370" fill="#6b7280">人设与分镜设计</text>
+    <rect x="600" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="350">整曲 WAV / MV 页面</text><text x="616" y="370" fill="#6b7280">逐行歌词时间轴</text>
+    <rect x="830" y="322" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="350">MiniMax Music 3</text><text x="846" y="370" fill="#6b7280">+ Qwen3-ForcedAligner</text>
+
+    <!-- 视频 -->
+    <rect x="36" y="386" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="424" font-weight="700">视频</text>
+    <rect x="140" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="414">B 站链接 / 本地视频</text><text x="156" y="434" fill="#6b7280">屏幕录制</text>
+    <rect x="370" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="414">选片、分段观看</text><text x="386" y="434" fill="#6b7280">抽帧与观感描述</text>
+    <rect x="600" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="414">观后感 / 片段引用</text><text x="616" y="434" fill="#6b7280">视频句柄与时间区间</text>
+    <rect x="830" y="386" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="414">原生媒体解码（ffmpeg）</text><text x="846" y="434" fill="#6b7280">+ 视觉理解</text>
+
+    <!-- 文件 -->
+    <rect x="36" y="450" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="488" font-weight="700">文件</text>
+    <rect x="140" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="478">文档 / 表格 / 代码</text><text x="156" y="498" fill="#6b7280">压缩包 / 二进制</text>
+    <rect x="370" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="478">目录扫描、章节解析</text><text x="386" y="498" fill="#6b7280">归档、编辑、整理</text>
+    <rect x="600" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="478">摘要 / 结构说明</text><text x="616" y="498" fill="#6b7280">改写后的文件与句柄</text>
+    <rect x="830" y="450" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="478">文献解析 / 归档 / 文件编辑</text><text x="846" y="498" fill="#6b7280">内容仓库 + 句柄库</text>
+  </g>
+</svg>

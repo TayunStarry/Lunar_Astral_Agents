@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="760" viewBox="0 0 1160 760" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
+    </marker>
+  </defs>
+  <rect width="1160" height="760" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">智能体阵列 Agent Matrix</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">人格只面对工具；工具背后是一族专职智能体；每次接力都走同一套四输入三输出契约</text>
+
+  <!-- 人格 -->
+  <rect x="36" y="100" width="200" height="104" rx="10" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="54" y="128" font-size="15" font-weight="700" fill="#1f2933">月华 · lunar</text>
+  <text x="54" y="152" font-size="11" fill="#6b7280">聊天 / 创作 / 观影 / 论坛</text>
+  <text x="54" y="172" font-size="11" fill="#6b7280">持有 12 个工具</text>
+  <text x="54" y="192" font-size="11" fill="#6b7280">快照档位 2，固定保留</text>
+
+  <rect x="36" y="222" width="200" height="104" rx="10" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="54" y="250" font-size="15" font-weight="700" fill="#1f2933">琉璃 · crystal</text>
+  <text x="54" y="274" font-size="11" fill="#6b7280">文件 / 配置 / 故事 / 桌面</text>
+  <text x="54" y="294" font-size="11" fill="#6b7280">持有 7 个工具</text>
+  <text x="54" y="314" font-size="11" fill="#6b7280">快照档位 2，固定保留</text>
+
+  <!-- 工具列 -->
+  <rect x="286" y="100" width="250" height="420" rx="10" fill="#f7f5f0" stroke="#cfc8b8"/>
+  <text x="304" y="128" font-size="14" font-weight="700" fill="#4b5563">工具（能力入口）</text>
+  <g font-size="11" fill="#1f2933">
+    <text x="304" y="152">fetch_resources　资源与记忆</text>
+    <text x="304" y="174">paint　绘画</text>
+    <text x="304" y="196">sing　音乐 / MV</text>
+    <text x="304" y="218">perform　演绎分镜</text>
+    <text x="304" y="240">watch　观影</text>
+    <text x="304" y="262">web　联网检索</text>
+    <text x="304" y="284">forum　互助论坛</text>
+    <text x="304" y="306">qq_send　通讯桥接</text>
+    <text x="304" y="328">wish　愿望</text>
+    <text x="304" y="350">diary　日记</text>
+    <text x="304" y="372">push_message　主动推送</text>
+    <text x="304" y="394">screenshot　截图</text>
+    <line x1="304" y1="408" x2="518" y2="408" stroke="#e0d5bf"/>
+    <text x="304" y="430">file_edit　文件编辑</text>
+    <text x="304" y="452">story　故事创作</text>
+    <text x="304" y="474">desktop　桌面操作</text>
+    <text x="304" y="496">config_manage　配置</text>
+    <text x="304" y="514">use_the_program　扩展应用</text>
+  </g>
+
+  <!-- 契约 -->
+  <rect x="286" y="544" width="250" height="176" rx="10" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="304" y="572" font-size="14" font-weight="700" fill="#3b5b7a">统一契约</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="304" y="596" font-weight="700" fill="#1f2933">输入（四）</text>
+    <text x="304" y="616">type / instruction</text>
+    <text x="304" y="634">handle[] / details</text>
+    <text x="304" y="660" font-weight="700" fill="#1f2933">输出（三）</text>
+    <text x="304" y="680">result / handle[] / error</text>
+    <text x="304" y="702" fill="#6b7280">不夹带分支专属字段</text>
+  </g>
+
+  <!-- 智能体族 -->
+  <rect x="568" y="100" width="560" height="620" rx="10" fill="#ffffff" stroke="#d9cdb4"/>
+  <text x="586" y="128" font-size="14" font-weight="700" fill="#1f2933">专职智能体（agents/&lt;Name&gt;）</text>
+
+  <g font-size="11">
+    <!-- 对话与理解 -->
+    <rect x="586" y="142" width="250" height="86" rx="8" fill="#fdf8ec" stroke="#e0d5bf"/>
+    <text x="600" y="164" font-weight="700" fill="#8a6d3b">对话与理解</text>
+    <text x="600" y="184" fill="#4b5563">Dialogue · Crystal（人格）</text>
+    <text x="600" y="202" fill="#4b5563">Vision 视觉理解 · DocumentReader 文献解析</text>
+    <text x="600" y="220" fill="#4b5563">AudioTranscriber 语音转写</text>
+
+    <rect x="850" y="142" width="260" height="86" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="864" y="164" font-weight="700" fill="#2f6f73">创作</text>
+    <text x="864" y="184" fill="#4b5563">Painter 图像绘制 · Musician 音乐创作</text>
+    <text x="864" y="202" fill="#4b5563">MusicArchitect / Lyricist / Cast / Shot</text>
+    <text x="864" y="220" fill="#4b5563">Storyboard 演绎 · Planner · Research</text>
+
+    <rect x="586" y="240" width="250" height="86" rx="8" fill="#eef2f7" stroke="#b7c6d6"/>
+    <text x="600" y="262" font-weight="700" fill="#3b5b7a">检索与外部世界</text>
+    <text x="600" y="282" fill="#4b5563">SearchPlanner 搜索规划</text>
+    <text x="600" y="300" fill="#4b5563">SearchSummarizer 搜索摘要</text>
+    <text x="600" y="318" fill="#4b5563">Watch / viewer 观影 · MutualForum 论坛</text>
+
+    <rect x="850" y="240" width="260" height="86" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="864" y="262" font-weight="700" fill="#6b4c8a">记忆与生活</text>
+    <text x="864" y="282" fill="#4b5563">MemoryTagger 记忆标签</text>
+    <text x="864" y="300" fill="#4b5563">MemoryOrganizer 记忆整理</text>
+    <text x="864" y="318" fill="#4b5563">DiaryWriter 日记 · WishManager 愿望</text>
+
+    <rect x="586" y="338" width="250" height="86" rx="8" fill="#fbfaf7" stroke="#cfc8b8"/>
+    <text x="600" y="360" font-weight="700" fill="#6b5b3e">文件与系统</text>
+    <text x="600" y="380" fill="#4b5563">FileSupport 文件 · ArchiveOps 归档</text>
+    <text x="600" y="398" fill="#4b5563">SQLWriter 数据查询 · ContentRollback 回滚</text>
+    <text x="600" y="416" fill="#4b5563">Screenshoter 截图 · AudioAligner 对齐</text>
+
+    <rect x="850" y="338" width="260" height="86" rx="8" fill="#fdf4f2" stroke="#d9b1a4"/>
+    <text x="864" y="360" font-weight="700" fill="#9a4b36">桌面与通讯</text>
+    <text x="864" y="380" fill="#4b5563">desktop：perceive / plan / execute / operator</text>
+    <text x="864" y="398" fill="#4b5563">DialogueBridging 通讯桥接</text>
+    <text x="864" y="416" fill="#4b5563">WishManager 愿望 · DiaryWriter 日记</text>
+
+    <!-- 接力示意 -->
+    <rect x="586" y="444" width="524" height="150" rx="8" fill="#ffffff" stroke="#d9cdb4"/>
+    <text x="600" y="468" font-weight="700" fill="#1f2933">一次接力的典型形态</text>
+    <text x="600" y="490" fill="#4b5563">月华 → paint（instruction=画面描述, handle=[@I.003]）</text>
+    <text x="600" y="510" fill="#4b5563">　　→ Painter 解析参考图、写提示词、调图像模型</text>
+    <text x="600" y="530" fill="#4b5563">　　→ 登记产物句柄 → {result:"画好了", handle:[@I.021]}</text>
+    <text x="600" y="550" fill="#4b5563">月华 → 继续说话 / 把图推给前端，上下文只多了两行摘要</text>
+    <text x="600" y="574" fill="#6b7280">中间过程（提示词、失败重试、显存切换）不进入人格上下文。</text>
+
+    <rect x="586" y="610" width="524" height="90" rx="8" fill="#eef4f4" stroke="#2f6f73"/>
+    <text x="600" y="634" font-weight="700" fill="#2f6f73">阵列的三条纪律</text>
+    <text x="600" y="654" fill="#4b5563">① 只有 agents/ 能调 agentbase；链只编排，引擎只执行</text>
+    <text x="600" y="674" fill="#4b5563">② 每个智能体一个稳定 AgentID，就是它的 KV 快照键</text>
+    <text x="600" y="692" fill="#4b5563">③ 工具声明在 catalog，执行器在 tool_*.go，链不硬编码</text>
+  </g>
+
+  <!-- 连线 -->
+  <line x1="236" y1="152" x2="286" y2="152" stroke="#8a6d3b" stroke-width="1.4" marker-end="url(#a)"/>
+  <line x1="236" y1="274" x2="286" y2="274" stroke="#8a6d3b" stroke-width="1.4" marker-end="url(#a)"/>
+  <line x1="536" y1="310" x2="568" y2="310" stroke="#8a6d3b" stroke-width="1.4" marker-end="url(#a)"/>
+</svg>

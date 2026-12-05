@@ -9,7 +9,7 @@
 | 系统能做什么、一次输入怎么走完 | [系统阅读指南](../../local_data/references/README.md) 的能力地图 |
 | 单链与人格回合、智能体分层、工具注册 | [09 调度与智能体分层](../../local_data/references/09-调度与智能体分层.md) |
 | 扩展包、扩展包标签、外部工具边界 | [07 外部工具与扩展包](../../local_data/references/07-外部工具与扩展包.md) |
-| 端口、模型配置、安全边界 | [10 运行配置与安全](../../local_data/references/10-运行配置与安全.md) |
+| 端口、模型配置、安全边界 | [11 运行配置与构建部署](../../local_data/references/11-运行配置与构建部署.md) |
 | 智能体与链的硬性职责边界 | [agent-chain-boundary.md](../../.trae/rules/agent-chain-boundary.md) |
 | Go 后端文件组织与分包 | [backend-development-guide.md](../../.trae/rules/backend-development-guide.md) |
 | 前端技术栈与骨架规范 | [frontend-development-guide.md](../../.trae/rules/frontend-development-guide.md) |

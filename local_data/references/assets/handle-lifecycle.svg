@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2f6f73"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
+    </marker>
+  </defs>
+  <rect width="1160" height="720" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">资源句柄的生命周期</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">文件、图片、音频、视频、动图、网页统一编址；一条 URL 只属于一个句柄</text>
+
+  <!-- 入库 -->
+  <rect x="36" y="94" width="220" height="96" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
+  <text x="54" y="120" font-size="14" font-weight="700" fill="#2f6f73">进入</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="54" y="142">前端上传 / 工具产出</text>
+    <text x="54" y="160">QQ 渠道 / 网页链接</text>
+    <text x="54" y="178">启动扫描 / 工作区收录</text>
+  </g>
+  <line x1="256" y1="142" x2="292" y2="142" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <!-- 分类 -->
+  <rect x="292" y="94" width="220" height="96" rx="9" fill="#ffffff" stroke="#9fc3c4"/>
+  <text x="310" y="120" font-size="14" font-weight="700" fill="#1f2933">分类与归位</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="310" y="142">显式类型 / MIME</text>
+    <text x="310" y="160">文件头魔数 / 扩展名</text>
+    <text x="310" y="178">documents · multimedia · unknown</text>
+  </g>
+  <line x1="512" y1="142" x2="548" y2="142" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
+
+  <!-- 去重 -->
+  <rect x="548" y="86" width="250" height="112" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="566" y="112" font-size="14" font-weight="700" fill="#8a6d3b">判重</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="566" y="134">键 = 内容哈希 + 扩展名</text>
+    <text x="566" y="152">文件名不参与判定</text>
+    <text x="566" y="170">同内容收敛到既有实体</text>
+    <text x="566" y="188" fill="#6b7280">不同文件名 → 同一个句柄</text>
+  </g>
+
+  <!-- 分支 -->
+  <line x1="798" y1="120" x2="840" y2="102" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="840" y="78" width="284" height="52" rx="8" fill="#eef4f4" stroke="#2f6f73"/>
+  <text x="856" y="100" font-size="13" font-weight="700" fill="#2f6f73">已存在 → 复用句柄</text>
+  <text x="856" y="118" font-size="11" fill="#6b7280">刷新使用时间与保留等级</text>
+
+  <line x1="798" y1="158" x2="840" y2="176" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
+  <rect x="840" y="152" width="284" height="52" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="856" y="174" font-size="13" font-weight="700" fill="#8a6d3b">新实体 → 分配序号</text>
+  <text x="856" y="192" font-size="11" fill="#6b7280">@D.001 / @I.001 … 序号永不复用</text>
+
+  <!-- 句柄表 -->
+  <rect x="840" y="228" width="284" height="96" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
+  <text x="858" y="254" font-size="13" font-weight="700" fill="#1f2933">统一句柄库 handles.db</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="858" y="276">url_master：URL / 解析文本 / 元数据</text>
+    <text x="858" y="294">六张映射表：D / I / A / V / G / U</text>
+    <text x="858" y="312">doc_sections：章节结构</text>
+  </g>
+
+  <!-- 使用 -->
+  <rect x="36" y="232" width="476" height="152" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="54" y="258" font-size="14" font-weight="700" fill="#3b5b7a">使用：只传引用，不传正文</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="54" y="282">模型看到「@D.012 一份文档」，需要时再取：</text>
+    <text x="54" y="304">fetch_resources · handle → 取正文 / 章节 / 摘要</text>
+    <text x="54" y="326">fetch_resources · path → 按文件名解析并登记</text>
+    <text x="54" y="348">fetch_resources · list → 列出句柄与文件夹</text>
+    <text x="54" y="370" fill="#6b7280">单次取回上限 256KiB；长文按章节给</text>
+  </g>
+
+  <!-- 解析 -->
+  <rect x="548" y="232" width="250" height="152" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
+  <text x="566" y="258" font-size="14" font-weight="700" fill="#6b4c8a">解析缓存</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="566" y="282">none → 未解析</text>
+    <text x="566" y="302">ready → 有解析文本</text>
+    <text x="566" y="322">failed → 保留失败标记</text>
+    <text x="566" y="344">网页 7 天 · B 站 30 天</text>
+    <text x="566" y="364">本地资源不设 TTL</text>
+  </g>
+
+  <!-- 锚点 -->
+  <rect x="36" y="410" width="476" height="96" rx="9" fill="#fbfaf7" stroke="#cfc8b8"/>
+  <text x="54" y="436" font-size="14" font-weight="700" fill="#6b5b3e">锚点：引用一段而不是整篇</text>
+  <g font-size="12" fill="#4b5563">
+    <text x="54" y="460">@D.003|§4 → 第 4 个章节</text>
+    <text x="54" y="482">@D.003|L120-180 → 第 120–180 行</text>
+  </g>
+
+  <!-- GC -->
+  <rect x="548" y="410" width="576" height="200" rx="9" fill="#fdf4f2" stroke="#c98b7a"/>
+  <text x="566" y="436" font-size="14" font-weight="700" fill="#9a4b36">回收：按保留等级与调用积分</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="566" y="460">· normal（用户主动提供）：永久保留</text>
+    <text x="566" y="480">· soft（引擎产出）：可回收，回收后降级为描述</text>
+    <text x="566" y="500">· ephemeral（临时参考）：最优先回收</text>
+    <text x="566" y="524">· 积分区间 -20..20：本轮用过 +1，没用 -1，触底删除实体</text>
+    <text x="566" y="546">· 每 12 小时结算一次，不再依赖重启</text>
+    <text x="566" y="568" fill="#6b7280">媒体目录只清「根目录媒体」；documents / unknown 中的文件按句柄状态处理</text>
+    <text x="566" y="590" fill="#6b7280">孤儿句柄进入空闲池，新资源优先复用序号，不制造空洞</text>
+  </g>
+
+  <!-- 失效 -->
+  <rect x="36" y="530" width="476" height="80" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
+  <text x="54" y="556" font-size="13" font-weight="700" fill="#1f2933">失效语义</text>
+  <g font-size="11" fill="#4b5563">
+    <text x="54" y="578">句柄无效,文件不存在 → 语法错 / 查无此号</text>
+    <text x="54" y="596">文件损毁或丢失,请更换句柄 → 实体没了</text>
+  </g>
+
+  <!-- 取回路径 -->
+  <rect x="36" y="636" width="1088" height="56" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
+  <text x="54" y="660" font-size="13" font-weight="700" fill="#2f6f73">取回路径</text>
+  <text x="140" y="660" font-size="12" fill="#4b5563">本地实体 → /file/read/&lt;相对路径&gt;（内容仓库内自动续期）　|　纯链接 → @U 句柄，解析文本按 TTL 缓存　|　不可读二进制 → base64 返回</text>
+  <text x="54" y="680" font-size="11" fill="#6b7280">前端、智能体、后台任务看到的是同一个地址；句柄是唯一稳定的名字。</text>
+</svg>

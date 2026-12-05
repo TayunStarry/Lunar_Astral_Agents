@@ -1,0 +1,232 @@
+# 附录 A · 模型与参数参考
+
+> 本附录是查阅表。**唯一事实来源是 `local_data/config/models.yaml` 与代码常量**；本表随配置更新，出现差异以配置文件为准。
+
+---
+
+## A.1 当前模型清单
+
+| id | kind | slot | 权重 / 关键文件 | 上下文 | 备注 |
+|---|---|---|---|---|---|
+| `primary_reasoning` | vlm | gpu_generate | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP draft | 20480 | 默认主推理；KV q8_0；快照 4096 MiB |
+| `qwen4_35b_a3b` | vlm | gpu_generate | Qwen4-35B-A3B Q4_K_M（两片）+ mmproj | 16384 | 12GB 卡按 14 层下沉；`no_page_cache` |
+| `ternary_bonsai` | vlm | gpu_generate | Ternary-Bonsai-2.5-27B PTQ1_0 + mmproj Q8_0 | 20480 | 三值混合注意力；MTP 投机 |
+| `light_reasoning` | llm | gpu_generate | Qwen3-0.6B Q4_K_XL | 32768 | 文献扫描等短任务；60s 空闲卸载 |
+| `text_embedding` | embedding | cpu_embed | Qwen3-Embedding-0.6B Q8_0 | 4096 | mean pooling，L2 归一化 |
+| `audio_transcriber` | asr | cpu_asr | Qwen3-ASR-0.6B Q8_0 + mmproj | 4096 | 120s 空闲卸载 |
+| `image_generation` | image | gpu_generate | Qwen-Image-2.1 Q4_K_M + Qwen3-VL-8B + VAE + 4x-AnimeSharp | — | 40 步、CFG 1.0、euler |
+| `tts_qwen_clone` | tts | tts | Qwen3-TTS-0.6B Q8_0 | — | 默认 TTS；声音克隆 |
+| `tts_qwen_design` | tts | tts | Qwen3-TTS-1.7B VoiceDesign Q4_K | — | 音色设计；必须给 instruct |
+| `tts_omnivoice` | tts | tts | OmniVoice base Q8_0 + tokenizer F32 | — | 参考音频 PCM + ref_text |
+| `minimax_music3` | music | gpu_generate | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | — | 30 步、300s 上限 |
+| `lyrics_aligner` | align | cpu_align | Qwen3-ForcedAligner-0.6B Q8_0 | — | 逐字 / 逐行时间轴 |
+| `vocal_separator` | separate | cpu_separate | Spleeter 2stems（人声 + 伴奏 ONNX） | — | 走 ORT 侧车 |
+
+> `qwen4_35b_a3b` 默认被注释为 `overrides` 备选，不参与默认装载。
+
+---
+
+## A.2 models.yaml 字段
+
+### 通用
+
+| 字段 | 类型 | 默认 | 含义 |
+|---|---|---|---|
+| `id` | string | 必填 | 稳定标识；HTTP 与智能体按它引用 |
+| `kind` | enum | 必填 | `llm` / `vlm` / `embedding` / `asr` / `music` / `image` / `tts` / `align` / `separate` |
+| `slot` | enum | 按 kind | `gpu_generate` / `cpu_embed` / `cpu_asr` / `tts` / `cpu_align` / `cpu_separate` |
+| `backend` | enum | `auto` | `auto` / `cuda` / `cpu` |
+| `model` | path | 必填 | 主权重 |
+| `mmproj` | path | — | 视觉 / 音频投影 |
+| `draft` | path | — | MTP 草稿模型 |
+| `ctx` | int | 模型默认 | 上下文长度 |
+| `ngl` | int | — | 上卡层数；99 表示尽量全部 |
+| `flash_attn` | bool | false | FlashAttention |
+| `threads` | int | — | CPU 线程 |
+| `no_page_cache` | bool | false | 权重无缓冲读；常驻内存只剩权重 |
+| `idle_unload_seconds` | int | 0 | 空闲卸载秒数；0 表示不自动卸载 |
+| `overrides` | string | — | 参数来源 id；解析期并入，保留来源供排查 |
+
+### KV 与批处理
+
+| 字段 | 默认 | 含义 |
+|---|---|---|
+| `kv_cache.k` / `.v` | 模型默认 | KV 量化，如 `q8_0` / `f16` |
+| `kv_prefix_cache_mb` | 1024 | 每模型快照预算（MiB）；0 关闭 |
+| `kv_cache_hot_agents` | — | 静态热点名单（重排前兜底） |
+| `kv_cache_hot_agents_top_k` | 5 | 自动名单名额 |
+| `batch.n_batch` / `n_ubatch` | 模型默认 | 批处理规模 |
+| `spec_draft_max` | 2 | MTP 每步草拟 token 数 |
+
+### 采样
+
+| 字段 | 默认（主推理） | 含义 |
+|---|---|---|
+| `temperature` | 0.75 | 温度 |
+| `top_p` | 0.95 | 核采样 |
+| `top_k` | 64 | Top-K |
+| `min_p` | 0.0 | 最小概率 |
+| `repeat_penalty` | 1.0 | 重复惩罚 |
+| `presence_penalty` | 0.0 | 出现惩罚 |
+| `frequency_penalty` | 0.0 | 频率惩罚 |
+| `seed` | 0 | 随机种子 |
+
+### 嵌入
+
+| 字段 | 含义 |
+|---|---|
+| `embedding` | 是否为嵌入模型 |
+| `pooling` | `mean` 等 |
+| `normalize` | L2 归一化；留空按 true |
+
+### 图像
+
+| 字段 | 当前值 | 含义 |
+|---|---|---|
+| `vae` | qwen_image_2.1_vae_bf16 | VAE |
+| `llm` / `mmproj` | Qwen3-VL-8B | 文本编码 |
+| `upscale` | 4x-AnimeSharp | 超分 |
+| `steps` | 40 | 去噪步数 |
+| `cfg_scale` | 1.0 | 引导强度（实测优于官方 6.0） |
+| `sampler` | euler | 采样器 |
+| `vram.max_gib` | 10 | 显存上限 |
+| `vram.offload_to_cpu` | true | 允许下沉 |
+| `vram.vae_decode` | true | VAE 解码放 GPU |
+
+### 音乐
+
+| 字段 | 当前值 | 含义 |
+|---|---|---|
+| `model` | MiniMax-Music3-language_model-Q5_K_M | 主干 |
+| `depth` | rvq_depth_decoder-Q8_0 | 深度解码 |
+| `cond` | condition_encoder-F32 | 条件编码 |
+| `dit` | transformer-Q4_K_M | DiT |
+| `vocoder` | vocoder-F32 | 声码器 |
+| `steps` | 30 | 扩散步数 |
+| `duration` | 300 | 目标时长（秒） |
+| `lm_cfg` / `lm_top_k` | 1.5 / 50 | 语言模型引导与采样 |
+| `dit_cfg` | 1.7 | DiT 引导 |
+| `peak_clip` | 10 | 峰值裁剪 |
+| `max_batch` | 1 | 批量 |
+| `use_fa` | true | FlashAttention |
+| `keep_loaded` | false | false 严格轮换；16GB 以上可开 |
+
+### TTS
+
+| 字段 | 含义 |
+|---|---|
+| `engine` | `qwen` / `omnivoice` |
+| `model_dir` | 模型目录（含分词 / 配置） |
+| `codec` | OmniVoice 编解码器 |
+| `voice_design` | 是否为音色设计模型 |
+| `language` | 语言提示；留空按句子判定 |
+| `instruct` | 音色关键词；VoiceDesign 必填 |
+| `ref_text` | 参考音频转写；留空由 ASR 自动转写 |
+| `seed` | 随机种子；0 每次随机 |
+| `disable_postproc` | 关闭静音裁剪 / 峰值归一 / 淡出 |
+
+---
+
+## A.3 general.yaml 关键默认
+
+| 项 | 默认 | 说明 |
+|---|---|---|
+| `system.allow_lan` | false | 只绑本机 |
+| `system.auto_https_proxy` | true | 启动自签证书反代 |
+| `system.character_renderer` | `atlas` | 桌宠渲染器：atlas / bedrock / live2d / gif |
+| `system.chat_vram_guard` | true | 聊天显存守卫 |
+| `system.chat_vram_guard_mib` | 1024 | 触发阈值 |
+| `system.developer` | false | 开发者模式 |
+| `system.loop_node_runes` | 1024 | 重复检测节点字数 |
+| `system.loop_segment_runes` | 128 | 每节点字段数 |
+| `system.loop_similarity` | 0.65 | 平均相似度阈值 |
+| `agent.disable_thinking` | true | 关闭人格回合思考 |
+| `agent.vision_max_side` | 1024 | 视觉输入长边 |
+| `document_reader.scan_threshold` | 24000 | 超过则轻量扫描 |
+| `document_reader.scan_chunk_runes` | 8000 | 单片字符上限 |
+| `document_reader.scan_max_chunks` | 60 | 单次最多片数 |
+| `web_search.max_pages` | 5 | 页面总数 |
+| `web_search.max_run_seconds` | 420 | 检索总时长 |
+
+---
+
+## A.4 代码常量速查
+
+### 记忆（`engine/memory/variable.go`）
+
+| 常量 | 值 |
+|---|---|
+| `RecallTotalBudget` | 32 |
+| `RecallSpeakerLimit` | 5 |
+| `RecallPersonaLimit` | 5 |
+| `RecallMinSimilarity` | 0.35 |
+| `TopKDefault` | 32 |
+| `SingleUserTopKDefault` | 5 |
+| `EmojiCandidateTopK` | 5 |
+| `MemeTrimSampleSize` | 1000 |
+| `MemeTrimMinLibrary` | 60 |
+| `MemeTrimMaxRemoveRatio` | 0.30 |
+| `MemeTrimScoreFloor` | 0.45 |
+| `MemeTrimGapRatio` | 0.25 |
+| 命中阈值 / 入库阈值 | 0.62 / 0.45 |
+| 静态图 警告 / 硬上限 | 640 / 1280 px；512 KiB / 2 MiB |
+| 多帧图 警告 / 硬上限 | 960 / 1600 px；3 MiB / 8 MiB |
+| 布局版本 | 4 |
+| 单条管理正文上限 | 512 字符 |
+
+### 资源（`engine/resource/variable.go`）
+
+| 常量 | 值 |
+|---|---|
+| 句柄文法 | `@([DIVAGTU])\.(\d{3,})(?:\|(?:§(\d+)\|L(\d+)-(\d+)))?` |
+| 序号最小宽度 | 3 |
+| 单次取回上限 | 256 KiB |
+| 段落退化行块 | 60 行 |
+| 网页 / B 站解析 TTL | 7 天 / 30 天 |
+| 远程回源超时 / 上限 | 60s / 2 GiB |
+| GC 周期 | 12 小时 |
+| GC 积分区间 | -20..20 |
+| 每轮未用 / 使用 | -1 / +1 |
+| 存储根 | documents / multimedia / unknown |
+
+### 引擎
+
+| 常量 | 值 |
+|---|---|
+| `DefaultKVPrefixCacheMB` | 1024 |
+| `DefaultKVCacheHotAgentsTopK` | 5 |
+| 显存等待轮询 / 上限 | 100ms / 3s |
+| 显存稳定阈值 | 32 MiB |
+| 热点重排间隔 | 每 100 次模型调用 |
+
+### 调度
+
+| 常量 | 值 |
+|---|---|
+| Tick | 200ms（5 Hz） |
+| 对话 / 分镜 / 生活优先级 | 300 / 200 / 100 |
+| 主模型空闲卸载 | 900s |
+| 轻推理 / ASR / TTS | 60s / 120s / 300s |
+
+---
+
+## A.5 调参建议（小显存）
+
+| 症状 | 调整 |
+|---|---|
+| 启动即 OOM | 降 `ngl`、缩 `ctx`、KV 改 `q8_0` |
+| 解码很慢、显存频繁换页 | 确认没有多个生成模型同时驻留；降 `max_gib`；开 `no_page_cache` |
+| 首 token 慢 | 调大 `kv_prefix_cache_mb`；检查 `skip_missing` / `skip_short` |
+| 画图后聊天卡 | 正常换入换出；减少图文交替，或把图像模型换小 |
+| 音乐生成 OOM | `keep_loaded: false`；缩短 `duration`；降 `steps` |
+| 语音断续 | 减小单句长度；确认 TTS 槽位没有被生成槽抢占 |
+| 记忆召回不准 | 检查向量是否重建；确认分区与发言人；适当提高 topK（不超过 32） |
+
+---
+
+## A.6 版本与兼容
+
+- `HT_ABI_VERSION` 当前为 1；Go 侧与原生库必须匹配。
+- 模型清单是"声明式"的：换模型只改 `models.yaml`，不改代码。
+- 配置写回由琉璃的 `config_manage` 执行，写前留 `.bak`；`version.json` 只读。
+- 布局版本（记忆 v4、句柄库当前结构）变化时只做一次性迁移，不保留兼容分支。
