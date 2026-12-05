@@ -56,16 +56,28 @@ const (
 )
 
 const (
-	// TopKDefault 查询接口的默认总额度。
+	// RoleUser 用户发言。
+	RoleUser = "user"
+	// RoleAssistant 人格发言（月华 / 琉璃）。
+	RoleAssistant = "assistant"
+)
+
+const (
+	// TopKDefault 联想查询与表情包检索的默认总额度。
 	TopKDefault = 32
 	// SingleUserTopKDefault 单角色上下文查询的默认条数。
 	SingleUserTopKDefault = 5
-	// PerUserLimit 每个聊天对象独立查询的条数。
-	PerUserLimit = 5
-	// MaxUsersPerRound 自动上下文补全一轮最多处理的聊天对象数。
-	MaxUsersPerRound = 5
 	// EmojiCandidateTopK 表情包匹配参与随机挑选的候选数。
 	EmojiCandidateTopK = 5
+
+	// RecallTotalBudget 一轮聊天 RAG 的总条数上限，三段共享。
+	RecallTotalBudget = 32
+	// RecallSpeakerLimit 发言者专属 RAG 的条数上限。
+	RecallSpeakerLimit = 5
+	// RecallPersonaLimit 应答者专属 RAG 的条数上限。
+	RecallPersonaLimit = 5
+	// RecallMinSimilarity 向量召回的最低余弦相似度；低于该值的记录不进入 RAG。
+	RecallMinSimilarity = 0.35
 
 	// EmojiPartition 表情包分区目录名。
 	EmojiPartition = "EMOTIONAL_EXPRESSION"

@@ -58,7 +58,11 @@ func write(ctx context.Context, author string, call agentdispatch.Call) agentdis
 		Subject: "《日记·" + now.Format(dateLayout) + "》",
 		Detail:  memory.WithSpeakerPrefix(author, body),
 	}
-	if _, err := memory.StoreUserChatRecord(ctx, memory.GroupDiary, record.String()); err != nil {
+	if _, err := memory.StoreChatRecord(ctx, memory.ChatRecord{
+		Speaker: memory.GroupDiary,
+		Role:    memory.RoleAssistant,
+		Content: record.String(),
+	}); err != nil {
 		return agentdispatch.PartialFailure("日记已写好但没能存进记忆库："+err.Error(), body, call.Handle)
 	}
 	syncDynamic(body)

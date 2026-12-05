@@ -11,6 +11,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // persistUnreadRecords 把缓冲消息逐个写入记忆库
@@ -39,7 +40,7 @@ func (role *MemorizerRole) persistUnreadRecords() {
 		if isDueWishNotice(content) {
 			continue
 		}
-		if persistMemory(content) {
+		if persistMemory(message, content) {
 			written++
 		}
 		// 被顶出近期窗口的图片同时登记为表情包候选：本体复制到表情包目录，
@@ -62,9 +63,6 @@ func registerEmojiCandidates(message PostMessage) {
 			continue
 		}
 		handle := strings.TrimSpace(item.ResourceHandle)
-		if handle == "" && item.ImageURL != nil {
-			handle = handleFromVisionURL(item.ImageURL.URL)
-		}
 		if handle == "" {
 			continue
 		}
@@ -85,8 +83,8 @@ func registerEmojiCandidates(message PostMessage) {
 
 // memoryRecordText 远期记忆的文本形态：只保留文本与资源句柄。
 //
-// 图片句柄优先取清洗阶段记下的句柄，其次从视觉读取地址的 tag 参数解析；
-// 两者都没有时写入明确的缺失说明，避免图片被静默丢弃。
+// 图片句柄取清洗阶段记下的资源句柄；缺失时写入明确的缺失说明，
+// 避免图片被静默丢弃。
 func memoryRecordText(message PostMessage) string {
 	if text, ok := message.Content.(string); ok {
 		return text
@@ -104,9 +102,6 @@ func memoryRecordText(message PostMessage) string {
 			}
 		case ContentImageURL:
 			handle := strings.TrimSpace(item.ResourceHandle)
-			if handle == "" && item.ImageURL != nil {
-				handle = handleFromVisionURL(item.ImageURL.URL)
-			}
 			if handle == "" {
 				handle = missingImageHandleText
 			}
@@ -116,43 +111,88 @@ func memoryRecordText(message PostMessage) string {
 	return strings.Join(parts, " ")
 }
 
-// queryRagTemplate 检索并按模板渲染长期记忆。
-func (role *MemorizerRole) queryRagTemplate(userMessages []string) string {
-	attitudes := ragAttitudeSentences(userMessages)
+// buildRagMessages 按本轮应答人格与用户消息召回三段记忆，转成模型上下文消息。
+//
+// 发言者与全局两段是用户侧上下文；应答者自己的发言逐条还原成 assistant，
+// 角色始终是助理，只靠正文里的用户前缀区分是谁。
+func (role *MemorizerRole) buildRagMessages(persona string, userMessages []string) []PostMessage {
+	speaker, query := lastSpeakerAndQuery(userMessages)
+	attitude := ragAttitudeSentence(speaker)
 	if !ensureMemoryReady() {
 		logger.Warn(lunarCoreModule, "[记忆] 记忆库未就绪，本轮只带态度评价")
-		return renderRagTemplate(memory.CompletionResult{}, attitudes)
-	}
-	guide := strings.Join(userMessages, "\n")
-	result, err := memory.AutomaticContextCompletion(context.Background(), guide, memory.TopKDefault)
-	if err != nil {
-		logger.Warn(lunarCoreModule, "[记忆] 上下文补全失败，本轮只带态度评价: %v", err)
-		return renderRagTemplate(memory.CompletionResult{}, attitudes)
-	}
-	return renderRagTemplate(result, attitudes)
-}
-
-// ragAttitudeSentences 按用户名取态度评价（确定性映射，不调模型）。
-//
-// 只从当前会话消息的前缀里取用户名；没有态度数据时该用户不产生键，渲染时整行省略。
-// 琉璃是人格而不是用户，即便历史数据里残留过她的态度分，也不渲染成「对用户的态度」。
-func ragAttitudeSentences(userMessages []string) map[string]string {
-	attitudes := make(map[string]string)
-	for _, message := range userMessages {
-		parts := memory.SplitConversationPrefix(strings.TrimSpace(message))
-		userName := strings.TrimSpace(parts.UserName)
-		if userName == "" || userName == Crystal.SpeakerName {
-			continue
+		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
+			return []PostMessage{{Role: RoleUser, Content: text}}
 		}
-		if _, seen := attitudes[userName]; seen {
-			continue
-		}
-		if text := wishchain.AttitudeSentence(userName); text != "" {
-			attitudes[userName] = text
-		}
-	}
-	if len(attitudes) == 0 {
 		return nil
 	}
-	return attitudes
+	if query == "" {
+		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
+			return []PostMessage{{Role: RoleUser, Content: text}}
+		}
+		return nil
+	}
+	result, err := memory.Recall(context.Background(), memory.RecallRequest{
+		Speaker: speaker,
+		Persona: personaSpeaker(persona),
+		Query:   query,
+	})
+	if err != nil {
+		logger.Warn(lunarCoreModule, "[记忆] 三段召回失败，本轮只带态度评价: %v", err)
+		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
+			return []PostMessage{{Role: RoleUser, Content: text}}
+		}
+		return nil
+	}
+
+	messages := make([]PostMessage, 0, len(result.Persona)+2)
+	if text := renderSpeakerRag(speaker, attitude, result.Speaker); text != "" {
+		messages = append(messages, PostMessage{Role: RoleUser, Content: text})
+	}
+	for _, entry := range result.Persona {
+		body := strings.TrimSpace(entry.Content)
+		if body == "" {
+			continue
+		}
+		messages = append(messages, PostMessage{
+			Role:    RoleAssistant,
+			Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body),
+		})
+	}
+	if text := renderGlobalRag(result.Global); text != "" {
+		messages = append(messages, PostMessage{Role: RoleUser, Content: text})
+	}
+	return messages
+}
+
+// lastSpeakerAndQuery 取本轮最后一个用户发言者与合并后的查询正文。
+//
+// 月华 / 琉璃的前缀是人格自己的发言（含系统代发与愿望提醒），不算用户发言者。
+func lastSpeakerAndQuery(userMessages []string) (string, string) {
+	speaker := ""
+	bodies := make([]string, 0, len(userMessages))
+	for _, message := range userMessages {
+		parts := memory.SplitConversationPrefix(strings.TrimSpace(message))
+		name := strings.TrimSpace(parts.UserName)
+		if name == agentinfo.SpeakerLunar || name == agentinfo.SpeakerCrystal {
+			continue
+		}
+		if name != "" {
+			speaker = name
+		}
+		if body := strings.TrimSpace(parts.Body); body != "" {
+			bodies = append(bodies, body)
+		}
+	}
+	return speaker, strings.Join(bodies, " ")
+}
+
+// ragAttitudeSentence 取发言者的态度评价（确定性映射，不调模型）。
+//
+// 没有态度数据时返回空串，渲染时整行省略；琉璃是人格而不是用户，不渲染成「对用户的态度」。
+func ragAttitudeSentence(speaker string) string {
+	speaker = strings.TrimSpace(speaker)
+	if speaker == "" || speaker == Crystal.SpeakerName {
+		return ""
+	}
+	return wishchain.AttitudeSentence(speaker)
 }

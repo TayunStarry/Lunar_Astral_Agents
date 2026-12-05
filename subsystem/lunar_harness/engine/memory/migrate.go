@@ -63,6 +63,7 @@ func (d *Store) migrateLayout() (MigrateReport, error) {
 			seen[rec.ID] = true
 		}
 	}
+	discarded := 0
 	for _, doc := range docs {
 		if doc.ID == "" || seen[doc.ID] {
 			continue
@@ -72,6 +73,11 @@ func (d *Store) migrateLayout() (MigrateReport, error) {
 			continue
 		}
 		seen[doc.ID] = true
+		// 旧聊天记录没有发言人角色，属于不合格数据：直接销毁，只迁移表情包资源。
+		if partition != EmojiPartition {
+			discarded++
+			continue
+		}
 		d.records[partition] = append(d.records[partition], rec)
 		report.RecordCount++
 	}
@@ -106,10 +112,10 @@ func (d *Store) migrateLayout() (MigrateReport, error) {
 	// 条数不一致说明有文档未落盘，此时保留旧文件并报错，避免不可逆的数据丢失。
 	if len(docs) > 0 {
 		legacyCount := countLegacyIDs(docs)
-		if report.RecordCount != legacyCount {
+		if report.RecordCount+discarded != legacyCount {
 			return report, fmt.Errorf(
-				"新库记录数 %d 与旧库 %d 不一致，已中止清理并保留旧版文件",
-				report.RecordCount, legacyCount)
+				"新库记录数 %d（另销毁无效旧记录 %d 条）与旧库 %d 不一致，已中止清理并保留旧版文件",
+				report.RecordCount, discarded, legacyCount)
 		}
 		deleted, err := cleanupLegacyFiles(d.baseDir, legacyDirs)
 		if err != nil {

@@ -6,10 +6,11 @@ import "sync"
 
 // Record 一条落盘记忆。
 //
-// 归属完全由所在目录决定（用户名原文、EMOTIONAL_EXPRESSION 或 UNCLASSIFIED_BACKBONE），
-// 记录内不再保存分区字段。
+// 归属（发言人）由所在目录决定；Role 区分这条发言是用户说的还是人格说的。
+// 月华与琉璃的发言始终是 RoleAssistant，只靠正文里的用户前缀区分是谁。
 type Record struct {
 	ID        string    `json:"id"`
+	Role      string    `json:"role,omitempty"`
 	Content   string    `json:"content,omitempty"`
 	URL       string    `json:"url,omitempty"`
 	Timestamp int64     `json:"timestamp"`
@@ -26,21 +27,40 @@ type partitionedRecord struct {
 type Entry struct {
 	ID         string
 	Namespace  string
+	Role       string
 	Content    string
 	URL        string
 	Timestamp  int64
 	Similarity float32
 }
 
-// UserMemories 单个聊天对象的检索结果（条目已按时间升序）。
-type UserMemories struct {
-	UserName string
-	Entries  []Entry
+// ChatRecord 一条待入库的聊天发言。
+//
+// Speaker 是发言人目录名（用户昵称，或月华 / 琉璃）；
+// Role 取 RoleUser / RoleAssistant；MessageID 是消息稳定 ID，用于写入去重。
+type ChatRecord struct {
+	Speaker   string
+	Role      string
+	Content   string
+	MessageID string
 }
 
-// CompletionResult 自动上下文补全结果。
-type CompletionResult struct {
-	PerUser []UserMemories
+// RecallRequest 一轮聊天记忆召回的输入。
+//
+// Speaker 是本轮最后一个发言的用户，Persona 是本轮应答的人格发言名；
+// Query 是本轮用户消息的合并正文。
+type RecallRequest struct {
+	Speaker string
+	Persona string
+	Query   string
+}
+
+// RecallResult 三段召回结果：发言者专属、应答者专属、全局共享额度。
+//
+// 每段内部按语义相关度降序，不按时间重排。
+type RecallResult struct {
+	Speaker []Entry
+	Persona []Entry
 	Global  []Entry
 }
 

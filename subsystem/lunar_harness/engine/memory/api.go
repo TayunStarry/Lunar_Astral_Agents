@@ -34,20 +34,20 @@ func EnsureReady() error {
 	return globalStore.EnsureReady()
 }
 
-// StoreUserChatRecord 全局入库一条用户聊天记录。
-func StoreUserChatRecord(ctx context.Context, userName, chatRecord string) (string, error) {
+// StoreChatRecord 全局入库一条聊天发言。
+func StoreChatRecord(ctx context.Context, input ChatRecord) (string, error) {
 	if globalStore == nil {
 		return "", fmt.Errorf("全局记忆库未初始化")
 	}
-	return globalStore.StoreUserChatRecord(ctx, userName, chatRecord)
+	return globalStore.StoreChatRecord(ctx, input)
 }
 
-// AutomaticContextCompletion 全局自动上下文补全。
-func AutomaticContextCompletion(ctx context.Context, guide string, topK int) (CompletionResult, error) {
+// Recall 全局聊天记忆三段召回。
+func Recall(ctx context.Context, request RecallRequest) (RecallResult, error) {
 	if globalStore == nil {
-		return CompletionResult{}, fmt.Errorf("全局记忆库未初始化")
+		return RecallResult{}, fmt.Errorf("全局记忆库未初始化")
 	}
-	return globalStore.AutomaticContextCompletion(ctx, guide, topK)
+	return globalStore.Recall(ctx, request)
 }
 
 // QueryAssociativeMemory 全局联想记忆查询。

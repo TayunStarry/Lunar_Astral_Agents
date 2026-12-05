@@ -258,7 +258,7 @@ func (d *Store) AdmitEmojiCandidate(ctx context.Context, id, description string,
 		Timestamp: nowUnix(),
 		Embedding: vector,
 	}
-	if err := d.appendRecord(EmojiPartition, rec); err != nil {
+	if _, err := d.appendRecord(EmojiPartition, rec); err != nil {
 		return err
 	}
 	emojiCandidateMu.Lock()

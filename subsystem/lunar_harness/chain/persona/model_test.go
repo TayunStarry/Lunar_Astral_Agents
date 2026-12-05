@@ -196,9 +196,9 @@ func TestAssembleMessagesToolRound(t *testing.T) {
 	}
 }
 
-// TestAssembleMessagesUnifiesHistoryRoles 历史发言写入时已带说话人前缀，
-// 装配时统一按 user 回放，只有最新一条应答保留 assistant；工具消息角色不变。
-func TestAssembleMessagesUnifiesHistoryRoles(t *testing.T) {
+// TestAssembleMessagesKeepsAssistantRole 历史发言写入时已带说话人前缀，
+// 装配时角色原样保留：人格发言始终是 assistant，只靠前缀区分月华与琉璃。
+func TestAssembleMessagesKeepsAssistantRole(t *testing.T) {
 	builder := &ModelBuilder{
 		SystemPrompt: "系统提示",
 		Messages: []PostMessage{
@@ -218,7 +218,7 @@ func TestAssembleMessagesUnifiesHistoryRoles(t *testing.T) {
 	want := []string{
 		"system:系统提示",
 		"user:[用户: 钛宇]: 早上好",
-		"user:[用户: 月华]: 我在呢",
+		"assistant:[用户: 月华]: 我在呢",
 		"user:[用户: 钛宇]: @琉璃 看看配置",
 		"assistant:[用户: 琉璃]: 已经改好了",
 		"user:[用户: 钛宇]: 谢谢",
@@ -253,8 +253,12 @@ func TestPersonaAgentIdentity(t *testing.T) {
 	if lunar.AgentID == crystal.AgentID {
 		t.Fatalf("两个人格必须使用不同的智能体标识，实得 %q", lunar.AgentID)
 	}
-	if lunar.AgentID != Dialogue.AgentID || crystal.AgentID != Crystal.AgentID {
-		t.Fatalf("人格标识应为 dialogue / crystal，实得 %q / %q", lunar.AgentID, crystal.AgentID)
+	if lunar.AgentID != Dialogue.AgentIDLunar || crystal.AgentID != Crystal.AgentID {
+		t.Fatalf("人格标识应为 lunar / crystal，实得 %q / %q", lunar.AgentID, crystal.AgentID)
+	}
+	// 共享基座标识不等于任何一个人格：它只用于工具注册与上下文导出。
+	if Dialogue.AgentID == Dialogue.AgentIDLunar {
+		t.Fatalf("共享基座标识不应与月华的智能体标识相同: %q", Dialogue.AgentID)
 	}
 }
 

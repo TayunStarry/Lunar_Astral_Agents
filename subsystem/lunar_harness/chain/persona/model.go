@@ -12,6 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // toToolDefinitions 把链侧工具声明转换为基座工具定义。
@@ -38,6 +39,7 @@ func newModelBuilder(agentID, prompt, roleTag string, contextLimit int) *ModelBu
 		RoleTag:           roleTag,
 		ReasoningStrength: "low",
 		EnableTools:       true,
+		DisableThinking:   config.AgentDisableThinking,
 		SystemPrompt:      prompt,
 		ContextLimit:      contextLimit,
 	}
@@ -139,8 +141,7 @@ func (builder *ModelBuilder) assembleMessagesWithLayout(appendContext []PostMess
 		rawMessages := make([]PostMessage, 0, 1+len(builder.Messages))
 		rawMessages = append(rawMessages, PostMessage{Role: RoleSystem, Content: builder.SystemPrompt})
 		for _, message := range builder.Messages {
-			message.ID = ""
-			rawMessages = append(rawMessages, message)
+			rawMessages = append(rawMessages, messageForPersona(message, builder.Persona))
 		}
 		return rawMessages, len(builder.Messages)
 	}
@@ -165,9 +166,8 @@ func (builder *ModelBuilder) assembleMessagesWithLayout(appendContext []PostMess
 			}
 		}
 	}
-	latestReply := latestReplyIndex(builder.Messages)
-	for index, message := range builder.Messages[:stable] {
-		rawMessages = append(rawMessages, dialogMessage(message, index == latestReply))
+	for _, message := range builder.Messages[:stable] {
+		rawMessages = append(rawMessages, messageForPersona(message, builder.Persona))
 	}
 	// 运行时状态与记忆召回只服务于本轮上下文：标记后不进入持久化与记忆归档。
 	for _, message := range builder.RuntimeMessages {
@@ -178,39 +178,50 @@ func (builder *ModelBuilder) assembleMessagesWithLayout(appendContext []PostMess
 		message.ContextOnly = true
 		rawMessages = append(rawMessages, message)
 	}
-	for offset, message := range builder.Messages[stable:] {
-		rawMessages = append(rawMessages, dialogMessage(message, stable+offset == latestReply))
+	for _, message := range builder.Messages[stable:] {
+		rawMessages = append(rawMessages, messageForPersona(message, builder.Persona))
 	}
 	return rawMessages, stable
 }
 
-// latestReplyIndex 返回最新一条纯文本应答的下标（没有时返回 -1）。
+// messageForPersona 把共享历史装配成当前人格看到的角色。
 //
-// 「最新」指历史里最后一条不带工具调用的 assistant：只有这一条在提示词里保留
-// assistant 身份，其余发言一律按 user 记录回放。
-func latestReplyIndex(messages []PostMessage) int {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if messages[i].Role == RoleAssistant && len(messages[i].ToolCalls) == 0 {
-			return i
-		}
-	}
-	return -1
-}
-
-// dialogMessage 把一条历史消息转换成统一的对话记录形态。
-//
-// 历史里每个人格发言在写入前就补好了 `[用户: 名字]: ` 前缀，这里不剥离或补写：
-// 所有发言统一按 user 回放，只有最新一条应答保留 assistant；
-// 工具调用与工具结果保持协议要求的角色不变。ID 只用于缓存对齐，不进提示词。
-func dialogMessage(message PostMessage, latestReply bool) PostMessage {
+// 两个人格共用一份历史，但模型只应把自己的发言当作 assistant：另一个人格的
+// 纯文本发言在这一轮还原成 user，模型才会把它当成「对方刚说的话」来回应。
+// 工具调用段保持 assistant/tool 原结构，不拆散调用与结果。ID 只用于缓存对齐，
+// 不进提示词。
+func messageForPersona(message PostMessage, persona string) PostMessage {
 	message.ID = ""
-	if message.Role != RoleAssistant || len(message.ToolCalls) > 0 {
+	if persona == "" || message.Role != RoleAssistant || len(message.ToolCalls) > 0 {
 		return message
 	}
-	if !latestReply {
-		message.Role = RoleUser
+	owner := messageOwner(message)
+	if owner == "" || owner == persona {
+		return message
 	}
+	message.Role = RoleUser
 	return message
+}
+
+// messageOwner 判断一条人格发言属于哪个人格；无法判断时返回空串。
+func messageOwner(message PostMessage) string {
+	if message.Speaker != "" {
+		return personaOfSpeaker(message.Speaker)
+	}
+	// 重启后历史从缓存回放，Speaker 不持久化，改从正文前缀还原。
+	sender, _ := splitUserPrefix(messageText(message))
+	return personaOfSpeaker(sender)
+}
+
+// personaOfSpeaker 发言名 → 人格标识。
+func personaOfSpeaker(speaker string) string {
+	switch speaker {
+	case agentinfo.SpeakerLunar:
+		return PersonaLunar
+	case agentinfo.SpeakerCrystal:
+		return PersonaCrystal
+	}
+	return ""
 }
 
 // run 运行模型

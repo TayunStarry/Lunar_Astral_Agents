@@ -57,6 +57,10 @@ func (d *Store) Ready() bool {
 }
 
 // loadPartitionsLocked 扫描根目录下所有含 records.json 的目录。
+//
+// 聊天分区只允许带有效角色与发言人的记录：加载时直接销毁不合格记录
+// （旧库无角色存量、无发言者的 UNCLASSIFIED 分区），不把无效数据带进内存，
+// 让召回端不需要任何排除判定。表情包分区与内容管理集合不属于聊天发言，原样保留。
 func (d *Store) loadPartitionsLocked() error {
 	entries, err := os.ReadDir(d.baseDir)
 	if err != nil {
@@ -66,6 +70,7 @@ func (d *Store) loadPartitionsLocked() error {
 		return fmt.Errorf("读取记忆库目录失败: %w", err)
 	}
 	loaded := make(map[string][]Record)
+	purge := make(map[string]bool)
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
@@ -82,10 +87,53 @@ func (d *Store) loadPartitionsLocked() error {
 		if err != nil {
 			return err
 		}
+		if name == UnclassifiedPartition {
+			if err := os.RemoveAll(filepath.Join(d.baseDir, name)); err != nil {
+				return fmt.Errorf("销毁无发言者分区 %s 失败: %w", name, err)
+			}
+			logger.Warn("FileManager", "[记忆] 已销毁无发言者分区 %s（%d 条）", name, len(records))
+			continue
+		}
+		if name != EmojiPartition && !hasCollectionMeta(d.baseDir, name) {
+			kept := make([]Record, 0, len(records))
+			for _, rec := range records {
+				if validChatRole(rec.Role) {
+					kept = append(kept, rec)
+					continue
+				}
+				logger.Warn("FileManager", "[记忆] 已销毁无角色记录 %s/%s", name, rec.ID)
+			}
+			if len(kept) != len(records) {
+				if len(kept) == 0 {
+					if err := os.RemoveAll(filepath.Join(d.baseDir, name)); err != nil {
+						return fmt.Errorf("销毁空聊天分区 %s 失败: %w", name, err)
+					}
+					continue
+				}
+				records = kept
+				purge[name] = true
+			}
+		}
 		loaded[name] = records
 	}
 	d.records = loaded
+	for name := range purge {
+		if err := d.savePartitionLocked(name); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// validChatRole 判断角色是否属于有效聊天发言。
+func validChatRole(role string) bool {
+	return role == RoleUser || role == RoleAssistant
+}
+
+// hasCollectionMeta 判断目录是否是内容管理界面创建的集合。
+func hasCollectionMeta(baseDir, name string) bool {
+	info, err := os.Stat(filepath.Join(baseDir, name, collectionMetaFile))
+	return err == nil && !info.IsDir()
 }
 
 // hasRecordsFile 判断目录内是否存在新版分区文件。
@@ -134,9 +182,17 @@ func (d *Store) savePartitionLocked(name string) error {
 }
 
 // appendRecord 把一条记录追加到指定分区目录并落盘；失败时回滚内存。
-func (d *Store) appendRecord(partition string, rec Record) error {
+// 返回实际落盘的记录（含自动生成的 ID 与时间戳），调用方据此拿到真实 ID。
+func (d *Store) appendRecord(partition string, rec Record) (Record, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.appendRecordLocked(partition, rec)
+}
+
+// appendRecordLocked 追加记录；调用方必须持有写锁。
+func (d *Store) appendRecordLocked(partition string, rec Record) (Record, error) {
 	if strings.TrimSpace(partition) == "" {
-		return fmt.Errorf("记忆分区不能为空")
+		return Record{}, fmt.Errorf("记忆分区不能为空")
 	}
 	if rec.ID == "" {
 		rec.ID = newRecordID()
@@ -144,15 +200,37 @@ func (d *Store) appendRecord(partition string, rec Record) error {
 	if rec.Timestamp <= 0 {
 		rec.Timestamp = time.Now().Unix()
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	before := len(d.records[partition])
 	d.records[partition] = append(d.records[partition], rec)
 	if err := d.savePartitionLocked(partition); err != nil {
 		d.records[partition] = d.records[partition][:before]
-		return err
+		return Record{}, err
 	}
-	return nil
+	return rec, nil
+}
+
+// appendChatRecord 去重后追加一条聊天发言。
+//
+// 去重只有两条：同一 MessageID 已存在时直接返回原记录；
+// 分区末尾已是同角色同正文时视为同一条发言的重复写入，也不再追加。
+func (d *Store) appendChatRecord(partition string, rec Record) (Record, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	records := d.records[partition]
+	if rec.ID != "" {
+		for _, existing := range records {
+			if existing.ID == rec.ID {
+				return existing, nil
+			}
+		}
+	}
+	if count := len(records); count > 0 {
+		last := records[count-1]
+		if last.Role == rec.Role && last.Content == rec.Content {
+			return last, nil
+		}
+	}
+	return d.appendRecordLocked(partition, rec)
 }
 
 // partitionSnapshot 返回单个分区的只读副本。
@@ -262,6 +340,7 @@ func (d *Store) ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedC
 		remove[id] = true
 	}
 	partition := ""
+	role := ""
 	kept := make(map[string][]Record, len(d.records))
 	changed := make(map[string]bool)
 	for name, records := range d.records {
@@ -270,6 +349,7 @@ func (d *Store) ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedC
 			if remove[rec.ID] {
 				if partition == "" {
 					partition = name
+					role = rec.Role
 				}
 				continue
 			}
@@ -287,6 +367,7 @@ func (d *Store) ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedC
 	for index, content := range contents {
 		kept[partition] = append(kept[partition], Record{
 			ID:        newRecordID(),
+			Role:      role,
 			Content:   content,
 			Timestamp: stamp,
 			Embedding: vectors[index],

@@ -11,49 +11,52 @@ import (
 	"strings"
 )
 
-// AutomaticContextCompletion 自动上下文补全。
+// Recall 一轮聊天 RAG 三段召回。
 //
-// guide 是拼接后的未读消息。每个聊天对象独立查询至多 5 条语义相关记录，
-// 一轮最多处理 5 个聊天对象；剩余额度给全库远期记忆。
-// 结果按消息 ID 去重，聊天对象分区优先保留。
-func (d *Store) AutomaticContextCompletion(ctx context.Context, guide string, topK int) (CompletionResult, error) {
-	if topK <= 0 {
-		topK = TopKDefault
-	}
-	var result CompletionResult
+// 发言者专属：本轮最后一个发言者的分区；
+// 应答者专属：本轮应答人格自己的分区，只取 RoleAssistant 的记录；
+// 全局共享：其余分区按剩余额度补足。
+// 三段共用 RecallTotalBudget；结果按语义相关度降序，不做时间重排；
+// 向量相似度低于 RecallMinSimilarity 的记录不进入结果。
+func (d *Store) Recall(ctx context.Context, request RecallRequest) (RecallResult, error) {
+	var result RecallResult
 	if !d.Ready() {
 		return result, fmt.Errorf("记忆库未初始化")
 	}
+	query := strings.TrimSpace(request.Query)
+	if query == "" {
+		return result, nil
+	}
+	speaker := strings.TrimSpace(request.Speaker)
+	persona := strings.TrimSpace(request.Persona)
 
-	users, bodies := splitGuide(guide)
 	used := make(map[string]bool)
-	remaining := topK
+	remaining := RecallTotalBudget
 
-	for index, user := range users {
-		if index >= MaxUsersPerRound || remaining <= 0 {
-			break
+	if speaker != "" && remaining > 0 {
+		limit := RecallSpeakerLimit
+		if limit > remaining {
+			limit = remaining
 		}
-		records := d.partitionSnapshot(user)
-		if len(records) == 0 {
-			continue
-		}
-		queryText := strings.TrimSpace(bodies[user])
-		if queryText == "" {
-			continue
-		}
-		entries := d.rank(ctx, partitionCandidates(user, records), queryText, PerUserLimit)
-		if len(entries) == 0 {
-			continue
-		}
-		if len(entries) > remaining {
-			entries = entries[:remaining]
-		}
-		sortEntriesByTime(entries)
+		entries := d.rank(ctx, partitionCandidates(speaker, d.partitionSnapshot(speaker)), query, limit)
+		result.Speaker = entries
 		for _, entry := range entries {
 			used[entry.ID] = true
 		}
 		remaining -= len(entries)
-		result.PerUser = append(result.PerUser, UserMemories{UserName: user, Entries: entries})
+	}
+
+	if persona != "" && remaining > 0 {
+		limit := RecallPersonaLimit
+		if limit > remaining {
+			limit = remaining
+		}
+		entries := d.rank(ctx, roleCandidates(persona, d.partitionSnapshot(persona), RoleAssistant), query, limit)
+		result.Persona = entries
+		for _, entry := range entries {
+			used[entry.ID] = true
+		}
+		remaining -= len(entries)
 	}
 
 	if remaining > 0 {
@@ -63,14 +66,13 @@ func (d *Store) AutomaticContextCompletion(ctx context.Context, guide string, to
 				continue
 			}
 			for _, rec := range records {
-				if !used[rec.ID] {
-					candidates = append(candidates, partitionedRecord{Partition: name, Record: rec})
+				if used[rec.ID] {
+					continue
 				}
+				candidates = append(candidates, partitionedRecord{Partition: name, Record: rec})
 			}
 		}
-		global := d.rank(ctx, candidates, guide, remaining)
-		sortEntriesByTime(global)
-		result.Global = global
+		result.Global = d.rank(ctx, candidates, query, remaining)
 	}
 	return result, nil
 }
@@ -182,35 +184,22 @@ func (d *Store) SingleUserContextMemory(ctx context.Context, userName, query str
 
 // ==== 内部工具 ====
 
-// splitGuide 从 guide 中按前缀提取聊天对象与其合并后的正文；
-// 用户名按首次出现顺序去重；没有用户前缀的消息只参与远期查询。
-func splitGuide(guide string) ([]string, map[string]string) {
-	users := make([]string, 0)
-	bodies := make(map[string]string)
-	for _, line := range strings.Split(guide, "\n") {
-		parts := SplitConversationPrefix(strings.TrimSpace(line))
-		user := strings.TrimSpace(parts.UserName)
-		if user == "" {
-			continue
-		}
-		body := strings.TrimSpace(parts.Body)
-		if body == "" {
-			continue
-		}
-		if _, ok := bodies[user]; !ok {
-			users = append(users, user)
-			bodies[user] = body
-			continue
-		}
-		bodies[user] = bodies[user] + " " + body
-	}
-	return users, bodies
-}
-
 // partitionCandidates 把某个分区目录下的记录包装成排序单元。
 func partitionCandidates(partition string, records []Record) []partitionedRecord {
 	out := make([]partitionedRecord, 0, len(records))
 	for _, rec := range records {
+		out = append(out, partitionedRecord{Partition: partition, Record: rec})
+	}
+	return out
+}
+
+// roleCandidates 只保留指定角色的记录。
+func roleCandidates(partition string, records []Record, role string) []partitionedRecord {
+	out := make([]partitionedRecord, 0, len(records))
+	for _, rec := range records {
+		if rec.Role != role {
+			continue
+		}
 		out = append(out, partitionedRecord{Partition: partition, Record: rec})
 	}
 	return out
@@ -227,14 +216,18 @@ func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query 
 	return rankByKeyword(candidates, query, limit)
 }
 
-// rankByVector 按余弦相似度降序取前 limit 条。
+// rankByVector 按余弦相似度降序取前 limit 条；低于 RecallMinSimilarity 的丢弃。
 func rankByVector(candidates []partitionedRecord, vector []float32, limit int) []Entry {
 	entries := make([]Entry, 0, len(candidates))
 	for _, item := range candidates {
 		if len(item.Record.Embedding) == 0 {
 			continue
 		}
-		entries = append(entries, toEntry(item, cosine(vector, item.Record.Embedding)))
+		similarity := cosine(vector, item.Record.Embedding)
+		if similarity < RecallMinSimilarity {
+			continue
+		}
+		entries = append(entries, toEntry(item, similarity))
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].Similarity != entries[j].Similarity {
@@ -288,6 +281,7 @@ func toEntry(item partitionedRecord, score float32) Entry {
 	return Entry{
 		ID:         item.Record.ID,
 		Namespace:  item.Partition,
+		Role:       item.Record.Role,
 		Content:    item.Record.Content,
 		URL:        item.Record.URL,
 		Timestamp:  item.Record.Timestamp,
