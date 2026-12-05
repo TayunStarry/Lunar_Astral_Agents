@@ -774,12 +774,12 @@
                                                 value="-1">
                                         </label>
                                         <label class="field">
-                                            <span>输出文件夹（可选）</span>
-                                            <input id="musicFolder" class="glass-input" type="text"
+                                            <span>输出文件名（可选）</span>
+                                            <input id="musicName" class="glass-input" type="text"
                                                 placeholder="留空自动命名">
                                         </label>
                                     </div>
-                                    <p class="hint-line">产物写入 <code>local_data/audios/generated</code>，同名文件夹会覆盖。</p>
+                                    <p class="hint-line">产物写入 <code>local_data/multimedia/generated</code>，同名文件会覆盖。</p>
                                 </div>
 
                                 <div class="button-row">
@@ -808,10 +808,10 @@
                                         <pre class="mini-code">POST /agent/music/generations
 
 body  caption · lyrics · duration
-      steps · seed · folder
+      steps · seed · name
 resp  url · duration_seconds
       sample_rate · seed</pre>
-                                        产物落在 <code>local_data/audios/generated</code>，返回的 url 可直接喂给 audio 元素。
+                                        产物落在 <code>local_data/multimedia/generated</code>，返回的 url 可直接喂给 audio 元素。
                                     </div>
                                 </div>
 
@@ -975,7 +975,7 @@ body  audio_b64 · name
 resp  url · duration_seconds
       sample_rate
 
-人声 → audios/separated</pre>
+人声 → multimedia/separated</pre>
                                     </div>
                                 </div>
                             </aside>

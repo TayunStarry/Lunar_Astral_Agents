@@ -42,7 +42,7 @@ const TABS = {
     },
     music: {
         title: '音乐生成',
-        desc: 'MiniMax Music 3 整曲生成：描述 + 歌词经 AR / DiT / VAE 三段推理，产物写入 audios/generated。',
+        desc: 'MiniMax Music 3 整曲生成：描述 + 歌词经 AR / DiT / VAE 三段推理，产物写入 multimedia/generated。',
         endpoint: 'POST /agent/music/generations',
         init: initMusic,
     },

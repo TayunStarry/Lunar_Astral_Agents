@@ -63,7 +63,7 @@ const ENDPOINTS = [
     ['POST', '/agent/audio/transcriptions', '语音转写，base64 音频直传'],
     ['POST', '/agent/audio/alignments', '歌词强制对齐，逐字时间戳 + 按行聚合'],
     ['POST', '/agent/audio/separations', '人声分离，输出 16 kHz 人声 WAV'],
-    ['POST', '/agent/music/generations', '整曲生成，产物写入 audios/generated'],
+    ['POST', '/agent/music/generations', '整曲生成，产物写入 multimedia/generated'],
     ['GET', '/agent/models', '模型清单与槽位状态'],
     ['POST', '/agent/models/load', '显式加载模型（body: model）'],
     ['POST', '/agent/models/unload', '显式卸载模型（body: model）'],

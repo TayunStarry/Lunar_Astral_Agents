@@ -8,7 +8,7 @@ const lyrics = $('#musicLyrics');
 const duration = $('#musicDuration');
 const steps = $('#musicSteps');
 const seed = $('#musicSeed');
-const folder = $('#musicFolder');
+const name = $('#musicName');
 const generate = $('#musicGenerate');
 const clear = $('#musicClear');
 const audio = $('#musicAudio');
@@ -64,7 +64,7 @@ async function run() {
             duration: numeric(duration, 60),
             steps: numeric(steps, 30),
             seed: numeric(seed, -1),
-            folder: folder.value.trim(),
+            name: name.value.trim(),
         });
         setResult(data || {});
         showToast('整曲生成完成', 'success');
@@ -85,7 +85,7 @@ function reset() {
     duration.value = '60';
     steps.value = '30';
     seed.value = '-1';
-    folder.value = '';
+    name.value = '';
     state.url = '';
     audio.removeAttribute('src');
     audio.load();
