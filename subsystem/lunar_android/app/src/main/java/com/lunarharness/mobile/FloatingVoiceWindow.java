@@ -33,7 +33,7 @@ import java.util.Map;
  * 悬浮窗：应用启动后的默认入口。
  *
  * 长按人物打开「悬浮设置」（大小调整 / 返回界面 / 语音通话 / 文本对话），
- * 双击人物截取当前屏幕，拖动移动位置。文本对话开启后显示输入条，
+ * 长按人物打开面板（大小 / 截屏 / 语音 / 文本），拖动移动位置。文本对话开启后显示输入条，
  * 其中发送按钮可在设置页单独隐藏。状态只通过文字与文字颜色表达，不绘制边框。
  */
 final class FloatingVoiceWindow {
@@ -450,7 +450,7 @@ final class FloatingVoiceWindow {
     void updateState(String state) {
         main.post(() -> {
             if (container == null) return;
-            // 用户主动关闭后必须回到待机，否则一次性提示结束后会错误地显示「双击关闭」
+            // 用户主动关闭后必须回到待机，否则一次性提示结束后会错误地显示「已关闭」
             if ("off".equals(state)) {
                 stableState = "idle";
                 apply(COLOR_IDLE, "已关闭");
@@ -673,6 +673,13 @@ final class FloatingVoiceWindow {
             listener.onReturnApp();
         });
         panel.addView(back);
+
+        TextView capture = createPanelButton("截取屏幕", false);
+        capture.setOnClickListener(v -> {
+            hidePanel();
+            listener.onCaptureScreen();
+        });
+        panel.addView(capture);
 
         voiceButton = createPanelButton("语音通话", false);
         voiceButton.setOnClickListener(v -> {
@@ -965,7 +972,7 @@ final class FloatingVoiceWindow {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
     }
 
-    /** 拖动移动位置并切换搬运动作；长按打开悬浮设置；双击截屏；单击收起面板。 */
+    /** 拖动移动位置并切换搬运动作；长按打开悬浮设置；单击展开对话。 */
     private final class DragTouchListener implements View.OnTouchListener {
         private float downRawX;
         private float downRawY;
@@ -973,7 +980,6 @@ final class FloatingVoiceWindow {
         private int startY;
         private boolean moved;
         private boolean longPressTriggered;
-        private long lastTapAt;
         private final Runnable longPress = () -> {
             if (!moved) {
                 longPressTriggered = true;
@@ -1018,17 +1024,12 @@ final class FloatingVoiceWindow {
                         resumeAfterDrag();
                         prefs.edit().putInt(KEY_X, params.x).putInt(KEY_Y, params.y).apply();
                     } else if (!longPressTriggered && !moved) {
-                        // 双击：截取当前手机屏幕画面；单击：收起已打开的面板
-                        long lastTap = lastTapAt;
-                        lastTapAt = SystemClock.uptimeMillis();
-                        if (lastTap > 0 && lastTapAt - lastTap < 400) {
-                            lastTapAt = 0;
+                        // 单击立即展开对话，面板开着时先收起；截屏在长按面板里。
+                        if (panelOpen) {
                             hidePanel();
-                            listener.onCaptureScreen();
-                        } else if (panelOpen) {
-                            hidePanel();
-                        } else if (interactive) {
+                        } else {
                             hideKeyboard();
+                            listener.onReturnApp();
                         }
                     }
                     return true;

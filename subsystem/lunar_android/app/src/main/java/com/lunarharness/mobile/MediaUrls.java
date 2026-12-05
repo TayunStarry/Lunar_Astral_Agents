@@ -20,13 +20,8 @@ final class MediaUrls {
         int read = value.indexOf("/file/read/");
         if (read >= 0) {
             rel = value.substring(read + "/file/read/".length());
-        } else {
-            int miniature = value.indexOf("/file/miniature/");
-            if (miniature >= 0) {
-                rel = value.substring(miniature + "/file/miniature/".length());
-            } else if (value.startsWith("multimedia/")) {
-                rel = value;
-            }
+        } else if (value.startsWith("multimedia/")) {
+            rel = value;
         }
         if (rel == null) return value;
         int cut = rel.indexOf('?');

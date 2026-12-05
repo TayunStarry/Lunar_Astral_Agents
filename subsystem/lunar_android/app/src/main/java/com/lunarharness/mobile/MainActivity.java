@@ -18,6 +18,7 @@ import android.text.InputType;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -57,11 +58,49 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_AVATAR = 1009;
     private static final int REQUEST_WALLPAPER = 1010;
 
+    /** 目录页（抽屉）里的页面标识。 */
+    static final String PAGE_HOME = "home";
+    static final String PAGE_IDENTITY = "identity";
+    static final String PAGE_CONNECTION = "connection";
+    static final String PAGE_SYSTEM = "system";
+    static final String PAGE_FLOATING = "floating";
+    static final String PAGE_APPEARANCE = "appearance";
+    static final String PAGE_CACHE = "cache";
+    static final String PAGE_GUIDE = "guide";
+
     private FrameLayout root;
     private ImageView wallpaper;
-    private ScrollView scroll;
-    private LinearLayout content;
     private LocalGateway gateway;
+    /** 壳层：固定顶栏 + 单页内容区；一页一个 ScrollView，切换只换内容不重建 Activity。 */
+    private FrameLayout pageHost;
+    private final java.util.Map<String, View> pages = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, String[]> pageMeta = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, TextView> drawerItems = new java.util.LinkedHashMap<>();
+    private TextView pageTitle;
+    private TextView pageSubtitle;
+    private ImageView headerAction;
+    private View drawerScrim;
+    private LinearLayout drawer;
+    private boolean drawerOpen;
+    private String currentPage = PAGE_HOME;
+    private int drawerWidth;
+    private float touchDownX;
+    private float touchDownY;
+    private boolean edgeTracking;
+
+    private TextView homeName;
+    private TextView homeConnectionHint;
+    private TextView homePermissionHint;
+    private TextView homeCacheHint;
+    private TextView drawerName;
+    private TextView drawerStatus;
+    private ImageView drawerAvatar;
+
+    /** 从聊天页进入：返回键 / 完成回到对话，而不是直接退出应用。 */
+    private boolean fromChat;
+    private TextView cacheUsage;
+    private ProgressBar cacheBar;
+    private TextView cacheBreakdown;
 
     private EditText nameInput;
     private ImageView avatarView;
@@ -93,19 +132,27 @@ public final class MainActivity extends Activity {
     private int projectionResultCode;
     private Intent projectionData;
 
+    /** 从聊天页进入设置页的标记：返回时回到对话。 */
+    static final String EXTRA_FROM_CHAT = "from_chat";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         CrashLog.install(this);
         LunarTheme.applyStatusBar(getWindow(), this);
         gateway = LocalGateway.ensure(this);
+        MediaCache.init(this);
+        // 启动时按当前上限收敛一次：用户可能刚在系统设置里换过存储或改过上限
+        new Thread(() -> MediaCache.trim(this), "lunar-cache-trim").start();
         RemoteBridge.get().refresh(this);
         buildUi();
 
         Intent intent = getIntent();
         boolean showSettings = intent != null
                 && intent.getBooleanExtra(EXTRA_SHOW_SETTINGS, false);
+        fromChat = intent != null && intent.getBooleanExtra(EXTRA_FROM_CHAT, false);
         if (intent != null) intent.removeExtra(EXTRA_SHOW_SETTINGS);
+        if (intent != null) intent.removeExtra(EXTRA_FROM_CHAT);
         if (intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
             intent.removeExtra(EXTRA_ENTER_FLOATING);
             showFloatingSplash();
@@ -128,6 +175,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(LunarTheme.appBg(this));
         setContentView(root);
 
+        // 背景图贯穿全部页面：壁纸 + 蒙层常驻，页面与抽屉都叠在它上面
         wallpaper = new ImageView(this);
         wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(wallpaper, new FrameLayout.LayoutParams(
@@ -138,34 +186,600 @@ public final class MainActivity extends Activity {
         root.addView(scrim, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        root.addView(scroll, new FrameLayout.LayoutParams(
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        root.addView(shell, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 20),
-                LunarTheme.dp(this, 16), LunarTheme.dp(this, 28));
-        scroll.addView(content);
+        shell.addView(buildHeader());
+        pageHost = new FrameLayout(this);
+        shell.addView(pageHost, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        LinearLayout.LayoutParams heroParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        heroParams.bottomMargin = LunarTheme.dp(this, 12);
-        content.addView(buildTitle(), heroParams);
-        addCard(buildIdentityCard());
-        addCard(buildConnectionCard());
-        addCard(buildSystemCard());
-        addCard(buildFloatingCard());
-        addCard(buildAppearanceCard());
-        addCard(buildGuideCard());
-        content.addView(buildFooter());
+        buildPages();
+        buildDrawer();
 
         applyWallpaper();
         refreshIdentity();
         refreshConnection();
         refreshPermissions();
+        refreshCacheSummary();
+        refreshHome();
         buildFloatingSplash();
+        showPage(PAGE_HOME, false);
+    }
+
+    // ==== 壳层：顶栏 / 目录 / 页面 ====
+
+    private View buildHeader() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(LunarTheme.glassStrong(this));
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 6),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 6));
+
+        ImageView menu = new ImageView(this);
+        menu.setImageDrawable(Icons.get(this, Icons.Kind.MENU, LunarTheme.text1(this)));
+        menu.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 999));
+        menu.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 10),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
+        menu.setContentDescription("打开目录");
+        menu.setOnClickListener(v -> toggleDrawer());
+        int button = LunarTheme.dp(this, 40);
+        row.addView(menu, new LinearLayout.LayoutParams(button, button));
+
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleParams.leftMargin = LunarTheme.dp(this, 12);
+        row.addView(titles, titleParams);
+
+        pageTitle = new TextView(this);
+        pageTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        pageTitle.setTextColor(LunarTheme.text1(this));
+        pageTitle.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        titles.addView(pageTitle);
+
+        pageSubtitle = new TextView(this);
+        pageSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        pageSubtitle.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = LunarTheme.dp(this, 1);
+        titles.addView(pageSubtitle, subParams);
+
+        headerAction = new ImageView(this);
+        headerAction.setBackground(LunarTheme.round(this, LunarTheme.fieldBg(this), 999));
+        headerAction.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 10),
+                LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
+        headerAction.setVisibility(View.INVISIBLE);
+        row.addView(headerAction, new LinearLayout.LayoutParams(button, button));
+
+        wrap.addView(row);
+        View hairline = new View(this);
+        hairline.setBackgroundColor(LunarTheme.line(this));
+        wrap.addView(hairline, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, LunarTheme.dp(this, 0.7f))));
+        return wrap;
+    }
+
+    private void buildPages() {
+        addPage(PAGE_HOME, "概览", "星月智能 · 人物在悬浮窗", buildHomePage());
+        addPage(PAGE_IDENTITY, "身份", "称呼、头像与聊天入口", buildIdentityCard());
+        addPage(PAGE_CONNECTION, "连接", "局域网地址与远程桥接", buildConnectionCard());
+        addPage(PAGE_SYSTEM, "权限", "麦克风、悬浮窗、相机与通知", buildSystemCard());
+        addPage(PAGE_FLOATING, "悬浮窗", "人物在桌面上的呈现方式", buildFloatingCard());
+        addPage(PAGE_APPEARANCE, "外观", "壁纸与背景", buildAppearanceCard());
+        addPage(PAGE_CACHE, "缓存", "媒体占用、导出与清理", buildCacheCard());
+        addPage(PAGE_GUIDE, "指引", "第一次使用先看这里", buildGuideCard());
+    }
+
+    /** 一页一个可滚动容器：切换页面只换 pageHost 的子视图，不重建 Activity。 */
+    private void addPage(String key, String title, String subtitle, View body) {
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        page.setClipToPadding(false);
+        page.setVerticalScrollBarEnabled(false);
+        page.setOverScrollMode(View.OVER_SCROLL_NEVER);
+
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 12),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 28));
+        page.addView(column, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        column.addView(body, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        pages.put(key, page);
+        pageMeta.put(key, new String[]{title, subtitle});
+    }
+
+    private void showPage(String key, boolean animate) {
+        View page = pages.get(key);
+        if (page == null) return;
+        currentPage = key;
+        pageHost.removeAllViews();
+        pageHost.addView(page, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        String[] meta = pageMeta.get(key);
+        if (meta != null) {
+            pageTitle.setText(meta[0]);
+            pageSubtitle.setText(meta[1]);
+        }
+        updateHeaderAction(key);
+        applyDrawerSelection();
+        if (animate) {
+            page.setAlpha(0f);
+            page.setTranslationY(LunarTheme.dp(this, 10));
+            page.animate().alpha(1f).translationY(0f).setDuration(190)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
+    }
+
+    /** 顶栏右侧动作：概览给「打开对话」，其余页面留空，避免为凑动作而加图标。 */
+    private void updateHeaderAction(String key) {
+        headerAction.animate().cancel();
+        if (PAGE_HOME.equals(key)) {
+            headerAction.setImageDrawable(Icons.get(this, Icons.Kind.CHAT, LunarTheme.text1(this)));
+            headerAction.setContentDescription("打开对话");
+            headerAction.setOnClickListener(v -> openChatWindow());
+            headerAction.setVisibility(View.VISIBLE);
+            headerAction.setAlpha(0f);
+            headerAction.animate().alpha(1f).setDuration(160).start();
+        } else {
+            headerAction.setVisibility(View.INVISIBLE);
+            headerAction.setOnClickListener(null);
+        }
+    }
+
+    // ==== 目录（抽屉） ====
+
+    private void buildDrawer() {
+        drawerScrim = new View(this);
+        drawerScrim.setBackgroundColor(0x59000000);
+        drawerScrim.setVisibility(View.GONE);
+        drawerScrim.setOnClickListener(v -> closeDrawer());
+        root.addView(drawerScrim, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        drawer = new LinearLayout(this);
+        drawer.setOrientation(LinearLayout.VERTICAL);
+        drawer.setBackgroundColor(LunarTheme.glassStrong(this));
+        drawerWidth = Math.min(LunarTheme.dp(this, 300),
+                Math.round(getResources().getDisplayMetrics().widthPixels * 0.82f));
+        drawer.setPadding(LunarTheme.dp(this, 18), LunarTheme.dp(this, 22),
+                LunarTheme.dp(this, 18), LunarTheme.dp(this, 18));
+        drawer.setTranslationX(-drawerWidth);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        drawerAvatar = new ImageView(this);
+        int avatarSize = LunarTheme.dp(this, 48);
+        drawerAvatar.setImageBitmap(LunarTheme.circle(
+                LunarTheme.memberAvatar(this, false), avatarSize));
+        head.addView(drawerAvatar, new LinearLayout.LayoutParams(avatarSize, avatarSize));
+
+        LinearLayout who = new LinearLayout(this);
+        who.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams whoParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        whoParams.leftMargin = LunarTheme.dp(this, 12);
+        head.addView(who, whoParams);
+
+        drawerName = new TextView(this);
+        drawerName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        drawerName.setTextColor(LunarTheme.text1(this));
+        drawerName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        who.addView(drawerName);
+
+        drawerStatus = new TextView(this);
+        drawerStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        drawerStatus.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = LunarTheme.dp(this, 2);
+        who.addView(drawerStatus, statusParams);
+
+        drawer.addView(head);
+        drawer.addView(drawerDivider());
+
+        addDrawerItem(PAGE_HOME, "概览");
+        addDrawerItem(PAGE_IDENTITY, "身份");
+        addDrawerItem(PAGE_CONNECTION, "连接");
+        addDrawerItem(PAGE_SYSTEM, "权限");
+        addDrawerItem(PAGE_FLOATING, "悬浮窗");
+        addDrawerItem(PAGE_APPEARANCE, "外观");
+        addDrawerItem(PAGE_CACHE, "缓存");
+        addDrawerItem(PAGE_GUIDE, "指引");
+
+        View spacer = new View(this);
+        drawer.addView(spacer, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        TextView version = new TextView(this);
+        version.setText("星月智能 " + LunarTheme.versionLabel(this));
+        version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        version.setTextColor(LunarTheme.text3(this));
+        version.setPadding(LunarTheme.dp(this, 6), LunarTheme.dp(this, 8), 0, 0);
+        drawer.addView(version);
+
+        root.addView(drawer, new FrameLayout.LayoutParams(
+                drawerWidth, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.START));
+    }
+
+    private void addDrawerItem(String key, String label) {
+        TextView item = new TextView(this);
+        item.setText(label);
+        item.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        item.setPadding(LunarTheme.dp(this, 14), LunarTheme.dp(this, 11),
+                LunarTheme.dp(this, 14), LunarTheme.dp(this, 11));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = LunarTheme.dp(this, 2);
+        item.setOnClickListener(v -> {
+            showPage(key, true);
+            closeDrawer();
+        });
+        drawerItems.put(key, item);
+        drawer.addView(item, params);
+    }
+
+    private View drawerDivider() {
+        View line = new View(this);
+        line.setBackgroundColor(LunarTheme.line(this));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.max(1, LunarTheme.dp(this, 0.7f)));
+        params.topMargin = LunarTheme.dp(this, 16);
+        params.bottomMargin = LunarTheme.dp(this, 8);
+        line.setLayoutParams(params);
+        return line;
+    }
+
+    private void applyDrawerSelection() {
+        for (java.util.Map.Entry<String, TextView> entry : drawerItems.entrySet()) {
+            boolean selected = entry.getKey().equals(currentPage);
+            TextView item = entry.getValue();
+            item.setTextColor(selected ? LunarTheme.accent(this) : LunarTheme.text1(this));
+            item.setTypeface(android.graphics.Typeface.DEFAULT,
+                    selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            item.setBackground(selected
+                    ? LunarTheme.accentSoftPill(this)
+                    : null);
+        }
+    }
+
+    private void toggleDrawer() {
+        if (drawerOpen) closeDrawer();
+        else openDrawer();
+    }
+
+    private void openDrawer() {
+        if (drawerOpen || drawer == null) return;
+        drawerOpen = true;
+        drawerScrim.setVisibility(View.VISIBLE);
+        drawerScrim.setAlpha(0f);
+        drawerScrim.animate().alpha(1f).setDuration(200).start();
+        drawer.animate().translationX(0f).setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    private void closeDrawer() {
+        if (!drawerOpen || drawer == null) return;
+        drawerOpen = false;
+        drawerScrim.animate().alpha(0f).setDuration(180)
+                .withEndAction(() -> drawerScrim.setVisibility(View.GONE)).start();
+        drawer.animate().translationX(-drawerWidth).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    /**
+     * 左缘内滑打开目录：只认屏幕最左侧 26dp 的横向滑动，
+     * 不与列表的纵向滚动、页面级返回手势抢事件。
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                touchDownX = event.getRawX();
+                touchDownY = event.getRawY();
+                edgeTracking = !drawerOpen && touchDownX <= LunarTheme.dp(this, 26);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (edgeTracking) {
+                    float dx = event.getRawX() - touchDownX;
+                    float dy = Math.abs(event.getRawY() - touchDownY);
+                    if (dx > LunarTheme.dp(this, 22) && dx > dy) {
+                        edgeTracking = false;
+                        openDrawer();
+                    }
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                edgeTracking = false;
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    // ==== 概览页 ====
+
+    private View buildHomePage() {
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout hero = card("");
+
+        LinearLayout profile = new LinearLayout(this);
+        profile.setOrientation(LinearLayout.HORIZONTAL);
+        profile.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(profile);
+
+        heroAvatar = new ImageView(this);
+        int avatarSize = LunarTheme.dp(this, 64);
+        heroAvatar.setImageBitmap(LunarTheme.circle(
+                LunarTheme.memberAvatar(this, false), avatarSize));
+        profile.addView(heroAvatar, new LinearLayout.LayoutParams(avatarSize, avatarSize));
+
+        LinearLayout who = new LinearLayout(this);
+        who.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams whoParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        whoParams.leftMargin = LunarTheme.dp(this, 14);
+        profile.addView(who, whoParams);
+
+        homeName = new TextView(this);
+        homeName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+        homeName.setTextColor(LunarTheme.text1(this));
+        homeName.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        who.addView(homeName);
+
+        TextView state = new TextView(this);
+        state.setText("人物在悬浮窗等你，点一下就能说话");
+        state.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        state.setTextColor(LunarTheme.text3(this));
+        LinearLayout.LayoutParams stateParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stateParams.topMargin = LunarTheme.dp(this, 4);
+        who.addView(state, stateParams);
+
+        hero.addView(divider());
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        TextView enterFloat = pill("进入悬浮窗", true);
+        enterFloat.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        enterFloat.setOnClickListener(v -> startFloating());
+        actions.addView(enterFloat);
+        TextView openChat = pill("打开对话", false);
+        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        chatParams.leftMargin = LunarTheme.dp(this, 8);
+        openChat.setLayoutParams(chatParams);
+        openChat.setOnClickListener(v -> openChatWindow());
+        actions.addView(openChat);
+        hero.addView(actions);
+
+        column.addView(hero, cardParams());
+
+        LinearLayout overview = card("概览");
+        homeConnectionHint = body("");
+        overview.addView(overviewRow("连接", homeConnectionHint, PAGE_CONNECTION));
+        overview.addView(divider());
+        homePermissionHint = body("");
+        overview.addView(overviewRow("权限", homePermissionHint, PAGE_SYSTEM));
+        overview.addView(divider());
+        homeCacheHint = body("");
+        overview.addView(overviewRow("缓存", homeCacheHint, PAGE_CACHE));
+        overview.addView(divider());
+        TextView version = body(LunarTheme.versionLabel(this));
+        overview.addView(overviewRow("版本", version, PAGE_GUIDE));
+        column.addView(overview, cardParams());
+
+        column.addView(buildFooter());
+        return column;
+    }
+
+    private View overviewRow(String title, TextView hint, String target) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(LunarTheme.dp(this, 52));
+        row.setOnClickListener(v -> showPage(target, true));
+
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        row.addView(text, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        name.setTextColor(LunarTheme.text1(this));
+        text.addView(name);
+
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = LunarTheme.dp(this, 2);
+        text.addView(hint, hintParams);
+
+        ImageView chevron = new ImageView(this);
+        chevron.setImageDrawable(Icons.get(this, Icons.Kind.CHEVRON, LunarTheme.text3(this)));
+        int size = LunarTheme.dp(this, 18);
+        row.addView(chevron, new LinearLayout.LayoutParams(size, size));
+        return row;
+    }
+
+    /** 概览页的实时摘要：称呼、连接、权限、缓存，数据都来自各自页面的同一份状态。 */
+    private void refreshHome() {
+        if (homeName != null) {
+            int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            String greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好"
+                    : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+            String name = UserConfig.getUserName(this);
+            homeName.setText((name.isEmpty() ? "你好" : name) + "，" + greeting);
+        }
+        if (homeConnectionHint != null && connectionStatus != null) {
+            homeConnectionHint.setText(connectionStatus.getText());
+        }
+        if (homePermissionHint != null) {
+            int granted = 0;
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) granted++;
+            if (Settings.canDrawOverlays(this)) granted++;
+            if (checkSelfPermission(Manifest.permission.CAMERA)
+                    == PackageManager.PERMISSION_GRANTED) granted++;
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    == PackageManager.PERMISSION_GRANTED) granted++;
+            homePermissionHint.setText(granted + " / 4 已授权");
+        }
+        if (homeCacheHint != null) {
+            MediaCache.Stats stats = MediaCache.stats(this);
+            homeCacheHint.setText(MediaCache.formatBytes(stats.total) + " · " + stats.count + " 项");
+        }
+        if (drawerStatus != null && connectionStatus != null) {
+            drawerStatus.setText(connectionStatus.getText());
+        }
+    }
+
+    private LinearLayout.LayoutParams cardParams() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = LunarTheme.dp(this, 12);
+        return params;
+    }
+
+    // ==== 设置页导航 ====
+
+    /**
+     * 离开设置：从对话进来的回对话；其余情况把人物叫回前台。
+     * 这样「人物 → 对话 → 设置」是一条可逆的路径，返回键不再直接退出应用。
+     */
+    private void closeSettings() {
+        if (floatingMode || floatingWindow != null) {
+            exitFloatingMode(true);
+            return;
+        }
+        if (fromChat) {
+            Intent intent = new Intent(this, ChatActivity.class);
+            // 复用已存在的对话页：保留滚动位置与输入内容，不重建整页
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+            overridePendingTransition(R.anim.page_pop_in, R.anim.page_pop_out);
+            finish();
+            return;
+        }
+        if (isConfigured()) {
+            showFloatingSplash();
+            root.post(this::startFloating);
+        } else {
+            finish();
+        }
+    }
+
+    // ==== 缓存 ====
+
+    private View buildCacheCard() {
+        LinearLayout card = card("");
+
+        cacheUsage = body("正在统计…");
+        cacheUsage.setTextColor(LunarTheme.text1(this));
+        cacheUsage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        card.addView(cacheUsage);
+
+        cacheBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        cacheBar.setMax(1000);
+        cacheBar.setProgressTintList(
+                android.content.res.ColorStateList.valueOf(LunarTheme.accent(this)));
+        LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LunarTheme.dp(this, 6));
+        barParams.topMargin = LunarTheme.dp(this, 8);
+        card.addView(cacheBar, barParams);
+
+        cacheBreakdown = body("");
+        LinearLayout.LayoutParams breakdownParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        breakdownParams.topMargin = LunarTheme.dp(this, 6);
+        card.addView(cacheBreakdown, breakdownParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsParams.topMargin = LunarTheme.dp(this, 12);
+        TextView manage = pill("管理缓存", true);
+        manage.setOnClickListener(v -> openCachePage());
+        actions.addView(manage);
+        TextView clear = pill("清空", false);
+        clear.setTextColor(LunarTheme.danger(this));
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clearParams.leftMargin = LunarTheme.dp(this, 8);
+        clear.setOnClickListener(v -> confirmClearCache());
+        actions.addView(clear, clearParams);
+        card.addView(actions, actionsParams);
+
+        TextView hint = body("图片、动图、音频与视频共用一个容量上限，超出后按最近使用淘汰。"
+                + "缓存放在应用私有目录，卸载或清空才会消失。");
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = LunarTheme.dp(this, 10);
+        card.addView(hint, hintParams);
+        return card;
+    }
+
+    private void openCachePage() {
+        startActivity(new Intent(this, CacheActivity.class));
+        overridePendingTransition(R.anim.page_push_in, R.anim.page_push_out);
+    }
+
+    private void confirmClearCache() {
+        new AlertDialog.Builder(this)
+                .setTitle("清空媒体缓存")
+                .setMessage("将删除已缓存的图片、动图、音频与视频，聊天记录不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", (dialog, which) -> new Thread(() -> {
+                    MediaCache.clear(this, null);
+                    runOnUiThread(() -> {
+                        refreshCacheSummary();
+                        Toast.makeText(this, "缓存已清空", Toast.LENGTH_SHORT).show();
+                    });
+                }, "lunar-cache-clear").start())
+                .show();
+    }
+
+    /** 刷新缓存容量与分类占用；设置页与缓存页共用同一份统计。 */
+    private void refreshCacheSummary() {
+        if (cacheUsage == null || cacheBar == null || cacheBreakdown == null) return;
+        MediaCache.init(this);
+        MediaCache.Stats stats = MediaCache.stats(this);
+        cacheUsage.setText("已用 " + MediaCache.formatBytes(stats.total)
+                + " / " + MediaCache.formatBytes(stats.limit)
+                + " · " + stats.count + " 项");
+        cacheBar.setProgress(stats.limit <= 0 ? 0
+                : (int) Math.min(1000, stats.total * 1000 / stats.limit));
+        StringBuilder breakdown = new StringBuilder();
+        breakdown.append("图片 ").append(MediaCache.formatBytes(stats.bytesOf(MediaCache.Kind.IMAGE)));
+        breakdown.append(" · 音频 ").append(MediaCache.formatBytes(stats.bytesOf(MediaCache.Kind.AUDIO)));
+        breakdown.append(" · 视频 ").append(MediaCache.formatBytes(stats.bytesOf(MediaCache.Kind.VIDEO)));
+        if (stats.bytesOf(MediaCache.Kind.OTHER) > 0) {
+            breakdown.append(" · 其它 ")
+                    .append(MediaCache.formatBytes(stats.bytesOf(MediaCache.Kind.OTHER)));
+        }
+        cacheBreakdown.setText(breakdown.toString());
+        refreshHome();
     }
 
     /** 进入悬浮窗时的加载页：白底 + 应用图标，盖住设置页避免闪烁。 */
@@ -231,71 +845,19 @@ public final class MainActivity extends Activity {
         LunarTheme.applyStatusBar(getWindow(), this);
     }
 
-    private void addCard(View view) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = LunarTheme.dp(this, 12);
-        content.addView(view, params);
-    }
-
-    private View buildTitle() {
-        LinearLayout hero = new LinearLayout(this);
-        hero.setOrientation(LinearLayout.HORIZONTAL);
-        hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 14),
-                LunarTheme.dp(this, 16), LunarTheme.dp(this, 14));
-        hero.setBackground(LunarTheme.roundStroke(this, LunarTheme.panelTranslucent(this), 16,
-                LunarTheme.line(this)));
-        hero.setElevation(LunarTheme.dp(this, 1));
-
-        ImageView avatar = new ImageView(this);
-        int size = LunarTheme.dp(this, 48);
-        avatar.setImageBitmap(LunarTheme.circle(LunarTheme.memberAvatar(this, false), size));
-        heroAvatar = avatar;
-        hero.addView(avatar, new LinearLayout.LayoutParams(size, size));
-
-        LinearLayout text = new LinearLayout(this);
-        text.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        textParams.leftMargin = LunarTheme.dp(this, 12);
-        hero.addView(text, textParams);
-
-        TextView title = new TextView(this);
-        title.setText("星月智能");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        title.setTextColor(LunarTheme.text1(this));
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        text.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("设置 · 人物只在悬浮窗渲染");
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        subtitle.setTextColor(LunarTheme.text3(this));
-        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subParams.topMargin = LunarTheme.dp(this, 2);
-        text.addView(subtitle, subParams);
-
-        TextView version = new TextView(this);
-        version.setText(LunarTheme.versionLabel(this));
-        version.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        version.setTextColor(LunarTheme.accent(this));
-        version.setPadding(LunarTheme.dp(this, 9), LunarTheme.dp(this, 4),
-                LunarTheme.dp(this, 9), LunarTheme.dp(this, 4));
-        version.setBackground(LunarTheme.accentSoftPill(this));
-        hero.addView(version);
-        return hero;
-    }
-
+    /**
+     * 页面主卡片：玻璃面板 + 18dp 圆角 + 极细描边，叠在壁纸上。
+     * 标题为空时不画小节头，正文直接从内容开始（用于概览页的人物卡）。
+     */
     private LinearLayout card(String title) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 14),
+        card.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 16),
                 LunarTheme.dp(this, 16), LunarTheme.dp(this, 16));
-        card.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 16,
+        card.setBackground(LunarTheme.roundStroke(this, LunarTheme.glass(this), 18,
                 LunarTheme.line(this)));
-        card.setElevation(LunarTheme.dp(this, 1));
+
+        if (title == null || title.isEmpty()) return card;
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -306,9 +868,9 @@ public final class MainActivity extends Activity {
         card.addView(head, headParams);
 
         View dot = new View(this);
-        dot.setBackground(Icons.dot(this, LunarTheme.accent(this), LunarTheme.dp(this, 6)));
+        dot.setBackground(Icons.dot(this, LunarTheme.accent(this), LunarTheme.dp(this, 5)));
         LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(
-                LunarTheme.dp(this, 6), LunarTheme.dp(this, 6));
+                LunarTheme.dp(this, 5), LunarTheme.dp(this, 5));
         dotParams.rightMargin = LunarTheme.dp(this, 7);
         head.addView(dot, dotParams);
 
@@ -343,16 +905,16 @@ public final class MainActivity extends Activity {
     private TextView pill(String label, boolean primary) {
         TextView button = new TextView(this);
         button.setText(label);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         button.setGravity(Gravity.CENTER);
-        button.setPadding(LunarTheme.dp(this, 15), LunarTheme.dp(this, 8),
-                LunarTheme.dp(this, 15), LunarTheme.dp(this, 8));
+        button.setPadding(LunarTheme.dp(this, 16), LunarTheme.dp(this, 9),
+                LunarTheme.dp(this, 16), LunarTheme.dp(this, 9));
         if (primary) {
             button.setTextColor(Color.WHITE);
-            button.setBackground(LunarTheme.accentPill(this));
+            button.setBackground(LunarTheme.round(this, LunarTheme.accent(this), 12));
         } else {
             button.setTextColor(LunarTheme.text1(this));
-            button.setBackground(LunarTheme.roundStroke(this, LunarTheme.panel(this), 999,
+            button.setBackground(LunarTheme.roundStroke(this, LunarTheme.glass(this), 12,
                     LunarTheme.line(this)));
         }
         return button;
@@ -481,7 +1043,7 @@ public final class MainActivity extends Activity {
     // ==== 身份 ====
 
     private View buildIdentityCard() {
-        LinearLayout card = card("我的身份");
+        LinearLayout card = card("");
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -547,12 +1109,20 @@ public final class MainActivity extends Activity {
 
     private void refreshIdentity() {
         String name = UserConfig.getUserName(this);
-        avatarView.setImageBitmap(LunarTheme.userAvatar(this, name, LunarTheme.dp(this, 64) * 2));
+        if (avatarView != null) {
+            avatarView.setImageBitmap(LunarTheme.userAvatar(this, name, LunarTheme.dp(this, 64) * 2));
+        }
         if (heroAvatar != null) {
-            int size = LunarTheme.dp(this, 48);
-            heroAvatar.setImageBitmap(LunarTheme.circle(LunarTheme.memberAvatar(this, false), size));
+            int size = LunarTheme.dp(this, 64);
+            heroAvatar.setImageBitmap(LunarTheme.circle(
+                    LunarTheme.memberAvatar(this, false), size));
         }
         if (nameInput != null && !nameInput.hasFocus()) nameInput.setText(name);
+        if (drawerName != null) drawerName.setText(name.isEmpty() ? "未设置称呼" : name);
+        if (drawerAvatar != null) {
+            drawerAvatar.setImageBitmap(LunarTheme.userAvatar(this, name, LunarTheme.dp(this, 48) * 2));
+        }
+        refreshHome();
     }
 
     private void saveUserName() {
@@ -632,7 +1202,7 @@ public final class MainActivity extends Activity {
     // ==== 连接 ====
 
     private View buildConnectionCard() {
-        LinearLayout card = card("远程服务");
+        LinearLayout card = card("");
 
         backendInput = field("例如 192.168.1.8:36794", BackendConfig.get(this));
         addLabeledField(card, "局域网地址", backendInput, true);
@@ -691,16 +1261,19 @@ public final class MainActivity extends Activity {
             connectionStatus.setText("● " + text);
             connectionStatus.setTextColor(text.contains("在线")
                     ? LunarTheme.success(this) : LunarTheme.text3(this));
+            refreshHome();
             return;
         }
         String backend = BackendConfig.get(this);
         if (!backend.isEmpty()) {
             connectionStatus.setText("● 局域网模式：" + backend);
             connectionStatus.setTextColor(LunarTheme.text3(this));
+            refreshHome();
             return;
         }
         connectionStatus.setText("● 尚未配置连接");
         connectionStatus.setTextColor(LunarTheme.text3(this));
+        refreshHome();
     }
 
     private void saveConnection() {
@@ -776,7 +1349,7 @@ public final class MainActivity extends Activity {
     // ==== 权限 ====
 
     private View buildSystemCard() {
-        LinearLayout card = card("系统");
+        LinearLayout card = card("");
         micStatus = permissionRow(card, "麦克风", "语音通话使用", "mic");
         card.addView(divider());
         overlayStatus = permissionRow(card, "悬浮窗", "显示人物与语音面板", "overlay");
@@ -867,6 +1440,7 @@ public final class MainActivity extends Activity {
         updatePermissionLabel(overlayStatus, overlay);
         updatePermissionLabel(cameraStatus, camera);
         updatePermissionLabel(notificationStatus, notifications);
+        refreshHome();
     }
 
     private void updatePermissionLabel(TextView view, boolean granted) {
@@ -933,7 +1507,7 @@ public final class MainActivity extends Activity {
     // ==== 悬浮窗设置 ====
 
     private View buildFloatingCard() {
-        LinearLayout card = card("悬浮窗");
+        LinearLayout card = card("");
 
         // 输入框不再提供开关：关掉它会让面板里的「文本对话」失去意义，因此输入框常驻
         addSwitchRow(card, "显示发送按钮", "关闭后仍可输入，按键盘回车发送",
@@ -949,7 +1523,8 @@ public final class MainActivity extends Activity {
         card.addView(enter, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        TextView hint = body("长按人物打开面板，双击截图，拖动可移动位置。悬浮窗只负责人物与语音，消息记录在聊天窗口。");
+        TextView hint = body("单击人物展开对话，长按打开面板（大小、截屏、语音、文本、返回界面），拖动可移动位置。"
+                + "悬浮窗只负责人物与语音，消息记录在聊天窗口。");
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         hintParams.topMargin = LunarTheme.dp(this, 10);
@@ -960,7 +1535,7 @@ public final class MainActivity extends Activity {
     // ==== 外观 ====
 
     private View buildAppearanceCard() {
-        LinearLayout card = card("外观");
+        LinearLayout card = card("");
 
         HorizontalScrollView scroller = new HorizontalScrollView(this);
         scroller.setHorizontalScrollBarEnabled(false);
@@ -1160,13 +1735,13 @@ public final class MainActivity extends Activity {
     // ==== 使用指南 ====
 
     private View buildGuideCard() {
-        LinearLayout card = card("使用指南");
+        LinearLayout card = card("");
         String[] steps = {
-                "在「远程服务」填写局域网地址，或填写远程桥接地址与身份密钥，保存后测试连接。",
-                "在「系统」中允许麦克风、悬浮窗与通知；相机仅扫码时需要。",
-                "点「进入悬浮窗」：人物只在这里渲染，长按打开面板，双击截图。",
-                "面板里可以调整大小、返回聊天界面、开启语音通话与文本对话。",
-                "打开应用进入悬浮窗；悬浮设置的「返回界面」打开聊天，设置只从聊天页齿轮进入。",
+                "在「连接」填写局域网地址，或填写远程桥接地址与身份密钥，保存后测试连接。",
+                "在「权限」中允许麦克风、悬浮窗与通知；相机仅扫码时需要。",
+                "点「进入悬浮窗」：人物只在这里渲染，单击展开对话，长按打开面板。",
+                "面板里可以调整大小、截取屏幕、返回聊天界面、开启语音通话与文本对话。",
+                "悬浮设置的「返回界面」打开聊天，聊天页右上角齿轮回到设置。",
                 "称呼保存在本机；头像从服务器映射拉取并缓存；壁纸默认来自安装包，也可从相册导入。"
         };
         for (int index = 0; index < steps.length; index++) {
@@ -1243,7 +1818,7 @@ public final class MainActivity extends Activity {
         }
         floatingWindow.setVoiceActive(false);
         session.start();
-        Toast.makeText(this, "长按人物打开悬浮设置，双击截图，拖动可移动位置",
+        Toast.makeText(this, "单击人物展开对话，长按打开设置面板，拖动可移动位置",
                 Toast.LENGTH_LONG).show();
         root.post(() -> moveTaskToBack(true));
     }
@@ -1288,13 +1863,15 @@ public final class MainActivity extends Activity {
 
         @Override
         public void onReturnApp() {
-            // 悬浮设置的「返回界面」进入聊天页；设置页只由聊天页的齿轮按钮打开
+            // 悬浮设置的「返回界面」进入聊天页；设置页从聊天页齿轮或应用入口进入
             releaseFloating();
             try {
                 Intent chat = new Intent(MainActivity.this, ChatActivity.class);
                 chat.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                 startActivity(chat);
+                // 人物“展开”成全屏对话：容器从略小放大并淡入
+                overridePendingTransition(R.anim.shell_expand_in, R.anim.shell_expand_out);
             } catch (RuntimeException e) {
                 Toast.makeText(MainActivity.this, "无法打开聊天窗口", Toast.LENGTH_SHORT).show();
             }
@@ -1422,7 +1999,7 @@ public final class MainActivity extends Activity {
         }
         if (dataUrl == null) {
             projectionData = null;
-            Toast.makeText(this, "截屏失败，请再双击一次重新授权", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "截屏失败，请从人物长按面板再试一次", Toast.LENGTH_SHORT).show();
             return;
         }
         byte[] jpeg;
@@ -1500,11 +2077,16 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (floatingMode) {
-            exitFloatingMode(true);
+        // 返回沿层级退：目录 → 概览 → 人物/上一级
+        if (drawerOpen) {
+            closeDrawer();
             return;
         }
-        finish();
+        if (!PAGE_HOME.equals(currentPage)) {
+            showPage(PAGE_HOME, true);
+            return;
+        }
+        closeSettings();
     }
 
     @Override
@@ -1529,6 +2111,7 @@ public final class MainActivity extends Activity {
         refreshPermissions();
         refreshConnection();
         refreshIdentity();
+        refreshCacheSummary();
         // 头像以服务器映射为准：后台拉取一次，命中变化后再刷新界面
         Avatars.refresh(this, changed -> {
             if (changed && !isFinishing() && !isDestroyed()) refreshIdentity();
@@ -1586,8 +2169,9 @@ public final class MainActivity extends Activity {
             projectionData = data;
             prepareScreenCapture();
             returnToBackground();
-            Toast.makeText(this, "截屏授权已记录，之后双击人物可直接截取当前屏幕",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "截屏授权完成，正在截取当前屏幕", Toast.LENGTH_SHORT).show();
+            // 授权后直接补一次截图：面板里的「截取屏幕」只按一次就应拿到结果
+            root.postDelayed(this::captureScreen, 1200);
             return;
         }
         if (requestCode == REQUEST_QR_SCAN) {

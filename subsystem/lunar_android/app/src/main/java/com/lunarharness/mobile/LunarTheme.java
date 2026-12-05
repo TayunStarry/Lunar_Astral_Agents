@@ -75,6 +75,19 @@ final class LunarTheme {
         return dark(context) ? 0xE61C2733 : 0xF2FFFFFF;
     }
 
+    /**
+     * 玻璃面板：比 panelTranslucent 再透一点，卡片叠在壁纸上能看见底图。
+     * 只用于大面积容器；正文仍用不透的墨色，保证可读性。
+     */
+    static int glass(Context context) {
+        return dark(context) ? 0xDA1B2530 : 0xE8FFFFFF;
+    }
+
+    /** 抽屉/浮层：比卡片更实，避免目录文字被壁纸干扰。 */
+    static int glassStrong(Context context) {
+        return dark(context) ? 0xF21B2530 : 0xF7FFFFFF;
+    }
+
     static int fieldBg(Context context) {
         return dark(context) ? 0xFF24313F : 0xFFF2F6FA;
     }

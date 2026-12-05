@@ -17,6 +17,8 @@ import android.media.MediaPlayer;
 import android.media.ThumbnailUtils;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.text.Editable;
@@ -121,8 +123,27 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private long lastIncrementalAt;
     private MediaPlayer player;
     private File playingFile;
+    /** 当前播放的原始媒体地址：歌词视图按它匹配自己的歌。 */
+    private String playingUrl = "";
     /** 每次开播/停止递增，用于丢弃已经过期的异步播放任务，保证同一时刻只有一个播放器。 */
     private long audioSeq;
+    private final Handler ticker = new Handler(Looper.getMainLooper());
+    /** 播放进度回灌：每 250ms 把秒数交给可见歌词视图。 */
+    private final Runnable progressTick = new Runnable() {
+        @Override
+        public void run() {
+            MediaPlayer current = player;
+            if (current == null || playingUrl.isEmpty() || adapter == null) return;
+            int position = 0;
+            try {
+                position = current.getCurrentPosition();
+            } catch (RuntimeException ignored) {
+                // 播放器刚被释放
+            }
+            adapter.updatePlayback(playingUrl, position / 1000.0);
+            ticker.postDelayed(this, 250);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -169,6 +190,13 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         subtitle.setText(defaultSubtitle());
         // 从悬浮窗/其它页面回来时补拉一次增量，避免看到旧记录
         refreshIncremental(false);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (!destroyed) refreshIncremental(false);
     }
 
     @Override
@@ -220,16 +248,17 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private View buildHeader() {
         LinearLayout wrap = new LinearLayout(this);
         wrap.setOrientation(LinearLayout.VERTICAL);
-        wrap.setBackgroundColor(LunarTheme.panelTranslucent(this));
+        wrap.setBackgroundColor(LunarTheme.glassStrong(this));
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 8),
-                LunarTheme.dp(this, 10), LunarTheme.dp(this, 8));
+        header.setPadding(LunarTheme.dp(this, 8), LunarTheme.dp(this, 6),
+                LunarTheme.dp(this, 8), LunarTheme.dp(this, 6));
 
-        header.addView(iconButton(Icons.Kind.SETTINGS, LunarTheme.text1(this),
-                v -> openSettings()));
+        // 左：收起回人物；右：刷新、设置、悬浮窗。返回语义与手势导航一致
+        header.addView(iconButton(Icons.Kind.BACK, LunarTheme.text1(this),
+                v -> returnToFloating()));
 
         LinearLayout titles = new LinearLayout(this);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -256,8 +285,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
         header.addView(iconButton(Icons.Kind.REFRESH, LunarTheme.text2(this),
                 v -> manualRefresh()));
-        header.addView(iconButton(Icons.Kind.WINDOW, LunarTheme.text2(this),
-                v -> requestFloating()));
+        header.addView(iconButton(Icons.Kind.SETTINGS, LunarTheme.text2(this),
+                v -> openSettings()));
         wrap.addView(header);
 
         View hairline = new View(this);
@@ -334,7 +363,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setPadding(LunarTheme.dp(this, 10), LunarTheme.dp(this, 8),
                 LunarTheme.dp(this, 10), LunarTheme.dp(this, 10));
-        composer.setBackgroundColor(LunarTheme.panelTranslucent(this));
+        composer.setBackgroundColor(LunarTheme.glassStrong(this));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -1490,8 +1519,20 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
      * audioSeq 让「暂停/进入悬浮窗」之后到场的旧任务自动作废，避免与悬浮窗 TTS 叠音。
      */
     private void playAudio(String audio) {
+        playAudio(audio, 0);
+    }
+
+    /**
+     * 播放一段语音或音乐。
+     *
+     * 网络地址先落到统一媒体缓存再播放：同一首歌第二次点开不再走网络，
+     * 缓存管理页也能看到它并导出或清理。解码 / 落盘在 io 线程完成，
+     * 播放器只在主线程创建与切换；audioSeq 让过期的异步任务自动作废。
+     */
+    private void playAudio(String audio, double startSeconds) {
         if (audio == null || audio.isEmpty()) return;
         final long token = ++audioSeq;
+        final double startAt = Math.max(0, startSeconds);
         io.execute(() -> {
             try {
                 String source;
@@ -1500,14 +1541,23 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
                     temp = writeBase64(audio.substring(audio.indexOf(',') + 1));
                     source = temp.getAbsolutePath();
                 } else if (audio.startsWith("/") || audio.startsWith("http")) {
-                    source = gateway.url(audio);
-                    if (source == null) throw new IOException("本地资源服务未启动");
+                    // 已缓存：直接播本地文件；未缓存：立刻直连播放，同时在后台补缓存。
+                    // 不先下载整首歌再播，避免首次点开要等好几秒。
+                    File cached = MediaCache.touch(this, audio);
+                    if (cached != null) {
+                        source = cached.getAbsolutePath();
+                    } else {
+                        source = gateway.url(audio);
+                        if (source == null) throw new IOException("本地资源服务未启动");
+                        MediaCache.prefetch(this, gateway, audio);
+                    }
                 } else {
                     temp = writeBase64(audio);
                     source = temp.getAbsolutePath();
                 }
                 File finalTemp = temp;
-                runOnUiThread(() -> startPlayback(token, source, finalTemp));
+                String finalSource = source;
+                runOnUiThread(() -> startPlayback(token, finalSource, finalTemp, startAt, audio));
             } catch (Exception e) {
                 Log.w(TAG, "语音播放失败", e);
             }
@@ -1515,7 +1565,8 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     }
 
     /** 主线程：校验仍是最新请求后停掉旧播放器，再启动这一个。 */
-    private void startPlayback(long token, String source, File temp) {
+    private void startPlayback(long token, String source, File temp,
+                               double startSeconds, String url) {
         if (token != audioSeq || destroyed) {
             deleteTemp(temp);
             return;
@@ -1525,13 +1576,24 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         try {
             next.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build());
             next.setDataSource(source);
             player = next;
             playingFile = temp;
+            playingUrl = url == null ? "" : url;
             next.setOnPreparedListener(playing -> {
-                if (player == playing) playing.start();
+                if (player != playing) return;
+                if (startSeconds > 0) {
+                    try {
+                        playing.seekTo((int) Math.round(startSeconds * 1000));
+                    } catch (RuntimeException ignored) {
+                        // 个别容器不支持精确 seek，从头播放
+                    }
+                }
+                playing.start();
+                ticker.removeCallbacks(progressTick);
+                ticker.post(progressTick);
             });
             next.setOnCompletionListener(completed -> stopPlayer(completed, temp));
             next.setOnErrorListener((failed, what, extra) -> {
@@ -1543,6 +1605,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             if (player == next) {
                 player = null;
                 playingFile = null;
+                playingUrl = "";
             }
             release(next);
             deleteTemp(temp);
@@ -1555,7 +1618,9 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         if (player == target) {
             player = null;
             playingFile = null;
+            playingUrl = "";
         }
+        ticker.removeCallbacks(progressTick);
         deleteTemp(file);
     }
 
@@ -1567,6 +1632,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     private void stopAudioInternal() {
         MediaPlayer current = player;
         player = null;
+        ticker.removeCallbacks(progressTick);
         if (current != null) {
             try {
                 current.stop();
@@ -1575,6 +1641,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             }
             release(current);
         }
+        playingUrl = "";
         File file = playingFile;
         playingFile = null;
         deleteTemp(file);
@@ -1626,8 +1693,23 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
 
     @Override
     public void onVideo(String url) {
-        String target = gateway.url(url);
-        if (target == null) return;
+        if (url == null || url.isEmpty()) return;
+        io.execute(() -> {
+            File cached = MediaCache.touch(this, url);
+            if (cached != null) {
+                String local = cached.getAbsolutePath();
+                runOnUiThread(() -> showVideo(local));
+                return;
+            }
+            // 先直连开播，后台补缓存；视频体积大，等下载完再播不可接受
+            String stream = gateway.url(url);
+            if (stream == null) return;
+            MediaCache.prefetch(this, gateway, url);
+            runOnUiThread(() -> showVideo(stream));
+        });
+    }
+
+    private void showVideo(String target) {
         Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(Color.BLACK);
@@ -1635,7 +1717,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         MediaController controller = new MediaController(this);
         controller.setAnchorView(video);
         video.setMediaController(controller);
-        video.setVideoURI(Uri.parse(target));
+        video.setVideoPath(target);
         video.setOnCompletionListener(mediaPlayer -> dialog.dismiss());
         container.addView(video, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -1648,6 +1730,23 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
     @Override
     public void onAudio(String audio) {
         playAudio(audio);
+    }
+
+    /** 歌词行点击：正在唱这首歌时直接跳转，否则从头开播并落到该行。 */
+    @Override
+    public void onSeekAudio(String audio, double seconds) {
+        if (audio == null || audio.isEmpty()) return;
+        MediaPlayer current = player;
+        if (audio.equals(playingUrl) && current != null) {
+            try {
+                current.seekTo((int) Math.round(Math.max(0, seconds) * 1000));
+                if (adapter != null) adapter.updatePlayback(audio, seconds);
+                return;
+            } catch (RuntimeException ignored) {
+                // seek 失败时退回重新开播
+            }
+        }
+        playAudio(audio, seconds);
     }
 
     /** 音乐 MV 等后端网页：交给 WebView 查看页渲染。 */
@@ -1742,11 +1841,39 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
         try {
             Intent intent = new Intent(this, MainActivity.class);
             intent.putExtra(MainActivity.EXTRA_SHOW_SETTINGS, true);
+            // 标记来源：设置页的返回键回到对话，而不是退回悬浮窗或退出应用
+            intent.putExtra(MainActivity.EXTRA_FROM_CHAT, true);
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             startActivity(intent);
+            // 次级页面从右侧推入；返回时反向退出
+            overridePendingTransition(R.anim.page_push_in, R.anim.page_push_out);
         } catch (RuntimeException e) {
             Toast.makeText(this, "无法打开设置", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    /** 返回键 / 收起：从全屏对话收回悬浮人物，而不是直接退出应用。 */
+    @Override
+    public void onBackPressed() {
+        returnToFloating();
+    }
+
+    private void returnToFloating() {
+        hideKeyboard();
+        stopAudio();
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.putExtra(MainActivity.EXTRA_ENTER_FLOATING, true);
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            startActivity(intent);
+            // 全屏容器收回，视觉上是“人物把房间收起”
+            overridePendingTransition(R.anim.shell_collapse_in, R.anim.shell_collapse_out);
+        } catch (RuntimeException e) {
+            Toast.makeText(this, "无法回到悬浮人物", Toast.LENGTH_SHORT).show();
+        }
+        finish();
     }
 
     /** 手动刷新：强制拉一次增量，跳过节流。 */
@@ -1764,7 +1891,7 @@ public final class ChatActivity extends Activity implements MessageAdapter.Liste
             intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                     | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             startActivity(intent);
-            overridePendingTransition(0, 0);
+            overridePendingTransition(R.anim.shell_collapse_in, R.anim.shell_collapse_out);
         } catch (RuntimeException e) {
             Toast.makeText(this, "无法进入悬浮窗", Toast.LENGTH_SHORT).show();
         }

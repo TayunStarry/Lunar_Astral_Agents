@@ -353,7 +353,7 @@ final class FloatingSession {
     /**
      * 入队一段 TTS 音频。
      *
-     * 新链路下发的是 /file/read/audios/... URL：直接交给 MediaPlayer 流式读取，
+     * 新链路下发的是 /file/read/multimedia/... URL：直接交给 MediaPlayer 流式读取，
      * 不落地；历史消息里的 base64 仍解码为临时文件播放。两者统一按数据源字符串排队。
      */
     private void enqueueTts(String audio) {

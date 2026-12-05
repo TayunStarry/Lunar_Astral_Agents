@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 旧页面稍微后退并压暗，给新页面让出层次 -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="220"
+    android:fromAlpha="1"
+    android:interpolator="@android:interpolator/decelerate_cubic"
+    android:toAlpha="0.86" />

@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -73,6 +74,9 @@ final class MessageAdapter extends BaseAdapter {
 
         /** 点击聊天记录里的文件引用（资源句柄或文件地址）。 */
         void onFile(String ref, String label);
+
+        /** 点击同步歌词的一行：从该行起唱点开始播放 / 跳转。 */
+        void onSeekAudio(String audio, double seconds);
     }
 
     private static final SimpleDateFormat TIME_FORMAT =
@@ -106,6 +110,9 @@ final class MessageAdapter extends BaseAdapter {
     private final Map<ChatMessage, Bilibili.Body> bilibiliCache = new IdentityHashMap<>();
     /** 新到达的消息首次绑定时做一次淡入上浮，之后复用不再重播。 */
     private final Set<ChatMessage> entrance = Collections.newSetFromMap(new IdentityHashMap<>());
+    /** 当前可见的歌词视图：播放进度由聊天页按地址回灌，回收的视图自然被弱引用清理。 */
+    private final Set<SyncedLyricsView> lyricViews =
+            Collections.newSetFromMap(new WeakHashMap<>());
 
     MessageAdapter(Context context, Listener listener) {
         this.context = context;
@@ -715,10 +722,18 @@ final class MessageAdapter extends BaseAdapter {
         return button;
     }
 
+    /** 播放进度回灌：只更新正在播放这首歌的可见歌词视图。 */
+    void updatePlayback(String audio, double seconds) {
+        if (audio == null || audio.isEmpty()) return;
+        for (SyncedLyricsView view : new ArrayList<>(lyricViews)) {
+            if (!view.isAttachedToWindow() || !audio.equals(view.getAudioUrl())) continue;
+            view.setPlayhead(seconds);
+        }
+    }
+
     private View buildMusicCard(ChatMessage message) {
         LinearLayout card = new LinearLayout(context);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(LunarTheme.dp(context, 12), LunarTheme.dp(context, 12),
                 LunarTheme.dp(context, 12), LunarTheme.dp(context, 12));
         card.setBackground(LunarTheme.roundStroke(context, LunarTheme.panel(context), 12,
@@ -730,20 +745,26 @@ final class MessageAdapter extends BaseAdapter {
         params.topMargin = LunarTheme.dp(context, 7);
         card.setLayoutParams(params);
 
+        LinearLayout row = new LinearLayout(context);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        card.addView(row, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         ImageView play = new ImageView(context);
         play.setImageDrawable(Icons.get(context, Icons.Kind.PLAY, 0xFFFFFFFF));
         play.setBackground(LunarTheme.accentPill(context));
         int size = LunarTheme.dp(context, 36);
         play.setPadding(LunarTheme.dp(context, 10), LunarTheme.dp(context, 10),
                 LunarTheme.dp(context, 10), LunarTheme.dp(context, 10));
-        card.addView(play, new LinearLayout.LayoutParams(size, size));
+        row.addView(play, new LinearLayout.LayoutParams(size, size));
 
         LinearLayout text = new LinearLayout(context);
         text.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         textParams.leftMargin = LunarTheme.dp(context, 10);
-        card.addView(text, textParams);
+        row.addView(text, textParams);
 
         TextView title = new TextView(context);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -788,7 +809,27 @@ final class MessageAdapter extends BaseAdapter {
             openMv.setOnClickListener(v -> listener.onHtml(message.mvUrl, message.musicTitle));
         }
 
-        card.setOnClickListener(v -> listener.onAudio(message.audio));
+        // 同步歌词：随播放位置高亮当前行，点行跳到该行起唱点。
+        // 只有后端下发了时间轴才出现；纯音乐与非音乐消息不占高度。
+        if (!message.lyrics.isEmpty()) {
+            View divider = new View(context);
+            divider.setBackgroundColor(LunarTheme.line(context));
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LunarTheme.dp(context, 1));
+            dividerParams.topMargin = LunarTheme.dp(context, 9);
+            card.addView(divider, dividerParams);
+
+            SyncedLyricsView lyrics = new SyncedLyricsView(context);
+            lyrics.bind(message.audio, message.lyrics,
+                    seconds -> listener.onSeekAudio(message.audio, seconds));
+            LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    SyncedLyricsView.preferredHeight(context));
+            card.addView(lyrics, lyricsParams);
+            lyricViews.add(lyrics);
+        }
+
+        row.setOnClickListener(v -> listener.onAudio(message.audio));
         return card;
     }
 

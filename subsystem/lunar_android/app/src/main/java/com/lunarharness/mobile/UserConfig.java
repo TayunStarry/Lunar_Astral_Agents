@@ -26,6 +26,9 @@ final class UserConfig {
     private static final String KEY_TEXT_MODE = "float_text_mode";
     private static final String KEY_BACKGROUND = "app_background";
     private static final String KEY_AVATAR_REMOTE = "avatar_remote_url";
+    private static final String KEY_CACHE_LIMIT = "media_cache_limit";
+    /** 媒体缓存默认上限 2 GB：够存一批歌曲与短视频，又不会无声吃掉整块存储。 */
+    static final long DEFAULT_CACHE_LIMIT = 2L * 1024 * 1024 * 1024;
     private static final String AVATAR_PREFIX = "user_avatar_";
 
     private UserConfig() {
@@ -68,6 +71,18 @@ final class UserConfig {
 
     static void setTextMode(Context context, boolean enabled) {
         prefs(context).edit().putBoolean(KEY_TEXT_MODE, enabled).apply();
+    }
+
+    // ==== 媒体缓存 ====
+
+    /** 媒体缓存总容量上限（字节）。 */
+    static long cacheLimitBytes(Context context) {
+        long value = prefs(context).getLong(KEY_CACHE_LIMIT, DEFAULT_CACHE_LIMIT);
+        return value < 64L * 1024 * 1024 ? DEFAULT_CACHE_LIMIT : value;
+    }
+
+    static void setCacheLimitBytes(Context context, long bytes) {
+        prefs(context).edit().putLong(KEY_CACHE_LIMIT, bytes).apply();
     }
 
     // ==== 壁纸 ====

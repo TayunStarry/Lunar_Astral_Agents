@@ -50,7 +50,8 @@ android {
 
     defaultConfig {
         applicationId = "com.lunarharness.mobile"
-        minSdk = 24
+        // Android 9（API 28）起步：动图解码、缓存与悬浮窗都建立在 28+ 的系统能力上
+        minSdk = 28
         targetSdk = 34
         versionCode = appVersionCode
         versionName = appVersionName

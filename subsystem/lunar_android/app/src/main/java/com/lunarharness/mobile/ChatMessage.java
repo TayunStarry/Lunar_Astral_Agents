@@ -32,6 +32,13 @@ final class ChatMessage {
         long size;
     }
 
+    /** 一行带演唱时间轴的歌词；时间单位为秒。 */
+    static final class LyricLine {
+        String text = "";
+        double start;
+        double end;
+    }
+
     String id = "";
     String role = "assistant";
     String sender = "";
@@ -43,6 +50,8 @@ final class ChatMessage {
     String musicTitle = "";
     String musicSummary = "";
     double musicDuration;
+    /** 带演唱会时间轴的歌词（纯音乐为空）。 */
+    final List<LyricLine> lyrics = new ArrayList<>();
     /** MV 页面打开地址（仅完整 MV 的音乐消息，同源相对路径）。 */
     String mvUrl = "";
     /** MV 页面资源句柄（供聊天记录按句柄追溯同一份页面）。 */
@@ -74,6 +83,7 @@ final class ChatMessage {
         message.musicTitle = record.optString("musicTitle", "");
         message.musicSummary = record.optString("musicSummary", "");
         message.musicDuration = record.optDouble("musicDuration", 0);
+        readLyrics(record.optJSONArray("musicLyrics"), message.lyrics);
         message.mvUrl = record.optString("mvUrl", "");
         message.mvHandle = record.optString("mvHandle", "");
         message.mvPath = record.optString("mvPath", "");
@@ -126,6 +136,7 @@ final class ChatMessage {
         message.musicTitle = data.optString("title", "月华演奏曲");
         message.musicSummary = data.optString("summary", "");
         message.musicDuration = data.optDouble("duration", 0);
+        readLyrics(data.optJSONArray("lyrics"), message.lyrics);
         message.audio = data.optString("audio", "");
         message.mvUrl = data.optString("mvUrl", "");
         message.mvHandle = data.optString("mvHandle", "");
@@ -144,8 +155,41 @@ final class ChatMessage {
         }
     }
 
-    private static void readAttachments(JSONArray array, ChatMessage message) {
+    /** 读带时间轴的歌词；缺时间戳的行直接丢弃，避免高亮位置乱跳。 */
+    private static void readLyrics(JSONArray array, List<LyricLine> target) {
         if (array == null) return;
+        for (int index = 0; index < array.length(); index++) {
+            JSONObject item = array.optJSONObject(index);
+            if (item == null) continue;
+            String text = item.optString("text", "").trim();
+            if (text.isEmpty() || !item.has("start")) continue;
+            LyricLine line = new LyricLine();
+            line.text = text;
+            line.start = item.optDouble("start", 0);
+            line.end = item.optDouble("end", 0);
+            if (Double.isNaN(line.start) || line.start < 0) continue;
+            target.add(line);
+        }
+    }
+
+    /** 序列化歌词；没有歌词时不写字段，历史记录保持精简。 */
+    private static JSONArray lyricsToJson(List<LyricLine> lines) {
+        JSONArray array = new JSONArray();
+        for (LyricLine line : lines) {
+            JSONObject item = new JSONObject();
+            try {
+                item.put("text", line.text);
+                item.put("start", line.start);
+                item.put("end", line.end);
+                array.put(item);
+            } catch (JSONException ignored) {
+                // 基本类型，正常不会失败
+            }
+        }
+        return array;
+    }
+
+    private static void readAttachments(JSONArray array, ChatMessage message) {        if (array == null) return;
         for (int index = 0; index < array.length(); index++) {
             JSONObject item = array.optJSONObject(index);
             if (item == null) continue;
@@ -261,6 +305,7 @@ final class ChatMessage {
             if (!musicTitle.isEmpty()) record.put("musicTitle", musicTitle);
             if (!musicSummary.isEmpty()) record.put("musicSummary", musicSummary);
             if (musicDuration > 0) record.put("musicDuration", musicDuration);
+            if (!lyrics.isEmpty()) record.put("musicLyrics", lyricsToJson(lyrics));
             if (!mvUrl.isEmpty()) record.put("mvUrl", mvUrl);
             if (!mvHandle.isEmpty()) record.put("mvHandle", mvHandle);
             if (!mvPath.isEmpty()) record.put("mvPath", mvPath);

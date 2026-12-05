@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 次级页面从右侧轻推入：位移很小，重点在层次而不是滑动距离 -->
+<translate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="220"
+    android:fromXDelta="14%p"
+    android:interpolator="@android:interpolator/decelerate_cubic"
+    android:toXDelta="0" />

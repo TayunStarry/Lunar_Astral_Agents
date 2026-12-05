@@ -18,7 +18,7 @@ import android.graphics.drawable.Drawable;
  */
 final class Icons {
 
-    enum Kind {CHEVRON, SEND, PLUS, WINDOW, SETTINGS, REFRESH, PLAY, IMAGE, FILE}
+    enum Kind {CHEVRON, SEND, PLUS, WINDOW, SETTINGS, REFRESH, PLAY, IMAGE, FILE, MENU, CHAT, BACK}
 
     private Icons() {
     }
@@ -148,6 +148,35 @@ final class Icons {
                     path.moveTo(14f, 3.5f);
                     path.lineTo(14f, 8.5f);
                     path.lineTo(19f, 8.5f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                case BACK:
+                    path.moveTo(15f, 5.5f);
+                    path.lineTo(8.5f, 12f);
+                    path.lineTo(15f, 18.5f);
+                    stroke.setStrokeWidth(2f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                case MENU:
+                    // 三段等长横线：抽屉入口，QQNT 风格的极简菜单
+                    stroke.setStrokeWidth(2f);
+                    path.moveTo(4.5f, 7f);
+                    path.lineTo(19.5f, 7f);
+                    path.moveTo(4.5f, 12f);
+                    path.lineTo(19.5f, 12f);
+                    path.moveTo(4.5f, 17f);
+                    path.lineTo(19.5f, 17f);
+                    canvas.drawPath(path, stroke);
+                    break;
+                case CHAT:
+                    // 圆角气泡 + 左下尾巴
+                    path.addRoundRect(3.8f, 4.6f, 20.2f, 16.4f, 4.2f, 4.2f, Path.Direction.CW);
+                    stroke.setStrokeWidth(1.8f);
+                    canvas.drawPath(path, stroke);
+                    path.reset();
+                    path.moveTo(8.2f, 16.2f);
+                    path.lineTo(8.2f, 20.2f);
+                    path.lineTo(12.4f, 16.2f);
                     canvas.drawPath(path, stroke);
                     break;
                 default:

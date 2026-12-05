@@ -4,26 +4,17 @@ import android.content.Context;
 import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
-import android.graphics.ColorFilter;
 import android.graphics.ImageDecoder;
-import android.graphics.Movie;
-import android.graphics.PixelFormat;
-import android.graphics.Rect;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
-import android.os.SystemClock;
 import android.util.LruCache;
 import android.widget.ImageView;
 
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -33,8 +24,8 @@ import java.util.concurrent.Executors;
  * 图片地址统一走本地容器（局域网或中继），按解码后的字节数做内存缓存，
  * 列表复用时先比对目标地址，避免慢图覆盖新位置。
  *
- * 磁盘缓存分两档：缩略图与全尺寸各自保留最新 48 张（用户指定额度），
- * 打开聊天或点开大图时优先读盘，不再重复下载。
+ * 磁盘缓存交给 MediaCache 统一管理：图片、动图、音频、视频共用一个容量上限，
+ * 用户可以在设置页查看、导出与清理，不再由这里各管一套固定张数。
  *
  * 部分平台会把 GIF 存成 .png / .jpg（网页与 QQ 转发时常见），因此这里不信任
  * 扩展名与响应 Content-Type，统一按文件头判断真实格式；动图走动图解码。
@@ -45,13 +36,7 @@ final class MediaLoader {
         void onLoaded(Drawable drawable, int width, int height);
     }
 
-    /** 缩略图 / 全尺寸各自的磁盘缓存额度。 */
-    private static final int DISK_THUMB_LIMIT = 48;
-    private static final int DISK_FULL_LIMIT = 48;
-    private static final Object DISK_LOCK = new Object();
-
-    private static volatile File thumbDir;
-    private static volatile File fullDir;
+    private static volatile Context app;
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(3, runnable -> {
         Thread thread = new Thread(runnable, "lunar-image");
@@ -87,16 +72,10 @@ final class MediaLoader {
     private MediaLoader() {
     }
 
-    /** 准备磁盘缓存目录；在聊天页创建时调用一次。 */
+    /** 准备缓存；在聊天页创建时调用一次。 */
     static void init(Context context) {
-        if (thumbDir != null && fullDir != null) return;
-        File base = new File(context.getApplicationContext().getCacheDir(), "chat-images");
-        thumbDir = new File(base, "thumb");
-        fullDir = new File(base, "full");
-        //noinspection ResultOfMethodCallIgnored
-        thumbDir.mkdirs();
-        //noinspection ResultOfMethodCallIgnored
-        fullDir.mkdirs();
+        app = context.getApplicationContext();
+        MediaCache.init(app);
     }
 
     static void loadAsync(String path, int maxWidth, Callback callback) {
@@ -173,8 +152,7 @@ final class MediaLoader {
 
     /** 设置到 ImageView 后再次启动动图，兼容部分机型在 attach 前 start 不生效。 */
     static void startIfAnimated(Drawable drawable) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                && drawable instanceof AnimatedImageDrawable) {
+        if (drawable instanceof AnimatedImageDrawable) {
             ((AnimatedImageDrawable) drawable).start();
         }
     }
@@ -205,58 +183,19 @@ final class MediaLoader {
                 return android.util.Base64.decode(path.substring(comma + 1),
                         android.util.Base64.DEFAULT);
             }
-            // 先读本地磁盘：缩略图与全尺寸各自独立额度，命中即直接复用
-            File cached = diskFile(path);
-            if (cached != null && cached.isFile()) {
+            // 先读统一媒体缓存：命中即复用，未命中由 MediaCache 落盘
+            File cached = app == null ? null : MediaCache.touch(app, path);
+            if (cached != null) {
                 byte[] bytes = readFile(cached);
-                if (bytes != null && bytes.length > 0) {
-                    //noinspection ResultOfMethodCallIgnored
-                    cached.setLastModified(System.currentTimeMillis());
-                    return bytes;
-                }
+                if (bytes != null && bytes.length > 0) return bytes;
             }
             LocalGateway gateway = LocalGateway.current();
-            if (gateway == null) return null;
-            byte[] bytes = gateway.getBytes(path);
-            if (bytes != null) storeFile(path, bytes);
-            return bytes;
+            if (gateway == null || app == null) return null;
+            File stored = MediaCache.fetch(app, gateway, path, null);
+            return stored == null ? null : readFile(stored);
         } catch (Exception | OutOfMemoryError e) {
             android.util.Log.w("LunarImage", "图片读取失败: " + describe(path), e);
             return null;
-        }
-    }
-
-    /** 磁盘文件：缩略图端点与全尺寸读取分别落在两个目录。 */
-    private static File diskFile(String path) {
-        File dir = path.contains("/file/thumb/") ? thumbDir : fullDir;
-        if (dir == null) return null;
-        return new File(dir, hash(path) + ".img");
-    }
-
-    private static void storeFile(String path, byte[] bytes) {
-        File target = diskFile(path);
-        if (target == null) return;
-        try (FileOutputStream out = new FileOutputStream(target)) {
-            out.write(bytes);
-        } catch (Exception e) {
-            android.util.Log.w("LunarImage", "图片写入磁盘失败: " + describe(path), e);
-            return;
-        }
-        trimDisk(target.getParentFile(),
-                path.contains("/file/thumb/") ? DISK_THUMB_LIMIT : DISK_FULL_LIMIT);
-    }
-
-    /** 超出额度时按最近使用时间删除最旧的文件。 */
-    private static void trimDisk(File dir, int limit) {
-        if (dir == null) return;
-        synchronized (DISK_LOCK) {
-            File[] files = dir.listFiles();
-            if (files == null || files.length <= limit) return;
-            Arrays.sort(files, (left, right) -> Long.compare(left.lastModified(), right.lastModified()));
-            for (int index = 0; index < files.length - limit; index++) {
-                //noinspection ResultOfMethodCallIgnored
-                files[index].delete();
-            }
         }
     }
 
@@ -266,10 +205,6 @@ final class MediaLoader {
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private static String hash(String value) {
-        return Io.sha256Hex(value.getBytes(java.nio.charset.StandardCharsets.UTF_8), 64);
     }
 
     private static Bitmap decodeBitmap(byte[] bytes, int maxWidth) {
@@ -288,32 +223,26 @@ final class MediaLoader {
         return bitmap;
     }
 
-    /** 动图解码：API 28+ 用 ImageDecoder（GIF / 动态 WebP），API 24-27 用 Movie 逐帧绘制 GIF。 */
+    /** 动图解码：ImageDecoder 同时覆盖 GIF 与动态 WebP（最低支持 Android 9）。 */
     private static LoadedImage decodeAnimated(byte[] bytes, int maxWidth) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
-                Drawable drawable = ImageDecoder.decodeDrawable(source, (decoder, info, src) -> {
-                    int width = info.getSize().getWidth();
-                    int height = info.getSize().getHeight();
-                    if (maxWidth > 0 && width > maxWidth && height > 0) {
-                        int targetHeight = Math.max(1,
-                                Math.round(height * (maxWidth / (float) width)));
-                        decoder.setTargetSize(maxWidth, targetHeight);
-                    }
-                });
-                if (drawable instanceof AnimatedImageDrawable) {
-                    AnimatedImageDrawable animated = (AnimatedImageDrawable) drawable;
-                    animated.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
-                    animated.start();
+            ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(bytes));
+            Drawable drawable = ImageDecoder.decodeDrawable(source, (decoder, info, src) -> {
+                int width = info.getSize().getWidth();
+                int height = info.getSize().getHeight();
+                if (maxWidth > 0 && width > maxWidth && height > 0) {
+                    int targetHeight = Math.max(1,
+                            Math.round(height * (maxWidth / (float) width)));
+                    decoder.setTargetSize(maxWidth, targetHeight);
                 }
-                return new LoadedImage(drawable,
-                        drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
+            });
+            if (drawable instanceof AnimatedImageDrawable) {
+                AnimatedImageDrawable animated = (AnimatedImageDrawable) drawable;
+                animated.setRepeatCount(AnimatedImageDrawable.REPEAT_INFINITE);
+                animated.start();
             }
-            Movie movie = Movie.decodeByteArray(bytes, 0, bytes.length);
-            if (movie != null) {
-                return new LoadedImage(new MovieDrawable(movie), movie.width(), movie.height());
-            }
+            return new LoadedImage(drawable,
+                    drawable.getIntrinsicWidth(), drawable.getIntrinsicHeight());
         } catch (Exception | OutOfMemoryError e) {
             android.util.Log.w("LunarImage", "GIF 解码失败", e);
         }
@@ -332,95 +261,6 @@ final class MediaLoader {
             this.drawable = drawable;
             this.width = width;
             this.height = height;
-        }
-    }
-
-    /** API 24-27 的 GIF 逐帧 Drawable（Movie 解码）。 */
-    private static final class MovieDrawable extends Drawable {
-        private final Movie movie;
-        private boolean running;
-        private boolean scheduled;
-
-        private final Runnable ticker = new Runnable() {
-            @Override
-            public void run() {
-                scheduled = false;
-                if (!running) return;
-                invalidateSelf();
-                scheduleNext();
-            }
-        };
-
-        MovieDrawable(Movie movie) {
-            this.movie = movie;
-        }
-
-        private void scheduleNext() {
-            if (!running || scheduled) return;
-            scheduled = true;
-            scheduleSelf(ticker, 33);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            Rect bounds = getBounds();
-            int width = movie.width();
-            int height = movie.height();
-            if (width <= 0 || height <= 0 || bounds.isEmpty()) return;
-
-            float scale = Math.min(bounds.width() / (float) width,
-                    bounds.height() / (float) height);
-            int dx = bounds.left + Math.round((bounds.width() - width * scale) / 2f);
-            int dy = bounds.top + Math.round((bounds.height() - height * scale) / 2f);
-
-            int duration = movie.duration();
-            if (duration <= 0) duration = 1000;
-            movie.setTime((int) (SystemClock.uptimeMillis() % duration));
-
-            int save = canvas.save();
-            canvas.translate(dx, dy);
-            canvas.scale(scale, scale);
-            movie.draw(canvas, 0, 0);
-            canvas.restoreToCount(save);
-            scheduleNext();
-        }
-
-        @Override
-        public boolean setVisible(boolean visible, boolean restart) {
-            boolean changed = super.setVisible(visible, restart);
-            running = visible;
-            if (visible) {
-                scheduleNext();
-            } else {
-                unscheduleSelf(ticker);
-                scheduled = false;
-            }
-            return changed;
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            // Movie 不支持透明度
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            // Movie 不支持颜色滤镜
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-
-        @Override
-        public int getIntrinsicWidth() {
-            return movie.width();
-        }
-
-        @Override
-        public int getIntrinsicHeight() {
-            return movie.height();
         }
     }
 }

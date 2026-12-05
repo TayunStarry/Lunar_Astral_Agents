@@ -52,6 +52,7 @@
             android:name=".ChatActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
             android:exported="false"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
@@ -59,6 +60,12 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <!-- 缓存管理：查看占用、调上限、导出与清理 -->
+        <activity
+            android:name=".CacheActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:exported="false" />
 
         <!-- HTML 查看页：音乐 MV 页面与聊天记录里的 .html 附件 -->
         <activity
