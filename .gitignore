@@ -63,6 +63,7 @@ local_data/cache/
 local_data/avatars/
 local_data/database/
 local_data/audios/
+local_data/tts_samples/
 local_data/unknown/
 subsystem/**/local_data/
 .update/
