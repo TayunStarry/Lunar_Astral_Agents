@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" width="960" height="260" role="img" aria-label="星月智能 Lunar Astral Agents">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1420"/>
+      <stop offset="0.55" stop-color="#172238"/>
+      <stop offset="1" stop-color="#24324d"/>
+    </linearGradient>
+    <linearGradient id="moon" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#fff0c2"/>
+      <stop offset="0.45" stop-color="#ffd27a"/>
+      <stop offset="1" stop-color="#d99a3e"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4db8ff"/>
+      <stop offset="0.5" stop-color="#7ee0c6"/>
+      <stop offset="1" stop-color="#d9c2ff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7ee0c6" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#7ee0c6" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="crescent">
+      <rect width="256" height="256" fill="#000"/>
+      <circle cx="116" cy="126" r="50" fill="#fff"/>
+      <circle cx="140" cy="112" r="46" fill="#000"/>
+    </mask>
+  </defs>
+
+  <g transform="translate(22 18) scale(0.86)">
+    <rect x="6" y="6" width="244" height="244" rx="62" fill="url(#bg)"/>
+    <rect x="6.75" y="6.75" width="242.5" height="242.5" rx="61.25" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+    <circle cx="128" cy="130" r="92" fill="url(#glow)"/>
+    <g transform="rotate(-24 128 128)">
+      <ellipse cx="128" cy="128" rx="92" ry="47" fill="none" stroke="url(#orbit)" stroke-width="4" stroke-linecap="round" opacity="0.92"/>
+      <circle cx="36" cy="128" r="4.5" fill="#7ee0c6"/>
+      <circle cx="220" cy="128" r="4.5" fill="#4db8ff"/>
+    </g>
+    <circle cx="116" cy="126" r="50" fill="url(#moon)" mask="url(#crescent)"/>
+    <path d="M172 62 L180 82 L200 90 L180 98 L172 118 L164 98 L144 90 L164 82 Z" fill="#ffd27a"/>
+    <path d="M190 154 L194 164 L204 168 L194 172 L190 182 L186 172 L176 168 L186 164 Z" fill="#ffb8d8" opacity="0.95"/>
+    <circle cx="78" cy="178" r="3" fill="#d9c2ff" opacity="0.9"/>
+    <circle cx="206" cy="120" r="2.2" fill="#fff" opacity="0.8"/>
+  </g>
+
+  <text x="282" y="108" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, Source Han Sans SC, sans-serif" font-size="54" font-weight="700" fill="#f5f7fa">星月智能</text>
+  <text x="284" y="150" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" letter-spacing="6.5" fill="#ffd27a">LUNAR ASTRAL AGENTS</text>
+  <line x1="284" y1="170" x2="470" y2="170" stroke="#d9b36b" stroke-width="2" stroke-linecap="round"/>
+  <text x="284" y="204" font-family="Microsoft YaHei, PingFang SC, Noto Sans SC, Source Han Sans SC, sans-serif" font-size="18" fill="#c7d2e0">全模态桌面人格智能体</text>
+  <text x="284" y="232" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="13" letter-spacing="2.2" fill="#94a3b8">GO + CGO + C++ · LOCAL FIRST</text>
+</svg>
