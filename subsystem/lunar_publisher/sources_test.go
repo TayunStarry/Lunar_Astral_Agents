@@ -43,8 +43,16 @@ func seedReleaseFiles(t *testing.T, root string) {
 	writeTestFile(t, root, "Lunar_Android.apk", "apk-binary")
 	writeTestFile(t, root, "Lunar_Updater.exe", "updater-binary")
 	writeTestFile(t, root, "Lunar_Publisher.exe", "publisher-binary")
-	writeTestFile(t, root, "local_data/engine/selenode_runtime_1.dll", "dll-binary")
+	writeTestFile(t, root, "local_data/engine/selenode_runtime.dll", "dll-binary")
+	writeTestFile(t, root, "local_data/engine/ffmpeg/ffmpeg.exe", "ffmpeg-binary")
+	writeTestFile(t, root, "local_data/engine/ffmpeg/ffprobe.exe", "ffprobe-binary")
+	writeTestFile(t, root, "local_data/engine/ffmpeg/COPYING.LGPLv2.1", "lgpl-text")
+	writeTestFile(t, root, "local_data/engine/ffmpeg/SOURCE.txt", "source-offer")
+	writeTestFile(t, root, "local_data/engine/notes.txt", "not-shipped")
+	writeTestFile(t, root, thirdPartyLicensesDir+"/PROVENANCE.md", "provenance")
+	writeTestFile(t, root, thirdPartyLicensesDir+"/ffmpeg.LICENSE.txt", "lgpl-text")
 	writeTestFile(t, root, "local_data/references/guide.md", "doc")
+	writeTestFile(t, root, "LICENSE", "license-text")
 }
 
 func pathsByGroup(entries []FileEntry) map[string]string {
@@ -79,6 +87,28 @@ func TestEnumerateSourcesShipsAuxExecutables(t *testing.T) {
 				t.Fatalf("%s 包缺少 %s（组应为 %s，实际 %q）", kind, path, group, got[path])
 			}
 		}
+		// 许可证（含第三方组件清单）必须随包分发：MIT / Apache 组件要求附声明。
+		if got["LICENSE"] != "docs" {
+			t.Fatalf("%s 包缺少 LICENSE（实际 %q）", kind, got["LICENSE"])
+		}
+		// 随包 FFmpeg（独立子进程）及其 LGPL 文本必须进入 engine 组。
+		for _, path := range []string{
+			"local_data/engine/ffmpeg/ffmpeg.exe",
+			"local_data/engine/ffmpeg/ffprobe.exe",
+			"local_data/engine/ffmpeg/COPYING.LGPLv2.1",
+			"local_data/engine/ffmpeg/SOURCE.txt",
+		} {
+			if got[path] != "engine" {
+				t.Fatalf("%s 包缺少 %s（组应为 engine，实际 %q）", kind, path, got[path])
+			}
+		}
+		if got[thirdPartyLicensesDir+"/PROVENANCE.md"] != "licenses" {
+			t.Fatalf("%s 包缺少第三方许可证登记（实际 %q）", kind,
+				got[thirdPartyLicensesDir+"/PROVENANCE.md"])
+		}
+		if _, ok := got["local_data/engine/notes.txt"]; ok {
+			t.Fatalf("%s 包不应包含未登记的引擎目录文件", kind)
+		}
 	}
 }
 
@@ -94,7 +124,7 @@ func TestEnumerateSourcesDiffIncludesNewAuxExecutables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dllPath := filepath.Join(root, "local_data", "engine", "selenode_runtime_1.dll")
+	dllPath := filepath.Join(root, "local_data", "engine", "selenode_runtime.dll")
 	dllSum, err := hashFileSHA256(dllPath)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +132,7 @@ func TestEnumerateSourcesDiffIncludesNewAuxExecutables(t *testing.T) {
 	base := Manifest{Schema: 1, Kind: "full", Version: "v26.1128.1900"}
 	base.Files = []FileEntry{
 		{Path: "Lunar_Harness.exe", Group: "exe", SHA256: exeSum},
-		{Path: "local_data/engine/selenode_runtime_1.dll", Group: "engine", SHA256: dllSum},
+		{Path: "local_data/engine/selenode_runtime.dll", Group: "engine", SHA256: dllSum},
 	}
 	raw, err := json.Marshal(&base)
 	if err != nil {
@@ -123,7 +153,7 @@ func TestEnumerateSourcesDiffIncludesNewAuxExecutables(t *testing.T) {
 	if _, ok := got["Lunar_Harness.exe"]; ok {
 		t.Fatal("未变化的主程序不应进入差分包")
 	}
-	if _, ok := got["local_data/engine/selenode_runtime_1.dll"]; ok {
+	if _, ok := got["local_data/engine/selenode_runtime.dll"]; ok {
 		t.Fatal("未变化的引擎 DLL 不应进入差分包")
 	}
 }

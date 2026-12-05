@@ -10,6 +10,9 @@ import (
 
 var cudaRuntime = []string{"cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll"}
 
+// 第三方许可证登记与全文（源仓库内），随 update / full 包分发到 licenses/。
+const thirdPartyLicensesDir = "subsystem/lunar_harness/engine/selenode/cpp/licenses"
+
 // enumerateSources 根据包类型枚举相对程序根的文件（已应用硬排除）。
 func enumerateSources(root string, cfg *PublisherConfig, kind, diffBase string, report func(Progress)) ([]FileEntry, error) {
 	if report == nil {
@@ -89,8 +92,13 @@ func enumerateSources(root string, cfg *PublisherConfig, kind, diffBase string, 
 		return nil
 	}
 	dllOnly := func(name string) bool { return strings.EqualFold(filepath.Ext(name), ".dll") }
+	// 引擎目录除 DLL 外还随包分发独立子进程 FFmpeg（LGPL）及其许可证/源码说明。
+	engineExtra := map[string]bool{
+		"ffmpeg.exe": true, "ffprobe.exe": true,
+		"copying.lgplv2.1": true, "copying.lgplv3": true, "license.md": true, "source.txt": true,
+	}
 	engineFilter := func(name string) bool {
-		if !dllOnly(name) {
+		if !dllOnly(name) && !engineExtra[strings.ToLower(name)] {
 			return false
 		}
 		if kind == "update" {
@@ -123,8 +131,11 @@ func enumerateSources(root string, cfg *PublisherConfig, kind, diffBase string, 
 		_ = add(cfg.Paths.Publisher, "publisher")
 		_ = addTree(cfg.Paths.EngineDir, "engine", engineFilter)
 		_ = addTree(cfg.Paths.DocsDir, "docs", nil)
+		_ = addTree(thirdPartyLicensesDir, "licenses", nil)
+		_ = add("LICENSE", "docs")
 	case "engine":
-		_ = addTree(cfg.Paths.EngineDir, "engine", dllOnly)
+		_ = addTree(cfg.Paths.EngineDir, "engine", engineFilter)
+		_ = addTree(thirdPartyLicensesDir, "licenses", nil)
 		if len(paths) == 0 {
 			return nil, fmt.Errorf("引擎目录没有 DLL: %s", cfg.Paths.EngineDir)
 		}
@@ -156,9 +167,11 @@ func enumerateSources(root string, cfg *PublisherConfig, kind, diffBase string, 
 		_ = add(cfg.Paths.Updater, "updater")
 		_ = add(cfg.Paths.Publisher, "publisher")
 		_ = addTree(cfg.Paths.ModelsDir, "model", nil)
-		_ = addTree(cfg.Paths.EngineDir, "engine", dllOnly)
+		_ = addTree(cfg.Paths.EngineDir, "engine", engineFilter)
 		_ = addTree(cfg.Paths.DocsDir, "docs", nil)
+		_ = addTree(thirdPartyLicensesDir, "licenses", nil)
 		_ = addTree(cfg.Paths.ExtensionsDir, "extensions", nil)
+		_ = add("LICENSE", "docs")
 	case "diff":
 		base, err := loadBaseManifest(root, diffBase)
 		if err != nil {

@@ -98,7 +98,7 @@ func TestHardExcludedNeverPacksConfigOrSecrets(t *testing.T) {
 		"Lunar_Publisher.exe",
 		"Lunar_Updater.exe",
 		"Lunar_Android.apk",
-		"local_data/engine/selenode_runtime_1.dll",
+		"local_data/engine/selenode_runtime.dll",
 		"local_data/references/10-运行配置与安全.md",
 	} {
 		if func() bool {

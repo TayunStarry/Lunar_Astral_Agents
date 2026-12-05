@@ -169,15 +169,15 @@ func buildPackage(root string, cfg *PublisherConfig, kind, version, diffBase str
 func scopeOf(kind string) []string {
 	switch kind {
 	case "update":
-		return []string{"exe", "apk", "updater", "publisher", "engine", "docs"}
+		return []string{"exe", "apk", "updater", "publisher", "engine", "docs", "licenses"}
 	case "engine":
-		return []string{"engine"}
+		return []string{"engine", "licenses"}
 	case "patch":
 		return []string{"exe"}
 	case "model":
 		return []string{"model"}
 	case "full":
-		return []string{"exe", "apk", "updater", "publisher", "engine", "model", "docs", "extensions"}
+		return []string{"exe", "apk", "updater", "publisher", "engine", "model", "docs", "licenses", "extensions"}
 	case "diff":
 		return []string{"exe", "apk", "updater", "publisher", "engine", "model"}
 	}
