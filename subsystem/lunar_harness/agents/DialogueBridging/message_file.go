@@ -54,7 +54,7 @@ func processFileSegment(groupID int64, fileData napcat.FileData) (string, string
 		return fileName + " ", envelope, payload
 	}
 
-	// 其余一律作文档句柄（文本/代码/表格可在思考链中按句柄读取）
+	// 其余一律作文档句柄（文本/代码/表格可在人格回合中按句柄读取）
 	res, err := resource.Admit(resource.AdmitInput{
 		SourceKind: resource.SourceKindBytes,
 		Data:       data,

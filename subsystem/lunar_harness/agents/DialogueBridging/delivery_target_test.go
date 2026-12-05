@@ -268,7 +268,7 @@ func TestMusicMessageIsMidTurnProduct(t *testing.T) {
 		return currentTarget, awaitingResponse, responseStarted
 	}
 
-	HandleAgentMusicResponse("/file/read/audios/test.wav", "测试小曲", "描述", 40.07)
+	HandleAgentMusicResponse("/file/read/multimedia/test.wav", "测试小曲", "描述", 40.07)
 
 	sends := fake.sentMessages()
 	if len(sends) != 1 {

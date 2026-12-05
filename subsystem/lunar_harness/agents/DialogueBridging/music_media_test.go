@@ -23,10 +23,10 @@ func setupMusicTest(t *testing.T) string {
 	t.Cleanup(func() {
 		config.LocalDir, config.BasicPort = origLocal, origPort
 	})
-	if err := os.MkdirAll(filepath.Join(tmp, "audios"), 0o755); err != nil {
-		t.Fatalf("准备音频目录失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(tmp, "multimedia"), 0o755); err != nil {
+		t.Fatalf("准备媒体目录失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "audios", "test.wav"), []byte("RIFF-test-audio"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "multimedia", "test.wav"), []byte("RIFF-test-audio"), 0o644); err != nil {
 		t.Fatalf("写入测试音频失败: %v", err)
 	}
 	return tmp
@@ -83,7 +83,7 @@ func TestHandleAgentMusicResponseOnlyForQQ(t *testing.T) {
 		flowMutex.Unlock()
 	})
 
-	HandleAgentMusicResponse("/file/read/audios/test.wav", "测试小曲", "描述", 40.07)
+	HandleAgentMusicResponse("/file/read/multimedia/test.wav", "测试小曲", "描述", 40.07)
 	if len(calls) != 0 {
 		t.Fatalf("Web 会话（无 QQ 请求）不应发送，实际调用 %d 次", len(calls))
 	}
@@ -94,7 +94,7 @@ func TestHandleAgentMusicResponseOnlyForQQ(t *testing.T) {
 	currentTarget = BridgeTarget{ID: 2001, IsGroup: false}
 	flowMutex.Unlock()
 
-	HandleAgentMusicResponse("/file/read/audios/test.wav", "测试小曲", "描述", 40.07)
+	HandleAgentMusicResponse("/file/read/multimedia/test.wav", "测试小曲", "描述", 40.07)
 	if len(calls) != 1 {
 		t.Fatalf("QQ 私聊请求应发送 1 次，实际 %d", len(calls))
 	}

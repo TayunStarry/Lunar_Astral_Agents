@@ -53,7 +53,7 @@ func TestDeliverMusicFallsBackToTextAndFile(t *testing.T) {
 	defer server.Close()
 	useNapcatTestClient(t, server.URL)
 
-	err := deliverMusic(true, 1001, "/file/read/audios/test.wav", "测试小曲", "一段安静的测试旋律", 40.07)
+	err := deliverMusic(true, 1001, "/file/read/multimedia/test.wav", "测试小曲", "一段安静的测试旋律", 40.07)
 	if err != nil {
 		t.Fatalf("降级链路应成功，实际失败: %v", err)
 	}
@@ -64,13 +64,13 @@ func TestDeliverMusicFallsBackToTextAndFile(t *testing.T) {
 		t.Fatalf("第一笔应为降级文字，实际 %#v", calls[0])
 	}
 	text := calls[0]["message"].([]any)[0].(map[string]any)["data"].(map[string]any)["text"].(string)
-	if !strings.Contains(text, "改为发送音频文件") || !strings.Contains(text, "音频地址: http://127.0.0.1:18080/file/read/audios/test.wav") {
+	if !strings.Contains(text, "改为发送音频文件") || !strings.Contains(text, "音频地址: http://127.0.0.1:18080/file/read/multimedia/test.wav") {
 		t.Fatalf("降级文字缺少说明或音频地址: %q", text)
 	}
 	if calls[1]["_action"] != "/upload_group_file" {
 		t.Fatalf("第二笔应为文件上传，实际 %#v", calls[1])
 	}
-	if calls[1]["file"] != filepath.Join(config.LocalDir, "audios", "test.wav") {
+	if calls[1]["file"] != filepath.Join(config.LocalDir, "multimedia", "test.wav") {
 		t.Fatalf("文件上传路径错误: %#v", calls[1]["file"])
 	}
 }
