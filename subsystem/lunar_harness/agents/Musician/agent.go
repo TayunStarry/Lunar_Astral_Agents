@@ -43,7 +43,14 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 	logger.Info(module, "["+roleLabel+"] 创作蓝图（%s）：%s · %d 行歌词 · %d 幅分镜 · %.0f 秒",
 		plan.Mode, plan.Title, len(plan.Lines), len(plan.Shots), plan.Duration)
 
-	folder := prepareOutputFolder(plan.Title)
+	// MV 需要作品目录放分镜；纯演唱 / 纯音乐只落一个单曲文件，不建目录。
+	folder := ""
+	audioName := ""
+	if plan.Mode == modeMV {
+		folder = prepareOutputFolder(plan.Title)
+	} else {
+		audioName = prepareAudioName(plan.Title)
+	}
 
 	audio, err := musicgen.Generate(ctx, musicgen.Request{
 		Caption:  plan.Caption,
@@ -56,6 +63,7 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 		DitCfg:   plan.DitCfg,
 		PeakClip: plan.PeakClip,
 		Folder:   folder,
+		Name:     audioName,
 	})
 	if err != nil {
 		logger.Error(module, "["+roleLabel+"] 整曲生成失败: %v", err)
@@ -63,17 +71,22 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 	}
 	logger.Info(module, "["+roleLabel+"] 整曲完成：%.1f 秒 → %s", audio.Duration, audio.RelPath)
 
+	// 歌词与整曲一起交付：先按真实演唱位置校准时间轴，再决定是否继续画分镜。
+	// 纯演唱同样需要对时，否则前端只能把静态文本滚动播放。
+	calibrated := calibrateLyrics(ctx, plan, audio.TrackPath, audio.Duration)
+
 	// 纯演唱 / 纯音乐到此为止：只交付音频，不绘制分镜，也不生成 MV 页面。
 	if plan.Mode != modeMV {
 		logger.Info(module, "["+roleLabel+"] %s 完成：%s", plan.Mode, plan.Title)
 		return Result{
-			Title:       plan.Title,
-			Mode:        plan.Mode,
-			Description: describePlan(plan, audio.Duration, 0),
-			Duration:    audio.Duration,
-			AudioURL:    audio.URL,
-			Lyrics:      lyricTexts(plan.Lines),
-			Summary:     buildSummary(plan, audio.Duration, 0, nil),
+			Title:         plan.Title,
+			Mode:          plan.Mode,
+			Description:   describePlan(plan, audio.Duration, 0),
+			Duration:      audio.Duration,
+			AudioURL:      audio.URL,
+			Lyrics:        lyricTexts(plan.Lines),
+			LyricTimeline: timelineLines(plan.Lines),
+			Summary:       buildSummary(plan, audio.Duration, 0, nil),
 		}, nil
 	}
 
@@ -86,7 +99,7 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 		logger.Warn(module, "["+roleLabel+"] 分镜部分失败: %v", shotErr)
 	}
 
-	doc, err := writeMV(ctx, plan, audio, shots, folder)
+	doc, err := writeMV(plan, audio, shots, folder, calibrated)
 	if err != nil {
 		logger.Error(module, "["+roleLabel+"] MV 页面生成失败: %v", err)
 		return Result{}, err
@@ -99,17 +112,18 @@ func Perform(ctx context.Context, instruction string) (result Result, err error)
 	logger.Info(module, "["+roleLabel+"] MV 完成：%s（%d 幅分镜）", doc.Rel, len(shots))
 
 	return Result{
-		Title:       plan.Title,
-		Mode:        plan.Mode,
-		Description: describePlan(plan, audio.Duration, len(shots)),
-		Duration:    audio.Duration,
-		AudioURL:    audio.URL,
-		MVURL:       "/file/read/" + doc.Rel,
-		MVPath:      doc.Rel,
-		MVHandle:    doc.Handle,
-		Handles:     handles,
-		Lyrics:      lyricTexts(plan.Lines),
-		ShotCount:   len(shots),
-		Summary:     buildSummary(plan, audio.Duration, len(shots), shotErr),
+		Title:         plan.Title,
+		Mode:          plan.Mode,
+		Description:   describePlan(plan, audio.Duration, len(shots)),
+		Duration:      audio.Duration,
+		AudioURL:      audio.URL,
+		MVURL:         "/file/read/" + doc.Rel,
+		MVPath:        doc.Rel,
+		MVHandle:      doc.Handle,
+		Handles:       handles,
+		Lyrics:        lyricTexts(plan.Lines),
+		LyricTimeline: timelineLines(plan.Lines),
+		ShotCount:     len(shots),
+		Summary:       buildSummary(plan, audio.Duration, len(shots), shotErr),
 	}, nil
 }

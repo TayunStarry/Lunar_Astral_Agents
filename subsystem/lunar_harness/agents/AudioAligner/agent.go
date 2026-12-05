@@ -3,7 +3,7 @@ package AudioAligner
 // agent.go 音频对齐与人声分离智能体。
 //
 // 两者都是 CPU 侧确定性推理，不经聊天模板：歌词逐字文本与时频数据由本包
-// 组织成 JSON，经 protocol/agentbase 的进程内入口交给 selenode_runtime_6；
+// 组织成 JSON，经 protocol/agentbase 的进程内入口交给主库 selenode_runtime.dll；
 // 引擎只负责取回结果，不在 engine 层直接发起模型调用。
 
 import (

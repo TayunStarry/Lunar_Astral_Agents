@@ -55,6 +55,8 @@ const (
 	docDisplayRoot = "lens"
 	// docFileExt MV 页面扩展名
 	docFileExt = ".html"
+	// audioFileExt 单曲产物扩展名（整曲固定 WAV）
+	audioFileExt = ".wav"
 
 	// maxShots 单次 MV 最多绘制的分镜数（控制耗时与显存占用）。
 	// 300 秒的曲子按每幅 25 秒计需要 12 幅，少于这个数就只能靠一幅画面硬撑一整段。

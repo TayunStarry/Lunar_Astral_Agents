@@ -9,12 +9,10 @@ package Musician
 //     页面只展示最终生效的时间轴，不提供手动对时入口；
 //   - 页面只引用相对路径的图片与音频，不依赖任何外部 CDN。
 //
-// 图片在 multimedia/generated/<标题>/，音频在 audios/generated/<标题>/，
-// HTML 落在 documents/lens/<标题>.html，
-// 因此相对路径固定为 ../../multimedia/generated/<标题>/... 与 ../../audios/generated/<标题>/...
+// 图片与音频都在作品目录 multimedia/generated/<标题>/，HTML 落在 documents/lens/<标题>.html，
+// 因此相对路径固定为 ../../multimedia/generated/<标题>/...
 
 import (
-	"context"
 	"fmt"
 	"html/template"
 	"os"
@@ -28,7 +26,6 @@ import (
 	"LunarSubsystem/LunarHarness/agents/file/FileEditor"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/engine/selenode/musicgen"
 )
@@ -94,21 +91,13 @@ type mvPage struct {
 }
 
 // writeMV 生成并写入 MV 页面。
-func writeMV(ctx context.Context, plan mvPlan, audio musicgen.Result, shots []paintedShot, folder string) (docResult, error) {
+//
+// 歌词时间轴由调用方（Perform）在整曲完成后统一校准，本函数只消费结果：
+// 页面展示的起唱点与音乐消息下发给前端的歌词严格同源。
+func writeMV(plan mvPlan, audio musicgen.Result, shots []paintedShot, folder string, calibrated bool) (docResult, error) {
 	duration := audio.Duration
 	if duration <= 0 {
 		duration = plan.Duration
-	}
-	// 时间轴用强制对齐拿真实起唱点：整曲 + 逐字文本一次前向，
-	// 人声分离只用于定位人声区间并校正首行。对齐不可用时退回字词权重估算。
-	calibrated := false
-	if starts, vocalEnd, ok := lyricsync.Align(ctx, audio.TrackPath, lyricTexts(plan.Lines)); ok {
-		applyAlignedTimeline(plan.Lines, starts, vocalEnd)
-		calibrated = true
-		logger.Info(module, "["+roleLabel+"] 歌词时间轴已校准：首行 %.2fs，演唱结束 %.2fs", starts[0], vocalEnd)
-	} else {
-		buildTimeline(plan.Lines, duration)
-		logger.Warn(module, "["+roleLabel+"] 歌词时间轴未校准，退回按字词权重估算")
 	}
 
 	page, err := buildMVPage(plan, audio, shots, duration, calibrated)
@@ -316,13 +305,29 @@ func prepareOutputFolder(title string) string {
 	}
 	folder := base
 	for suffix := 2; suffix < 1000; suffix++ {
-		imagesExist := pathExists(path.Join(imageOutputRoot, folder))
-		audiosExist := pathExists(path.Join(musicgen.OutputRoot, folder))
+		worksExist := pathExists(path.Join(imageOutputRoot, folder))
 		docsExist := pathExists(path.Join(docRootRel, folder+docFileExt))
-		if !imagesExist && !audiosExist && !docsExist {
+		if !worksExist && !docsExist {
 			return folder
 		}
 		folder = fmt.Sprintf("%s-%d", base, suffix)
+	}
+	return fmt.Sprintf("%s-%d", base, time.Now().Unix())
+}
+
+// prepareAudioName 为纯演唱 / 纯音乐选一个不冲突的单曲文件名基。
+// 单曲不建作品目录，直接在 multimedia/generated/ 下落一个 <标题>.wav。
+func prepareAudioName(title string) string {
+	base := safeFileName(title)
+	if base == "" {
+		base = "未命名乐曲"
+	}
+	name := base
+	for suffix := 2; suffix < 1000; suffix++ {
+		if !pathExists(path.Join(musicgen.OutputRoot, name+audioFileExt)) {
+			return name
+		}
+		name = fmt.Sprintf("%s-%d", base, suffix)
 	}
 	return fmt.Sprintf("%s-%d", base, time.Now().Unix())
 }

@@ -537,6 +537,9 @@ export function buildMusicCard(msg = {}, {
 		audio,
 		// MV 页面地址只在完整 MV 的音乐消息上有值；缺省时播放器不渲染入口
 		mvUrl: String(msg.mvUrl || ''),
+		// 带演唱时间轴的歌词：历史记录是 musicLyrics，本轮推送是 lyrics
+		lyrics: Array.isArray(msg.musicLyrics) ? msg.musicLyrics
+			: (Array.isArray(msg.lyrics) ? msg.lyrics : []),
 		...createOptions
 	});
 	// 历史消息重渲染时保持上次的收起状态，避免「关了又出现」

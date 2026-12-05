@@ -16,7 +16,7 @@ func TestExportUsesOwnContext(t *testing.T) {
 		Mode:        modeMV,
 		Description: "电子流行 · 68 秒 · 4 幅分镜",
 		Duration:    68,
-		AudioURL:    "/audios/generated/moonlight/moonlight.wav",
+		AudioURL:    "/file/read/multimedia/generated/moonlight/moonlight.wav",
 		MVURL:       "/file/read/documents/lens/moonlight.html",
 		MVPath:      "documents/lens/moonlight.html",
 		ShotCount:   4,

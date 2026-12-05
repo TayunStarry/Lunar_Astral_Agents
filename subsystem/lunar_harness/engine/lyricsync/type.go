@@ -28,6 +28,19 @@ type AlignRequest struct {
 	Text string
 }
 
+// Line 一行歌词及其在整曲中的演唱区间，随作品下发给前端做同步显示。
+//
+// 时间轴优先来自强制对齐（真实起唱点），对齐不可用时为按字词权重的估算值；
+// 前端只消费最终结果，不需要知道它来自哪条路径。
+type Line struct {
+	// Text 歌词正文
+	Text string `json:"text"`
+	// Start 开始秒
+	Start float64 `json:"start"`
+	// End 结束秒
+	End float64 `json:"end"`
+}
+
 // AlignHook 强制对齐出口，由装配层注入。
 type AlignHook func(ctx context.Context, req AlignRequest) ([]Word, error)
 

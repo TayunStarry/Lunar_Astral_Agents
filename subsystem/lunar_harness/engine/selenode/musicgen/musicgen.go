@@ -4,13 +4,15 @@ package musicgen
 //
 // 本包只负责请求装配、产物落盘登记与时长换算；模型装载、槽位互斥与
 // GGUF 调用链由 engine/selenode/runtime 承担。音频统一落在
-// local_data/audios/generated/<文件夹>/<文件夹>.wav，供 MV 页面相对引用。
+// local_data/multimedia/generated/ 下：MV 进作品目录（与分镜图片同目录），
+// 纯演唱 / 纯音乐直接落单文件，供页面相对引用。
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -24,8 +26,8 @@ import (
 const (
 	// module 日志模块名
 	module = "MusicGen"
-	// OutputRoot 整曲输出目录（相对 local_data）
-	OutputRoot = "audios/generated"
+	// OutputRoot 媒体产物输出目录（相对 local_data）
+	OutputRoot = "multimedia/generated"
 	// outputFormat 原生侧固定落 16bit PCM WAV
 	outputFormat = "wav16"
 	// fallbackSampleRate 拿不到采样率时的兜底值（Music 3 固定 44.1kHz）
@@ -52,8 +54,10 @@ type Request struct {
 	DitCfg float64
 	// PeakClip 峰值裁剪
 	PeakClip int
-	// Folder 输出文件夹名（相对 audios/generated）
+	// Folder 作品文件夹名（相对 OutputRoot）：非空时音频落在 <Folder>/<Folder>.wav
 	Folder string
+	// Name 单曲文件名基（不含扩展名）：Folder 为空时使用，音频落在 <Name>.wav
+	Name string
 }
 
 // Result 一次整曲生成的产物。
@@ -84,12 +88,12 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	if lyrics == "" {
 		return Result{}, fmt.Errorf("歌词不能为空")
 	}
-	folder, err := safeFolder(req.Folder)
+	outRelDir, outBase, err := resolveOutput(req.Folder, req.Name)
 	if err != nil {
 		return Result{}, err
 	}
 
-	outDir := filepath.Join(config.LocalDir, filepath.FromSlash(OutputRoot), folder)
+	outDir := filepath.Join(config.LocalDir, filepath.FromSlash(outRelDir))
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return Result{}, fmt.Errorf("创建音频目录失败：%w", err)
 	}
@@ -106,7 +110,7 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 		"peak_clip":     req.PeakClip,
 		"output_format": outputFormat,
 		"out_dir":       outDir,
-		"out_base":      folder,
+		"out_base":      outBase,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
@@ -120,8 +124,8 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	// 原生侧生成是长时间阻塞调用：放到独立协程，调用方仍可随上下文取消返回。
 	// 进度按阶段折算成整体百分比：AR 5→70%、DiT 70→92%、VAE 92→99%，
 	// TUI 与链上日志共用同一份 taskprogress 快照。
-	taskKey := "music:" + folder
-	taskprogress.Begin(taskKey, "音乐创作 · "+folder)
+	taskKey := "music:" + outBase
+	taskprogress.Begin(taskKey, "音乐创作 · "+outBase)
 	stagePercent := func(stage string, index, total int) int {
 		if total <= 0 {
 			return 0
@@ -143,7 +147,7 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 		out, genErr := runtime.GenerateMusic("", string(raw), func(stage string, index, total int) {
 			switch stage {
 			case "start":
-				logger.Info(module, "整曲生成开始：%s", folder)
+				logger.Info(module, "整曲生成开始：%s", outBase)
 			case "track":
 				logger.Info(module, "整曲生成进度：%d/%d", index+1, total)
 			default:
@@ -238,14 +242,29 @@ func finish(raw string) (Result, error) {
 	}, nil
 }
 
-// safeFolder 只接受单层文件夹名，避免产物写出 audios/generated。
-func safeFolder(folder string) (string, error) {
-	folder = strings.TrimSpace(folder)
-	if folder == "" {
-		return "", fmt.Errorf("输出文件夹不能为空")
+// resolveOutput 决定产物目录与文件名基：
+// 给了 Folder 就是作品目录（MV），否则直接落 OutputRoot 下的单文件。
+func resolveOutput(folder, name string) (string, string, error) {
+	if folder = strings.TrimSpace(folder); folder != "" {
+		if err := checkBaseName(folder); err != nil {
+			return "", "", fmt.Errorf("作品文件夹名不合法：%s", folder)
+		}
+		return path.Join(OutputRoot, folder), folder, nil
 	}
-	if folder == "." || folder == ".." || strings.ContainsAny(folder, "/\\") {
-		return "", fmt.Errorf("输出文件夹名不合法：%s", folder)
+	name = strings.TrimSpace(name)
+	if err := checkBaseName(name); err != nil {
+		return "", "", fmt.Errorf("单曲文件名不合法：%s", name)
 	}
-	return folder, nil
+	return OutputRoot, name, nil
+}
+
+// checkBaseName 只接受单层名字，避免产物写出 OutputRoot。
+func checkBaseName(value string) error {
+	if value == "" {
+		return fmt.Errorf("名字不能为空")
+	}
+	if value == "." || value == ".." || strings.ContainsAny(value, "/\\") {
+		return fmt.Errorf("名字不能含路径分隔符")
+	}
+	return nil
 }

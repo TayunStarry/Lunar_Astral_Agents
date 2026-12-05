@@ -34,6 +34,8 @@ function handleWebSocketMessage(msg) {
                 sender: data.sender || '',
                 musicAudio: audio, musicTitle: data.title || '', musicSummary: data.summary || '',
                 musicDuration: Number(data.duration) || 0,
+                // 带演唱时间轴的歌词：播放器据此同步高亮（纯音乐为空）
+                musicLyrics: Array.isArray(data.lyrics) ? data.lyrics : [],
                 mvUrl: data.mvUrl || '', mvHandle: data.mvHandle || '', mvPath: data.mvPath || '',
                 timestamp: Date.now()
             });

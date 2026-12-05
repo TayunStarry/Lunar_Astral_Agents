@@ -8,6 +8,7 @@ package Musician
 // 因此分镜与歌词位置一一对应，不会随机轮播，也不会串进相邻分镜的区间。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -16,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 )
 
 // sectionTagPattern 匹配独占一行的结构标签。
@@ -618,6 +622,34 @@ func lyricTexts(lines []lyricLine) []string {
 		out = append(out, line.Text)
 	}
 	return out
+}
+
+// timelineLines 把解析后的歌词行转成下发给前端的带时间轴歌词。
+// 纯音乐没有歌词行，返回空切片（前端据此不渲染歌词区）。
+func timelineLines(lines []lyricLine) []lyricsync.Line {
+	out := make([]lyricsync.Line, 0, len(lines))
+	for _, line := range lines {
+		out = append(out, lyricsync.Line{Text: line.Text, Start: line.Start, End: line.End})
+	}
+	return out
+}
+
+// calibrateLyrics 校准歌词时间轴：强制对齐取真实起唱点，失败退回字词权重估算。
+//
+// 整曲生成完成后调用一次，纯演唱与 MV 共用同一份结果：MV 页面与聊天卡片
+// 展示的歌词时间必须同源，否则同一首歌在两处会唱到不同位置。
+func calibrateLyrics(ctx context.Context, plan mvPlan, trackPath string, duration float64) bool {
+	if plan.Mode == modeInstrumental || len(plan.Lines) == 0 {
+		return false
+	}
+	if starts, vocalEnd, ok := lyricsync.Align(ctx, trackPath, lyricTexts(plan.Lines)); ok {
+		applyAlignedTimeline(plan.Lines, starts, vocalEnd)
+		logger.Info(module, "["+roleLabel+"] 歌词时间轴已校准：首行 %.2fs，演唱结束 %.2fs", starts[0], vocalEnd)
+		return true
+	}
+	buildTimeline(plan.Lines, duration)
+	logger.Warn(module, "["+roleLabel+"] 歌词时间轴未校准，退回按字词权重估算")
+	return false
 }
 
 // describePlan 生成推送卡片的一行描述。

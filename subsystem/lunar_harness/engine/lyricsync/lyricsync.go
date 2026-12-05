@@ -155,6 +155,12 @@ func splitChars(norm []string) []string {
 	return out
 }
 
+// SpeechSpan 用短时能量检测一段 16kHz 单声道音频里真正有声的区间（秒）。
+// ok=false 表示没有可用的语音区间（全程静音或时长过短）。
+func SpeechSpan(samples []float32, rate int) (start, end float64, ok bool) {
+	return vocalSpan(samples, rate)
+}
+
 // vocalSpan 用短时能量检测人声区间，返回起止秒。
 func vocalSpan(samples []float32, rate int) (start, end float64, ok bool) {
 	if rate <= 0 || len(samples) == 0 {

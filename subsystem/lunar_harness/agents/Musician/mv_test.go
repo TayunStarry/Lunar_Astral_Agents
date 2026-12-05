@@ -13,7 +13,7 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 	page := mvPage{
 		Title:        "月海信标",
 		Meta:         "风格 电子流行 · 1:08 · 2 幅分镜",
-		Audio:        "../../audios/generated/moonlight/moonlight.wav",
+		Audio:        "../../multimedia/generated/moonlight/moonlight.wav",
 		DurationText: "1:08",
 		Seconds:      "68.00",
 		Lines: []mvLineView{
@@ -39,7 +39,7 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 		`data-start="0.00"`,
 		`data-start="12.00"`,
 		`data-end="68.00"`,
-		`../../audios/generated/moonlight/moonlight.wav`,
+		`../../multimedia/generated/moonlight/moonlight.wav`,
 		`../../multimedia/generated/moonlight/shot-1.png`,
 		`data-seconds="68.00"`,
 		// 转场与歌词可读性：分镜按序号使用不同运动，歌词有独立衬底。

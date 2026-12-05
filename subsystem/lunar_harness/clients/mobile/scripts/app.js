@@ -439,6 +439,8 @@ class LunarCoreApp {
 				sender: data.sender || '',
 				musicTitle: data.title || '', musicSummary: data.summary || '',
 				musicDuration: Number(data.duration) || 0,
+				// 带演唱时间轴的歌词：播放器据此同步高亮（纯音乐为空）
+				musicLyrics: Array.isArray(data.lyrics) ? data.lyrics : [],
 				// MV 页面字段只在完整 MV 的音乐消息上出现，带进记录供音乐卡渲染「打开 MV」
 				mvUrl: data.mvUrl || '', mvHandle: data.mvHandle || '', mvPath: data.mvPath || '',
 				timestamp: Date.now()

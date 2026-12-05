@@ -27,7 +27,7 @@ func TestFinishAcceptsAbsolutePathWhenLocalDirIsRelative(t *testing.T) {
 	}
 	config.LocalDir = relRoot
 
-	audio := filepath.Join(dir, "audios", "generated", "月光摇篮曲", "月光摇篮曲.wav")
+	audio := filepath.Join(dir, "multimedia", "generated", "月光摇篮曲", "月光摇篮曲.wav")
 	if err := os.MkdirAll(filepath.Dir(audio), 0o755); err != nil {
 		t.Fatalf("创建音频目录失败: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestFinishAcceptsAbsolutePathWhenLocalDirIsRelative(t *testing.T) {
 	if err != nil {
 		t.Fatalf("绝对路径应能换算为相对 LocalDir 的路径: %v", err)
 	}
-	want := "audios/generated/月光摇篮曲/月光摇篮曲.wav"
+	want := "multimedia/generated/月光摇篮曲/月光摇篮曲.wav"
 	if result.RelPath != want {
 		t.Fatalf("相对路径不正确：want %q got %q", want, result.RelPath)
 	}
@@ -52,5 +52,20 @@ func TestFinishAcceptsAbsolutePathWhenLocalDirIsRelative(t *testing.T) {
 	}
 	if result.URL != "/file/read/"+want {
 		t.Fatalf("播放地址不正确：%s", result.URL)
+	}
+}
+
+// TestResolveOutput 单曲落单文件、MV 落作品目录
+func TestResolveOutput(t *testing.T) {
+	dir, base, err := resolveOutput("", "月光摇篮曲")
+	if err != nil || dir != OutputRoot || base != "月光摇篮曲" {
+		t.Fatalf("单曲应落在输出根：dir=%q base=%q err=%v", dir, base, err)
+	}
+	dir, base, err = resolveOutput("星月守护", "")
+	if err != nil || dir != OutputRoot+"/星月守护" || base != "星月守护" {
+		t.Fatalf("MV 应落在作品目录：dir=%q base=%q err=%v", dir, base, err)
+	}
+	if _, _, err := resolveOutput("", "a/b"); err == nil {
+		t.Fatal("带路径分隔符的单曲名应被拒绝")
 	}
 }

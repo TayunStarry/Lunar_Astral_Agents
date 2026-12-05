@@ -2,7 +2,11 @@ package Musician
 
 // type.go 音乐 MV 的对外结果、创作蓝图与分镜绘制接口。
 
-import "context"
+import (
+	"context"
+
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
+)
 
 // Result 一次音乐创作的产物。
 type Result struct {
@@ -26,6 +30,9 @@ type Result struct {
 	Handles []string
 	// Lyrics 歌词正文行（不含结构标签）
 	Lyrics []string
+	// LyricTimeline 带演唱时间轴的歌词行：前端据此做同步高亮与滚动。
+	// 纯音乐为空；纯演唱与 MV 都会先强制对齐，对齐失败时退回估算时间轴。
+	LyricTimeline []lyricsync.Line
 	// ShotCount 实际绘制的分镜数量
 	ShotCount int
 	// Summary 回传给对话者的作品介绍

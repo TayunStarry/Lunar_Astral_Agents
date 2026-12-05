@@ -99,12 +99,38 @@
         return peaks;
     }
 
-    /** 创建音乐卡片：播放/暂停、波形、已播高亮、当前时间/总时长 */
+    /** 归一化后端下发的歌词行：必须有正文与有效起始秒，按时间升序。 */
+    function normalizeLyrics(raw) {
+        if (!Array.isArray(raw)) return [];
+        const lines = [];
+        raw.forEach((item) => {
+            if (!item || typeof item !== 'object') return;
+            const text = String(item.text || '').trim();
+            const start = Number(item.start);
+            if (!text || !Number.isFinite(start) || start < 0) return;
+            lines.push({ text, start, end: Number(item.end) });
+        });
+        lines.sort((a, b) => a.start - b.start);
+        // 结束时间缺失或倒挂时用下一行起点补齐，避免高亮区间出现空洞
+        for (let index = 0; index < lines.length; index++) {
+            const next = lines[index + 1];
+            const end = Number(lines[index].end);
+            if (!Number.isFinite(end) || end <= lines[index].start) {
+                lines[index].end = next ? next.start : Infinity;
+            }
+            if (next && lines[index].end > next.start) lines[index].end = next.start;
+        }
+        return lines;
+    }
+
+    /** 创建音乐卡片：播放/暂停、波形、已播高亮、当前时间/总时长、同步歌词 */
     function createCard(options) {
         const opts = options || {};
         const audioUrl = String(opts.audio || '');
+        const lyricLines = normalizeLyrics(opts.lyrics);
         const card = document.createElement('div');
         card.className = 'lunar-music-card';
+        if (lyricLines.length) card.classList.add('has-lyrics');
         card.dataset.state = audioUrl ? 'loading' : 'empty';
 
         const head = document.createElement('div');
@@ -180,6 +206,85 @@
         times.appendChild(currentText);
         times.appendChild(totalText);
         card.appendChild(times);
+
+        // ---- 同步歌词 ----
+        // 时间轴由后端在生成整曲后强制对齐得到，前端只做「按播放位置高亮 + 居中滚动」。
+        // 用户手动滚动后 4 秒内不抢滚动位置，避免看到一半被拽走。
+        const lyricPanel = document.createElement('div');
+        const lyricItems = [];
+        let activeLyric = -1;
+        let lyricHoldUntil = 0;
+        if (lyricLines.length) {
+            lyricPanel.className = 'lunar-music-lyrics';
+            lyricPanel.setAttribute('role', 'list');
+            lyricPanel.setAttribute('aria-label', '歌词');
+            lyricLines.forEach((line, index) => {
+                const item = document.createElement('button');
+                item.type = 'button';
+                item.className = 'lunar-music-lyric';
+                item.dataset.index = String(index);
+                item.setAttribute('role', 'listitem');
+                item.textContent = line.text;
+                item.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    if (!audio) return;
+                    audio.currentTime = Math.max(0, line.start);
+                    if (audio.paused) {
+                        getAudioContext().resume().catch(() => {});
+                        audio.play().catch(() => setState('audio-error', '音频播放失败'));
+                    }
+                    renderProgress();
+                });
+                lyricPanel.appendChild(item);
+                lyricItems.push(item);
+            });
+            // 只在真实手势上暂停跟随：程序化滚动不会触发这些事件
+            ['pointerdown', 'touchstart', 'wheel'].forEach((name) => {
+                lyricPanel.addEventListener(name, () => {
+                    lyricHoldUntil = performance.now() + 4000;
+                }, { passive: true });
+            });
+            card.appendChild(lyricPanel);
+        }
+
+        /** 当前时间落在哪一行：二分找最后一个 start <= t 的行。 */
+        function activeIndexAt(seconds) {
+            if (!lyricLines.length || !Number.isFinite(seconds)) return -1;
+            if (seconds < lyricLines[0].start) return -1;
+            let low = 0;
+            let high = lyricLines.length - 1;
+            let found = 0;
+            while (low <= high) {
+                const middle = (low + high) >> 1;
+                if (lyricLines[middle].start <= seconds) {
+                    found = middle;
+                    low = middle + 1;
+                } else {
+                    high = middle - 1;
+                }
+            }
+            return found;
+        }
+
+        function centerLyric(index) {
+            const item = lyricItems[index];
+            if (!item || performance.now() < lyricHoldUntil) return;
+            const top = item.offsetTop - (lyricPanel.clientHeight - item.offsetHeight) / 2;
+            lyricPanel.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+
+        function syncLyrics(seconds) {
+            if (!lyricItems.length) return;
+            const index = activeIndexAt(seconds);
+            if (index === activeLyric) return;
+            activeLyric = index;
+            for (let cursor = 0; cursor < lyricItems.length; cursor++) {
+                lyricItems[cursor].classList.toggle('is-active', cursor === index);
+                lyricItems[cursor].classList.toggle('is-past', cursor < index);
+            }
+            card.dataset.lyric = String(index);
+            if (index >= 0) centerLyric(index);
+        }
 
         // 「打开 MV」入口：仅当后端下发了 MV 页面地址时出现。
         // 点击交给页面内嵌查看器（window.LunarHtmlViewer），不新开窗口、不自动播放。
@@ -281,6 +386,7 @@
             currentText.textContent = formatTime(position);
             if (duration > 0) totalText.textContent = formatTime(duration);
             wave.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+            syncLyrics(position);
         }
 
         function setState(state, message) {

@@ -236,6 +236,62 @@
     color: var(--lunar-music-accent);
 }
 
+/* 同步歌词：只在展开态显示，当前行加粗并带强调色竖线，上下缘做渐隐 */
+.lunar-music-lyrics {
+    position: relative;
+    margin-top: 8px;
+    max-height: 132px;
+    padding: 22px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.lunar-music-lyrics::-webkit-scrollbar {
+    display: none;
+}
+
+.lunar-music-lyric {
+    display: block;
+    width: 100%;
+    padding: 5px 10px;
+    border: 0;
+    border-radius: calc(var(--radius-lg, var(--qq-r-lg, 12px)) - 8px);
+    background: none;
+    color: var(--lunar-music-faint);
+    font-family: inherit;
+    font-size: 0.78rem;
+    line-height: 1.55;
+    letter-spacing: 0.01em;
+    text-align: left;
+    cursor: pointer;
+    opacity: 0.7;
+    transition: color 0.18s ease, opacity 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.lunar-music-lyric:hover {
+    color: var(--lunar-music-muted);
+    opacity: 0.9;
+    background: var(--qq-bg-hover, rgba(17, 34, 51, 0.045));
+}
+
+.lunar-music-lyric.is-past {
+    color: var(--lunar-music-muted);
+    opacity: 0.55;
+}
+
+.lunar-music-lyric.is-active {
+    color: var(--lunar-music-ink);
+    opacity: 1;
+    font-weight: 600;
+    background: var(--lunar-music-raised);
+    box-shadow: inset 2px 0 0 var(--lunar-music-accent);
+    transform: translateX(2px);
+}
+
 /* 折叠为迷你条时只保留播放与展开，入口不挤占宽度 */
 .lunar-music-card.is-collapsed .lunar-music-mv {
     display: none;
@@ -265,6 +321,7 @@
 .lunar-music-card.is-collapsed .lunar-music-summary,
 .lunar-music-card.is-collapsed .lunar-music-times,
 .lunar-music-card.is-collapsed .lunar-music-notice,
+.lunar-music-card.is-collapsed .lunar-music-lyrics,
 .lunar-music-card.is-collapsed .lunar-music-wave {
     display: none;
 }

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 )
 
@@ -34,6 +35,8 @@ type mvRecord struct {
 	ShotCount int `json:"shot_count"`
 	// LyricLines 歌词正文行
 	LyricLines []string `json:"lyric_lines,omitempty"`
+	// LyricTimeline 带演唱时间轴的歌词行（前端同步显示用）
+	LyricTimeline []lyricsync.Line `json:"lyric_timeline,omitempty"`
 	// Summary 回传给对话者的作品介绍
 	Summary string `json:"summary,omitempty"`
 }
@@ -88,16 +91,17 @@ func recordRun(instruction string, result Result, err error) {
 		record.Error = err.Error()
 	} else {
 		record.MV = &mvRecord{
-			Title:       result.Title,
-			Mode:        result.Mode,
-			Description: result.Description,
-			Duration:    result.Duration,
-			AudioURL:    result.AudioURL,
-			MVURL:       result.MVURL,
-			MVPath:      result.MVPath,
-			ShotCount:   result.ShotCount,
-			LyricLines:  result.Lyrics,
-			Summary:     result.Summary,
+			Title:         result.Title,
+			Mode:          result.Mode,
+			Description:   result.Description,
+			Duration:      result.Duration,
+			AudioURL:      result.AudioURL,
+			MVURL:         result.MVURL,
+			MVPath:        result.MVPath,
+			ShotCount:     result.ShotCount,
+			LyricLines:    result.Lyrics,
+			LyricTimeline: result.LyricTimeline,
+			Summary:       result.Summary,
 		}
 	}
 	lastRunMu.Lock()
