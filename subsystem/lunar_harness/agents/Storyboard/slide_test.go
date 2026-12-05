@@ -43,7 +43,7 @@ func TestRenderSlidePage(t *testing.T) {
 		Title: "云海图书馆",
 		Count: 2,
 		Slides: []slideItem{
-			{Title: "第一幕 · 1-1", Image: "../../multimedia/generated/云海/1.png", Audio: "../../audios/generated/云海/voice-01.wav", DurationMs: 4200},
+			{Title: "第一幕 · 1-1", Image: "../../multimedia/generated/云海/1.png", Audio: "../../multimedia/generated/云海/voice-01.wav", DurationMs: 4200},
 			{Title: "第一幕 · 1-2", Image: "../../multimedia/generated/云海/2.png", DurationMs: 3200},
 		},
 	})

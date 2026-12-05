@@ -5,8 +5,8 @@ package resource
 // 表 1（gc_orphan_handle）：源文件不存在且没有任何文本描述的句柄。启动时从主表
 // 移除，但行本身保留为「空闲句柄池」，新资源优先复用这些句柄序号。
 //
-// 表 2（gc_media_score）：可清理的根目录媒体档案（multimedia 根图片/视频、
-// audios 根音频），记录调用积分与本轮是否被查询。
+// 表 2（gc_media_score）：可清理的根目录媒体档案（multimedia 根的图片 / 动图 /
+// 视频 / 音频），记录调用积分与本轮是否被查询。
 
 import (
 	"fmt"
@@ -100,10 +100,6 @@ func (d *store) addOrphanLocked(res Resource, reason string) error {
 		rollbackTx(tx)
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM cache WHERE source_url = ?`, res.URL); err != nil {
-		rollbackTx(tx)
-		return err
-	}
 	if _, err := tx.Exec(`DELETE FROM gc_media_score WHERE handle = ?`, res.Handle); err != nil {
 		rollbackTx(tx)
 		return err
@@ -184,24 +180,18 @@ func (d *store) syncGCMediaScoreAfterPathLocked(res *Resource) {
 	d.upsertGCMediaScoreLocked(res)
 }
 
-// gcTrackablePath 是否属于 GC 表 2 的可清理范围（与 multimedia 同口径）：
-//   - multimedia 根目录下的图片 / 动图 / 视频；
-//   - audios 根目录下的任意音频（TTS / 音乐 / 配音产物都直接落在根目录）。
+// gcTrackablePath 是否属于 GC 表 2 的可清理范围：
+//   - multimedia 根目录下的任意媒体（图片 / 动图 / 视频 / 音频）；
+//   - TTS 合成音、上传媒体等一次性产物都直接落在该根目录，可被回收。
 //
-// 只认根目录：子目录（如 audios/generated/<标题>/）属于作品目录，不参与自动回收。
+// 只认根目录：子目录（如 multimedia/generated/<标题>/）属于作品目录，不参与自动回收。
 func gcTrackablePath(rel, kind string) bool {
 	rel = normalizeRel(rel)
 	parts := strings.Split(rel, "/")
 	if len(parts) != 2 || parts[1] == "" {
 		return false
 	}
-	switch parts[0] {
-	case StorageRootMultimedia:
-		return kind == KindImage || kind == KindAnimated || kind == KindVideo
-	case StorageRootAudios:
-		return kind == KindAudio
-	}
-	return false
+	return parts[0] == StorageRootMultimedia && isMediaKind(kind)
 }
 
 // hasTextDescription 句柄是否已关联文本描述（解析文本 / 摘要）。

@@ -29,8 +29,6 @@ func TestResolveLocalSourceStripsServiceRoutePrefix(t *testing.T) {
 	for _, source := range []string{
 		"/file/read/" + rel,
 		"file/read/" + rel,
-		"/file/miniature/" + rel,
-		"file/miniature/" + rel,
 	} {
 		resolved, err := resolveLocalSource(source)
 		if err != nil {

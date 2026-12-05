@@ -28,17 +28,17 @@ func TestPrepareOutputFolderUsesTitleAndSuffix(t *testing.T) {
 	}
 }
 
-func TestPrepareOutputFolderChecksAudioDir(t *testing.T) {
+func TestPrepareOutputFolderChecksWorkDir(t *testing.T) {
 	old := config.LocalDir
 	config.LocalDir = t.TempDir()
 	t.Cleanup(func() { config.LocalDir = old })
 
-	audioDir := filepath.Join(config.LocalDir, filepath.FromSlash(voiceOutputRoot), "星海")
-	if err := os.MkdirAll(audioDir, 0o755); err != nil {
+	workDir := filepath.Join(config.LocalDir, filepath.FromSlash(imageOutputRoot), "星海")
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if got := prepareOutputFolder("星海"); got != "星海-2" {
-		t.Fatalf("同名配音目录已存在应追加序号，实际 %q", got)
+		t.Fatalf("同名作品目录已存在应追加序号，实际 %q", got)
 	}
 }
 

@@ -11,7 +11,7 @@ package resource
 //     六张纯映射表：句柄 ⇄ 目标 URL（本地资源统一指向 /file/read/ 路由）
 //   - doc_sections 文档段落（按 URL 关联）
 //   - cache       统一缓存表：视频抽帧 / 图片缩影 → 源文件 URL
-//   - 派生缓存已扁平到 local_data/cache/（四棵树之外），不入句柄索引
+//   - 派生缓存已扁平到 local_data/cache/（三棵树之外），不入句柄索引
 
 import (
 	"regexp"
@@ -163,9 +163,12 @@ const (
 )
 
 // 内容仓库根目录（相对 LocalDir）
+//
+// 媒体只有一棵树：图片 / 动图 / 视频 / 音频全部落在 multimedia/ 下，类型由分类器给出的
+// 类型码区分，不再按存储根分家。作品目录（如 multimedia/generated/<标题>/）的音频与
+// 图片同处一目录，页面用相对路径即可引用。
 const (
 	StorageRootDocuments  = "documents"
-	StorageRootAudios     = "audios"
 	StorageRootMultimedia = "multimedia"
 	StorageRootUnknown    = "unknown"
 )
@@ -173,7 +176,7 @@ const (
 // DerivedStorageRoots 历史派生缓存子树（相对 LocalDir）
 //
 // 派生件现在统一落在 local_data/cache/ 的各子目录（见 config.CacheDirName），已不在
-// 内容仓库四棵树内。这里保留旧前缀只为两件事：
+// 内容仓库三棵树内。这里保留旧前缀只为两件事：
 //   - 启动时删除旧目录（删除失败只告警，因此这些目录可能仍然存在）；
 //   - 删除失败时兜底：旧目录里的文件仍不得进入句柄索引、哈希去重与容量统计。
 //
@@ -181,12 +184,11 @@ const (
 var DerivedStorageRoots = []string{
 	StorageRootMultimedia + "/vision",
 	StorageRootMultimedia + "/footage",
-	StorageRootAudios + "/cache",
 }
 
-// StorageRoots 内容仓库扫描根（四棵：文档 / 音频 / 多媒体 / 不可读二进制）
+// StorageRoots 内容仓库扫描根（三棵：文档 / 媒体 / 不可读二进制）
 var StorageRoots = []string{
-	StorageRootDocuments, StorageRootAudios, StorageRootMultimedia, StorageRootUnknown,
+	StorageRootDocuments, StorageRootMultimedia, StorageRootUnknown,
 }
 
 // OpaqueStorageRoots 内容仓库内由其它子系统自有生命周期的目录（相对 LocalDir）
@@ -201,12 +203,6 @@ var OpaqueStorageRoots = []string{
 }
 
 // 缓存类型
-const (
-	// CacheKindVideoSlice 视频切片抽帧缓存（变体为 segN）
-	CacheKindVideoSlice = "video-slice"
-	// CacheKindImageThumb 图片缩影缓存（变体为边长）
-	CacheKindImageThumb = "image-thumbnail"
-)
 
 // handleExactRegexp 整串句柄匹配（解析用）
 var handleExactRegexp = regexp.MustCompile("^" + HandlePattern + "$")

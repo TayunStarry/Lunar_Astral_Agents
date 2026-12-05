@@ -8,9 +8,8 @@ package Storyboard
 //   - slide 之间的切换由页面内的脚本随机选择转场效果，不做硬切；
 //   - 页面只引用相对路径的图片与音频，不依赖任何外部 CDN。
 //
-// 图片在 multimedia/generated/<标题>/，配音在 audios/generated/<标题>/，
-// HTML 落在 documents/lens/<标题>.html，
-// 因此相对路径固定为 ../../multimedia/generated/<标题>/... 与 ../../audios/generated/<标题>/...
+// 图片与配音都在作品目录 multimedia/generated/<标题>/，HTML 落在 documents/lens/<标题>.html，
+// 因此相对路径固定为 ../../multimedia/generated/<标题>/...
 
 import (
 	"fmt"

@@ -68,7 +68,7 @@ func fileNameOf(kind Kind) string {
 // audioPath 取出内嵌提示音解出后的本地路径。
 //
 // 提示音属于程序依赖而不是用户资源：随可执行文件内嵌，运行期解出到用户缓存目录，
-// 不再读取 local_data/audios（用户目录里不应散落程序自带音频）。
+// 不再读取 local_data/multimedia（用户目录里不应散落程序自带音频）。
 func audioPath(name string) (string, bool) {
 	path, err := assets.VoicePath(name)
 	if err != nil {

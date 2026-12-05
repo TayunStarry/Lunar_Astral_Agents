@@ -108,7 +108,7 @@ func TestRemoteBilibiliBindsFullPageURL(t *testing.T) {
 // TestScanRegistersWorkspaceTrees 三棵内容仓库树启动扫描仍自动纳入句柄体系
 func TestScanRegistersWorkspaceTrees(t *testing.T) {
 	tmp := setupArchiveTest(t)
-	for _, rel := range []string{"documents/readme.md", "audios/voice.mp3"} {
+	for _, rel := range []string{"documents/readme.md", "multimedia/voice.mp3"} {
 		abs := filepath.Join(tmp, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 			t.Fatalf("创建目录失败: %v", err)
@@ -120,7 +120,7 @@ func TestScanRegistersWorkspaceTrees(t *testing.T) {
 	if err := SyncStorageHandles(); err != nil {
 		t.Fatalf("扫描同步失败: %v", err)
 	}
-	for rel, kind := range map[string]string{"documents/readme.md": KindDocument, "audios/voice.mp3": KindAudio} {
+	for rel, kind := range map[string]string{"documents/readme.md": KindDocument, "multimedia/voice.mp3": KindAudio} {
 		res, ok := ForPath(rel)
 		if !ok || res.Kind != kind || res.URL != FileReadURL(rel) {
 			t.Errorf("%s 应登记为 %s 且绑定本地路由，实际 ok=%v res=%+v", rel, kind, ok, res)

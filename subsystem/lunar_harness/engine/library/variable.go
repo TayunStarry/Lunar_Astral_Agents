@@ -70,7 +70,7 @@ const (
 	StatusError = "error"
 )
 
-// Roots 资源库根目录（句柄系统的 4 个存储根）。
+// Roots 资源库根目录（句柄系统的 3 个存储根：documents / multimedia / unknown）。
 var Roots = resource.StorageRoots
 
 var (

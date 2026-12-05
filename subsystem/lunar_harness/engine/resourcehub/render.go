@@ -38,6 +38,11 @@ func RenderHandle(input, ask string) (string, string, error) {
 		normalized = handle
 	}
 	if entry.State == resource.StateLost {
+		// 实体已回收但保留了描述：句柄仍然有效，按描述降级返回。
+		// 回收/缺失的处置口径由 engine/resource 统一给出，这里不再重复判定。
+		if text := strings.TrimSpace(resource.ParseTextOfResource(normalized)); text != "" {
+			return resourceBlockHeader(normalized, entry) + text, normalized, nil
+		}
 		_ = resource.Delete(normalized)
 		return resourceBlockHeader(normalized, entry) + lostFileNotice, normalized, nil
 	}
@@ -126,15 +131,6 @@ func videoBlock(handle string, entry resource.Resource, ask string, hooks Hooks)
 	}
 	desc, err := describeVideo(source, ask, hooks)
 	if err != nil {
-		// 远程地址失效且本地无副本：重新下载一次
-		if remote && hooks.IsVideoExpired != nil && hooks.IsVideoExpired(err) {
-			if admitted := admitMedia(rawURL, mediaName(rawURL, ".mp4"), entry.Origin, entry.Kind); admitted != nil {
-				if retry, retryErr := describeVideo(admitted.URL, ask, hooks); retryErr == nil {
-					return resourceBlockHeader(handle, entry) + retry
-				}
-			}
-			return resourceBlockHeader(handle, entry) + "这段视频的远程地址已经失效，本地也没有可复用的副本；请对方重新发送一次视频。"
-		}
 		return resourceBlockHeader(handle, entry) + "视频读取失败：" + err.Error()
 	}
 	if desc == "" {
@@ -183,6 +179,10 @@ func documentBlock(handle string, entry resource.Resource, ask string, hooks Hoo
 		return resourceBlockHeader(handle, entry) + "取回失败：" + err.Error()
 	}
 	if result.Lost {
+		// 与 StateLost 同一口径：有描述就降级返回描述，无描述才回收句柄。
+		if strings.TrimSpace(result.Content) != "" {
+			return resourceBlockHeader(handle, entry) + result.Content
+		}
 		_ = resource.Delete(handle)
 		return resourceBlockHeader(handle, entry) + lostFileNotice
 	}

@@ -1,6 +1,6 @@
 package library
 
-// path.go 资源库路径校验：只允许 4 个存储根目录内的相对路径。
+// path.go 资源库路径校验：只允许 3 个存储根目录内的相对路径。
 
 import (
 	"fmt"
@@ -35,7 +35,7 @@ func normalizeRel(rel string) string {
 	return cleaned
 }
 
-// rootOf 返回路径所属的存储根（不在 4 个根内返回空串）。
+// rootOf 返回路径所属的存储根（不在 3 个根内返回空串）。
 func rootOf(rel string) string {
 	rel = normalizeRel(rel)
 	if rel == "" {
@@ -53,7 +53,7 @@ func rootOf(rel string) string {
 	return ""
 }
 
-// resolve 把资源库相对路径解析为绝对路径；越出 LocalDir 或不在 4 个根内一律拒绝。
+// resolve 把资源库相对路径解析为绝对路径；越出 LocalDir 或不在 3 个根内一律拒绝。
 func resolve(rel string) (string, error) {
 	rel = normalizeRel(rel)
 	if rel == "" {
@@ -74,7 +74,7 @@ func resolve(rel string) (string, error) {
 	return full, nil
 }
 
-// resolveDir 解析目标目录（必须位于 4 个根内且已存在）。
+// resolveDir 解析目标目录（必须位于 3 个根内且已存在）。
 func resolveDir(rel string) (string, error) {
 	full, err := resolve(rel)
 	if err != nil {

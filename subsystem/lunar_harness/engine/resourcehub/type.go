@@ -64,6 +64,4 @@ type Hooks struct {
 	IsArchiveExt func(ext string) bool
 	// InspectArchive 归档实体的确定性解析
 	InspectArchive func(blobPath, ask string) (string, error)
-	// IsVideoExpired 判断视频描述错误是否为「远程地址已失效」
-	IsVideoExpired func(err error) bool
 }

@@ -3,7 +3,7 @@ package resource
 // observer.go persistence 落盘观察者的实现 —— 三棵内容仓库树的句柄追踪钩子
 //
 // persistence 只认识「文件原语」与观察者接口；本包在 Init 成功后注册观察者，
-// 因此写盘 / 移动 / 改名 / 删除 / 读取发生在 documents、audios、multimedia 下时，
+// 因此写盘 / 移动 / 改名 / 删除 / 读取发生在 documents、multimedia、unknown 下时，
 // 句柄映射会自动跟随，不依赖调用方逐个记得登记。
 //
 // 约束：观察者内部**不得**再调用 persistence 的写盘原语（避免递归）；

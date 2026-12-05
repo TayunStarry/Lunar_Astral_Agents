@@ -30,7 +30,7 @@ import (
 // snapshotRel 生成内容仓库的相对路径
 //
 // 目录一律由分类器给出的类型码决定，不再按扩展名二次判断：
-// 音频进 audios/，图片 / 动图 / 视频进 multimedia/（均内容寻址，命名沿用 sha16）；
+// 图片 / 动图 / 视频 / 音频统一进 multimedia/（均内容寻址，命名沿用 sha16）；
 // 文档类落在 documents 根，**直接使用原文件名**，便于人机两端按名称传递与讨论；
 // 不可读二进制落在 unknown 根，同样使用原文件名。
 //
@@ -48,10 +48,7 @@ func snapshotRel(hash, ext, name, kind string) string {
 
 // mediaStorageRoot 媒体类型码对应的内容树根（非媒体返回空）
 func mediaStorageRoot(kind string) string {
-	switch kind {
-	case KindAudio:
-		return StorageRootAudios
-	case KindImage, KindAnimated, KindVideo:
+	if isMediaKind(kind) {
 		return StorageRootMultimedia
 	}
 	return ""

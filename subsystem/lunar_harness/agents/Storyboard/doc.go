@@ -3,7 +3,7 @@ package Storyboard
 // doc.go 演绎产物目录与路径整理。
 //
 // 约定：
-//   - 图片在合成阶段直接写入 multimedia/generated/<项目标题>/，配音写入 audios/generated/<项目标题>/；
+//   - 图片与配音写入同一作品目录 multimedia/generated/<项目标题>/；
 //   - 最终产物是模板拼接的幻灯片 HTML（documents/lens/<项目标题>.html），
 //     用相对路径指向图片与配音；
 //   - 标题相同的工作复用同一个标题名，冲突时追加序号，绝不覆盖已有作品。
@@ -30,7 +30,7 @@ type docResult struct {
 }
 
 // prepareOutputFolder 生成本次演绎的标题名：优先使用标题，同名产物已存在时追加序号。
-// 图片目录、配音目录与幻灯片文件共用该标题名，保证三者始终配套。
+// 作品目录与幻灯片文件共用该标题名，保证两者始终配套。
 func prepareOutputFolder(title string) string {
 	base := safeFileName(title)
 	if base == "" {
@@ -38,10 +38,9 @@ func prepareOutputFolder(title string) string {
 	}
 	folder := base
 	for suffix := 2; suffix < 1000; suffix++ {
-		imagesExist := pathExists(path.Join(imageOutputRoot, folder))
-		audiosExist := pathExists(path.Join(voiceOutputRoot, folder))
+		worksExist := pathExists(path.Join(imageOutputRoot, folder))
 		docsExist := pathExists(path.Join(docRootRel, folder+slideFileExt))
-		if !imagesExist && !audiosExist && !docsExist {
+		if !worksExist && !docsExist {
 			return folder
 		}
 		folder = fmt.Sprintf("%s-%d", base, suffix)

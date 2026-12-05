@@ -3,7 +3,7 @@ package resource
 // storage_route.go 落盘前的目录路由：先由 Classify 得到真实类型，再选存储根
 //
 // 类型判定只有 Classify 一处；本文件只做「类型 → 目录」映射：
-//   图片 / 动图 / 视频 → multimedia/，音频 → audios/
+//   图片 / 动图 / 视频 / 音频 → multimedia/
 //   文本与可解析文档 → documents/，不可读二进制 → unknown/
 // 前端 /file/write 与归档入库（snapshotRel）共用同一套类型码判定。
 
@@ -51,7 +51,7 @@ func RouteStorageRel(rel string, head []byte) string {
 		ext = normalizeExt(filepath.Ext(rel))
 	}
 	if isMediaKind(cls.Kind) {
-		return routeMediaRel(rel, cls.Kind, ext)
+		return routeMediaRel(rel, ext)
 	}
 	if !isBinaryStorageExt(ext) {
 		return rel
@@ -100,16 +100,16 @@ func classifyStorageRel(rel string, head []byte) ClassifyResult {
 	})
 }
 
-// routeMediaRel 媒体按真实类型归入两条内容树；已在媒体树内的路径原样保留
-func routeMediaRel(rel, kind, ext string) string {
+// routeMediaRel 媒体统一归入 multimedia/；已在该根的路径原样保留
+//
+// 只改写内容仓库里的非媒体根（documents / unknown）；仓库之外的目录（avatars 等）
+// 由所属子系统自管，不在这里改投。
+func routeMediaRel(rel, ext string) string {
 	root := storageRootOf(rel)
 	if root != StorageRootDocuments && root != StorageRootUnknown {
 		return rel
 	}
 	base := safeDocumentName(filepath.Base(rel), "", ext)
-	if kind == KindAudio {
-		return path.Join(StorageRootAudios, base)
-	}
 	return path.Join(StorageRootMultimedia, base)
 }
 

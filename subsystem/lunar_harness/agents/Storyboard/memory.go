@@ -25,7 +25,11 @@ func recordStoryboardSubmit(req SubmitRequest) {
 		Subject: "《待命名故事》",
 		Detail:  detail,
 	}
-	if _, err := memory.StoreUserChatRecord(context.Background(), memory.GroupStoryboard, record.String()); err != nil {
+	if _, err := memory.StoreChatRecord(context.Background(), memory.ChatRecord{
+		Speaker: memory.GroupStoryboard,
+		Role:    memory.RoleAssistant,
+		Content: record.String(),
+	}); err != nil {
 		logger.Warn("Storyboard", "写入演绎提交记忆失败: %v", err)
 	}
 }
@@ -36,7 +40,11 @@ func recordStoryboardDone(title, summary string) {
 		Subject: "《" + strings.TrimSpace(title) + "》",
 		Detail:  strings.TrimSpace(summary),
 	}
-	if _, err := memory.StoreUserChatRecord(context.Background(), memory.GroupStoryboard, record.String()); err != nil {
+	if _, err := memory.StoreChatRecord(context.Background(), memory.ChatRecord{
+		Speaker: memory.GroupStoryboard,
+		Role:    memory.RoleAssistant,
+		Content: record.String(),
+	}); err != nil {
 		logger.Warn("Storyboard", "写入演绎完成记忆失败: %v", err)
 	}
 }

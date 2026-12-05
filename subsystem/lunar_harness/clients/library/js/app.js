@@ -359,7 +359,7 @@ function renderContent() {
     renderPreview(els.grid, entry, state.edits.get(entry.path));
 }
 
-// isValidTopLevel 虚拟根下的首段路径是否可停留：4 个存储根，或 database 这类顶层目录条目。
+// isValidTopLevel 虚拟根下的首段路径是否可停留：存储根，或 database 这类顶层目录条目。
 function isValidTopLevel(segment) {
     return state.roots.includes(segment)
         || state.entries.some((entry) => entry.dir && entry.path === segment);

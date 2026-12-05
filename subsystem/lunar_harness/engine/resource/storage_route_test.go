@@ -19,14 +19,13 @@ func TestRouteStorageRel(t *testing.T) {
 		"documents/report.pdf": "documents/report.pdf",
 		"documents/sheet.xlsx": "documents/sheet.xlsx",
 		"multimedia/photo.png": "multimedia/photo.png",
-		"audios/voice.wav":     "audios/voice.wav",
 		"unknown/archive.7z":   "unknown/archive.7z",
 		"pkg.zip":              "unknown/pkg.zip",
 		"sub/tool.bin":         "unknown/sub/tool.bin",
 		"config.json":          "config.json",
 		// 媒体扩展名却落在文档 / 未知根下：按真实类型改投媒体树
 		"documents/photo.png": "multimedia/photo.png",
-		"unknown/voice.mp3":   "audios/voice.mp3",
+		"unknown/voice.mp3":   "multimedia/voice.mp3",
 	}
 	for input, want := range cases {
 		if got := RouteStorageRel(input, nil); got != want {
@@ -44,8 +43,8 @@ func TestRouteStorageRelByMagic(t *testing.T) {
 		}
 	}
 	wavHead := []byte("RIFF\x00\x00\x00\x00WAVE")
-	if got := RouteStorageRel("documents/voice", wavHead); got != "audios/voice.wav" {
-		t.Fatalf("无扩展名音频应归入 audios/voice.wav，实得 %s", got)
+	if got := RouteStorageRel("documents/voice", wavHead); got != "multimedia/voice.wav" {
+		t.Fatalf("无扩展名音频应归入 multimedia/voice.wav，实得 %s", got)
 	}
 	// 拿不到文件头时退回不可读二进制，与原行为一致
 	if got := RouteStorageRel("documents/clip", nil); got != "unknown/clip" {
@@ -86,8 +85,8 @@ func TestSnapshotRelBinaryRoots(t *testing.T) {
 	if got := snapshotRel("abc123", ".pdf", "report.pdf", KindDocument); got != "documents/report.pdf" {
 		t.Fatalf("可解析 PDF 应留在 documents/，实得 %s", got)
 	}
-	if got := snapshotRel("abc123", ".mp3", "voice.mp3", KindAudio); got != "audios/abc123.mp3" {
-		t.Fatalf("音频应落在 audios/，实得 %s", got)
+	if got := snapshotRel("abc123", ".mp3", "voice.mp3", KindAudio); got != "multimedia/abc123.mp3" {
+		t.Fatalf("音频应落在 multimedia/，实得 %s", got)
 	}
 	// 显式声明为视频但扩展名不常见：目录仍以类型码为准
 	if got := snapshotRel("abc123", ".bin", "clip.bin", KindVideo); got != "multimedia/abc123.bin" {

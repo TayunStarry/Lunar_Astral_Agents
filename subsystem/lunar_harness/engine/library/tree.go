@@ -1,6 +1,6 @@
 package library
 
-// tree.go 递归清单：一次返回 4 个存储根下的完整目录结构。
+// tree.go 递归清单：一次返回 3 个存储根下的完整目录结构。
 
 import (
 	"io/fs"
@@ -8,7 +8,7 @@ import (
 	"sort"
 )
 
-// ListAll 递归扫描 4 个存储根，返回扁平条目列表（前端按路径自行组装层级）。
+// ListAll 递归扫描 3 个存储根，返回扁平条目列表（前端按路径自行组装层级）。
 //
 // database/ 是独立「数据库」窗口的数据目录，不再作为资源库目录展示。
 func ListAll() Tree {

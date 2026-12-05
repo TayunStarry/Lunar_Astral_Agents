@@ -196,7 +196,7 @@ func localContentPath(img string) (string, bool) {
 	switch {
 	case strings.HasPrefix(raw, "/file/read/"):
 		rel = strings.TrimPrefix(raw, "/file/read/")
-	case strings.HasPrefix(raw, "multimedia/"), strings.HasPrefix(raw, "audios/"):
+	case strings.HasPrefix(raw, "multimedia/"):
 		rel = raw
 	default:
 		if !filepath.IsAbs(raw) {

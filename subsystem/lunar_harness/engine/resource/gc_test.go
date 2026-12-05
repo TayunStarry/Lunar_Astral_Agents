@@ -268,7 +268,7 @@ func TestGC_MoveSyncsScoreTable(t *testing.T) {
 	}
 }
 
-// TestGC_ScopeOnlyRootMedia 表 2 只覆盖 multimedia 根图片/视频与 audios 根音频
+// TestGC_ScopeOnlyRootMedia 表 2 只覆盖 multimedia 根媒体（图片 / 动图 / 视频 / 音频）
 func TestGC_ScopeOnlyRootMedia(t *testing.T) {
 	if !gcTrackablePath("multimedia/pic.png", KindImage) {
 		t.Fatal("multimedia 根图片应可清理")
@@ -276,17 +276,17 @@ func TestGC_ScopeOnlyRootMedia(t *testing.T) {
 	if !gcTrackablePath("multimedia/movie.mp4", KindVideo) {
 		t.Fatal("multimedia 根视频应可清理")
 	}
+	if !gcTrackablePath("multimedia/0123456789abcdef.mp3", KindAudio) {
+		t.Fatal("multimedia 根音频应可清理")
+	}
+	if !gcTrackablePath("multimedia/tts-voice.wav", KindAudio) {
+		t.Fatal("multimedia 根任意音频都应进入 GC 表 2")
+	}
 	if gcTrackablePath("multimedia/generated/pic.png", KindImage) {
 		t.Fatal("子目录图片不应进入 GC 表 2")
 	}
-	if !gcTrackablePath("audios/0123456789abcdef.mp3", KindAudio) {
-		t.Fatal("audios 根音频应可清理")
-	}
-	if !gcTrackablePath("audios/voice.mp3", KindAudio) {
-		t.Fatal("audios 根任意音频都应进入 GC 表 2（与 multimedia 同口径）")
-	}
-	if gcTrackablePath("audios/generated/voice.mp3", KindAudio) {
-		t.Fatal("audios 子目录音频不应进入 GC 表 2")
+	if gcTrackablePath("multimedia/generated/voice.mp3", KindAudio) {
+		t.Fatal("子目录音频不应进入 GC 表 2")
 	}
 	if gcTrackablePath("documents/note.md", KindDocument) {
 		t.Fatal("文档不应进入 GC 表 2")

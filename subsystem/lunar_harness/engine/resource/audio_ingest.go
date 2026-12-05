@@ -1,6 +1,6 @@
 package resource
 
-// audio_ingest.go 音频接入：落盘 audios → 强制类型校验 → 转码 → ASR 转写。
+// audio_ingest.go 音频接入：落盘 multimedia → 强制类型校验 → 转码 → ASR 转写。
 //
 // 音频与其他模态共用同一套文件管理系统与句柄体系：实体按内容哈希去重落盘，
 // 转写结果写回同一句柄的 ParseText，渲染侧只读取句柄文本。
@@ -10,11 +10,11 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
-// AdmitAudio 音频接入：落盘到 audios → 强制类型校验 → 转写 → 句柄携带转写文本。
+// AdmitAudio 音频接入：落盘到 multimedia → 强制类型校验 → 转写 → 句柄携带转写文本。
 //
 // 音频与其他模态一样走统一文件管理系统（按内容哈希去重），转写结果写回同一句柄，
 // 不再创建「有描述、无实体」的第二套悬空句柄。
@@ -53,7 +53,7 @@ func AdmitAudio(source, name, origin, declaredMIME, sourceKind string) (AdmitRes
 	if local == "" {
 		local = source
 	}
-	wav, err := multimodal.AudioToWavBase64(local)
+	wav, err := runtime.MediaAudioWav(local)
 	if err != nil || wav == "" {
 		logger.Warn(audioModule, "[语音] 音频转码失败: %v", err)
 		return admitted, ASRFallbackText, nil

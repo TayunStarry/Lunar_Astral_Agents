@@ -33,7 +33,7 @@ func Init(dbPath string) error {
 	}
 	archiveDB = db
 	logger.Info("Persistence", "统一句柄库初始化完成: %s", dbPath)
-	// 内容仓库根目录（documents / audios / multimedia / unknown）随句柄库一起就绪：
+	// 内容仓库根目录（documents / multimedia / unknown）随句柄库一起就绪：
 	// unknown 专门存放不可读二进制文件（zip/7z/bin/exe/dll/gguf…），同样纳入扫描与 GC。
 	for _, root := range StorageRoots {
 		if err := os.MkdirAll(filepath.Join(config.LocalDir, root), 0o755); err != nil {
@@ -44,7 +44,7 @@ func Init(dbPath string) error {
 	persistenceObserverOnce.Do(func() {
 		registerObserver()
 	})
-	// 启动同步：把 documents / audios / multimedia 内全部实体纳入句柄映射
+	// 启动同步：把 documents / multimedia 内全部实体纳入句柄映射
 	if err := SyncStorageHandles(); err != nil {
 		logger.Warn("Persistence", "内容仓库句柄同步失败: %v", err)
 	}
@@ -188,17 +188,6 @@ func (d *store) ensureSchema() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_doc_sections_title ON doc_sections(title)`,
 
-		`CREATE TABLE IF NOT EXISTS cache (
-			kind       TEXT NOT NULL,
-			source_url TEXT NOT NULL,
-			variant    TEXT NOT NULL,
-			path       TEXT NOT NULL DEFAULT '',
-			bytes      INTEGER NOT NULL DEFAULT 0,
-			created_at INTEGER NOT NULL DEFAULT 0,
-			used_at    INTEGER NOT NULL DEFAULT 0,
-			PRIMARY KEY(kind, source_url, variant)
-		)`,
-
 		// GC 专用表 1：源文件不存在/URL 不可达且没有任何文本描述的句柄。
 		// 启动时把这些句柄从主表移除；行本身保留为「空闲句柄池」，新资源优先复用。
 		`CREATE TABLE IF NOT EXISTS gc_orphan_handle (
@@ -212,7 +201,7 @@ func (d *store) ensureSchema() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_gc_orphan_kind_seq ON gc_orphan_handle(kind, seq)`,
 
-		// GC 专用表 2：可清理的根目录媒体（multimedia 根图片/视频、audios 根音频）。
+		// GC 专用表 2：可清理的根目录媒体（multimedia 根的图片 / 动图 / 视频 / 音频）。
 		// call_points 为调用积分（-20..20），current_call 为本轮是否被查询（0/1）。
 		`CREATE TABLE IF NOT EXISTS gc_media_score (
 			handle       TEXT PRIMARY KEY,

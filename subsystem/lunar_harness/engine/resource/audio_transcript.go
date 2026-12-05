@@ -3,7 +3,7 @@ package resource
 // audio_transcript.go 音频转写悬空句柄：有描述、无实体。
 //
 // 新音频接入规范：
-//   - 音频字节不再写入 audios/ 或 multimedia/，接入时直接调用 audio_transcriber
+//   - 音频字节不再写入多媒体树，接入时直接调用 audio_transcriber
 //     完成文本转写；
 //   - 资源目录登记一个「悬空句柄」：State=active、BlobPath 为空、ParseText 为转写文本，
 //     句柄可作为描述信息长期保留；

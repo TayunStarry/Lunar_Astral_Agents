@@ -99,7 +99,6 @@ export function childrenOf(entries, dirPath) {
 export function rootLabel(root) {
     switch (root) {
         case 'documents': return '文档';
-        case 'audios': return '音频';
         case 'multimedia': return '多媒体';
         case 'unknown': return '未知';
         case 'database': return '数据库';

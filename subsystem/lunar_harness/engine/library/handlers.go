@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// TreeHandler GET /library/tree — 递归返回 4 个存储根的完整结构。
+// TreeHandler GET /library/tree — 递归返回 3 个存储根的完整结构。
 func TreeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "只支持 GET", http.StatusMethodNotAllowed)

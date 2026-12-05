@@ -2,10 +2,10 @@ package resource
 
 // sync.go 内容仓库启动同步 —— 把磁盘实体自动纳入句柄体系
 //
-// 扫描 documents / audios / multimedia / unknown 及其全部子目录：
+// 扫描 documents / multimedia / unknown 及其全部子目录：
 //   - 图片按真实字节区分静图（I）与动图（G）；
 //   - 视频 / 音频 / 文件分别落 V / A / D；
-//   - 派生缓存已扁平到 local_data/cache/（四棵树之外），不再参与扫描；
+//   - 派生缓存已扁平到 local_data/cache/（三棵树之外），不再参与扫描；
 //     仅当历史目录删除失败时，旧子树的残留文件才靠派生路径判定跳过；
 //   - 全部实体按「内容哈希 + 扩展名」判重，重复件只留层级最深的一份，
 //     其余实体与句柄一并销毁；

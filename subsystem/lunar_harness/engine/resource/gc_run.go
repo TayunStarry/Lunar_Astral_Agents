@@ -5,7 +5,7 @@ package resource
 // 每次进程启动（Init 成功后）执行一次：
 //  1. 处理 GC 表 1：把仍在主表的孤儿句柄移除，空闲句柄行保留供后续复用；
 //  2. 扫描全库，把「源丢失且无文本描述」的句柄补登进表 1（有描述的一律保留）；
-//  3. 建立 / 校准 GC 表 2：只覆盖 multimedia 根图片视频、audios 根音频；
+//  3. 建立 / 校准 GC 表 2：只覆盖 multimedia 根媒体（图片 / 动图 / 视频 / 音频）；
 //  4. 结算调用积分：上一轮未用 -1、用过 +1，硬限制 [-20, 20]，归零当前调用；
 //  5. 积分达到 -20 时清退：无描述者删除句柄与全部关联物理文件；
 //     有描述者只删物理本体与派生缓存，句柄保留并降级为 lost；
@@ -224,13 +224,12 @@ func (d *store) applyGCScoringLocked() int {
 
 // purgeScoredResourceLocked 积分达到 -20 时的清退：
 //   - 无文本描述：删除句柄记录 + GC 表记录 + 全部关联物理文件；
-//   - 有文本描述：只删除物理本体与派生缓存，保留句柄并降级为 lost。
+//   - 有文本描述：只删除物理本体，保留句柄并降级为 lost。
 func (d *store) purgeScoredResourceLocked(handle, kind, blobPath string) error {
 	if res, found := d.GetResourceByHandle(kind, handleSeq(kind, handle)); found {
-		d.purgeResourceArtifactsLocked(res)
+		d.purgeArtifactPathLocked(res.BlobPath, res.Kind)
 		if hasTextDescription(res) {
 			// 描述仍在：句柄必须保留，仅把本体标记为已回收，并停止继续累计积分。
-			_, _ = d.db.Exec(`DELETE FROM cache WHERE source_url = ?`, res.URL)
 			_, err := d.db.Exec(`UPDATE url_master SET state = ? WHERE id = ?`, StateLost, res.ID)
 			d.removeGCScoreLocked(handle)
 			return err
@@ -244,34 +243,6 @@ func (d *store) purgeScoredResourceLocked(handle, kind, blobPath string) error {
 	_, _ = d.db.Exec(`DELETE FROM gc_media_score WHERE handle = ?`, handle)
 	_, _ = d.db.Exec(`DELETE FROM gc_orphan_handle WHERE handle = ?`, handle)
 	return nil
-}
-
-// purgeResourceArtifactsLocked 删除资源本体与派生缓存文件（只限 GC 可清理范围）。
-// 调用方须持有 archiveMu。
-func (d *store) purgeResourceArtifactsLocked(res Resource) {
-	d.purgeArtifactPathLocked(res.BlobPath, res.Kind)
-	cacheRows, err := d.db.Query(`SELECT kind, path FROM cache WHERE source_url = ?`, res.URL)
-	if err != nil {
-		return
-	}
-	type cachedArtifact struct{ kind, path string }
-	artifacts := []cachedArtifact{}
-	for cacheRows.Next() {
-		var item cachedArtifact
-		if cacheRows.Scan(&item.kind, &item.path) == nil && item.path != "" {
-			artifacts = append(artifacts, item)
-		}
-	}
-	cacheRows.Close()
-	for _, item := range artifacts {
-		abs := localAbs(item.path)
-		if item.kind == CacheKindVideoSlice {
-			// 切片抽帧一目录一片，整目录删除
-			removeSliceDir(abs)
-			continue
-		}
-		_ = os.Remove(abs)
-	}
 }
 
 // purgeArtifactPathLocked 仅删除落在 GC 可清理范围内的物理文件，防止误删文档。

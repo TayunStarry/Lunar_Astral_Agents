@@ -4,7 +4,7 @@ package resource
 //
 // 三层职责：
 //   资源目录（store.go，SQLite handles.db）：句柄、元数据、段落结构
-//   内容仓库（admit.go，文件系统 multimedia/ / audios/ / documents/）：资源原始字节
+//   内容仓库（admit.go，文件系统 multimedia/ / documents/ / unknown/）：资源原始字节
 //   记忆库（engine/memory）：会话经历 + 每资源一条卡片向量
 //
 // 句柄文法（唯一实现，Go 侧为权威定义）：
@@ -125,12 +125,12 @@ type ReadResult struct {
 	Content string `json:"content,omitempty"`
 	// Base64 二进制内容（图片 / 视频 / 音频本体）
 	//
-	// 图片走思维链时**不是**原图：lunarloop 的资源取回适配器会把 KindImage 换成
-	// 视觉读取副本（≤ vision_max_side）再填这里，原图字节不出 Go 侧
+	// 模型请求不读这里：引用以原始 URL + 句柄交给引擎，缩放与叠印由原生媒体层完成；
+	// 只有显式要求字节的调用方（如转写、解析）才会填充。
 	Base64 string `json:"base64,omitempty"`
 	// MIME 规范 MIME
 	MIME string `json:"mime"`
-	// Width / Height 图片副本的像素尺寸（仅图片取回时填写，供调用方取比例基准）
+	// Width / Height 原始像素尺寸（仅图片取回时填写，供调用方取比例基准）
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
 	// BlobPath 内容仓库路径（相对 LocalDir，可交给图片处理管线取回）
@@ -268,31 +268,8 @@ type AudioTranscriptInput struct {
 	Origin string
 }
 
-// VisionCacheEntry 图片缩影缓存条目（统一缓存表中的 image-thumbnail 一类）
-type VisionCacheEntry struct {
-	// SourceURL 源图片对应的本地 URL（/file/read/<rel>）
-	SourceURL string
-	// Side 副本最大边长（像素）
-	Side int
-	// Tag 叠印的句柄文本（@I.003）
-	Tag string
-	// CachePath 副本相对 LocalDir 路径
-	CachePath string
-	// Bytes 副本字节数
-	Bytes int64
-}
-
-// CacheEntry 统一缓存表的一行（视频切片 / 图片缩影）
-type CacheEntry struct {
-	Kind      string
-	SourceURL string
-	Variant   string
-	Path      string
-	Bytes     int64
-}
-
 // store 统一句柄库（SQLite handles.db）
-// 职责：URL 主表（URL ⇄ 解析文本唯一绑定）、六类句柄映射、段落结构、统一缓存。
+// 职责：URL 主表（URL ⇄ 解析文本唯一绑定）、六类句柄映射、段落结构。
 type store struct {
 	db          *sql.DB // 句柄库 SQL 连接
 	initialized bool    // 是否初始化完成

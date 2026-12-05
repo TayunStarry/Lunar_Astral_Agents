@@ -26,10 +26,10 @@ func setupMusicTest(t *testing.T) string {
 	t.Cleanup(func() {
 		config.LocalDir, config.BasicPort = origLocal, origPort
 	})
-	if err := os.MkdirAll(filepath.Join(tmp, "audios"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmp, "multimedia"), 0o755); err != nil {
 		t.Fatalf("准备音频目录失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "audios", "test.wav"), []byte("RIFF-test-audio"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "multimedia", "test.wav"), []byte("RIFF-test-audio"), 0o644); err != nil {
 		t.Fatalf("写入测试音频失败: %v", err)
 	}
 	return tmp
@@ -80,7 +80,7 @@ func TestSendGroupRecordMessageUsesLocalAudio(t *testing.T) {
 	defer server.Close()
 	useTestClient(t, server.URL)
 
-	if err := SendGroupRecordMessage(1001, "/file/read/audios/test.wav"); err != nil {
+	if err := SendGroupRecordMessage(1001, "/file/read/multimedia/test.wav"); err != nil {
 		t.Fatalf("发送群语音条失败: %v", err)
 	}
 	if len(calls) != 1 {

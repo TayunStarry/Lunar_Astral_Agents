@@ -313,10 +313,6 @@ func (d *store) deleteResourceLocked(id int64) error {
 		rollbackTx(tx)
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM cache WHERE source_url = ?`, res.URL); err != nil {
-		rollbackTx(tx)
-		return err
-	}
 	if res.Handle != "" {
 		if _, err := tx.Exec(`DELETE FROM gc_media_score WHERE handle = ?`, res.Handle); err != nil {
 			rollbackTx(tx)

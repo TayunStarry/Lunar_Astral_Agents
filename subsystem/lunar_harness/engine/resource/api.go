@@ -168,7 +168,7 @@ func PointsOf(handle string) int {
 	return archiveDB.pointsOf(handle)
 }
 
-// GCTrackedPath 判断路径是否在积分回收范围（multimedia 根媒体 / audios 根音频）
+// GCTrackedPath 判断路径是否在积分回收范围（multimedia 根媒体）
 func GCTrackedPath(rel, kind string) bool {
 	rel = normalizeRel(rel)
 	return gcTrackablePath(rel, kind)

@@ -523,7 +523,6 @@ func TestStorageScanIgnoresDerivedCache(t *testing.T) {
 	files := map[string]string{
 		"multimedia/vision/abc_s1024.jpg":    "vision-cache",
 		"multimedia/footage/abc/seg1/f1.jpg": "slice-cache",
-		"audios/cache/voice-01.wav":          "audio-cache",
 		"multimedia/.hidden.png":             "hidden",
 		"documents/note.md.tmp":              "tmp",
 	}
@@ -767,13 +766,13 @@ func TestStorageScanRegistersAndCleans(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(tmp, "documents"), 0755); err != nil {
 		t.Fatalf("创建 documents 失败: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, "audios"), 0755); err != nil {
-		t.Fatalf("创建 audios 失败: %v", err)
+	if err := os.MkdirAll(filepath.Join(tmp, "multimedia"), 0755); err != nil {
+		t.Fatalf("创建 multimedia 失败: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(tmp, "documents", "note.md"), []byte("# 标题\n正文\n"), 0644); err != nil {
 		t.Fatalf("写入文本失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "audios", "clip.wav"), []byte("RIFF....WAVE"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "multimedia", "clip.wav"), []byte("RIFF....WAVE"), 0644); err != nil {
 		t.Fatalf("写入音频失败: %v", err)
 	}
 	png := []byte{
@@ -793,7 +792,7 @@ func TestStorageScanRegistersAndCleans(t *testing.T) {
 	if !ok || textRes.Kind != KindDocument || textRes.ContentHash == "" {
 		t.Errorf("文本登记异常: ok=%v kind=%s hash=%q", ok, textRes.Kind, textRes.ContentHash)
 	}
-	audioRes, ok := ForPath("audios/clip.wav")
+	audioRes, ok := ForPath("multimedia/clip.wav")
 	if !ok || audioRes.Kind != KindAudio || audioRes.ContentHash == "" {
 		t.Errorf("音频登记异常: ok=%v kind=%s hash=%q", ok, audioRes.Kind, audioRes.ContentHash)
 	}
@@ -803,13 +802,13 @@ func TestStorageScanRegistersAndCleans(t *testing.T) {
 	}
 
 	// 删除音频实体后再次同步：句柄必须被清理
-	if err := os.Remove(filepath.Join(tmp, "audios", "clip.wav")); err != nil {
+	if err := os.Remove(filepath.Join(tmp, "multimedia", "clip.wav")); err != nil {
 		t.Fatalf("删除音频失败: %v", err)
 	}
 	if err := SyncStorageHandles(); err != nil {
 		t.Fatalf("二次同步失败: %v", err)
 	}
-	if _, ok := ForPath("audios/clip.wav"); ok {
+	if _, ok := ForPath("multimedia/clip.wav"); ok {
 		t.Errorf("实体丢失后句柄应被清理")
 	}
 }

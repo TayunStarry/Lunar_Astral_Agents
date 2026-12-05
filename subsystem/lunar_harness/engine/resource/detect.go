@@ -88,20 +88,6 @@ func kindFromExtension(ext string) string {
 	return kind
 }
 
-// storageKindFromRoot 从存储目录反推声明类型（扫描已有文件时的「目录即声明」）
-func storageKindFromRoot(rel string) string {
-	rel = normalizeRel(rel)
-	switch {
-	case hasRelPrefix(rel, StorageRootAudios):
-		return KindAudio
-	case hasRelPrefix(rel, StorageRootMultimedia):
-		return KindImage
-	case hasRelPrefix(rel, StorageRootDocuments), hasRelPrefix(rel, StorageRootUnknown):
-		return KindDocument
-	}
-	return ""
-}
-
 func hasRelPrefix(rel, root string) bool {
 	return rel == root || len(rel) > len(root) && rel[:len(root)+1] == root+"/"
 }

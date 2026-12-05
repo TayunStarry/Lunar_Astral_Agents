@@ -113,8 +113,8 @@ const (
 	slideFileExt = ".html"
 	// imageOutputRoot 分镜图片的产出根目录
 	imageOutputRoot = "multimedia/generated"
-	// voiceOutputRoot 分镜配音的产出根目录：音频自成内容树，不混进 multimedia
-	voiceOutputRoot = "audios/generated"
+	// voiceOutputRoot 分镜配音的产出根目录：与图片同处多媒体树，同一作品共用一个目录
+	voiceOutputRoot = "multimedia/generated"
 
 	// fallbackSlideMs 无配音时单镜幻灯片的最小展示时长
 	fallbackSlideMs = 3200

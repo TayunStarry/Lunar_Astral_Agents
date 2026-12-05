@@ -63,7 +63,7 @@ func (d *store) UpdateResourceBlobPath(id int64, blobPath string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	// GC 表 2 跟随路径实时迁移：进入 multimedia/audios 根 → 建档；
+	// GC 表 2 跟随路径实时迁移：进入 multimedia 根 → 建档；
 	// 移出根目录 → 退表，后续不再累计引用积分。
 	moved := res
 	moved.BlobPath = normalizeRel(blobPath)
@@ -164,14 +164,14 @@ func (d *store) cleanupDerivedRows() {
 	}
 }
 
-// isRootMediaPath 判断路径是否直接位于 audios/ 或 multimedia/ 根目录
+// isRootMediaPath 判断路径是否直接位于 multimedia/ 根目录
 func isRootMediaPath(rel string) bool {
 	rel = normalizeRel(rel)
 	parts := strings.Split(rel, "/")
 	if len(parts) != 2 {
 		return false
 	}
-	return parts[0] == StorageRootAudios || parts[0] == StorageRootMultimedia
+	return parts[0] == StorageRootMultimedia
 }
 
 // pathRelOf 取相对 LocalDir 的斜杠路径（仅用于日志）

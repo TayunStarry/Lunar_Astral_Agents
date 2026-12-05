@@ -15,7 +15,7 @@ import (
 	persistence "LunarSubsystem/LunarHarness/engine/persistence"
 )
 
-// TestWriteInStorageTreesIsTracked documents / audios / multimedia 内写入自动获得句柄
+// TestWriteInStorageTreesIsTracked documents / multimedia 内写入自动获得句柄
 func TestWriteInStorageTreesIsTracked(t *testing.T) {
 	setupArchiveTest(t)
 
@@ -30,12 +30,12 @@ func TestWriteInStorageTreesIsTracked(t *testing.T) {
 		t.Errorf("documents 内实体应按路径登记句柄: ok=%v entry=%#v", ok, entry)
 	}
 
-	audio, err := persistence.SaveFileEx("audios/tracked.wav", persistence.SaveOptions{Overwrite: true}, bytes.NewReader([]byte("RIFF....WAVE")))
+	audio, err := persistence.SaveFileEx("multimedia/tracked.wav", persistence.SaveOptions{Overwrite: true}, bytes.NewReader([]byte("RIFF....WAVE")))
 	if err != nil {
-		t.Fatalf("写入 audios 失败: %v", err)
+		t.Fatalf("写入 multimedia 音频失败: %v", err)
 	}
 	if audio.Handle == "" || audio.Handle[1] != 'A' {
-		t.Fatalf("audios 内写入应自动获得音频句柄，实得 %q", audio.Handle)
+		t.Fatalf("multimedia 内写入应自动获得音频句柄，实得 %q", audio.Handle)
 	}
 
 	image, err := persistence.SaveFileEx("multimedia/tracked.png", persistence.SaveOptions{Overwrite: true}, bytes.NewReader([]byte("fake-png-bytes")))

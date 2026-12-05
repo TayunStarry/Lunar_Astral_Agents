@@ -4,7 +4,7 @@ package Storyboard
 //
 // 约定：
 //   - 朗读文本一律取本镜的原文片段（Original），而不是分镜叙事；
-//   - WAV 写入 audios/generated/<标题>/，与图片目录同名，幻灯片 HTML 用相对路径引用；
+//   - WAV 写入 multimedia/generated/<标题>/，与图片同目录，幻灯片 HTML 用相对路径引用；
 //   - 时长以 WAV 头的 data 长度 ÷ 每秒字节数为准，幻灯片展示时长直接用它。
 
 import (
