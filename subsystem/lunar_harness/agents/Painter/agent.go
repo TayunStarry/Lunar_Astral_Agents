@@ -142,15 +142,15 @@ func (s *session) bindReference(reference *Reference) error {
 	return nil
 }
 
-// prepareReference 生成参考图的视觉副本与引用；失败直接报错，禁止静默降级。
+// prepareReference 解析参考图的原始地址与像素尺寸；失败直接报错，禁止静默降级。
 //
-// 画幅尺寸取原图，视觉副本只用于喂给模型对照，不能拿缩影的尺寸推导出图。
+// 画幅尺寸优先取资源登记值，缺失时读取原图；模型侧缩放与叠印由原生媒体层完成。
 func (s *session) prepareReference(reference Reference, note string) (ReferenceState, error) {
 	label := referenceLabel(reference)
 	width, height := s.sourceSize(reference.Source)
 	visionWidth, visionHeight, err := s.env.VisionCopy(reference.Source, reference.Handle)
 	if err != nil {
-		return ReferenceState{}, fmt.Errorf("%s %s 视觉副本生成失败：%w", note, label, err)
+		return ReferenceState{}, fmt.Errorf("%s %s 参考图尺寸读取失败：%w", note, label, err)
 	}
 	if width <= 0 || height <= 0 {
 		width, height = visionWidth, visionHeight
@@ -229,6 +229,11 @@ func (s *session) rememberRuntimeArtwork(source, handle, note string) {
 }
 
 // setRuntimeImages 刷新绘制者的运行时画作消息；第一张是画面基准，其余为视觉对照。
+//
+// 参考图只携带原始地址，不携带句柄：句柄在文字标签里已经逐张列明，
+// 而原生媒体层会把句柄文字叠印进像素。绘制者的参考图是创作输入，
+// 叠印出来的白标签会混进画面判断，因此这条路径保持干净；
+// 图生图/放大取的是 image_tag 对应的原图字节，本来就不经过媒体层。
 func (s *session) setRuntimeImages(primary ReferenceState, extras []ReferenceState, note string) {
 	refs := make([]ReferenceState, 0, 1+len(extras))
 	refs = append(refs, primary)

@@ -75,13 +75,12 @@ func TestExplicitReferenceBlocksGroupPhoto(t *testing.T) {
 // TestLocalPathToRel 钉住运行时画作的路径归一化规则。
 func TestLocalPathToRel(t *testing.T) {
 	cases := map[string]string{
-		"/file/read/multimedia/images/a.png":                                "multimedia/images/a.png",
-		"D:\\data\\local_data\\multimedia\\images\\a.png":                   "multimedia/images/a.png",
-		"multimedia/images/a.png":                                           "multimedia/images/a.png",
-		"http://127.0.0.1:36789/file/read/multimedia/a.png":                 "multimedia/a.png",
-		"http://127.0.0.1:36789/file/miniature/multimedia/a.png?tag=@I.001": "multimedia/a.png",
-		"":             "",
-		"audios/a.mp3": "",
+		"/file/read/multimedia/images/a.png":                "multimedia/images/a.png",
+		"D:\\data\\local_data\\multimedia\\images\\a.png":   "multimedia/images/a.png",
+		"multimedia/images/a.png":                           "multimedia/images/a.png",
+		"http://127.0.0.1:36789/file/read/multimedia/a.png": "multimedia/a.png",
+		"":                "",
+		"documents/a.mp3": "",
 	}
 	for raw, want := range cases {
 		if got := localPathToRel(raw); got != want {
@@ -97,7 +96,7 @@ func TestBindReferenceFallsBackToRuntimeArtwork(t *testing.T) {
 	s.artwork = ReferenceState{
 		Image:  "multimedia/images/a.png",
 		Handle: "@I.001",
-		Vision: "http://127.0.0.1:36789/file/miniature/multimedia/images/a.png?tag=@I.001",
+		Vision: "http://127.0.0.1:36789/file/read/multimedia/images/a.png",
 		Width:  512,
 		Height: 512,
 	}
@@ -161,6 +160,11 @@ func TestBindReferenceMultiple(t *testing.T) {
 	if !strings.Contains(items[0].Text, "@I.003") || !strings.Contains(items[0].Text, "@I.004") ||
 		!strings.Contains(items[0].Text, "第一张是画面基准") || !strings.Contains(items[0].Text, "image_tag") {
 		t.Fatalf("运行时文本未说明参考图职责: %q", items[0].Text)
+	}
+	for _, item := range items[1:] {
+		if item.ImageURL == nil || item.ImageURL.Handle != "" {
+			t.Fatalf("绘制者参考图不得携带句柄（避免媒体层叠印）: %#v", item)
+		}
 	}
 }
 
@@ -238,10 +242,10 @@ func TestOnlyImageToolsExposeImageTag(t *testing.T) {
 	}
 }
 
-// TestSetRuntimeImages 钉住运行时消息的形态：文本带句柄，图片是视觉副本地址。
+// TestSetRuntimeImages 钉住运行时消息的形态：句柄写在文字里，图片不带句柄（不叠印）。
 func TestSetRuntimeImages(t *testing.T) {
 	s := &session{}
-	vision := "http://127.0.0.1:36789/file/miniature/multimedia/images/a.png?tag=@I.001"
+	vision := "http://127.0.0.1:36789/file/read/multimedia/images/a.png"
 	s.setRuntimeImages(ReferenceState{Handle: "@I.001", Vision: vision}, nil, "最新作品")
 
 	if len(s.runtime) != 1 {
@@ -256,5 +260,8 @@ func TestSetRuntimeImages(t *testing.T) {
 	}
 	if items[1].Type != "image_url" || items[1].ImageURL == nil || items[1].ImageURL.URL != vision {
 		t.Fatalf("运行时消息图片地址不符: %#v", items[1])
+	}
+	if items[1].ImageURL.Handle != "" {
+		t.Fatalf("绘制者的参考图不得携带句柄（媒体层会叠印进像素），实际 %q", items[1].ImageURL.Handle)
 	}
 }

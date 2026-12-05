@@ -25,13 +25,12 @@ func RegisterPainterImages(images []string) []string {
 	return canonical
 }
 
-// VisionCopy 生成视觉副本并返回像素宽高。
+// VisionCopy 返回参考图原始像素尺寸；缩图由原生媒体层在模型请求时完成。
 func (PainterHost) VisionCopy(relPath, tag string) (int, int, error) {
-	_, _, width, height, err := visionCopy(relPath, tag, 0)
-	return width, height, err
+	return visionCopy(relPath, tag)
 }
 
-// VisionReference 生成思维链消费的视觉读取引用。
+// VisionReference 生成人格回合消费的视觉读取引用。
 func (PainterHost) VisionReference(handle, blobPath string) string {
 	return visionReference(handle, blobPath)
 }

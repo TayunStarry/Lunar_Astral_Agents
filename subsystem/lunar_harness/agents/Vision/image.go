@@ -1,9 +1,8 @@
 package Vision
 
-// image.go 静态图片描述：通过视觉读取副本交给模型，结论写回资源目录
+// image.go 静态图片描述：原图地址交给引擎媒体层缩放与叠印，结论写回资源目录
 //
-// 图片进入模型的唯一形态是视觉读取管线产物（约束尺寸 + 句柄叠印副本），
-// 原图字节不出 Go 侧。
+// 图片进入模型时只携带原始资源 URL 与句柄，解码/缩放/叠印都在原生媒体层完成。
 
 import (
 	"strings"
@@ -14,10 +13,8 @@ import (
 
 // describeStaticImage 观看一张静态图片并返回描述
 func describeStaticImage(res resource.Resource, abs, question string) (string, error) {
-	uri, err := resourceVisionURI(res, abs)
-	if err != nil {
-		return "", err
-	}
+	uri := resourceVisionURI(res)
+	_ = abs
 	system := agentbase.PromptText("visionImageRole.md")
 	task := imageTask(question)
 	// 句柄写入任务前缀：同一张图换句柄时，请求文本与图片 token 都不会与上一轮完全一致，
@@ -31,7 +28,7 @@ func describeStaticImage(res resource.Resource, abs, question string) (string, e
 			Role: "user",
 			Content: []agentbase.ContentPart{
 				{Type: "text", Text: task},
-				{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: uri}},
+				{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: uri, Handle: res.Handle}},
 			},
 		},
 	}

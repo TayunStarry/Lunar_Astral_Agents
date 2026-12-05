@@ -15,9 +15,9 @@ import (
 type Env interface {
 	// PushImages 推送图片并返回规范化后的可查看地址
 	PushImages(images []string) []string
-	// VisionCopy 生成视觉副本并返回像素宽高
+	// VisionCopy 返回参考图原始像素宽高（模型侧缩放由原生媒体层完成）
 	VisionCopy(relPath, tag string) (width, height int, err error)
-	// VisionReference 生成思维链消费的视觉读取引用
+	// VisionReference 生成人格回合消费的视觉读取引用
 	VisionReference(handle, blobPath string) string
 	// ReadImageBytes 把来源地址解析为图片字节
 	ReadImageBytes(source string) ([]byte, error)

@@ -35,7 +35,9 @@ func CaptureAnnotated() ([]byte, error) {
 	return encodePNG(img), nil
 }
 
-// captureWindowRGBA 截取前台窗口并缩放到 768 上限尺寸的 RGBA 图，同时返回原始窗口宽高。
+// captureWindowRGBA 截取前台窗口原始尺寸的 RGBA 图，同时返回窗口宽高。
+//
+// 送模前的缩放由原生媒体层统一完成，这里不再预缩放。
 func captureWindowRGBA() (*image.RGBA, int, int, error) {
 	hwnd := win.GetForegroundWindow()
 	if hwnd == 0 {
@@ -49,7 +51,7 @@ func captureWindowRGBA() (*image.RGBA, int, int, error) {
 	if origW <= 0 || origH <= 0 {
 		return nil, 0, 0, fmt.Errorf("窗口尺寸无效: %dx%d", origW, origH)
 	}
-	return multimodal.ResizeToFit(img, 768, 768), origW, origH, nil
+	return img, origW, origH, nil
 }
 
 // encodePNG 将 RGBA 图像编码为 PNG 字节。

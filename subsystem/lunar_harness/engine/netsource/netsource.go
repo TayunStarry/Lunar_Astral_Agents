@@ -67,8 +67,6 @@ func trimReadRoute(p string) (string, bool) {
 	prefixes := []string{
 		LocalFileReadPrefix,
 		strings.TrimPrefix(LocalFileReadPrefix, "/"),
-		"/file/miniature/",
-		"file/miniature/",
 	}
 	for _, prefix := range prefixes {
 		if !strings.HasPrefix(p, prefix) {

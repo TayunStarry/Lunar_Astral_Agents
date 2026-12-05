@@ -16,7 +16,7 @@ func ToolCatalog() []agentinfo.Agent {
 	}
 	return []agentinfo.Agent{{
 		ID: "vision", Name: roleLabel,
-		Note:  "视觉理解智能体：完整持有图片 / 动图 / 视频的视觉副本、切片观看与描述回写管线。",
+		Note:  "视觉理解智能体：完整持有图片 / 动图 / 视频的原始资源引用、切片观看与描述回写管线。",
 		Tools: tools,
 	}}
 }

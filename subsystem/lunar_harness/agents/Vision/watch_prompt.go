@@ -28,7 +28,7 @@ func WatchTask(index, total int, slice multimodal.WatchSlice, context string) st
 		"{total}", strconv.Itoa(total),
 		"{start}", multimodal.FormatSeconds(slice.Start),
 		"{end}", multimodal.FormatSeconds(slice.End),
-		"{count}", strconv.Itoa(len(slice.Images)),
+		"{count}", "若干",
 		"{context}", context)
 }
 

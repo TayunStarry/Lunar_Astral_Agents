@@ -31,20 +31,3 @@ func TestSplitMediaSegments(t *testing.T) {
 	}
 }
 
-// TestPickSegments 长视频超上限时等距选片：覆盖首尾整段，而不是只看开头
-func TestPickSegments(t *testing.T) {
-	all := SplitMediaSegments(600, 0)
-	if len(all) != 10 {
-		t.Fatalf("600 秒应切成 10 片，实得 %d", len(all))
-	}
-	picked := pickSegments(all, 4)
-	if len(picked) != 4 {
-		t.Fatalf("应选出 4 片，实得 %d", len(picked))
-	}
-	if picked[0].Start != 0 || picked[3].End != 600 {
-		t.Fatalf("选片应覆盖首尾，实得 %+v", picked)
-	}
-	if short := pickSegments(all, 20); len(short) != len(all) {
-		t.Fatalf("未超上限时应原样返回，实得 %d", len(short))
-	}
-}

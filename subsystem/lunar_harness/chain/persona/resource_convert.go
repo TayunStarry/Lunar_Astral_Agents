@@ -4,7 +4,7 @@ package persona
 //
 // 入站多模态信封已在 prepareInboundMessages 中完成「声明校验 + 落盘 + 字节校验」，
 // 这里只处理清洗后的内部内容项：
-//   - 静态图 → 视觉缩影链接（句柄藏在 tag 参数里）；
+//   - 静态图 → 原始资源链接（句柄由内容项单独携带，模型侧缩放与叠印由引擎完成）；
 //   - 音频 → 句柄 + 转写文本；
 //   - 引用消息 → 引用快照文本；
 //   - 文本保持纯文本：URL 抽取由发送侧负责，接收侧不做任何猜测。
@@ -64,12 +64,24 @@ func convertResourceItem(item ContentItem) ContentItem {
 		if item.ImageURL == nil || strings.TrimSpace(item.ImageURL.URL) == "" {
 			return ContentItem{Type: ContentText, Text: ""}
 		}
-		// base64 模式下的视觉缩影没有 tag 参数：已是清洗产物且带句柄时原样保留，
-		// 避免二次转换把缩影再登记成另一个资源、导致近期与远期句柄不一致
-		if item.ResourceHandle != "" && strings.HasPrefix(strings.ToLower(strings.TrimSpace(item.ImageURL.URL)), "data:") {
+		// 已带服务端句柄的图片是清洗产物：URL 指向原始资源，句柄随内容项单独携带。
+		if item.ResourceHandle != "" {
+			if visionSourceMissing(item.ImageURL.URL) {
+				logger.Warn(lunarCoreModule, "[资源] 图片句柄 %s 的本体已被回收，本轮按读取失败处理: %s", item.ResourceHandle, item.ImageURL.URL)
+				return ContentItem{Type: ContentText, Text: imageFailureText(fmt.Errorf("图片本体已被配额回收，无法查看"))}
+			}
 			return item
 		}
 		return convertImageResource(item.ImageURL)
+	case ContentVideoURL:
+		if item.Video == nil || strings.TrimSpace(item.Video.URL) == "" {
+			return ContentItem{Type: ContentText, Text: ""}
+		}
+		if visionSourceMissing(item.Video.URL) {
+			logger.Warn(lunarCoreModule, "[资源] 视频句柄 %s 的本体已被回收，本轮按读取失败处理: %s", item.ResourceHandle, item.Video.URL)
+			return ContentItem{Type: ContentText, Text: mediaFailureText("视频", fmt.Errorf("视频本体已被配额回收，无法查看"))}
+		}
+		return item
 	case ContentAudioHandle:
 		if item.AudioHandle == nil {
 			return ContentItem{Type: ContentText, Text: ""}
@@ -82,18 +94,9 @@ func convertResourceItem(item ContentItem) ContentItem {
 	}
 }
 
-// convertImageResource 内部 image_url 只承载静态图：已带视觉句柄的原样保留，其余落盘为缩影
+// convertImageResource 内部 image_url 只承载静态图：无句柄时落盘登记并生成原始资源引用。
 func convertImageResource(payload *URLPayload) ContentItem {
 	source := resource.UpgradeCDNScheme(payload.URL)
-	if tag := handleFromVisionURL(source); tag != "" {
-		// 句柄引用可能早于配额回收：实体已被删除时按读取失败说明，
-		// 否则一条过期图片会让整个模型请求返回 404，整轮应答反复失败。
-		if visionSourceMissing(source) {
-			logger.Warn(lunarCoreModule, "[资源] 图片句柄 %s 的本体已被回收，本轮按读取失败处理: %s", tag, source)
-			return ContentItem{Type: ContentText, Text: imageFailureText(fmt.Errorf("图片本体已被配额回收，无法查看"))}
-		}
-		return ContentItem{Type: ContentImageURL, ImageURL: &URLPayload{URL: source}, ResourceHandle: tag}
-	}
 	name := imageNameFor(source, resource.KindImage, payload.MIME)
 	admitted, admitErr := admitImageSource(source, name, resource.KindImage)
 	if admitted == nil || admitted.Handle == "" || admitted.BlobPath == "" {
@@ -116,13 +119,17 @@ func convertImageResource(payload *URLPayload) ContentItem {
 	}
 }
 
-// imageFailureText 图片读取失败的模型可见说明：固定标注媒体种类为图片，并带上真实原因
-func imageFailureText(err error) string {
-	reason := "资源未能下载或不是可识别的图片"
+// mediaFailureText 媒体读取失败的模型可见说明：标注媒体种类并带上真实原因
+func mediaFailureText(label string, err error) string {
+	reason := "资源未能读取"
 	if err != nil && strings.TrimSpace(err.Error()) != "" {
 		reason = strings.TrimSpace(err.Error())
 	}
-	return "（图片读取失败：" + textutil.TruncateRunes(reason, 200) + "）"
+	return "（" + label + "读取失败：" + textutil.TruncateRunes(reason, 200) + "）"
+}
+
+func imageFailureText(err error) string {
+	return mediaFailureText("图片", err)
 }
 
 // urlHandleText 链接按显式声明登记句柄；kindHint 由调用方给出
@@ -177,7 +184,7 @@ func videoHandleText(source, origin string, replay bool) string {
 	return admitted.Handle
 }
 
-// audioHandleText 音频 → 落盘 audios + 转写文本 + @A 句柄
+// audioHandleText 音频 → 落盘 multimedia + 转写文本 + @A 句柄
 func audioHandleText(source, name, origin string) string {
 	if strings.TrimSpace(source) == "" {
 		return ""

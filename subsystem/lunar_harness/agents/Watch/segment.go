@@ -51,7 +51,7 @@ func WatchSegment(ctx context.Context, bvid string) (string, multimodal.MediaSeg
 		return "", multimodal.MediaSegment{}, err
 	}
 
-	desc, segment, err := Vision.WatchRandomSegment(localURL, "")
+	desc, segment, err := Vision.WatchRandomSegment(localURL, float64(video.Duration), "")
 	if err != nil {
 		return "", segment, fmt.Errorf("观看《%s》失败: %w", video.Title, err)
 	}

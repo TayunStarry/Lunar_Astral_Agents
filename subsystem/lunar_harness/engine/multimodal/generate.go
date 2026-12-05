@@ -4,7 +4,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/sound"
-	"LunarSubsystem/LunarHarness/internal/asciipath"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"bytes"
 	"encoding/base64"
@@ -46,16 +45,7 @@ func normalizeOutputSubdir(raw string) string {
 	if cleaned == "" || cleaned == "." || cleaned == ".." {
 		return ""
 	}
-	runes := []rune(cleaned)
-	if len(runes) > 60 {
-		cleaned = string(runes[:60])
-	}
-	cleaned = strings.TrimSpace(cleaned)
-	if cleaned == "" || asciipath.IsASCII(cleaned) {
-		return cleaned
-	}
-	// 子目录会参与落盘路径：含中文时改用路径 crc32 派生的稳定 ASCII 名。
-	return "sub-" + asciipath.HashTag(cleaned)
+	return strings.TrimSpace(cleaned)
 }
 
 // CreateGenerateTask 创建生成任务

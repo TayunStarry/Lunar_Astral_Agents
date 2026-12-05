@@ -34,6 +34,50 @@ func setupConvertTest(t *testing.T) {
 	}
 }
 
+// TestVideoItemRetained 视频清洗后必须保留原始读取地址与句柄，交由引擎自动抽帧。
+func TestVideoItemRetained(t *testing.T) {
+	setupConvertTest(t)
+	rel := "multimedia/inbox/test.mp4"
+	abs := filepath.Join(config.LocalDir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte("mp4"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	item := ContentItem{
+		Type: ContentVideoURL,
+		Video: &mediaobject.VideoPayload{
+			Ref: mediaobject.Ref{
+				Source: mediaobject.SourceClientUpload,
+				URL:    config.LocalBaseURL() + "/file/read/" + rel,
+			},
+		},
+		ResourceHandle: "@V.001",
+	}
+	converted := convertResourceItem(item)
+	if converted.Type != ContentVideoURL || converted.Video == nil {
+		t.Fatalf("视频内容项被丢弃: %#v", converted)
+	}
+	if converted.Video.URL != item.Video.URL || converted.ResourceHandle != "@V.001" {
+		t.Fatalf("视频地址或句柄被改写: %#v", converted)
+	}
+	raw, err := json.Marshal(converted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wire struct {
+		Type  string           `json:"type"`
+		Video *mediaobject.Ref `json:"video"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatal(err)
+	}
+	if wire.Type != "video" || wire.Video == nil || wire.Video.URL != item.Video.URL {
+		t.Fatalf("视频模型侧片段不合法: %s", raw)
+	}
+}
+
 // TestTextStaysPure 文本信封保持纯文本：URL 抽取由发送侧负责，接收侧不再猜测
 func TestTextStaysPure(t *testing.T) {
 	message := PostMessage{
@@ -278,7 +322,7 @@ func renderHandleForTest(t *testing.T, handle, ask string) string {
 // 只降级为文字说明；不能让整轮模型请求卡在视觉读取 404 上。
 func TestReclaimedImageReferenceDegrades(t *testing.T) {
 	setupConvertTest(t)
-	source := "http://127.0.0.1:1" + visionReadPath + "multimedia/gone.jpg?tag=@I.001"
+	source := "http://127.0.0.1:1" + fileReadPath + "multimedia/gone.jpg"
 	converted := ResourcesConversionHandle([]PostMessage{{
 		Role:    RoleUser,
 		Content: []ContentItem{{Type: ContentImageURL, ImageURL: &URLPayload{URL: source}, ResourceHandle: "@I.001"}},
@@ -305,7 +349,7 @@ func TestLiveImageReferenceKept(t *testing.T) {
 	if err := os.WriteFile(abs, []byte{0xff, 0xd8, 0xff, 0xd9}, 0o644); err != nil {
 		t.Fatalf("写入图片失败: %v", err)
 	}
-	source := "http://127.0.0.1:1" + visionReadPath + "multimedia/keep.jpg?tag=@I.002"
+	source := "http://127.0.0.1:1" + fileReadPath + "multimedia/keep.jpg"
 	converted := ResourcesConversionHandle([]PostMessage{{
 		Role:    RoleUser,
 		Content: []ContentItem{{Type: ContentImageURL, ImageURL: &URLPayload{URL: source}, ResourceHandle: "@I.002"}},

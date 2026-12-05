@@ -15,8 +15,8 @@ func TestImageRelOf(t *testing.T) {
 		"multimedia/images/a.png":                               "multimedia/images/a.png",
 		"http://127.0.0.1:36789/file/read/multimedia/a.png":     "multimedia/a.png",
 		"http://127.0.0.1:36789/file/read/multimedia/a.png?v=1": "multimedia/a.png",
-		"audios/a.mp3": "",
-		"":             "",
+		"documents/a.mp3":                                       "",
+		"":                                                      "",
 	}
 	for raw, want := range cases {
 		if got := imageRelOf(raw); got != want {

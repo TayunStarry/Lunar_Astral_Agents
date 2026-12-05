@@ -67,7 +67,7 @@ func BuildInstruction(req InstructionRequest) string {
 			b.WriteString(reference)
 			b.WriteString("\n")
 		}
-		b.WriteString("任务类型：图生图。参考图只以视觉副本随任务附上；" +
+		b.WriteString("任务类型：图生图。参考图以原始地址随任务附上；" +
 			"必须调用 image_to_image，并把主参考图的句柄填入 image_tag，后端会按句柄读取原图作为基座；" +
 			"参考图只能由该工具使用，不要改用 diffusion_generation 从零重画，也不要用 group_photo 代替。\n")
 		if change := strings.TrimSpace(req.Change); change != "" {

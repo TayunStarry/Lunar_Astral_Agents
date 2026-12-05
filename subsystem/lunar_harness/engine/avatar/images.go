@@ -8,9 +8,9 @@ package avatar
 // 映射里只有地址字符串，不持有句柄引用，因此头像图属于「无人使用」的一类。
 //
 // avatars/ 不在任何清理范围内，依据是：
-//   - 存储扫描（SyncStorageHandles）只遍历 StorageRoots：documents / audios /
-//     multimedia / unknown；
-//   - GC 表 2 只登记 multimedia 根图片视频与 audios 根音频（gcTrackablePath）；
+//   - 存储扫描（SyncStorageHandles）只遍历 StorageRoots：documents / multimedia /
+//     unknown；
+//   - GC 表 2 只登记 multimedia 根的媒体（gcTrackablePath）；
 //   - 配额回收只处理 url_master 里已绑定句柄的资源，avatars/ 不登记句柄。
 //
 // 因此这里只在写入映射时把内容仓库地址复制进 avatars/ 并改写地址。

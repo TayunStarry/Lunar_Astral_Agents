@@ -119,10 +119,11 @@ func (s *session) captureScreen(args map[string]any) (string, *shot) {
 	if err != nil {
 		return "截图失败：" + err.Error(), nil
 	}
-	frames, err := multimodal.ResizeImage(result.Image)
-	if err != nil || len(frames) == 0 {
-		return "截图失败：未获取到图像数据", nil
+	frame, err := multimodal.CaptureFrame(result)
+	if err != nil {
+		return "截图失败：" + err.Error(), nil
 	}
+	frames := []map[string]any{frame}
 	urls := make([]string, 0, len(frames))
 	for index, frame := range frames {
 		url := s.persistShot(frame, index)

@@ -3,6 +3,7 @@ package multimodal
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"strings"
@@ -116,6 +117,27 @@ func Capture(req CaptureRequest) (CaptureResult, error) {
 		DisplayIndex: displayIdx,
 		WindowTitle:  windowTitle,
 		WindowHandle: windowHandle,
+	}, nil
+}
+
+// CaptureFrame 把一次截图结果转成工具侧帧描述。
+//
+// 这里不做缩放、不转格式：截图字节原样落盘/附带，模型送模前的缩放由原生媒体层完成。
+func CaptureFrame(result CaptureResult) (map[string]any, error) {
+	if len(result.Image) == 0 {
+		return nil, fmt.Errorf("截图数据为空")
+	}
+	contentType := result.ContentType
+	if contentType == "" {
+		contentType = getContentType(result.Format)
+	}
+	payload := base64.StdEncoding.EncodeToString(result.Image)
+	return map[string]any{
+		"image":  result.Image,
+		"base64": "data:" + contentType + ";base64," + payload,
+		"format": normalizeFormat(result.Format),
+		"width":  result.Width,
+		"height": result.Height,
 	}, nil
 }
 

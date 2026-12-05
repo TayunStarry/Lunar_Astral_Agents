@@ -2,9 +2,7 @@ package persona
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"image"
 	_ "image/gif"
@@ -13,108 +11,38 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/netsource"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
 
-var (
-	visionTagPattern = regexp.MustCompile(`^@[A-Z]\.\d{3,}$`)
-	visionImageExts  = map[string]bool{
-		".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".bmp": true,
-		".tif": true, ".tiff": true, ".heic": true, ".heif": true, ".avif": true, ".ico": true,
-	}
-)
-
-// visionReadBlob 取思维链消费副本：缩放到约束尺寸、叠印句柄、按内容寻址缓存
-func visionReadBlob(relPath, tag string, side int) ([]byte, string, error) {
-	if side <= 0 {
-		side = config.VisionMaxSide
-	}
-	clean := filepath.ToSlash(filepath.Clean(relPath))
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || filepath.IsAbs(clean) {
-		return nil, "", fmt.Errorf("非法路径: %s", relPath)
-	}
-	if !strings.HasPrefix(clean, "multimedia/") {
-		return nil, "", fmt.Errorf("视觉读取仅允许 multimedia/ 下的文件: %s", relPath)
-	}
-	if !visionImageExts[strings.ToLower(filepath.Ext(clean))] {
-		return nil, "", fmt.Errorf("视觉读取仅允许图片类文件: %s", relPath)
-	}
-	if !visionTagPattern.MatchString(tag) {
-		tag = ""
-	}
-	if err := resource.EnsureReady(); err != nil {
-		return nil, "", fmt.Errorf("资源目录初始化失败: %w", err)
-	}
-	contentHash := ""
-	sourceURL := resource.FileReadURL(clean)
-	if entry, ok := resource.ForPath(clean); ok {
-		if tag == "" {
-			tag = entry.Handle
-		}
-		if strings.TrimSpace(entry.URL) != "" {
-			sourceURL = entry.URL
-		}
-		contentHash = entry.ContentHash
-	}
-	if contentHash == "" {
-		sum := sha256.Sum256([]byte(sourceURL))
-		contentHash = hex.EncodeToString(sum[:8])
-	}
-	cacheRel := config.CacheDirName + "/" + config.CacheVisionDirName + "/" + multimodal.VisionCacheFile(contentHash, side, tag)
-	data, mime, cached, err := multimodal.VisionTransform(
-		filepath.Join(config.LocalDir, clean),
-		filepath.Join(config.LocalDir, cacheRel),
-		side, tag,
-	)
+// visionCopy 返回图片原始像素尺寸。
+//
+// 模型侧的缩放、压白底与句柄叠印统一由原生媒体层完成，这里不再生成第二份副本。
+func visionCopy(relPath, tag string) (width, height int, err error) {
+	_ = tag
+	data, err := resolveImageBytes(fileReadPath + relPath)
 	if err != nil {
-		return nil, "", err
+		return 0, 0, err
 	}
-	if cached {
-		resource.VisionCacheTouch(sourceURL, side, tag)
-		return data, mime, nil
+	cfg, _, decodeErr := image.DecodeConfig(bytes.NewReader(data))
+	if decodeErr != nil {
+		return 0, 0, fmt.Errorf("读取图片尺寸失败: %w", decodeErr)
 	}
-	_ = resource.VisionCachePut(resource.VisionCacheEntry{
-		SourceURL: sourceURL,
-		Side:      side,
-		Tag:       tag,
-		CachePath: cacheRel,
-		Bytes:     int64(len(data)),
-	})
-	_, _ = resource.VisionCacheEvict(int64(config.VisionCacheCapMB) << 20)
-	return data, mime, nil
+	return cfg.Width, cfg.Height, nil
 }
 
-// VisionReadBlob 对外暴露视觉读取副本（HTTP 端点使用）
-func VisionReadBlob(relPath, tag string, side int) ([]byte, string, error) {
-	return visionReadBlob(relPath, tag, side)
-}
-
-// visionCopy 取副本并返回像素尺寸
-func visionCopy(relPath, tag string, side int) (data []byte, mime string, width, height int, err error) {
-	data, mime, err = visionReadBlob(relPath, tag, side)
-	if err != nil {
-		return nil, "", 0, 0, err
-	}
-	if cfg, _, decodeErr := image.DecodeConfig(bytes.NewReader(data)); decodeErr == nil {
-		width, height = cfg.Width, cfg.Height
-	}
-	return data, mime, width, height, nil
-}
-
-// visionReference 生成图片的思维链消费引用
+// visionReference 生成图片的人格回合消费引用：原始资源 URL，句柄由 ResourceHandle 单独携带。
 func visionReference(handle, blobPath string) string {
-	if config.ImageInputMode == "base64" {
-		if data, mime, _, _, err := visionCopy(blobPath, handle, 0); err == nil {
-			return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
-		}
-	}
-	return config.LocalBaseURL() + visionReadPath + blobPath + "?tag=" + url.QueryEscape(handle)
+	_ = handle
+	return config.LocalBaseURL() + fileReadPath + blobPath
+}
+
+// isFileReadReference 判断地址是否为本机原图读取引用。
+func isFileReadReference(source string) bool {
+	return strings.HasPrefix(strings.TrimSpace(source), config.LocalBaseURL()+fileReadPath)
 }
 
 // visionSourceMissing 视觉读取地址指向的本体是否已被回收。
@@ -131,10 +59,10 @@ func visionSourceMissing(source string) bool {
 	if err != nil {
 		return false
 	}
-	if !strings.HasPrefix(parsed.Path, visionReadPath) {
+	if !strings.HasPrefix(parsed.Path, fileReadPath) {
 		return false
 	}
-	rel := strings.TrimPrefix(parsed.Path, visionReadPath)
+	rel := strings.TrimPrefix(parsed.Path, fileReadPath)
 	if rel == "" || !strings.HasPrefix(rel, "multimedia/") {
 		return false
 	}
@@ -156,11 +84,8 @@ func resolveImageBytes(source string) ([]byte, error) {
 		return base64.StdEncoding.DecodeString(source[marker+len("base64,"):])
 	}
 	rel := source
-	for _, prefix := range []string{"/file/read/", "/file/miniature/"} {
-		if strings.HasPrefix(rel, prefix) {
-			rel = strings.TrimPrefix(rel, prefix)
-			break
-		}
+	if strings.HasPrefix(rel, fileReadPath) {
+		rel = strings.TrimPrefix(rel, fileReadPath)
 	}
 	if cut := strings.IndexAny(rel, "?#"); cut >= 0 {
 		rel = rel[:cut]

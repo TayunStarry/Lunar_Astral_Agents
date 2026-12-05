@@ -1,16 +1,11 @@
 package persona
 
 import (
-	"net/url"
-	"regexp"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
-
-// 视觉读取 URL 的句柄参数
-var tagParamRegex = regexp.MustCompile(`[?&]tag=([^&]+)`)
 
 // imageNameFor 由统一分类入口给出图片文件名：类型与扩展名都不在消费侧按来源猜。
 //
@@ -33,20 +28,4 @@ func imageNameFor(source, kindHint, mimeType string) string {
 	}
 	classified := resource.Classify(in)
 	return "image" + classified.Ext
-}
-
-// handleFromVisionURL 从视觉读取 URL 的 tag 参数解析句柄
-func handleFromVisionURL(source string) string {
-	match := tagParamRegex.FindStringSubmatch(source)
-	if match == nil {
-		return ""
-	}
-	tag := match[1]
-	if decoded, err := url.QueryUnescape(tag); err == nil {
-		tag = decoded
-	}
-	if !visionTagPattern.MatchString(tag) {
-		return ""
-	}
-	return tag
 }

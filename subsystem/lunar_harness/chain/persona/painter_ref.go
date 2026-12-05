@@ -26,7 +26,7 @@ type painterRef struct {
 }
 
 // imagePathRegexp 从文档片段里兜底提取本机图片路径。
-var imagePathRegexp = regexp.MustCompile(`(?i)(?:/file/(?:read|miniature)/)?multimedia/[^\s"'()\[\]<>]+\.(?:png|jpe?g|webp|gif|bmp)`)
+var imagePathRegexp = regexp.MustCompile(`(?i)(?:/file/read/)?multimedia/[^\s"'()\[\]<>]+\.(?:png|jpe?g|webp|gif|bmp)`)
 
 // PainterReferences 解析创作链传入的参考资源列表。
 //

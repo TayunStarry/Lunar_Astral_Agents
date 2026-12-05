@@ -101,7 +101,7 @@ func ingestEnvelope(item ContentItem) (ContentItem, string, error) {
 	case mediaobject.EnvelopeImageAnimated:
 		return admitImageEnvelope(ref, resource.KindAnimated)
 	case mediaobject.EnvelopeVideo:
-		return admitStoredEnvelope(ref, resource.KindVideo)
+		return admitVideoEnvelope(ref)
 	case mediaobject.EnvelopeFile:
 		return admitStoredEnvelope(ref, resource.KindDocument)
 	case mediaobject.EnvelopeAudio:
@@ -113,7 +113,7 @@ func ingestEnvelope(item ContentItem) (ContentItem, string, error) {
 	}
 }
 
-// admitImageEnvelope 静态图 → 视觉缩影；动图 → G 句柄文本
+// admitImageEnvelope 静态图 → 原始资源引用；动图 → G 句柄文本
 func admitImageEnvelope(ref *mediaobject.Ref, kindCode string) (ContentItem, string, error) {
 	admitted, err := admitEnvelopeSource(ref, kindCode)
 	if err != nil {
@@ -133,7 +133,30 @@ func admitImageEnvelope(ref *mediaobject.Ref, kindCode string) (ContentItem, str
 	}, "", nil
 }
 
-// admitStoredEnvelope 视频 / 文件：落盘 + 字节校验 → 句柄文本
+// admitVideoEnvelope 视频：落盘 + 字节校验 → 原始资源 URL + 句柄。
+// 抽帧尺寸/数量/帧率由引擎媒体层按视频时长自动定档。
+func admitVideoEnvelope(ref *mediaobject.Ref) (ContentItem, string, error) {
+	admitted, err := admitEnvelopeSource(ref, resource.KindVideo)
+	if err != nil {
+		return ContentItem{}, "", err
+	}
+	if err := resource.VerifyStored(resource.KindVideo, resource.AbsPathOfBlob(admitted.BlobPath), ref.MIME); err != nil {
+		dropAdmitted(admitted)
+		return ContentItem{}, "", err
+	}
+	return ContentItem{
+		Type: ContentVideoURL,
+		Video: &mediaobject.VideoPayload{
+			Ref: mediaobject.Ref{
+				Source: ref.Source,
+				URL:    visionReference(admitted.Handle, admitted.BlobPath),
+			},
+		},
+		ResourceHandle: admitted.Handle,
+	}, "", nil
+}
+
+// admitStoredEnvelope 文件：落盘 + 字节校验 → 句柄文本
 func admitStoredEnvelope(ref *mediaobject.Ref, kindCode string) (ContentItem, string, error) {
 	admitted, err := admitEnvelopeSource(ref, kindCode)
 	if err != nil {
@@ -146,7 +169,7 @@ func admitStoredEnvelope(ref *mediaobject.Ref, kindCode string) (ContentItem, st
 	return textItem(admitted.Handle), "", nil
 }
 
-// admitAudioEnvelope 音频：落盘 audios → 转写 → A 句柄
+// admitAudioEnvelope 音频：落盘 multimedia → 转写 → A 句柄
 func admitAudioEnvelope(ref *mediaobject.Ref) (ContentItem, string, error) {
 	source := ref.Reference()
 	name := envelopeFileName(ref, ".mp3")
@@ -288,7 +311,7 @@ func isInboundEnvelope(contentType string) bool {
 
 // legacyInboundEnvelope 旧信封拦截：发送侧必须改用专用信封字段。
 //
-// 唯一放行的是服务端自己生成的视觉缩影：ResourceHandle 的 json tag 为 "-"，
+// 唯一放行的是服务端自己生成的资源引用：ResourceHandle 的 json tag 为 "-"，
 // 根本不参与 JSON 编解码，发送侧无法伪造。data URI、/file/read/ 路径与裸网络
 // image_url 一律无效，避免「旧信封仍能走通」的第二套协议。
 func legacyInboundEnvelope(item ContentItem) (string, bool) {

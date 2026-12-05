@@ -231,7 +231,6 @@ func isLocalReadRoute(raw string) bool {
 	value := strings.ToLower(strings.TrimSpace(raw))
 	for _, prefix := range []string{
 		"/file/read/", "file/read/",
-		"/file/miniature/", "file/miniature/",
 	} {
 		if strings.HasPrefix(value, prefix) {
 			return true
