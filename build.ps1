@@ -127,6 +127,15 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
     Write-Info "构建版本: $buildVersion"
 
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness" -ExtraArgs @{ Version = $buildVersion }
+
+    # 媒体层随包 FFmpeg（LGPL，独立子进程）：由 lunar_harness 的引擎构建阶段部署。
+    $ffmpeg = Join-Path $ScriptRoot "local_data\engine\ffmpeg\ffmpeg.exe"
+    if (Test-Path $ffmpeg) {
+        Write-Ok "媒体后端 FFmpeg: $ffmpeg"
+    } else {
+        Write-Warn "未找到随包 FFmpeg（$ffmpeg）；运行期将回落到 PATH，缺 ffmpeg 时音视频输入不可用"
+    }
+
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"

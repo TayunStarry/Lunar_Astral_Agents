@@ -58,6 +58,7 @@ status.json
 local_data/multimedia/
 local_data/documents/
 local_data/models/
+local_data/bench/
 local_data/cache/
 local_data/avatars/
 local_data/database/
@@ -197,10 +198,13 @@ logs/
 # 月枢统一推理架构（Selenode Unified Inference Runtime）的唯一构建根：
 # ggml / 核心 / 图像 / QwenTTS / OmniVoice / GPT-SoVITS 都在这一个目录下产出。
 subsystem/lunar_harness/engine/selenode/build/
-# 第三方推理源码不入库（体积约 300MB，按 engine/selenode/build_*.ps1 与
-# 对应 README 中的拉取步骤获取；仓库只保留本项目自己的封装与补丁）。
+# 随包分发的 LGPL FFmpeg（build_ffmpeg.ps1 生成的部署产物，不入库）
+local_data/engine/ffmpeg/
+# 真正的上游推理源码不入库（ggml / libwebp / stable-diffusion.cpp，体积约 300MB，
+# 按 engine/selenode/build_*.ps1 与对应 README 中的拉取步骤获取；仓库只保留本项目自己的封装与补丁）。
 subsystem/lunar_harness/engine/selenode/cpp/third_party/
-# 第三方推理子项目（llama.cpp / stable-diffusion.cpp / ggml）：
+# jinja / httplib / nlohmann / stb 已上移到 cpp/ 顶层，作为项目自身源码入库。
+# 上游推理子项目（stable-diffusion.cpp / ggml / libwebp）：
 # 只提交源码与补丁，编译产物、IDE 工程与生成文件一律忽略。
 subsystem/lunar_harness/engine/selenode/cpp/third_party/**/build/
 subsystem/lunar_harness/engine/selenode/cpp/third_party/**/build_*/

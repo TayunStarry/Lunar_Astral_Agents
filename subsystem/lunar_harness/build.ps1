@@ -21,7 +21,7 @@ param(
     [ValidateSet("amd64", "arm64")]
     [string]$TargetArch = "amd64",
 
-    # 强制重建统一推理引擎的全部原生库（共享 ggml、核心、图像、QwenTTS、OmniVoiceTTS、MiniMax Music、歌词对齐/人声分离、GPT-SoVITS）
+    # 强制重建统一推理引擎的全部原生库（推理内核、主库、ORT 侧车）
     [switch]$WithEngine,
 
     # 跳过统一推理引擎原生库构建
@@ -86,11 +86,10 @@ function Stop-RunningCore {
 }
 
 # ---------- 统一推理引擎原生库构建 ----------
-# 共享 ggml、核心、图像、语音、音乐、歌词对齐/人声分离与 GPT-SoVITS 库是同一套原生推理框架，
-# 必须作为整体维护：共享 ggml 先行构建，GGML 体系的库都链接它；-WithEngine 一次性重建全部，
-# -SkipEngine 一次性跳过。单个库的增量构建仍可单独运行 engine\selenode\build_*.ps1。
-# 音乐（DLL5）、歌词对齐/人声分离（DLL6）与 GPT-SoVITS（DLL9）在运行期按 DLL 是否存在决定
-# 能力开关，构建失败时只告警继续，不阻断整体构建；DLL6 与 DLL9 共用 build\onnxruntime 开发包。
+# 全部分支（文本 / 图像 / 语音 / 音乐 / 对齐）收敛为单主库 selenode_runtime.dll，
+# 只有 ONNX Runtime 的 Spleeter 在侧车 selenode_runtime_ort.dll。
+# -WithEngine 一次性重建，-SkipEngine 一次性跳过；build_next.ps1 同时产出两个 DLL。
+# ORT 侧车缺少开发包时不产出，运行期只是人声分离不可用。
 function Invoke-EngineBuild {
     if ($WithEngine -and $SkipEngine) {
         throw "-WithEngine 与 -SkipEngine 不能同时使用"
@@ -106,16 +105,9 @@ function Invoke-EngineBuild {
     $engineDir = Join-Path $ScriptDir "engine\selenode"
     $distDir = Join-Path $repoRoot "local_data\engine"
     $components = @(
-        @{ Name = "共享 ggml"; Script = "build_ggml.ps1"; Output = (Join-Path $engineDir "build\ggml\dist\lib\ggml.lib") },
-        @{ Name = "推理引擎核心库"; Script = "build_selenode.ps1"; Output = (Join-Path $distDir "selenode_runtime_1.dll") },
-        @{ Name = "图像引擎库"; Script = "build_image.ps1"; Output = (Join-Path $distDir "selenode_runtime_2.dll") },
-        @{ Name = "QwenTTS 引擎库"; Script = "build_qwen_tts.ps1"; Output = (Join-Path $distDir "selenode_runtime_3.dll") },
-        @{ Name = "OmniVoice 引擎库"; Script = "build_omnivoice_tts.ps1"; Output = (Join-Path $distDir "selenode_runtime_4.dll") },
-        @{ Name = "MiniMax Music 引擎库"; Script = "build_minimax_music.ps1"; Output = (Join-Path $distDir "selenode_runtime_5.dll"); Optional = $true },
-        # 歌词强制对齐 + 人声分离：对齐链接共享 ggml（CPU），分离链接 ONNX Runtime
-        @{ Name = "歌词对齐/人声分离库"; Script = "build_aligner.ps1"; Output = (Join-Path $distDir "selenode_runtime_6.dll"); Optional = $true },
-        # GPT-SoVITS 走 ONNX Runtime（不链接共享 ggml），依赖 ONNX 开发包、Rust 工具链与上游子模块
-        @{ Name = "GPT-SoVITS 引擎库"; Script = "build_gpt_sovits.ps1"; Output = (Join-Path $distDir "selenode_runtime_9.dll"); Optional = $true }
+        @{ Name = "媒体后端 FFmpeg（LGPL）"; Script = "build_ffmpeg.ps1"; Output = (Join-Path $distDir "ffmpeg\ffmpeg.exe") },
+        @{ Name = "推理内核（core + CPU + CUDA）"; Script = "build_kernel.ps1"; Output = (Join-Path $engineDir "build\kernel\dist\lib\selenode_kernel.lib") },
+        @{ Name = "统一推理引擎（主库 + ORT 侧车）"; Script = "build_next.ps1"; Output = (Join-Path $distDir "selenode_runtime.dll") }
     )
 
     foreach ($component in $components) {
@@ -134,7 +126,7 @@ function Invoke-EngineBuild {
         if ($WithEngine) { $argList += '-Clean' }
         & powershell.exe @argList
         if ($LASTEXITCODE -ne 0) {
-            # 可选库（音乐、歌词对齐、GPT-SoVITS）缺失时只是对应能力在运行期不可用，不阻断整体构建
+            # 可选组件（如人声分离的 ORT 侧车）构建失败只让对应能力在运行期不可用，不阻断整体构建
             if ($component.Optional) {
                 Write-Warn "跳过 $($component.Name)：构建未通过 (exit code: $LASTEXITCODE)，运行期将禁用对应能力"
                 continue
