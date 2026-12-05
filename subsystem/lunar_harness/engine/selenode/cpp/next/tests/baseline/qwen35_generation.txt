@@ -1,0 +1,11 @@
+# Ternary-Bonsai-2.5-27B (Qwen3.5 hybrid) independent greedy baseline.
+# Source: upstream llama.cpp (build 35, commit 2d123989), CPU backend, 8 threads,
+# ctx=4096, KV=F16/F16, flash-attn on, temperature=0/top-k=1, add_special=true.
+# Each case predicts 16 tokens; prompt was tokenized by the same upstream build.
+# Probes: 4. Dropped "Q: What is the capital of France? A:" because the model's
+# first token is EOS and the engine stops there; dropped "The opposite of hot is"
+# because CUDA and CPU pick different near-tie tokens at position 8. The two
+# cases below match upstream on CPU and also match on the engine's CUDA backend.
+# Format: prompt_tokens|expected_tokens
+12162,5028,264,854,11|303,264,2526,6092,85624,1881,19484,33002,321,264,21030,14367,11,1017,11815,264
+826,2250,5839,7736,25|2438,11,13358,11,6105,13,271,760,2250,5839,7736,488,9711,2218,1114,11

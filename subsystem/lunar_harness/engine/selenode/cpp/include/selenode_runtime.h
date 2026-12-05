@@ -55,10 +55,9 @@ HT_API int32_t ht_init(const char * cfg_json);
 HT_API void    ht_shutdown(void);
 HT_API void    ht_set_log_callback(ht_stream_cb cb, void * user);
 
-/* 后端探测结果：启动时按 CUDA → Vulkan → CPU 选定唯一 GPU 后端。
-   out_json: {selected:"cuda"|"vulkan"|"cpu", gpu:bool,
-              cuda:{available,count,devices:[{name,description,memory_free_mib,memory_total_mib}]},
-              vulkan:{...}}
+/* 后端探测结果：本引擎只有 CPU 与 CUDA 两个后端，有 CUDA 设备时选 CUDA，否则落 CPU。
+   out_json: {selected:"cuda"|"cpu", gpu:bool,
+              cuda:{available,count,devices:[{name,description,memory_free_mib,memory_total_mib}]}}
    由 ht_free_string 释放。 */
 HT_API int32_t ht_backend_info(char ** out_json);
 
@@ -83,24 +82,42 @@ HT_API int32_t ht_embedding(ht_handle * h, const char * req_json, char ** out_js
 HT_API int32_t ht_transcribe(ht_handle * h, const char * req_json, char ** out_json);
 HT_API int32_t ht_tokenize(ht_handle * h, const char * text, char ** out_json);
 
+/* 媒体音频：任意音视频来源（URL / 本地路径 / data URI）转 16kHz 单声道 WAV，
+   结果以 base64 文本返回，由 ht_free_string 释放。 */
+HT_API int32_t ht_media_audio_wav(const char * source, char ** out_wav_b64);
+
+/* 片段音频：来源可以是带音轨的视频容器，只取 [start_ms, end_ms) 这一段
+   （end_ms <= start_ms 表示整段），同样返回 16kHz 单声道 WAV 的 base64 文本。
+   时间用毫秒整数而不是 double：Windows x64 的浮点参数走 XMM 寄存器，
+   Go 侧按整数寄存器透传的调用约定拿不到。 */
+HT_API int32_t ht_media_audio_window(const char * source, int64_t start_ms, int64_t end_ms,
+                                     char ** out_wav_b64);
+
+/* 媒体探测：只读文件头/容器信息，不做内容提取。
+   out_json（由 ht_free_string 释放）：
+   {"kind":"image|animated|video|audio|file",
+    "mime":"image/png","container":"png","codec":"png",
+    "width":160,"height":120,"duration_ms":1000,"frame_count":5,"bytes":1024,
+    "content_hash":0}
+   非媒体文件 kind=file，只有 mime 与 bytes 有值。 */
+HT_API int32_t ht_media_probe(const char * source, char ** out_json);
+
 /* 原始 token 补全：不经聊天模板与文本解码，直接返回采样到的词表 id。
    req_json: {prompt, max_tokens|n_predict, temperature, top_p, top_k, min_p,
               repeat_penalty, presence_penalty, seed, stop}
    out_json: {tokens:[id...], count, stop} */
 HT_API int32_t ht_token_completion(ht_handle * h, const char * req_json, char ** out_json);
 
-/* 图像生成（selenode_runtime_2.dll） */
+/* 图像生成（主库 selenode_runtime.dll） */
 HT_API int32_t ht_image_generate(ht_handle * h, const char * req_json, ht_stream_cb cb,
                                  uint32_t ctx_id, void * user, char ** out_json);
 HT_API int32_t ht_image_upscale(ht_handle * h, const char * req_json, char ** out_json);
 
-/* 语音合成（selenode_runtime_3.dll = Qwen3-TTS，selenode_runtime_4.dll = OmniVoice，
- *          selenode_runtime_9.dll = GPT-SoVITS-cpp / ONNX Runtime）
+/* 语音合成（主库 selenode_runtime.dll）
  *
  * 装载参数 req_json（ht_load_model）：
- *   {"engine":"qwen"|"omnivoice"|"gpt_sovits","model_dir":"...","model":"...","codec":"...",
- *    "resources":"...","voice_design":false,"threads":8}
- *   gpt_sovits 的 model 为 config.json 文件名，resources 为 G2P 资源目录（res/）。
+ *   {"kind":"tts","engine":"qwen"|"omnivoice","model_dir":"...","model":"...","codec":"...",
+ *    "voice_design":false,"threads":8}
  *
  * 合成请求 req_json（ht_speech_synthesize）：
  *   {"text":"...","lang":"zh","instruct":"...","temperature":0.8,"top_k":50,
@@ -118,10 +135,9 @@ HT_API int32_t ht_speech_synthesize(ht_handle * h, const char * req_json, char *
 HT_API int32_t ht_speech_languages(ht_handle * h, char ** out_json);
 HT_API int32_t ht_speech_version(ht_handle * h, char ** out_json);
 
-/* 音乐生成（selenode_runtime_5.dll = minimaxmusic.cpp / MiniMax Music 3 / GGML）
+/* 音乐生成（主库 selenode_runtime.dll = minimaxmusic.cpp / MiniMax Music 3 / SN）
  *
- * 宿主槽位与 1/2 号库相同：gpu_generate（与主推理、图像、其它音乐模型互斥），
- * 因此音乐库与核心库共享同一份 ggml，切换时由调度器先卸载前者。
+ * 宿主槽位与图像/主推理相同：gpu_generate（互斥），共享同一份 sn。
  *
  * 装载参数 req_json（ht_load_model）：
  *   {"engine":"minimax_music3","model_dir":"...",
@@ -150,6 +166,19 @@ HT_API int32_t ht_speech_version(ht_handle * h, char ** out_json);
  */
 HT_API int32_t ht_music_generate(ht_handle * h, const char * req_json, ht_stream_cb cb,
                                  uint32_t ctx_id, void * user, char ** out_json);
+
+/* 歌词强制对齐（主库 selenode_runtime.dll，SN）
+ * 装载参数：{"kind":"align","model_path":"..."}
+ * 请求：{"text":"...","audio_b64":"..."} 或 {"text":"...","audio_path":"...",
+ *       "start_sec":0,"duration_sec":0}
+ * 结果：{"words":[{"w","s","e"}...],"total_ms":N} */
+HT_API int32_t ht_align(ht_handle * h, const char * req_json, char ** out_json);
+
+/* 人声分离（ORT 侧车 selenode_runtime_ort.dll，ONNX Runtime）
+ * 装载参数：{"kind":"separate","vocals":"...","accompaniment":"...","threads":4}
+ * 请求：{"audio_path":"..."}
+ * 结果：{"sample_rate":16000,"n_samples":N,"samples_b64":"..."} */
+HT_API int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json);
 
 #ifdef __cplusplus
 }
