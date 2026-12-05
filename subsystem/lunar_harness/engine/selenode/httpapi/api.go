@@ -32,7 +32,7 @@ const (
 	maxBodyBytes = 32 << 20
 )
 
-// PrepareMessagesFunc 入站消息信封预处理（装配层注入 chain/thinking）。
+// PrepareMessagesFunc 入站消息信封预处理（装配层注入 chain/persona）。
 // 含多模态内容时把 messages 走一遍「声明校验 → 落盘 → 清洗」，
 // 避免 /agent 成为绕过信封协议的后门。未注入时按原样透传。
 var PrepareMessagesFunc func(messages json.RawMessage) (json.RawMessage, error)

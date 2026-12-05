@@ -19,7 +19,7 @@ func TestSelenodeBenchIdleUnload(t *testing.T) {
 	if os.Getenv("HT_IDLE") != "1" {
 		t.Skip("未设置 HT_IDLE=1")
 	}
-	root, _ := filepath.Abs("../../../../..")
+	root := repoRoot(t)
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestSelenodeBenchIdleUnload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Init(idlePath, filepath.Join(root, "local_data/engine/selenode_runtime_1.dll")); err != nil {
+	if err := Init(idlePath, filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer Shutdown()

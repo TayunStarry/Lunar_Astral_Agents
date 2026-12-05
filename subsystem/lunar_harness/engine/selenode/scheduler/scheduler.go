@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	hconfig "LunarSubsystem/LunarHarness/engine/selenode/config"
 	"LunarSubsystem/LunarHarness/engine/selenode/native"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
 // schedulerModule 日志模块名（控制台按模块过滤）。
@@ -47,24 +47,21 @@ type slot struct {
 
 // Scheduler 原生多模型调度器。
 type Scheduler struct {
-	lib      *native.Library
-	imageLib *native.Library
-	musicLib *native.Library
-	alignLib *native.Library
-	ttsLibs  map[string]*native.Library
-	models   map[string]hconfig.Model
+	lib    *native.Library
+	ortLib *native.Library
+	models map[string]hconfig.Model
 
 	slotsMu sync.Mutex
 	slots   map[string]*slot
+	// idleDone 在空闲卸载协程退出后关闭；Shutdown 先关 stop 再等它，
+	// 避免释放原生库后协程还在调用 UnloadModel。
+	idleDone chan struct{}
 }
 
 // New 创建调度器（lib 可为 nil，此时所有装载会返回明确错误）。
-// ttsLibs 按 engine 名（qwen/omnivoice/gpt_sovits）索引语音原生库；
-// musicLib 是 minimaxmusic.cpp（selenode_runtime_5），与图像库一样承载
-// gpu_generate 槽位的模型，靠槽位锁与主推理互斥。
-// alignLib 是 selenode_runtime_6，承载 cpu_align / cpu_separate 槽位的模型。
-func New(f *hconfig.File, lib, imageLib, musicLib, alignLib *native.Library,
-	ttsLibs map[string]*native.Library) (*Scheduler, error) {
+// 全部推理能力（文本 / 图像 / 语音 / 音乐 / 对齐）都在 lib；
+// ortLib 是可选侧车，只承载 ONNX Runtime 的人声分离。
+func New(f *hconfig.File, lib, ortLib *native.Library) (*Scheduler, error) {
 	if f == nil {
 		return nil, fmt.Errorf("模型配置为空")
 	}
@@ -73,31 +70,19 @@ func New(f *hconfig.File, lib, imageLib, musicLib, alignLib *native.Library,
 		models[m.ID] = m
 	}
 	return &Scheduler{
-		lib:      lib,
-		imageLib: imageLib,
-		musicLib: musicLib,
-		alignLib: alignLib,
-		ttsLibs:  ttsLibs,
-		models:   models,
-		slots:    make(map[string]*slot),
+		lib:    lib,
+		ortLib: ortLib,
+		models: models,
+		slots:  make(map[string]*slot),
 	}, nil
 }
 
 // libFor 按模型类型选择承载它的原生库。
 func (s *Scheduler) libFor(m hconfig.Model) *native.Library {
-	switch m.Kind {
-	case hconfig.KindImage:
-		return s.imageLib
-	case hconfig.KindMusic:
-		// 音乐统一由 minimaxmusic.cpp（DLL5）承载。
-		return s.musicLib
-	case hconfig.KindTTS:
-		return s.ttsLibs[m.Engine]
-	case hconfig.KindAlign, hconfig.KindSeparate:
-		return s.alignLib
-	default:
-		return s.lib
+	if m.Kind == hconfig.KindSeparate {
+		return s.ortLib
 	}
+	return s.lib
 }
 
 // Models 返回全部模型配置。
@@ -205,17 +190,11 @@ func (s *Scheduler) gpuFreeMiB() (int, int) {
 		CUDA struct {
 			Devices []device `json:"devices"`
 		} `json:"cuda"`
-		Vulkan struct {
-			Devices []device `json:"devices"`
-		} `json:"vulkan"`
 	}
 	if err := json.Unmarshal([]byte(raw), &info); err != nil {
 		return -1, 0
 	}
 	devices := info.CUDA.Devices
-	if len(devices) == 0 {
-		devices = info.Vulkan.Devices
-	}
 	free, total := 0, 0
 	for _, d := range devices {
 		free += d.Free
@@ -386,7 +365,9 @@ func (s *Scheduler) Status() []SlotStatus {
 
 // StartIdleUnloader 按各模型的 idle_unload_seconds 定期卸载空闲槽位。
 func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
+	s.idleDone = make(chan struct{})
 	go func() {
+		defer close(s.idleDone)
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -398,6 +379,15 @@ func (s *Scheduler) StartIdleUnloader(stop <-chan struct{}) {
 			}
 		}
 	}()
+}
+
+// StopIdleUnloader 等待空闲卸载协程退出。调用方必须先关闭传给
+// StartIdleUnloader 的 stop 通道，再调用本方法，最后才能释放原生库。
+func (s *Scheduler) StopIdleUnloader() {
+	if s.idleDone != nil {
+		<-s.idleDone
+		s.idleDone = nil
+	}
 }
 
 func (s *Scheduler) unloadIdle() {
@@ -471,6 +461,8 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 
 		"spec_draft_max":     m.SpecDraftMax,
 		"kv_prefix_cache_mb": kvPrefixMB,
+		// 无页缓存装载：不走文件映射，读完的权重字节不留在系统页缓存里。
+		"no_page_cache": m.NoPageCache,
 		// 跨调用保留快照的子智能体白名单；空列表表示只有人格快照跨轮保留。
 		// 名单按调用频次自动维护（装配层每跨百次调用重排一次），没有运行时名单时
 		// 才回落到 yaml 里的静态名单。
@@ -490,10 +482,22 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 			"vae_decode":  m.VRAM.VAEDecode,
 		},
 	}
-	// 留空时不表态，让原生沿用默认值（mmap 默认开启、seed 默认随机）。
-	if m.Mmap != nil {
-		p["mmap"] = *m.Mmap
+	// 原生侧按 kind 分派到主库内的能力分支；separate 由 ORT 侧车承载。
+	switch m.Kind {
+	case hconfig.KindImage:
+		p["kind"] = "image"
+	case hconfig.KindTTS:
+		p["kind"] = "tts"
+	case hconfig.KindMusic:
+		p["kind"] = "music"
+	case hconfig.KindAlign:
+		p["kind"] = "align"
+	case hconfig.KindSeparate:
+		p["kind"] = "separate"
+	default:
+		p["kind"] = "text"
 	}
+	// 留空时不表态，让原生沿用默认值（seed 默认随机）。
 	if m.Sampling.Seed > 0 {
 		p["seed"] = m.Sampling.Seed
 	}
@@ -505,10 +509,6 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["model"] = filepath.Base(m.Model)
 		if m.Codec != "" {
 			p["codec"] = filepath.Base(m.Codec)
-		}
-		// GPT-SoVITS 的 G2P 资源目录（bert_tokenizer.json、词典等）。
-		if m.Resources != "" {
-			p["resources"] = m.Resources
 		}
 		p["voice_design"] = m.VoiceDesign
 		p["use_fa"] = m.UseFA
@@ -535,7 +535,7 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["use_fa"] = m.UseFA
 		p["keep_loaded"] = m.KeepLoaded
 	}
-	// 歌词对齐 / 人声分离（selenode_runtime_6）：原生按 kind 分派，
+	// 歌词对齐 / 人声分离（主库 selenode_runtime.dll）：原生按 kind 分派，
 	// 对齐只接 model_path，分离再接 accompaniment。
 	if m.Kind == hconfig.KindAlign {
 		p["kind"] = "align"

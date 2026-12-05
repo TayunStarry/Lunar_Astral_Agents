@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -21,15 +22,12 @@ func TestSelenodeIntegration(t *testing.T) {
 	if os.Getenv("HT_INTEGRATION") != "1" {
 		t.Skip("未设置 HT_INTEGRATION=1")
 	}
-	root, err := filepath.Abs("../../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := repoRoot(t)
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
 	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),
-		filepath.Join(root, "local_data/engine/selenode_runtime_1.dll")); err != nil {
+		filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer Shutdown()
@@ -78,7 +76,7 @@ func TestSelenodeIntegration(t *testing.T) {
 	})
 
 	t.Run("transcribe", func(t *testing.T) {
-		wav := filepath.Join(root, "local_data/audios/tts-0275312b245b75940be04dc123145e7414209b3906808c300b457d0ff55b3ace.wav")
+		wav := filepath.Join(root, "local_data/tts_samples/clone_verify.wav")
 		data, err := os.ReadFile(wav)
 		if err != nil {
 			t.Skipf("参考音频缺失: %v", err)
@@ -294,9 +292,9 @@ func TestSelenodeIntegration(t *testing.T) {
 				{"role": "system", "content": sys},
 				{"role": "user", "content": "只回复数字 3"},
 			},
-			"max_tokens": 8,
+			"max_tokens":  8,
 			"temperature": 0.2,
-			"thinking":   false,
+			"thinking":    false,
 		})
 		if err != nil {
 			t.Fatalf("构造请求失败: %v", err)
@@ -657,6 +655,31 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Fatalf("尺寸 = %dx%d, want 512x512", b.Dx(), b.Dy())
 		}
 		t.Logf("image bytes=%d elapsed=%s last_step=%d", len(pngBytes), elapsed, steps)
+		t.Logf("image sha256=%x", sha256.Sum256(pngBytes))
+
+		// 超分：验证 ht_image_upscale 在同一图像槽位上可独立执行。
+		upReq, _ := json.Marshal(map[string]any{"image": base64.StdEncoding.EncodeToString(pngBytes)})
+		upRaw, err := UpscaleImage("", string(upReq))
+		if err != nil {
+			t.Fatalf("超分失败: %v", err)
+		}
+		var upOut struct {
+			Images []string `json:"images"`
+			Width  int      `json:"width"`
+			Height int      `json:"height"`
+		}
+		if err := json.Unmarshal([]byte(upRaw), &upOut); err != nil || len(upOut.Images) == 0 {
+			t.Fatalf("超分结果非法: err=%v raw=%s", err, upRaw)
+		}
+		upBytes, err := base64.StdEncoding.DecodeString(upOut.Images[0])
+		if err != nil {
+			t.Fatalf("超分结果解码失败: %v", err)
+		}
+		if _, err := png.Decode(bytes.NewReader(upBytes)); err != nil {
+			t.Fatalf("超分结果不是 PNG: %v", err)
+		}
+		t.Logf("upscale bytes=%d size=%dx%d sha256=%x", len(upBytes), upOut.Width, upOut.Height,
+			sha256.Sum256(upBytes))
 
 		// 跨类型切换：出图后立刻回到 LLM，验证 GPU 槽互斥。
 		reply, err := Chat("light_reasoning",
@@ -711,11 +734,104 @@ func TestSelenodeIntegration(t *testing.T) {
 		t.Logf("image_edit bytes=%d size=%dx%d", len(pngBytes), cfg.Width, cfg.Height)
 	})
 
+	t.Run("image_pixel_paths", func(t *testing.T) {
+		if os.Getenv("HT_INTEGRATION_IMAGE") != "1" {
+			t.Skip("未设置 HT_INTEGRATION_IMAGE=1")
+		}
+		if !ImageEnabled() {
+			t.Skip("图像引擎未启用")
+		}
+		// 句柄机制引入前的历史实现已无从复核，这里用当前实现作为对照：
+		// 生成/放大入口直接读取原图字节，本身就是「不叠印、不限边」的形态。
+		// 参考图故意取长边 1152（大于视觉理解默认 1024），同一 ref+seed 跑两次，
+		// 两次 sha256 必须一致且输出尺寸跟随参考图，证明没有走媒体层定档。
+		const refWidth, refHeight = 1152, 640
+		ref := image.NewRGBA(image.Rect(0, 0, refWidth, refHeight))
+		for i := range ref.Pix {
+			ref.Pix[i] = byte((i*37 + (i/4)*11) & 0xff)
+		}
+		for i := 3; i < len(ref.Pix); i += 4 {
+			ref.Pix[i] = 0xff
+		}
+		refBuf := &bytes.Buffer{}
+		if err := png.Encode(refBuf, ref); err != nil {
+			t.Fatalf("构造参考图失败: %v", err)
+		}
+		const seed = 20261203
+		runEdit := func() []byte {
+			req := fmt.Sprintf(`{"prompt":"keep the composition, shift the palette to teal",`+
+				`"width":%d,"height":%d,"steps":2,"seed":%d,"init_image":%q}`,
+				refWidth, refHeight, seed, base64.StdEncoding.EncodeToString(refBuf.Bytes()))
+			raw, err := GenerateImage("", req, nil)
+			if err != nil {
+				t.Fatalf("图生图失败: %v", err)
+			}
+			var out struct {
+				Images []string `json:"images"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out.Images) == 0 {
+				t.Fatalf("图生图结果非法: err=%v raw=%s", err, raw)
+			}
+			pix, err := base64.StdEncoding.DecodeString(out.Images[0])
+			if err != nil {
+				t.Fatalf("图生图结果解码失败: %v", err)
+			}
+			return pix
+		}
+		edit1 := runEdit()
+		edit2 := runEdit()
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(edit1))
+		if err != nil {
+			t.Fatalf("图生图结果不是图片: %v", err)
+		}
+		if cfg.Width != refWidth || cfg.Height != refHeight {
+			t.Fatalf("图生图输出尺寸应跟随参考图 %dx%d，实得 %dx%d",
+				refWidth, refHeight, cfg.Width, cfg.Height)
+		}
+		h1, h2 := sha256.Sum256(edit1), sha256.Sum256(edit2)
+		if h1 != h2 {
+			t.Fatalf("同一参考图与 seed 的图生图 sha256 不一致: %x vs %x", h1, h2)
+		}
+		t.Logf("pixel_paths img2img ref=%dx%d seed=%d sha256=%x", refWidth, refHeight, seed, h1)
+
+		base64Edit := base64.StdEncoding.EncodeToString(edit1)
+		runUpscale := func() ([]byte, int, int) {
+			raw, err := UpscaleImage("", fmt.Sprintf(`{"image":%q}`, base64Edit))
+			if err != nil {
+				t.Fatalf("放大失败: %v", err)
+			}
+			var out struct {
+				Images []string `json:"images"`
+				Width  int      `json:"width"`
+				Height int      `json:"height"`
+			}
+			if err := json.Unmarshal([]byte(raw), &out); err != nil || len(out.Images) == 0 {
+				t.Fatalf("放大结果非法: err=%v raw=%s", err, raw)
+			}
+			pix, err := base64.StdEncoding.DecodeString(out.Images[0])
+			if err != nil {
+				t.Fatalf("放大结果解码失败: %v", err)
+			}
+			return pix, out.Width, out.Height
+		}
+		up1, w1, hgt1 := runUpscale()
+		up2, w2, hgt2 := runUpscale()
+		if w1 != refWidth*4 || hgt1 != refHeight*4 || w2 != w1 || hgt2 != hgt1 {
+			t.Fatalf("4x 放大尺寸不符: %dx%d / %dx%d，want %dx%d",
+				w1, hgt1, w2, hgt2, refWidth*4, refHeight*4)
+		}
+		u1, u2 := sha256.Sum256(up1), sha256.Sum256(up2)
+		if u1 != u2 {
+			t.Fatalf("同一输入的 4x 放大 sha256 不一致: %x vs %x", u1, u2)
+		}
+		t.Logf("pixel_paths upscale in=%dx%d out=%dx%d sha256=%x", refWidth, refHeight, w1, hgt1, u1)
+	})
+
 	t.Run("tts_qwen", func(t *testing.T) {
 		if os.Getenv("HT_INTEGRATION_SPEECH") != "1" {
 			t.Skip("未设置 HT_INTEGRATION_SPEECH=1")
 		}
-		wav := filepath.Join(root, "local_data/audios/tts-0275312b245b75940be04dc123145e7414209b3906808c300b457d0ff55b3ace.wav")
+		wav := filepath.Join(root, "local_data/tts_samples/clone_verify.wav")
 		data, err := os.ReadFile(wav)
 		if err != nil {
 			t.Skipf("参考音频缺失: %v", err)
@@ -726,7 +842,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Qwen 合成失败: %v", err)
 		}
-		assertSamples(t, raw)
+		assertSamples(t, raw, 12)
 	})
 
 	t.Run("tts_omnivoice", func(t *testing.T) {
@@ -738,7 +854,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OmniVoice 合成失败: %v", err)
 		}
-		assertSamples(t, raw)
+		assertSamples(t, raw, 20)
 	})
 
 	t.Run("unload", func(t *testing.T) {
@@ -757,8 +873,8 @@ func TestSelenodeIntegration(t *testing.T) {
 	})
 }
 
-// assertSamples 校验语音合成结果 JSON 含非空 PCM。
-func assertSamples(t *testing.T, raw string) {
+// assertSamples 校验语音合成结果 JSON 含非空 PCM，并限制短句的合理时长。
+func assertSamples(t *testing.T, raw string, maxSeconds float64) {
 	t.Helper()
 	var out struct {
 		SamplesB64 string `json:"samples_b64"`
@@ -771,5 +887,9 @@ func assertSamples(t *testing.T, raw string) {
 	if out.NSamples <= 0 || out.SamplesB64 == "" || out.SampleRate != 24000 {
 		t.Fatalf("语音结果非法: n=%d rate=%d b64=%d", out.NSamples, out.SampleRate, len(out.SamplesB64))
 	}
-	t.Logf("speech samples=%d rate=%d", out.NSamples, out.SampleRate)
+	sec := float64(out.NSamples) / float64(out.SampleRate)
+	if sec > maxSeconds {
+		t.Fatalf("语音时长失控：%.2fs > %.0fs（疑似未在 EOS 停止）", sec, maxSeconds)
+	}
+	t.Logf("speech samples=%d rate=%d duration=%.2fs", out.NSamples, out.SampleRate, sec)
 }

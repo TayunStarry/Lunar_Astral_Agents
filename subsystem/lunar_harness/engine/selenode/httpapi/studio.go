@@ -48,7 +48,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		LMTopK   int     `json:"lm_top_k"`
 		DitCfg   float64 `json:"dit_cfg"`
 		PeakClip int     `json:"peak_clip"`
-		Folder   string  `json:"folder"`
+		Name     string  `json:"name"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -94,9 +94,9 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 	if body.Seed != nil {
 		seedValue = *body.Seed
 	}
-	folder := strings.TrimSpace(body.Folder)
-	if folder == "" {
-		folder = "studio-" + time.Now().Format("20060102-150405")
+	name := strings.TrimSpace(body.Name)
+	if name == "" {
+		name = "studio-" + time.Now().Format("20060102-150405")
 	}
 
 	result, err := musicgen.Generate(r.Context(), musicgen.Request{
@@ -109,7 +109,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		LMTopK:   body.LMTopK,
 		DitCfg:   body.DitCfg,
 		PeakClip: body.PeakClip,
-		Folder:   folder,
+		Name:     name,
 	})
 	if err != nil {
 		logger.Warn(module, "整曲生成失败: %v", err)
@@ -123,7 +123,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		"url":              result.URL,
 		"path":             result.RelPath,
 		"handle":           result.Handle,
-		"folder":           folder,
+		"name":             name,
 		"duration_seconds": result.Duration,
 		"sample_rate":      result.SampleRate,
 		"seed":             result.Seed,
@@ -435,13 +435,13 @@ func decodeFloat32Samples(text string) ([]float32, error) {
 	return samples, nil
 }
 
-// saveSeparatedVocals 把 16k 人声写成 WAV 存进 audios/separated 并登记资源。
+// saveSeparatedVocals 把 16k 人声写成 WAV 存进 multimedia/separated 并登记资源。
 func saveSeparatedVocals(name string, samples []float32, sampleRate int) (string, error) {
 	base := safeAudioBase(name)
 	if base == "" {
 		base = "separated-" + time.Now().Format("20060102-150405")
 	}
-	relDir := filepath.ToSlash(filepath.Join("audios", "separated"))
+	relDir := filepath.ToSlash(filepath.Join("multimedia", "separated"))
 	absDir, err := filepath.Abs(filepath.Join(config.LocalDir, filepath.FromSlash(relDir)))
 	if err != nil {
 		return "", fmt.Errorf("解析输出目录失败：%w", err)

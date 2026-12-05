@@ -19,10 +19,7 @@ func TestConfigEffective(t *testing.T) {
 	if os.Getenv("HT_EFFECTIVE") != "1" {
 		t.Skip("未设置 HT_EFFECTIVE=1")
 	}
-	root, err := filepath.Abs("../../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := repoRoot(t)
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +49,7 @@ func TestConfigEffective(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := Init(tmpYAML, filepath.Join(root, "local_data/engine/selenode_runtime_1.dll")); err != nil {
+	if err := Init(tmpYAML, filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer Shutdown()
@@ -85,21 +82,6 @@ func TestConfigEffective(t *testing.T) {
 	}
 	if params["normalize"] != true {
 		t.Errorf("normalize 未透传: %v", params["normalize"])
-	}
-	// 未写 mmap 时不下发，显式写才出现在参数里。
-	if _, ok := params["mmap"]; ok {
-		t.Errorf("未配置 mmap 不应该下发: %v", params["mmap"])
-	}
-	off := false
-	withMmap := hconfig.Model{ID: "probe", Kind: hconfig.KindLLM, Model: "probe.gguf", Mmap: &off}
-	pjOff, err := scheduler.ParamsJSON(withMmap)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var offParams map[string]any
-	_ = json.Unmarshal([]byte(pjOff), &offParams)
-	if offParams["mmap"] != false {
-		t.Errorf("mmap: false 未下发: %s", pjOff)
 	}
 	t.Logf("加载参数: %s", pj)
 

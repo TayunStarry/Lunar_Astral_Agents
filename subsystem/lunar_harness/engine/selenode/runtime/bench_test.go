@@ -218,7 +218,7 @@ func pickRefWAV(root string) ([]byte, string, error) {
 			return b, p, nil
 		}
 	}
-	matches, _ := filepath.Glob(filepath.Join(root, "local_data/audios/*.wav"))
+	matches, _ := filepath.Glob(filepath.Join(root, "local_data/multimedia/*.wav"))
 	sort.Strings(matches)
 	if len(matches) > 0 {
 		if b, err := os.ReadFile(matches[0]); err == nil {
@@ -232,10 +232,7 @@ func TestSelenodeBench(t *testing.T) {
 	if os.Getenv("HT_BENCH") != "1" {
 		t.Skip("未设置 HT_BENCH=1")
 	}
-	root, err := filepath.Abs("../../../../..")
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := repoRoot(t)
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +241,7 @@ func TestSelenodeBench(t *testing.T) {
 	_ = os.MkdirAll(outDir, 0o755)
 
 	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),
-		filepath.Join(root, "local_data/engine/selenode_runtime_1.dll")); err != nil {
+		filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer Shutdown()
@@ -342,7 +339,7 @@ func TestSelenodeBench(t *testing.T) {
 	t.Run("primary_reasoning", func(t *testing.T) {
 		loadMs, delta := loadTimed(t, "primary_reasoning")
 		rec("llm", "primary_reasoning", "load_ms", loadMs, "ms", "12B Q4_K_XL + MTP draft + mmproj")
-		rec("llm", "primary_reasoning", "vram_delta", float64(delta), "MiB", "ctx=20480, kv=q8_0×q8_0, kv_prefix_cache=4096MiB")
+		rec("llm", "primary_reasoning", "vram_delta", float64(delta), "MiB", "ctx=20480, kv=q8_0, kv_prefix_cache=4096MiB")
 
 		peak := startVRAMPeak()
 		cold := `{"cache_key":"bench_primary_cold","messages":[{"role":"user","content":"请写一段介绍月亮与潮汐关系的文字，尽量详细"}],"max_tokens":192,"temperature":0.2,"thinking":false}`
@@ -362,6 +359,75 @@ func TestSelenodeBench(t *testing.T) {
 		rec("llm", "primary_reasoning", "warm_ttft_ms", r2.First, "ms", "原生首 token 时间")
 		rec("llm", "primary_reasoning", "warm_tps", tps(r2, wall2), "tok/s", fmt.Sprintf("prefill=%.0fms（不同前缀，未命中）", r2.Prefill))
 		rec("llm", "primary_reasoning", "peak_vram", float64(peak.finish()), "MiB", "推理过程峰值")
+	})
+
+	// ===== 4b. 冷 prefill 与首 token（三模型同一口径）=====
+	t.Run("cold_prefill", func(t *testing.T) {
+		// 约 1.1k token 的稳定前缀：首次请求不命中任何快照，衡量纯 prefill 与首 token 延迟。
+		long := strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 110)
+		for _, id := range []string{"light_reasoning", "primary_reasoning", "ternary_bonsai"} {
+			loadMs, delta := loadTimed(t, id)
+			rec("llm", id, "cold_load_ms", loadMs, "ms", "冷启动装载权重")
+			rec("llm", id, "cold_load_vram", float64(delta), "MiB", "装载后显存增量")
+
+			key := "bench_coldprefill_" + id
+			ask := func(user string) (chatResp, float64, error) {
+				payload, _ := json.Marshal(map[string]any{
+					"cache_key":      key,
+					"cache_priority": 1,
+					"messages": []map[string]string{
+						{"role": "system", "content": long},
+						{"role": "user", "content": user},
+					},
+					"max_tokens": 8, "temperature": 0.2, "thinking": false,
+				})
+				return chatOnce(id, string(payload))
+			}
+
+			r, wall, err := ask("只回答一个字。")
+			if err != nil {
+				t.Fatalf("%s 冷 prefill 失败: %v", id, err)
+			}
+			rec("llm", id, "cold_prefill_ms", r.Prefill, "ms", fmt.Sprintf("prompt=%d，未命中快照", r.Prompt))
+			rec("llm", id, "cold_ttft_ms", r.Prefill+r.First, "ms", fmt.Sprintf("prefill %.0f + 首 token %.2f", r.Prefill, r.First))
+			rec("llm", id, "cold_e2e_ms", wall, "ms", "含首个请求的端到端")
+			rec("llm", id, "spec_accept_pct", pct(r.Accepted, r.Proposed), "%",
+				fmt.Sprintf("MTP 接受 %d/%d", r.Accepted, r.Proposed))
+
+			r2, wall2, err := ask("再回答一个字。")
+			if err != nil {
+				t.Fatalf("%s 命中快照复问失败: %v", id, err)
+			}
+			rec("llm", id, "warm_prefill_ms", r2.Prefill, "ms", fmt.Sprintf("cached=%d/%d", r2.Cached, r2.Prompt))
+			rec("llm", id, "warm_ttft_ms", r2.Prefill+r2.First, "ms", fmt.Sprintf("首 token 端到端 %.0fms", wall2))
+			rec("llm", id, "warm_e2e_ms", wall2, "ms", "命中快照的端到端")
+
+			unloadTimed(t, id)
+		}
+	})
+
+	// ===== 4c. 27B 混合注意力模型 =====
+	t.Run("ternary_reasoning", func(t *testing.T) {
+		loadMs, delta := loadTimed(t, "ternary_bonsai")
+		rec("llm", "ternary_bonsai", "load_ms", loadMs, "ms", "27B PTQ1_0 + 内嵌 MTP + mmproj")
+		rec("llm", "ternary_bonsai", "vram_delta", float64(delta), "MiB", "ctx=20480, 混合线性注意力")
+
+		cold := `{"cache_key":"bench_ternary_cold","messages":[{"role":"user","content":"请写一段介绍森林四季的文字，尽量详细"}],"max_tokens":128,"temperature":0.2,"thinking":false}`
+		r, wall, err := chatOnce("ternary_bonsai", cold)
+		if err != nil {
+			t.Fatalf("27B 冷启动推理失败: %v", err)
+		}
+		rec("llm", "ternary_bonsai", "cold_tps", tps(r, wall), "tok/s", fmt.Sprintf("prefill=%.0fms prompt=%d", r.Prefill, r.Prompt))
+		rec("llm", "ternary_bonsai", "spec_accept_pct", pct(r.Accepted, r.Proposed), "%",
+			fmt.Sprintf("MTP 接受 %d/%d", r.Accepted, r.Proposed))
+
+		warm := `{"cache_key":"bench_ternary_warm","messages":[{"role":"user","content":"请写一段介绍沙漠昼夜的文字，尽量详细"}],"max_tokens":128,"temperature":0.2,"thinking":false}`
+		r2, wall2, err := chatOnce("ternary_bonsai", warm)
+		if err != nil {
+			t.Fatalf("27B 二次推理失败: %v", err)
+		}
+		rec("llm", "ternary_bonsai", "warm_tps", tps(r2, wall2), "tok/s", fmt.Sprintf("prefill=%.0fms", r2.Prefill))
+		unloadTimed(t, "ternary_bonsai")
 	})
 
 	// ===== 5. 跨智能体 KV 复用 =====
@@ -676,17 +742,6 @@ func TestSelenodeBench(t *testing.T) {
 			}, texts[k])
 		}
 		unloadTimed(t, "tts_omnivoice")
-
-		// GPT-SoVITS（CPU / ONNX Runtime）
-		loadMs, delta = loadTimed(t, "tts_gpt_sovits")
-		rec("tts", "tts_gpt_sovits", "load_ms", loadMs, "ms", "ONNX ×7, CPU")
-		rec("tts", "tts_gpt_sovits", "vram_delta", float64(delta), "MiB", "")
-		for _, k := range []string{"short", "mid", "long"} {
-			runTTS("gpt_sovits/"+k, "tts_gpt_sovits", map[string]any{
-				"text": texts[k], "lang": "zh", "ref_wav_b64": refB64, "ref_text": refText,
-			}, texts[k])
-		}
-		unloadTimed(t, "tts_gpt_sovits")
 	})
 
 	// ===== 10. 联调极限情景 =====

@@ -28,16 +28,16 @@ const (
 )
 
 var (
-	mu       sync.RWMutex
-	cfg      *hconfig.File
-	lib      *native.Library
-	imageLib *native.Library
-	musicLib *native.Library
-	alignLib *native.Library
-	ttsLibs  map[string]*native.Library
-	sched    *scheduler.Scheduler
-	stopCh   chan struct{}
-	// backendInfoJSON 启动时的后端探测结果（CUDA → Vulkan → CPU）。
+	mu     sync.RWMutex
+	cfg    *hconfig.File
+	lib    *native.Library
+	ortLib *native.Library
+	sched  *scheduler.Scheduler
+	stopCh chan struct{}
+	// lifecycleMu 串行化 Init / Shutdown：同进程重复 Init→Shutdown→Init 是
+	// 实际会走到的路径（DLL 重载、后端重新探测、模型重新装载）。
+	lifecycleMu sync.Mutex
+	// backendInfoJSON 启动时的后端探测结果（CUDA → CPU）。
 	backendInfoJSON string
 )
 
@@ -48,11 +48,41 @@ func BackendInfo() string {
 	return backendInfoJSON
 }
 
+// engineInitConfig 组装 ht_init 配置。媒体层的 ffmpeg 从 PATH 解析，无需外部注入。
+func engineInitConfig() string {
+	return "{}"
+}
+
+// loadOptional 装载一个按能力启用的附属库：文件名缺失、装载失败或能力不匹配时返回 nil。
+func loadOptional(dir, name string, usable func(*native.Library) bool) *native.Library {
+	path := filepath.Join(dir, name)
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	l, err := native.Load(path)
+	if err != nil {
+		return nil
+	}
+	if l.Init("{}") != nil || !usable(l) {
+		l.Shutdown()
+		return nil
+	}
+	return l
+}
+
 // Init 加载 models.yaml 与原生库，并启动空闲卸载。
 //
 // 模型清单缺失时使用内嵌默认清单并落盘（隔离环境裸启动不再因缺少 models.yaml 直接失败）；
 // 清单存在但损坏时仍然报错，不静默覆盖用户配置。
 func Init(modelsPath, dllPath string) error {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
+	mu.RLock()
+	initialized := sched != nil
+	mu.RUnlock()
+	if initialized {
+		return fmt.Errorf("统一引擎已初始化，请先调用 Shutdown")
+	}
 	f, _, err := hconfig.LoadOrCreateDefault(modelsPath)
 	if err != nil {
 		return err
@@ -61,88 +91,25 @@ func Init(modelsPath, dllPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := lib2.Init("{}"); err != nil {
+	if err := lib2.Init(engineInitConfig()); err != nil {
 		lib2.Shutdown()
 		return fmt.Errorf("初始化原生引擎失败: %w", err)
 	}
-	// 后端在 ht_init 内已按 CUDA → Vulkan → CPU 探测并固定；取回结果供状态端点展示。
+	// 后端在 ht_init 内已按 CUDA → CPU 探测并固定；取回结果供状态端点展示。
 	backendProbe := ""
 	if info, infoErr := lib2.BackendInfo(); infoErr == nil {
 		backendProbe = info
 	}
-	// 图像库为可选组件：存在则加载，缺失时图像模型不可用但不影响其余能力。
-	var imgLib *native.Library
-	imageDLL := filepath.Join(filepath.Dir(dllPath), "selenode_runtime_2.dll")
-	if _, statErr := os.Stat(imageDLL); statErr == nil {
-		if l, loadErr := native.LoadSecondary(imageDLL); loadErr == nil {
-			if l.Init("{}") == nil {
-				imgLib = l
-			} else {
-				l.Shutdown()
-			}
-		}
-	}
-	// 音乐库同为核心 gpu_generate 槽位的可选组件：MiniMax Music 3（DLL5 = GGML）。
-	// 与图像库一样只持有二级库，独占性由调度器的槽位锁保证。
-	var musLib *native.Library
-	musicDLL := filepath.Join(filepath.Dir(dllPath), "selenode_runtime_5.dll")
-	if _, statErr := os.Stat(musicDLL); statErr == nil {
-		if l, loadErr := native.LoadSecondary(musicDLL); loadErr == nil {
-			if l.Init("{}") == nil && l.SupportsMusic() {
-				musLib = l
-			} else {
-				l.Shutdown()
-			}
-		}
-	}
-	// 语音库同为可选组件：DLL3 = Qwen3-TTS，DLL4 = OmniVoice，DLL9 = GPT-SoVITS。
-	tts := make(map[string]*native.Library, 3)
-	for engine, name := range map[string]string{
-		"qwen":       "selenode_runtime_3.dll",
-		"omnivoice":  "selenode_runtime_4.dll",
-		"gpt_sovits": "selenode_runtime_9.dll",
-	} {
-		p := filepath.Join(filepath.Dir(dllPath), name)
-		if _, statErr := os.Stat(p); statErr != nil {
-			continue
-		}
-		l, loadErr := native.LoadSecondary(p)
-		if loadErr != nil {
-			continue
-		}
-		if l.Init("{}") == nil && l.SupportsSpeech() {
-			tts[engine] = l
-		} else {
-			l.Shutdown()
-		}
-	}
-	// 对齐 / 人声分离库（DLL6）：CPU 侧能力，与 GPU 槽位无关，
-	// 缺失时只是歌词时间轴退回权重估算，不影响其余功能。
-	var aliLib *native.Library
-	alignDLL := filepath.Join(filepath.Dir(dllPath), "selenode_runtime_6.dll")
-	if _, statErr := os.Stat(alignDLL); statErr == nil {
-		if l, loadErr := native.LoadSecondary(alignDLL); loadErr == nil {
-			if l.Init("{}") == nil && (l.SupportsAlign() || l.SupportsSeparate()) {
-				aliLib = l
-			} else {
-				l.Shutdown()
-			}
-		}
-	}
-	s, err := scheduler.New(f, lib2, imgLib, musLib, aliLib, tts)
+	// 全部推理能力（文本 / 图像 / 三套语音 / 音乐 / 对齐）都在主库；
+	// 只有 ONNX Runtime 的 Spleeter 在可选的 selenode_runtime_ort.dll 里。
+	// 侧车缺失时只是人声分离不可用，不影响其余功能。
+	dir := filepath.Dir(dllPath)
+	ortSidecar := loadOptional(dir, "selenode_runtime_ort.dll", (*native.Library).SupportsSeparate)
+	s, err := scheduler.New(f, lib2, ortSidecar)
 	if err != nil {
 		lib2.Shutdown()
-		if imgLib != nil {
-			imgLib.Shutdown()
-		}
-		if musLib != nil {
-			musLib.Shutdown()
-		}
-		if aliLib != nil {
-			aliLib.Shutdown()
-		}
-		for _, l := range tts {
-			l.Shutdown()
+		if ortSidecar != nil {
+			ortSidecar.Shutdown()
 		}
 		return err
 	}
@@ -150,10 +117,33 @@ func Init(modelsPath, dllPath string) error {
 	s.StartIdleUnloader(stop)
 
 	mu.Lock()
-	cfg, lib, imageLib, musicLib, alignLib, ttsLibs, sched, stopCh = f, lib2, imgLib, musLib, aliLib, tts, s, stop
+	cfg, lib, ortLib, sched, stopCh = f, lib2, ortSidecar, s, stop
 	backendInfoJSON = backendProbe
 	mu.Unlock()
 	return nil
+}
+
+// MediaAudioWav 用核心库媒体层把音视频来源转成 16kHz 单声道 WAV（base64）。
+func MediaAudioWav(source string) (string, error) {
+	mu.RLock()
+	core := lib
+	mu.RUnlock()
+	if core == nil {
+		return "", fmt.Errorf("统一引擎未就绪")
+	}
+	return core.MediaAudioWav(source)
+}
+
+// MediaAudioWindow 取一段音轨（可来自视频容器）并转成 16kHz 单声道 WAV（base64）。
+// 时间窗按毫秒传递，endMS <= startMS 表示整段。
+func MediaAudioWindow(source string, startMS, endMS int64) (string, error) {
+	mu.RLock()
+	core := lib
+	mu.RUnlock()
+	if core == nil {
+		return "", fmt.Errorf("统一引擎未就绪")
+	}
+	return core.MediaAudioWindow(source, startMS, endMS)
 }
 
 // Enabled 报告统一引擎是否已就绪。
@@ -163,30 +153,33 @@ func Enabled() bool {
 	return sched != nil
 }
 
-// Shutdown 关闭引擎。
+// Shutdown 关闭引擎。可重复调用；会先停掉空闲卸载协程再释放原生库，
+// 避免释放后仍有协程调用 UnloadModel。
 func Shutdown() {
+	lifecycleMu.Lock()
+	defer lifecycleMu.Unlock()
+
 	mu.Lock()
-	defer mu.Unlock()
-	if stopCh != nil {
-		close(stopCh)
-		stopCh = nil
+	stop := stopCh
+	schedulerRef := sched
+	coreLib, sidecar := lib, ortLib
+	stopCh = nil
+	cfg, lib, ortLib, sched = nil, nil, nil, nil
+	backendInfoJSON = ""
+	mu.Unlock()
+
+	if stop != nil {
+		close(stop)
 	}
-	if lib != nil {
-		lib.Shutdown()
+	if schedulerRef != nil {
+		schedulerRef.StopIdleUnloader()
 	}
-	if imageLib != nil {
-		imageLib.Shutdown()
+	if coreLib != nil {
+		coreLib.Shutdown()
 	}
-	if musicLib != nil {
-		musicLib.Shutdown()
+	if sidecar != nil {
+		sidecar.Shutdown()
 	}
-	if alignLib != nil {
-		alignLib.Shutdown()
-	}
-	for _, l := range ttsLibs {
-		l.Shutdown()
-	}
-	cfg, lib, imageLib, musicLib, alignLib, ttsLibs, sched = nil, nil, nil, nil, nil, nil, nil
 }
 
 // Scheduler 返回调度器（未初始化时为 nil）。
@@ -230,20 +223,20 @@ func DefaultTTSModel() (hconfig.Model, bool) {
 	return cfg.DefaultTTSModel()
 }
 
-// SpeechEnabled 报告指定引擎的语音原生库是否可用。
+// SpeechEnabled 报告指定引擎的语音能力是否可用。
 func SpeechEnabled(engine string) bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return ttsLibs[engine] != nil
+	if lib == nil {
+		return false
+	}
+	return engine == "qwen" || engine == "omnivoice"
 }
 
 // SpeechSynthesize 执行一次语音合成；返回原生 JSON（含 base64 PCM）。
 func SpeechSynthesize(modelID, reqJSON string) (string, error) {
 	mu.RLock()
 	s, l := sched, lib
-	if m, ok := lookupModelLocked(modelID); ok && m.Kind == hconfig.KindTTS {
-		l = ttsLibs[m.Engine]
-	}
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("语音合成引擎未启用")
@@ -260,9 +253,6 @@ func SpeechSynthesize(modelID, reqJSON string) (string, error) {
 func SpeechLanguages(modelID string) (string, error) {
 	mu.RLock()
 	s, l := sched, lib
-	if m, ok := lookupModelLocked(modelID); ok && m.Kind == hconfig.KindTTS {
-		l = ttsLibs[m.Engine]
-	}
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("语音合成引擎未启用")
@@ -281,9 +271,6 @@ func SpeechLanguages(modelID string) (string, error) {
 func SpeechVersion(modelID string) (string, error) {
 	mu.RLock()
 	s, l := sched, lib
-	if m, ok := lookupModelLocked(modelID); ok && m.Kind == hconfig.KindTTS {
-		l = ttsLibs[m.Engine]
-	}
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("语音合成引擎未启用")
@@ -442,27 +429,27 @@ func Transcribe(modelID, wavBase64, format string) (string, error) {
 func ImageEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return imageLib != nil
+	return lib != nil && lib.SupportsImage()
 }
 
-// AlignEnabled 报告歌词强制对齐能力是否可用（selenode_runtime_6 已加载）。
+// AlignEnabled 报告歌词强制对齐能力是否可用。
 func AlignEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return alignLib != nil && alignLib.SupportsAlign()
+	return lib != nil && lib.SupportsAlign()
 }
 
-// SeparateEnabled 报告人声分离能力是否可用。
+// SeparateEnabled 报告人声分离能力是否可用（ORT 侧车已加载）。
 func SeparateEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return alignLib != nil && alignLib.SupportsSeparate()
+	return ortLib != nil && ortLib.SupportsSeparate()
 }
 
 // Align 执行歌词强制对齐；reqJSON 见原生 ht_align 的请求格式。
 func Align(modelID, reqJSON string) (string, error) {
 	mu.RLock()
-	s, l := sched, alignLib
+	s, l := sched, lib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("歌词对齐引擎未启用")
@@ -481,7 +468,7 @@ func Align(modelID, reqJSON string) (string, error) {
 // Separate 执行人声分离；reqJSON 需含整曲 WAV 路径。
 func Separate(modelID, reqJSON string) (string, error) {
 	mu.RLock()
-	s, l := sched, alignLib
+	s, l := sched, ortLib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("人声分离引擎未启用")
@@ -500,7 +487,7 @@ func Separate(modelID, reqJSON string) (string, error) {
 // GenerateImage 执行一次图像生成；onProgress 接收进度事件。
 func GenerateImage(modelID, reqJSON string, onProgress func(step, total int)) (string, error) {
 	mu.RLock()
-	s, l := sched, imageLib
+	s, l := sched, lib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("图像生成引擎未启用")
@@ -530,7 +517,7 @@ func GenerateImage(modelID, reqJSON string, onProgress func(step, total int)) (s
 // UpscaleImage 执行一次图像放大；onProgress 不适用于纯放大流程。
 func UpscaleImage(modelID, reqJSON string) (string, error) {
 	mu.RLock()
-	s, l := sched, imageLib
+	s, l := sched, lib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("图像生成引擎未启用")
@@ -546,18 +533,11 @@ func UpscaleImage(modelID, reqJSON string) (string, error) {
 	return l.ImageUpscale(h, reqJSON)
 }
 
-// MusicEnabled 报告音乐生成能力是否可用（selenode_runtime_5 已加载）。
-func MusicEnabled() bool {
-	mu.RLock()
-	defer mu.RUnlock()
-	return musicLib != nil
-}
-
 // GenerateMusic 执行一次整曲生成；原生侧每首歌写一个 WAV，返回 JSON 里给出路径。
 // onProgress 的 stage 依次为 start / track。
 func GenerateMusic(modelID, reqJSON string, onProgress func(stage string, index, total int)) (string, error) {
 	mu.RLock()
-	s, l := sched, musicLib
+	s, l := sched, lib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("音乐生成引擎未启用")
@@ -583,35 +563,6 @@ func GenerateMusic(modelID, reqJSON string, onProgress func(stage string, index,
 		}
 		return true
 	})
-}
-
-// Tokenize 返回文本的 token id 列表。
-func Tokenize(modelID, text string) ([]int, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
-		return nil, fmt.Errorf("统一推理引擎未初始化")
-	}
-	if modelID == "" {
-		modelID = DefaultChatModel
-	}
-	h, release, err := s.Acquire(modelID)
-	if err != nil {
-		return nil, err
-	}
-	defer release()
-	raw, err := l.Tokenize(h, text)
-	if err != nil {
-		return nil, err
-	}
-	var out struct {
-		Tokens []int `json:"tokens"`
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("解析分词结果失败: %w", err)
-	}
-	return out.Tokens, nil
 }
 
 // TokenCompletion 原始 token 补全：不经聊天模板，返回采样到的词表 id。

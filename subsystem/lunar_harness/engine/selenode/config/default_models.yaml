@@ -1,30 +1,31 @@
 # 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
-# 路径相对于仓库根目录；slot 决定同一时间允许装载的数量约束。
+
+# 默认语音合成模型
 default_tts: tts_qwen_clone
 
 models:
-# 主推理模型（selenode_runtime_1.dll / gemma-4-12B-it-qat-UD-Q4_K_XL / GGML）。
+# 主推理模型（GGML）
 - id: primary_reasoning
   kind: vlm
   slot: gpu_generate
   backend: cuda
+  # overrides: qwen4_35b_a3b
   model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+  mmproj: ./local_data/models/primary_reasoning/gemma-4-12B-mmproj-BF16.gguf
   draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
   spec_draft_max: 2
-  mmproj: ./local_data/models/primary_reasoning/mmproj-BF16.gguf
   ctx: 20480
   ngl: 99
   flash_attn: true
   kv_prefix_cache_mb: 4096
   kv_cache_hot_agents_top_k: 5
   kv_cache_hot_agents:
-    - dialogue_bridging
-    - memory_tagger
-    - memory_organizer
-    - life_planner
-    - diary_writer
-    - mutual_forum
-    - document_reader
+  - dialogue_bridging
+  - memory_tagger
+  - memory_organizer
+  - diary_writer
+  - mutual_forum
+  - document_reader
   kv_cache:
     k: q8_0
     v: q8_0
@@ -36,7 +37,31 @@ models:
     repeat_penalty: 1.0
     presence_penalty: 0.0
   idle_unload_seconds: 900
-# 轻推理模型（selenode_runtime_1.dll / Qwen3-0.6B-UD-Q4_K_XL / GGML）。
+# Qwen4 35B-A3B（GGML，split 两片）
+- id: qwen4_35b_a3b
+  kind: vlm
+  slot: gpu_generate
+  backend: cuda
+  model: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+  mmproj: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
+  draft: ""
+  spec_draft_max: 2
+  ctx: 16384
+  ngl: 14
+  threads: 8
+  no_page_cache: true
+  kv_cache:
+    k: f16
+    v: f16
+# 三值混合注意力模型（GGML）
+- id: ternary_bonsai
+  kind: vlm
+  model: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
+  mmproj: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
+  ctx: 20480
+  ngl: 99
+  spec_draft_max: 20
+# 轻推理模型（GGML）
 - id: light_reasoning
   kind: llm
   slot: gpu_generate
@@ -46,10 +71,8 @@ models:
   ngl: 99
   flash_attn: true
   idle_unload_seconds: 60
-  # 0.6B 单 token KV 约 110KB，512MB 约可放 4500 token 的前缀；
-  # 该模型频繁空闲卸载，开启后「卸载-重载」可以直接恢复现场。
   kv_prefix_cache_mb: 512
-# 文本嵌入模型（selenode_runtime_1.dll / Qwen3-Embedding-0.6B-Q8_0 / GGML）。
+# 文本嵌入模型（GGML）
 - id: text_embedding
   kind: embedding
   slot: cpu_embed
@@ -60,7 +83,7 @@ models:
   embedding: true
   pooling: mean
   normalize: true
-# 音频转写模型（selenode_runtime_1.dll / Qwen3-ASR-0.6B-Q8_0 / GGML）。
+# 音频转写模型（GGML）
 - id: audio_transcriber
   kind: asr
   slot: cpu_asr
@@ -70,7 +93,7 @@ models:
   ctx: 4096
   ngl: 0
   idle_unload_seconds: 120
-# 图像生成模型（selenode_runtime_2.dll / Qwen Image 2.1-Q4_K_M / GGML）。
+# 图像生成模型（GGML）
 - id: image_generation
   kind: image
   slot: gpu_generate
@@ -90,7 +113,8 @@ models:
     offload_to_cpu: true
     vae_decode: true
   idle_unload_seconds: 60
-# 音频生成模型（selenode_runtime_3.dll / Qwen3-tts-0.6b-q8_0 / GGML）。
+# 语音合成 · 声音克隆（Qwen）
+# 效果参数跟模型走：请求未显式指定时按这里的默认值合成，请求里给出的值优先。
 - id: tts_qwen_clone
   kind: tts
   slot: tts
@@ -99,9 +123,13 @@ models:
   model_dir: ./local_data/models/speech_generation
   model: ./local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
   threads: 8
+  # 语言提示（留空按句子自动判定）
   language: zh
+  # 音色关键词（克隆引擎忽略）
+  instruct: null
   idle_unload_seconds: 300
-# 音频生成模型（selenode_runtime_3.dll / Qwen3-tts-1.7b-voicedesign-q4_k / GGML）。
+# 语音合成 · 音色设计（Qwen VoiceDesign）
+# 必须给出 instruct：请求没给时先按心情映射，仍为空则用本条的 instruct。
 - id: tts_qwen_design
   kind: tts
   slot: tts
@@ -112,8 +140,10 @@ models:
   voice_design: true
   threads: 8
   language: zh
+  instruct: null
   idle_unload_seconds: 300
-# 音频生成模型（selenode_runtime_4.dll / omnivoice-base-Q8_0 / GGML）。
+# 语音合成 · 声音克隆（OmniVoice）
+# ref_text 是参考音频的转写文本：留空由 ASR 自动转写，写死可省一次转写。
 - id: tts_omnivoice
   kind: tts
   slot: tts
@@ -123,8 +153,16 @@ models:
   model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
   codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
   threads: 8
+  language: null
+  # 音色属性关键词（如「女声，温柔，语速偏慢」）
+  instruct: null
+  ref_text: null
+  # 随机种子（0 表示每次随机）
+  seed: 0
+  # 关闭输出后处理（静音裁剪 / 峰值归一 / 边缘淡出）
+  disable_postproc: false
   idle_unload_seconds: 300
-# 音乐生成模型（selenode_runtime_5.dll / MiniMax-Music3-Q5_K_M / GGML）。
+# 音乐生成模型（GGML）
 - id: minimax_music3
   kind: music
   engine: minimax_music3
@@ -148,14 +186,14 @@ models:
   threads: 8
   language: zh
   idle_unload_seconds: 60
-# 歌词强制对齐模型（selenode_runtime_6.dll / Qwen3-ForcedAligner-0.6B-Q8_0 / GGML）。
+# 歌词强制对齐模型（GGML）
 - id: lyrics_aligner
   kind: align
   slot: cpu_align
   backend: cpu
   model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
   idle_unload_seconds: 900
-# 人声分离模型（selenode_runtime_6.dll / Spleeter 2stems fp16 / ONNX Runtime）。
+# 人声分离模型（ONNX Runtime）
 - id: vocal_separator
   kind: separate
   slot: cpu_separate
@@ -164,15 +202,7 @@ models:
   accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
   threads: 4
   idle_unload_seconds: 900
-# 音频生成模型（selenode_runtime_9.dll / ONNX Runtime）。
-- id: tts_gpt_sovits
-  kind: tts
-  slot: tts
-  engine: gpt_sovits
-  backend: cpu
-  model_dir: ./local_data/models/gpt_sovits
-  model: ./local_data/models/gpt_sovits/config.json
-  resources: ./local_data/models/gpt_sovits/res
-  threads: 8
-  language: zh
-  idle_unload_seconds: 300
+
+
+
+

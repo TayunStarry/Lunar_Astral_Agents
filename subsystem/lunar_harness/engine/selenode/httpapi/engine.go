@@ -93,7 +93,7 @@ func StatusHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// 后端探测结果（启动时按 CUDA → Vulkan → CPU 选定），原生库过旧时为空。
+	// 后端探测结果（启动时按 CUDA → CPU 选定），原生库过旧时为空。
 	var backend json.RawMessage
 	if info := runtime.BackendInfo(); info != "" {
 		backend = json.RawMessage(info)

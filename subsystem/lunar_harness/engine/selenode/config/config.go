@@ -49,15 +49,14 @@ const (
 	SlotCPUSeparate = "cpu_separate"
 )
 
-// 音乐引擎：minimaxmusic.cpp（MiniMax Music 3 / GGML，selenode_runtime_5.dll）。
+// 音乐引擎：MiniMax Music 3（主库内的音乐分支）。
 const EngineMiniMaxMusic = "minimax_music3"
 
 // 后端类型
 const (
-	BackendAuto   = "auto"
-	BackendCUDA   = "cuda"
-	BackendVulkan = "vulkan"
-	BackendCPU    = "cpu"
+	BackendAuto = "auto"
+	BackendCUDA = "cuda"
+	BackendCPU  = "cpu"
 )
 
 // DefaultKVPrefixCacheMB 按智能体保存的完整上下文快照默认内存上限（MiB）。
@@ -171,8 +170,6 @@ type Model struct {
 	Ctx       int  `yaml:"ctx"`
 	NGL       int  `yaml:"ngl"`
 	FlashAttn bool `yaml:"flash_attn"`
-	// Mmap 留空时不表态，沿用原生默认（开启 mmap）；显式写 false 才关闭。
-	Mmap *bool `yaml:"mmap"`
 
 	KVCache KVCache `yaml:"kv_cache"`
 	Batch   Batch   `yaml:"batch"`
@@ -195,8 +192,11 @@ type Model struct {
 	// SpecDraftMax MTP 每步最多草拟的 token 数。0 表示沿用原生默认值（2）。
 	// 草拟越长单步开销越大，需与接受率一起权衡。
 	SpecDraftMax int `yaml:"spec_draft_max"`
-
 	Sampling Sampling `yaml:"sampling"`
+
+	// NoPageCache 权重按无缓冲读装载：不建文件映射，读完的字节不留在系统页缓存里，
+	// 常驻内存只剩权重本身。按行随机读取的张量（如 Engram 表）改为按需读文件。
+	NoPageCache bool `yaml:"no_page_cache"`
 
 	Embedding bool   `yaml:"embedding"`
 	Pooling   string `yaml:"pooling"`
@@ -235,18 +235,27 @@ type Model struct {
 	Engine      string `yaml:"engine"`
 	ModelDir    string `yaml:"model_dir"`
 	Codec       string `yaml:"codec"`
-	Resources   string `yaml:"resources"`
 	VoiceDesign bool   `yaml:"voice_design"`
 	UseFA       bool   `yaml:"use_fa"`
 	ClampFP16   bool   `yaml:"clamp_fp16"`
 	Language    string `yaml:"language"`
 	Instruct    string `yaml:"instruct"`
+	// TTS 效果默认值：请求未显式给出时按本条模型配置取值，效果参数跟着模型走。
+	// RefText 参考音频转写文本（克隆引擎留空时由 ASR 自动转写）
+	RefText string `yaml:"ref_text"`
+	Seed    uint64 `yaml:"seed"`
+	// DisablePostproc 关闭输出后处理（静音裁剪/峰值归一/边缘淡出）
+	DisablePostproc bool `yaml:"disable_postproc"`
 
 	// 人声分离专属（kind=separate）：model 为人声模型，accompaniment 为伴奏模型，
 	// 两者都是 Spleeter 2stems 的 ONNX 导出。
 	Accompaniment string `yaml:"accompaniment"`
 
 	IdleUnloadSeconds int `yaml:"idle_unload_seconds"`
+
+	// Overrides 本条目的参数来源（yaml 键：overrides）。解析期已把来源的参数并进本条目，
+	// 这里只保留来源 id 供日志与排查使用。
+	Overrides string `yaml:"-"`
 }
 
 // File models.yaml 顶层结构。
@@ -332,30 +341,124 @@ func LoadOrCreateDefault(path string) (f *File, created bool, err error) {
 }
 
 // parse 解析并校验清单内容（文件与内置默认共用同一套规则）。
+//
+// 支持参数覆写：条目写 `overrides: <来源 id>` 时，它的生效配置 = 本条目原始 YAML +
+// 来源条目写出的键，来源优先；id 仍是本条目自己，来源条目照常作为独立模型存在。
+// 合并发生在默认值填充之前，所以来源里显式写的 0/false/空串同样会生效。
 func parse(raw []byte, path string) (*File, error) {
-	var f File
-	if err := yaml.Unmarshal(raw, &f); err != nil {
+	var doc struct {
+		DefaultTTS string      `yaml:"default_tts"`
+		Models     []yaml.Node `yaml:"models"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("解析模型配置失败: %w", err)
 	}
-	if len(f.Models) == 0 {
+	if len(doc.Models) == 0 {
 		return nil, fmt.Errorf("模型配置为空: %s", path)
 	}
-	seen := map[string]struct{}{}
-	for i := range f.Models {
-		m := &f.Models[i]
-		if strings.TrimSpace(m.ID) == "" {
+
+	nodes := make(map[string]*yaml.Node, len(doc.Models))
+	order := make([]string, 0, len(doc.Models))
+	for i := range doc.Models {
+		node := &doc.Models[i]
+		id := strings.TrimSpace(mappingValue(node, "id"))
+		if id == "" {
 			return nil, fmt.Errorf("第 %d 个模型缺少 id", i+1)
 		}
-		if _, dup := seen[m.ID]; dup {
-			return nil, fmt.Errorf("模型 id 重复: %s", m.ID)
+		if _, dup := nodes[id]; dup {
+			return nil, fmt.Errorf("模型 id 重复: %s", id)
 		}
-		seen[m.ID] = struct{}{}
-		applyDefaults(m)
-		if err := validate(m); err != nil {
-			return nil, fmt.Errorf("模型 %s 配置无效: %w", m.ID, err)
+		nodes[id] = node
+		order = append(order, id)
+	}
+
+	// overrideSrc：本条目 -> 参数来源 id。
+	overrideSrc := make(map[string]string, 2)
+	for _, id := range order {
+		src := strings.TrimSpace(mappingValue(nodes[id], overlayKey))
+		if src == "" {
+			continue
+		}
+		if src == id {
+			return nil, fmt.Errorf("模型 %s 不能以自己为覆写来源", id)
+		}
+		if _, ok := nodes[src]; !ok {
+			return nil, fmt.Errorf("模型 %s 的覆写来源不存在: %s", id, src)
+		}
+		overrideSrc[id] = src
+	}
+	for id, src := range overrideSrc {
+		if _, chained := overrideSrc[src]; chained {
+			return nil, fmt.Errorf("模型 %s 的覆写来源 %s 自身也在覆写，不支持链式覆写", id, src)
 		}
 	}
-	return &f, nil
+
+	f := &File{DefaultTTS: doc.DefaultTTS, Models: make([]Model, 0, len(order))}
+	for _, id := range order {
+		node := nodes[id]
+		src := overrideSrc[id]
+		if src != "" {
+			node = mergeMapping(node, nodes[src])
+		}
+		var m Model
+		if err := node.Decode(&m); err != nil {
+			return nil, fmt.Errorf("解析模型 %s 失败: %w", id, err)
+		}
+		m.ID = id
+		m.Overrides = src
+		applyDefaults(&m)
+		if err := validate(&m); err != nil {
+			return nil, fmt.Errorf("模型 %s 配置无效: %w", id, err)
+		}
+		f.Models = append(f.Models, m)
+	}
+	return f, nil
+}
+
+// overlayKey 声明本条目的参数取自哪个模型 id 的 yaml 键。
+const overlayKey = "overrides"
+
+// mappingValue 取映射节点里某个键的标量值。
+func mappingValue(node *yaml.Node, key string) string {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return ""
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		if node.Content[i].Value == key {
+			return strings.TrimSpace(node.Content[i+1].Value)
+		}
+	}
+	return ""
+}
+
+// mergeMapping 把覆写条目叠在目标条目上：同名键由覆写条目替换，其余键沿用目标。
+// 覆写声明键与覆写条目自己的 id 不进结果——生效模型的 id 始终是目标 id。
+func mergeMapping(base, overlay *yaml.Node) *yaml.Node {
+	merged := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	if base != nil && base.Kind == yaml.MappingNode {
+		merged.Content = append(merged.Content, base.Content...)
+	}
+	if overlay == nil || overlay.Kind != yaml.MappingNode {
+		return merged
+	}
+	for i := 0; i+1 < len(overlay.Content); i += 2 {
+		key := overlay.Content[i]
+		if key.Value == overlayKey || key.Value == "id" {
+			continue
+		}
+		replaced := false
+		for j := 0; j+1 < len(merged.Content); j += 2 {
+			if merged.Content[j].Value == key.Value {
+				merged.Content[j+1] = overlay.Content[i+1]
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			merged.Content = append(merged.Content, key, overlay.Content[i+1])
+		}
+	}
+	return merged
 }
 
 func applyDefaults(m *Model) {
@@ -481,7 +584,7 @@ func validate(m *Model) error {
 		return fmt.Errorf("未知 slot: %s", m.Slot)
 	}
 	switch m.Backend {
-	case BackendAuto, BackendCUDA, BackendVulkan, BackendCPU:
+	case BackendAuto, BackendCUDA, BackendCPU:
 	default:
 		return fmt.Errorf("未知 backend: %s", m.Backend)
 	}
@@ -498,25 +601,16 @@ func validate(m *Model) error {
 		if m.ModelDir == "" {
 			return fmt.Errorf("缺少 model_dir")
 		}
-		if m.Engine != "gpt_sovits" && m.Model == "" {
+		if m.Model == "" {
 			return fmt.Errorf("缺少模型权重")
 		}
 		switch m.Engine {
-		case "qwen", "omnivoice", "gpt_sovits":
+		case "qwen", "omnivoice":
 		default:
-			return fmt.Errorf("未知 tts engine: %s（允许 qwen/omnivoice/gpt_sovits）", m.Engine)
+			return fmt.Errorf("未知 tts engine: %s（允许 qwen/omnivoice）", m.Engine)
 		}
 		if m.Engine == "omnivoice" && m.Codec == "" {
 			return fmt.Errorf("OmniVoice 缺少 codec")
-		}
-		if m.Engine == "gpt_sovits" {
-			// GPT-SoVITS 的权重是一组 ONNX + config.json，model 只记配置文件名。
-			if m.Model == "" {
-				m.Model = filepath.ToSlash(filepath.Join(m.ModelDir, "config.json"))
-			}
-			if m.Resources == "" {
-				m.Resources = filepath.ToSlash(filepath.Join(m.ModelDir, "res"))
-			}
 		}
 		if m.Threads <= 0 {
 			m.Threads = 8

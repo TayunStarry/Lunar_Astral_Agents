@@ -21,7 +21,7 @@ func TestTTSPreview(t *testing.T) {
 	if os.Getenv("HT_PREVIEW") != "1" {
 		t.Skip("未设置 HT_PREVIEW=1")
 	}
-	root, _ := filepath.Abs("../../../../..")
+	root := repoRoot(t)
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestTTSPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),
-		filepath.Join(root, "local_data/engine/selenode_runtime_1.dll")); err != nil {
+		filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatal(err)
 	}
 	defer Shutdown()
@@ -153,12 +153,6 @@ func TestTTSPreview(t *testing.T) {
 		"text": text, "lang": "zh", "temperature": 0.0,
 		"ref_pcm_b64": refPCMB64, "ref_text": refText,
 	}, "3_omnivoice.wav")
-
-	// 4) GPT-SoVITS（参考音频克隆）
-	synth("tts_gpt_sovits", map[string]any{
-		"text": text, "lang": "zh",
-		"ref_wav_b64": refB64, "ref_text": refText,
-	}, "4_gpt_sovits.wav")
 
 	t.Logf("预览音频目录: %s", outDir)
 }
