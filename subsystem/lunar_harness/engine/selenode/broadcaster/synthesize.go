@@ -4,16 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/assets"
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/selenode/speech"
 	"LunarSubsystem/LunarHarness/internal/textutil"
-	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
 // ==== 统一合成执行层 ====
@@ -111,7 +107,7 @@ func synthPayload(engine, audio string, elapsedMS int64, cached bool) map[string
 	}
 }
 
-// SynthesizeBase64 进程内合成入口：返回 base64 WAV 音频（Go 思维链语音合成使用）
+// SynthesizeBase64 进程内合成入口：返回 base64 WAV 音频（Go 人格层语音合成使用）
 func SynthesizeBase64(req TTSRequest) (string, error) {
 	payload, status := Synthesize(req)
 	if status != http.StatusOK {
@@ -144,41 +140,28 @@ func ptrOr[T any](req *T, def T) T {
 }
 
 // synthSpeech 统一语音层适配：统一参数 → speech.Request → WAV。
+//
+// 效果默认值跟着模型条目走（models.yaml 的 kind=tts 条目）：语言、音色关键词、
+// 参考音频转写、种子与后处理开关都按本次引擎解析到的模型取值，请求里显式给出的优先。
 func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string]any, int) {
-	// QwenDesign 不使用参考音频；GPT-SoVITS 必须由调用方提供参考音频（不接受模板音色兜底）；
-	// 其余引擎缺省使用内嵌模板音色。
+	// QwenDesign 不使用参考音频；其余引擎缺省使用内嵌模板音色。
 	var refAudio []byte
 	if engine != EngineQwenDesign {
-		fallback := assets.VoiceLunarTemplate
-		if engine == EngineGPTSovits {
-			fallback = ""
-		}
 		var err error
-		refAudio, err = resolveReferenceAudio(req, fallback)
+		refAudio, err = resolveReferenceAudio(req, assets.VoiceLunarTemplate)
 		if err != nil {
 			return errPayload(err.Error()), http.StatusBadRequest
 		}
 	}
 
-	// GPT-SoVITS 不做「文字描述音色」：必须整段参考音频 + 参考文本。
-	// 参考文本缺失时用月枢 ASR 转写参考音频自动补齐；转写不可用才要求手填。
-	if engine == EngineGPTSovits {
-		if len(refAudio) == 0 {
-			return errPayload("GPT-SoVITS 需要参考音频（5 ~ 15 秒清晰人声 WAV）"), http.StatusBadRequest
-		}
-		if strings.TrimSpace(req.RefText) == "" {
-			transcript, err := transcribeReference(ctx, refAudio)
-			if err != nil {
-				return errPayload("GPT-SoVITS 参考文本为空，自动转写失败：" + err.Error()), http.StatusBadGateway
-			}
-			req.RefText = transcript
-		}
-	}
-
+	ttsModel, _ := speech.Resolve(engine)
 	instruct := req.Instruct
 	if engine == EngineQwenDesign {
 		if instruct == "" {
 			instruct = EmotionInstructForMood(req.Mood)
+		}
+		if instruct == "" {
+			instruct = ttsModel.Instruct
 		}
 		if instruct == "" {
 			return errPayload("VoiceDesign 引擎需要 instruct 指令，或提供可映射的 mood"), http.StatusBadRequest
@@ -186,18 +169,18 @@ func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string
 	}
 
 	text := req.Text
-	if engine == EngineQwen || engine == EngineQwenDesign || engine == EngineGPTSovits {
+	if engine == EngineQwen || engine == EngineQwenDesign {
 		// 克隆/设计引擎不识别内联情感标签，剥离后再朗读。
 		text = StripEmotionTags(text)
 	}
 
-	lang := textutil.FirstNonEmpty(req.Lang, config.TTSLang)
+	lang := textutil.FirstNonEmpty(req.Lang, ttsModel.Language)
 	result, err := speech.Synthesize(engine, speech.Request{
 		Text:              text,
 		Lang:              lang,
-		Instruct:          textutil.FirstNonEmpty(instruct, config.TTSInstruct),
+		Instruct:          textutil.FirstNonEmpty(instruct, ttsModel.Instruct),
 		RefAudio:          refAudio,
-		RefText:           textutil.FirstNonEmpty(req.RefText, config.TTSRefText),
+		RefText:           textutil.FirstNonEmpty(req.RefText, ttsModel.RefText),
 		RefLang:           req.RefLang,
 		NoiseScale:        req.NoiseScale,
 		Speed:             req.Speed,
@@ -208,15 +191,15 @@ func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string
 		MaxTokens:         req.MaxTokens,
 		RepetitionPenalty: req.RepetitionPenalty,
 		Threads:           req.Threads,
-		Seed:              ptrOr(req.Seed, config.TTSSeed),
-		DisablePostproc:   ptrOr(req.DisablePostproc, config.TTSDisablePostproc),
+		Seed:              ptrOr(req.Seed, ttsModel.Seed),
+		DisablePostproc:   ptrOr(req.DisablePostproc, ttsModel.DisablePostproc),
 	})
 	if err != nil {
 		return errPayload(err.Error()), http.StatusInternalServerError
 	}
 
 	wav := EncodePCMToWAV(result.Samples, result.SampleRate)
-	voice := textutil.FirstNonEmpty(req.Instruct, config.TTSInstruct)
+	voice := textutil.FirstNonEmpty(req.Instruct, ttsModel.Instruct)
 	if voice == "" && len(refAudio) > 0 {
 		voice = "clone"
 	}
@@ -226,26 +209,4 @@ func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string
 		"voice":       voice,
 		"sample_rate": result.SampleRate,
 	}, http.StatusOK
-}
-
-// transcribeReference 用月枢 ASR 转写参考音频，返回参考文本。
-// GPT-SoVITS 只接受 WAV 参考音频，因此这里先校验容器再交给原生 ASR。
-func transcribeReference(ctx context.Context, data []byte) (string, error) {
-	if !agentbase.NativeASREnabled() {
-		return "", fmt.Errorf("语音转写引擎未启用")
-	}
-	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
-		return "", fmt.Errorf("参考音频不是 WAV 容器，无法自动转写")
-	}
-	asrCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	text, err := agentbase.Transcribe(asrCtx, base64.StdEncoding.EncodeToString(data), "wav")
-	if err != nil {
-		return "", err
-	}
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return "", fmt.Errorf("ASR 未识别出文字")
-	}
-	return text, nil
 }

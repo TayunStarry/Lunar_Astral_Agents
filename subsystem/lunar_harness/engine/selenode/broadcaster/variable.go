@@ -15,8 +15,6 @@ const (
 	EngineQwenDesign = "QwenDesign"
 	// EngineOmniVoice OmniVoice 引擎名
 	EngineOmniVoice = "OmniVoice"
-	// EngineGPTSovits GPT-SoVITS 引擎名（ONNX Runtime，参考音频 + 参考文本克隆）
-	EngineGPTSovits = "GPTSovits"
 )
 
 // logModule 统一日志模块名
@@ -104,17 +102,5 @@ var engineCapabilities = []EngineCapability{
 		SynthCache:     true,
 		SampleRate:     24000,
 		AuxEndpoints:   []string{"/broadcaster/omnivoice/languages"},
-	},
-	{
-		Engine:        EngineGPTSovits,
-		Label:         "GPT-SoVITS 零样本克隆（整段参考音频 + 参考文本，CPU / ONNX）",
-		RefAudioClone: true,
-		RefText:       true,
-		Lang:          true,
-		RefLang:       true,
-		Noise:         true,
-		Speed:         true,
-		SynthCache:    true,
-		SampleRate:    32000,
 	},
 }

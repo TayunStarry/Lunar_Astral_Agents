@@ -3,7 +3,7 @@ package speech
 // reference_cache.go 参考音频派生物的磁盘缓存：解码采样与 speaker embedding 存在同一个文件里。
 //
 // 两者都由同一段参考音频决定，合成前只需要一个 SHA256 就能取到：
-//   - 解码采样：供 OmniVoice / GPT-SoVITS 直接使用 24kHz 单声道 float32；
+//   - 解码采样：供 OmniVoice 直接使用 24kHz 单声道 float32；
 //   - speaker embedding：Qwen 音色克隆的 audio encoder 产物（一次约 6 秒），
 //     首次由原生层计算并回传，之后重启也直接下发，不再重编码。
 //
@@ -29,8 +29,9 @@ import (
 const (
 	// referenceCacheFile 统一缓存文件（相对 LocalDir）。
 	referenceCacheFile = "cache/tts_reference.bin"
-	// referenceCacheVersion 缓存文件版本；结构变更时递增，旧文件按空缓存处理。
-	referenceCacheVersion = 1
+	// referenceCacheVersion 缓存文件版本；结构或 embedding 语义变更时递增，旧文件按空缓存处理。
+	// v2：统一引擎修正 TTS 文本条件后，旧引擎产出的 speaker embedding 不再复用。
+	referenceCacheVersion = 2
 	// referenceSampleLimit 解码采样最多保留的参考音频数。
 	referenceSampleLimit = 8
 	// referenceSpeakerLimit speaker embedding 最多保留的条数。

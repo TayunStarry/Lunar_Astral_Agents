@@ -19,7 +19,7 @@ type TTSRequest struct {
 	// Text 要合成的文本（公共必填）
 	Text string `json:"text"`
 
-	// Engine 引擎指定（Qwen/QwenDesign/OmniVoice/GPTSovits）；空或非法取值时回退默认 TTS 模型
+	// Engine 引擎指定（Qwen/QwenDesign/OmniVoice）；空或非法取值时回退默认 TTS 模型
 	Engine string `json:"engine,omitempty"`
 
 	// ==== 声音克隆参数（Qwen / OmniVoice） ====
@@ -29,13 +29,13 @@ type TTSRequest struct {
 	RefAudioData string `json:"ref_audio_data,omitempty"`
 	// RefAudioBytes 进程内调用使用的参考音频原始字节（JSON 不传输）。
 	RefAudioBytes []byte `json:"-"`
-	// RefText 参考音频的转写文本（OmniVoice / GPT-SoVITS 声音克隆必填；Qwen 忽略）
+	// RefText 参考音频的转写文本（OmniVoice 声音克隆必填；Qwen 忽略）
 	RefText string `json:"ref_text,omitempty"`
-	// RefLang 参考音频语言（仅 GPT-SoVITS；空则沿用 Lang）
+	// RefLang 参考音频语言（保留字段；当前 Qwen / OmniVoice 不使用）
 	RefLang string `json:"ref_lang,omitempty"`
-	// NoiseScale GPT-SoVITS 噪声比例（0 使用原生默认 0.5）
+	// NoiseScale 噪声比例（保留字段；当前引擎不使用）
 	NoiseScale float32 `json:"noise_scale,omitempty"`
-	// Speed 语速倍率（仅 GPT-SoVITS，0 使用 1.0）
+	// Speed 语速倍率（保留字段；当前引擎不使用）
 	Speed float32 `json:"speed,omitempty"`
 
 	// ==== 通用参数 ====
@@ -125,11 +125,11 @@ type EngineCapability struct {
 	Sampling bool `json:"sampling"`
 	// PostprocToggle 支持输出后处理开关（disable_postproc）
 	PostprocToggle bool `json:"postproc_toggle"`
-	// RefLang 支持参考音频语言（ref_lang，仅 GPT-SoVITS）
+	// RefLang 支持参考音频语言（ref_lang；保留能力位，当前无引擎声明）
 	RefLang bool `json:"ref_lang"`
-	// Noise 支持噪声比例（noise_scale，仅 GPT-SoVITS）
+	// Noise 支持噪声比例（noise_scale；保留能力位，当前无引擎声明）
 	Noise bool `json:"noise"`
-	// Speed 支持语速倍率（speed，仅 GPT-SoVITS）
+	// Speed 支持语速倍率（speed；保留能力位，当前无引擎声明）
 	Speed bool `json:"speed"`
 	// SynthCache 内置合成缓存（disable_cache 可关闭）
 	SynthCache bool `json:"synth_cache"`

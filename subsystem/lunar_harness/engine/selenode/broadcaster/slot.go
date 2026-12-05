@@ -29,8 +29,6 @@ func resolveEngine(override string) string {
 		return EngineQwenDesign
 	case "omnivoice", "omni":
 		return EngineOmniVoice
-	case "gptsovits", "gpt_sovits", "gpt-sovits", "sovits":
-		return EngineGPTSovits
 	}
 	return speech.DefaultEngineName()
 }

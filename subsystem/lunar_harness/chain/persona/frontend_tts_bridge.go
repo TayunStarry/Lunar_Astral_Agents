@@ -48,7 +48,7 @@ func synthesizeCrystalSpeech(persona, text string) (string, error) {
 
 // synthesizeWithVoice 合成语音并落盘；refAudio 为空时由播报链路使用内嵌模板音色。
 // 参考音频以字节直接注入 TTS 引擎，不经过文件路径；情绪标签取该人格自己的心情。
-// 返回 /file/read/audios/... URL：聊天记录与前端只持有路径，不保存 base64。
+// 返回 /file/read/multimedia/... URL：聊天记录与前端只持有路径，不保存 base64。
 func synthesizeWithVoice(persona, text string, refAudio []byte) (string, error) {
 	return broadcaster.SynthesizeAudioURL(broadcaster.TTSRequest{
 		Text:              text,

@@ -1,11 +1,10 @@
 // Package speech 是统一推理引擎的语音合成门面。
 //
-// 三个语音原生库都通过 ht_speech_* ABI 暴露能力：
-//   - selenode_runtime_3 = Qwen3-TTS（音色克隆 / 语音设计）
-//   - selenode_runtime_4 = OmniVoice
-//   - selenode_runtime_9 = GPT-SoVITS-cpp（ONNX Runtime，参考音频 + 参考文本克隆）
+// 语音能力都在主库 selenode_runtime.dll 里，通过 ht_speech_* ABI 暴露：
+//   - Qwen3-TTS（音色克隆 / 语音设计）
+//   - OmniVoice
 //
-// 5 号位不在这里：selenode_runtime_5 是 minimaxmusic.cpp（音乐生成，gpu_generate 槽位）。
+// 音乐生成（minimaxmusic）走 gpu_generate 槽位，不在语音 ABI 内。
 //
 // 模型路径与默认模型来自 models.yaml 的 kind=tts 条目。上层只按引擎名请求，
 // 槽位与卸载由调度器负责。
@@ -15,9 +14,9 @@ package speech
 type Request struct {
 	// Text 要合成的文本（必填）
 	Text string
-	// Lang 目标文本语言（空表示模型默认）；GPT-SoVITS 同时用作参考音频语言
+	// Lang 目标文本语言（空表示模型默认）
 	Lang string
-	// RefLang 参考音频语言（仅 GPT-SoVITS；空则沿用 Lang）
+	// RefLang 参考音频语言（保留字段；当前 Qwen / OmniVoice 不使用）
 	RefLang string
 	// Instruct 音色属性 / 风格指令
 	Instruct string
@@ -37,9 +36,9 @@ type Request struct {
 	MaxTokens int32
 	// RepetitionPenalty 重复惩罚
 	RepetitionPenalty float32
-	// NoiseScale GPT-SoVITS 噪声比例（0 使用原生默认 0.5）
+	// NoiseScale 噪声比例（保留字段；当前引擎不使用）
 	NoiseScale float32
-	// Speed 语速倍率（仅 GPT-SoVITS，0 使用 1.0）
+	// Speed 语速倍率（保留字段；当前引擎不使用）
 	Speed float32
 	// Threads 线程数
 	Threads int32
@@ -53,7 +52,7 @@ type Request struct {
 type Result struct {
 	// Samples 单声道 float32 PCM
 	Samples []float32
-	// SampleRate 采样率（Qwen/OmniVoice 为 24000，GPT-SoVITS 以模型配置为准）
+	// SampleRate 采样率（Qwen / OmniVoice 为 24000）
 	SampleRate int
 }
 

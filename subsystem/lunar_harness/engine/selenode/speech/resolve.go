@@ -18,8 +18,6 @@ func normalizeEngine(name string) (string, bool) {
 		return EngineQwen, true
 	case "omnivoice", "omni":
 		return EngineOmniVoice, false
-	case "gpt_sovits", "gptsovits", "gpt-sovits", "sovits":
-		return EngineGPTSovits, false
 	default:
 		return "", false
 	}
@@ -85,9 +83,6 @@ func DefaultEngineName() string {
 	}
 	if m.Engine == EngineOmniVoice {
 		return "OmniVoice"
-	}
-	if m.Engine == EngineGPTSovits {
-		return "GPTSovits"
 	}
 	return "Qwen"
 }

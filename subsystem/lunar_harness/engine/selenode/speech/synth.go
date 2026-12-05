@@ -95,14 +95,6 @@ func buildRequest(model hconfig.Model, req Request, refKey string) (string, erro
 		out["ref_lang"] = req.RefLang
 	}
 	switch model.Engine {
-	case EngineGPTSovits:
-		// GPT-SoVITS：参考音频整段 WAV + 参考文本创建音色，目标语言与参考语言可不同。
-		if len(req.RefAudio) > 0 {
-			out["ref_wav_b64"] = base64.StdEncoding.EncodeToString(req.RefAudio)
-		}
-		if req.RefText != "" {
-			out["ref_text"] = req.RefText
-		}
 	case EngineOmniVoice:
 		// OmniVoice 接收 24kHz 单声道 float32，而不是 WAV 容器。
 		if len(req.RefAudio) > 0 {
