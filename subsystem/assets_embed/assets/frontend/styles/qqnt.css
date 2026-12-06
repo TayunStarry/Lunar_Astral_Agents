@@ -1,0 +1,684 @@
+/* ========== 星月智能 · 三端共享组件（QQNT 组件层） ==========
+ *
+ * 只放三端都要用的原子组件：头像、按钮、开关、分段控件、弹窗、空态。
+ * 所有取值来自 tokens.css，不写死颜色与圆角。
+ */
+
+/* ===== 滚动条：细窄、悬停才显现 ===== */
+.qq-scroll {
+	scrollbar-width: thin;
+	scrollbar-color: var(--qq-line-strong) transparent;
+}
+
+.qq-scroll::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+.qq-scroll::-webkit-scrollbar-thumb {
+	background: var(--qq-line-strong);
+	border-radius: var(--qq-r-pill);
+	border: 2px solid transparent;
+	background-clip: padding-box;
+}
+
+.qq-scroll::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+/* ===== 头像 ===== */
+.qq-avatar {
+	flex-shrink: 0;
+	display: block;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--qq-bg-field);
+	user-select: none;
+}
+
+.qq-avatar--sm { width: 32px; height: 32px; }
+.qq-avatar--lg { width: 48px; height: 48px; }
+.qq-avatar--xl { width: 64px; height: 64px; }
+
+/* 可点击头像：轻量描边 + 悬停提示 */
+button.qq-avatar-btn {
+	padding: 0;
+	border: none;
+	background: none;
+	cursor: pointer;
+	border-radius: 50%;
+	line-height: 0;
+	position: relative;
+	-webkit-tap-highlight-color: transparent;
+}
+
+button.qq-avatar-btn:focus-visible {
+	outline: 2px solid var(--qq-accent);
+	outline-offset: 3px;
+}
+
+button.qq-avatar-btn::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+	pointer-events: none;
+}
+
+button.qq-avatar-btn:hover::before {
+	content: '\f304';
+	font-family: 'Font Awesome 6 Free';
+	font-weight: 900;
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background: rgba(0, 0, 0, 0.42);
+	color: #fff;
+	font-size: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 1;
+}
+
+/* ===== 图标按钮 ===== */
+.qq-iconbtn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--qq-control-h);
+	height: var(--qq-control-h);
+	padding: 0;
+	border: none;
+	border-radius: var(--qq-r-md);
+	background: transparent;
+	color: var(--qq-text-2);
+	font-size: 15px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qq-iconbtn:hover {
+	background: var(--qq-bg-hover);
+	color: var(--qq-text-1);
+}
+
+.qq-iconbtn.active {
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+/* ===== 按钮 ===== */
+.qq-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: var(--qq-control-h);
+	padding: 0 16px;
+	border: 1px solid var(--qq-line-strong);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: var(--qq-fs-body);
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), border-color var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qq-btn:hover {
+	background: var(--qq-bg-hover);
+	border-color: var(--qq-accent-line);
+	color: var(--qq-accent);
+}
+
+.qq-btn.primary {
+	border-color: transparent;
+	background: var(--qq-accent-gradient);
+	color: var(--qq-accent-fg);
+}
+
+.qq-btn.primary:hover {
+	filter: brightness(1.04);
+	color: var(--qq-accent-fg);
+}
+
+.qq-btn:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+/* ===== 开关 ===== */
+.qq-switch {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	border: none;
+	background: none;
+	padding: 0;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qq-switch__track {
+	position: relative;
+	width: 36px;
+	height: 20px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-line-strong);
+	transition: background var(--qq-dur) var(--qq-ease);
+	flex-shrink: 0;
+}
+
+.qq-switch__thumb {
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+	transition: transform var(--qq-dur) var(--qq-ease);
+}
+
+.qq-switch[aria-checked='true'] .qq-switch__track {
+	background: var(--qq-accent);
+}
+
+.qq-switch[aria-checked='true'] .qq-switch__thumb {
+	transform: translateX(16px);
+}
+
+/* ===== 分段控件 ===== */
+.qq-seg {
+	display: inline-flex;
+	padding: 2px;
+	gap: 2px;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+}
+
+.qq-seg button {
+	border: none;
+	background: transparent;
+	padding: 5px 12px;
+	border-radius: var(--qq-r-sm);
+	color: var(--qq-text-2);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qq-seg button.active {
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+	box-shadow: var(--qq-shadow-1);
+}
+
+/* ===== 空态 ===== */
+.qq-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 10px;
+	color: var(--qq-text-3);
+	text-align: center;
+	padding: 32px 16px;
+}
+
+.qq-empty i {
+	font-size: 30px;
+	opacity: 0.5;
+}
+
+/* ===== 弹窗 ===== */
+.qq-modal-mask {
+	position: fixed;
+	inset: 0;
+	z-index: 3000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 20px;
+	background: var(--qq-bg-mask);
+	opacity: 0;
+	transition: opacity 0.16s var(--qq-ease);
+}
+
+.qq-modal-mask.visible {
+	opacity: 1;
+}
+
+.qq-modal {
+	width: min(360px, 100%);
+	max-height: min(560px, 90vh);
+	display: flex;
+	flex-direction: column;
+	background: var(--qq-bg-elevated);
+	color: var(--qq-text-1);
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-lg);
+	box-shadow: var(--qq-shadow-3);
+	overflow: hidden;
+	transform: translateY(8px) scale(0.99);
+	transition: transform 0.16s var(--qq-ease);
+}
+
+.qq-modal-mask.visible .qq-modal {
+	transform: none;
+}
+
+.qq-modal-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	padding: 14px 16px;
+	border-bottom: 1px solid var(--qq-line);
+}
+
+.qq-modal-head h2 {
+	margin: 0;
+	font-size: var(--qq-fs-title);
+	font-weight: 600;
+}
+
+.qq-modal-body {
+	padding: 18px 16px;
+	overflow: auto;
+}
+
+.qq-modal-foot {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 12px 16px;
+	border-top: 1px solid var(--qq-line);
+}
+
+/* ===== 头像选择弹窗 ===== */
+.qq-avatar-body {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+}
+
+.qq-avatar-preview {
+	width: 96px;
+	height: 96px;
+	border-radius: 50%;
+	object-fit: cover;
+	background: var(--qq-bg-field);
+	box-shadow: 0 0 0 3px var(--qq-accent-soft);
+}
+
+/* 我的称呼：统一在头像弹窗内设置 */
+.qq-avatar-name {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	text-align: left;
+}
+
+.qq-avatar-name > span {
+	font-size: 12px;
+	color: var(--qq-text-2);
+}
+
+.qq-avatar-name-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 9px 12px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 14px;
+	outline: none;
+	transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.qq-avatar-name-input:focus {
+	border-color: var(--qq-accent-line);
+	box-shadow: 0 0 0 3px var(--qq-accent-soft);
+}
+
+/* 头像来源：两张等宽卡片 + 单独一行的恢复默认 */
+.qq-avatar-section {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	text-align: left;
+}
+
+.qq-avatar-section-title {
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--qq-text-2);
+}
+
+.qq-avatar-choices {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.qq-avatar-choice,
+.qq-avatar-reset {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-width: 0;
+	min-height: var(--qq-control-h);
+	padding: 0 12px;
+	border: 1px solid var(--qq-line-strong);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	transition: background var(--qq-dur) var(--qq-ease), border-color var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	-webkit-tap-highlight-color: transparent;
+}
+
+.qq-avatar-choice span,
+.qq-avatar-reset span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.qq-avatar-choice:hover,
+.qq-avatar-reset:hover {
+	background: var(--qq-bg-hover);
+	border-color: var(--qq-accent-line);
+	color: var(--qq-accent);
+}
+
+.qq-avatar-choice.is-active {
+	border-color: var(--qq-accent);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+}
+
+.qq-avatar-reset {
+	width: 100%;
+	color: var(--qq-text-2);
+}
+
+/* 绘制提示词：仅选择「让月华绘制」后展开 */
+.qq-avatar-draw {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	width: 100%;
+	padding-top: 12px;
+	border-top: 1px solid var(--qq-line);
+	text-align: left;
+}
+
+.qq-avatar-draw[hidden] {
+	display: none;
+}
+
+.qq-avatar-draw-head {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.qq-avatar-draw-hint {
+	margin: 0;
+	font-size: 11px;
+	line-height: 1.5;
+	color: var(--qq-text-3);
+}
+
+.qq-avatar-field {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	font-size: 12px;
+	color: var(--qq-text-2);
+}
+
+.qq-avatar-draw-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.qq-avatar-prompt {
+	width: 100%;
+	min-height: 62px;
+	padding: 8px 10px;
+	border: 1px solid var(--qq-line);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: var(--qq-fs-body);
+	line-height: 1.6;
+	resize: vertical;
+}
+
+.qq-avatar-prompt:focus {
+	outline: none;
+	border-color: var(--qq-accent);
+	box-shadow: 0 0 0 2px var(--qq-accent-soft);
+}
+
+.qq-avatar-prompt:disabled {
+	opacity: 0.6;
+	cursor: progress;
+}
+
+.qq-avatar-status {
+	width: 100%;
+	margin: 0;
+	padding: 7px 10px;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-size: 12px;
+	line-height: 1.6;
+	text-align: center;
+}
+
+.qq-avatar-status.is-error {
+	background: rgba(229, 72, 77, 0.12);
+	color: #c62f34;
+}
+
+.qq-avatar-status[hidden] {
+	display: none;
+}
+
+/* 按钮默认 inline-flex，需显式让 hidden 生效（如绘制失败后才出现「重试」） */
+.qq-btn[hidden] {
+	display: none;
+}
+
+/* ===== 待发送附件浮动气泡（桌面 / 移动共用） ===== */
+/* 容器贴在输入区上方，气泡逐个浮动；DOM 由 core/pending-files.js 生成 */
+.qq-file-bubbles {
+	position: absolute;
+	bottom: calc(100% + 10px);
+	left: 12px;
+	right: 12px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	z-index: 10;
+}
+
+.qq-file-bubbles:empty,
+.qq-file-bubbles[hidden] {
+	display: none;
+}
+
+.qq-file-bubble {
+	position: relative;
+	width: 62px;
+	height: 62px;
+	border-radius: var(--qq-r-md);
+	overflow: hidden;
+	background: var(--qq-bg-elevated);
+	border: 1px solid var(--qq-line);
+	box-shadow: var(--qq-shadow-2);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	animation: qq-file-bubble-float 2.5s ease-in-out infinite;
+}
+
+@keyframes qq-file-bubble-float {
+	0%, 100% { transform: translateY(0); }
+	50% { transform: translateY(-3px); }
+}
+
+.qq-file-bubble img,
+.qq-file-bubble video {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.qq-file-bubble__icon {
+	font-size: 22px;
+	color: var(--qq-accent);
+}
+
+.qq-file-bubble__label {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	padding: 2px 3px;
+	background: rgba(255, 255, 255, 0.86);
+	color: var(--qq-text-2);
+	font-size: 9px;
+	line-height: 1.2;
+	text-align: center;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.qq-file-bubble__remove {
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 18px;
+	height: 18px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: none;
+	border-radius: 50%;
+	background: rgba(17, 34, 51, 0.55);
+	color: #fff;
+	font-size: 9px;
+	cursor: pointer;
+}
+
+.qq-file-bubble__remove:active,
+.qq-file-bubble__remove:hover {
+	background: var(--qq-danger);
+}
+
+@media (prefers-color-scheme: dark) {
+	.qq-file-bubble__label {
+		background: rgba(24, 28, 34, 0.86);
+	}
+}
+
+/* ===== 状态点 ===== */
+.qq-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--qq-success);
+	flex-shrink: 0;
+}
+
+/* ============================================================
+ *  @ 提及菜单（桌面端与移动端共用）
+ * ============================================================ */
+.mention-menu {
+	position: absolute;
+	left: 12px;
+	bottom: calc(100% + 6px);
+	min-width: 190px;
+	max-width: 260px;
+	padding: 4px;
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-elevated);
+	border: 1px solid var(--qq-line);
+	box-shadow: var(--qq-shadow-3);
+	z-index: 40;
+	overflow: hidden;
+}
+
+.mention-menu[hidden] {
+	display: none;
+}
+
+.mention-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	padding: 7px 9px;
+	border: none;
+	border-radius: var(--qq-r-sm);
+	background: transparent;
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.mention-item:hover,
+.mention-item.active {
+	background: var(--qq-accent-soft);
+}
+
+.mention-at {
+	color: var(--qq-accent);
+	font-weight: 600;
+}
+
+.mention-name {
+	font-weight: 500;
+}
+
+.mention-title {
+	margin-left: auto;
+	color: var(--qq-text-3);
+	font-size: 11px;
+}

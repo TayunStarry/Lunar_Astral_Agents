@@ -1,6 +1,7 @@
 package assets
 
-// voice_test.go 内嵌音频资源契约：四个程序依赖音频都能从可执行文件解出。
+// voice_test.go 内嵌音频资源契约：主程序依赖的提示音与琉璃参考音色都能从可执行文件解出。
+// 月华的参考音色随统一推理运行时发布，由运行时模块自己的资源测试覆盖。
 
 import (
 	"os"
@@ -8,7 +9,7 @@ import (
 )
 
 func TestVoiceAssetsEmbedded(t *testing.T) {
-	names := []string{VoiceFailure, VoiceNotify, VoiceLunarTemplate, VoiceCrystalTemplate}
+	names := []string{VoiceFailure, VoiceNotify, VoiceCrystalTemplate}
 	for _, name := range names {
 		data, err := ReadVoice(name)
 		if err != nil {

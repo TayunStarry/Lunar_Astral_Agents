@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/assets"
+	"LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
@@ -69,7 +69,7 @@ func createModelsSkeleton(modelsDir string) (bool, string) {
 		}
 	}
 	guidePath := filepath.Join(modelsDir, modelsGuideFileName)
-	if err := os.WriteFile(guidePath, []byte(assets.ModelsGuideHTML()), 0o644); err != nil {
+	if err := os.WriteFile(guidePath, []byte(assets_embed.ModelsGuide()), 0o644); err != nil {
 		logger.Warn("LunarHarness", "生成模型下载指南失败: %v", err)
 		return true, ""
 	}

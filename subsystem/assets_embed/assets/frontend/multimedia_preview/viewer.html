@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>媒体预览</title>
+	<link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+	<link rel="stylesheet" href="/assets/multimedia_preview/styles.css">
+	<style>
+		html,
+		body {
+			margin: 0;
+			height: 100%;
+			overflow: hidden;
+			background: #0b0f14;
+		}
+
+		body {
+			font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+		}
+
+		.viewer-empty {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			height: 100%;
+			color: rgba(255, 255, 255, 0.7);
+			font-size: 13px;
+		}
+	</style>
+</head>
+
+<body>
+	<div class="viewer-empty" id="viewerEmpty">正在准备预览…</div>
+	<!--
+		独立预览页：供其他页面以 <iframe> 嵌入。
+		参数：src=媒体地址（必填） name=文件名 embed=1 嵌入模式（隐藏关闭按钮，由宿主容器负责关闭）
+		渲染与播放复用 multimedia_preview 的同一份模板与逻辑，不在调用方另写实现。
+	-->
+	<script src="/assets/multimedia_preview/script.js"></script>
+	<script>
+		(function () {
+			var params = new URLSearchParams(window.location.search);
+			var src = params.get('src') || '';
+			var name = params.get('name') || '媒体预览';
+			var embed = params.get('embed') === '1';
+			var empty = document.getElementById('viewerEmpty');
+			if (!src) {
+				empty.textContent = '缺少媒体地址（src 参数）';
+				return;
+			}
+			window.previewImage(src, name).then(function () {
+				if (empty.parentNode) empty.remove();
+				if (!embed) return;
+				var close = document.querySelector('.close-button');
+				if (close) close.style.display = 'none';
+			}).catch(function (error) {
+				empty.textContent = '预览加载失败：' + ((error && error.message) || error);
+			});
+		})();
+	</script>
+</body>
+
+</html>

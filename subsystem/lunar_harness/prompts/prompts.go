@@ -15,18 +15,15 @@
 package prompts
 
 import (
-	"embed"
 	"fmt"
 	"strings"
 	"time"
 
+	"LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/netsource"
 )
 
-// files 内嵌的全部提示词（角色提示词、任务模板、外观提示词）。
-//
-//go:embed *.md
-var files embed.FS
+// 提示词本体的嵌入由 subsystem/assets_embed 统一负责（prompts 域），本包只做占位符注入。
 
 const (
 	// BasePersonaPlaceholder 各链提示词引用基础人设的占位符。
@@ -131,12 +128,9 @@ func BasePersona() string {
 
 // readEmbedded 读取内嵌提示词原文，不做占位符替换。
 func readEmbedded(base string) ([]byte, error) {
-	data, err := files.ReadFile(base)
+	data, err := assets_embed.ReadPrompt(base)
 	if err != nil {
 		return nil, fmt.Errorf("读取内嵌提示词 %s 失败: %w", base, err)
-	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("内嵌提示词 %s 为空", base)
 	}
 	return data, nil
 }

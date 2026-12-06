@@ -1,19 +1,17 @@
-// Package assets 承载随可执行文件发布的内嵌资源（当前为窗口图标）。
+// Package assets 承载内嵌资源的运行期投影（窗口图标解出、前端资源树转发）。
 //
 // 发布版不包含源码目录，因此窗口图标不能按「源码目录相对路径」读取：
-// ico 经 go:embed 打进可执行文件，运行期按需解出到用户缓存目录，
+// ico 由 subsystem/assets_embed 打进可执行文件，运行期按需解出到用户缓存目录，
 // 再交给 Win32 LoadImageW 这类只能从文件加载图标的 API。
 package assets
 
 import (
-	"embed"
 	"fmt"
 	"os"
 	"path/filepath"
-)
 
-//go:embed icons/*.ico
-var iconFS embed.FS
+	"LunarSubsystem/AssetsEmbed"
+)
 
 // IconPath 返回内嵌图标解出后的本地文件路径。
 // 首次调用写出文件，之后复用缓存；同一进程内同一图标只写一次。
@@ -44,16 +42,9 @@ func IconPath(name string) (string, error) {
 }
 
 // ReadIcon 返回内嵌图标的原始字节（HTTP 端点直接输出给前端，不落盘）。
-// 仅接受 icons 目录下的文件名，避免把 embed 文件系统当成任意文件读取入口。
+// 资源名与越界检查由统一资源模块负责。
 func ReadIcon(name string) ([]byte, error) {
-	if name == "" || name != filepath.Base(name) {
-		return nil, fmt.Errorf("内嵌图标名称非法: %q", name)
-	}
-	data, err := iconFS.ReadFile(iconsDir + name)
-	if err != nil {
-		return nil, fmt.Errorf("内嵌图标 %s 不存在: %w", name, err)
-	}
-	return data, nil
+	return assets_embed.ReadIcon(name)
 }
 
 // ensureDir 准备解出目录（用户缓存目录，不可用时回退系统临时目录）

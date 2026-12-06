@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/assets"
+	"LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 
@@ -105,7 +105,7 @@ func registerStatic(mux *http.ServeMux, roots StaticRoots) {
 
 	// ==== 前端公共资源：共享 ES Module 与第三方依赖 ====
 	// 内嵌在 assets 包，三端与扩展包共用一份；/assets/icon/ 由图标端点单独响应。
-	public := http.FS(assets.FrontendFS())
+	public := http.FS(assets_embed.FrontendFS())
 	mountSubtree(mux, AssetsPrefix, public, "前端公共资源")
 }
 

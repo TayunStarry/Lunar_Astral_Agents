@@ -11,7 +11,7 @@ import (
 	"path"
 	"time"
 
-	"LunarSubsystem/LunarHarness/assets"
+	"LunarSubsystem/AssetsEmbed"
 
 	"github.com/chai2010/webp"
 	xdraw "golang.org/x/image/draw"
@@ -27,7 +27,7 @@ func loadPetFrame(name string, sizeValue int) (*image.RGBA, error) {
 	}
 	petMu.Unlock()
 
-	fsys := assets.FrontendFS()
+	fsys := assets_embed.FrontendFS()
 	data, err := fs.ReadFile(fsys, path.Join("lunar.atlas_engine/atlas", name))
 	if err != nil {
 		return nil, err

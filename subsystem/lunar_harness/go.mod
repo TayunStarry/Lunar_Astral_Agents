@@ -2,7 +2,10 @@ module LunarSubsystem/LunarHarness
 
 go 1.26.0
 
+replace LunarSubsystem/SelenodeRuntime => ../selenode_runtime
+
 require (
+	LunarSubsystem/SelenodeRuntime v0.0.0
 	github.com/auuunya/go-element v1.0.1
 	github.com/chai2010/webp v1.4.0
 	github.com/charmbracelet/bubbles v1.0.0
@@ -24,6 +27,7 @@ require (
 )
 
 require (
+	LunarSubsystem/AssetsEmbed v0.0.0
 	github.com/atotto/clipboard v0.1.4 // indirect
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/charmbracelet/colorprofile v0.4.1 // indirect
@@ -45,3 +49,5 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/text v0.25.0 // indirect
 )
+
+replace LunarSubsystem/AssetsEmbed => ../assets_embed

@@ -1,0 +1,243 @@
+/* 模态框样式 */
+.image-preview-modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    animation: fadeIn 0.3s ease;
+    overflow: hidden;
+    user-select: none;
+}
+
+.image-preview-container {
+    position: relative;
+    max-width: 100vw;
+    max-height: 100vh;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.image-drag-container {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    cursor: grab;
+    will-change: transform;
+    -webkit-font-smoothing: antialiased;
+}
+
+.image-preview {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 5px;
+    transform: translate3d(0px, 0px, 0px) scale(1);
+    user-select: none;
+    -webkit-user-drag: none;
+    image-rendering: crisp-edges;
+    backface-visibility: hidden;
+    transform-style: preserve-3d;
+    -webkit-font-smoothing: antialiased;
+}
+
+/* 视频容器样式 */
+.video-preview {
+    display: none;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 5px;
+    background: #000;
+    object-fit: contain;
+}
+
+/* 音频容器样式 - 波形图 + 原生控制条 */
+.audio-preview-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    width: 90%;
+    max-width: 900px;
+    padding: 30px 40px;
+    background: linear-gradient(145deg, rgba(24, 24, 34, 0.95), rgba(14, 14, 22, 0.95));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
+}
+
+.audio-waveform {
+    width: 100%;
+    height: 160px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+}
+
+.audio-preview {
+    width: 100%;
+    height: 44px;
+    outline: none;
+}
+
+/* 控制面板样式 - 横板布局，位于底部 */
+.image-controls {
+    position: fixed;
+    bottom: 20px;
+    /* 改为底部贴近边缘 */
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    background: rgba(30, 30, 40, 0.5);
+    backdrop-filter: blur(8px);
+    padding: 10px 18px;
+    border-radius: 50px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    z-index: 2100;
+    animation: scaleUp 0.2s ease;
+}
+
+/* 按钮组容器 */
+.controls-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+/* 所有按钮统一风格：1:1 圆角矩形，半透明 */
+.control-button {
+    background: rgba(255, 255, 255, 0.18);
+    color: white;
+    border: none;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    backdrop-filter: blur(4px);
+}
+
+.control-button:hover {
+    background: rgba(255, 255, 255, 0.3);
+    transform: scale(1.05);
+}
+
+.control-button:active {
+    transform: scale(0.95);
+}
+
+.reset-button {
+    background: rgba(0, 150, 255, 0.5);
+}
+
+.close-button {
+    background: rgba(255, 80, 80, 0.5);
+}
+
+/* 缩放信息圆形气泡 */
+.zoom-info {
+    width: 44px;
+    height: 44px;
+    background: rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(4px);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: white;
+    font-size: 14px;
+    font-weight: 500;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+    transition: all 0.2s ease;
+}
+
+/* 底部信息栏 → 改为顶部信息栏 */
+.image-info {
+    position: fixed;
+    top: 20px;
+    /* 位于顶部 */
+    left: 50%;
+    transform: translateX(-50%);
+    color: white;
+    text-align: center;
+    font-size: 14px;
+    background: rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(5px);
+    padding: 8px 18px;
+    border-radius: 40px;
+    max-width: 85%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    z-index: 2100;
+    font-family: system-ui, -apple-system, sans-serif;
+}
+
+/* 动画 */
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes scaleUp {
+    from {
+        transform: translateX(-50%) scale(0.95);
+        opacity: 0;
+    }
+
+    to {
+        transform: translateX(-50%) scale(1);
+        opacity: 1;
+    }
+}
+
+/* 响应式调整：小屏幕下缩小按钮尺寸 */
+@media (max-width: 640px) {
+    .control-button {
+        width: 40px;
+        height: 40px;
+        font-size: 18px;
+    }
+
+    .zoom-info {
+        width: 40px;
+        height: 40px;
+        font-size: 12px;
+    }
+
+    .image-controls {
+        gap: 8px;
+        padding: 8px 14px;
+        bottom: 15px;
+        /* 底部距离缩小 */
+    }
+
+    .image-info {
+        font-size: 12px;
+        padding: 6px 14px;
+        top: 15px;
+    }
+}

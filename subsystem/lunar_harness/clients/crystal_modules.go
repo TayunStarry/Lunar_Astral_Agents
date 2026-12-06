@@ -3,6 +3,8 @@ package clients
 import (
 	"io/fs"
 	"path"
+
+	"LunarSubsystem/AssetsEmbed"
 )
 
 // 内置琉璃模块的存放约定：clients/crystal/<模块目录>/metadata.json
@@ -24,7 +26,7 @@ type CrystalModule struct {
 // 模块清单（/api/packages 展示与 AtoA 工具链扫描）统一经本函数读取，
 // 避免两处各自扫描后出现「同一份内置包清单不一致」的漂移。
 func CrystalModules() []CrystalModule {
-	return crystalModules(EmbeddedFiles)
+	return crystalModules(assets_embed.ClientsFS())
 }
 
 // crystalModules 可注入文件系统的实现，供测试覆盖排序与缺失目录行为。

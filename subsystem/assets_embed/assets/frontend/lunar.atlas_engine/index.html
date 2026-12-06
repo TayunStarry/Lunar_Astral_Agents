@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lunar Atlas Engine</title>
+<style>
+    :root {
+        --atlas-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    }
+
+    html,
+    body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+    }
+
+    /* 舞台：拖拽移动 / 滚轮与双指缩放 / 双击或中键复位 */
+    #atlas-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        cursor: grab;
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        overscroll-behavior: none;
+    }
+
+    /* 拖拽中切换光标（与 Live2D / GIF 引擎一致） */
+    #atlas-stage.dragging {
+        cursor: grabbing;
+    }
+
+    /* 显示层：拖拽 / 缩放只作用于这一层，不影响状态提示与加载遮罩 */
+    #atlas-layer {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        transform-origin: 50% 50%;
+        will-change: transform;
+    }
+
+    /* 显式正方形画布：取 iframe 宽高的较小值，让待机帧、行走帧与动作场景图
+       共用同一套缩放/脚底对齐坐标系，桌面窄条与移动端长条都不会错位 */
+    #atlas-canvas {
+        position: absolute;
+        left: 50%;
+        bottom: 0;
+        width: min(100vw, 100vh);
+        height: min(100vw, 100vh);
+        transform: translateX(-50%);
+    }
+
+    #atlas-frame {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        user-select: none;
+        -webkit-user-drag: none;
+        pointer-events: none;
+    }
+
+    /* 状态气泡固定在左上角：移动端底部会被悬浮输入框挡住，左上角两个端都不遮挡 */
+    .status-pill {
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: calc(100% - 16px);
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(17, 34, 51, 0.62);
+        color: #ffffff;
+        font: 12px/1.2 var(--atlas-font);
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-4px);
+        transition: opacity 0.18s ease, transform 0.18s ease;
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+    }
+
+    .status-pill.show {
+        opacity: 1;
+        transform: translateY(0);
+    }
+
+    .status-pill .dot {
+        width: 6px;
+        height: 6px;
+        flex: none;
+        border-radius: 50%;
+        background: #7bd88f;
+        box-shadow: 0 0 6px rgba(123, 216, 143, 0.85);
+        animation: atlas-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes atlas-pulse {
+        0%,
+        100% {
+            opacity: 0.55;
+        }
+        50% {
+            opacity: 1;
+        }
+    }
+
+    #loading-mask {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 12px;
+        color: #8b98a5;
+        font: 12px/1.4 var(--atlas-font);
+        text-align: center;
+        background: rgba(255, 255, 255, 0.55);
+        transition: opacity 0.35s ease;
+    }
+
+    #loading-mask.hidden {
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        #atlas-frame,
+        .status-pill {
+            transition: none;
+        }
+        .status-pill .dot {
+            animation: none;
+        }
+    }
+</style>
+</head>
+<body>
+<div id="atlas-stage">
+    <div id="atlas-layer">
+        <div id="atlas-canvas">
+            <img id="atlas-frame" alt="" draggable="false">
+        </div>
+    </div>
+    <div class="status-pill" id="statusPill">
+        <span class="dot"></span>
+        <span id="statusText"></span>
+    </div>
+    <div id="loading-mask"><span class="mask-text">正在加载精灵图…</span></div>
+</div>
+<script src="/assets/ws_bridge.js"></script>
+<script type="module" src="./engine.js"></script>
+</body>
+</html>
