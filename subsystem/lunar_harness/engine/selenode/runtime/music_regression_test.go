@@ -41,7 +41,7 @@ func TestMusicChain(t *testing.T) {
 	}
 	defer Shutdown()
 
-	outDir := filepath.Join(root, "local_data/bench/music_reg")
+	outDir := filepath.Join(root, ".scratch/tests/selenode/bench/music_reg")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		t.Fatalf("创建输出目录失败: %v", err)
 	}

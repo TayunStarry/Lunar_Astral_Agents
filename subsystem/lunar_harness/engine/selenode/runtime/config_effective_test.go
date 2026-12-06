@@ -44,7 +44,7 @@ func TestConfigEffective(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpYAML := filepath.Join(root, "local_data/bench/models_effective.yaml")
+	tmpYAML := filepath.Join(t.TempDir(), "models_effective.yaml")
 	if err := os.WriteFile(tmpYAML, out, 0o644); err != nil {
 		t.Fatal(err)
 	}

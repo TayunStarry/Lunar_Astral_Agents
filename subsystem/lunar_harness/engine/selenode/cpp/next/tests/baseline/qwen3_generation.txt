@@ -4,7 +4,7 @@
 # Each case predicts 16 tokens; prompt was tokenized by the same upstream build.
 # Probed prompts: 6. One prompt ("2 + 2 =") was dropped because the two
 # implementations pick different digits at a near-tie after token 9; see
-# .scratch/regression/migration-backlog.md section 6.5.
+# .scratch/selenode-migration-backlog.md section 6.5.
 # Format: prompt_tokens|expected_tokens
 785,6722,315,9625,374|12095,13,576,6722,315,15344,374,21718,13,576,6722,315,17689,374,24081,13
 750,75698,1445,1648|198,262,421,308,621,220,15,510,286,470,220,15,198,262,4409,308

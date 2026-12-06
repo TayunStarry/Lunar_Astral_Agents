@@ -76,7 +76,7 @@ func TestSelenodeIntegration(t *testing.T) {
 	})
 
 	t.Run("transcribe", func(t *testing.T) {
-		wav := filepath.Join(root, "local_data/tts_samples/clone_verify.wav")
+		wav := filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav")
 		data, err := os.ReadFile(wav)
 		if err != nil {
 			t.Skipf("参考音频缺失: %v", err)
@@ -831,7 +831,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		if os.Getenv("HT_INTEGRATION_SPEECH") != "1" {
 			t.Skip("未设置 HT_INTEGRATION_SPEECH=1")
 		}
-		wav := filepath.Join(root, "local_data/tts_samples/clone_verify.wav")
+		wav := filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav")
 		data, err := os.ReadFile(wav)
 		if err != nil {
 			t.Skipf("参考音频缺失: %v", err)

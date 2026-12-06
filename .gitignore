@@ -58,12 +58,10 @@ status.json
 local_data/multimedia/
 local_data/documents/
 local_data/models/
-local_data/bench/
 local_data/cache/
 local_data/avatars/
 local_data/database/
 local_data/audios/
-local_data/tts_samples/
 local_data/unknown/
 subsystem/**/local_data/
 .update/

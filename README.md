@@ -64,6 +64,9 @@ Lunar_Astral_Agents/
 │   ├── lunar_updater/      更新器
 │   ├── lunar_publisher/    发布器
 │   └── lunar_android/      安卓端
+├── tools/
+│   └── lunar_bridging/     远程连接的端到端加密中转服务
+├── scripts/                仓库维护脚本
 ├── local_data/
 │   ├── config/             models.yaml、general.yaml、提示词
 │   ├── models/             模型权重

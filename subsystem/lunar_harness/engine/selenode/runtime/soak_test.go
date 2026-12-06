@@ -88,7 +88,7 @@ func TestSelenodeSoak(t *testing.T) {
 
 	imagePath := filepath.Join(root, "local_data/avatars/651d56a366ab9d30.jpg")
 	imageData, imageErr := os.ReadFile(imagePath)
-	wavPath := filepath.Join(root, "local_data/tts_samples/clone_verify.wav")
+	wavPath := filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav")
 	wavData, wavErr := os.ReadFile(wavPath)
 
 	baseVRAM := vramUsedMiB()

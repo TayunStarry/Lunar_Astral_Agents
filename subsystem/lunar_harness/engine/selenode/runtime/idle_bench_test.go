@@ -23,7 +23,7 @@ func TestSelenodeBenchIdleUnload(t *testing.T) {
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
-	outDir := filepath.Join(root, "local_data/bench")
+	outDir := filepath.Join(root, ".scratch/tests/selenode/bench")
 	_ = os.MkdirAll(outDir, 0o755)
 
 	raw, err := os.ReadFile(filepath.Join(root, "local_data/config/models.yaml"))
