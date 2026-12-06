@@ -16,9 +16,10 @@ import (
 	"strings"
 	"testing"
 
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
-	"LunarSubsystem/LunarHarness/engine/selenode/transport"
+	"LunarSubsystem/LunarHarness/engine/selenodebridge"
 	"LunarSubsystem/LunarHarness/prompts"
+	"LunarSubsystem/SelenodeRuntime/host"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // personaProbeSeed 固定采样种子：同一份提示词 + 同一探针 → 可复现的输出。
@@ -80,10 +81,10 @@ func askPersona(t *testing.T, system, user string) string {
 	if err != nil {
 		t.Fatalf("构造消息失败: %v", err)
 	}
-	result, err := transport.DirectChat(t.Context(), transport.DirectRequest{
+	result, err := selenodebridge.DirectChat(t.Context(), host.DirectRequest{
 		Messages: messages,
 		Params:   params,
-	}, "primary_reasoning")
+	})
 	if err != nil {
 		t.Fatalf("推理失败: %v", err)
 	}
@@ -104,8 +105,8 @@ func TestPersonaRegression(t *testing.T) {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer runtime.Shutdown()
-	transport.Install()
-	defer transport.Uninstall()
+	selenodebridge.Install()
+	defer selenodebridge.Uninstall()
 
 	cases := []struct {
 		tag    string

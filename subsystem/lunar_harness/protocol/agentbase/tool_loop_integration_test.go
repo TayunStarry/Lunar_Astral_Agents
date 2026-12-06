@@ -15,9 +15,9 @@ import (
 	"strings"
 	"testing"
 
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
-	"LunarSubsystem/LunarHarness/engine/selenode/transport"
+	"LunarSubsystem/LunarHarness/engine/selenodebridge"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // toolLoopRepoRoot 向上找到仓库根（含 AGENTS.md 的目录）。
@@ -71,8 +71,8 @@ func TestRealToolLoop(t *testing.T) {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer runtime.Shutdown()
-	transport.Install()
-	defer transport.Uninstall()
+	selenodebridge.Install()
+	defer selenodebridge.Uninstall()
 
 	type call struct {
 		name string
@@ -176,7 +176,7 @@ func TestRealToolLoop(t *testing.T) {
 			Silent:      true,
 			Extra:       extra,
 		},
-		Execute: execute,
+		Execute:   execute,
 		MaxRounds: 8,
 	})
 	if err != nil {

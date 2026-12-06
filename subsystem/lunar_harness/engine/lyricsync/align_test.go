@@ -13,8 +13,8 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/AudioAligner"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
-	"LunarSubsystem/LunarHarness/engine/selenode/transport"
+	"LunarSubsystem/LunarHarness/engine/selenodebridge"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // repoRoot 从测试文件位置解析仓库根：前一个用例可能已 os.Chdir，
@@ -54,8 +54,8 @@ func TestAlignStarSong(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer runtime.Shutdown()
-	transport.Install()
-	defer transport.Uninstall()
+	selenodebridge.Install()
+	defer selenodebridge.Uninstall()
 
 	previousAlign, previousSeparate := lyricsync.AlignFunc, lyricsync.SeparateFunc
 	t.Cleanup(func() {
