@@ -20,7 +20,7 @@ Lunar Harness 服务。
 | 按房间转发加密信封 | 解析或存储业务明文 |
 | 维护在线状态、断线重连补发 | 提供账号体系或权限管理 |
 | 保活、房间过期回收 | 充当通用 VPN / 任意 TCP 隧道 |
-| 提供静态展示与自测页 | 替代局域网直连或内网穿透工具 |
+| 提供桥接设置、状态查询与握手自测页 | 替代局域网直连或内网穿透工具 |
 
 房间号由 `remote_bridge_key` 派生，中转地址由 `remote_bridge_url` 指定，
 两者写在统一配置目录的 `local_data/config/remote.yaml` 中，本机与手机端
@@ -43,7 +43,7 @@ node server.js
 PORT=9000 node server.js
 ```
 
-`http://<host>:<port>/` 提供房间自测页，可直接观察两端在线状态与消息往返。
+`http://<host>:<port>/` 提供桥接控制台，可查询服务状态、房间在线情况与最新密文序号，并进行一次性 WebSocket 握手测试。完整能力介绍跳转至项目 Gitee 页面。
 
 ## 打包
 
@@ -58,6 +58,6 @@ PORT=9000 node server.js
 | 路径 | 说明 |
 | --- | --- |
 | `server.js` | HTTP 静态页 + WebSocket 加密信封中转 |
-| `public/index.html` | 房间自测页（同时作为项目展示页） |
+| `public/index.html` | 桥接设置、房间查询与握手测试控制台 |
 | `build.sh` | 生成可部署的 `dist/` 目录 |
 | `run.sh` | 生产启动入口（读取 `PORT`） |
