@@ -196,38 +196,38 @@ logs/
 # ──────────────────────────────────────────────
 # 月枢统一推理架构（Selenode Unified Inference Runtime）的唯一构建根：
 # ggml / 核心 / 图像 / QwenTTS / OmniVoice / GPT-SoVITS 都在这一个目录下产出。
-subsystem/lunar_harness/engine/selenode/build/
+subsystem/selenode_runtime/build/
 # 随包分发的 LGPL FFmpeg（build_ffmpeg.ps1 生成的部署产物，不入库）
 local_data/engine/ffmpeg/
 # 真正的上游推理源码不入库（ggml / libwebp / stable-diffusion.cpp，体积约 300MB，
-# 按 engine/selenode/build_*.ps1 与对应 README 中的拉取步骤获取；仓库只保留本项目自己的封装与补丁）。
-subsystem/lunar_harness/engine/selenode/cpp/third_party/
+# 按 subsystem/selenode_runtime/build_*.ps1 与对应 README 中的拉取步骤获取；仓库只保留本项目自己的封装与补丁）。
+subsystem/selenode_runtime/cpp/third_party/
 # jinja / httplib / nlohmann / stb 已上移到 cpp/ 顶层，作为项目自身源码入库。
 # 上游推理子项目（stable-diffusion.cpp / ggml / libwebp）：
 # 只提交源码与补丁，编译产物、IDE 工程与生成文件一律忽略。
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/build/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/build_*/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/out/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/bin/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/obj/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/CMakeFiles/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/CMakeCache.txt
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/cmake_install.cmake
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/vulkan-shaders-gen-prefix/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/vulkan-shaders-gen*
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.spv
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.obj
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.lib
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.exp
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.pdb
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.ilk
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/.vs/
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.sln
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/*.vcxproj*
+subsystem/selenode_runtime/cpp/third_party/**/build/
+subsystem/selenode_runtime/cpp/third_party/**/build_*/
+subsystem/selenode_runtime/cpp/third_party/**/out/
+subsystem/selenode_runtime/cpp/third_party/**/bin/
+subsystem/selenode_runtime/cpp/third_party/**/obj/
+subsystem/selenode_runtime/cpp/third_party/**/CMakeFiles/
+subsystem/selenode_runtime/cpp/third_party/**/CMakeCache.txt
+subsystem/selenode_runtime/cpp/third_party/**/cmake_install.cmake
+subsystem/selenode_runtime/cpp/third_party/**/vulkan-shaders-gen-prefix/
+subsystem/selenode_runtime/cpp/third_party/**/vulkan-shaders-gen*
+subsystem/selenode_runtime/cpp/third_party/**/*.spv
+subsystem/selenode_runtime/cpp/third_party/**/*.obj
+subsystem/selenode_runtime/cpp/third_party/**/*.lib
+subsystem/selenode_runtime/cpp/third_party/**/*.exp
+subsystem/selenode_runtime/cpp/third_party/**/*.pdb
+subsystem/selenode_runtime/cpp/third_party/**/*.ilk
+subsystem/selenode_runtime/cpp/third_party/**/.vs/
+subsystem/selenode_runtime/cpp/third_party/**/*.sln
+subsystem/selenode_runtime/cpp/third_party/**/*.vcxproj*
 # 第三方子项目的自带示例数据（GGML_BUILD_EXAMPLES=OFF，构建不使用）
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/examples/**/*.png
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/examples/**/*.jpg
-subsystem/lunar_harness/engine/selenode/cpp/third_party/**/examples/**/*.jpeg
+subsystem/selenode_runtime/cpp/third_party/**/examples/**/*.png
+subsystem/selenode_runtime/cpp/third_party/**/examples/**/*.jpg
+subsystem/selenode_runtime/cpp/third_party/**/examples/**/*.jpeg
 
 # C++ 第三方库头文件（大型依赖）
 **/thirdparty/*.h

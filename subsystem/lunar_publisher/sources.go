@@ -11,7 +11,7 @@ import (
 var cudaRuntime = []string{"cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll"}
 
 // 第三方许可证登记与全文（源仓库内），随 update / full 包分发到 licenses/。
-const thirdPartyLicensesDir = "subsystem/lunar_harness/engine/selenode/cpp/licenses"
+const thirdPartyLicensesDir = "subsystem/selenode_runtime/cpp/licenses"
 
 // enumerateSources 根据包类型枚举相对程序根的文件（已应用硬排除）。
 func enumerateSources(root string, cfg *PublisherConfig, kind, diffBase string, report func(Progress)) ([]FileEntry, error) {

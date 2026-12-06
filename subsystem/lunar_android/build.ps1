@@ -1,4 +1,4 @@
-﻿# Lunar Android - 独立编译脚本
+# Lunar Android - 独立编译脚本
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
 #   build  编译模式：从 Harness 共享资源生成五档 mipmap 图标 → Gradle assembleDebug
@@ -159,7 +159,7 @@ function Save-IconPng {
 # Build-AndroidIcons 把共享 icon.ico 同步到 app/src/main/res/mipmap-*/ic_launcher.png。
 # 五档 PNG 都比 icon.ico 新时跳过，避免每次构建都触发资源重新合并。
 function Build-AndroidIcons {
-    $iconSource = Join-Path (Join-Path $repoRoot "subsystem\lunar_harness\assets\icons") "icon.ico"
+    $iconSource = Join-Path (Join-Path $repoRoot "subsystem\assets_embed\assets\icons") "icon.ico"
     if (-not (Test-Path $iconSource)) {
         throw "未找到安卓图标源文件: $iconSource"
     }
@@ -279,7 +279,7 @@ Invoke-BuildScript -Name "Lunar Android" -Body {
     Write-Info "构建版本: $buildVersion"
 
     Write-Stage "图标"
-    # 安卓图标与 exe 图标同源（Harness 共享 assets\icons\icon.ico），必须在 Gradle 打包前生成
+    # 安卓图标与 exe 图标同源（Harness 共享 subsystem\assets_embed\assets\icons\icon.ico），必须在 Gradle 打包前生成
     Build-AndroidIcons
 
     Write-Stage "编译"

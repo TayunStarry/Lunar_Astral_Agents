@@ -106,9 +106,13 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
     Assert-BuildEnvironment
 
     if ($Mode -eq "test") {
+        # 统一资源嵌入模块是纯库：先跑它的资源契约与 go:embed 规范守卫测试
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\assets_embed" -Name "Lunar Assets Embed"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
+        # 统一推理运行时是独立模块：先跑它自己的单测，再跑依赖它的主程序
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\selenode_runtime" -Name "Selenode Runtime"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness"
 
         if (-not $SkipAndroid) {
@@ -125,6 +129,12 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
     # 本次构建统一版本号：主程序与（可选的）安卓同批构建时取同一个值
     $buildVersion = New-BuildVersion -Version $Version
     Write-Info "构建版本: $buildVersion"
+
+    # 统一资源嵌入模块（纯库）：所有子系统的静态资源都从这里取，先编译它以尽早暴露资源缺失
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\assets_embed" -Name "Lunar Assets Embed"
+
+    # 统一推理运行时的模块编译检查（独立模块，先于主程序；原生库仍按需增量构建）
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\selenode_runtime" -Name "Selenode Runtime"
 
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness" -ExtraArgs @{ Version = $buildVersion }
 

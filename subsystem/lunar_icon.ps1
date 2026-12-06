@@ -1,11 +1,11 @@
-﻿# Lunar Icon - 统一图标生成脚本
+# Lunar Icon - 统一图标生成脚本
 #
 # 把源 ico 编译成可直接作为 Go 应用内置图标的 icon.syso（Windows PE 资源段）。
 # 内置变更检测：记录源图标 SHA256、目标架构与产物 SHA256，只有源文件内容、
 # 架构或产物本身变化时才重新调用 rsrc；无变更时直接跳过。
 #
 # 用法:
-#   .\lunar_icon.ps1 -SourceIcon ..\subsystem\lunar_harness\assets\icons\icon.ico `
+#   .\lunar_icon.ps1 -SourceIcon ..\subsystem\assets_embed\assets\icons\icon.ico `
 #                    [-OutputPath ..\subsystem\lunar_harness\icon.syso] [-Arch amd64|arm64|386]
 #
 # 省略 -OutputPath 时输出到当前目录的 icon.syso。

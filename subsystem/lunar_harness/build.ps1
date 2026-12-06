@@ -1,4 +1,4 @@
-﻿# Lunar Harness - 编译脚本
+# Lunar Harness - 编译脚本
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
 #   build  编译模式：图标 → 关闭运行中服务 → 原生推理库（按需增量）→
@@ -102,7 +102,7 @@ function Invoke-EngineBuild {
     $jobs = $env:NUMBER_OF_PROCESSORS
     if (-not $jobs) { $jobs = 16 }
 
-    $engineDir = Join-Path $ScriptDir "engine\selenode"
+    $engineDir = Join-Path $ScriptDir "..\selenode_runtime"
     $distDir = Join-Path $repoRoot "local_data\engine"
     $components = @(
         @{ Name = "媒体后端 FFmpeg（LGPL）"; Script = "build_ffmpeg.ps1"; Output = (Join-Path $distDir "ffmpeg\ffmpeg.exe") },
@@ -138,7 +138,7 @@ function Invoke-EngineBuild {
 
 # ---------- 端点自述文档生成 ----------
 # 调用本模块内的生成器解析 server/variable.go 中的 SystemEndpoints 统一路由注册表，
-# 生成 server/endpoint_docs.gen.json（由 server 包经 go:embed 嵌入，经 /api-docs 提供）。
+# 生成 subsystem/assets_embed/assets/server/endpoint_docs.gen.json（由统一资源模块嵌入，经 /api-docs 提供）。
 # 生成器运行在宿主平台，必须在设置 GOOS/GOARCH 之前执行。
 function Invoke-EndpointDocsGenerate {
     param([Parameter(Mandatory = $true)][string]$BuildVersion)
@@ -150,7 +150,7 @@ function Invoke-EndpointDocsGenerate {
         "-display", "Lunar Harness",
         "-version", $BuildVersion,
         "-src", (Join-Path $ScriptDir "server\variable.go"),
-        "-out", (Join-Path $ScriptDir "server\endpoint_docs.gen.json"),
+        "-out", (Join-Path $ScriptDir "..\assets_embed\assets\server\endpoint_docs.gen.json"),
         "-docs-path", "/api-docs",
         "-extra", "GET|/|月华消息终端静态前端（内嵌 clients/lunar 资源）",
         "-extra", "GET|/mobile/|月华移动端静态前端（内嵌 clients/mobile 资源）",
