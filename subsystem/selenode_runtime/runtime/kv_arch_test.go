@@ -41,8 +41,8 @@ var kvCacheAssertedModels = []string{"primary_reasoning", "light_reasoning"}
 // TestGpuGenerateModelsSupportKVCache 守住被断言模型的快照能力。
 //
 // 基准的 kv_agent_switch / kv_model_switch 与联调的 kv_prefix_cache /
-// kv_survives_unload 都断言这些 id 命中 cached，因此它们的实际架构必须在白名单里；
-// 通过 overrides 把主模型换成一个没有快照实现的架构，会在这里当场失败。
+// kv_survives_unload 都断言这些用途命中 cached，因此其绑定的物理模型架构必须在
+// 白名单里；把 mapping 里的主模型换成没有快照实现的架构，会在这里当场失败。
 func TestGpuGenerateModelsSupportKVCache(t *testing.T) {
 	root := repoRoot(t)
 	modelsPath := filepath.Join(root, "local_data/config/models.yaml")
@@ -50,13 +50,13 @@ func TestGpuGenerateModelsSupportKVCache(t *testing.T) {
 	if err != nil {
 		t.Skipf("跳过：读不到模型配置（%v）", err)
 	}
-	byID := make(map[string]hconfig.Model, len(file.Models))
-	for _, m := range file.Models {
-		byID[m.ID] = m
+	byRole := make(map[string]hconfig.Model, len(file.Models))
+	for _, m := range file.ActiveModels() {
+		byRole[m.ID] = m
 	}
 	checked := 0
 	for _, id := range kvCacheAssertedModels {
-		m, ok := byID[id]
+		m, ok := byRole[id]
 		if !ok {
 			continue
 		}
@@ -77,11 +77,11 @@ func TestGpuGenerateModelsSupportKVCache(t *testing.T) {
 			t.Fatalf("%s: 未登记的模型架构 %q；新增架构需先在 C++ 侧实现 KV 快照并把结果登记到 kvSnapshotArchs", m.ID, arch)
 		}
 		if !supported {
-			t.Fatalf("%s: 实际加载的架构是 %q（overrides=%q），它未实现 KV 前缀复用/快照，"+
+			t.Fatalf("%s: 实际加载的架构是 %q（mapping → %s），它未实现 KV 前缀复用/快照，"+
 				"而基准与联调用例会断言它命中 cached。\n"+
 				"请先为 %s 补齐快照实现（参考 qwen4exp 的 capture_state/restore_state），"+
-				"不要把模型从配置里剔除。",
-				m.ID, arch, m.Overrides, arch)
+				"不要把模型从映射表里剔除。",
+				m.ID, arch, m.Base, arch)
 		}
 		checked++
 	}

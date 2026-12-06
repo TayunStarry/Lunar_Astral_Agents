@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"LunarSubsystem/SelenodeRuntime/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 // resolveAssetPath 解析资源相对路径为绝对路径（以可执行文件目录为基准）；

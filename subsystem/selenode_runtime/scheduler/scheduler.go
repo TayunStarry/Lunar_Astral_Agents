@@ -65,8 +65,11 @@ func New(f *hconfig.File, lib, ortLib *native.Library) (*Scheduler, error) {
 	if f == nil {
 		return nil, fmt.Errorf("模型配置为空")
 	}
-	models := make(map[string]hconfig.Model, len(f.Models))
-	for _, m := range f.Models {
+	// 只装载「用途」条目（mapping 解析后的生效配置）与未被引用的备用模型：
+	// 同一份权重经不同用途绑定不会出现两条装载键，避免重复装载。
+	active := f.ActiveModels()
+	models := make(map[string]hconfig.Model, len(active))
+	for _, m := range active {
 		models[m.ID] = m
 	}
 	return &Scheduler{

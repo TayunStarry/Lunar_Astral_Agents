@@ -33,8 +33,9 @@ func TestConfigEffective(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 固定种子与温度，才能用"两次输出是否逐字节一致"判断配置是否生效。
+	// 轻推理用途绑定的就是唯一的 llm 模型，按 kind 改它即可，不依赖用途名。
 	for i := range f.Models {
-		if f.Models[i].ID == "light_reasoning" {
+		if f.Models[i].Kind == hconfig.KindLLM {
 			f.Models[i].Sampling.Seed = 12345
 			f.Models[i].Sampling.Temperature = 0.3
 			f.Models[i].Sampling.TopK = 40

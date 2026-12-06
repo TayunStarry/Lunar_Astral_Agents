@@ -15,7 +15,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/agents/file/FileSupport"
-	"LunarSubsystem/LunarHarness/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"

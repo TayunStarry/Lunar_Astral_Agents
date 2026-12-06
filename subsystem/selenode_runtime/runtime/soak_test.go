@@ -163,7 +163,7 @@ func TestSelenodeSoak(t *testing.T) {
 			if err != nil {
 				t.Fatalf("构造合成请求失败: %v", err)
 			}
-			if _, err := SpeechSynthesize("tts_qwen_clone", string(req)); err != nil {
+			if _, err := SpeechSynthesize("speech_generation", string(req)); err != nil {
 				t.Fatalf("第 %d 轮语音合成失败: %v", round, err)
 			}
 		}

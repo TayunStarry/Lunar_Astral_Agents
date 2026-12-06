@@ -71,8 +71,8 @@ type ModelConfig struct {
 		ScanChunkRunes int   `json:"scan_chunk_runes"`     // 扫描单片字符上限
 	} `json:"document_reader"`
 	// 记忆库不再有独立的模型路由：嵌入与多模态模型统一复用 agent 分组
-	// 月华语音合成的引擎、模型路径与效果默认值都在 models.yaml 的 kind=tts 条目里，
-	// 这里不再保留全局 TTS 配置。
+	// 月华语音合成的引擎、模型路径与效果默认值都在 models.yaml 的
+	// speech_generation 用途条目里，这里不再保留全局 TTS 配置。
 	// Gitee Release 发布通道不出现在 general.yaml，也不由主程序读取：
 	// 更新器读 local_data/config/updater.yaml，发布器读 publisher.yaml（含令牌，已 gitignore）。
 }

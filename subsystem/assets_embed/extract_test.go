@@ -1,4 +1,4 @@
-package assets
+package assets_embed
 
 import (
 	"os"
@@ -27,6 +27,31 @@ func TestIconPathExtractsEmbeddedIcons(t *testing.T) {
 
 	if _, err := IconPath("missing.ico"); err == nil {
 		t.Fatal("不存在的图标名应返回错误")
+	}
+}
+
+// TestVoicePathExtractsEmbeddedAudio 提示音与参考音色都能从可执行文件解出，
+// 且解出文件与内嵌内容一致。
+func TestVoicePathExtractsEmbeddedAudio(t *testing.T) {
+	names := []string{VoiceFailure, VoiceNotify, VoiceCrystalTemplate, VoiceLunarTemplate}
+	for _, name := range names {
+		data, err := ReadVoice(name)
+		if err != nil {
+			t.Fatalf("内嵌音频 %s 读取失败: %v", name, err)
+		}
+		if len(data) == 0 {
+			t.Fatalf("内嵌音频 %s 内容为空", name)
+		}
+		path, err := VoicePath(name)
+		if err != nil {
+			t.Fatalf("内嵌音频 %s 解出失败: %v", name, err)
+		}
+		if info, statErr := os.Stat(path); statErr != nil || info.Size() != int64(len(data)) {
+			t.Fatalf("解出文件与内嵌内容不一致: %s", path)
+		}
+	}
+	if _, err := ReadVoice("../icons/icon.ico"); err == nil {
+		t.Fatal("不允许读取 voice 目录之外的文件")
 	}
 }
 

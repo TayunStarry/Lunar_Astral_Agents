@@ -1,10 +1,13 @@
 package config
 
-// defaults.go 配置文件清单与默认模板。
+// defaults.go 可编辑配置清单。
 //
-// 全部可编辑配置使用 YAML：支持注释、人类可读、可用 null 表达「未填写」。
-// 启动时由 EnsureConfigFiles 创建缺失文件，并补齐老文件里缺失的配置项。
-// 模板只保留默认值；文件头说明与逐行注释由 comments.go 在写盘时统一补齐。
+// 模板本体与生成机制（缺失写出 / 已存在补键 / 注释注入）全子系统只有一份，
+// 位于 LunarSubsystem/AssetsEmbed：模板是 assets/config 下的 YAML 文件，
+// 随二进制发布；这里只保留"哪些配置对前端与智能体可写"的清单。
+//
+// 为什么模板不放本模块：SelenodeRuntime 不能反向依赖 LunarHarness，而 models.yaml
+// 的默认清单也要在同一套机制下生成，共同下层只能是资源模块。
 
 import "strings"
 
@@ -32,160 +35,3 @@ func trimConfigName(name string) string {
 	name = strings.TrimSuffix(name, ".yml")
 	return name
 }
-
-// defaultTemplates 默认配置文件内容（缺失时原样写入）。
-var defaultTemplates = map[string]string{
-	"general":  generalTemplate,
-	"layout":   "[]\n",
-	"labels":   labelsTemplate,
-	"bilibili": bilibiliTemplate,
-	"forum":    forumTemplate,
-	"napcat":   napcatTemplate,
-	"user":     userTemplate,
-	"remote":   remoteTemplate,
-}
-
-// defaultDocuments 由模板转换得到的默认文档（用于补齐缺失配置项）。
-var defaultDocuments = func() map[string]string {
-	out := make(map[string]string, len(defaultTemplates))
-	for name, template := range defaultTemplates {
-		jsonDoc, err := YAMLToJSON([]byte(template))
-		if err != nil {
-			continue
-		}
-		out[name] = string(jsonDoc)
-	}
-	return out
-}()
-
-const generalTemplate = `agent:
-  append_settings: []
-  disable_thinking: false
-document_reader:
-  scan_chunk_runes: 8000
-  scan_max_chunks: 60
-  scan_threshold: 24000
-  swap_model: true
-system:
-  allow_lan: false
-  auto_https_proxy: false
-  character_renderer: atlas
-  chat_vram_guard: true
-  chat_vram_guard_mib: 1024
-  developer: false
-  loop_node_runes: 1024
-  loop_segment_runes: 128
-  loop_similarity: 0.65
-web_search:
-  cache_enabled: true
-  cache_ttl_days: 7
-  max_pages: 5
-  max_results: 15
-  max_run_seconds: 420
-  scroll_max_steps: 12
-  scroll_settle_ms: 280
-  summary_max_chars: 4096
-  text_total_chars: 60000
-`
-
-const labelsTemplate = `models: 模型配置
-server: 服务器配置
-agent: 智能体配置
-chat: 聊天显存配置
-diffusion: 图像生成配置
-bridging: QQ 桥接配置
-web_search: 网络搜索配置
-client: 前端显示配置
-developer: 开发者模式
-allow_lan: 允许局域网访问
-append_settings: 追加设定(每项一行,附加到提示词末尾)
-chat_vram_guard: 聊天显存守卫
-chat_vram_guard_mib: 聊天显存守卫阈值(MiB)
-bridging_type: 桥接类型
-bridging_path: 桥接地址
-bridging_token: 桥接令牌
-bridging_users: 桥接用户
-bridging_group_keywords: 群聊关键词
-bridging_group_trigger_probability: 无关键词时群聊的触发概率
-engine: 语音引擎(Qwen/QwenDesign/OmniVoice)
-ref_text: 参考音频转写文本
-lang: 语言提示
-instruct: 音色属性关键词
-seed: 随机种子
-disable_postproc: 关闭输出后处理
-max_pages: 结果页数上限
-max_results: 搜索结果数
-summary_max_chars: 单页摘要字符上限
-max_run_seconds: 单次运行时长上限(秒)
-character_renderer: 角色渲染器(atlas/bedrock/live2d/gif)
-gitee_owner: Gitee 仓库属主
-gitee_repo: Gitee 仓库名
-gitee_token: Gitee 私人令牌(留空则发布时输入)
-include: 随更新包分发的目录/文件
-exclude: 更新包排除规则
-exclude_dirs_with: 含此文件的目录整体排除
-backup_keep: 覆盖前备份保留次数
-program_files: 主程序文件清单(必填)
-restart_args: 重启主程序参数
-target_dir: 程序根目录
-package_dir: LTPX 包根目录
-`
-
-const bilibiliTemplate = `allow_publish: false
-preference_keywords:
-  - AI
-  - 人工智能
-  - Qwen
-  - DeepSeek
-  - GLM
-  - Kimi
-  - Gemma
-  - 肥鱼
-  - 本地部署
-watchlist_budget_sec: null
-watchlist_candidate_budget_sec: null
-`
-
-const forumTemplate = `account_file: local_data/database/forum/forum_account.json
-api_key: null
-auto_name: true
-auto_reply_max_retries: 3
-base_url: null
-enabled: false
-health_cache_seconds: 30
-health_timeout_seconds: 3
-instance_name: 月华
-join_code: null
-poll_min_interval_seconds: 5
-qq: null
-request_timeout_seconds: 25
-round_ttl_seconds: 600
-search_limit: 10
-uid: null
-`
-
-const napcatTemplate = `bridging_group_keywords: []
-bridging_group_trigger_probability: null
-bridging_path: null
-bridging_private_batch_window_ms: null
-bridging_private_trigger_probability: null
-bridging_token: null
-bridging_type: napcat
-bridging_users: []
-`
-
-const userTemplate = `profile:
-  name: null
-  updated_at: null
-  version: 1
-avatars:
-  entries: {}
-  updated_at: 0
-  version: 1
-desktoppet:
-  size: 0
-`
-
-const remoteTemplate = `remote_bridge_key: null
-remote_bridge_url: null
-`

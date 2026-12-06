@@ -15,12 +15,16 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// defaultModelsYAML 随二进制内嵌的标准模型清单（由 subsystem/assets_embed 的 config 域提供）：
+// embeddedModelsYAML 内嵌的 models.yaml 模板（与其它配置同一份资源、同一个名字）：
 // 隔离环境（无 local_data/config/models.yaml）裸启动时用它落盘并继续初始化。
 // 路径全部指向 local_data/models 下的约定文件名，
 // 模型文件是否就绪由按需装载决定，不阻断启动。
-func defaultModelsYAML() []byte {
-	return assets_embed.DefaultModelsYAML()
+func embeddedModelsYAML() []byte {
+	data, err := assets_embed.ConfigTemplate("models")
+	if err != nil {
+		panic(err)
+	}
+	return data
 }
 
 // 模型类型
@@ -53,6 +57,12 @@ const (
 
 // 音乐引擎：MiniMax Music 3（主库内的音乐分支）。
 const EngineMiniMaxMusic = "minimax_music3"
+
+// 语音引擎：Qwen3-TTS（克隆与音色设计共用）与 OmniVoice。
+const (
+	EngineQwenTTS  = "qwen"
+	EngineOmniVoice = "omnivoice"
+)
 
 // 后端类型
 const (
@@ -261,24 +271,99 @@ type Model struct {
 
 	IdleUnloadSeconds int `yaml:"idle_unload_seconds"`
 
-	// Overrides 本条目的参数来源（yaml 键：overrides）。解析期已把来源的参数并进本条目，
-	// 这里只保留来源 id 供日志与排查使用。
-	Overrides string `yaml:"-"`
+	// Role 运行期用途键（解析 mapping 后填）：mapping 里写的用途名，空串表示
+	// 该条目未经用途绑定（按物理 id 直接装载）。
+	Role string `yaml:"-"`
+
+	// Base 物理模型 id（mapping 绑定的目标）；用途绑定的条目同样填写。
+	Base string `yaml:"-"`
 }
 
-// File models.yaml 顶层结构。
+// Role 用途绑定：把「用途」映射到一个物理模型，并可覆盖该用途的运行策略。
+//
+// yaml 里可以写成标量（只指定模型）或映射（附带策略覆盖）：
+//
+//	mapping:
+//	  light_reasoning: qwen-3-0.6b
+//	  primary_reasoning:
+//	    model: gemma-4-12b
+//	    kv_prefix_cache_mb: 4096
+//
+// 语音只占一个用途键（speech_generation）：model 是系统默认 TTS，
+// 同一用途的其它引擎用字段声明，不再各占一个用途名。
+type Role struct {
+	Model string `yaml:"model"`
+
+	// VoiceDesignModel 音色设计引擎使用的模型（tts，voice_design: true）。
+	VoiceDesignModel string `yaml:"voice_design_model"`
+	// OmniVoiceModel OmniVoice 克隆引擎使用的模型（tts，engine: omnivoice）。
+	OmniVoiceModel string `yaml:"omnivoice_model"`
+
+	KVPrefixCacheMB      *int     `yaml:"kv_prefix_cache_mb"`
+	KVCacheHotAgents     []string `yaml:"kv_cache_hot_agents"`
+	KVCacheHotAgentsTopK *int     `yaml:"kv_cache_hot_agents_top_k"`
+	IdleUnloadSeconds    *int     `yaml:"idle_unload_seconds"`
+}
+
+// File models.yaml 顶层结构：models 声明物理模型，mapping 声明用途 → 模型。
 type File struct {
-	// DefaultTTS 默认语音合成模型 id（留空时取第一条 kind=tts 条目）。
-	DefaultTTS string  `yaml:"default_tts"`
-	Models     []Model `yaml:"models"`
+	Models  []Model
+	Mapping map[string]Role
+
+	// order mapping 的书写顺序（ActiveModels 按它排序，日志稳定）。
+	order []string
 }
 
-// DefaultTTSModel 返回默认语音合成模型；未配置时取第一条 kind=tts 条目。
-func (f *File) DefaultTTSModel() (Model, bool) {
-	if f.DefaultTTS != "" {
-		return f.byID(f.DefaultTTS)
+// SpeechRole 语音合成的唯一用途键：系统默认 TTS 用的就是它绑定的 model，
+// 音色设计与 OmniVoice 作为该条目的字段存在。
+const SpeechRole = "speech_generation"
+
+// SpeechModel 返回某语音引擎应使用的模型。
+//
+// 语义只有一条：speech_generation 绑定系统默认 TTS（声音克隆），同一用途的
+// 其它引擎由字段指向各自的物理模型：
+//   - voiceDesign 为真时取 voice_design_model；
+//   - engine 为 omnivoice 时取 omnivoice_model；
+//   - 其余取 model。
+//
+// 字段留空或配置里没有该用途时，按引擎特征在 tts 模型里找同类，兼容只声明
+// 模型、没写全字段的配置；仍找不到即视为未配置。
+func (f *File) SpeechModel(engine string, voiceDesign bool) (Model, bool) {
+	role, hasRole := f.Mapping[SpeechRole]
+	if hasRole {
+		switch {
+		case voiceDesign && role.VoiceDesignModel != "":
+			if m, ok := f.Resolve(role.VoiceDesignModel); ok {
+				return m, true
+			}
+		case !voiceDesign && engine == EngineOmniVoice && role.OmniVoiceModel != "":
+			if m, ok := f.Resolve(role.OmniVoiceModel); ok {
+				return m, true
+			}
+		case !voiceDesign && engine != EngineOmniVoice:
+			if m, ok := f.Resolve(SpeechRole); ok && m.Kind == KindTTS {
+				return m, true
+			}
+		}
 	}
 	for _, m := range f.Models {
+		if m.Kind != KindTTS || m.VoiceDesign != voiceDesign {
+			continue
+		}
+		if engine == "" || m.Engine == engine {
+			return m, true
+		}
+	}
+	return Model{}, false
+}
+
+// DefaultTTSModel 返回默认语音合成模型：取 speech_generation 用途；
+// 未绑定时退回第一条 kind=tts 的模型。
+func (f *File) DefaultTTSModel() (Model, bool) {
+	if m, ok := f.Resolve(SpeechRole); ok && m.Kind == KindTTS {
+		return m, true
+	}
+	for _, m := range f.ActiveModels() {
 		if m.Kind == KindTTS {
 			return m, true
 		}
@@ -286,7 +371,7 @@ func (f *File) DefaultTTSModel() (Model, bool) {
 	return Model{}, false
 }
 
-// byID 按 id 索引，Load 后可用。
+// byID 按物理 id 索引，Load 后可用。
 func (f *File) byID(id string) (Model, bool) {
 	for _, m := range f.Models {
 		if m.ID == id {
@@ -296,8 +381,77 @@ func (f *File) byID(id string) (Model, bool) {
 	return Model{}, false
 }
 
-// Find 返回指定 id 的模型。
-func (f *File) Find(id string) (Model, bool) { return f.byID(id) }
+// Resolve 解析用途名到生效模型配置（用途级策略覆盖已合并）。
+//
+// 传物理 id 也能取到条目（Role 为空），但运行期装载只认 ActiveModels 暴露的键，
+// 已绑定用途的物理 id 不会重复出现在可装载名单里，避免同一份权重被装两遍。
+func (f *File) Resolve(name string) (Model, bool) {
+	if role, ok := f.Mapping[name]; ok {
+		m, ok := f.byID(role.Model)
+		if !ok {
+			return Model{}, false
+		}
+		base := m.ID
+		m.Base = base
+		m.Role = name
+		m.ID = name
+		applyRoleOverrides(&m, role)
+		return m, true
+	}
+	m, ok := f.byID(name)
+	if !ok {
+		return Model{}, false
+	}
+	m.Base = m.ID
+	return m, true
+}
+
+// Find 返回指定用途（或物理 id）的生效模型。
+func (f *File) Find(id string) (Model, bool) { return f.Resolve(id) }
+
+// ActiveModels 返回运行期可装载的模型名单：先按 mapping 的书写顺序给出用途条目，
+// 再补上没有被任何用途引用的物理模型（备用模型，按物理 id 装载）。
+func (f *File) ActiveModels() []Model {
+	out := make([]Model, 0, len(f.Models))
+	used := make(map[string]bool, len(f.Mapping))
+	for _, name := range f.order {
+		m, ok := f.Resolve(name)
+		if !ok {
+			continue
+		}
+		out = append(out, m)
+		used[m.Base] = true
+	}
+	for _, m := range f.Models {
+		if used[m.ID] {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// RoleNames 返回全部用途名的书写顺序。
+func (f *File) RoleNames() []string {
+	return append([]string(nil), f.order...)
+}
+
+// applyRoleOverrides 把用途级策略覆盖到模型上。
+func applyRoleOverrides(m *Model, role Role) {
+	if role.KVPrefixCacheMB != nil {
+		v := *role.KVPrefixCacheMB
+		m.KVPrefixCacheMB = &v
+	}
+	if role.KVCacheHotAgents != nil {
+		m.KVCacheHotAgents = role.KVCacheHotAgents
+	}
+	if role.KVCacheHotAgentsTopK != nil && *role.KVCacheHotAgentsTopK > 0 {
+		m.KVCacheHotAgentsTopK = *role.KVCacheHotAgentsTopK
+	}
+	if role.IdleUnloadSeconds != nil && *role.IdleUnloadSeconds > 0 {
+		m.IdleUnloadSeconds = *role.IdleUnloadSeconds
+	}
+}
 
 // BySlot 返回指定槽位的模型。
 func (f *File) BySlot(slot string) []Model {
@@ -319,44 +473,62 @@ func Load(path string) (*File, error) {
 	return parse(raw, path)
 }
 
-// LoadOrCreateDefault 读取 models.yaml；文件不存在时把内置默认清单写入该路径再解析。
+// LoadOrCreateDefault 读取 models.yaml；文件缺失或缺少配置项时先经统一机制补齐，再解析。
 //
-// 只兜底「文件缺失」：清单存在但损坏、为空或校验不通过时照常返回错误，
-// 避免把用户的错误配置静默替换成默认值。写入失败（只读目录等）不阻断启动，
-// 直接使用内存里的默认清单。
+// 「缺失写出 / 已存在补键 / 注释注入」与其他配置文件共用
+// assets_embed.EnsureConfigFile 这一份实现，模板也随资源模块发布。
 //
-// 返回 created 表示本次是否新建了文件，供上层记一条启动日志。
+// 损坏的清单照常返回错误，不会被静默替换成默认值；写入失败（只读目录等）不阻断
+// 启动，直接使用内存里的默认清单。返回 created 表示本次是否新建了文件。
 func LoadOrCreateDefault(path string) (f *File, created bool, err error) {
+	if name := filepath.Base(path); name != "models.yaml" {
+		return nil, false, fmt.Errorf("模型配置文件名必须是 models.yaml: %s", path)
+	}
+	dir := filepath.Dir(path)
+
 	f, err = Load(path)
 	if err == nil {
+		// 已存在：先确认它能解析，再交给统一机制补缺失键（补完重读一次）。
+		// 顺序很重要——损坏的清单必须在写盘之前就报出来，绝不能被补齐逻辑改写。
+		if _, ensureErr := assets_embed.EnsureConfigFile(dir, "models"); ensureErr == nil {
+			if refreshed, reloadErr := Load(path); reloadErr == nil {
+				f = refreshed
+			}
+		}
 		return f, false, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return nil, false, err
 	}
 
-	if mkErr := os.MkdirAll(filepath.Dir(path), 0o755); mkErr == nil {
-		if writeErr := os.WriteFile(path, defaultModelsYAML(), 0o644); writeErr == nil {
-			created = true
+	created, ensureErr := assets_embed.EnsureConfigFile(dir, "models")
+	if ensureErr != nil {
+		// 落盘失败（只读目录等）：用内存里的默认清单继续，裸启动可用。
+		fallback, parseErr := parse(embeddedModelsYAML(), path)
+		if parseErr != nil {
+			return nil, false, fmt.Errorf("内置默认模型清单无效: %w", parseErr)
 		}
+		return fallback, false, nil
 	}
-
-	f, parseErr := parse(defaultModelsYAML(), path)
-	if parseErr != nil {
-		return nil, created, fmt.Errorf("内置默认模型清单无效: %w", parseErr)
+	f, err = Load(path)
+	if err != nil {
+		return nil, created, err
 	}
 	return f, created, nil
 }
 
 // parse 解析并校验清单内容（文件与内置默认共用同一套规则）。
 //
-// 支持参数覆写：条目写 `overrides: <来源 id>` 时，它的生效配置 = 本条目原始 YAML +
-// 来源条目写出的键，来源优先；id 仍是本条目自己，来源条目照常作为独立模型存在。
-// 合并发生在默认值填充之前，所以来源里显式写的 0/false/空串同样会生效。
+// 清单由两部分组成：
+//   - models：物理模型（权重路径与装载参数），id 是模型自己的名字；
+//   - mapping：用途 → 物理模型，决定「什么场景用哪个模型」，可附带用途级策略。
+//
+// 不再支持条目级参数覆写：换模型就是改 mapping 的一行，不再需要把参数从别的
+// 条目搬过来，也不会出现「id 与来源」两套身份。
 func parse(raw []byte, path string) (*File, error) {
 	var doc struct {
-		DefaultTTS string      `yaml:"default_tts"`
-		Models     []yaml.Node `yaml:"models"`
+		Models  []yaml.Node `yaml:"models"`
+		Mapping yaml.Node   `yaml:"mapping"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("解析模型配置失败: %w", err)
@@ -365,66 +537,198 @@ func parse(raw []byte, path string) (*File, error) {
 		return nil, fmt.Errorf("模型配置为空: %s", path)
 	}
 
-	nodes := make(map[string]*yaml.Node, len(doc.Models))
-	order := make([]string, 0, len(doc.Models))
+	f := &File{Models: make([]Model, 0, len(doc.Models)), Mapping: make(map[string]Role)}
+	seen := make(map[string]bool, len(doc.Models))
 	for i := range doc.Models {
 		node := &doc.Models[i]
 		id := strings.TrimSpace(mappingValue(node, "id"))
 		if id == "" {
 			return nil, fmt.Errorf("第 %d 个模型缺少 id", i+1)
 		}
-		if _, dup := nodes[id]; dup {
+		if err := validateModelID(id); err != nil {
+			return nil, err
+		}
+		if seen[id] {
 			return nil, fmt.Errorf("模型 id 重复: %s", id)
 		}
-		nodes[id] = node
-		order = append(order, id)
-	}
-
-	// overrideSrc：本条目 -> 参数来源 id。
-	overrideSrc := make(map[string]string, 2)
-	for _, id := range order {
-		src := strings.TrimSpace(mappingValue(nodes[id], overlayKey))
-		if src == "" {
-			continue
-		}
-		if src == id {
-			return nil, fmt.Errorf("模型 %s 不能以自己为覆写来源", id)
-		}
-		if _, ok := nodes[src]; !ok {
-			return nil, fmt.Errorf("模型 %s 的覆写来源不存在: %s", id, src)
-		}
-		overrideSrc[id] = src
-	}
-	for id, src := range overrideSrc {
-		if _, chained := overrideSrc[src]; chained {
-			return nil, fmt.Errorf("模型 %s 的覆写来源 %s 自身也在覆写，不支持链式覆写", id, src)
-		}
-	}
-
-	f := &File{DefaultTTS: doc.DefaultTTS, Models: make([]Model, 0, len(order))}
-	for _, id := range order {
-		node := nodes[id]
-		src := overrideSrc[id]
-		if src != "" {
-			node = mergeMapping(node, nodes[src])
-		}
+		seen[id] = true
 		var m Model
 		if err := node.Decode(&m); err != nil {
 			return nil, fmt.Errorf("解析模型 %s 失败: %w", id, err)
 		}
 		m.ID = id
-		m.Overrides = src
+		m.Base = id
 		applyDefaults(&m)
 		if err := validate(&m); err != nil {
 			return nil, fmt.Errorf("模型 %s 配置无效: %w", id, err)
 		}
 		f.Models = append(f.Models, m)
 	}
+
+	if err := f.parseMapping(&doc.Mapping); err != nil {
+		return nil, err
+	}
+	if len(f.Mapping) == 0 {
+		return nil, fmt.Errorf("模型配置缺少 mapping（用途 → 模型）: %s", path)
+	}
 	return f, nil
 }
 
-// overlayKey 声明本条目的参数取自哪个模型 id 的 yaml 键。
-const overlayKey = "overrides"
+// validateModelID 校验物理模型 id 的命名风格：小写字母/数字起头，只含
+// 小写字母、数字、点与连字符（与 mapping 表里的写法一致，如 gemma-4-12b）。
+func validateModelID(id string) error {
+	for i, r := range id {
+		ok := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '.'
+		if !ok {
+			return fmt.Errorf("模型 id %q 不符合命名风格（小写字母、数字、点、连字符）", id)
+		}
+		if i == 0 && (r == '-' || r == '.') {
+			return fmt.Errorf("模型 id %q 不能以 %q 起头", id, string(r))
+		}
+	}
+	return nil
+}
+
+// parseMapping 解析用途表：值可以是标量（模型 id）或映射（带策略覆盖）。
+func (f *File) parseMapping(node *yaml.Node) error {
+	if node == nil || node.Kind == 0 {
+		return nil
+	}
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("mapping 必须是「用途: 模型 id」的映射")
+	}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		name := strings.TrimSpace(node.Content[i].Value)
+		if name == "" {
+			return fmt.Errorf("mapping 存在空用途名")
+		}
+		if _, dup := f.Mapping[name]; dup {
+			return fmt.Errorf("mapping 用途重复: %s", name)
+		}
+		value := node.Content[i+1]
+		var role Role
+		switch value.Kind {
+		case yaml.ScalarNode:
+			role.Model = strings.TrimSpace(value.Value)
+		case yaml.MappingNode:
+			if err := value.Decode(&role); err != nil {
+				return fmt.Errorf("解析 mapping.%s 失败: %w", name, err)
+			}
+			role.Model = strings.TrimSpace(role.Model)
+		default:
+			return fmt.Errorf("mapping.%s 必须是模型 id 或包含 model 的映射", name)
+		}
+		if role.Model == "" {
+			return fmt.Errorf("mapping.%s 缺少 model", name)
+		}
+		m, ok := f.byID(role.Model)
+		if !ok {
+			return fmt.Errorf("mapping.%s 指向的模型不存在: %s", name, role.Model)
+		}
+		if err := validateRoleKind(name, m.Kind); err != nil {
+			return err
+		}
+		if err := f.validateRoleTargets(name, role); err != nil {
+			return err
+		}
+		f.Mapping[name] = role
+		f.order = append(f.order, name)
+	}
+	return nil
+}
+
+// validateRoleTargets 校验用途条目上以字段形式引用的附加模型。
+//
+// 目前只有语音用字段：speech_generation 的 voice_design_model / omnivoice_model
+// 必须指向 tts 模型，且引擎形态与字段名一致；别的用途写这两个字段属于配置错误，
+// 否则会被静默忽略、排查时看不到任何提示。
+func (f *File) validateRoleTargets(name string, role Role) error {
+	if name != SpeechRole {
+		if role.VoiceDesignModel != "" || role.OmniVoiceModel != "" {
+			return fmt.Errorf("mapping.%s 不是语音用途，不能写 voice_design_model / omnivoice_model", name)
+		}
+		return nil
+	}
+	for _, field := range []struct {
+		key   string
+		id    string
+		check func(Model) error
+	}{
+		{"voice_design_model", role.VoiceDesignModel, func(m Model) error {
+			if !m.VoiceDesign {
+				return fmt.Errorf("mapping.%s.voice_design_model 指向 %s，但该模型没有 voice_design: true", name, m.ID)
+			}
+			return nil
+		}},
+		{"omnivoice_model", role.OmniVoiceModel, func(m Model) error {
+			if m.Engine != EngineOmniVoice {
+				return fmt.Errorf("mapping.%s.omnivoice_model 指向 %s，但该模型的 engine 不是 %s", name, m.ID, EngineOmniVoice)
+			}
+			return nil
+		}},
+	} {
+		if field.id == "" {
+			continue
+		}
+		m, ok := f.byID(field.id)
+		if !ok {
+			return fmt.Errorf("mapping.%s.%s 指向的模型不存在: %s", name, field.key, field.id)
+		}
+		if m.Kind != KindTTS {
+			return fmt.Errorf("mapping.%s.%s 需要 tts 模型，实际是 %s", name, field.key, m.Kind)
+		}
+		if err := field.check(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateRoleKind 校验用途与模型类型的对应关系：用途是系统的能力位，
+// 绑错类型会让装载在运行期才失败，这里提前拦住。
+func validateRoleKind(name, kind string) error {
+	switch {
+	case name == "primary_reasoning":
+		if kind != KindLLM && kind != KindVLM {
+			return fmt.Errorf("mapping.%s 需要 llm/vlm 模型，实际是 %s", name, kind)
+		}
+	case name == "light_reasoning":
+		if kind != KindLLM {
+			return fmt.Errorf("mapping.%s 需要 llm 模型，实际是 %s", name, kind)
+		}
+	case name == "text_embedding":
+		if kind != KindEmbedding {
+			return fmt.Errorf("mapping.%s 需要 embedding 模型，实际是 %s", name, kind)
+		}
+	case name == "audio_transcriber":
+		if kind != KindASR {
+			return fmt.Errorf("mapping.%s 需要 asr 模型，实际是 %s", name, kind)
+		}
+	case name == "image_generation":
+		if kind != KindImage {
+			return fmt.Errorf("mapping.%s 需要 image 模型，实际是 %s", name, kind)
+		}
+	case name == "music_generation":
+		if kind != KindMusic {
+			return fmt.Errorf("mapping.%s 需要 music 模型，实际是 %s", name, kind)
+		}
+	case name == "lyrics_aligner":
+		if kind != KindAlign {
+			return fmt.Errorf("mapping.%s 需要 align 模型，实际是 %s", name, kind)
+		}
+	case name == "vocal_separator":
+		if kind != KindSeparate {
+			return fmt.Errorf("mapping.%s 需要 separate 模型，实际是 %s", name, kind)
+		}
+	case strings.HasPrefix(name, "speech_generation_"):
+		return fmt.Errorf("mapping.%s 已废弃：语音只占 %s 一个用途，其它引擎写在 voice_design_model / omnivoice_model 字段", name, SpeechRole)
+	case name == SpeechRole:
+		if kind != KindTTS {
+			return fmt.Errorf("mapping.%s 需要 tts 模型，实际是 %s", name, kind)
+		}
+	}
+	return nil
+}
 
 // mappingValue 取映射节点里某个键的标量值。
 func mappingValue(node *yaml.Node, key string) string {
@@ -437,36 +741,6 @@ func mappingValue(node *yaml.Node, key string) string {
 		}
 	}
 	return ""
-}
-
-// mergeMapping 把覆写条目叠在目标条目上：同名键由覆写条目替换，其余键沿用目标。
-// 覆写声明键与覆写条目自己的 id 不进结果——生效模型的 id 始终是目标 id。
-func mergeMapping(base, overlay *yaml.Node) *yaml.Node {
-	merged := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
-	if base != nil && base.Kind == yaml.MappingNode {
-		merged.Content = append(merged.Content, base.Content...)
-	}
-	if overlay == nil || overlay.Kind != yaml.MappingNode {
-		return merged
-	}
-	for i := 0; i+1 < len(overlay.Content); i += 2 {
-		key := overlay.Content[i]
-		if key.Value == overlayKey || key.Value == "id" {
-			continue
-		}
-		replaced := false
-		for j := 0; j+1 < len(merged.Content); j += 2 {
-			if merged.Content[j].Value == key.Value {
-				merged.Content[j+1] = overlay.Content[i+1]
-				replaced = true
-				break
-			}
-		}
-		if !replaced {
-			merged.Content = append(merged.Content, key, overlay.Content[i+1])
-		}
-	}
-	return merged
 }
 
 func applyDefaults(m *Model) {

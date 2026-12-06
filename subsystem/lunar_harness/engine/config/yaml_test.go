@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 // TestYAMLRoundTrip 覆盖 YAML → JSON → YAML 的 null 与数字语义。
@@ -34,7 +36,11 @@ func TestYAMLRoundTrip(t *testing.T) {
 
 // TestGeneralTemplateIsValid general 默认模板必须能被正式校验器接受。
 func TestGeneralTemplateIsValid(t *testing.T) {
-	jsonDoc, err := YAMLToJSON([]byte(generalTemplate))
+	template, err := assets.ConfigTemplate("general")
+	if err != nil {
+		t.Fatalf("读取 general 模板失败: %v", err)
+	}
+	jsonDoc, err := YAMLToJSON(template)
 	if err != nil {
 		t.Fatalf("解析 general 模板失败: %v", err)
 	}

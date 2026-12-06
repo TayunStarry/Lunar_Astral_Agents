@@ -20,7 +20,7 @@ import (
 //   - 观测：槽位状态经原子变量暴露给 /broadcaster/status，观测零锁且无副作用。
 
 // resolveEngine 解析本次调用使用的引擎：请求 engine 覆写值优先，
-// 空或非法取值回退 models.yaml 的 default_tts。
+// 空或非法取值回退 models.yaml 的 speech_generation 用途。
 func resolveEngine(override string) string {
 	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "qwen", "clone", "qwenclone":

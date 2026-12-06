@@ -97,7 +97,7 @@ type SlotSnapshot struct {
 	Engine string `json:"engine"`
 	// State 槽位状态机取值
 	State SlotState `json:"state"`
-	// DefaultEngine 默认引擎（models.yaml default_tts）
+	// DefaultEngine 默认引擎（models.yaml 的 speech_generation 用途）
 	DefaultEngine string `json:"default_engine"`
 	// SwitchCount 进程内槽位切换累计次数（含空槽 → 首次加载）
 	SwitchCount int64 `json:"switch_count"`

@@ -8,7 +8,7 @@ package sound
 import (
 	"time"
 
-	"LunarSubsystem/LunarHarness/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 // Failure 异步播放失败提示音（警告及以上、服务启动失败、端口被占用）

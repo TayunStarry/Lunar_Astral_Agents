@@ -31,7 +31,7 @@ func TestTTSVoiceDesign(t *testing.T) {
 		"lang":     "zh",
 		"instruct": "female, young adult, moderate pitch",
 	})
-	raw, err := SpeechSynthesize("tts_qwen_design", string(req))
+	raw, err := SpeechSynthesize("qwen-tts-3-voicedesign-1.7b", string(req))
 	if err != nil {
 		t.Fatalf("VoiceDesign 合成失败: %v", err)
 	}

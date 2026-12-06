@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 // AssetIconHandler 输出内嵌图标（GET /assets/icon/<文件名>）

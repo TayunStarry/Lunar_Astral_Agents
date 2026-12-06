@@ -8,7 +8,7 @@ package httpapi
 import (
 	"net/http"
 
-	"LunarSubsystem/LunarHarness/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 )
 

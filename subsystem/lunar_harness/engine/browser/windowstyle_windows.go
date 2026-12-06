@@ -3,7 +3,7 @@
 package browser
 
 import (
-	"LunarSubsystem/LunarHarness/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"os"

@@ -838,19 +838,19 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		req := fmt.Sprintf(`{"text":"你好，这是统一语音引擎的测试。","lang":"zh","ref_wav_b64":%q}`,
 			base64.StdEncoding.EncodeToString(data))
-		raw, err := SpeechSynthesize("tts_qwen_clone", req)
+		raw, err := SpeechSynthesize("speech_generation", req)
 		if err != nil {
 			t.Fatalf("Qwen 合成失败: %v", err)
 		}
 		assertSamples(t, raw, 12)
 	})
 
-	t.Run("tts_omnivoice", func(t *testing.T) {
+	t.Run("omnivoice-base", func(t *testing.T) {
 		if os.Getenv("HT_INTEGRATION_SPEECH") != "1" {
 			t.Skip("未设置 HT_INTEGRATION_SPEECH=1")
 		}
 		req := `{"text":"你好，这是统一语音引擎的测试。","lang":"zh","instruct":"female, young adult, moderate pitch"}`
-		raw, err := SpeechSynthesize("tts_omnivoice", req)
+		raw, err := SpeechSynthesize("omnivoice-base", req)
 		if err != nil {
 			t.Fatalf("OmniVoice 合成失败: %v", err)
 		}

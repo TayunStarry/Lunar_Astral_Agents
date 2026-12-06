@@ -1,6 +1,4 @@
 # 星月智能 · 通用配置
-# 四节：system / agent / web_search / document_reader；值为 null 表示未填写，程序按内建默认值运行。
-# 语音合成的引擎、模型路径与效果参数在 models.yaml 的 kind=tts 条目里。
 
 # 月华智能体：多模态输入默认值、追加设定与思考开关
 agent:
@@ -8,6 +6,7 @@ agent:
   append_settings: []
   # 禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）
   disable_thinking: true
+  # 视觉输入最大边长（像素）
   vision_max_side: 1024
 
 # 文献解析：大文件轻量扫描通道

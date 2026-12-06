@@ -1,0 +1,16 @@
+account_file: local_data/database/forum/forum_account.json
+api_key: null
+auto_name: true
+auto_reply_max_retries: 3
+base_url: null
+enabled: false
+health_cache_seconds: 30
+health_timeout_seconds: 3
+instance_name: 月华
+join_code: null
+poll_min_interval_seconds: 5
+qq: null
+request_timeout_seconds: 25
+round_ttl_seconds: 600
+search_limit: 10
+uid: null

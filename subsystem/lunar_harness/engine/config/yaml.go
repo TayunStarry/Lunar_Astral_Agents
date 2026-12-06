@@ -14,8 +14,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
+
+	assets "LunarSubsystem/AssetsEmbed"
 
 	"gopkg.in/yaml.v3"
 )
@@ -78,7 +79,7 @@ func WriteConfigJSON(dir, name string, jsonDoc []byte) error {
 	if err != nil {
 		return err
 	}
-	yamlDoc, err = annotateYAML(trimConfigName(name), yamlDoc)
+	yamlDoc, err = assets.AnnotateConfig(trimConfigName(name), yamlDoc)
 	if err != nil {
 		return err
 	}
@@ -169,112 +170,11 @@ func normalizeJSONNumbers(value any) any {
 	}
 }
 
-// mergeDefaults 递归补齐缺失键；已有键（包括显式 null）保持原值。
-// 返回是否发生了补齐。
-func mergeDefaults(doc map[string]any, defaults map[string]any) bool {
-	changed := false
-	for key, def := range defaults {
-		current, exists := doc[key]
-		if !exists {
-			doc[key] = def
-			changed = true
-			continue
-		}
-		currentMap, currentOK := current.(map[string]any)
-		defMap, defOK := def.(map[string]any)
-		if currentOK && defOK {
-			if mergeDefaults(currentMap, defMap) {
-				changed = true
-			}
-		}
-	}
-	return changed
-}
-
-// defaultDocument 返回某配置文件的默认 JSON 文档；不在清单内时返回 nil。
-func defaultDocument(name string) (map[string]any, bool) {
-	raw, ok := defaultDocuments[name]
-	if !ok {
-		return nil, false
-	}
-	doc, err := decodeJSONDocument([]byte(raw))
-	if err != nil {
-		return nil, false
-	}
-	object, ok := doc.(map[string]any)
-	if !ok {
-		return nil, false
-	}
-	return object, true
-}
-
-// ensureConfigFile 缺失时写入默认模板；已存在时补齐缺失键。
-func ensureConfigFile(dir, name string) error {
-	path := configFile(dir, name)
-	raw, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		template, ok := defaultTemplates[name]
-		if !ok {
-			return nil
-		}
-		templateDoc, err := annotateYAML(name, []byte(template))
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(path, templateDoc, 0o644)
-	}
-	if err != nil {
-		return err
-	}
-	defaultDoc, ok := defaultDocument(name)
-	if !ok {
-		return nil
-	}
-	jsonDoc, err := YAMLToJSON(raw)
-	if err != nil {
-		return fmt.Errorf("解析 %s 失败: %w", filepath.Base(path), err)
-	}
-	doc, err := decodeJSONDocument(jsonDoc)
-	if err != nil {
-		return err
-	}
-	object, ok := doc.(map[string]any)
-	if !ok {
-		return nil
-	}
-	if !mergeDefaults(object, defaultDoc) {
-		return nil
-	}
-	// 补齐后才重写：只在新增配置项时发生一次，之后文件恢复稳定。
-	merged, err := json.Marshal(object)
-	if err != nil {
-		return err
-	}
-	yamlDoc, err := JSONToYAML(merged)
-	if err != nil {
-		return err
-	}
-	yamlDoc, err = annotateYAML(name, yamlDoc)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, yamlDoc, 0o644)
-}
-
 // EnsureConfigFiles 在启动时补齐全部配置文件与配置项。
+//
+// 模板、缺失写出、缺失键补齐与注释注入都由 LunarSubsystem/AssetsEmbed 统一实现；
+// 这里只把配置目录交给它，保证 models.yaml 与其他配置走同一条生成路径。
 func EnsureConfigFiles(dir string) error {
-	names := make([]string, 0, len(defaultTemplates))
-	for name := range defaultTemplates {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		if err := ensureConfigFile(dir, name); err != nil {
-			return err
-		}
-	}
-	return nil
+	return assets.EnsureConfigFiles(dir)
 }
+

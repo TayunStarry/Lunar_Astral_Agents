@@ -121,8 +121,8 @@ func TestBinaryAccessors(t *testing.T) {
 	if docs := EndpointDocs(); len(docs) == 0 || docs[0] != '{' {
 		t.Fatalf("端点文档不是 JSON（长度 %d）", len(docs))
 	}
-	if yaml := DefaultModelsYAML(); !strings.Contains(string(yaml), "models:") {
-		t.Fatalf("默认模型配置缺少 models 段（长度 %d）", len(yaml))
+	if yaml, err := ConfigTemplate("models"); err != nil || !strings.Contains(string(yaml), "models:") {
+		t.Fatalf("默认模型配置缺少 models 段（长度 %d）: %v", len(yaml), err)
 	}
 	for _, name := range []string{"mini_ltp_agent.js", "agents/mini_ltp_agent.js"} {
 		data, err := ReadScript(name)
@@ -140,7 +140,7 @@ func TestBinaryAccessors(t *testing.T) {
 
 // TestRejectsEscapingPaths 资源入口不能被当作任意文件读取口。
 func TestRejectsEscapingPaths(t *testing.T) {
-	if _, err := ReadFile(DomainIcons, "../config/default_models.yaml"); err == nil {
+	if _, err := ReadFile(DomainIcons, "../config/models.yaml"); err == nil {
 		t.Fatal("ReadFile 接受了越界路径")
 	}
 	if _, err := ReadIcon("../icons/icon.ico"); err == nil {

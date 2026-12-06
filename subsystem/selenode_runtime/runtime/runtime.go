@@ -189,15 +189,16 @@ func Scheduler() *scheduler.Scheduler {
 	return sched
 }
 
-// Models 返回配置中的全部模型。
+// Models 返回运行期可装载的全部模型（用途条目 + 未绑定的备用模型）。
 func Models() map[string]hconfig.Model {
 	mu.RLock()
 	defer mu.RUnlock()
 	if cfg == nil {
 		return nil
 	}
-	out := make(map[string]hconfig.Model, len(cfg.Models))
-	for _, m := range cfg.Models {
+	active := cfg.ActiveModels()
+	out := make(map[string]hconfig.Model, len(active))
+	for _, m := range active {
 		out[m.ID] = m
 	}
 	return out
@@ -221,6 +222,17 @@ func DefaultTTSModel() (hconfig.Model, bool) {
 		return hconfig.Model{}, false
 	}
 	return cfg.DefaultTTSModel()
+}
+
+// SpeechModel 返回指定语音引擎应使用的模型（默认 / 音色设计 / OmniVoice
+// 三者都从 speech_generation 这一个用途条目解析）。
+func SpeechModel(engine string, voiceDesign bool) (hconfig.Model, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	if cfg == nil {
+		return hconfig.Model{}, false
+	}
+	return cfg.SpeechModel(engine, voiceDesign)
 }
 
 // SpeechEnabled 报告指定引擎的语音能力是否可用。

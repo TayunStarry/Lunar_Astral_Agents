@@ -6,23 +6,25 @@
 
 ## A.1 当前模型清单
 
-| id | kind | slot | 权重 / 关键文件 | 上下文 | 备注 |
-|---|---|---|---|---|---|
-| `primary_reasoning` | vlm | gpu_generate | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP draft | 20480 | 默认主推理；KV q8_0；快照 4096 MiB |
-| `qwen4_35b_a3b` | vlm | gpu_generate | Qwen4-35B-A3B Q4_K_M（两片）+ mmproj | 32768 | 12GB 卡实测 20 层 GPU；PLE 按需映射；混合放置关闭主机权重 offload |
-| `ternary_bonsai` | vlm | gpu_generate | Ternary-Bonsai-2.5-27B PTQ1_0 + mmproj Q8_0 | 20480 | 三值混合注意力；MTP 投机 |
-| `light_reasoning` | llm | gpu_generate | Qwen3-0.6B Q4_K_XL | 32768 | 文献扫描等短任务；60s 空闲卸载 |
-| `text_embedding` | embedding | cpu_embed | Qwen3-Embedding-0.6B Q8_0 | 4096 | mean pooling，L2 归一化 |
-| `audio_transcriber` | asr | cpu_asr | Qwen3-ASR-0.6B Q8_0 + mmproj | 4096 | 120s 空闲卸载 |
-| `image_generation` | image | gpu_generate | Qwen-Image-2.1 Q4_K_M + Qwen3-VL-8B + VAE + 4x-AnimeSharp | — | 40 步、CFG 1.0、euler |
-| `tts_qwen_clone` | tts | tts | Qwen3-TTS-0.6B Q8_0 | — | 默认 TTS；声音克隆 |
-| `tts_qwen_design` | tts | tts | Qwen3-TTS-1.7B VoiceDesign Q4_K | — | 音色设计；必须给 instruct |
-| `tts_omnivoice` | tts | tts | OmniVoice base Q8_0 + tokenizer F32 | — | 参考音频 PCM + ref_text |
-| `minimax_music3` | music | gpu_generate | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | — | 30 步、300s 上限 |
-| `lyrics_aligner` | align | cpu_align | Qwen3-ForcedAligner-0.6B Q8_0 | — | 逐字 / 逐行时间轴 |
-| `vocal_separator` | separate | cpu_separate | Spleeter 2stems（人声 + 伴奏 ONNX） | — | 走 ORT 侧车 |
+`models` 声明物理模型，`mapping` 决定每个用途用哪一个。
 
-> `qwen4_35b_a3b` 默认被注释为 `overrides` 备选，不参与默认装载。
+| 物理模型 id | kind | slot | 权重 / 关键文件 | 上下文 | 备注 |
+|---|---|---|---|---|---|
+| `gemma-4-12b` | vlm | gpu_generate | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP draft | 20480 | KV q8_0 |
+| `qwen-4-35b-a3b` | vlm | gpu_generate | Qwen4-35B-A3B Q4_K_M（两片）+ mmproj | 32768 | 12GB 卡实测 20 层 GPU；PLE 按需映射；混合放置关闭主机权重 offload |
+| `ternary-bonsai-2.5-27b` | vlm | gpu_generate | Ternary-Bonsai-2.5-27B PTQ1_0 + mmproj Q8_0 | 20480 | 三值混合注意力；MTP 投机；备用档 |
+| `qwen-3-0.6b` | llm | gpu_generate | Qwen3-0.6B Q4_K_XL | 32768 | 文献扫描等短任务 |
+| `qwen-embedding-3-0.6b` | embedding | cpu_embed | Qwen3-Embedding-0.6B Q8_0 | 4096 | mean pooling，L2 归一化 |
+| `qwen-asr-3-0.6b` | asr | cpu_asr | Qwen3-ASR-0.6B Q8_0 + mmproj | 4096 | 120s 空闲卸载 |
+| `qwen-image-2.1` | image | gpu_generate | Qwen-Image-2.1 Q4_K_M + Qwen3-VL-8B + VAE + 4x-AnimeSharp | — | 40 步、CFG 1.0、euler |
+| `qwen-tts-3-0.6b` | tts | tts | Qwen3-TTS-0.6B Q8_0 | — | 声音克隆 |
+| `qwen-tts-3-voicedesign-1.7b` | tts | tts | Qwen3-TTS-1.7B VoiceDesign Q4_K | — | 音色设计；必须给 instruct |
+| `omnivoice-base` | tts | tts | OmniVoice base Q8_0 + tokenizer F32 | — | 参考音频 PCM + ref_text |
+| `minimax-music-3` | music | gpu_generate | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | — | 30 步、300s 上限 |
+| `qwen-aligner-3-0.6b` | align | cpu_align | Qwen3-ForcedAligner-0.6B Q8_0 | — | 逐字 / 逐行时间轴 |
+| `vocals-onnx` | separate | cpu_separate | Spleeter 2stems（人声 + 伴奏 ONNX） | — | 走 ORT 侧车 |
+
+用途绑定（`mapping`）：`primary_reasoning → gemma-4-12b`（KV 快照 4096 MiB）、`light_reasoning → qwen-3-0.6b`（快照 512 MiB、60s 空闲卸载）、`text_embedding → qwen-embedding-3-0.6b`、`audio_transcriber → qwen-asr-3-0.6b`、`image_generation → qwen-image-2.1`、`speech_generation → qwen-tts-3-0.6b`（附加 `voice_design_model: qwen-tts-3-voicedesign-1.7b`、`omnivoice_model: omnivoice-base`）、`music_generation → minimax-music-3`、`lyrics_aligner → qwen-aligner-3-0.6b`、`vocal_separator → vocals-onnx`。`ternary-bonsai-2.5-27b` 未被用途引用，作为备用档（按物理 id 直接装载）。
 
 ---
 
@@ -32,7 +34,7 @@
 
 | 字段 | 类型 | 默认 | 含义 |
 |---|---|---|---|
-| `id` | string | 必填 | 稳定标识；HTTP 与智能体按它引用 |
+| `id` | string | 必填 | 物理模型名（小写字母/数字/点/连字符）；运行期按 `mapping` 的用途键定位它 |
 | `kind` | enum | 必填 | `llm` / `vlm` / `embedding` / `asr` / `music` / `image` / `tts` / `align` / `separate` |
 | `slot` | enum | 按 kind | `gpu_generate` / `cpu_embed` / `cpu_asr` / `tts` / `cpu_align` / `cpu_separate` |
 | `backend` | enum | `auto` | `auto` / `cuda` / `cpu` |
@@ -45,8 +47,43 @@
 | `threads` | int | — | CPU 线程 |
 | `no_page_cache` | bool | false | 普通权重无缓冲读；Engram/PLE 随机行表仍单独映射并预取 |
 | `op_offload` | int / 缺省 | -1 | 主机权重算子是否提升 GPU：-1 自动、0 关闭、1 开启；Qwen4 混合放置自动关闭 |
-| `idle_unload_seconds` | int | 0 | 空闲卸载秒数；0 表示不自动卸载 |
-| `overrides` | string | — | 参数来源 id；解析期并入，保留来源供排查 |
+| `idle_unload_seconds` | int | 0 | 空闲卸载秒数；0 表示不自动卸载（可在 `mapping` 条目覆盖） |
+
+### 用途映射（mapping）
+
+`mapping` 的键是系统能力位（用途），值是物理模型 id；写成映射时可以覆盖该用途的运行策略。
+
+| 用途键 | 允许的 kind | 说明 |
+|---|---|---|
+| `primary_reasoning` | `llm` / `vlm` | 主推理 |
+| `light_reasoning` | `llm` | 轻量推理（文献扫描、网络搜索摘要等） |
+| `text_embedding` | `embedding` | 文本向量 |
+| `audio_transcriber` | `asr` | 语音转写 |
+| `image_generation` | `image` | 图像生成 |
+| `speech_generation` | `tts` | 系统默认语音合成（声音克隆）；音色设计与 OmniVoice 写在该条目的字段里 |
+| `music_generation` | `music` | 音乐生成 |
+| `lyrics_aligner` | `align` | 歌词对齐 |
+| `vocal_separator` | `separate` | 人声分离 |
+
+用途级可覆盖项：`kv_prefix_cache_mb`、`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`。
+
+语音用途的附加字段（只允许写在 `speech_generation` 上）：
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `model` | string | 系统默认 TTS（声音克隆），`/broadcaster/synthesize` 未指定引擎时用它 |
+| `voice_design_model` | string | 音色设计模型；必须 `kind: tts` 且 `voice_design: true` |
+| `omnivoice_model` | string | OmniVoice 克隆模型；必须 `kind: tts` 且 `engine: omnivoice` |
+
+两个附加模型不占用途名，按物理 id 出现在可装载名单里；旧的拆分用途键 `speech_generation_design` / `speech_generation_omnivoice` 已废弃，加载期报错。
+
+### 默认配置文件
+
+`local_data/config` 下的配置文件（`models`、`general`、`layout`、`labels`、`bilibili`、`forum`、`napcat`、`user`、`remote`）共用同一套生成机制，模板是内嵌的 `subsystem/assets_embed/assets/config/*.yaml`：
+
+- 缺失时写出模板；已存在时只补缺失键（已有值含显式 `null` 保留）；损坏的文件报错且不覆盖；
+- 写盘前统一注入文件头与逐行说明，前端保存与智能体改写也走同一路径，反复写盘内容稳定；
+- 模板名与配置名一致（内嵌 `assets/config/<name>.yaml` 对应 `local_data/config/<name>.yaml`），不靠前缀区分。
 
 ### KV 与批处理
 

@@ -61,7 +61,7 @@ func TestSpeakerCacheAcrossUnload(t *testing.T) {
 	text := "月光穿过云层落在海面上，远处的灯塔缓慢旋转。"
 
 	// 第一次：冷合成，建立缓存。
-	w1, dur1, emb1, hit1 := spkSynth(t, "tts_qwen_clone", refB64, text)
+	w1, dur1, emb1, hit1 := spkSynth(t, "speech_generation", refB64, text)
 	t.Logf("首轮: %.2f ms（音频 %.2fs，RTF %.2f），embedding %.1f ms，缓存命中=%v",
 		w1, dur1, w1/1000/dur1, emb1, hit1)
 	if hit1 {
@@ -69,13 +69,13 @@ func TestSpeakerCacheAcrossUnload(t *testing.T) {
 	}
 
 	// 卸载模型，缓存必须留在进程里。
-	if _, err := Scheduler().Unload("tts_qwen_clone"); err != nil {
+	if _, err := Scheduler().Unload("speech_generation"); err != nil {
 		t.Fatalf("卸载失败: %v", err)
 	}
 	time.Sleep(200 * time.Millisecond)
 
 	// 第二次：重新装载后同句合成，应当直接命中。
-	w2, dur2, emb2, hit2 := spkSynth(t, "tts_qwen_clone", refB64, text)
+	w2, dur2, emb2, hit2 := spkSynth(t, "speech_generation", refB64, text)
 	t.Logf("卸载后重载: %.2f ms（音频 %.2fs，RTF %.2f），embedding %.1f ms，缓存命中=%v",
 		w2, dur2, w2/1000/dur2, emb2, hit2)
 	if !hit2 {

@@ -11,7 +11,7 @@ import (
 // ==== /broadcaster 核心端点族 ====
 //
 // 端点族总览（完整参数契约见各处理器注释与 /api-docs）：
-//   POST /broadcaster/synthesize    唯一合成入口（engine 参数选引擎，缺省 models.yaml default_tts）
+//   POST /broadcaster/synthesize    唯一合成入口（engine 参数选引擎，缺省 models.yaml 的 speech_generation 用途）
 //   GET  /broadcaster/status        槽位观测快照（无副作用，不加载引擎）
 //   POST /broadcaster/activate      显式激活引擎（预加载/切换，body: {"engine":"Qwen"}）
 //   POST /broadcaster/release       显式卸载在位引擎（幂等）

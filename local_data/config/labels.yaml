@@ -1,5 +1,4 @@
 # 星月智能 · 配置项显示名
-# 键为配置项名、值为琉璃配置工具展示的中文名；models / server / agent / chat / diffusion / bridging / tts / web_search / client 显示为分节标题。
 
 # 分节标题：智能体配置
 agent: 智能体配置

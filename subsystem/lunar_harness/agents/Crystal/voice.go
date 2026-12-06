@@ -4,7 +4,7 @@ package Crystal
 //
 // TTS 引擎只接收 WAV 字节，不再读取文件路径；这里直接从内嵌资源取字节交给播报链路。
 
-import "LunarSubsystem/LunarHarness/assets"
+import assets "LunarSubsystem/AssetsEmbed"
 
 // RefAudioBytes 返回琉璃参考音色的 WAV 字节。
 func RefAudioBytes() ([]byte, error) {

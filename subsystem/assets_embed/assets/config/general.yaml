@@ -1,0 +1,28 @@
+agent:
+  append_settings: []
+  disable_thinking: false
+document_reader:
+  scan_chunk_runes: 8000
+  scan_max_chunks: 60
+  scan_threshold: 24000
+  swap_model: true
+system:
+  allow_lan: false
+  auto_https_proxy: false
+  character_renderer: atlas
+  chat_vram_guard: true
+  chat_vram_guard_mib: 1024
+  developer: false
+  loop_node_runes: 1024
+  loop_segment_runes: 128
+  loop_similarity: 0.65
+web_search:
+  cache_enabled: true
+  cache_ttl_days: 7
+  max_pages: 5
+  max_results: 15
+  max_run_seconds: 420
+  scroll_max_steps: 12
+  scroll_settle_ms: 280
+  summary_max_chars: 4096
+  text_total_chars: 60000

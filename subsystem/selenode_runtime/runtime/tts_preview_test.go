@@ -121,8 +121,8 @@ func TestTTSPreview(t *testing.T) {
 
 	// 1) Qwen3-TTS 0.6B 音色克隆：greedy 两次，验证缓存与重新提取完全等价。
 	reqClone := map[string]any{"text": text, "lang": "zh", "ref_wav_b64": refB64, "temperature": 0.0}
-	a, rate, m1 := synth("tts_qwen_clone", reqClone, "1_qwen_clone.wav")
-	b, _, m2 := synth("tts_qwen_clone", reqClone, "")
+	a, rate, m1 := synth("speech_generation", reqClone, "1_qwen_clone.wav")
+	b, _, m2 := synth("speech_generation", reqClone, "")
 	if rate != 24000 || len(a) != len(b) {
 		t.Fatalf("两次克隆结果不一致: rate=%d len=%d/%d", rate, len(a), len(b))
 	}
@@ -143,13 +143,13 @@ func TestTTSPreview(t *testing.T) {
 	}
 
 	// 2) Qwen3-TTS 1.7B VoiceDesign（instruct 描述音色，不使用参考音频）
-	synth("tts_qwen_design", map[string]any{
+	synth("qwen-tts-3-voicedesign-1.7b", map[string]any{
 		"text": text, "lang": "zh", "temperature": 0.0,
 		"instruct": "A gentle young woman with a soft, warm voice, speaking slowly and clearly.",
 	}, "2_qwen_design.wav")
 
 	// 3) OmniVoice（参考音频克隆）
-	synth("tts_omnivoice", map[string]any{
+	synth("omnivoice-base", map[string]any{
 		"text": text, "lang": "zh", "temperature": 0.0,
 		"ref_pcm_b64": refPCMB64, "ref_text": refText,
 	}, "3_omnivoice.wav")

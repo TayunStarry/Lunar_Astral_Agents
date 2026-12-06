@@ -3336,102 +3336,6 @@ channel::Status Qwen4ExpModel::generate(const channel::GenerateRequest& request,
 
     out->cached_tokens = start;
 
-    // 诊断：QWEN4_STATE_CHECK=1 时把命中状态与「同一前缀冷算」的逐张量字节比对。
-    if (start > 0 && std::getenv("QWEN4_STATE_CHECK") != nullptr) {
-        std::vector<uint8_t> hit;
-        const std::vector<float> no_logits;
-        if (capture_state(&hit, start, no_logits, nullptr).ok()) {
-            reset_recurrent_state();
-            std::vector<float> hh(static_cast<size_t>(hc_width), 0.0f);
-            bool ok = true;
-            for (int off2 = 0; off2 < start && ok;) {
-                const int n2 = std::min(prefill_chunk(), start - off2);
-                const bool last2 = off2 + n2 == start;
-                std::vector<int32_t> chunk2(prompt.begin() + off2, prompt.begin() + off2 + n2);
-                std::vector<int32_t> pos2(static_cast<size_t>(n2) * 4, 0);
-                for (int s = 0; s < 4; ++s) {
-                    std::memcpy(pos2.data() + static_cast<size_t>(s) * n2,
-                                pos_all.data() + static_cast<size_t>(s) * total + off2,
-                                sizeof(int32_t) * static_cast<size_t>(n2));
-                }
-                std::vector<float> lg2;
-                const channel::Status s2 =
-                    run(chunk2, off2, pos2.data(), last2,
-                        last2 ? &lg2 : nullptr, nullptr, nullptr,
-                        spec_max > 0 ? &hh : nullptr, nullptr, nullptr,
-                        spec_max > 0 ? hh.data() : nullptr);
-                ok = s2.ok();
-                off2 += n2;
-            }
-            std::vector<uint8_t> truth;
-            if (ok && capture_state(&truth, start, no_logits, nullptr).ok() &&
-                hit.size() == truth.size()) {
-                (void)0;
-                const size_t head = 4 * sizeof(uint32_t) + sizeof(uint64_t) * 2;
-                const std::vector<std::pair<Tensor*, size_t>> parts = state_parts(start);
-                size_t at = head;
-                size_t idx = 0;
-                size_t bad_parts = 0;
-                for (const auto& part : parts) {
-                    const bool f32 = part.first->type() == to_kernel_type(DType::F32);
-                    const size_t step = f32 ? 4 : 2;
-                    size_t diff = 0;
-                    float max_delta = 0.0f;
-                    for (size_t b = 0; b + step <= part.second; b += step) {
-                        bool same = true;
-                        for (size_t k = 0; k < step; ++k) {
-                            if (hit[at + b + k] != truth[at + b + k]) {
-                                same = false;
-                                break;
-                            }
-                        }
-                        if (same) {
-                            continue;
-                        }
-                        ++diff;
-                        if (f32) {
-                            float x = 0.0f;
-                            float y = 0.0f;
-                            std::memcpy(&x, hit.data() + at + b, 4);
-                            std::memcpy(&y, truth.data() + at + b, 4);
-                            const float d = std::fabs(x - y);
-                            if (!(d < 1e30f)) {
-                                max_delta = 1e30f;
-                            } else if (d > max_delta) {
-                                max_delta = d;
-                            }
-                        }
-                    }
-                    if (diff > 0) {
-                        ++bad_parts;
-                        if (bad_parts <= 8) {
-                            std::fprintf(stderr,
-                                         "[STATE-CHECK] 分量 #%zu %s(%s) 差异 %zu/%zu，最大 |Δ|=%.6g\n",
-                                         idx, part.first->name(), f32 ? "F32" : "16bit", diff,
-                                         part.second / step, static_cast<double>(max_delta));
-                        }
-                    }
-                    at += part.second;
-                    ++idx;
-                }
-                std::fprintf(stderr, "[STATE-CHECK] 分量总数 %zu，有差异 %zu，冷算 ok=%d\n",
-                             parts.size(), bad_parts, ok ? 1 : 0);
-                {
-                    size_t diff = 0;
-                    for (size_t i = 0; i < static_cast<size_t>(start) * sizeof(int32_t); ++i) {
-                        if (hit[at + i] != truth[at + i]) {
-                            ++diff;
-                        }
-                    }
-                    std::fprintf(stderr, "[STATE-CHECK] ple_hist 差异字节 %zu\n", diff);
-                }
-            } else {
-                std::fprintf(stderr, "[STATE-CHECK] 冷算或捕获失败\n");
-            }
-            restore_state(hit, start, nullptr, nullptr);
-        }
-    }
-
     const auto prefill_begin = clock::now();
     if (start == 0) {
         reset_recurrent_state();
@@ -3481,19 +3385,6 @@ channel::Status Qwen4ExpModel::generate(const channel::GenerateRequest& request,
     // prefill 末尾的检查点：循环状态正好对齐到 prompt 长度，是可复用的位置。
     // 只有要求保留上下文的调用（优先级 >= 1）才值得为此搬一份状态；全量命中时
     // 状态本来就在 prompt 末尾，检查点直接沿用（不重抓）。
-    if (std::getenv("QWEN4_STATE_HASH") != nullptr) {
-        std::vector<uint8_t> blob;
-        const std::vector<float> no_logits;
-        if (capture_state(&blob, total, no_logits, nullptr).ok()) {
-            uint64_t h = 1469598103934665603ull;
-            for (uint8_t b : blob) {
-                h ^= b;
-                h *= 1099511628211ull;
-            }
-            std::fprintf(stderr, "[STATE-HASH] start=%d total=%d bytes=%zu hash=%016llx\n", start,
-                         total, blob.size(), static_cast<unsigned long long>(h));
-        }
-    }
     if (use_cache && request.cache_priority >= 1 && start < total) {
         std::vector<uint8_t> blob;
         if (capture_state(&blob, total, logits, spec_max > 0 ? &hidden : nullptr).ok()) {

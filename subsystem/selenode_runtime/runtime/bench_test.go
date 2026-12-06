@@ -365,7 +365,7 @@ func TestSelenodeBench(t *testing.T) {
 	t.Run("cold_prefill", func(t *testing.T) {
 		// 约 1.1k token 的稳定前缀：首次请求不命中任何快照，衡量纯 prefill 与首 token 延迟。
 		long := strings.Repeat("规则条目：回答保持简洁，不要展开无关内容。", 110)
-		for _, id := range []string{"light_reasoning", "primary_reasoning", "ternary_bonsai"} {
+		for _, id := range []string{"light_reasoning", "primary_reasoning", "ternary-bonsai-2.5-27b"} {
 			loadMs, delta := loadTimed(t, id)
 			rec("llm", id, "cold_load_ms", loadMs, "ms", "冷启动装载权重")
 			rec("llm", id, "cold_load_vram", float64(delta), "MiB", "装载后显存增量")
@@ -408,26 +408,26 @@ func TestSelenodeBench(t *testing.T) {
 
 	// ===== 4c. 27B 混合注意力模型 =====
 	t.Run("ternary_reasoning", func(t *testing.T) {
-		loadMs, delta := loadTimed(t, "ternary_bonsai")
-		rec("llm", "ternary_bonsai", "load_ms", loadMs, "ms", "27B PTQ1_0 + 内嵌 MTP + mmproj")
-		rec("llm", "ternary_bonsai", "vram_delta", float64(delta), "MiB", "ctx=20480, 混合线性注意力")
+		loadMs, delta := loadTimed(t, "ternary-bonsai-2.5-27b")
+		rec("llm", "ternary-bonsai-2.5-27b", "load_ms", loadMs, "ms", "27B PTQ1_0 + 内嵌 MTP + mmproj")
+		rec("llm", "ternary-bonsai-2.5-27b", "vram_delta", float64(delta), "MiB", "ctx=20480, 混合线性注意力")
 
 		cold := `{"cache_key":"bench_ternary_cold","messages":[{"role":"user","content":"请写一段介绍森林四季的文字，尽量详细"}],"max_tokens":128,"temperature":0.2,"thinking":false}`
-		r, wall, err := chatOnce("ternary_bonsai", cold)
+		r, wall, err := chatOnce("ternary-bonsai-2.5-27b", cold)
 		if err != nil {
 			t.Fatalf("27B 冷启动推理失败: %v", err)
 		}
-		rec("llm", "ternary_bonsai", "cold_tps", tps(r, wall), "tok/s", fmt.Sprintf("prefill=%.0fms prompt=%d", r.Prefill, r.Prompt))
-		rec("llm", "ternary_bonsai", "spec_accept_pct", pct(r.Accepted, r.Proposed), "%",
+		rec("llm", "ternary-bonsai-2.5-27b", "cold_tps", tps(r, wall), "tok/s", fmt.Sprintf("prefill=%.0fms prompt=%d", r.Prefill, r.Prompt))
+		rec("llm", "ternary-bonsai-2.5-27b", "spec_accept_pct", pct(r.Accepted, r.Proposed), "%",
 			fmt.Sprintf("MTP 接受 %d/%d", r.Accepted, r.Proposed))
 
 		warm := `{"cache_key":"bench_ternary_warm","messages":[{"role":"user","content":"请写一段介绍沙漠昼夜的文字，尽量详细"}],"max_tokens":128,"temperature":0.2,"thinking":false}`
-		r2, wall2, err := chatOnce("ternary_bonsai", warm)
+		r2, wall2, err := chatOnce("ternary-bonsai-2.5-27b", warm)
 		if err != nil {
 			t.Fatalf("27B 二次推理失败: %v", err)
 		}
-		rec("llm", "ternary_bonsai", "warm_tps", tps(r2, wall2), "tok/s", fmt.Sprintf("prefill=%.0fms", r2.Prefill))
-		unloadTimed(t, "ternary_bonsai")
+		rec("llm", "ternary-bonsai-2.5-27b", "warm_tps", tps(r2, wall2), "tok/s", fmt.Sprintf("prefill=%.0fms", r2.Prefill))
+		unloadTimed(t, "ternary-bonsai-2.5-27b")
 	})
 
 	// ===== 5. 跨智能体 KV 复用 =====
@@ -710,38 +710,38 @@ func TestSelenodeBench(t *testing.T) {
 		}
 
 		// Qwen3-TTS 0.6B（默认音色克隆）
-		loadMs, delta := loadTimed(t, "tts_qwen_clone")
-		rec("tts", "tts_qwen_clone", "load_ms", loadMs, "ms", "0.6B Q8_0")
-		rec("tts", "tts_qwen_clone", "vram_delta", float64(delta), "MiB", "")
+		loadMs, delta := loadTimed(t, "speech_generation")
+		rec("tts", "speech_generation", "load_ms", loadMs, "ms", "0.6B Q8_0")
+		rec("tts", "speech_generation", "vram_delta", float64(delta), "MiB", "")
 		for _, k := range []string{"short", "mid", "long"} {
-			runTTS("qwen_clone/"+k, "tts_qwen_clone", map[string]any{"text": texts[k], "lang": "zh", "ref_wav_b64": refB64}, texts[k])
+			runTTS("qwen_clone/"+k, "speech_generation", map[string]any{"text": texts[k], "lang": "zh", "ref_wav_b64": refB64}, texts[k])
 		}
-		runTTS("qwen_clone/short_hot", "tts_qwen_clone", map[string]any{"text": texts["short"], "lang": "zh", "ref_wav_b64": refB64}, texts["short"])
-		unloadMs, freed := unloadTimed(t, "tts_qwen_clone")
-		rec("tts", "tts_qwen_clone", "unload_ms", unloadMs, "ms", "")
-		rec("tts", "tts_qwen_clone", "free_mib", float64(freed), "MiB", "")
+		runTTS("qwen_clone/short_hot", "speech_generation", map[string]any{"text": texts["short"], "lang": "zh", "ref_wav_b64": refB64}, texts["short"])
+		unloadMs, freed := unloadTimed(t, "speech_generation")
+		rec("tts", "speech_generation", "unload_ms", unloadMs, "ms", "")
+		rec("tts", "speech_generation", "free_mib", float64(freed), "MiB", "")
 
 		// Qwen3-TTS 1.7B voice design
-		loadMs, delta = loadTimed(t, "tts_qwen_design")
-		rec("tts", "tts_qwen_design", "load_ms", loadMs, "ms", "1.7B Q4_K")
-		rec("tts", "tts_qwen_design", "vram_delta", float64(delta), "MiB", "")
+		loadMs, delta = loadTimed(t, "qwen-tts-3-voicedesign-1.7b")
+		rec("tts", "qwen-tts-3-voicedesign-1.7b", "load_ms", loadMs, "ms", "1.7B Q4_K")
+		rec("tts", "qwen-tts-3-voicedesign-1.7b", "vram_delta", float64(delta), "MiB", "")
 		for _, k := range []string{"short", "mid", "long"} {
-			runTTS("qwen_design/"+k, "tts_qwen_design", map[string]any{
+			runTTS("qwen_design/"+k, "qwen-tts-3-voicedesign-1.7b", map[string]any{
 				"text": texts[k], "lang": "zh", "instruct": "A gentle young woman, soft and warm tone, moderate pace",
 			}, texts[k])
 		}
-		unloadTimed(t, "tts_qwen_design")
+		unloadTimed(t, "qwen-tts-3-voicedesign-1.7b")
 
 		// OmniVoice
-		loadMs, delta = loadTimed(t, "tts_omnivoice")
-		rec("tts", "tts_omnivoice", "load_ms", loadMs, "ms", "base Q8_0 + codec F32")
-		rec("tts", "tts_omnivoice", "vram_delta", float64(delta), "MiB", "")
+		loadMs, delta = loadTimed(t, "omnivoice-base")
+		rec("tts", "omnivoice-base", "load_ms", loadMs, "ms", "base Q8_0 + codec F32")
+		rec("tts", "omnivoice-base", "vram_delta", float64(delta), "MiB", "")
 		for _, k := range []string{"short", "mid", "long"} {
-			runTTS("omnivoice/"+k, "tts_omnivoice", map[string]any{
+			runTTS("omnivoice/"+k, "omnivoice-base", map[string]any{
 				"text": texts[k], "lang": "zh", "instruct": "female, young adult, moderate pitch", "postproc": true,
 			}, texts[k])
 		}
-		unloadTimed(t, "tts_omnivoice")
+		unloadTimed(t, "omnivoice-base")
 	})
 
 	// ===== 10. 联调极限情景 =====
@@ -751,7 +751,7 @@ func TestSelenodeBench(t *testing.T) {
 		baseline := vramUsedMiB()
 
 		// 常驻：嵌入(CPU) + ASR(CPU) + TTS(GPU) + 主模型(GPU)
-		models := []string{"text_embedding", "audio_transcriber", "tts_qwen_clone", "primary_reasoning"}
+		models := []string{"text_embedding", "audio_transcriber", "speech_generation", "primary_reasoning"}
 		for _, id := range models {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
@@ -785,7 +785,7 @@ func TestSelenodeBench(t *testing.T) {
 			"text": "月光穿过云层落在海面上，远处的灯塔缓慢旋转。", "lang": "zh", "ref_wav_b64": refB64,
 		})
 		start := time.Now()
-		raw, err := SpeechSynthesize("tts_qwen_clone", string(b))
+		raw, err := SpeechSynthesize("speech_generation", string(b))
 		tms := float64(time.Since(start).Microseconds()) / 1000
 		if err != nil {
 			t.Logf("联调下 TTS 失败: %v", err)
@@ -818,7 +818,7 @@ func TestSelenodeBench(t *testing.T) {
 		time.Sleep(time.Second)
 		baseline := vramUsedMiB()
 
-		for _, id := range []string{"text_embedding", "tts_qwen_clone", "primary_reasoning"} {
+		for _, id := range []string{"text_embedding", "speech_generation", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("三模型联调装载 %s 失败: %v", id, err)
@@ -866,7 +866,7 @@ func TestSelenodeBench(t *testing.T) {
 			"text": "月光穿过云层落在海面上，远处的灯塔缓慢旋转。", "lang": "zh", "ref_wav_b64": refB64,
 		})
 		start := time.Now()
-		raw, err := SpeechSynthesize("tts_qwen_clone", string(b))
+		raw, err := SpeechSynthesize("speech_generation", string(b))
 		tms := float64(time.Since(start).Microseconds()) / 1000
 		if err != nil {
 			t.Logf("三模型联调下 TTS 失败: %v", err)
@@ -912,7 +912,7 @@ func TestSelenodeBench(t *testing.T) {
 				"lang": "zh", "ref_wav_b64": base64.StdEncoding.EncodeToString(refWAV),
 			})
 			start := time.Now()
-			raw, err := SpeechSynthesize("tts_qwen_clone", string(b))
+			raw, err := SpeechSynthesize("speech_generation", string(b))
 			el := float64(time.Since(start).Microseconds()) / 1000
 			if err != nil {
 				t.Fatalf("TTS 合成失败: %v", err)
@@ -925,7 +925,7 @@ func TestSelenodeBench(t *testing.T) {
 		}
 
 		// 阶段 A：三模型常驻（当前部署形态）。
-		for _, id := range []string{"text_embedding", "tts_qwen_clone", "primary_reasoning"} {
+		for _, id := range []string{"text_embedding", "speech_generation", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("装载 %s 失败: %v", id, err)
@@ -943,7 +943,7 @@ func TestSelenodeBench(t *testing.T) {
 
 		// 阶段 B：TTS 用完即卸载，下一轮重新装载。
 		tUnload := time.Now()
-		okUnload, errUnload := Scheduler().Unload("tts_qwen_clone")
+		okUnload, errUnload := Scheduler().Unload("speech_generation")
 		unloadMs := float64(time.Since(tUnload).Microseconds()) / 1000
 		if errUnload != nil || !okUnload {
 			t.Fatalf("卸载 TTS 失败: %v", errUnload)
@@ -952,7 +952,7 @@ func TestSelenodeBench(t *testing.T) {
 
 		rB, llmB := ask("b")
 		start := time.Now()
-		_, rel, err := Scheduler().Acquire("tts_qwen_clone")
+		_, rel, err := Scheduler().Acquire("speech_generation")
 		if err != nil {
 			t.Fatalf("重新装载 TTS 失败: %v", err)
 		}
@@ -985,7 +985,7 @@ func TestSelenodeBench(t *testing.T) {
 	t.Run("joint_flow_reload", func(t *testing.T) {
 		unloadAll()
 		time.Sleep(time.Second)
-		for _, id := range []string{"tts_qwen_clone", "primary_reasoning"} {
+		for _, id := range []string{"speech_generation", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("装载 %s 失败: %v", id, err)
@@ -1003,7 +1003,7 @@ func TestSelenodeBench(t *testing.T) {
 		}
 		ask("warm")
 
-		if _, err := Scheduler().Unload("tts_qwen_clone"); err != nil {
+		if _, err := Scheduler().Unload("speech_generation"); err != nil {
 			t.Fatalf("卸载 TTS 失败: %v", err)
 		}
 		time.Sleep(700 * time.Millisecond)
@@ -1053,7 +1053,7 @@ func TestSelenodeBench(t *testing.T) {
 		rec("order", "1 仅主模型", "tps", ask("a"), "tok/s", "")
 
 		start = time.Now()
-		_, rel2, err := Scheduler().Acquire("tts_qwen_clone")
+		_, rel2, err := Scheduler().Acquire("speech_generation")
 		if err != nil {
 			t.Fatalf("后加载 TTS 失败: %v", err)
 		}
@@ -1073,7 +1073,7 @@ func TestSelenodeBench(t *testing.T) {
 				"lang": "zh", "ref_wav_b64": refB64,
 			})
 			start := time.Now()
-			raw, err := SpeechSynthesize("tts_qwen_clone", string(req))
+			raw, err := SpeechSynthesize("speech_generation", string(req))
 			el := float64(time.Since(start).Microseconds()) / 1000
 			if err != nil {
 				t.Fatalf("TTS 合成失败: %v", err)
@@ -1091,7 +1091,7 @@ func TestSelenodeBench(t *testing.T) {
 		el2, dur2, hit2 := synth()
 		rec("order", "2 TTS 热合成", "synth_ms", el2, "ms", fmt.Sprintf("音频 %.2fs RTF %.2f 缓存命中=%v", dur2, el2/1000/dur2, hit2))
 
-		if _, err := Scheduler().Unload("tts_qwen_clone"); err != nil {
+		if _, err := Scheduler().Unload("speech_generation"); err != nil {
 			t.Fatalf("卸载 TTS 失败: %v", err)
 		}
 		time.Sleep(700 * time.Millisecond)

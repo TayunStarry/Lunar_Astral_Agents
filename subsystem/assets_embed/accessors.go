@@ -153,22 +153,10 @@ func ReadScript(name string) ([]byte, error) {
 	return data, nil
 }
 
-// ---- 运行时默认模型配置 ----
+// ---- 配置文件 ----
 
-// DefaultModelsFile 运行时默认模型配置在内嵌资源中的文件名。
-const DefaultModelsFile = "default_models.yaml"
-
-// ConfigFS 返回默认配置资源树。
+// ConfigFS 返回默认配置资源树（模板名与配置名一致）。
 func ConfigFS() fs.FS { return MustSub(DomainConfig) }
-
-// DefaultModelsYAML 返回内置的默认模型配置（models.yaml 缺省时作为兜底）。
-func DefaultModelsYAML() []byte {
-	data, err := ReadFile(DomainConfig, DefaultModelsFile)
-	if err != nil {
-		panic(err)
-	}
-	return data
-}
 
 // readFlat 读取某个域根下的单层文件，拒绝任何带目录成分的名字。
 func readFlat(domain, name, label string) ([]byte, error) {

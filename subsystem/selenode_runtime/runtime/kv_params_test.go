@@ -21,15 +21,15 @@ func TestKVParamsReachNative(t *testing.T) {
 	if err != nil {
 		t.Skipf("跳过：读不到模型配置（%v）", err)
 	}
-	byID := make(map[string]hconfig.Model, len(file.Models))
-	for _, m := range file.Models {
-		byID[m.ID] = m
+	byRole := make(map[string]hconfig.Model, len(file.Models))
+	for _, m := range file.ActiveModels() {
+		byRole[m.ID] = m
 	}
 
 	for _, id := range kvCacheAssertedModels {
-		m, ok := byID[id]
+		m, ok := byRole[id]
 		if !ok {
-			t.Fatalf("%s 不在模型配置里，但基准与联调用例断言它命中 cached", id)
+			t.Fatalf("%s 不在 mapping 里，但基准与联调用例断言它命中 cached", id)
 		}
 		raw, err := scheduler.ParamsJSON(m)
 		if err != nil {
@@ -51,7 +51,7 @@ func TestKVParamsReachNative(t *testing.T) {
 			t.Fatalf("%s: kv_prefix_cache_mb = %d，快照被关闭", id, *params.KVPrefixCacheMB)
 		}
 		if params.Model == "" {
-			t.Fatalf("%s: 加载参数缺少 model_path（overrides 合并出错？）", id)
+			t.Fatalf("%s: 加载参数缺少 model_path（mapping 解析出错？）", id)
 		}
 		t.Logf("%s: kv_prefix_cache_mb=%d 热点名单=%d 条 backend=%s",
 			id, *params.KVPrefixCacheMB, len(params.HotAgents), params.Backend)

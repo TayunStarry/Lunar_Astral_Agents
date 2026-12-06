@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"LunarSubsystem/SelenodeRuntime/assets"
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 func TestDecodeInlineAudio(t *testing.T) {
@@ -38,7 +38,7 @@ func TestDecodeInlineAudio(t *testing.T) {
 func TestResolveReferenceAudioPrefersInline(t *testing.T) {
 	inline := []byte("inline-audio")
 	data := base64.StdEncoding.EncodeToString(inline)
-	got, err := resolveReferenceAudio(TTSRequest{RefAudioData: data}, assets.VoiceReference)
+	got, err := resolveReferenceAudio(TTSRequest{RefAudioData: data}, assets.VoiceLunarTemplate)
 	if err != nil {
 		t.Fatalf("解析内联参考音频失败: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestResolveReferenceAudioPrefersInline(t *testing.T) {
 	}
 
 	// 未提供任何参考音频时回退到内嵌模板。
-	got, err = resolveReferenceAudio(TTSRequest{}, assets.VoiceReference)
+	got, err = resolveReferenceAudio(TTSRequest{}, assets.VoiceLunarTemplate)
 	if err != nil {
 		t.Fatalf("回退内嵌模板失败: %v", err)
 	}

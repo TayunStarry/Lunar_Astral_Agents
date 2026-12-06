@@ -1,15 +1,11 @@
 ﻿# 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
 
-# 默认语音合成模型
-default_tts: tts_qwen_clone
-
 models:
-# 主推理模型（GGML）
-- id: primary_reasoning
+# 主推理候选 · Gemma 4 12B（GGML）
+- id: gemma-4-12b
   kind: vlm
   slot: gpu_generate
   backend: cuda
-  # overrides: qwen4_35b_a3b
   model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
   mmproj: ./local_data/models/primary_reasoning/gemma-4-12B-mmproj-BF16.gguf
   draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
@@ -17,15 +13,6 @@ models:
   ctx: 20480
   ngl: 99
   flash_attn: true
-  kv_prefix_cache_mb: 4096
-  kv_cache_hot_agents_top_k: 5
-  kv_cache_hot_agents:
-  - dialogue_bridging
-  - memory_tagger
-  - memory_organizer
-  - diary_writer
-  - mutual_forum
-  - document_reader
   kv_cache:
     k: q8_0
     v: q8_0
@@ -36,9 +23,8 @@ models:
     min_p: 0.0
     repeat_penalty: 1.0
     presence_penalty: 0.0
-  idle_unload_seconds: 900
-# Qwen4 35B-A3B（GGML，split 两片）
-- id: qwen4_35b_a3b
+# 主推理候选 · Qwen4 35B-A3B（GGML，split 两片）
+- id: qwen-4-35b-a3b
   kind: vlm
   slot: gpu_generate
   backend: cuda
@@ -46,15 +32,25 @@ models:
   mmproj: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
   draft: ""
   spec_draft_max: 2
-  ctx: 16384
-  ngl: 14
+  ctx: 32768
+  # RTX 4070 12GB + 32K + MTP 实测可运行。同提示词 8 线程实测（ctx 32768、ub 64）：
+  # ngl=20 prefill 1714ms / 生成 79ms per token；ngl=32 prefill 1179ms / 生成 84ms per token。
+  # 预填充少 31%、单 token 多 6%，本系统以长提示词为主，取 32。
+  ngl: 32
   threads: 8
   no_page_cache: true
+  # 混合放置时禁止把 CPU 权重的大批量算子提升到 GPU，避免反复跨 PCIe 复制权重。
+  # 缺省 -1 即自动：Qwen4Exp 混合放置关闭，全 GPU 开启；1 强制开启，0 强制关闭。
+  op_offload: -1
+  batch:
+    # Qwen4 的 MoE/Hyper-Connection 激活较宽，512 的预填充分块会推高显存峰值。
+    # 先用 64，再按同一提示词的 prefill 耗时与显存占用在 32/64/128 间对照。
+    n_ubatch: 64
   kv_cache:
     k: f16
     v: f16
-# 三值混合注意力模型（GGML）
-- id: ternary_bonsai
+# 主推理候选 · 三值混合注意力模型（GGML）
+- id: ternary-bonsai-2.5-27b
   kind: vlm
   model: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
   mmproj: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
@@ -62,7 +58,7 @@ models:
   ngl: 99
   spec_draft_max: 0
 # 轻推理模型（GGML）
-- id: light_reasoning
+- id: qwen-3-0.6b
   kind: llm
   slot: gpu_generate
   backend: cuda
@@ -70,10 +66,8 @@ models:
   ctx: 32768
   ngl: 99
   flash_attn: true
-  idle_unload_seconds: 60
-  kv_prefix_cache_mb: 512
 # 文本嵌入模型（GGML）
-- id: text_embedding
+- id: qwen-embedding-3-0.6b
   kind: embedding
   slot: cpu_embed
   backend: cpu
@@ -84,7 +78,7 @@ models:
   pooling: mean
   normalize: true
 # 音频转写模型（GGML）
-- id: audio_transcriber
+- id: qwen-asr-3-0.6b
   kind: asr
   slot: cpu_asr
   backend: cpu
@@ -92,9 +86,8 @@ models:
   mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
   ctx: 4096
   ngl: 0
-  idle_unload_seconds: 120
 # 图像生成模型（GGML）
-- id: image_generation
+- id: qwen-image-2.1
   kind: image
   slot: gpu_generate
   backend: cuda
@@ -112,10 +105,8 @@ models:
     max_gib: 10
     offload_to_cpu: true
     vae_decode: true
-  idle_unload_seconds: 60
 # 语音合成 · 声音克隆（Qwen）
-# 效果参数跟模型走：请求未显式指定时按这里的默认值合成，请求里给出的值优先。
-- id: tts_qwen_clone
+- id: qwen-tts-3-0.6b
   kind: tts
   slot: tts
   engine: qwen
@@ -127,10 +118,8 @@ models:
   language: zh
   # 音色关键词（克隆引擎忽略）
   instruct: null
-  idle_unload_seconds: 300
 # 语音合成 · 音色设计（Qwen VoiceDesign）
-# 必须给出 instruct：请求没给时先按心情映射，仍为空则用本条的 instruct。
-- id: tts_qwen_design
+- id: qwen-tts-3-voicedesign-1.7b
   kind: tts
   slot: tts
   engine: qwen
@@ -141,10 +130,8 @@ models:
   threads: 8
   language: zh
   instruct: null
-  idle_unload_seconds: 300
 # 语音合成 · 声音克隆（OmniVoice）
-# ref_text 是参考音频的转写文本：留空由 ASR 自动转写，写死可省一次转写。
-- id: tts_omnivoice
+- id: omnivoice-base
   kind: tts
   slot: tts
   engine: omnivoice
@@ -156,14 +143,14 @@ models:
   language: null
   # 音色属性关键词（如「女声，温柔，语速偏慢」）
   instruct: null
+  # ref_text 是参考音频的转写文本：留空由 ASR 自动转写，写死可省一次转写。
   ref_text: null
   # 随机种子（0 表示每次随机）
   seed: 0
   # 关闭输出后处理（静音裁剪 / 峰值归一 / 边缘淡出）
   disable_postproc: false
-  idle_unload_seconds: 300
 # 音乐生成模型（GGML）
-- id: minimax_music3
+- id: minimax-music-3
   kind: music
   engine: minimax_music3
   slot: gpu_generate
@@ -185,24 +172,58 @@ models:
   keep_loaded: false
   threads: 8
   language: zh
-  idle_unload_seconds: 60
 # 歌词强制对齐模型（GGML）
-- id: lyrics_aligner
+- id: qwen-aligner-3-0.6b
   kind: align
   slot: cpu_align
   backend: cpu
   model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
-  idle_unload_seconds: 900
 # 人声分离模型（ONNX Runtime）
-- id: vocal_separator
+- id: vocals-onnx
   kind: separate
   slot: cpu_separate
   backend: cpu
   model: ./local_data/models/vocal_separator/vocals.fp16.onnx
   accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
   threads: 4
-  idle_unload_seconds: 900
 
-
-
-
+mapping:
+  # 主要推理模型
+  primary_reasoning:
+    model: gemma-4-12b
+    # 按智能体保存的完整上下文快照（跨智能体、跨模型切换复用）
+    kv_prefix_cache_mb: 4096
+    kv_cache_hot_agents_top_k: 5
+    kv_cache_hot_agents:
+    - dialogue_bridging
+    - memory_tagger
+    - memory_organizer
+    - diary_writer
+    - mutual_forum
+    - document_reader
+    idle_unload_seconds: 900
+  # 轻量推理模型
+  light_reasoning:
+    model: qwen-3-0.6b
+    kv_prefix_cache_mb: 512
+    idle_unload_seconds: 60
+  # 文本嵌入模型
+  text_embedding: qwen-embedding-3-0.6b
+  # 音频转写模型
+  audio_transcriber: qwen-asr-3-0.6b
+  # 图像生成模型
+  image_generation: qwen-image-2.1
+  # 语音合成模型
+  speech_generation:
+    # 默认采用的声音克隆模型
+    model: qwen-tts-3-0.6b
+    # 音色设计模型
+    voice_design_model: qwen-tts-3-voicedesign-1.7b
+    # 备用的 OmniVoice 模型
+    omnivoice_model: omnivoice-base
+  # 音乐生成模型
+  music_generation: minimax-music-3
+  # 歌词对齐模型
+  lyrics_aligner: qwen-aligner-3-0.6b
+  # 人声分离模型
+  vocal_separator: vocals-onnx

@@ -86,7 +86,33 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 
 ## 五、模型清单
 
-`local_data/config/models.yaml` 是唯一模型清单。每条至少声明 `id`、`kind`、`slot`、权重路径。
+`local_data/config/models.yaml` 是唯一模型清单，分两段：
+
+- `models`：物理模型，每条至少声明 `id`（模型自己的名字，如 `gemma-4-12b`）、`kind`、权重路径与装载参数；`slot` 缺省按 `kind` 推导。
+- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`light_reasoning`、`text_embedding`、`audio_transcriber`、`image_generation`、`speech_generation`、`music_generation`、`lyrics_aligner`、`vocal_separator`）。
+
+换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（`kv_prefix_cache_mb`、`kv_cache_hot_agents`、`idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
+
+```yaml
+mapping:
+  light_reasoning: qwen-3-0.6b
+  primary_reasoning:
+    model: gemma-4-12b
+    kv_prefix_cache_mb: 4096
+    kv_cache_hot_agents: [dialogue_bridging, memory_tagger]
+```
+
+语音只占一个用途键 `speech_generation`：它的 `model` 就是系统默认 TTS（声音克隆），同一引擎的其它形态用字段声明，不再各占一个用途名：
+
+```yaml
+  speech_generation:
+    model: qwen-tts-3-0.6b
+    voice_design_model: qwen-tts-3-1.7b-voicedesign
+    omnivoice_model: omnivoice-base
+```
+
+两个附加模型必须分别满足 `voice_design: true` 与 `engine: omnivoice`，写错在加载期报错；它们不占用途名，仍按物理 id 出现在可装载名单里，`/broadcaster/synthesize` 传入 `QwenDesign` / `OmniVoice` 时按字段取到对应模型。
+
 
 ### 能力类型（kind）
 
@@ -104,9 +130,24 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 
 完整字段与默认值见 [附录 A](附录A-模型与参数参考.md)。
 
-### 参数继承
+### 校验规则
 
-条目支持 `overrides: <另一个 id>`：解析期把来源条目的参数并进当前条目，只保留来源 id 供日志排查。适合"同一份权重、不同上下文/采样"的试跑。
+- 物理模型 `id` 只用小写字母、数字、点与连字符（与 `mapping` 的写法一致），重复或不合规在加载期报错。
+- `mapping` 指向的模型必须存在，用途与模型类型必须匹配（如 `image_generation` 只能绑 `kind: image`）；`speech_generation_design` / `speech_generation_omnivoice` 这类拆分写法已废弃，加载期直接报错。
+- 语音用途的 `voice_design_model` / `omnivoice_model` 必须指向 `kind: tts` 且形态匹配的模型；写在别的用途上同样是配置错误。
+- 已被用途引用的物理模型不会再以物理 id 单独出现在可装载名单里，同一份权重不会装两遍；没有被任何用途引用的模型（含语音的两个附加模型）作为备用档保留，可按物理 id 直接装载。
+
+### 配置文件与默认模板
+
+`local_data/config` 下的全部配置文件走同一套生成机制，实现只有一份（在 `subsystem/assets_embed`）：
+
+1. **模板随二进制发布**：模板是 `assets/config/*.yaml`，与前端、图标、提示词一起内嵌；模板名与配置名一致（`assets/config/models.yaml` ↔ `local_data/config/models.yaml`）。
+2. **缺失写出**：文件不存在时写入模板，并注入文件头与逐行说明。
+3. **已存在补键**：只补缺失的键，已有值（包括显式 `null`）原样保留；损坏的文件直接报错，绝不静默替换。
+4. **注释注入**：写入前按「配置名 + 点分键路径」补齐注释，前端保存、智能体改写、启动补齐都走同一条路径，反复写盘内容稳定。
+
+为什么放在资源模块：运行时不能反向依赖 harness，而模型清单与其它配置必须共用同一机制，共同下层只能是资源模块。harness 的 `engine/config` 只保留"哪些配置对前端可写"的清单与 JSON 边界，补齐与注释全部委托过去。
+
 
 ---
 
