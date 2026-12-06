@@ -60,7 +60,7 @@
 | 术语 | 含义 | 代码位置 |
 |---|---|---|
 | 星月智能 | 产品名，桌面上的人格模拟智能体 | 仓库根 `README`、启动器 |
-| 月枢 / Selenode | 统一推理引擎；一个 DLL 承载全部模态 | `engine/selenode/`、`cpp/` |
+| 月枢 / Selenode | 统一推理引擎；一个 DLL 承载全部模态 | `subsystem/selenode_runtime/`（独立模块）、`cpp/` |
 | Lunar Harness | 主程序（Go 进程），承载调度、服务、界面 | `subsystem/lunar_harness/` |
 | Flash | 设计取向：上下文按需注入 + 交接从已有上下文续算 | 全局约定，不是单独模块 |
 | 人格回合 | 一批消息只交给一个月华或琉璃回合处理 | `chain/persona` |
@@ -71,7 +71,7 @@
 | 热点名单 | 允许跨调用保留快照的非人格智能体 Top-K | `app/hot_agents.go` |
 | 远期记忆 | 跨会话语义记忆库（区别于"本轮消息"） | `engine/memory` |
 | 三段召回 | 发言者记忆 / 应答者记忆 / 全局记忆 | `chain/persona/memorizer.go` |
-| 引擎直驱 | 外部 HTTP 请求直接进引擎，不排队、不占 Tick、不产生工具循环 | `engine/selenode/transport/direct.go` |
+| 引擎直驱 | 外部 HTTP 请求直接进引擎，不排队、不占 Tick、不产生工具循环 | `engine/selenodebridge/direct.go` |
 
 ---
 

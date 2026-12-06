@@ -39,7 +39,7 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 
 ## 三、C++ 分层
 
-源码在 `engine/selenode/cpp/`，对外头文件统一收在 `cpp/include/selenode/`。
+源码在 `subsystem/selenode_runtime/cpp/`，对外头文件统一收在 `cpp/include/selenode/`。
 
 | 层 | 目录 | 职责 |
 |---|---|---|
@@ -267,7 +267,7 @@ ht_shutdown → 清空快照表与热点名单 → 下次冷启动
 
 ## 十、对外 API
 
-`engine/selenode/httpapi` 把引擎能力暴露成 HTTP，`server` 只登记路由：
+`selenode_runtime/httpapi` 把引擎能力暴露成 HTTP，`server` 只登记路由：
 
 | 端点 | 能力 |
 |---|---|

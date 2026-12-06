@@ -139,7 +139,7 @@
 | 环节 | 实现 | 说明 |
 |---|---|---|
 | 分句 | `chain/persona/text.go` | 按标点与长度切分，避免一句过长导致首包延迟 |
-| 合成 | `engine/selenode/broadcaster` | 统一请求形态，按 `engine` 选 Qwen / QwenDesign / OmniVoice |
+| 合成 | `selenode_runtime/broadcaster` | 统一请求形态，按 `engine` 选 Qwen / QwenDesign / OmniVoice |
 | 缓存 | 合成缓存 + 单飞 | 相同文本命中缓存；并发同文只合成一次 |
 | 下发 | WebSocket 结构化消息 | `type/data`，前端自行渲染文本、音频、图片、视频 |
 | 门槛 | `ttsConsumerOnline` | 桌面悬浮窗、Android 悬浮窗、远程端、桌宠都不在线时跳过合成，只发文本 |

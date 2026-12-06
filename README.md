@@ -109,7 +109,7 @@ Lunar_Astral_Agents/
 .\build.ps1 -Mode test      # 全部子项目单元测试
 ```
 
-构建需要 Go、GCC（CGO）、CMake 与 `rsrc`（图标资源）；原生库由 `engine/selenode/build_kernel.ps1` 与 `build_next.ps1` 产出。
+构建需要 Go、GCC（CGO）、CMake 与 `rsrc`（图标资源）；原生库由 `subsystem/selenode_runtime/build_kernel.ps1` 与 `build_next.ps1` 产出。
 
 ---
 

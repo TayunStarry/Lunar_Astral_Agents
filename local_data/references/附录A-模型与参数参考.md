@@ -9,7 +9,7 @@
 | id | kind | slot | 权重 / 关键文件 | 上下文 | 备注 |
 |---|---|---|---|---|---|
 | `primary_reasoning` | vlm | gpu_generate | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP draft | 20480 | 默认主推理；KV q8_0；快照 4096 MiB |
-| `qwen4_35b_a3b` | vlm | gpu_generate | Qwen4-35B-A3B Q4_K_M（两片）+ mmproj | 16384 | 12GB 卡按 14 层下沉；`no_page_cache` |
+| `qwen4_35b_a3b` | vlm | gpu_generate | Qwen4-35B-A3B Q4_K_M（两片）+ mmproj | 32768 | 12GB 卡实测 20 层 GPU；PLE 按需映射；混合放置关闭主机权重 offload |
 | `ternary_bonsai` | vlm | gpu_generate | Ternary-Bonsai-2.5-27B PTQ1_0 + mmproj Q8_0 | 20480 | 三值混合注意力；MTP 投机 |
 | `light_reasoning` | llm | gpu_generate | Qwen3-0.6B Q4_K_XL | 32768 | 文献扫描等短任务；60s 空闲卸载 |
 | `text_embedding` | embedding | cpu_embed | Qwen3-Embedding-0.6B Q8_0 | 4096 | mean pooling，L2 归一化 |
@@ -43,7 +43,8 @@
 | `ngl` | int | — | 上卡层数；99 表示尽量全部 |
 | `flash_attn` | bool | false | FlashAttention |
 | `threads` | int | — | CPU 线程 |
-| `no_page_cache` | bool | false | 权重无缓冲读；常驻内存只剩权重 |
+| `no_page_cache` | bool | false | 普通权重无缓冲读；Engram/PLE 随机行表仍单独映射并预取 |
+| `op_offload` | int / 缺省 | -1 | 主机权重算子是否提升 GPU：-1 自动、0 关闭、1 开启；Qwen4 混合放置自动关闭 |
 | `idle_unload_seconds` | int | 0 | 空闲卸载秒数；0 表示不自动卸载 |
 | `overrides` | string | — | 参数来源 id；解析期并入，保留来源供排查 |
 
