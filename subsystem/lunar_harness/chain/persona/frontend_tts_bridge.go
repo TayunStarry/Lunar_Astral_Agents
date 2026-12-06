@@ -11,9 +11,9 @@ import (
 	proxy "LunarSubsystem/LunarHarness/engine/console/proxy"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/remote"
-	broadcaster "LunarSubsystem/LunarHarness/engine/selenode/broadcaster"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
+	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
 )
 
 // ttsConsumerOnline 是否存在可能消费 TTS 的终端：

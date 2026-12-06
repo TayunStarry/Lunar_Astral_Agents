@@ -17,7 +17,7 @@ import (
 )
 
 // assembleLunar 装配月华人格局的生产者部分：模型代理与 QQ 桥接。
-// TTS 引擎由统一播报链路 engine/selenode/broadcaster 单载槽位管理
+// TTS 引擎由统一播报链路 selenode_runtime/broadcaster 单载槽位管理
 // （首次合成请求时加载，5 分钟无调用自动卸载）。
 // 月华的人格回合（200ms Tick）属消费层，由 startLunarPersona 在装配末段启动；
 // 页面注入型 JavaScript 智能体不在此运行，由 server/ltpxhost 经 go:embed 单独下发。

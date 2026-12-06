@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/internal/textutil"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // AdmitAudio 音频接入：落盘到 multimedia → 强制类型校验 → 转写 → 句柄携带转写文本。

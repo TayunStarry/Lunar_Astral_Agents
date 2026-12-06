@@ -9,9 +9,9 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/executors/WebCrawler"
 	"LunarSubsystem/LunarHarness/protocol/modellease"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // prepareSearchModel 执行步骤 0 的模型切换：卸载主多模态模型并改用搜索模型。

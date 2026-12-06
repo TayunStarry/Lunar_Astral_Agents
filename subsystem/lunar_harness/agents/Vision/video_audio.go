@@ -26,8 +26,8 @@ import (
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/engine/selenode/runtime"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
+	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 const (

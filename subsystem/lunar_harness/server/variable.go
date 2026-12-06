@@ -8,8 +8,8 @@ import (
 	media "LunarSubsystem/LunarHarness/engine/media/httpapi"
 	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
 	file "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
-	broadcaster "LunarSubsystem/LunarHarness/engine/selenode/broadcaster"
-	selenodeapi "LunarSubsystem/LunarHarness/engine/selenode/httpapi"
+	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
+	selenodeapi "LunarSubsystem/SelenodeRuntime/httpapi"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
 )
 

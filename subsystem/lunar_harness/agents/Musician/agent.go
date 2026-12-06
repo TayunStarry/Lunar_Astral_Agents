@@ -4,7 +4,7 @@ package Musician
 // 纯演唱 / 纯音乐到此结束；只有完整 MV 才继续 → 分镜画面 → 拼接 HTML。
 //
 // 本包只保留提示词、蓝图清洗、时间轴对齐与 MV 编排；
-// 整曲生成由 engine/selenode/musicgen 承担，分镜绘制由宿主注入的 ImageHook 承担。
+// 整曲生成由 selenode_runtime/musicgen 承担，分镜绘制由宿主注入的 ImageHook 承担。
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/engine/selenode/musicgen"
+	"LunarSubsystem/SelenodeRuntime/musicgen"
 )
 
 // Perform 完成一次音乐 MV：分段创作（曲式 → 歌词 → 人设 → 分镜）→ 整曲 → 分镜画面 → HTML 页面。

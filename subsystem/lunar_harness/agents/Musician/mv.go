@@ -27,7 +27,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/engine/selenode/musicgen"
+	"LunarSubsystem/SelenodeRuntime/musicgen"
 )
 
 // docResult MV 页面的落盘结果。

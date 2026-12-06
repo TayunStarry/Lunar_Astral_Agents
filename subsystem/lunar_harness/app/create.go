@@ -32,11 +32,11 @@ import (
 	"LunarSubsystem/LunarHarness/engine/protocolwire"
 	"LunarSubsystem/LunarHarness/engine/remote"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	broadcaster "LunarSubsystem/LunarHarness/engine/selenode/broadcaster"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/server"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
+	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
 )
 
 // Assemble 装配各子系统：引导与计量 → protocol 配置注入 → 跨层能力注入 →
@@ -63,6 +63,10 @@ func Assemble() {
 	// ==== protocol 配置注入：必须在任何智能体调用模型之前 ====
 	// protocol/agentbase 与 loopguard 只消费端点/阈值，不直接 import engine/config。
 	protocolwire.Wire()
+	// ==== 统一推理运行时的宿主端口：必须在引擎装配之前 ====
+	// 运行时是独立模块，日志、数据根目录、任务进度、句柄登记与直驱入口都靠注入；
+	// 晚注入会丢掉装配期的日志与首个产物的句柄登记。
+	wireRuntimeHostPorts()
 	// protocol/agentbase 的日志同样经注入：默认走标准库日志，这里改接统一日志层，
 	// 保证 protocol 层既不直接 import engine/console/logger，又能留下同样的日志。
 	agentbase.SetLogHook(func(level, message string) {
@@ -256,7 +260,7 @@ func Assemble() {
 	})
 
 	// TTS 引擎由统一推理引擎调度器按 models.yaml 的 idle_unload_seconds 回收，
-	// 首次合成请求时经 engine/selenode/broadcaster 惰性加载。
+	// 首次合成请求时经 selenode_runtime/broadcaster 惰性加载。
 
 	// ==== 消费层启动：月华 Go 原生人格回合（200ms Tick） ====
 	// 必须最后启动：回合循环一经运行即可能消费愿望到期等任务，若此时 llama 模型、

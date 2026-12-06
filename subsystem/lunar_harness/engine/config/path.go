@@ -1,5 +1,7 @@
 package config
 
+import "LunarSubsystem/SelenodeRuntime/host"
+
 var (
 	// LocalDir 本地目录路径，用于存储资源文件
 	LocalDir = "local_data"
@@ -28,3 +30,13 @@ var (
 	// MemoryDBDir 记忆库文件夹路径（全局记忆引擎 engine/memory 持有，非生活系统专属）
 	MemoryDBDir = LocalDir + "/database/memory"
 )
+
+// init 把数据根目录与本机服务地址注入统一推理运行时。
+//
+// 运行时是独立模块，不 import 宿主：它的产物、缓存与状态文件落在哪、/file/read
+// 的相对地址要补成什么前缀，都以本包的全局配置为准。这里用「读取函数」而不是
+// 复制值注入，配置被命令行或测试改写后运行时立刻看到新值，不存在两份路径状态。
+func init() {
+	host.SetLocalDirProvider(func() string { return LocalDir })
+	host.SetLocalBaseURLProvider(LocalBaseURL)
+}

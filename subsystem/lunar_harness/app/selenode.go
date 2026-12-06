@@ -9,9 +9,9 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	selenode "LunarSubsystem/LunarHarness/engine/selenode/runtime"
-	"LunarSubsystem/LunarHarness/engine/selenode/transport"
+	"LunarSubsystem/LunarHarness/engine/selenodebridge"
 	"LunarSubsystem/LunarHarness/protocol/modellease"
+	selenode "LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // startSelenode 启动统一推理引擎并把 agentbase 切到进程内推理。
@@ -23,7 +23,7 @@ func startSelenode() error {
 	if err := selenode.Init(config.SelenodeModelsPath, dllPath); err != nil {
 		return err
 	}
-	transport.Install()
+	selenodebridge.Install()
 	modellease.SetUnloader(func(id string) (bool, error) {
 		s := selenode.Scheduler()
 		if s == nil {
@@ -45,6 +45,6 @@ func stopSelenode() {
 	if !selenode.Enabled() {
 		return
 	}
-	transport.Uninstall()
+	selenodebridge.Uninstall()
 	selenode.Shutdown()
 }

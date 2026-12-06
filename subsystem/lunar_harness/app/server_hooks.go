@@ -18,8 +18,8 @@ import (
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/persistence/httpapi"
-	selenodeapi "LunarSubsystem/LunarHarness/engine/selenode/httpapi"
 	"LunarSubsystem/LunarHarness/server"
+	selenodeapi "LunarSubsystem/SelenodeRuntime/httpapi"
 )
 
 // wireServerHooks 在 server.Start 之前完成全部注入。
