@@ -90,6 +90,50 @@ func DumpAgentContext(agent string) (DataDumpResult, error) {
 	return hook(agent)
 }
 
+// ==== 统一推理运行时状态钩子 ====
+//
+// 统一推理运行时是独立模块，控制台不 import 它：引擎是否就绪、选定的推理后端
+// 与槽位在位情况都由宿主在启动时注入。控制台只负责展示，不参与推理与装载。
+
+// RuntimeSlot 一个推理槽位的在位状态
+type RuntimeSlot struct {
+	Slot   string // 槽位名（gpu_generate / cpu_embed / tts 等）
+	Model  string // 当前在位模型 ID（空表示未装载）
+	Loaded bool   // 是否已装载
+}
+
+// RuntimeStatus 统一推理运行时的状态摘要（渲染数据源，由宿主注入的 status 钩子提供）
+type RuntimeStatus struct {
+	Enabled bool          // 引擎是否已就绪
+	Backend string        // 选定的推理后端（cuda / cpu；空表示未知）
+	Slots   []RuntimeSlot // 槽位状态
+}
+
+var (
+	// runtimeStatusMu 保护运行时状态钩子
+	runtimeStatusMu sync.RWMutex
+	// runtimeStatusHook 读取运行时状态（由宿主注入）
+	runtimeStatusHook func() RuntimeStatus
+)
+
+// SetRuntimeStatusHook 注入运行时状态读取能力（宿主在 TUI 启动前调用）。
+func SetRuntimeStatusHook(hook func() RuntimeStatus) {
+	runtimeStatusMu.Lock()
+	defer runtimeStatusMu.Unlock()
+	runtimeStatusHook = hook
+}
+
+// getRuntimeStatus 读取运行时状态；未注入时返回零值与 false。
+func getRuntimeStatus() (RuntimeStatus, bool) {
+	runtimeStatusMu.RLock()
+	hook := runtimeStatusHook
+	runtimeStatusMu.RUnlock()
+	if hook == nil {
+		return RuntimeStatus{}, false
+	}
+	return hook(), true
+}
+
 // ==== 模型推理人工中断钩子 ====
 //
 // 「推理实况」屏的 c 键需要取消进行中的模型请求并原地重试。

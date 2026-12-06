@@ -217,9 +217,12 @@ func (m appModel) agentStatusRail(width, height int, turns []*AgentTurn) []strin
 	}
 
 	// 速度与命中率：只在高度足够时插入，优先保证「状态」与「自动滚动」可见。
-	// 指标按重要性排序，先显示命中率、输入 / 输出速度与耗时；KV 快照的
-	// 驻留与恢复情况接在后面——预算不够时先被裁掉的就是它。
+	// 指标按重要性排序，先显示命中率、输入 / 输出速度与耗时；引擎在位情况与
+	// KV 快照的驻留与恢复情况接在后面——预算不够时先被裁掉的就是它们。
 	metrics := statsSpeedRailRows(m.stats.snap.Stats)
+	if status, ok := getRuntimeStatus(); ok {
+		metrics = append(metrics, statsEngineRows(status)...)
+	}
 	if m.stats.snap.HasKV {
 		metrics = append(metrics, statsKVRows(m.stats.snap)...)
 	}

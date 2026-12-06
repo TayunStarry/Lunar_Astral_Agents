@@ -143,6 +143,32 @@ func recencyText(at time.Time) string {
 	return elapsedText(ago) + " 前"
 }
 
+// statsEngineRows 统一推理运行时的在位情况：引擎是否就绪、选定的推理后端、
+// 槽位在全量槽位中的在位数量。
+//
+// 槽位不逐个列行：指标区高度有限，逐个列出会把速度与命中率挤出可视区；
+// 需要精确到「哪个槽位装了什么模型」时以「模型清单」端点为准。
+func statsEngineRows(status RuntimeStatus) []statsSystemRow {
+	state, style := "未就绪", warnStyle
+	if status.Enabled {
+		state, style = "就绪", okStyle
+	}
+	rows := []statsSystemRow{{"引擎", state, "", style}}
+	if status.Backend != "" {
+		rows = append(rows, statsSystemRow{"推理后端", strings.ToUpper(status.Backend), "", valueStyle})
+	}
+	if len(status.Slots) > 0 {
+		loaded := 0
+		for _, slot := range status.Slots {
+			if slot.Loaded {
+				loaded++
+			}
+		}
+		rows = append(rows, statsSystemRow{"在位槽位", fmt.Sprintf("%d/%d", loaded, len(status.Slots)), "", valueStyle})
+	}
+	return rows
+}
+
 // statsKVRows 引擎 KV 前缀缓存的运行状态：驻留了几份、恢复了几次、
 // 有多少次白白放弃。「存了但没恢复过」与「恢复过但总超预算」在这里一眼分开。
 func statsKVRows(s Snapshot) []statsSystemRow {
