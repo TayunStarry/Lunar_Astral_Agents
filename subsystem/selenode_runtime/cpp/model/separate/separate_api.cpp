@@ -1,7 +1,7 @@
-// separate_api.cpp —— selenode_runtime_ort.dll 的 C ABI：Spleeter 人声分离。
+// separate_api.cpp —— 人声分离（Spleeter 2stems）能力模块。
 //
-// ORT 侧车只承载 ONNX Runtime 的模型（当前是 Spleeter 2stems），
-// 其余 SN 能力全部在主库 selenode_runtime.dll 内。
+// 与 aligncap / musiccap 同样的形态：自带句柄与错误槽，由 abi/runtime_api.cpp
+// 在 kind == "separate" 时分派。权重是单个 F16 GGUF，走 SN 内核的 CPU 后端。
 #include "selenode_runtime.h"
 
 #include <cstdint>
@@ -15,25 +15,17 @@
 
 #include "separate.h"
 
-namespace {
+namespace separatecap {
 
 using json = nlohmann::json;
 
+namespace {
+
 thread_local std::string g_last_error;
-ht_stream_cb g_log_cb = nullptr;
-void * g_log_user = nullptr;
 
 void set_error(const std::string & message) { g_last_error = message; }
 
-void log_line(const std::string & message) {
-    if (g_log_cb == nullptr) {
-        return;
-    }
-    g_log_cb(0, HT_CB_LOG, message.data(), static_cast<int32_t>(message.size()), 0, g_log_user);
-}
-
-const char kBase64Chars[] =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+const char kBase64Chars[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 std::string base64_encode(const uint8_t * data, size_t size) {
     std::string out;
@@ -49,7 +41,7 @@ std::string base64_encode(const uint8_t * data, size_t size) {
     }
     if (i < size) {
         const size_t remain = size - i;
-        uint32_t v = static_cast<uint32_t>(data[i]) << 16;
+        uint32_t     v      = static_cast<uint32_t>(data[i]) << 16;
         if (remain == 2) {
             v |= static_cast<uint32_t>(data[i + 1]) << 8;
         }
@@ -63,29 +55,12 @@ std::string base64_encode(const uint8_t * data, size_t size) {
 
 }  // namespace
 
-// ORT 侧车句柄：只承载分离模型。
-struct ht_handle {
-    std::string id;
+struct separate_handle {
+    std::string                                       id;
     std::unique_ptr<selenode_audio::SpleeterSeparator> separator;
 };
 
-extern "C" {
-
-int32_t ht_abi_version(void) { return HT_ABI_VERSION; }
-
-int32_t ht_init(const char * cfg_json) {
-    (void)cfg_json;
-    return HT_OK;
-}
-
-void ht_shutdown(void) {}
-
-void ht_set_log_callback(ht_stream_cb cb, void * user) {
-    g_log_cb = cb;
-    g_log_user = user;
-}
-
-int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** out) {
+int32_t ht_load_model(const char * id, const char * params_json, separate_handle ** out) {
     if (out == nullptr) {
         set_error("输出句柄为空");
         return HT_ERR_ARG;
@@ -102,51 +77,37 @@ int32_t ht_load_model(const char * id, const char * params_json, ht_handle ** ou
         set_error(std::string("解析装载参数失败: ") + e.what());
         return HT_ERR_ARG;
     }
-
-    auto handle = std::make_unique<ht_handle>();
-    handle->id = id != nullptr ? id : "";
     const std::string kind = params.value("kind", std::string());
     if (kind != "separate") {
-        set_error("ORT 侧车只支持 separate，收到: " + kind);
+        set_error("separatecap 只接受 kind=separate，收到: " + kind);
         return HT_ERR_ARG;
     }
-    const std::string vocals = params.value("vocals", std::string());
-    const std::string accompaniment = params.value("accompaniment", std::string());
-    const int threads = params.value("threads", 4);
-    if (vocals.empty()) {
-        set_error("人声分离缺少 vocals 模型路径");
+    const std::string model_path = params.value("model_path", std::string());
+    const int         threads    = params.value("threads", 4);
+    if (model_path.empty()) {
+        set_error("人声分离缺少 model_path");
         return HT_ERR_ARG;
     }
-    handle->separator = std::make_unique<selenode_audio::SpleeterSeparator>();
+
+    auto handle           = std::make_unique<separate_handle>();
+    handle->id            = id != nullptr ? id : "";
+    handle->separator     = std::make_unique<selenode_audio::SpleeterSeparator>();
     std::string err;
-    if (!handle->separator->load(vocals, accompaniment, threads, &err)) {
+    if (!handle->separator->load(model_path, threads, &err)) {
         set_error(err);
         return HT_ERR_BACKEND;
     }
-    log_line("人声分离模型已装载: " + vocals);
     *out = handle.release();
     return HT_OK;
 }
 
-int32_t ht_unload_model(ht_handle * h) {
+int32_t ht_unload_model(separate_handle * h) {
     delete h;
     return HT_OK;
 }
 
-int32_t ht_cancel(ht_handle * h) {
-    (void)h;
-    return HT_OK;
-}
-
-int32_t ht_status(const char * id, char * buf, int32_t len) {
-    if (buf == nullptr || len <= 0) {
-        return HT_ERR_ARG;
-    }
-    const std::string text = std::string("{\"id\":\"") + (id != nullptr ? id : "") + "\"}";
-    const int32_t n = static_cast<int32_t>(text.size());
-    const int32_t copy = n < len - 1 ? n : len - 1;
-    std::memcpy(buf, text.data(), static_cast<size_t>(copy));
-    buf[copy] = '\0';
+int32_t ht_cancel(separate_handle * h) {
+    (void) h;
     return HT_OK;
 }
 
@@ -154,17 +115,15 @@ int32_t ht_last_error(char * buf, int32_t len) {
     if (buf == nullptr || len <= 0) {
         return HT_ERR_ARG;
     }
-    const int32_t n = static_cast<int32_t>(g_last_error.size());
+    const int32_t n    = static_cast<int32_t>(g_last_error.size());
     const int32_t copy = n < len - 1 ? n : len - 1;
     std::memcpy(buf, g_last_error.data(), static_cast<size_t>(copy));
     buf[copy] = '\0';
     return HT_OK;
 }
 
-void ht_free_string(char * s) { std::free(s); }
-
-// 人声分离：输入整曲 WAV 路径，输出 16kHz 单声道 float32。
-int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json) {
+// 人声分离：输入整曲音频路径，输出 16kHz 单声道 float32。
+int32_t ht_separate(separate_handle * h, const char * req_json, char ** out_json) {
     if (h == nullptr || h->separator == nullptr) {
         set_error("人声分离模型未装载");
         return HT_ERR_NOT_LOADED;
@@ -187,7 +146,7 @@ int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json) {
     }
 
     selenode_audio::StereoAudio audio;
-    std::string err;
+    std::string                  err;
     if (!selenode_audio::load_wav(path, &audio, &err)) {
         set_error(err);
         return HT_ERR_IO;
@@ -204,7 +163,7 @@ int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json) {
                    {"n_samples", static_cast<int64_t>(vocals.size())},
                    {"samples_b64", samples_b64}};
     const std::string payload = out.dump();
-    char * buffer = static_cast<char *>(std::malloc(payload.size() + 1));
+    char *            buffer  = static_cast<char *>(std::malloc(payload.size() + 1));
     if (buffer == nullptr) {
         set_error("内存不足");
         return HT_ERR_INTERNAL;
@@ -214,4 +173,4 @@ int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json) {
     return HT_OK;
 }
 
-}  // extern "C"
+}  // namespace separatecap

@@ -1,39 +1,31 @@
-// separate.cpp —— Spleeter 2-stems 人声分离的原生实现。
+// separate.cpp —— Spleeter 2-stems 人声分离的前后端处理。
 //
-// 与 sherpa-onnx 的 spleeter 实现保持同一套前/后处理：
+// 前/后处理与 sherpa-onnx 的 spleeter 实现保持一致：
 //   1. 44.1kHz 双声道，n_fft=4096 / hop=1024 / win=4096 / 周期 Hann / center=false；
-//   2. 每帧取前 1024 个频点组成幅度谱，按 512 帧一组送入 vocals 与 accompaniment；
+//   2. 每帧取前 1024 个频点组成幅度谱，按 512 帧一组送入模型；
 //   3. 掩码 = |v|² / (|v|² + |a|²)（带 1e-10 平滑），乘回原始复频谱后逆变换；
 //   4. 只保留人声，重采样到 16kHz 单声道交给强制对齐。
 //
 // 分块逐段计算：每段独立做 STFT / 推理 / iSTFT，并按帧偏移做重叠相加，
-// 因此内存占用与整曲时长无关。
+// 因此内存占用与整曲时长无关。推理本身由 SpleeterNet（SN 内核 + F16 GGUF）完成。
 #include "separate.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <vector>
 
-#include "onnxruntime_cxx_api.h"
-
-#include "windows_path.h"
-
-#if defined(_WIN32)
-#include <windows.h>
-#endif
+#include "spleeter.h"
 
 namespace selenode_audio {
 namespace {
 
 constexpr int kNfft = 4096;
 constexpr int kHop = 1024;
-constexpr int kBins = kNfft / 2 + 1;      // 2049
-constexpr int kModelBins = 1024;          // 模型只吃前 1024 个频点
-constexpr int kChunkFrames = 512;         // 模型固定的时间轴长度
+constexpr int kBins = kNfft / 2 + 1;          // 2049
+constexpr int kModelBins = kSpleeterBins;     // 模型只吃前 1024 个频点
+constexpr int kChunkFrames = kSpleeterFrames; // 模型固定的时间轴长度
 constexpr int kModelRate = 44100;
 constexpr int kTargetRate = 16000;
 constexpr double kPi = 3.14159265358979323846;
@@ -133,95 +125,23 @@ void stft_frame(const std::vector<float> & sig, int offset, const std::vector<fl
     im.assign(fi.begin(), fi.begin() + kBins);
 }
 
-using SessionPtr = std::unique_ptr<Ort::Session>;
-
-// Windows 上 ONNX Runtime 只接受宽字符路径。
-SessionPtr make_session(const Ort::Env & env, const std::string & path,
-                        const Ort::SessionOptions & options) {
-#if defined(_WIN32)
-    const int wide_len = MultiByteToWideChar(CP_UTF8, 0, path.c_str(),
-                                             static_cast<int>(path.size()), nullptr, 0);
-    std::wstring wide(static_cast<size_t>(wide_len), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), static_cast<int>(path.size()),
-                        wide.data(), wide_len);
-    return std::make_unique<Ort::Session>(env, wide.c_str(), options);
-#else
-    return std::make_unique<Ort::Session>(env, path.c_str(), options);
-#endif
-}
-
-std::vector<float> run_session(Ort::Session & session, const char * input_name,
-                               const char * output_name, std::vector<float> & input) {
-    const std::array<int64_t, 4> shape{2, 1, kChunkFrames, kModelBins};
-    auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-    Ort::Value tensor = Ort::Value::CreateTensor<float>(memory, input.data(), input.size(),
-                                                        shape.data(), shape.size());
-    const char * in_names[] = {input_name};
-    const char * out_names[] = {output_name};
-    auto outputs = session.Run(Ort::RunOptions{nullptr}, in_names, &tensor, 1, out_names, 1);
-    const size_t count = outputs[0].GetTensorTypeAndShapeInfo().GetElementCount();
-    std::vector<float> out(count, 0.0f);
-    std::memcpy(out.data(), outputs[0].GetTensorData<float>(), count * sizeof(float));
-    return out;
-}
-
 }  // namespace
 
 struct SpleeterSeparator::Impl {
-    Ort::Env env{ORT_LOGGING_LEVEL_ERROR, "selenode_aligner"};
-    Ort::SessionOptions options;
-    SessionPtr vocals;
-    SessionPtr accompaniment;
-    std::string vocals_in;
-    std::string vocals_out;
-    std::string accompaniment_in;
-    std::string accompaniment_out;
-    bool ready = false;
+    SpleeterNet net;
+    bool        ready = false;
 };
 
 SpleeterSeparator::SpleeterSeparator() : impl_(std::make_unique<Impl>()) {}
 
 SpleeterSeparator::~SpleeterSeparator() = default;
 
-namespace {
-
-bool read_session_names(Ort::Session & session, const char * tag, std::string * in_name,
-                        std::string * out_name, std::string * err) {
-    Ort::AllocatorWithDefaultOptions allocator;
-    if (session.GetInputCount() != 1 || session.GetOutputCount() != 1) {
-        *err = std::string(tag) + " 模型的输入/输出数量不是 1";
+bool SpleeterSeparator::load(const std::string & gguf_path, int threads, std::string * err) {
+    if (gguf_path.empty()) {
+        *err = "缺少人声分离权重路径";
         return false;
     }
-    auto in = session.GetInputNameAllocated(0, allocator);
-    auto out = session.GetOutputNameAllocated(0, allocator);
-    *in_name = in.get();
-    *out_name = out.get();
-    return true;
-}
-
-}  // namespace
-
-bool SpleeterSeparator::load(const std::string & vocals_path,
-                             const std::string & accompaniment_path, int threads,
-                             std::string * err) {
-    if (vocals_path.empty() || accompaniment_path.empty()) {
-        *err = "缺少 vocals / accompaniment 权重路径";
-        return false;
-    }
-    impl_->options.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-    impl_->options.SetIntraOpNumThreads(threads > 0 ? threads : 4);
-    impl_->options.SetInterOpNumThreads(1);
-    try {
-        impl_->vocals = make_session(impl_->env, vocals_path, impl_->options);
-        impl_->accompaniment = make_session(impl_->env, accompaniment_path, impl_->options);
-        if (!read_session_names(*impl_->vocals, "vocals", &impl_->vocals_in,
-                                &impl_->vocals_out, err) ||
-            !read_session_names(*impl_->accompaniment, "accompaniment",
-                                &impl_->accompaniment_in, &impl_->accompaniment_out, err)) {
-            return false;
-        }
-    } catch (const Ort::Exception & e) {
-        *err = std::string("装载 ONNX 会话失败: ") + e.what();
+    if (!impl_->net.load(gguf_path, threads, err)) {
         return false;
     }
     impl_->ready = true;
@@ -294,16 +214,9 @@ bool SpleeterSeparator::separate_vocals_16k(const StereoAudio & in, std::vector<
             }
         }
 
-        std::vector<float> vocals;
-        std::vector<float> accompaniment;
-        try {
-            vocals = run_session(*impl_->vocals, impl_->vocals_in.c_str(),
-                                 impl_->vocals_out.c_str(), input);
-            accompaniment = run_session(*impl_->accompaniment,
-                                        impl_->accompaniment_in.c_str(),
-                                        impl_->accompaniment_out.c_str(), input);
-        } catch (const Ort::Exception & e) {
-            *err = std::string("人声分离推理失败: ") + e.what();
+        std::vector<float> vocals(2 * model_plane, 0.0f);
+        std::vector<float> accompaniment(2 * model_plane, 0.0f);
+        if (!impl_->net.run(input.data(), vocals.data(), accompaniment.data(), err)) {
             return false;
         }
 
