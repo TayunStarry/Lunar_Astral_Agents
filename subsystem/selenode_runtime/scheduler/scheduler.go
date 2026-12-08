@@ -48,7 +48,6 @@ type slot struct {
 // Scheduler 原生多模型调度器。
 type Scheduler struct {
 	lib    *native.Library
-	ortLib *native.Library
 	models map[string]hconfig.Model
 
 	slotsMu sync.Mutex
@@ -59,9 +58,8 @@ type Scheduler struct {
 }
 
 // New 创建调度器（lib 可为 nil，此时所有装载会返回明确错误）。
-// 全部推理能力（文本 / 图像 / 语音 / 音乐 / 对齐）都在 lib；
-// ortLib 是可选侧车，只承载 ONNX Runtime 的人声分离。
-func New(f *hconfig.File, lib, ortLib *native.Library) (*Scheduler, error) {
+// 全部推理能力（文本 / 图像 / 语音 / 音乐 / 对齐 / 人声分离）都在 lib。
+func New(f *hconfig.File, lib *native.Library) (*Scheduler, error) {
 	if f == nil {
 		return nil, fmt.Errorf("模型配置为空")
 	}
@@ -74,18 +72,9 @@ func New(f *hconfig.File, lib, ortLib *native.Library) (*Scheduler, error) {
 	}
 	return &Scheduler{
 		lib:    lib,
-		ortLib: ortLib,
 		models: models,
 		slots:  make(map[string]*slot),
 	}, nil
-}
-
-// libFor 按模型类型选择承载它的原生库。
-func (s *Scheduler) libFor(m hconfig.Model) *native.Library {
-	if m.Kind == hconfig.KindSeparate {
-		return s.ortLib
-	}
-	return s.lib
 }
 
 // Models 返回全部模型配置。
@@ -118,15 +107,11 @@ func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
 	sl := s.slotFor(m.Slot)
 	sl.mu.Lock()
 
-	lib := s.libFor(m)
+	lib := s.lib
 	if sl.state.modelID != modelID || sl.state.handle == 0 {
 		if sl.state.handle != 0 {
-			prevLib := s.lib
-			if prev, ok := s.models[sl.state.modelID]; ok {
-				prevLib = s.libFor(prev)
-			}
-			if prevLib != nil {
-				if err := prevLib.UnloadModel(sl.state.handle); err != nil {
+			if lib != nil {
+				if err := lib.UnloadModel(sl.state.handle); err != nil {
 					sl.mu.Unlock()
 					return 0, nil, fmt.Errorf("卸载模型 %s 失败: %w", sl.state.modelID, err)
 				}
@@ -273,7 +258,7 @@ func (s *Scheduler) Unload(modelID string) (bool, error) {
 	if sl.state.modelID != modelID || sl.state.handle == 0 {
 		return false, nil
 	}
-	if lib := s.libFor(m); lib != nil {
+	if lib := s.lib; lib != nil {
 		if err := lib.UnloadModel(sl.state.handle); err != nil {
 			return false, err
 		}
@@ -292,9 +277,6 @@ func (s *Scheduler) UnloadSlot(slotName string) (string, error) {
 	}
 	id := sl.state.modelID
 	lib := s.lib
-	if m, ok := s.models[id]; ok {
-		lib = s.libFor(m)
-	}
 	if lib != nil {
 		if err := lib.UnloadModel(sl.state.handle); err != nil {
 			return id, err
@@ -319,9 +301,6 @@ func (s *Scheduler) unloadTTSSlotBestEffort() string {
 	}
 	id := sl.state.modelID
 	lib := s.lib
-	if m, ok := s.models[id]; ok {
-		lib = s.libFor(m)
-	}
 	if lib != nil {
 		if err := lib.UnloadModel(sl.state.handle); err != nil {
 			return ""
@@ -412,8 +391,8 @@ func (s *Scheduler) unloadIdle() {
 		}
 		if s.lib != nil {
 			lib := s.lib
-			if m, ok := s.models[id]; ok {
-				lib = s.libFor(m)
+			if _, ok := s.models[id]; ok {
+				lib = s.lib
 			}
 			if lib != nil {
 				_ = lib.UnloadModel(sl.state.handle)
@@ -439,21 +418,28 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		opOffload = *m.OpOffload
 	}
 	p := map[string]any{
-		"model_path":  m.Model,
-		"mmproj_path": m.MMProj,
-		"draft_path":  m.Draft,
-		"ctx":         m.Ctx,
-		"ngl":         m.NGL,
-		"backend":     m.Backend,
-		"flash_attn":  m.FlashAttn,
-		"kv_k":        m.KVCache.K,
-		"kv_v":        m.KVCache.V,
-		"n_batch":     m.Batch.NBatch,
-		"n_ubatch":    m.Batch.NUbatch,
-		"threads":     m.Threads,
-		"embedding":   m.Embedding,
-		"pooling":     m.Pooling,
-		"normalize":   normalize,
+		"model_path":     m.Model,
+		"mmproj_path":    m.MMProj,
+		"draft_path":     m.Draft,
+		"ctx":            m.Ctx,
+		"ngl":            m.NGL,
+		"n_cpu_moe":      m.NCPUMoE,
+		"expert_profile": m.ExpertProfile,
+		"engram_path":    m.EngramPath,
+		"experts_path":   m.ExpertsPath,
+		"mtp_path":       m.MTPPath,
+		"expert_cache":   m.ExpertCache,
+		"expert_vram_mb": m.ExpertVRAMMB,
+		"backend":        m.Backend,
+		"flash_attn":     m.FlashAttn,
+		"kv_k":           m.KVCache.K,
+		"kv_v":           m.KVCache.V,
+		"n_batch":        m.Batch.NBatch,
+		"n_ubatch":       m.Batch.NUbatch,
+		"threads":        m.Threads,
+		"embedding":      m.Embedding,
+		"pooling":        m.Pooling,
+		"normalize":      normalize,
 
 		// 采样默认值：请求里没写的字段由原生回落到这里。
 		"sampling": map[string]any{
@@ -490,7 +476,7 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 			"vae_decode":  m.VRAM.VAEDecode,
 		},
 	}
-	// 原生侧按 kind 分派到主库内的能力分支；separate 由 ORT 侧车承载。
+	// 原生侧按 kind 分派到主库内的能力分支。
 	switch m.Kind {
 	case hconfig.KindImage:
 		p["kind"] = "image"
@@ -543,16 +529,29 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["use_fa"] = m.UseFA
 		p["keep_loaded"] = m.KeepLoaded
 	}
+	// qwen4exp 通道（qwen4 的唯一实现）：引擎编在主库里，原生侧只保留模板与分词，
+	// 权重产物路径与开关原样下发。
+	if m.Pack != "" {
+		p["pack"] = m.Pack
+		p["ple"] = m.PLE
+		p["engram_placement"] = m.EngramPlacement
+		p["engram_row_cache"] = m.EngramRowCache
+		p["expert_cache_mode"] = m.ExpertCacheMode
+		p["prefill_mode"] = m.PrefillMode
+		p["spec_window"] = m.SpecWindow
+		p["kv_snapshot_dir"] = m.KvSnapshotDir
+		p["kv_snapshot_total_mb"] = m.KvSnapshotTotalMB
+	}
+
 	// 歌词对齐 / 人声分离（主库 selenode_runtime.dll）：原生按 kind 分派，
-	// 对齐只接 model_path，分离再接 accompaniment。
+	// 两者都只接一份权重（分离的两个 stem 在同一个 GGUF 里）。
 	if m.Kind == hconfig.KindAlign {
 		p["kind"] = "align"
 		p["model_path"] = m.Model
 	}
 	if m.Kind == hconfig.KindSeparate {
 		p["kind"] = "separate"
-		p["vocals"] = m.Model
-		p["accompaniment"] = m.Accompaniment
+		p["model_path"] = m.Model
 	}
 	b, err := json.Marshal(p)
 	if err != nil {

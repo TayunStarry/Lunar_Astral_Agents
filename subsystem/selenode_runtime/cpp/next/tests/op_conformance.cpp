@@ -2,11 +2,11 @@
 //
 // 目的不是测 sn 正确性，而是锁定新运行时 foundation/operator 的调用口径
 // （形状约定、列主序索引、rope 旋转顺序），后续模型层只依赖这些算子。
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/graph.h"
-#include "selenode/foundation/tensor.h"
-#include "selenode/operator/ops.h"
-#include "selenode/model/kv_snapshot.h"
+#include "foundation/context.h"
+#include "foundation/graph.h"
+#include "foundation/tensor.h"
+#include "operator/ops.h"
+#include "model/kv_snapshot.h"
 
 #include <cmath>
 #include <cstdio>

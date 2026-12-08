@@ -225,7 +225,11 @@ func TestSelenodeIntegration(t *testing.T) {
 			if err != nil {
 				t.Fatalf("构造请求失败: %v", err)
 			}
-			raw, err := Chat("primary_reasoning", string(payload), nil)
+			modelID := os.Getenv("HT_INTEGRATION_CHAT_MODEL")
+			if modelID == "" {
+				modelID = "primary_reasoning"
+			}
+			raw, err := Chat(modelID, string(payload), nil)
 			if err != nil {
 				t.Fatalf("对话失败: %v", err)
 			}
@@ -301,7 +305,11 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		ask := func(t *testing.T) (cached, prompt int) {
 			t.Helper()
-			raw, err := Chat("primary_reasoning", string(payload), nil)
+			modelID := os.Getenv("HT_INTEGRATION_CHAT_MODEL")
+			if modelID == "" {
+				modelID = "primary_reasoning"
+			}
+			raw, err := Chat(modelID, string(payload), nil)
 			if err != nil {
 				t.Fatalf("对话失败: %v", err)
 			}

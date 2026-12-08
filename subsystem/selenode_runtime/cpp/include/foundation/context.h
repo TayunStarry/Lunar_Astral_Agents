@@ -1,7 +1,7 @@
 // Context：sn_context 的 RAII 封装。图节点与算子张量都在这里分配。
 #pragma once
 
-#include "selenode/foundation/tensor.h"
+#include "foundation/tensor.h"
 
 #include <selenode_kernel.h>
 

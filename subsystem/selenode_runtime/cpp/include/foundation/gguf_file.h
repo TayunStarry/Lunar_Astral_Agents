@@ -37,6 +37,9 @@ public:
 
     static std::unique_ptr<GgufFile> open(const std::string& path, std::string* error,
                                           bool no_page_cache = false);
+    // 追加一个只提供张量的 GGUF（拆分出去的 Engram / MTP 等）：它作为额外分片并入
+    // 张量表，数据读取自动按张量所在文件路由。必须在 open 之后、绑定权重之前调用。
+    bool attach_source(const std::string& path, std::string* error);
     ~GgufFile();
 
     GgufFile(const GgufFile&) = delete;

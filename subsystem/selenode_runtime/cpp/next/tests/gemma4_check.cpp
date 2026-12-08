@@ -3,7 +3,7 @@
 // 夹具格式（tests/baseline/gemma4_generation.txt）：
 //   # prompt_tokens|expected_tokens
 //   1,2,3|4,5,6
-#include "selenode/model/gemma4.h"
+#include "model/gemma4.h"
 
 #include <algorithm>
 #include <chrono>

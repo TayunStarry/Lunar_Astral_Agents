@@ -2137,26 +2137,6 @@ static void sn_compute_forward(struct sn_compute_params * params, struct sn_tens
             {
                 sn_compute_forward_gated_delta_net(params, tensor);
             } break;
-        case SN_OP_LIGHTNING_INDEXER:
-            {
-                sn_compute_forward_lightning_indexer(params, tensor);
-            } break;
-        case SN_OP_DSV4_HC_COMB:
-            {
-                sn_compute_forward_dsv4_hc_comb(params, tensor);
-            } break;
-        case SN_OP_DSV4_HC_PRE:
-            {
-                sn_compute_forward_dsv4_hc_pre(params, tensor);
-            } break;
-        case SN_OP_DSV4_HC_POST:
-            {
-                sn_compute_forward_dsv4_hc_post(params, tensor);
-            } break;
-        case SN_OP_TOP_K_MASK:
-            {
-                sn_compute_forward_top_k_mask(params, tensor);
-            } break;
         case SN_OP_MAP_CUSTOM1:
             {
                 sn_compute_forward_map_custom1(params, tensor);
@@ -2336,10 +2316,6 @@ static int sn_get_n_tasks(struct sn_tensor * node, int n_threads) {
         case SN_OP_COUNT_EQUAL:
         case SN_OP_SOLVE_TRI:
         case SN_OP_GATED_DELTA_NET:
-        case SN_OP_DSV4_HC_COMB:
-        case SN_OP_DSV4_HC_PRE:
-        case SN_OP_DSV4_HC_POST:
-        case SN_OP_TOP_K_MASK:
             {
                 n_tasks = n_threads;
             } break;
@@ -2479,7 +2455,6 @@ static int sn_get_n_tasks(struct sn_tensor * node, int n_threads) {
         case SN_OP_FLASH_ATTN_BACK:
         case SN_OP_SSM_CONV:
         case SN_OP_SSM_SCAN:
-        case SN_OP_LIGHTNING_INDEXER:
             {
                 n_tasks = n_threads;
             } break;
@@ -3083,12 +3058,6 @@ struct sn_cplan sn_graph_plan(
                     {
                         SN_ABORT("fatal error");
                     }
-                case SN_OP_LIGHTNING_INDEXER:
-                    {
-                        // temp buffer for dequantizing lightning indexer keys
-                        const int64_t ne10 = node->src[1]->ne[0];
-                        cur += sizeof(float)*ne10*n_tasks;
-                    } break;
                 default:
                     break;
             }

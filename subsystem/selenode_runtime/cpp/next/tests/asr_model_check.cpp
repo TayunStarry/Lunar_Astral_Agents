@@ -4,7 +4,7 @@
 // 不经过媒体层，用于长音频（>8s）回归与新旧引擎的文本对照。
 //
 // 用法: asr_model_check <model.gguf> <mmproj.gguf> <audio.wav> [cpu|cuda]
-#include "selenode/model/qwen3vl.h"
+#include "model/qwen3vl.h"
 
 #include <cstdio>
 #include <cstdlib>

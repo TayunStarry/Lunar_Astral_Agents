@@ -16,3 +16,7 @@ void sn_cuda_op_mul_mat_vec_q(
     const sn_tensor * src0, const sn_tensor * src1, sn_tensor * dst, const char * src0_dd_i, const float * src1_ddf_i,
     const char * src1_ddq_i, float * dst_dd_i, const int64_t row_low, const int64_t row_high, const int64_t src1_ncols,
     const int64_t src1_padded_row_size, cudaStream_t stream);
+
+// 整层 MoE 融合（SN_OP_MOE_FWD）：两个内核完成 gate/up/激活/down/加权求和。
+bool sn_cuda_moe_fwd_supported(const sn_tensor * dst);
+void sn_cuda_moe_fwd(sn_backend_cuda_context & ctx, sn_tensor * dst);

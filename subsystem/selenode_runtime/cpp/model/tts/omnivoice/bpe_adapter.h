@@ -4,8 +4,8 @@
 //   - 这里只补 OmniVoice 专有的特殊 token 登记与 add_eos 行为。
 
 #include "ov-error.h"
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/model/bpe_tokenizer.h"
+#include "foundation/gguf_file.h"
+#include "model/bpe_tokenizer.h"
 
 #include <string>
 #include <vector>

@@ -1101,11 +1101,6 @@ static const char * SN_OP_NAME[SN_OP_COUNT] = {
     "RWKV_WKV7",
     "SOLVE_TRI",
     "GATED_DELTA_NET",
-    "LIGHTNING_INDEXER",
-    "DSV4_HC_COMB",
-    "DSV4_HC_PRE",
-    "DSV4_HC_POST",
-    "TOP_K_MASK",
 
     "UNARY",
 
@@ -1125,9 +1120,11 @@ static const char * SN_OP_NAME[SN_OP_COUNT] = {
     "SLEEP",
 
     "SIGMOID_BACK",
+
+    "MOE_FWD",
 };
 
-static_assert(SN_OP_COUNT == 101, "SN_OP_COUNT != 101");
+static_assert(SN_OP_COUNT == 97, "SN_OP_COUNT != 97");
 
 static const char * SN_OP_SYMBOL[SN_OP_COUNT] = {
     "none",
@@ -1218,11 +1215,6 @@ static const char * SN_OP_SYMBOL[SN_OP_COUNT] = {
     "rwkv_wkv7(r, w, k, v, a, b, s)",
     "A X = B, A triangular, solve X",
     "gated_delta_net(q, k, v, g, beta, s)",
-    "lightning_indexer(q, k, weights, mask)",
-    "dsv4_hc_comb(mixes, scale, base)",
-    "dsv4_hc_pre(x, weights)",
-    "dsv4_hc_post(x, residual, post, comb)",
-    "top_k_mask(mask, top_k, score, blocks, extra)",
 
     "unary(x)",
 
@@ -1242,9 +1234,11 @@ static const char * SN_OP_SYMBOL[SN_OP_COUNT] = {
     "sleep(x)",
 
     "sigmoid_back(x)",
+
+    "moe_fwd(gu, act, dn)",
 };
 
-static_assert(SN_OP_COUNT == 101, "SN_OP_COUNT != 101");
+static_assert(SN_OP_COUNT == 97, "SN_OP_COUNT != 97");
 
 static_assert(SN_OP_POOL_COUNT == 2, "SN_OP_POOL_COUNT != 2");
 
@@ -1852,7 +1846,7 @@ static struct sn_tensor * sn_new_tensor_impl(
         /*.data         =*/ obj_alloc_size > 0 ? (void *)(result + 1) : data,
         /*.name         =*/ { 0 },
         /*.extra        =*/ NULL,
-        /*.padding      =*/ { 0 },
+        /*.expert_table =*/ NULL,
     };
 
     // TODO: this should not be needed as long as we don't rely on aligned SIMD loads
@@ -3459,8 +3453,79 @@ struct sn_tensor * sn_mul_mat_id(
     return result;
 }
 
-// sn_out_prod
+/* 整层 MoE 融合（分批 1）：
+     act  = silu(gate_e . x) * (up_e . x)
+     out  = sum_e w[e] * (down_e . act)
 
+   gate/up/down 都是 [K, rows, n_expert] 三维张量，专家通过设备指针表寻址；
+   ids 是 [n_used] 的选中的专家号，w 是 [n_used] 的归一化路由权重，
+   scratch 是 [n_ff, n_used] 的激活暂存（内核内部写读，外部无意义）。
+   相比逐算子拼图，这一层只启动两个内核，且每份权重只流一次。
+*/
+struct sn_tensor * sn_moe_fwd(
+        struct sn_context * ctx,
+        struct sn_tensor  * gate_exps,
+        struct sn_tensor  * up_exps,
+        struct sn_tensor  * down_exps,
+        struct sn_tensor  * x,
+        struct sn_tensor  * ids,
+        struct sn_tensor  * w,
+        struct sn_tensor  * scratch,
+        struct sn_tensor  * sh_gate,
+        struct sn_tensor  * sh_up,
+        struct sn_tensor  * sh_down,
+        struct sn_tensor  * sh_gate_inp) {
+    const int64_t n_embd = x->ne[0];
+    const int64_t n_tok  = x->ne[1];
+    const int64_t n_ff   = gate_exps->ne[1];
+    const int64_t n_used = ids->ne[0];
+    const bool has_sh = sh_gate != NULL || sh_up != NULL || sh_down != NULL ||
+                        sh_gate_inp != NULL;
+    const int64_t n_ff_sh = has_sh ? sh_gate->ne[1] : 0;
+
+    SN_ASSERT(gate_exps->ne[0] == n_embd);
+    SN_ASSERT(up_exps->ne[0] == n_embd);
+    SN_ASSERT(up_exps->ne[1] == n_ff);
+    SN_ASSERT(up_exps->ne[2] == gate_exps->ne[2]);
+    SN_ASSERT(down_exps->ne[0] == n_ff);
+    SN_ASSERT(down_exps->ne[1] == n_embd);
+    SN_ASSERT(down_exps->ne[2] == gate_exps->ne[2]);
+    SN_ASSERT(ids->type == SN_TYPE_I32 && ids->ne[1] == n_tok);
+    SN_ASSERT(w->type == SN_TYPE_F32 && w->ne[0] == n_used && w->ne[1] == n_tok);
+    SN_ASSERT(x->ne[2] == 1 && x->ne[3] == 1);
+    SN_ASSERT(n_tok >= 1 && n_tok <= 4);
+    if (has_sh) {
+        SN_ASSERT(sh_gate != NULL && sh_up != NULL && sh_down != NULL &&
+                  sh_gate_inp != NULL);
+        SN_ASSERT(sh_gate->ne[0] == n_embd && sh_up->ne[0] == n_embd);
+        SN_ASSERT(sh_up->ne[1] == n_ff_sh);
+        SN_ASSERT(sh_down->ne[0] == n_ff_sh && sh_down->ne[1] == n_embd);
+        SN_ASSERT(sh_gate_inp->ne[0] == n_embd && sh_gate_inp->ne[1] == 1);
+        SN_ASSERT(scratch->ne[0] >= n_tok*(n_used*n_ff + n_ff_sh + 1));
+    } else {
+        SN_ASSERT(scratch->ne[0] >= n_tok*n_used*n_ff);
+    }
+
+    const int64_t ne[4] = { n_embd, n_tok, 1, 1 };
+    struct sn_tensor * result = sn_new_tensor(ctx, SN_TYPE_F32, 4, ne);
+
+    result->op     = SN_OP_MOE_FWD;
+    result->src[0] = gate_exps;
+    result->src[1] = up_exps;
+    result->src[2] = down_exps;
+    result->src[3] = x;
+    result->src[4] = ids;
+    result->src[5] = w;
+    result->src[6] = scratch;
+    result->src[7] = sh_gate;
+    result->src[8] = sh_up;
+    result->src[9] = sh_down;
+    result->src[10] = sh_gate_inp;
+
+    return result;
+}
+
+// sn_out_prod
 static inline bool sn_can_out_prod(const struct sn_tensor * t0, const struct sn_tensor * t1) {
     static_assert(SN_MAX_DIMS == 4, "SN_MAX_DIMS is not 4 - update this function");
 
@@ -6405,238 +6470,6 @@ struct sn_tensor * sn_gated_delta_net(
     result->src[3] = g;
     result->src[4] = beta;
     result->src[5] = state;
-
-    return result;
-}
-
-// sn_lightning_indexer
-
-struct sn_tensor * sn_lightning_indexer(
-        struct sn_context * ctx,
-        struct sn_tensor  * q,
-        struct sn_tensor  * k,
-        struct sn_tensor  * weights,
-        struct sn_tensor  * mask) {
-
-    SN_ASSERT(       q->type == SN_TYPE_F32);
-    SN_ASSERT( weights->type == SN_TYPE_F32);
-    SN_ASSERT(    mask->type == SN_TYPE_F16);
-    SN_ASSERT(      q->ne[0] == k->ne[0]);
-    SN_ASSERT(   mask->ne[0] == k->ne[2]);
-    SN_ASSERT(      q->ne[1] == weights->ne[0]);
-    SN_ASSERT(      k->ne[1] == 1);
-    SN_ASSERT(   mask->ne[1] == q->ne[2]);
-    SN_ASSERT(      q->ne[2] == weights->ne[1]);
-    SN_ASSERT(weights->ne[2] == 1);
-    SN_ASSERT(   mask->ne[2] == 1);
-    SN_ASSERT(      q->ne[3] == k->ne[3]);
-    SN_ASSERT(      k->ne[3] == weights->ne[3]);
-    SN_ASSERT(weights->ne[3] % mask->ne[3] == 0);
-
-    int64_t ne[4] = { k->ne[2], q->ne[2], 1, q->ne[3] };
-    struct sn_tensor * result = sn_new_tensor(ctx, SN_TYPE_F32, 4, ne);
-
-    result->op   = SN_OP_LIGHTNING_INDEXER;
-    result->src[0] = q;
-    result->src[1] = k;
-    result->src[2] = weights;
-    result->src[3] = mask;
-
-    return result;
-}
-
-// sn_dsv4_hc_comb
-
-struct sn_tensor * sn_dsv4_hc_comb(
-        struct sn_context * ctx,
-        struct sn_tensor  * mixes,
-        struct sn_tensor  * scale,
-        struct sn_tensor  * base,
-        float                 eps,
-        int32_t               n_iter) {
-    SN_ASSERT(mixes->type == SN_TYPE_F32);
-    SN_ASSERT(scale->type == SN_TYPE_F32);
-    SN_ASSERT(base->type == SN_TYPE_F32);
-    SN_ASSERT(n_iter > 0);
-
-    const int64_t hc_mix_dim = mixes->ne[0];
-    const int64_t n_tokens   = mixes->ne[1];
-
-    int64_t hc = 0;
-    for (int64_t i = 1; i*i + 2*i <= hc_mix_dim; ++i) {
-        if ((2 + i)*i == hc_mix_dim) {
-            hc = i;
-            break;
-        }
-    }
-
-    SN_ASSERT(hc > 0);
-    SN_ASSERT(hc == 4);
-    SN_ASSERT(mixes->ne[2] == 1);
-    SN_ASSERT(mixes->ne[3] == 1);
-    SN_ASSERT(scale->ne[0] >= 3);
-    SN_ASSERT(scale->ne[1] == 1);
-    SN_ASSERT(scale->ne[2] == 1);
-    SN_ASSERT(scale->ne[3] == 1);
-    SN_ASSERT(base->ne[0] == hc_mix_dim);
-    SN_ASSERT(base->ne[1] == 1);
-    SN_ASSERT(base->ne[2] == 1);
-    SN_ASSERT(base->ne[3] == 1);
-
-    struct sn_tensor * result = sn_new_tensor_3d(ctx, SN_TYPE_F32, hc, hc, n_tokens);
-
-    sn_set_op_params_f32(result, 0, eps);
-    sn_set_op_params_i32(result, 1, n_iter);
-
-    result->op     = SN_OP_DSV4_HC_COMB;
-    result->src[0] = mixes;
-    result->src[1] = scale;
-    result->src[2] = base;
-
-    return result;
-}
-
-// sn_dsv4_hc_pre
-
-static struct sn_tensor * sn_dsv4_hc_pre_impl(
-        struct sn_context * ctx,
-        struct sn_tensor  * x,
-        struct sn_tensor  * weights,
-        float                 scale,
-        bool                  gated) {
-    SN_ASSERT(x->type == SN_TYPE_F32);
-    SN_ASSERT(weights->type == SN_TYPE_F32);
-
-    const int64_t n_embd   = x->ne[0];
-    const int64_t hc       = x->ne[1];
-    const int64_t n_tokens = x->ne[2];
-
-    SN_ASSERT(hc > 0);
-    SN_ASSERT(x->ne[3] == 1);
-    if (gated) {
-        SN_ASSERT(weights->ne[0] == n_embd);
-        SN_ASSERT(weights->ne[1] == hc);
-        SN_ASSERT(weights->ne[2] == n_tokens);
-    } else {
-        SN_ASSERT(weights->ne[0] == hc);
-        SN_ASSERT(weights->ne[1] == n_tokens);
-        SN_ASSERT(weights->ne[2] == 1);
-    }
-    SN_ASSERT(weights->ne[3] == 1);
-
-    struct sn_tensor * result = sn_new_tensor_2d(ctx, SN_TYPE_F32, n_embd, n_tokens);
-
-    sn_set_op_params_f32(result, 0, scale);
-    sn_set_op_params_i32(result, 1, gated ? 1 : 0);
-
-    result->op     = SN_OP_DSV4_HC_PRE;
-    result->src[0] = x;
-    result->src[1] = weights;
-
-    return result;
-}
-
-struct sn_tensor * sn_dsv4_hc_pre(
-        struct sn_context * ctx,
-        struct sn_tensor  * x,
-        struct sn_tensor  * weights) {
-    return sn_dsv4_hc_pre_impl(ctx, x, weights, 1.0f, false);
-}
-
-struct sn_tensor * sn_dsv4_hc_pre_gated(
-        struct sn_context * ctx,
-        struct sn_tensor  * x,
-        struct sn_tensor  * gate,
-        float                 scale) {
-    return sn_dsv4_hc_pre_impl(ctx, x, gate, scale, true);
-}
-
-// sn_dsv4_hc_post
-
-struct sn_tensor * sn_dsv4_hc_post(
-        struct sn_context * ctx,
-        struct sn_tensor  * x,
-        struct sn_tensor  * residual,
-        struct sn_tensor  * post,
-        struct sn_tensor  * comb) {
-    SN_ASSERT(x->type == SN_TYPE_F32);
-    SN_ASSERT(residual->type == SN_TYPE_F32);
-    SN_ASSERT(post->type == SN_TYPE_F32);
-
-    const int64_t n_embd   = x->ne[0];
-    const int64_t n_tokens = x->ne[1];
-    const int64_t hc       = residual->ne[1];
-
-    SN_ASSERT(hc > 0);
-    SN_ASSERT(x->ne[2] == 1);
-    SN_ASSERT(x->ne[3] == 1);
-
-    SN_ASSERT(residual->ne[0] == n_embd);
-    SN_ASSERT(residual->ne[2] == n_tokens);
-    SN_ASSERT(residual->ne[3] == 1);
-
-    SN_ASSERT(post->ne[0] == hc);
-    SN_ASSERT(post->ne[1] == n_tokens);
-    SN_ASSERT(post->ne[2] == 1);
-    SN_ASSERT(post->ne[3] == 1);
-
-    if (comb) {
-        SN_ASSERT(comb->type == SN_TYPE_F32);
-        SN_ASSERT(comb->ne[0] == hc);
-        SN_ASSERT(comb->ne[1] == hc);
-        SN_ASSERT(comb->ne[2] == n_tokens);
-        SN_ASSERT(comb->ne[3] == 1);
-    }
-
-    struct sn_tensor * result = sn_new_tensor_3d(ctx, SN_TYPE_F32, n_embd, hc, n_tokens);
-
-    result->op     = SN_OP_DSV4_HC_POST;
-    result->src[0] = x;
-    result->src[1] = residual;
-    result->src[2] = post;
-    result->src[3] = comb;
-
-    return result;
-}
-
-// sn_top_k_mask
-
-struct sn_tensor * sn_top_k_mask(
-        struct sn_context * ctx,
-        struct sn_tensor  * mask,
-        struct sn_tensor  * top_k,
-        struct sn_tensor  * score,
-        struct sn_tensor  * blocks,
-        struct sn_tensor  * extra) {
-    SN_ASSERT(mask->type == SN_TYPE_F16 || mask->type == SN_TYPE_F32);
-    SN_ASSERT(mask->nb[0] == sn_type_size(mask->type));
-    SN_ASSERT(top_k->type == SN_TYPE_I32);
-    SN_ASSERT(top_k->ne[1] % mask->ne[1] == 0 && top_k->ne[2] % mask->ne[2] == 0 && top_k->ne[3] % mask->ne[3] == 0);
-
-    if (score) {
-        SN_ASSERT(score->type == SN_TYPE_F32);
-        SN_ASSERT(score->ne[1] == top_k->ne[1] && score->ne[2] == top_k->ne[2] && score->ne[3] == top_k->ne[3]);
-    }
-
-    if (blocks) {
-        SN_ASSERT(blocks->type == SN_TYPE_I32);
-        SN_ASSERT(blocks->ne[2] == 1 && blocks->ne[3] == 1);
-        SN_ASSERT(!score || blocks->ne[1] == score->ne[0]);
-    }
-
-    if (extra) {
-        SN_ASSERT(extra->type == SN_TYPE_I32);
-        SN_ASSERT(extra->ne[1] == top_k->ne[1] && extra->ne[2] == top_k->ne[2] && extra->ne[3] == top_k->ne[3]);
-    }
-
-    struct sn_tensor * result = sn_new_tensor_4d(ctx, mask->type, mask->ne[0], top_k->ne[1], top_k->ne[2], top_k->ne[3]);
-
-    result->op     = SN_OP_TOP_K_MASK;
-    result->src[0] = mask;
-    result->src[1] = top_k;
-    result->src[2] = score;
-    result->src[3] = blocks;
-    result->src[4] = extra;
 
     return result;
 }

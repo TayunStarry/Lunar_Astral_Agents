@@ -1,4 +1,4 @@
-#include "selenode/model/chat_template.h"
+#include "model/chat_template.h"
 
 #include "json.h"
 

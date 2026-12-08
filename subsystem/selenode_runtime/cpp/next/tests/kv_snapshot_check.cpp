@@ -5,7 +5,7 @@
 //
 // 快照只在 cache_priority >= 1 时寄存（0 为一次性调用），因此这里必须显式带优先级，
 // 否则测试永远是全量重算，断言等于没测。
-#include "selenode/model/qwen3.h"
+#include "model/qwen3.h"
 
 #include <cstdint>
 #include <cstdio>

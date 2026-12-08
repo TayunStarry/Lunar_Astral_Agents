@@ -1,9 +1,9 @@
-#include "selenode/model/qwen3vl_vision.h"
+#include "model/qwen3vl_vision.h"
 
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/foundation/graph.h"
-#include "selenode/operator/ops.h"
-#include "selenode/model/runtime_types.h"
+#include "foundation/gguf_file.h"
+#include "foundation/graph.h"
+#include "operator/ops.h"
+#include "model/runtime_types.h"
 
 #include <algorithm>
 #include <cmath>

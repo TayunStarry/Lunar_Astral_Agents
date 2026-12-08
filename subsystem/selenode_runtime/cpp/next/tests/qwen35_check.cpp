@@ -3,7 +3,7 @@
 // 夹具格式（tests/baseline/qwen35_generation.txt）：
 //   # prompt_tokens|expected_tokens
 //   1,2,3|4,5,6
-#include "selenode/model/qwen35.h"
+#include "model/qwen35.h"
 
 #include <algorithm>
 #include <chrono>

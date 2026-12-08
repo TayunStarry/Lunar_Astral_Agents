@@ -1,4 +1,5 @@
-#include "selenode_cuda.h"
+﻿#include "selenode_cuda.h"
+#include "selenode_expert_tier.h"
 #include "impl.h"
 #include "backend_impl.h"
 
@@ -36,6 +37,8 @@
 #include "mmq-few.cuh"
 #include "mmvf.cuh"
 #include "mmvq.cuh"
+bool sn_cuda_moe_fwd_supported(const sn_tensor * dst);
+void sn_cuda_moe_fwd(sn_backend_cuda_context & ctx, sn_tensor * dst);
 #include "moe-weighted-reduction.cuh"
 #include "norm.cuh"
 #include "opt-step-adamw.cuh"
@@ -65,7 +68,6 @@
 #include "wkv.cuh"
 #include "gla.cuh"
 #include "gated_delta_net.cuh"
-#include "dsv4-hc.cuh"
 #include "set.cuh"
 #include "set-rows.cuh"
 #include "pad_reflect_1d.cuh"
@@ -73,8 +75,6 @@
 #include "tri.cuh"
 #include "cumsum.cuh"
 #include "fill.cuh"
-#include "lightning-indexer.cuh"
-#include "top-k-mask.cuh"
 #include "selenode_kernel.h"
 
 #include <algorithm>
@@ -3056,6 +3056,9 @@ static bool sn_cuda_compute_forward(sn_backend_cuda_context & ctx, struct sn_ten
         case SN_OP_MUL_MAT_ID:
             sn_cuda_mul_mat_id(ctx, dst);
             break;
+        case SN_OP_MOE_FWD:
+            sn_cuda_moe_fwd(ctx, dst);
+            break;
         case SN_OP_OUT_PROD:
             sn_cuda_out_prod(ctx, dst);
             break;
@@ -3176,15 +3179,6 @@ static bool sn_cuda_compute_forward(sn_backend_cuda_context & ctx, struct sn_ten
         case SN_OP_GATED_DELTA_NET:
             sn_cuda_op_gated_delta_net(ctx, dst);
             break;
-        case SN_OP_DSV4_HC_COMB:
-            sn_cuda_op_dsv4_hc_comb(ctx, dst);
-            break;
-        case SN_OP_DSV4_HC_PRE:
-            sn_cuda_op_dsv4_hc_pre(ctx, dst);
-            break;
-        case SN_OP_DSV4_HC_POST:
-            sn_cuda_op_dsv4_hc_post(ctx, dst);
-            break;
         case SN_OP_RWKV_WKV7:
             sn_cuda_op_rwkv_wkv7(ctx, dst);
             break;
@@ -3205,12 +3199,6 @@ static bool sn_cuda_compute_forward(sn_backend_cuda_context & ctx, struct sn_ten
             break;
         case SN_OP_SLEEP:
             sn_cuda_op_sleep(ctx, dst);
-            break;
-        case SN_OP_LIGHTNING_INDEXER:
-            sn_cuda_lightning_indexer(ctx, dst);
-            break;
-        case SN_OP_TOP_K_MASK:
-            sn_cuda_op_top_k_mask(ctx, dst);
             break;
         default:
             return false;
@@ -4288,26 +4276,6 @@ static bool sn_cuda_can_fuse(const struct sn_cgraph *                cgraph,
         }
     }
 
-    // scale_out*sigmoid(scale_in*post) as the hc_post weights (qwen4exp hc_combine)
-    std::initializer_list<enum sn_op> hc_post_gate_ops = { SN_OP_SCALE, SN_OP_UNARY, SN_OP_SCALE, SN_OP_DSV4_HC_POST };
-
-    if (is_equal(hc_post_gate_ops, ops) && sn_can_fuse_subgraph(cgraph, node_idx, ops, { node_idx + 3 })) {
-        const sn_tensor * scale_in  = cgraph->nodes[node_idx];
-        const sn_tensor * sigmoid   = cgraph->nodes[node_idx + 1];
-        const sn_tensor * scale_out = cgraph->nodes[node_idx + 2];
-
-        // the chain must feed hc_post->src[2]; a bias on either scale is not handled
-        if (sn_check_edges(cgraph, node_idx, {{1, 0, 0}, {2, 0, 1}, {3, 2, 2}}) &&
-            sn_get_unary_op(sigmoid) == SN_UNARY_OP_SIGMOID &&
-            sn_get_op_params_f32(scale_in, 1) == 0.0f && sn_get_op_params_f32(scale_out, 1) == 0.0f &&
-            scale_in->src[0]->type == SN_TYPE_F32 && scale_out->type == SN_TYPE_F32 &&
-            sn_are_same_shape(scale_in->src[0], scale_out)) {
-            int out_nodes[] = { node_idx + 3 };
-            return sn_cuda_check_fusion_memory_ranges(cgraph, node_idx, (int)ops.size(), out_nodes, 1);
-        }
-        return false;
-    }
-
     if (!sn_can_fuse(cgraph, node_idx, ops)) {
         return false;
     }
@@ -5344,11 +5312,6 @@ static int sn_cuda_try_fuse(sn_backend_cuda_context * cuda_ctx, sn_cgraph * cgra
     if (sn_cuda_can_fuse(cgraph, i, { SN_OP_UNARY, SN_OP_SQR }, { SN_UNARY_OP_RELU })) {
         sn_cuda_op_relu_sqr(*cuda_ctx, node, cgraph->nodes[i + 1]);
         return 1;
-    }
-
-    if (sn_cuda_can_fuse(cgraph, i, { SN_OP_SCALE, SN_OP_UNARY, SN_OP_SCALE, SN_OP_DSV4_HC_POST }, { SN_UNARY_OP_SIGMOID })) {
-        sn_cuda_op_dsv4_hc_post(*cuda_ctx, cgraph->nodes[i + 3], node, cgraph->nodes[i + 2]);
-        return 3;
     }
 
     if (sn_cuda_can_fuse(cgraph, i, { SN_OP_SCALE, SN_OP_UNARY, SN_OP_SCALE }, { SN_UNARY_OP_TANH })) {
@@ -6446,11 +6409,12 @@ static bool sn_backend_cuda_device_supports_op(sn_backend_dev_t dev, const sn_te
                 default:
                     return false;
             }
+        case SN_OP_MOE_FWD:
+            return sn_cuda_moe_fwd_supported(op);
         case SN_OP_MUL_MAT:
         case SN_OP_MUL_MAT_ID:
             {
-                struct sn_tensor * a = op->src[0];
-                struct sn_tensor * b = op->src[1];
+                struct sn_tensor * a = op->src[0];                struct sn_tensor * b = op->src[1];
                 if (a->nb[0] != sn_element_size(a) || b->nb[0] != sn_element_size(b)) {
                     return false; // TODO this could in principle be implemented though currently there is no use case.
                 }
@@ -6458,6 +6422,13 @@ static bool sn_backend_cuda_device_supports_op(sn_backend_dev_t dev, const sn_te
                     return false;
                 }
                 const int cc_dev = sn_cuda_info().devices[dev_ctx->device].cc;
+                if (op->op == SN_OP_MUL_MAT_ID && a->expert_table != nullptr) {
+                    if (!sn_is_quantized(a->type) || b->type != SN_TYPE_F32 || op->type != SN_TYPE_F32 ||
+                        b->ne[2] > get_mmvq_mmid_max_batch(a->type, cc_dev) ||
+                        sn_cuda_should_use_mmq_few(a, b, op->src[2], cc_dev)) {
+                        return false;
+                    }
+                }
                 const bool f32_src1_ok = SN_CUDA_CC_IS_NVIDIA(cc_dev) && cc_dev < SN_CUDA_CC_AMPERE;
                 const enum sn_prec prec_src1 = sn_prec_get_src(op, 1);
                 const bool fp8_id_mmvf = op->op == SN_OP_MUL_MAT_ID &&
@@ -6853,16 +6824,6 @@ static bool sn_backend_cuda_device_supports_op(sn_backend_dev_t dev, const sn_te
                    (op->src[2]->ne[0] == 8 || op->src[2]->ne[0] == 16 ||
                     op->src[2]->ne[0] == 32 || op->src[2]->ne[0] == 64 ||
                     op->src[2]->ne[0] == 128 || op->src[2]->ne[0] == 256);
-        case SN_OP_DSV4_HC_COMB:
-            return op->src[0]->type == SN_TYPE_F32 && op->src[1]->type == SN_TYPE_F32 &&
-                op->src[2]->type == SN_TYPE_F32 && op->type == SN_TYPE_F32;
-        case SN_OP_DSV4_HC_PRE:
-            return op->src[0]->type == SN_TYPE_F32 && op->src[1]->type == SN_TYPE_F32 &&
-                op->type == SN_TYPE_F32;
-        case SN_OP_DSV4_HC_POST:
-            return op->src[0]->type == SN_TYPE_F32 && op->src[1]->type == SN_TYPE_F32 &&
-                op->src[2]->type == SN_TYPE_F32 && (op->src[3] == nullptr || op->src[3]->type == SN_TYPE_F32) &&
-                op->type == SN_TYPE_F32;
         case SN_OP_FLASH_ATTN_EXT:
             return sn_cuda_flash_attn_ext_supported(dev_ctx->device, op);
         case SN_OP_CROSS_ENTROPY_LOSS:
@@ -6877,10 +6838,6 @@ static bool sn_backend_cuda_device_supports_op(sn_backend_dev_t dev, const sn_te
             return op->src[0]->type == SN_TYPE_F32 || op->src[0]->type == SN_TYPE_F16;
         case SN_OP_SOLVE_TRI:
             return true;
-        case SN_OP_LIGHTNING_INDEXER:
-            return sn_cuda_lightning_indexer_supported(dev_ctx->device, op);
-        case SN_OP_TOP_K_MASK:
-            return op->type == SN_TYPE_F16 || op->type == SN_TYPE_F32;
         case SN_OP_SLEEP:
 #if defined(SN_USE_HIP) || defined(SN_USE_MUSA)
             return false;
@@ -6896,7 +6853,9 @@ static bool sn_backend_cuda_device_supports_op(sn_backend_dev_t dev, const sn_te
 static bool sn_backend_cuda_device_supports_buft(sn_backend_dev_t dev, sn_backend_buffer_type_t buft) {
     sn_backend_cuda_device_context * dev_ctx = (sn_backend_cuda_device_context *) dev->context;
     const bool integrated = sn_cuda_info().devices[dev_ctx->device].integrated;
-    return (sn_backend_buft_is_cuda(buft) && buft->device == dev) || (integrated && sn_backend_buft_is_cuda_host(buft));
+    return (sn_backend_buft_is_cuda(buft) && buft->device == dev) ||
+           buft == sn_cuda_expert_host_buffer_type() ||
+           (integrated && sn_backend_buft_is_cuda_host(buft));
 }
 
 static int64_t get_op_batch_size(const sn_tensor * op) {

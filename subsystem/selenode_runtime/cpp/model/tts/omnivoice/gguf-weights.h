@@ -6,7 +6,7 @@
 
 #include "weight-ctx.h"
 #include "ov-error.h"
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 
 #include <cstring>
 #include <memory>

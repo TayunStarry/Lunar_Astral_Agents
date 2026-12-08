@@ -4,10 +4,10 @@
 // channel/model 层，不直接出现 sn 或具体模型族的权重逻辑。
 #include "selenode_runtime.h"
 
-#include "selenode/foundation/backend.h"
-#include "selenode/media/media.h"
-#include "selenode/model/model_factory.h"
-#include "selenode/model/qwen3.h"
+#include "foundation/backend.h"
+#include "media/media.h"
+#include "model/model_factory.h"
+#include "model/qwen3.h"
 
 #include "nlohmann/json.hpp"
 
@@ -87,8 +87,18 @@ int32_t ht_last_error(char *buf, int32_t len);
 int32_t ht_align(::align_handle *h, const char *req_json, char **out_json);
 } // namespace aligncap
 
+namespace separatecap {
+struct separate_handle;
+int32_t ht_load_model(const char *id, const char *params_json,
+                      separate_handle **out);
+int32_t ht_unload_model(separate_handle *h);
+int32_t ht_cancel(separate_handle *h);
+int32_t ht_last_error(char *buf, int32_t len);
+int32_t ht_separate(separate_handle *h, const char *req_json, char **out_json);
+} // namespace separatecap
+
 struct ht_handle {
-  enum class Kind { Text, Image, QwenSpeech, OmniSpeech, Music, Align };
+  enum class Kind { Text, Image, QwenSpeech, OmniSpeech, Music, Align, Separate };
 
   std::string id;
   Kind kind = Kind::Text;
@@ -1383,15 +1393,12 @@ int32_t ht_load_model(const char *id, const char *params_json,
     return HT_ERR_ARG;
   }
 
-  // 统一分派：所有 SN 能力都在主库内，按 kind 选择分支；
-  // separate 只存在于 ORT 侧车，主库明确拒绝。
+  // 统一分派：所有 SN 能力都在主库内，按 kind 选择分支。
   std::string kind;
   if (!get_string(params, "kind", kind) || kind.empty()) {
     std::string engine;
     if (get_string(params, "engine", engine)) {
       kind = (engine == "qwen" || engine == "omnivoice") ? "tts" : "music";
-    } else if (params.contains("vocals")) {
-      kind = "separate";
     } else {
       kind = "text";
     }
@@ -1451,8 +1458,13 @@ int32_t ht_load_model(const char *id, const char *params_json,
       handle->kind = ht_handle::Kind::Align;
       handle->capability = cap;
     } else if (kind == "separate") {
-      set_error("ht_load_model: separate 由 selenode_runtime_ort.dll 承载");
-      rc = HT_ERR_UNSUPPORTED;
+      separatecap::separate_handle *cap = nullptr;
+      rc = separatecap::ht_load_model(id, params_json, &cap);
+      if (rc != HT_OK) {
+        adopt_capability_error(separatecap::ht_last_error);
+      }
+      handle->kind = ht_handle::Kind::Separate;
+      handle->capability = cap;
     } else {
       set_error("ht_load_model: 未知 kind %s", kind.c_str());
       rc = HT_ERR_ARG;
@@ -1478,6 +1490,13 @@ int32_t ht_load_model(const char *id, const char *params_json,
   }
   cfg.n_ctx = get_int(params, "ctx", get_int(params, "n_ctx", 4096));
   cfg.n_gpu_layers = get_int(params, "ngl", get_int(params, "n_gpu_layers", 0));
+  cfg.n_cpu_moe = get_int(params, "n_cpu_moe", 0);
+  cfg.expert_cache = get_int(params, "expert_cache", 0);
+  cfg.expert_vram_mb = get_int(params, "expert_vram_mb", 0);
+  get_string(params, "expert_profile", cfg.expert_profile);
+  get_string(params, "engram_path", cfg.engram_path);
+  get_string(params, "experts_path", cfg.experts_path);
+  get_string(params, "mtp_path", cfg.mtp_path);
   cfg.flash_attn = get_bool(params, "flash_attn", false);
   get_string(params, "kv_k", cfg.kv_k);
   get_string(params, "kv_v", cfg.kv_v);
@@ -1492,7 +1511,6 @@ int32_t ht_load_model(const char *id, const char *params_json,
   cfg.spec_draft_max = get_int(params, "spec_draft_max", 0);
   cfg.kv_prefix_cache_mb = get_int(params, "kv_prefix_cache_mb", 0);
   cfg.no_page_cache = get_bool(params, "no_page_cache", false);
-  cfg.op_offload = get_int(params, "op_offload", -1);
   if (params.contains("sampling") && params["sampling"].is_object()) {
     parse_sampling(params["sampling"], cfg.sampling, &cfg.sampling);
   }
@@ -1510,6 +1528,17 @@ int32_t ht_load_model(const char *id, const char *params_json,
     set_error("ht_load_model: 不支持的后端 %s", cfg.backend.c_str());
     return HT_ERR_UNSUPPORTED;
   }
+  // qwen4exp 通道（qwen4 的唯一实现）：生成交给编进本库的引擎，这里只取它的权重产物与开关；
+  // 提示词模板与分词仍由主干 GGUF 的元数据提供。
+  get_string(params, "pack", cfg.pack);
+  get_string(params, "ple", cfg.ple);
+  get_string(params, "engram_placement", cfg.engram_placement);
+  cfg.engram_row_cache = get_int(params, "engram_row_cache", 0);
+  get_string(params, "expert_cache_mode", cfg.expert_cache_mode);
+  get_string(params, "prefill_mode", cfg.prefill_mode);
+  get_string(params, "kv_snapshot_dir", cfg.kv_snapshot_dir);
+  cfg.kv_snapshot_total_mb = get_int(params, "kv_snapshot_total_mb", 4096);
+  cfg.spec_window = get_int(params, "spec_window", 0);
 
   if (find_handle(id) != nullptr) {
     set_error("ht_load_model: 模型 id 已存在: %s", id);
@@ -1533,7 +1562,7 @@ int32_t ht_load_model(const char *id, const char *params_json,
   }
 
   std::string factory_error;
-  auto model =
+  std::unique_ptr<selenode::channel::TextChannel> model =
       selenode::model::create_text_channel(cfg.model_path, &factory_error);
   if (!model) {
     set_error("ht_load_model: %s", factory_error.c_str());
@@ -1594,6 +1623,10 @@ int32_t ht_unload_model(ht_handle *h) {
       rc =
           aligncap::ht_unload_model(static_cast<align_handle *>(h->capability));
       break;
+    case ht_handle::Kind::Separate:
+      rc = separatecap::ht_unload_model(
+          static_cast<separatecap::separate_handle *>(h->capability));
+      break;
     default:
       break;
     }
@@ -1625,6 +1658,8 @@ int32_t ht_cancel(ht_handle *h) {
     return imgcap::ht_cancel(static_cast<img_handle *>(h->capability));
   case ht_handle::Kind::Music:
     return musiccap::ht_cancel(static_cast<music_handle *>(h->capability));
+  case ht_handle::Kind::Separate:
+    return separatecap::ht_cancel(static_cast<separatecap::separate_handle *>(h->capability));
   case ht_handle::Kind::QwenSpeech:
   case ht_handle::Kind::OmniSpeech:
     return HT_ERR_UNSUPPORTED;
@@ -1664,6 +1699,9 @@ int32_t ht_status(const char *id, char *buf, int32_t len) {
       break;
     case ht_handle::Kind::Align:
       kind_name = "align";
+      break;
+    case ht_handle::Kind::Separate:
+      kind_name = "separate";
       break;
     default:
       break;
@@ -2121,8 +2159,9 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   out["prefill_ms"] = result.prefill_ms;
   out["gen_ms"] = result.gen_ms;
   out["first_token_ms"] = result.first_token_ms;
-  // 新引擎按 token 精确复用 KV 前缀，调用方可以重写历史，不做纯追加约束。
-  out["append_only"] = false;
+  // 通道报告该模型的上下文复用方式：能按 token 裁剪 KV 尾部的模型可以重写历史；
+  // 混合 / 线性注意力模型只能纯追加，调用方必须让提示词严格延长上一轮已生成序列。
+  out["append_only"] = h->model != nullptr && h->model->append_only_context();
   try {
     *out_json = dup_cstr(out.dump());
   } catch (const std::exception &e) {
@@ -2529,6 +2568,15 @@ int32_t ht_align(ht_handle *h, const char *req_json, char **out_json) {
   }
   return aligncap::ht_align(static_cast<align_handle *>(h->capability),
                             req_json, out_json);
+}
+
+int32_t ht_separate(ht_handle *h, const char *req_json, char **out_json) {
+  if (h == nullptr || h->kind != ht_handle::Kind::Separate) {
+    set_error("ht_separate: 句柄不是人声分离模型");
+    return HT_ERR_NOT_LOADED;
+  }
+  return separatecap::ht_separate(static_cast<separatecap::separate_handle *>(h->capability),
+                                  req_json, out_json);
 }
 
 } // extern "C"

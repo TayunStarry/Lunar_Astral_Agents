@@ -1,9 +1,9 @@
 // Graph：前向图构建与 CPU 执行。算子只创建节点，由 compute 从输出反推整张图。
 #pragma once
 
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <selenode_kernel.h>
 

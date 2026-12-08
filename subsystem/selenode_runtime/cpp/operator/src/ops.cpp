@@ -1,4 +1,4 @@
-#include "selenode/operator/ops.h"
+#include "operator/ops.h"
 
 
 namespace selenode { namespace op {
@@ -98,6 +98,21 @@ Tensor top_k(Context& ctx, Tensor a, int k, const char* name) {
 
 Tensor mul_mat_id(Context& ctx, Tensor as, Tensor b, Tensor ids, const char* name) {
     return named(sn_mul_mat_id(ctx.raw(), as.raw(), b.raw(), ids.raw()), name);
+}
+
+Tensor moe_fwd(Context& ctx, Tensor gate_exps, Tensor up_exps, Tensor down_exps, Tensor x,
+               Tensor ids, Tensor w, Tensor scratch, Tensor sh_gate, Tensor sh_up,
+               Tensor sh_down, Tensor sh_gate_inp, const char* name) {
+    return named(sn_moe_fwd(ctx.raw(), gate_exps.raw(), up_exps.raw(), down_exps.raw(), x.raw(),
+                            ids.raw(), w.raw(), scratch.raw(), sh_gate.raw(), sh_up.raw(),
+                            sh_down.raw(), sh_gate_inp.raw()),
+                 name);
+}
+
+Tensor moe_fwd(Context& ctx, Tensor gate_exps, Tensor up_exps, Tensor down_exps, Tensor x,
+               Tensor ids, Tensor w, Tensor scratch, const char* name) {
+    return moe_fwd(ctx, gate_exps, up_exps, down_exps, x, ids, w, scratch, Tensor(), Tensor(),
+                   Tensor(), Tensor(), name);
 }
 
 Tensor sum_rows(Context& ctx, Tensor a, const char* name) {
@@ -202,20 +217,6 @@ void flash_attn_ext_set_acc_f32(Tensor t) {
     sn_prec_set_acc(t.raw(), SN_PREC_F32);
 }
 
-Tensor lightning_indexer(Context& ctx, Tensor q, Tensor k, Tensor weights, Tensor mask,
-                         const char* name) {
-    return named(sn_lightning_indexer(ctx.raw(), q.raw(), k.raw(), weights.raw(), mask.raw()), name);
-}
-
-Tensor top_k_mask(Context& ctx, Tensor mask, Tensor top_k, Tensor score, Tensor blocks, Tensor extra,
-                  const char* name) {
-    return named(sn_top_k_mask(ctx.raw(), mask.raw(), top_k.raw(),
-                               score.valid() ? score.raw() : nullptr,
-                               blocks.valid() ? blocks.raw() : nullptr,
-                               extra.valid() ? extra.raw() : nullptr),
-                 name);
-}
-
 Tensor reshape_2d(Context& ctx, Tensor a, int64_t ne0, int64_t ne1, const char* name) {
     return named(sn_reshape_2d(ctx.raw(), a.raw(), ne0, ne1), name);
 }
@@ -239,14 +240,6 @@ Tensor gated_delta_net(Context& ctx, Tensor q, Tensor k, Tensor v, Tensor g, Ten
     return named(sn_gated_delta_net(ctx.raw(), q.raw(), k.raw(), v.raw(), g.raw(), beta.raw(),
                                       state.raw(), K),
                  name);
-}
-
-Tensor dsv4_hc_pre_gated(Context& ctx, Tensor x, Tensor gate, float scale, const char* name) {
-    return named(sn_dsv4_hc_pre_gated(ctx.raw(), x.raw(), gate.raw(), scale), name);
-}
-
-Tensor dsv4_hc_post(Context& ctx, Tensor x, Tensor residual, Tensor post, const char* name) {
-    return named(sn_dsv4_hc_post(ctx.raw(), x.raw(), residual.raw(), post.raw(), nullptr), name);
 }
 
 Tensor permute(Context& ctx, Tensor a, int axis0, int axis1, int axis2, int axis3,

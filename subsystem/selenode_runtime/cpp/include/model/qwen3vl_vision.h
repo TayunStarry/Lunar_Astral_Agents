@@ -7,10 +7,10 @@
 // 替换对应位置的嵌入（主特征在前，deepstack 依次在后）。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "channel/text_channel.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <cstdint>
 #include <memory>

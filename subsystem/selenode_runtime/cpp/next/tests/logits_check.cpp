@@ -1,5 +1,5 @@
 // 图文前向数值验收：读取 token 序列与图像嵌入，输出最后一个位置的 top-k logits。
-#include "selenode/model/gemma4.h"
+#include "model/gemma4.h"
 
 #include <algorithm>
 #include <cstdio>

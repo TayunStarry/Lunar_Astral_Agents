@@ -1,4 +1,4 @@
-#include "selenode/foundation/graph.h"
+#include "foundation/graph.h"
 
 #include <selenode_cpu.h>
 

@@ -4,8 +4,8 @@
 // 把任意 sn_type 放进来、到前向阶段才崩。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/tensor.h"
+#include "channel/text_channel.h"
+#include "foundation/tensor.h"
 
 #include <string>
 

@@ -3,7 +3,7 @@
 //
 // 默认不依赖模型与外部网络；HTTP 用例只连本进程启动的 127.0.0.1 服务。
 // HTTPS 用例为手动验收：设置 SELENODE_MEDIA_HTTPS_IMAGE / _VIDEO / _AUDIO / _ANIM 后联网。
-#include "selenode/media/media.h"
+#include "media/media.h"
 
 #include "httplib/httplib.h"
 

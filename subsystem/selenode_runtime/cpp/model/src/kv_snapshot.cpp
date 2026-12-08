@@ -1,7 +1,9 @@
-#include "selenode/model/kv_snapshot.h"
+#include "model/kv_snapshot.h"
 
 #include <algorithm>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 namespace selenode::model {
@@ -14,6 +16,17 @@ uint64_t fnv1a(uint64_t hash, const void* data, size_t size) {
         hash *= 1099511628211ull;
     }
     return hash;
+}
+
+// 外部文件形态的快照不占字节预算：文件在磁盘上，预算只约束内存里的 K/V 副本。
+int64_t snapshot_bytes(const KvSnapshot& snapshot) {
+    return snapshot.external_path.empty() ? static_cast<int64_t>(snapshot.state.size()) : 0;
+}
+
+void remove_external(const KvSnapshot& snapshot) {
+    if (snapshot.external_path.empty()) return;
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::u8path(snapshot.external_path), ec);
 }
 
 } // namespace
@@ -73,7 +86,7 @@ bool KvSnapshotCache::get(const std::string& key, KvSnapshot* out) {
     }
     it->second.last_used = ++clock_;
     *out = std::move(it->second);
-    total_bytes_ -= static_cast<int64_t>(out->state.size());
+    total_bytes_ -= snapshot_bytes(*out);
     entries_.erase(it);
     return true;
 }
@@ -82,11 +95,19 @@ bool KvSnapshotCache::put(const std::string& key, KvSnapshot snapshot) {
     if (limit_bytes_ <= 0) {
         return false;
     }
-    const int64_t incoming = static_cast<int64_t>(snapshot.state.size());
+    const int64_t incoming = snapshot_bytes(snapshot);
     if (incoming > limit_bytes_) {
         return false;
     }
-    drop(key);
+    // 同一 key 覆盖且外部文件路径没变：文件刚被调用方重写，不能删（否则条目会指向已删除的文件）。
+    const auto existing = entries_.find(key);
+    if (existing != entries_.end() && !snapshot.external_path.empty() &&
+        existing->second.external_path == snapshot.external_path) {
+        total_bytes_ -= snapshot_bytes(existing->second);
+        entries_.erase(existing);
+    } else {
+        drop(key);
+    }
     evict_locked(incoming);
     snapshot.last_used = ++clock_;
     entries_[key] = std::move(snapshot);
@@ -103,11 +124,13 @@ void KvSnapshotCache::drop(const std::string& key) {
     if (it == entries_.end()) {
         return;
     }
-    total_bytes_ -= static_cast<int64_t>(it->second.state.size());
+    total_bytes_ -= snapshot_bytes(it->second);
+    remove_external(it->second);
     entries_.erase(it);
 }
 
 void KvSnapshotCache::clear() {
+    // 只清表，不删磁盘快照：外部会话文件跨进程有效，何时删除由目录预算（最旧优先）决定。
     entries_.clear();
     total_bytes_ = 0;
 }
@@ -120,7 +143,8 @@ void KvSnapshotCache::evict_locked(int64_t incoming) {
                 victim = it;
             }
         }
-        total_bytes_ -= static_cast<int64_t>(victim->second.state.size());
+        total_bytes_ -= snapshot_bytes(victim->second);
+        remove_external(victim->second);
         entries_.erase(victim);
     }
 }
@@ -146,6 +170,7 @@ void KvSnapshotRegistry::put(const std::string& fingerprint, KvSnapshotCache cac
 
 void KvSnapshotRegistry::clear() {
     std::lock_guard<std::mutex> lk(mu_);
+    // 磁盘上的会话快照不随进程结束删除：它们跨进程有效，由目录预算按最旧优先回收。
     entries_.clear();
 }
 

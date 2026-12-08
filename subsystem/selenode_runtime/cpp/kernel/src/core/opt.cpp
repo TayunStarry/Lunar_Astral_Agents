@@ -281,6 +281,7 @@ static sn_tensor * map_tensor(std::map<sn_tensor *, sn_tensor *> & tensor_map, s
     new_tensor->data = tensor->data;
     new_tensor->buffer = tensor->buffer;
     new_tensor->extra = tensor->extra;
+    new_tensor->expert_table = tensor->expert_table;
     new_tensor->view_offs = tensor->view_offs;
     new_tensor->view_src = map_tensor(tensor_map, ctx, tensor->view_src);
     for (int i = 0; i < SN_MAX_SRC; i++) {

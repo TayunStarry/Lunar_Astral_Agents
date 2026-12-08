@@ -174,8 +174,8 @@ HT_API int32_t ht_music_generate(ht_handle * h, const char * req_json, ht_stream
  * 结果：{"words":[{"w","s","e"}...],"total_ms":N} */
 HT_API int32_t ht_align(ht_handle * h, const char * req_json, char ** out_json);
 
-/* 人声分离（ORT 侧车 selenode_runtime_ort.dll，ONNX Runtime）
- * 装载参数：{"kind":"separate","vocals":"...","accompaniment":"...","threads":4}
+/* 人声分离（主库 selenode_runtime.dll，SN 内核 + F16 GGUF）
+ * 装载参数：{"kind":"separate","model_path":"...spleeter-2stems-f16.gguf","threads":4}
  * 请求：{"audio_path":"..."}
  * 结果：{"sample_rate":16000,"n_samples":N,"samples_b64":"..."} */
 HT_API int32_t ht_separate(ht_handle * h, const char * req_json, char ** out_json);

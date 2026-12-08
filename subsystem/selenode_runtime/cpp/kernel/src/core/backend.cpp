@@ -2648,6 +2648,7 @@ static struct sn_tensor * graph_copy_dup_tensor(struct sn_hash_set hash_set, str
     }
     dst->op = src->op;
     dst->flags = src->flags;
+    dst->expert_table = src->expert_table;
     memcpy(dst->op_params, src->op_params, sizeof(dst->op_params));
     sn_set_name(dst, src->name);
 

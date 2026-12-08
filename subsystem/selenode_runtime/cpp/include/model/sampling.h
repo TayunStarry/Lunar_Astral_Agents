@@ -4,7 +4,7 @@
 // 排序会让每次比较都落在缓存外，decode 时每步要采好几次，代价会直接吃掉吞吐。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
+#include "channel/text_channel.h"
 
 #include <cstdint>
 #include <random>

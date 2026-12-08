@@ -1,5 +1,5 @@
 #include "qwen3_tts.h"
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 #include "qwen3_tts_log.h"
 
 #include <cstdio>

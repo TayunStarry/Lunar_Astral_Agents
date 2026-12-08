@@ -2,8 +2,8 @@
 // 模型层（model/）通过这里组图，禁止直接出现 sn_* 调用。
 #pragma once
 
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <cstdint>
 
@@ -42,6 +42,16 @@ Tensor top_k(Context& ctx, Tensor a, int k, const char* name = nullptr);
 // 按 ids 选择专家的矩阵乘：as [ne0, ne1, n_expert]、b [ne0, 1, T]、ids [k, T]，
 // 输出 [ne1, k, T]。
 Tensor mul_mat_id(Context& ctx, Tensor as, Tensor b, Tensor ids, const char* name = nullptr);
+// 整层 MoE 融合：out = Σ_e w[e] · down_e(silu(gate_e(x)) · up_e(x))，分批 1~4。
+// gate/up/down 为 [K, rows, n_expert] 且带专家指针表；scratch 为激活暂存。
+// sh_* 有效时把共享专家的 门/上/下/门控 一并算进同两个内核，输出即 MoE + 共享专家。
+Tensor moe_fwd(Context& ctx, Tensor gate_exps, Tensor up_exps, Tensor down_exps, Tensor x,
+               Tensor ids, Tensor w, Tensor scratch, Tensor sh_gate = Tensor(),
+               Tensor sh_up = Tensor(), Tensor sh_down = Tensor(),
+               Tensor sh_gate_inp = Tensor(), const char* name = nullptr);
+// 不带共享专家的简写。
+Tensor moe_fwd(Context& ctx, Tensor gate_exps, Tensor up_exps, Tensor down_exps, Tensor x,
+               Tensor ids, Tensor w, Tensor scratch, const char* name);
 // 沿 ne1 求和（MoE 权重归一化与专家输出聚合）。
 Tensor sum_rows(Context& ctx, Tensor a, const char* name = nullptr);
 Tensor div(Context& ctx, Tensor a, Tensor b, const char* name = nullptr);
@@ -129,15 +139,6 @@ Tensor flash_attn_ext_rows(Context& ctx, Tensor q, Tensor k, Tensor v, Tensor ma
 void flash_attn_ext_set_n_kv_max(Tensor t, int32_t n_kv_max);
 void flash_attn_ext_set_acc_f32(Tensor t);
 
-// DSA lightning indexer：q [n_embd, n_head, n_batch, ne3]、k [n_embd, 1, n_kv, ne3]、
-// weights [n_head, n_batch, 1, ne3]（已预乘缩放）、mask [n_kv, n_batch, 1, ne33]（F16），
-// 结果 [n_kv, n_batch, 1, ne3]，逐头 relu(q·k) 加权求和后叠加掩码。
-Tensor lightning_indexer(Context& ctx, Tensor q, Tensor k, Tensor weights, Tensor mask,
-                         const char* name = nullptr);
-// 稀疏注意力掩码：只在选中项（blocks 给出的成员 cell）与 extra 列出的 cell 处保留 mask 的
-// 有限值，其余置 -inf；选中项的 score 为 -inf 时视为无效跳过。
-Tensor top_k_mask(Context& ctx, Tensor mask, Tensor top_k, Tensor score, Tensor blocks, Tensor extra,
-                  const char* name = nullptr);
 Tensor reshape_2d(Context& ctx, Tensor a, int64_t ne0, int64_t ne1, const char* name = nullptr);
 Tensor reshape_3d(Context& ctx, Tensor a, int64_t ne0, int64_t ne1, int64_t ne2,
                   const char* name = nullptr);
@@ -151,11 +152,6 @@ Tensor ssm_conv(Context& ctx, Tensor sx, Tensor c, const char* name = nullptr);
 // beta [1,H_v,T,B]、state [S_v,S_v,H_v,B]；K=1 时输出 scores 后接新状态。
 Tensor gated_delta_net(Context& ctx, Tensor q, Tensor k, Tensor v, Tensor g, Tensor beta,
                        Tensor state, int64_t K, const char* name = nullptr);
-// Qwen4 hyper-connection 的门控流均值与 identity-comb 残差回写。
-Tensor dsv4_hc_pre_gated(Context& ctx, Tensor x, Tensor gate, float scale,
-                         const char* name = nullptr);
-Tensor dsv4_hc_post(Context& ctx, Tensor x, Tensor residual, Tensor post,
-                    const char* name = nullptr);
 Tensor permute(Context& ctx, Tensor a, int axis0, int axis1, int axis2, int axis3,
                const char* name = nullptr);
 Tensor transpose(Context& ctx, Tensor a, const char* name = nullptr);

@@ -7,9 +7,9 @@
 // 用法：
 //   tokenizer_check tokenize  <model.gguf> <qwen3_tokenize.txt>
 //   tokenizer_check embedding <model.gguf> <qwen3_embedding_text.txt>
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/model/bpe_tokenizer.h"
-#include "selenode/model/qwen3.h"
+#include "foundation/gguf_file.h"
+#include "model/bpe_tokenizer.h"
+#include "model/qwen3.h"
 
 #include <cmath>
 #include <cstdio>

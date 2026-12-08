@@ -1,6 +1,6 @@
 #pragma once
 
-#include "selenode/model/bpe_tokenizer.h"
+#include "model/bpe_tokenizer.h"
 #include "tts_transformer.h"
 #include "audio_tokenizer_encoder.h"
 #include "audio_tokenizer_decoder.h"

@@ -3,7 +3,7 @@
 #include "selenode_cpu.h"
 #include "qwen3_tts_log.h"
 #include "qwen3_tts_mask.h"
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 
 #include <cmath>
 #include <cstring>

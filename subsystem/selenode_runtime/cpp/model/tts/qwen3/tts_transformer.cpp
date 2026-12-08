@@ -2,9 +2,9 @@
 #include "qwen3_tts_log.h"
 #include "backend.h"
 #include "qwen3_tts_mask.h"
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/channel/text_channel.h"
-#include "selenode/model/sampling.h"
+#include "foundation/gguf_file.h"
+#include "channel/text_channel.h"
+#include "model/sampling.h"
 
 #include <cmath>
 #include <cstring>

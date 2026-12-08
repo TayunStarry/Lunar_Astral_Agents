@@ -430,7 +430,7 @@ struct sn_backend_meta_buffer_context {
     // FIXME
     // The size of the split state cache is unbounded and can theoretically grow infinitely large.
     // However, it is also expensive to build and clearing it on every rebuild in sn_backend_meta_graph_compute is too expensive.
-    static constexpr size_t nbtc = SN_TENSOR_SIZE - sizeof(sn_tensor::padding);
+    static constexpr size_t nbtc = SN_TENSOR_SIZE - sizeof(sn_tensor::expert_table);
     std::map<std::pair<const sn_tensor *, bool>, std::pair<sn_backend_meta_split_state, char[nbtc]>> split_state_cache;
 
     int debug;
@@ -850,14 +850,6 @@ static struct sn_backend_meta_split_state sn_backend_meta_get_split_state(
         return {SN_BACKEND_SPLIT_AXIS_1, {0}, {1}, 1};
     };
 
-    auto handle_lightning_indexer = [&](
-            const std::vector<sn_backend_meta_split_state> & src_ss) -> sn_backend_meta_split_state {
-        for (size_t i = 0; i < 4; i++) {
-            SN_ASSERT(src_ss[i].axis == SN_BACKEND_SPLIT_AXIS_MIRRORED);
-        }
-        return {SN_BACKEND_SPLIT_AXIS_MIRRORED, {0}, {1}, 1};
-    };
-
     auto handle_ssm_conv = [&](const std::vector<sn_backend_meta_split_state> & src_ss) -> sn_backend_meta_split_state {
         if (src_ss[0].axis == src_ss[1].axis) {
             if (src_ss[0].axis == SN_BACKEND_SPLIT_AXIS_0) {
@@ -1099,15 +1091,6 @@ static struct sn_backend_meta_split_state sn_backend_meta_get_split_state(
             } break;
             case SN_OP_GATED_DELTA_NET: {
                 split_state = handle_gated_delta_net(src_ss);
-            } break;
-            case SN_OP_LIGHTNING_INDEXER: {
-                split_state = handle_lightning_indexer(src_ss);
-            } break;
-            case SN_OP_DSV4_HC_COMB:
-            case SN_OP_DSV4_HC_PRE:
-            case SN_OP_DSV4_HC_POST:
-            case SN_OP_TOP_K_MASK: {
-                split_state = handle_generic(src_ss, /*scalar_only =*/ true);
             } break;
             case SN_OP_UNARY: {
                 split_state = handle_generic(src_ss, /*scalar_only =*/ false);
@@ -1353,6 +1336,7 @@ static enum sn_status sn_backend_meta_buffer_init_tensor_impl(sn_backend_meta_si
             sn_backend_buffer_init_tensor(init_buf, t_ij);
         } else {
             t_ij->extra = tensor->extra;
+            t_ij->expert_table = tensor->expert_table;
         }
 
         for (int i = 0; i < SN_MAX_SRC; i++) {

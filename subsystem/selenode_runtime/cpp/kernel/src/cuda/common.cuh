@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "selenode_kernel.h"
 #include "impl.h"
@@ -1565,6 +1565,9 @@ struct sn_cuda_mm_fusion_args_device {
     const void * shared_gate = nullptr;
     float * shared_dst = nullptr;
     uint32_t shared_stride_col_dst = 0;
+    // 每个 routed 专家的设备地址表；非空时 vx/vgate 是专家内基址而非整个三维张量。
+    const void * const * expert_ptrs = nullptr;
+    const void * const * gate_expert_ptrs = nullptr;
 };
 
 struct sn_cuda_kernel_launch_params {

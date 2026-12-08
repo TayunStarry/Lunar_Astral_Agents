@@ -6,7 +6,7 @@
 // 输出 token id 与旧运行时逐位一致。
 #pragma once
 
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 
 #include <cstdint>
 #include <memory>

@@ -1,12 +1,12 @@
-#include "selenode/model/qwen3.h"
+#include "model/qwen3.h"
 
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/foundation/graph.h"
-#include "selenode/foundation/mask.h"
-#include "selenode/model/kv_snapshot.h"
-#include "selenode/model/runtime_types.h"
-#include "selenode/model/sampling.h"
-#include "selenode/operator/ops.h"
+#include "foundation/gguf_file.h"
+#include "foundation/graph.h"
+#include "foundation/mask.h"
+#include "model/kv_snapshot.h"
+#include "model/runtime_types.h"
+#include "model/sampling.h"
+#include "operator/ops.h"
 
 #include <algorithm>
 #include <chrono>

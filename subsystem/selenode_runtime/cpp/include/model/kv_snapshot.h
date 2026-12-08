@@ -5,7 +5,7 @@
 // engine/memory。快照按字节上限做 LRU 淘汰。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
+#include "channel/text_channel.h"
 
 #include <cstdint>
 #include <mutex>
@@ -17,7 +17,12 @@ namespace selenode::model {
 
 struct KvSnapshot {
     std::vector<int32_t> tokens;  // 快照覆盖的完整上下文 token
-    std::vector<uint8_t> state;   // 各层 K/V 缓存的原始字节
+    std::vector<uint8_t> state;   // 各层 K/V 与递归状态的原始字节
+    // 状态在外部文件里时非空（qwen4 引擎的会话文件：序列化、校验与流式 K/V 都在引擎内完成）。
+    // 这种快照 state 为空、不计入字节预算，生命周期（保留/淘汰/删除文件）仍由本表统一管理。
+    std::string external_path;
+    // tokens 末位对应的 logits；为空表示全量命中后需要重新计算末位。
+    std::vector<float> last_logits;
     // 媒体块指纹：带图请求的 token 序列无法区分图片内容，只有指纹一致才能复用。
     uint64_t media_hash = 0;
     uint64_t last_used = 0;

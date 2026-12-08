@@ -56,6 +56,19 @@ struct LoadConfig {
     std::string backend = "cpu";  // cpu / cuda / auto
     int n_ctx = 4096;
     int n_gpu_layers = 0;
+    // 前 n_cpu_moe 层的 MoE 专家权重固定留在 CPU；稠密权重仍按 n_gpu_layers 放置。
+    // 对应 llama.cpp 的 --n-cpu-moe，用于显存只能容纳注意力/共享专家、放不下整个专家池的模型。
+    int n_cpu_moe = 0;
+    // STRP 专家热缓存：expert_cache 为热 pair 槽位上限，-1 按 profile/预算自动，0 关闭。
+    std::string expert_profile;
+    // 拆分出去的权重文件：专家池 / Engram 大表 / MTP 块各自成文件，
+    // 装载时作为额外张量来源并入同一张量表，放置与映射策略按文件决定。
+    std::string experts_path;
+    std::string engram_path;
+    std::string mtp_path;
+    int expert_cache = 0;
+    // 额外 VRAM 预算（MiB）；0 表示在 KV/工作区分配后自动使用剩余显存。
+    int expert_vram_mb = 0;
     bool flash_attn = false;
     std::string kv_k = "f16";
     std::string kv_v = "f16";
@@ -68,11 +81,26 @@ struct LoadConfig {
     int spec_draft_max = 0;
     int kv_prefix_cache_mb = 0;
     bool no_page_cache = false;
-    // 是否允许把主机权重的算子提升到 GPU。-1 自动：混合放置的 Qwen4Exp 关闭，
-    // 避免大批量 prefill 反复通过 PCIe 复制整块 CPU 权重；0 关闭，1 开启。
-    int op_offload = -1;
     // 模型级采样默认值（models.yaml 的 sampling 段）；请求里没写的字段用它。
     SamplingConfig sampling;
+    // qwen4exp 引擎（qwen4 的唯一实现，编进本库，源码在 cpp/kernel/src/qwen4 与 cpp/operator/src/qwen4）：
+    // pack 非空时生成由引擎承载，本库只用主干 GGUF 的元数据做模板与分词。
+    std::string pack;
+    std::string ple;
+    // Engram（PLE）表的驻留方式：ssd 按需从磁盘读（默认，不占 RAM/VRAM）、mmap 映射、
+    // ram 读进内存并锁页；row_cache 是行缓存条数，0 表示沿用引擎默认。
+    std::string engram_placement = "ssd";
+    int engram_row_cache = 0;
+    // `auto` 表示把该开关下发给引擎；空表示沿用引擎默认。
+    std::string expert_cache_mode = "auto";
+    std::string prefill_mode = "auto";
+    // 投机窗口宽度；0 表示不下发，沿用引擎默认。
+    int spec_window = 0;
+    // KV 快照目录：按智能体标识（cache_key）每个 key 一个会话文件；空表示不落盘。
+    // 落盘只是快照的载体，保留/淘汰/删除都由 kv_snapshot_registry 统一管理。
+    std::string kv_snapshot_dir;
+    // 快照目录的总预算（MiB）：超出时按最旧优先删除；0 表示不限制。
+    int kv_snapshot_total_mb = 4096;
 };
 
 // 图像块在词表中的边界：“开始标记 + n_tokens 个占位 token + 结束标记”。
@@ -163,6 +191,10 @@ public:
     // 聊天回合结束标记（如 <turn|>，无则返回 -1）。
     // 只对带聊天模板的对话生成生效，原始 token 补全不追加该停止条件。
     virtual int32_t eot_token() const { return -1; }
+
+    // 上下文只能按「纯追加」复用：混合 / 线性注意力架构的会话状态无法回退到任意
+    // 前缀，提示词必须严格延长上一轮已生成的 token 序列，调用方据此决定历史装配方式。
+    virtual bool append_only_context() const { return false; }
 
     // 视觉输入：模型未装载 mmproj 时返回 false。
     virtual bool supports_vision() const { return false; }

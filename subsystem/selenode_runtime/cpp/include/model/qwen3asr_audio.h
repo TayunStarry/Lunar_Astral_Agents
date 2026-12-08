@@ -5,10 +5,10 @@
 // → MLP 投影到文本维度。每个 800 帧（8 秒）窗口独立前向，长音频按窗口拼接。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "channel/text_channel.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <cstdint>
 #include <memory>

@@ -1,4 +1,4 @@
-#include "selenode/foundation/tensor.h"
+#include "foundation/tensor.h"
 
 namespace selenode {
 

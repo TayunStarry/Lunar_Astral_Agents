@@ -3,7 +3,7 @@
 // 用例：
 //   1) token_embd.weight 使用 Q3_K（不在白名单）→ 装载失败，错误信息包含张量名与实际类型；
 //   2) 同样结构换成 F16（在白名单）→ 不再报类型错误，而是继续走到缺张量检查。
-#include "selenode/model/qwen3.h"
+#include "model/qwen3.h"
 
 #include "selenode_kernel.h"
 

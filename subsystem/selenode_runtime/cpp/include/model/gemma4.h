@@ -5,14 +5,14 @@
 // v_proj 时直接用 k 投影归一化后作为 V。只通过 foundation/operator 组图。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
-#include "selenode/model/bpe_tokenizer.h"
-#include "selenode/model/chat_template.h"
-#include "selenode/model/gemma4_vision.h"
-#include "selenode/model/kv_snapshot.h"
+#include "channel/text_channel.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
+#include "model/bpe_tokenizer.h"
+#include "model/chat_template.h"
+#include "model/gemma4_vision.h"
+#include "model/kv_snapshot.h"
 
 #include <cstdint>
 #include <memory>

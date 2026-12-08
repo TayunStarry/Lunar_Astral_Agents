@@ -1,11 +1,13 @@
-#include "selenode/model/model_factory.h"
+#include "model/model_factory.h"
 
-#include "selenode/foundation/gguf_file.h"
-#include "selenode/model/gemma4.h"
-#include "selenode/model/qwen3.h"
-#include "selenode/model/qwen35.h"
-#include "selenode/model/qwen3vl.h"
-#include "selenode/model/qwen4exp.h"
+#include "foundation/gguf_file.h"
+#include "model/gemma4.h"
+#include "model/qwen3.h"
+#include "model/qwen35.h"
+#include "model/qwen3vl.h"
+#include "model/qwen4exp.h"
+
+#include <cstdio>
 
 namespace selenode::model {
 
@@ -25,7 +27,7 @@ std::unique_ptr<channel::TextChannel> create_text_channel(const std::string& mod
         return std::make_unique<Qwen35Model>();
     }
     if (arch == "qwen4exp") {
-        return std::make_unique<Qwen4ExpModel>();
+        return std::make_unique<Qwen4ExpChannel>();
     }
     if (arch == "gemma4") {
         return std::make_unique<Gemma4Model>();

@@ -1,9 +1,10 @@
-#include "mmvq.cuh"
+﻿#include "mmvq.cuh"
 #include "quantize.cuh"
 #include "unary.cuh"
 #include "vecdotq.cuh"
 
 #include <cstdint>
+#include <cstdlib>
 #include <type_traits>
 
 // only enabled on DGX Spark, where it is a gain on every type below. On the higher-bandwidth parts the kernel
@@ -624,6 +625,8 @@ static constexpr __host__ __device__ int calc_nwarps(sn_type type, int ncols_dst
 }
 
 // Low bit types load few weight bytes per thread, a second row per block shares the q8_1 loads and adds memory parallelism.
+// 实测（RTX 4070 / Ada，GENERIC 表）：Q8_0 与 Q4_K 给到 2 行反而慢 17%（256 token: 31.0 → 25.6 tok/s），
+// 稠密与专家权重维持单行；行并行度只对低位宽类型有益，与下面的表一致。
 static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(sn_type type) {
     switch (type) {
         case SN_TYPE_Q1_0:
@@ -818,7 +821,12 @@ static __global__ void mul_mat_vec_q(
     float tmp_gate[ncols_dst][rows_per_cuda_block] = {{0.0f}};
 
     const block_q8_1 * y = ((const block_q8_1 *) vy) + sample_y*stride_sample_y + channel_y*stride_channel_y;
-    const int kbx_offset = sample_x*stride_sample_x + channel_x*stride_channel_x + row0*stride_row_x;
+    int kbx_offset = sample_x*stride_sample_x + channel_x*stride_channel_x + row0*stride_row_x;
+    if (!shared_expert && fusion.expert_ptrs != nullptr) {
+        // 专家指针表已经定位到 (layer, expert)：只保留专家内部的行偏移。
+        vx = fusion.expert_ptrs[channel_x];
+        kbx_offset = sample_x*stride_sample_x + row0*stride_row_x;
+    }
 
     for (int kbx = tid / (qi/vdr); kbx < blocks_per_row_x; kbx += blocks_per_iter) {
         const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
@@ -1051,7 +1059,12 @@ static __global__ void mul_mat_vec_q_moe(
     const uint32_t channel_y = fastmodulo(channel_dst, nchannels_y);
 
     const block_q8_1 * y = ((const block_q8_1 *) vy) + channel_y*stride_channel_y + token_idx*stride_col_y;
-    const int kbx_offset  = channel_x*stride_channel_x + row0*stride_row_x;
+    int kbx_offset  = channel_x*stride_channel_x + row0*stride_row_x;
+    if (!shared_expert && fusion.expert_ptrs != nullptr) {
+        // 专家指针表已经定位到 (layer, expert)：只保留专家内部的行偏移。
+        vx = fusion.expert_ptrs[channel_x];
+        kbx_offset = row0*stride_row_x;
+    }
 
     // partial sum for each thread
     float tmp[c_rows_per_block] = {0.0f};
@@ -1650,6 +1663,19 @@ void sn_cuda_mul_mat_vec_q(
         fusion_local.glu_limit = fusion->glu_limit;
     }
 
+    if (ids) {
+        fusion_local.expert_ptrs = static_cast<const void * const *>(src0->expert_table);
+        if (fusion_local.expert_ptrs != nullptr) {
+            SN_ASSERT(src0->ne[2] > 0);
+            SN_ASSERT(fusion == nullptr || fusion->gate == nullptr ||
+                      fusion->gate->expert_table != nullptr);
+            if (fusion != nullptr && fusion->gate != nullptr) {
+                fusion_local.gate_expert_ptrs =
+                    static_cast<const void * const *>(fusion->gate->expert_table);
+            }
+        }
+    }
+
     // If src0 is a temporary compute buffer, clear any potential padding.
     if (sn_backend_buffer_get_usage(src0->buffer) == SN_BACKEND_BUFFER_USAGE_COMPUTE) {
         const size_t size_data  = sn_nbytes(src0);
@@ -1728,4 +1754,549 @@ void sn_cuda_op_mul_mat_vec_q(
         1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, stream);
 
     SN_UNUSED_VARS(src1, dst, src1_ddf_i, src1_ncols, src1_padded_row_size);
+}
+
+// ---- Whole-layer MoE fusion op (SN_OP_MOE_FWD) ----
+// One MoE layer used to take 10+ ops (two mul_mat_id, silu, mul, down, weight mul,
+// 8 view/add). Here it is two kernels:
+//   K1: act[t][e][row] = w_e * silu(gate_e . x) * (up_e . x)
+//   K2: out[t][row] = sum_e down_e(row) . act[t][e]
+// Each weight is streamed once per forward; the activation stays in a device scratch.
+// Activations are quantized to q8_1 in-block (same d = amax/127 convention as
+// quantize_q8_1) and the row dot reuses the mmvq vec_dot, so the numerics match the
+// per-op path and only the summation order differs.
+static __device__ __forceinline__ void moe_q8_1_row(const float * SN_CUDA_RESTRICT x,
+                                                    block_q8_1 * SN_CUDA_RESTRICT out, int nqb) {
+    const int lane = threadIdx.x & 31;
+    for (int b = 0; b < nqb; ++b) {
+        const float xi = x[b*QK8_1 + lane];
+        float amax = fabsf(xi);
+        amax = warp_reduce_max<QK8_1>(amax);
+        const float d = amax / 127.0f;
+        const int8_t q = amax == 0.0f ? 0 : static_cast<int8_t>(roundf(xi / d));
+        const int sum = warp_reduce_sum<QK8_1>(static_cast<int>(q));
+        out[b].qs[lane] = q;
+        if (lane == 0) {
+            out[b].ds = make_half2(d, d * static_cast<float>(sum));
+        }
+    }
+}
+
+// 一整行权重按 16 B 粒度铺进共享内存：冷专家在 mapped-host 上，4 B 分散读会把
+// PCIe 请求数放大 4~8 倍，合并成 128 位载入后请求数降到最小。
+static __device__ __forceinline__ void moe_stage_row(char * dst, const char * src,
+                                                     int row_bytes, int lane) {
+    const int chunks = row_bytes >> 4;
+    const int4 * s = reinterpret_cast<const int4 *>(src);
+    int4       * d = reinterpret_cast<int4 *>(dst);
+    for (int i = lane; i < chunks; i += 32) {
+        d[i] = s[i];
+    }
+}
+
+template <sn_type type, int WPB, int T, bool STAGED>
+__launch_bounds__(32*WPB)
+static __global__ void
+moe_gu_kernel(const void * gate_tab, const void * up_tab,
+              const float * x_ptr, const int32_t * ids_ptr,
+              const float * w_ptr, float * act_ptr,
+              const void * sh_gate, const void * sh_up, const void * sh_gate_inp,
+              const int K, const int n_ff, const int n_used, const int n_ff_sh) {
+    const float   * SN_CUDA_RESTRICT x   = x_ptr;
+    const int32_t * SN_CUDA_RESTRICT ids = ids_ptr;
+    const float   * SN_CUDA_RESTRICT w   = w_ptr;
+    float         * SN_CUDA_RESTRICT act = act_ptr;
+
+    constexpr int qk     = sn_cuda_type_traits<type>::qk;
+    constexpr int qi     = sn_cuda_type_traits<type>::qi;
+    constexpr int vdr    = get_vdr_mmvq(type);
+    constexpr int qi_vdr = qi / vdr;
+    constexpr int per_iter = 32 / qi_vdr;
+    constexpr int kqb    = qk / QK8_1;
+    constexpr int bs     = sn_cuda_type_traits<type>::bs;
+
+    const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
+    const int e    = blockIdx.y;
+    // grid.y == n_used 时为共享专家槽位：权重是稠密张量，行数按它自己的 n_ff_sh。
+    const bool sh_slot = sh_gate != nullptr && e == n_used;
+    const int  n_rows  = sh_slot ? n_ff_sh : n_ff;
+
+    // ids / w are laid out [n_used, T]: each token has its own experts and weights.
+    const void * const * gtab = reinterpret_cast<const void * const *>(gate_tab);
+    const void * const * utab = reinterpret_cast<const void * const *>(up_tab);
+    const void * g[T];
+    const void * u[T];
+    float        we[T];
+#pragma unroll
+    for (int t = 0; t < T; ++t) {
+        if (sh_slot) {
+            g[t]  = sh_gate;
+            u[t]  = sh_up;
+            we[t] = 1.0f;
+        } else {
+            const int slot = t*n_used + e;
+            const int id   = ids[slot];
+            g[t]  = gtab[id];
+            u[t]  = utab[id];
+            we[t] = w[slot];
+        }
+    }
+
+    const int nblk = K / qk;
+    const int nqb  = K / QK8_1;
+    const int row_bytes = nblk * bs;
+    float * shact = act + static_cast<size_t>(T)*n_used*n_ff;
+    // 共享专家的激活不按路由权重缩放，但保留 [t][row] 的布局。
+    float * out_act = sh_slot ? shact : act;
+
+    extern __shared__ char smem[];
+    block_q8_1 * xq = reinterpret_cast<block_q8_1 *>(smem);
+    for (int t = warp; t < T; t += WPB) {
+        moe_q8_1_row(x + static_cast<size_t>(t)*K, xq + static_cast<size_t>(t)*nqb, nqb);
+    }
+    __syncthreads();
+
+    if (sh_slot && blockIdx.x == 0) {
+        // 门控：sigmoid(gate_inp · x)，每个 token 交给一个 warp，结果挂在激活区尾部。
+        float * sg = shact + static_cast<size_t>(T)*n_ff_sh;
+        const vec_dot_q_cuda_t vd = get_vec_dot_q_cuda(type);
+        const int kqsd = vdr * (lane % qi_vdr);
+        for (int t = warp; t < T; t += WPB) {
+            float s = 0.0f;
+            for (int kb = lane / qi_vdr; kb < nblk; kb += per_iter) {
+                s += vd(sh_gate_inp, xq + static_cast<size_t>(t)*nqb + kb*kqb, kb, kqsd);
+            }
+            s = warp_reduce_sum<32>(s);
+            if (lane == 0) {
+                sg[t] = 1.0f / (1.0f + expf(-s));
+            }
+        }
+    }
+
+    char * stage = nullptr;
+    if constexpr (STAGED) {
+        const size_t xq_bytes = static_cast<size_t>(T)*nqb*sizeof(block_q8_1);
+        stage = smem + ((xq_bytes + 15) & ~static_cast<size_t>(15)) +
+                static_cast<size_t>(warp)*T*2*row_bytes;
+    }
+
+    constexpr vec_dot_q_cuda_t vec_dot_q_cuda = get_vec_dot_q_cuda(type);
+    const int kqs = vdr * (lane % qi_vdr);
+
+    for (int row = blockIdx.x*WPB + warp; row < n_rows; row += gridDim.x*WPB) {
+        float ga[T];
+        float ua[T];
+#pragma unroll
+        for (int t = 0; t < T; ++t) {
+            ga[t] = 0.0f;
+            ua[t] = 0.0f;
+        }
+        if constexpr (STAGED) {
+            char * sg_stage = stage;
+            char * su_stage = stage + static_cast<size_t>(T)*row_bytes;
+#pragma unroll
+            for (int t = 0; t < T; ++t) {
+                moe_stage_row(sg_stage + static_cast<size_t>(t)*row_bytes,
+                              static_cast<const char *>(g[t]) + static_cast<size_t>(row)*row_bytes,
+                              row_bytes, lane);
+                moe_stage_row(su_stage + static_cast<size_t>(t)*row_bytes,
+                              static_cast<const char *>(u[t]) + static_cast<size_t>(row)*row_bytes,
+                              row_bytes, lane);
+            }
+            __syncwarp();
+            for (int kb = lane / qi_vdr; kb < nblk; kb += per_iter) {
+                const int kby = kb*kqb;
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const block_q8_1 * y = xq + static_cast<size_t>(t)*nqb + kby;
+                    ga[t] += vec_dot_q_cuda(sg_stage + static_cast<size_t>(t)*row_bytes, y, kb, kqs);
+                    ua[t] += vec_dot_q_cuda(su_stage + static_cast<size_t>(t)*row_bytes, y, kb, kqs);
+                }
+            }
+        } else {
+            for (int kb = lane / qi_vdr; kb < nblk; kb += per_iter) {
+                const int kbi = row*nblk + kb;
+                const int kby = kb*kqb;
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const block_q8_1 * y = xq + static_cast<size_t>(t)*nqb + kby;
+                    ga[t] += vec_dot_q_cuda(g[t], y, kbi, kqs);
+                    ua[t] += vec_dot_q_cuda(u[t], y, kbi, kqs);
+                }
+            }
+        }
+#pragma unroll
+        for (int t = 0; t < T; ++t) {
+            const float gv = warp_reduce_sum<32>(ga[t]);
+            const float uv = warp_reduce_sum<32>(ua[t]);
+            if (lane == 0) {
+                const float v = (gv / (1.0f + expf(-gv))) * uv;
+                if (sh_slot) {
+                    out_act[static_cast<size_t>(t)*n_ff_sh + row] = v;
+                } else {
+                    out_act[(static_cast<size_t>(t)*n_used + e)*n_ff + row] = we[t] * v;
+                }
+            }
+        }
+    }
+}
+
+template <sn_type type, int WPB, int T, bool STAGED>
+__launch_bounds__(32*WPB)
+static __global__ void
+moe_dn_kernel(const void * down_tab,
+              const float * act_ptr, const int32_t * ids_ptr,
+              float * out_ptr,
+              const void * sh_down,
+              const int n_ff, const int n_embd, const int n_used, const int n_ff_sh) {
+    const float   * SN_CUDA_RESTRICT act = act_ptr;
+    const int32_t * SN_CUDA_RESTRICT ids = ids_ptr;
+    float         * SN_CUDA_RESTRICT out = out_ptr;
+
+    constexpr int qk     = sn_cuda_type_traits<type>::qk;
+    constexpr int qi     = sn_cuda_type_traits<type>::qi;
+    constexpr int vdr    = get_vdr_mmvq(type);
+    constexpr int qi_vdr = qi / vdr;
+    constexpr int per_iter = 32 / qi_vdr;
+    constexpr int kqb    = qk / QK8_1;
+    constexpr int bs     = sn_cuda_type_traits<type>::bs;
+
+    const int lane = threadIdx.x & 31;
+    const int warp = threadIdx.x >> 5;
+
+    const bool has_sh  = sh_down != nullptr;
+    const int  nblk    = n_ff / qk;
+    const int  nqb     = n_ff / QK8_1;
+    const int  row_dn  = nblk * bs;
+    const int  nblk_sh = has_sh ? n_ff_sh / qk : 0;
+    const int  nqb_sh  = has_sh ? n_ff_sh / QK8_1 : 0;
+    const int  row_sh  = nblk_sh * bs;
+
+    const float * shact = act + static_cast<size_t>(T)*n_used*n_ff;
+    const float * sg    = shact + static_cast<size_t>(T)*n_ff_sh;
+
+    extern __shared__ char smem[];
+    const size_t aq_bytes    = static_cast<size_t>(T)*n_used*nqb*sizeof(block_q8_1);
+    const size_t aq_sh_bytes = static_cast<size_t>(T)*nqb_sh*sizeof(block_q8_1);
+    block_q8_1 * aq    = reinterpret_cast<block_q8_1 *>(smem);
+    block_q8_1 * aq_sh = reinterpret_cast<block_q8_1 *>(smem + aq_bytes);
+    for (int v = warp; v < T*n_used; v += WPB) {
+        moe_q8_1_row(act + static_cast<size_t>(v)*n_ff, aq + static_cast<size_t>(v)*nqb, nqb);
+    }
+    if (has_sh) {
+        for (int t = warp; t < T; t += WPB) {
+            moe_q8_1_row(shact + static_cast<size_t>(t)*n_ff_sh,
+                         aq_sh + static_cast<size_t>(t)*nqb_sh, nqb_sh);
+        }
+    }
+    __syncthreads();
+
+    char * stage    = nullptr;
+    char * stage_sh = nullptr;
+    if constexpr (STAGED) {
+        char * base = smem + ((aq_bytes + aq_sh_bytes + 15) & ~static_cast<size_t>(15));
+        stage = base + static_cast<size_t>(warp)*T*n_used*row_dn;
+        if (has_sh) {
+            stage_sh = base + static_cast<size_t>(WPB)*T*n_used*row_dn +
+                       static_cast<size_t>(warp)*T*row_sh;
+        }
+    }
+
+    constexpr vec_dot_q_cuda_t vec_dot_q_cuda = get_vec_dot_q_cuda(type);
+    const int kqs = vdr * (lane % qi_vdr);
+    const void * const * dtab = reinterpret_cast<const void * const *>(down_tab);
+
+    // 各专家用同一套 lane→block 划分，所以按 token 线性累加后只需一次 warp 归约。
+    for (int row = blockIdx.x*WPB + warp; row < n_embd; row += gridDim.x*WPB) {
+        float part[T];
+        float part_sh[T];
+#pragma unroll
+        for (int t = 0; t < T; ++t) {
+            part[t] = 0.0f;
+            part_sh[t] = 0.0f;
+        }
+        if constexpr (STAGED) {
+            // 本行需要的 n_used*T 条专家行一次铺满：8 条独立流一起发，PCIe 延迟被摊掉。
+            for (int e = 0; e < n_used; ++e) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const int slot = t*n_used + e;
+                    moe_stage_row(stage + static_cast<size_t>(slot)*row_dn,
+                                  static_cast<const char *>(dtab[ids[slot]]) +
+                                      static_cast<size_t>(row)*row_dn,
+                                  row_dn, lane);
+                }
+            }
+            if (has_sh) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    moe_stage_row(stage_sh + static_cast<size_t>(t)*row_sh,
+                                  static_cast<const char *>(sh_down) +
+                                      static_cast<size_t>(row)*row_sh,
+                                  row_sh, lane);
+                }
+            }
+            __syncwarp();
+            for (int e = 0; e < n_used; ++e) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const int slot = t*n_used + e;
+                    const block_q8_1 * y = aq + static_cast<size_t>(slot)*nqb;
+                    const char * d = stage + static_cast<size_t>(slot)*row_dn;
+                    for (int kb = lane / qi_vdr; kb < nblk; kb += per_iter) {
+                        part[t] += vec_dot_q_cuda(d, y + kb*kqb, kb, kqs);
+                    }
+                }
+            }
+            if (has_sh) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const block_q8_1 * y = aq_sh + static_cast<size_t>(t)*nqb_sh;
+                    const char * d = stage_sh + static_cast<size_t>(t)*row_sh;
+                    for (int kb = lane / qi_vdr; kb < nblk_sh; kb += per_iter) {
+                        part_sh[t] += vec_dot_q_cuda(d, y + kb*kqb, kb, kqs);
+                    }
+                }
+            }
+        } else {
+            for (int e = 0; e < n_used; ++e) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const int slot = t*n_used + e;
+                    const void * d = dtab[ids[slot]];
+                    const block_q8_1 * y = aq + static_cast<size_t>(slot)*nqb;
+                    for (int kb = lane / qi_vdr; kb < nblk; kb += per_iter) {
+                        part[t] += vec_dot_q_cuda(d, y + kb*kqb, row*nblk + kb, kqs);
+                    }
+                }
+            }
+            if (has_sh) {
+#pragma unroll
+                for (int t = 0; t < T; ++t) {
+                    const block_q8_1 * y = aq_sh + static_cast<size_t>(t)*nqb_sh;
+                    for (int kb = lane / qi_vdr; kb < nblk_sh; kb += per_iter) {
+                        part_sh[t] += vec_dot_q_cuda(sh_down, y + kb*kqb, row*nblk_sh + kb, kqs);
+                    }
+                }
+            }
+        }
+#pragma unroll
+        for (int t = 0; t < T; ++t) {
+            float v = warp_reduce_sum<32>(part[t]);
+            if (has_sh) {
+                v += warp_reduce_sum<32>(part_sh[t]) * sg[t];
+            }
+            if (lane == 0) {
+                out[static_cast<size_t>(t)*n_embd + row] = v;
+            }
+        }
+    }
+}
+
+template <sn_type type, int T, bool STAGED>
+static bool moe_fwd_run(const sn_tensor * dst, cudaStream_t stream,
+                        int K, int n_ff, int n_embd, int n_used) {
+    const sn_tensor * gate = dst->src[0];
+    const sn_tensor * up   = dst->src[1];
+    const sn_tensor * down = dst->src[2];
+    const sn_tensor * x    = dst->src[3];
+    const sn_tensor * ids  = dst->src[4];
+    const sn_tensor * w    = dst->src[5];
+    const sn_tensor * actt = dst->src[6];
+
+    constexpr int kGuWpb = 4;
+    constexpr int kDnWpb = 4;
+    const sn_tensor * sh_gate     = dst->src[7];
+    const sn_tensor * sh_up       = dst->src[8];
+    const sn_tensor * sh_down     = dst->src[9];
+    const sn_tensor * sh_gate_inp = dst->src[10];
+    const bool has_sh = sh_gate != nullptr;
+    const int n_ff_sh = has_sh ? static_cast<int>(sh_gate->ne[1]) : 0;
+
+    const int qk = sn_blck_size(type);
+    const int bs = sn_type_size(type);
+    const size_t row_gu = static_cast<size_t>(K / qk) * static_cast<size_t>(bs);
+    const size_t row_dn = static_cast<size_t>(n_ff / qk) * static_cast<size_t>(bs);
+    const size_t row_sh = static_cast<size_t>(n_ff_sh / qk) * static_cast<size_t>(bs);
+    const size_t xq_bytes = static_cast<size_t>(T) * (K / QK8_1) * sizeof(block_q8_1);
+    const size_t aq_bytes = static_cast<size_t>(T) * n_used * (n_ff / QK8_1) * sizeof(block_q8_1);
+    const size_t aq_sh_bytes = static_cast<size_t>(T) * (n_ff_sh / QK8_1) * sizeof(block_q8_1);
+    const auto align16 = [](size_t v) { return (v + 15) & ~static_cast<size_t>(15); };
+
+    const size_t smem_gu = STAGED
+        ? align16(xq_bytes) + static_cast<size_t>(kGuWpb) * T * 2 * row_gu
+        : xq_bytes;
+    const size_t smem_dn = STAGED
+        ? align16(aq_bytes + aq_sh_bytes) + static_cast<size_t>(kDnWpb) * T * n_used * row_dn +
+              static_cast<size_t>(kDnWpb) * T * row_sh
+        : aq_bytes + aq_sh_bytes;
+
+    // 超过 48 KB 的动态共享内存需要逐内核显式申请；按层只做一次。
+    static size_t gu_smem_set = 0;
+    static size_t dn_smem_set = 0;
+    if (smem_gu > 48*1024 && smem_gu > gu_smem_set) {
+        CUDA_CHECK(cudaFuncSetAttribute(moe_gu_kernel<type, kGuWpb, T, STAGED>,
+                                        cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                        static_cast<int>(smem_gu)));
+        gu_smem_set = smem_gu;
+    }
+    if (smem_dn > 48*1024 && smem_dn > dn_smem_set) {
+        CUDA_CHECK(cudaFuncSetAttribute(moe_dn_kernel<type, kDnWpb, T, STAGED>,
+                                        cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                        static_cast<int>(smem_dn)));
+        dn_smem_set = smem_dn;
+    }
+
+    const int n_rows_max = n_ff > n_ff_sh ? n_ff : n_ff_sh;
+    const int gu_grid_x = (n_rows_max + kGuWpb - 1) / kGuWpb;
+    moe_gu_kernel<type, kGuWpb, T, STAGED>
+        <<<dim3(gu_grid_x, n_used + (has_sh ? 1 : 0)), 32*kGuWpb, smem_gu, stream>>>(
+        static_cast<const void *>(gate->expert_table),
+        static_cast<const void *>(up->expert_table),
+        static_cast<const float *>(x->data), static_cast<const int32_t *>(ids->data),
+        static_cast<const float *>(w->data), static_cast<float *>(actt->data),
+        has_sh ? sh_gate->data : nullptr,
+        has_sh ? sh_up->data : nullptr,
+        has_sh ? sh_gate_inp->data : nullptr,
+        K, n_ff, n_used, n_ff_sh);
+
+    const int dn_blocks = (n_embd + kDnWpb - 1) / kDnWpb;
+    moe_dn_kernel<type, kDnWpb, T, STAGED><<<dn_blocks, 32*kDnWpb, smem_dn, stream>>>(
+        static_cast<const void *>(down->expert_table),
+        static_cast<const float *>(actt->data), static_cast<const int32_t *>(ids->data),
+        static_cast<float *>(dst->data),
+        has_sh ? sh_down->data : nullptr,
+        n_ff, n_embd, n_used, n_ff_sh);
+    return true;
+}
+
+template <sn_type type, int T>
+static bool moe_fwd_launch_t(const sn_tensor * dst, cudaStream_t stream) {
+    const int K      = static_cast<int>(dst->src[3]->ne[0]);
+    const int n_ff   = static_cast<int>(dst->src[0]->ne[1]);
+    const int n_embd = static_cast<int>(dst->src[2]->ne[1]);
+    const int n_used = static_cast<int>(dst->src[4]->ne[0]);
+    const int n_ff_sh = dst->src[7] != nullptr ? static_cast<int>(dst->src[7]->ne[1]) : 0;
+    if (n_used <= 0) {
+        return false;
+    }
+
+    const int qk = sn_blck_size(type);
+    const int bs = sn_type_size(type);
+    const size_t row_gu = static_cast<size_t>(K / qk) * static_cast<size_t>(bs);
+    const size_t row_dn = static_cast<size_t>(n_ff / qk) * static_cast<size_t>(bs);
+    const size_t row_sh = static_cast<size_t>(n_ff_sh / qk) * static_cast<size_t>(bs);
+    const size_t xq_bytes = static_cast<size_t>(T) * (K / QK8_1) * sizeof(block_q8_1);
+    const size_t aq_bytes = static_cast<size_t>(T) * n_used * (n_ff / QK8_1) * sizeof(block_q8_1);
+    const size_t aq_sh_bytes = static_cast<size_t>(T) * (n_ff_sh / QK8_1) * sizeof(block_q8_1);
+    const size_t need = xq_bytes + aq_bytes + aq_sh_bytes +
+        static_cast<size_t>(4) * T * 2 * row_gu +
+        static_cast<size_t>(4) * T * n_used * row_dn +
+        static_cast<size_t>(4) * T * row_sh;
+
+    // 只有整行都是 16 B 整数倍时才能做合并载入；共享内存装不下就退回逐块读。
+    // SN_MOE_STAGE=0 可关掉合并载入，用于和逐块读做同进程 A/B。
+    static const bool stage_enabled = [] {
+        const char * v = std::getenv("SN_MOE_STAGE");
+        return v == nullptr || std::atoi(v) != 0;
+    }();
+    const bool staged = stage_enabled && row_gu % 16 == 0 && row_dn % 16 == 0 &&
+                        row_sh % 16 == 0 && need <= (96u << 10);
+    if (staged) {
+        return moe_fwd_run<type, T, true>(dst, stream, K, n_ff, n_embd, n_used);
+    }
+    return moe_fwd_run<type, T, false>(dst, stream, K, n_ff, n_embd, n_used);
+}
+
+template <sn_type type>
+static bool moe_fwd_launch(const sn_tensor * dst, cudaStream_t stream) {
+    switch (static_cast<int>(dst->src[3]->ne[1])) {
+        case 1: return moe_fwd_launch_t<type, 1>(dst, stream);
+        case 2: return moe_fwd_launch_t<type, 2>(dst, stream);
+        case 3: return moe_fwd_launch_t<type, 3>(dst, stream);
+        case 4: return moe_fwd_launch_t<type, 4>(dst, stream);
+        default: break;
+    }
+    return false;
+}
+
+bool sn_cuda_moe_fwd_supported(const sn_tensor * dst) {
+    const sn_tensor * gate = dst->src[0];
+    const sn_tensor * up   = dst->src[1];
+    const sn_tensor * down = dst->src[2];
+    const sn_tensor * x    = dst->src[3];
+    const sn_tensor * ids  = dst->src[4];
+    const sn_tensor * w    = dst->src[5];
+    if (gate == nullptr || up == nullptr || down == nullptr || x == nullptr || ids == nullptr ||
+        w == nullptr || dst->src[6] == nullptr) {
+        return false;
+    }
+    if (x->type != SN_TYPE_F32 || dst->type != SN_TYPE_F32 || ids->type != SN_TYPE_I32 ||
+        w->type != SN_TYPE_F32) {
+        return false;
+    }
+    if (gate->expert_table == nullptr || up->expert_table == nullptr ||
+        down->expert_table == nullptr) {
+        return false;
+    }
+    if (gate->type != up->type || gate->type != down->type) {
+        return false;
+    }
+    const int64_t T = x->ne[1];
+    if (T <= 0 || T > 4) {
+        return false;
+    }
+    const int64_t blck = sn_blck_size(gate->type);
+    if (x->ne[0] % QK8_1 != 0 || gate->ne[1] % QK8_1 != 0 ||
+        x->ne[0] % blck != 0 || gate->ne[1] % blck != 0) {
+        return false;
+    }
+    // 共享专家与专家权重同类型同分块，才可能走同一套 vec_dot。
+    const sn_tensor * sh_gate = dst->src[7];
+    if (sh_gate != nullptr) {
+        const sn_tensor * sh_up   = dst->src[8];
+        const sn_tensor * sh_down = dst->src[9];
+        const sn_tensor * sh_gate_inp = dst->src[10];
+        if (sh_up == nullptr || sh_down == nullptr || sh_gate_inp == nullptr) {
+            return false;
+        }
+        if (sh_gate->type != gate->type || sh_up->type != gate->type ||
+            sh_down->type != gate->type || sh_gate_inp->type != gate->type) {
+            return false;
+        }
+        if (sh_gate->expert_table != nullptr || sh_down->expert_table != nullptr) {
+            return false;
+        }
+        if (sh_gate->ne[0] != x->ne[0] || sh_up->ne[0] != x->ne[0] ||
+            sh_up->ne[1] != sh_gate->ne[1] || sh_down->ne[0] != sh_gate->ne[1] ||
+            sh_down->ne[1] != x->ne[0] || sh_gate_inp->ne[0] != x->ne[0]) {
+            return false;
+        }
+        if (sh_gate->ne[1] % QK8_1 != 0 || sh_gate->ne[1] % blck != 0) {
+            return false;
+        }
+    }
+    switch (gate->type) {
+        case SN_TYPE_Q8_0:
+        case SN_TYPE_Q4_K:
+        case SN_TYPE_Q5_K:
+        case SN_TYPE_Q6_K:
+            return true;
+        default:
+            return false;
+    }
+}
+
+void sn_cuda_moe_fwd(sn_backend_cuda_context & ctx, sn_tensor * dst) {
+    cudaStream_t stream = ctx.stream();
+    bool launched = false;
+    switch (dst->src[0]->type) {
+        case SN_TYPE_Q8_0: launched = moe_fwd_launch<SN_TYPE_Q8_0>(dst, stream); break;
+        case SN_TYPE_Q4_K: launched = moe_fwd_launch<SN_TYPE_Q4_K>(dst, stream); break;
+        case SN_TYPE_Q5_K: launched = moe_fwd_launch<SN_TYPE_Q5_K>(dst, stream); break;
+        case SN_TYPE_Q6_K: launched = moe_fwd_launch<SN_TYPE_Q6_K>(dst, stream); break;
+        default: break;
+    }
+    SN_ASSERT(launched);
 }

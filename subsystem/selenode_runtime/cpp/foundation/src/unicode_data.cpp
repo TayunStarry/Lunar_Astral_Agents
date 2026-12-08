@@ -1,6 +1,6 @@
 // Unicode 类别区间表（提取自 llama.cpp 的 unicode-data.cpp）。
 // 只保留分词预切分使用的 LETTER / NUMBER 区间与空白码点集合。
-#include "selenode/foundation/unicode.h"
+#include "foundation/unicode.h"
 
 #include <cstdint>
 #include <initializer_list>

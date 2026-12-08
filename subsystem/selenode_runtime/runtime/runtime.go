@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
@@ -28,11 +26,10 @@ const (
 )
 
 var (
-	mu     sync.RWMutex
-	cfg    *hconfig.File
-	lib    *native.Library
-	ortLib *native.Library
-	sched  *scheduler.Scheduler
+	mu   sync.RWMutex
+	cfg  *hconfig.File
+	lib  *native.Library
+	sched *scheduler.Scheduler
 	stopCh chan struct{}
 	// lifecycleMu 串行化 Init / Shutdown：同进程重复 Init→Shutdown→Init 是
 	// 实际会走到的路径（DLL 重载、后端重新探测、模型重新装载）。
@@ -51,23 +48,6 @@ func BackendInfo() string {
 // engineInitConfig 组装 ht_init 配置。媒体层的 ffmpeg 从 PATH 解析，无需外部注入。
 func engineInitConfig() string {
 	return "{}"
-}
-
-// loadOptional 装载一个按能力启用的附属库：文件名缺失、装载失败或能力不匹配时返回 nil。
-func loadOptional(dir, name string, usable func(*native.Library) bool) *native.Library {
-	path := filepath.Join(dir, name)
-	if _, err := os.Stat(path); err != nil {
-		return nil
-	}
-	l, err := native.Load(path)
-	if err != nil {
-		return nil
-	}
-	if l.Init("{}") != nil || !usable(l) {
-		l.Shutdown()
-		return nil
-	}
-	return l
 }
 
 // Init 加载 models.yaml 与原生库，并启动空闲卸载。
@@ -100,24 +80,17 @@ func Init(modelsPath, dllPath string) error {
 	if info, infoErr := lib2.BackendInfo(); infoErr == nil {
 		backendProbe = info
 	}
-	// 全部推理能力（文本 / 图像 / 三套语音 / 音乐 / 对齐）都在主库；
-	// 只有 ONNX Runtime 的 Spleeter 在可选的 selenode_runtime_ort.dll 里。
-	// 侧车缺失时只是人声分离不可用，不影响其余功能。
-	dir := filepath.Dir(dllPath)
-	ortSidecar := loadOptional(dir, "selenode_runtime_ort.dll", (*native.Library).SupportsSeparate)
-	s, err := scheduler.New(f, lib2, ortSidecar)
+	// 文本 / 图像 / 三套语音 / 音乐 / 对齐 / 人声分离全部在主库内，没有第二个运行时侧车。
+	s, err := scheduler.New(f, lib2)
 	if err != nil {
 		lib2.Shutdown()
-		if ortSidecar != nil {
-			ortSidecar.Shutdown()
-		}
 		return err
 	}
 	stop := make(chan struct{})
 	s.StartIdleUnloader(stop)
 
 	mu.Lock()
-	cfg, lib, ortLib, sched, stopCh = f, lib2, ortSidecar, s, stop
+	cfg, lib, sched, stopCh = f, lib2, s, stop
 	backendInfoJSON = backendProbe
 	mu.Unlock()
 	return nil
@@ -162,9 +135,9 @@ func Shutdown() {
 	mu.Lock()
 	stop := stopCh
 	schedulerRef := sched
-	coreLib, sidecar := lib, ortLib
+	coreLib := lib
 	stopCh = nil
-	cfg, lib, ortLib, sched = nil, nil, nil, nil
+	cfg, lib, sched = nil, nil, nil
 	backendInfoJSON = ""
 	mu.Unlock()
 
@@ -176,9 +149,6 @@ func Shutdown() {
 	}
 	if coreLib != nil {
 		coreLib.Shutdown()
-	}
-	if sidecar != nil {
-		sidecar.Shutdown()
 	}
 }
 
@@ -451,11 +421,11 @@ func AlignEnabled() bool {
 	return lib != nil && lib.SupportsAlign()
 }
 
-// SeparateEnabled 报告人声分离能力是否可用（ORT 侧车已加载）。
+// SeparateEnabled 报告人声分离能力是否可用。
 func SeparateEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return ortLib != nil && ortLib.SupportsSeparate()
+	return lib != nil && lib.SupportsSeparate()
 }
 
 // Align 执行歌词强制对齐；reqJSON 见原生 ht_align 的请求格式。
@@ -480,7 +450,7 @@ func Align(modelID, reqJSON string) (string, error) {
 // Separate 执行人声分离；reqJSON 需含整曲 WAV 路径。
 func Separate(modelID, reqJSON string) (string, error) {
 	mu.RLock()
-	s, l := sched, ortLib
+	s, l := sched, lib
 	mu.RUnlock()
 	if s == nil || l == nil {
 		return "", fmt.Errorf("人声分离引擎未启用")

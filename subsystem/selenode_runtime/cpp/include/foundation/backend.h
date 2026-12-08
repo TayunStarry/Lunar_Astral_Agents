@@ -1,8 +1,8 @@
 // Backend：后端设备枚举与初始化。CPU 用于一致性测试，CUDA 供装载。
 #pragma once
 
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <selenode_backend.h>
 

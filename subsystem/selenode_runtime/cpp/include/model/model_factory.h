@@ -1,7 +1,7 @@
 // 文本通道工厂：按 GGUF 架构选择实现，供 ABI 层使用。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
+#include "channel/text_channel.h"
 
 #include <memory>
 #include <string>

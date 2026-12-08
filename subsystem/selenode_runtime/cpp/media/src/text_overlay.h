@@ -1,7 +1,7 @@
 // 句柄文字叠印（媒体层内部实现）。
 #pragma once
 
-#include "selenode/media/media.h"
+#include "media/media.h"
 
 namespace selenode::media::detail {
 

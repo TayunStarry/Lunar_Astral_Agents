@@ -48,7 +48,7 @@
 
 #define SN_MAX_DIMS           4
 #define SN_MAX_PARAMS         2048
-#define SN_MAX_SRC            10
+#define SN_MAX_SRC            12
 #define SN_MAX_N_THREADS      512
 #define SN_MAX_OP_PARAMS      64
 
@@ -411,11 +411,6 @@ extern "C" {
         SN_OP_RWKV_WKV7,
         SN_OP_SOLVE_TRI,
         SN_OP_GATED_DELTA_NET,
-        SN_OP_LIGHTNING_INDEXER,
-        SN_OP_DSV4_HC_COMB,
-        SN_OP_DSV4_HC_PRE,
-        SN_OP_DSV4_HC_POST,
-        SN_OP_TOP_K_MASK,
 
         SN_OP_UNARY,
 
@@ -435,6 +430,9 @@ extern "C" {
         SN_OP_SLEEP,
 
         SN_OP_SIGMOID_BACK,
+
+        // 整层 MoE 融合：gate/up/激活/down/按路由权重求和一次成图（分批 1）。
+        SN_OP_MOE_FWD,
 
         SN_OP_COUNT,
     };
@@ -548,7 +546,9 @@ extern "C" {
 
         void * extra; // extra things e.g. for sn-cuda.cu
 
-        char padding[8];
+        // 逐专家设备地址表（const void * const *），仅 MUL_MAT_ID 的专家权重使用。
+        // 放在张量本体而不是 extra，确保调度器复制/优化图节点时不会丢失。
+        void * expert_table;
     };
 
     static const size_t SN_TENSOR_SIZE = sizeof(struct sn_tensor);
@@ -1333,6 +1333,25 @@ extern "C" {
             struct sn_tensor  * as,
             struct sn_tensor  * b,
             struct sn_tensor  * ids);
+
+    // 整层 MoE 融合（分批 1~4）：out = sum_e w[e] * down_e(silu(gate_e(x)) * up_e(x))。
+    // gate/up/down 为 [K, rows, n_expert] 且带专家设备指针表；ids 为 [n_used, T] 的 I32，
+    // w 为 [n_used, T] 的 F32 路由权重，scratch 为融合用的 F32 激活暂存。
+    // sh_* 非空时把共享专家的 门/上/下/门控 四个投影也放进同两个内核，输出即
+    // 「MoE + 共享专家」；四者都为 NULL 时行为与不带共享专家完全一致。
+    SN_API struct sn_tensor * sn_moe_fwd(
+            struct sn_context * ctx,
+            struct sn_tensor  * gate_exps,
+            struct sn_tensor  * up_exps,
+            struct sn_tensor  * down_exps,
+            struct sn_tensor  * x,
+            struct sn_tensor  * ids,
+            struct sn_tensor  * w,
+            struct sn_tensor  * scratch,
+            struct sn_tensor  * sh_gate,
+            struct sn_tensor  * sh_up,
+            struct sn_tensor  * sh_down,
+            struct sn_tensor  * sh_gate_inp);
 
     // A: m columns, n rows,
     // B: p columns, n rows,
@@ -2437,93 +2456,6 @@ extern "C" {
             struct sn_tensor  * beta,
             struct sn_tensor  * state,
             int64_t               K);
-
-    // DSA lightning indexer
-    //
-    // q:       [n_embd_idx, n_head_idx, n_batch, ne3 ]
-    // k:       [n_embd_idx, 1,          n_kv,    ne3 ]
-    // weights: [n_head_idx, n_batch,    1,       ne3 ] !! prescaled !!
-    // mask:    [n_kv,       n_batch,    1,       ne33] !! f16 !!
-    // res:     [n_kv,       n_batch,    1,       ne3 ]
-    //
-    // broadcast:
-    //   ne3 % ne33 == 0
-    //
-    SN_API struct sn_tensor * sn_lightning_indexer(
-            struct sn_context * ctx,
-            struct sn_tensor  * q,
-            struct sn_tensor  * k,
-            struct sn_tensor  * weights,
-            struct sn_tensor  * mask);
-
-    // DeepSeek V4 hyper-connections (ref. https://arxiv.org/pdf/2512.24880)
-    // In short these operations are replacements for the original residual connection (x = transformer(x) + x)
-    // using a richer representation through streams.
-    //
-    // hc_comb: mixes [(2 + hc)*hc, n_tokens], scale [3], base [(2 + hc)*hc]
-    //          -> [dst_hc, src_hc, n_tokens]
-    // logits[dst, src, t] = mixes[2*hc + dst + hc*src, t]*scale[2]
-    //                         + base[2*hc + dst + hc*src]
-    // Softmax over dst, add eps, normalize over src, then repeat normalization
-    // over dst followed by src for iterations 1 through n_iter - 1.
-    SN_API struct sn_tensor * sn_dsv4_hc_comb(
-            struct sn_context * ctx,
-            struct sn_tensor  * mixes,
-            struct sn_tensor  * scale,
-            struct sn_tensor  * base,
-            float                 eps,
-            int32_t               n_iter);
-
-    // hc_pre: x [n_embd, hc, n_tokens], weights [hc, n_tokens] -> [n_embd, n_tokens]
-    //   result[i, t] = sum_h x[i, h, t]*weights[h, t]
-    //
-    SN_API struct sn_tensor * sn_dsv4_hc_pre(
-            struct sn_context * ctx,
-            struct sn_tensor  * x,
-            struct sn_tensor  * weights);
-
-    // hc_pre with a per-element gate (Qwen3.8-Flash-Next): gate [n_embd, hc, n_tokens]
-    //   result[i, t] = scale*sum_h x[i, h, t]*sigmoid(gate[i, h, t])
-    //
-    SN_API struct sn_tensor * sn_dsv4_hc_pre_gated(
-            struct sn_context * ctx,
-            struct sn_tensor  * x,
-            struct sn_tensor  * gate,
-            float                 scale);
-
-    // hc_post: x [n_embd, n_tokens], residual [n_embd, hc, n_tokens],
-    //          post [hc, n_tokens], comb [dst_hc, src_hc, n_tokens]
-    //          -> [n_embd, hc, n_tokens]
-    //   result[i, dst, t] = x[i, t]*post[dst, t]
-    //                       + sum_src residual[i, src, t]*comb[dst, src, t]
-    //   comb == NULL uses the identity: result[i, dst, t] = x[i, t]*post[dst, t] + residual[i, dst, t]
-    //
-    SN_API struct sn_tensor * sn_dsv4_hc_post(
-            struct sn_context * ctx,
-            struct sn_tensor  * x,
-            struct sn_tensor  * residual,
-            struct sn_tensor  * post,
-            struct sn_tensor  * comb);
-
-    // top-k sparse attention mask: keep the mask cells of the live picks and the extra cells, set the rest to -inf
-    //
-    // mask:   [n_kv,    m1,  m2,  m3]  f16 or f32, broadcast to the rows of top_k
-    // top_k:  [n_top,   ne1, ne2, ne3] i32, picks of each row
-    // score:  [n_pick,  ne1, ne2, ne3] f32, can be NULL: a pick is live when its score is above -inf, else every pick is live
-    // blocks: [n_blk,   n_pick]        i32, can be NULL: the member cells of each pick, else a pick is a cell
-    // extra:  [n_extra, ne1, ne2, ne3] i32, can be NULL: cells of each row kept without a pick
-    // res:    [n_kv,    ne1, ne2, ne3] same type as mask
-    //
-    // res[c, i] = mask[c, i % m] when c is a cell of a live pick of row i or an extra cell of row i, else -inf
-    // picks and cells out of range are skipped
-    //
-    SN_API struct sn_tensor * sn_top_k_mask(
-            struct sn_context * ctx,
-            struct sn_tensor  * mask,
-            struct sn_tensor  * top_k,
-            struct sn_tensor  * score,
-            struct sn_tensor  * blocks,
-            struct sn_tensor  * extra);
 
     // custom operators
 

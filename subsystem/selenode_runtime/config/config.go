@@ -60,7 +60,7 @@ const EngineMiniMaxMusic = "minimax_music3"
 
 // 语音引擎：Qwen3-TTS（克隆与音色设计共用）与 OmniVoice。
 const (
-	EngineQwenTTS  = "qwen"
+	EngineQwenTTS   = "qwen"
 	EngineOmniVoice = "omnivoice"
 )
 
@@ -175,13 +175,24 @@ type Model struct {
 	Slot    string `yaml:"slot"`
 	Backend string `yaml:"backend"`
 
-	Model  string `yaml:"model"`
-	MMProj string `yaml:"mmproj"`
-	Draft  string `yaml:"draft"`
+	Model     string `yaml:"model"`
+	MMProj    string `yaml:"mmproj"`
+	Draft     string `yaml:"draft"`
 
-	Ctx       int  `yaml:"ctx"`
-	NGL       int  `yaml:"ngl"`
-	FlashAttn bool `yaml:"flash_attn"`
+	Ctx int `yaml:"ctx"`
+	NGL int `yaml:"ngl"`
+	// NCPUMoE 只把前 N 层的 MoE 专家权重留在 CPU，稠密权重仍随 NGL 上卡。
+	NCPUMoE int `yaml:"n_cpu_moe"`
+	// ExpertProfile 是 STRP v1 外部热度排名；为空时使用顺序排名。
+	ExpertProfile string `yaml:"expert_profile"`
+	// Engram / 专家池 / MTP 拆分文件：各自只提供张量，装载时并入同一张量表。
+	EngramPath  string `yaml:"engram"`
+	ExpertsPath string `yaml:"experts"`
+	MTPPath     string `yaml:"mtp"`
+	// ExpertCache 是热专家 pair 槽位上限；-1 按排名与 VRAM 预算自动，0 关闭。
+	ExpertCache  int  `yaml:"expert_cache"`
+	ExpertVRAMMB int  `yaml:"expert_vram_mb"`
+	FlashAttn    bool `yaml:"flash_attn"`
 
 	KVCache KVCache `yaml:"kv_cache"`
 	Batch   Batch   `yaml:"batch"`
@@ -258,6 +269,26 @@ type Model struct {
 	ClampFP16   bool   `yaml:"clamp_fp16"`
 	Language    string `yaml:"language"`
 	Instruct    string `yaml:"instruct"`
+	// qwen4exp 通道（qwen4 的唯一实现）：引擎编在主库里，这里只给权重包与装载参数。
+	// 随附的权重产物：主干 GGUF / *.pack / PLE 分片 / STRP 热度排名。
+	Pack string `yaml:"pack"`
+	PLE  string `yaml:"ple"`
+	// EngramPlacement Engram（PLE）表的驻留方式：ssd 按需从磁盘读（默认，不占内存）、
+	// mmap 映射、ram 读进内存并锁页（最快，但占掉整张表的 RAM）。
+	EngramPlacement string `yaml:"engram_placement"`
+	// EngramRowCache 行缓存条数；0 表示沿用引擎默认。
+	EngramRowCache int `yaml:"engram_row_cache"`
+	// ExpertCacheMode 热专家槽位策略：auto 交给引擎按显存决定，空则用引擎默认。
+	ExpertCacheMode string `yaml:"expert_cache_mode"`
+	// PrefillMode 预填充分块：auto 交给引擎按显存决定，空则用引擎默认。
+	PrefillMode string `yaml:"prefill_mode"`
+	// SpecWindow 投机窗口宽度；0 表示沿用引擎默认。
+	SpecWindow int `yaml:"spec_window"`
+	// KvSnapshotDir 按智能体标识保存会话快照的目录（每个 cache_key 一个文件）；
+	// 空表示用 local_data/engine/kv_snapshots。快照的保留/淘汰由主库快照表统一管理。
+	KvSnapshotDir string `yaml:"kv_snapshot_dir"`
+	// KvSnapshotTotalMB 快照目录的总预算（MiB）：超出时按最旧优先删除；0 表示不限制。
+	KvSnapshotTotalMB int `yaml:"kv_snapshot_total_mb"`
 	// TTS 效果默认值：请求未显式给出时按本条模型配置取值，效果参数跟着模型走。
 	// RefText 参考音频转写文本（克隆引擎留空时由 ASR 自动转写）
 	RefText string `yaml:"ref_text"`
@@ -265,9 +296,8 @@ type Model struct {
 	// DisablePostproc 关闭输出后处理（静音裁剪/峰值归一/边缘淡出）
 	DisablePostproc bool `yaml:"disable_postproc"`
 
-	// 人声分离专属（kind=separate）：model 为人声模型，accompaniment 为伴奏模型，
-	// 两者都是 Spleeter 2stems 的 ONNX 导出。
-	Accompaniment string `yaml:"accompaniment"`
+	// 人声分离（kind=separate）：model 指向 Spleeter 2stems 的 F16 GGUF，
+	// 两个 stem（vocals / accompaniment）在同一个权重文件里。
 
 	IdleUnloadSeconds int `yaml:"idle_unload_seconds"`
 
@@ -932,10 +962,37 @@ func validate(m *Model) error {
 			return fmt.Errorf("max_batch 必须 ≥ 1")
 		}
 	}
-	if m.Kind == KindSeparate {
-		if m.Accompaniment == "" {
-			return fmt.Errorf("缺少 accompaniment 权重")
+	// qwen4exp 通道（同进程引擎）：权重包与主干 GGUF 缺一不可，两个 auto 开关留空时按引擎默认。
+	if m.Pack != "" {
+		if m.EngramPlacement == "" {
+			m.EngramPlacement = "ssd"
 		}
+		switch m.EngramPlacement {
+		case "ssd", "mmap", "ram":
+		default:
+			return fmt.Errorf("engram_placement 只能是 ssd、mmap 或 ram: %s", m.EngramPlacement)
+		}
+		if m.EngramRowCache < 0 {
+			return fmt.Errorf("engram_row_cache 不能为负: %d", m.EngramRowCache)
+		}
+		if m.KvSnapshotTotalMB < 0 {
+			return fmt.Errorf("kv_snapshot_total_mb 不能为负: %d", m.KvSnapshotTotalMB)
+		}
+		if m.KvSnapshotTotalMB == 0 {
+			m.KvSnapshotTotalMB = 4096
+		}
+		if m.ExpertCacheMode == "" {
+			m.ExpertCacheMode = "auto"
+		}
+		if m.PrefillMode == "" {
+			m.PrefillMode = "auto"
+		}
+		if m.SpecWindow == 0 {
+			m.SpecWindow = 2
+		}
+	}
+	if m.Kind == KindSeparate && strings.TrimSpace(m.Model) == "" {
+		return fmt.Errorf("缺少 model 权重（Spleeter GGUF）")
 	}
 	if m.Kind == KindAlign || m.Kind == KindSeparate {
 		if m.Threads <= 0 {

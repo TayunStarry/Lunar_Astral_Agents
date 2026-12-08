@@ -130,8 +130,8 @@ target_link_libraries(selenode_core PUBLIC
 )
 
 # ---------------------------------------------------------------- 能力分支
-# 原先独立成 _2.._6 的能力库全部并入主库；只有 ONNX Runtime 的 Spleeter
-# 留在 _ort 侧车。这里按能力建静态库，最终只产出两个 DLL。
+# 原先独立成 _2.._6 的能力库全部并入主库，不再有第二个运行时侧车。
+# 这里按能力建静态库，最终只产出一个 selenode_runtime.dll。
 
 find_package(OpenMP REQUIRED)
 find_package(Threads REQUIRED)
@@ -141,6 +141,21 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../image"
                  "${CMAKE_BINARY_DIR}/image")
 
 find_package(CUDAToolkit REQUIRED)
+
+# ---------------------------------------------------------------- qwen4 引擎
+# qwen4 的唯一推理实现：内核源码在 kernel/src/qwen4，算子与宿主入口在 operator/src/qwen4，
+# 编成静态库直接链进 selenode_runtime.dll —— 同进程、同一个 CUDA 上下文，没有独立的引擎 DLL
+# 与独立构建树。构建树落在 build/next/qwen4（几何生成头在 build/next/strata_geometry）。
+set(STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE)
+set(STRATA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(STRATA_GEOMETRY q4_lite CACHE STRING "" FORCE)
+set(STRATA_OWN_CPU_QUANT OFF CACHE BOOL "" FORCE)
+set(STRATA_NATIVE_EXPERTS ON CACHE BOOL "" FORCE)
+if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
+    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA 架构（qwen4 引擎）；默认取本机显卡" FORCE)
+endif ()
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../kernel/src/qwen4"
+                 "${CMAKE_BINARY_DIR}/qwen4")
 
 # --- 扩散（DiT + VAE + Qwen3-VL 文本编码器 + euler/CFG；同一上下文内含 4x 放大） ---
 add_library(selenode_diffusion STATIC
@@ -243,8 +258,24 @@ target_include_directories(selenode_align PRIVATE
 )
 target_link_libraries(selenode_align PRIVATE selenode_kernel)
 
+# --- Spleeter 2stems 人声分离（SN 内核 + F16 GGUF） ---
+add_library(selenode_separate STATIC
+    ../model/separate/spleeter.cpp
+    ../model/separate/separate.cpp
+    ../channel/audio/audio_io.cpp
+    ../model/separate/separate_api.cpp
+)
+target_include_directories(selenode_separate PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../model/separate
+    ${CMAKE_CURRENT_SOURCE_DIR}/../channel/audio
+    ${CMAKE_CURRENT_SOURCE_DIR}/../nlohmann
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+)
+target_link_libraries(selenode_separate PRIVATE selenode_kernel)
+
 # ---------------------------------------------------------------- runtime dll
-# 主库：文本 + 图像 + 三套语音 + 音乐 + 对齐，全部分支共用一份内核。
+# 主库：文本 + 图像 + 三套语音 + 音乐 + 对齐 + 人声分离，全部分支共用一份内核。
 add_library(selenode_runtime SHARED ../abi/runtime_api.cpp)
 target_include_directories(selenode_runtime PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../include
@@ -258,33 +289,10 @@ target_link_libraries(selenode_runtime PRIVATE
     selenode_omnivoice
     selenode_music
     selenode_align
+    selenode_separate
+    qwen4exp_engine
 )
 set_target_properties(selenode_runtime PROPERTIES OUTPUT_NAME selenode_runtime)
-
-# ---------------------------------------------------------------- ORT 侧车
-# 只承载 ONNX Runtime 模型（当前是 Spleeter 2stems 人声分离）。
-set(HT_ALIGN_ONNXRUNTIME_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../build/onnxruntime"
-    CACHE PATH "ONNX Runtime 开发包根目录（含 include/lib/bin）")
-if (EXISTS "${HT_ALIGN_ONNXRUNTIME_PATH}/lib/onnxruntime.lib")
-    add_library(selenode_runtime_ort SHARED
-        ../model/separate/separate.cpp
-        ../channel/audio/audio_io.cpp
-        ../model/separate/separate_api.cpp
-    )
-    target_include_directories(selenode_runtime_ort PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/../include
-        ${CMAKE_CURRENT_SOURCE_DIR}/../model/separate
-        ${CMAKE_CURRENT_SOURCE_DIR}/../channel/audio
-        ${CMAKE_CURRENT_SOURCE_DIR}/..
-        ${HT_ALIGN_ONNXRUNTIME_PATH}/include
-    )
-    target_link_libraries(selenode_runtime_ort PRIVATE
-        "${HT_ALIGN_ONNXRUNTIME_PATH}/lib/onnxruntime.lib"
-    )
-    set_target_properties(selenode_runtime_ort PROPERTIES OUTPUT_NAME selenode_runtime_ort)
-else()
-    message(WARNING "缺少 ONNX Runtime 开发包（${HT_ALIGN_ONNXRUNTIME_PATH}），跳过 selenode_runtime_ort")
-endif()
 
 # ---------------------------------------------------------------- tests
 add_executable(op_conformance tests/op_conformance.cpp)
@@ -295,9 +303,6 @@ target_link_libraries(qwen3_check PRIVATE selenode_core)
 
 add_executable(qwen35_check tests/qwen35_check.cpp)
 target_link_libraries(qwen35_check PRIVATE selenode_core)
-
-add_executable(qwen4exp_check tests/qwen4exp_check.cpp)
-target_link_libraries(qwen4exp_check PRIVATE selenode_core)
 
 add_executable(gemma4_check tests/gemma4_check.cpp)
 target_link_libraries(gemma4_check PRIVATE selenode_core)
@@ -344,6 +349,14 @@ target_link_libraries(asr_model_check PRIVATE selenode_core)
 
 add_executable(media_check tests/media_check.cpp)
 target_link_libraries(media_check PRIVATE selenode_media)
+
+# Spleeter 数值回归：固定输入 vs 固化 golden（tests/data/spleeter_golden.bin）
+add_executable(spleeter_check tests/spleeter_check.cpp)
+target_include_directories(spleeter_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../model/separate)
+target_link_libraries(spleeter_check PRIVATE selenode_separate)
+
+# ---------------------------------------------------------------- tools（离线权重转换，不参与运行时链接）
+add_executable(convert_spleeter ../../tools/convert_spleeter/convert_spleeter.cpp)
 
 if (MSVC)
     target_compile_options(selenode_jinja PRIVATE /W3)

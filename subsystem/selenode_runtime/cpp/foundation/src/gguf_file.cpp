@@ -1,4 +1,4 @@
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 
 #include <windows.h>
 
@@ -292,6 +292,14 @@ bool GgufFile::open_impl(const std::string& path, std::string* error) {
         }
     }
     return true;
+}
+
+bool GgufFile::attach_source(const std::string& path, std::string* error) {
+    if (path.empty()) {
+        return true;
+    }
+    // 追加文件与分片走同一套路由：张量表里记住它来自哪个文件，数据按张量取。
+    return open_shard(path, static_cast<int>(shards_.size()), error);
 }
 
 bool GgufFile::has_key(const char* key) const { return gguf_find_key(meta_, key) >= 0; }

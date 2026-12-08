@@ -2,7 +2,7 @@
 #include "backend.h"
 #include "selenode_cpu.h"
 #include "qwen3_tts_log.h"
-#include "selenode/foundation/gguf_file.h"
+#include "foundation/gguf_file.h"
 
 #include <cmath>
 #include <cstring>

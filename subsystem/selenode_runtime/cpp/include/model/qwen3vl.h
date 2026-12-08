@@ -6,15 +6,15 @@
 // 残差分别加上对应的 deepstack 段。只通过 foundation/operator 组图。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
-#include "selenode/model/bpe_tokenizer.h"
-#include "selenode/model/chat_template.h"
-#include "selenode/model/kv_snapshot.h"
-#include "selenode/model/qwen3asr_audio.h"
-#include "selenode/model/qwen3vl_vision.h"
+#include "channel/text_channel.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
+#include "model/bpe_tokenizer.h"
+#include "model/chat_template.h"
+#include "model/kv_snapshot.h"
+#include "model/qwen3asr_audio.h"
+#include "model/qwen3vl_vision.h"
 
 #include <cstdint>
 #include <memory>

@@ -1,4 +1,4 @@
-#include "selenode/model/sampling.h"
+#include "model/sampling.h"
 
 #include <algorithm>
 #include <cmath>

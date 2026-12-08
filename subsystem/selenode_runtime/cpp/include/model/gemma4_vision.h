@@ -4,10 +4,10 @@
 // → RMSNorm → 3840 维线性投影。输出直接作为文本模型的图像嵌入。
 #pragma once
 
-#include "selenode/channel/text_channel.h"
-#include "selenode/foundation/backend.h"
-#include "selenode/foundation/context.h"
-#include "selenode/foundation/tensor.h"
+#include "channel/text_channel.h"
+#include "foundation/backend.h"
+#include "foundation/context.h"
+#include "foundation/tensor.h"
 
 #include <cstdint>
 #include <memory>

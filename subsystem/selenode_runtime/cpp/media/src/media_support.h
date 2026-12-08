@@ -4,7 +4,7 @@
 // 这里的函数只服务于 media.cpp 的编排，不允许被媒体层以外的代码调用。
 #pragma once
 
-#include "selenode/media/media.h"
+#include "media/media.h"
 
 #include <cstdint>
 #include <string>
