@@ -101,15 +101,15 @@ The Project includes or depends upon the following third-party components, each 
 | Component | License | Location in Project |
 |-----------|---------|---------------------|
 | ggml | MIT | `subsystem/qwen3_tts/cpp/ggml/` |
-| highlight.js | BSD 3-Clause | `subsystem/lunar_harness/assets/highlight/` |
-| Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/lunar_harness/assets/fontAwesome/` |
-| KaTeX | MIT | `subsystem/lunar_harness/assets/katex/` |
+| highlight.js | BSD 3-Clause | `subsystem/assets_embed/assets/highlight/` |
+| Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/assets_embed/assets/fontAwesome/` |
+| KaTeX | MIT | `subsystem/assets_embed/assets/katex/` |
 | 7-Zip | GNU LGPL 2.1+ | `local_data/package/archive/` |
-| marked.js | MIT | `local_data/package/marked.min.js` |
-| Mermaid.js | MIT | `local_data/package/mermaid.min.js` |
-| Apache ECharts | Apache 2.0 | `local_data/package/echarts.min.js` |
+| marked.js | MIT | `subsystem/assets_embed/assets/frontend/marked.min.js` |
+| Mermaid.js | MIT | `subsystem/assets_embed/assets/frontend/mermaid.min.js` |
+| Apache ECharts | Apache 2.0 | `subsystem/assets_embed/assets/frontend/echarts.min.js` |
 | OpenBLAS | BSD 3-Clause | `subsystem/qwen_asr/openblas/` |
-| QRCode.js | MIT | `local_data/package/qrcode.min.js` |
+| QRCode.js | MIT | `github.com/skip2/go-qrcode`（依赖声明：`subsystem/lunar_harness/go.mod`） |
 
 **(b) Runtime / Dynamic Dependencies (required at runtime, not bundled):**
 
@@ -221,15 +221,15 @@ The Project includes or depends upon the following third-party components, each 
 | 组件 | 许可证 | 项目内位置 |
 |------|--------|-----------|
 | ggml | MIT | `subsystem/qwen3_tts/cpp/ggml/` |
-| highlight.js | BSD 3-Clause | `subsystem/lunar_harness/assets/highlight/` |
-| Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/lunar_harness/assets/fontAwesome/` |
-| KaTeX | MIT | `subsystem/lunar_harness/assets/katex/` |
+| highlight.js | BSD 3-Clause | `subsystem/assets_embed/assets/highlight/` |
+| Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/assets_embed/assets/fontAwesome/` |
+| KaTeX | MIT | `subsystem/assets_embed/assets/katex/` |
 | 7-Zip | GNU LGPL 2.1+ | `local_data/package/archive/` |
-| marked.js | MIT | `local_data/package/marked.min.js` |
-| Mermaid.js | MIT | `local_data/package/mermaid.min.js` |
-| Apache ECharts | Apache 2.0 | `local_data/package/echarts.min.js` |
+| marked.js | MIT | `subsystem/assets_embed/assets/frontend/marked.min.js` |
+| Mermaid.js | MIT | `subsystem/assets_embed/assets/frontend/mermaid.min.js` |
+| Apache ECharts | Apache 2.0 | `subsystem/assets_embed/assets/frontend/echarts.min.js` |
 | OpenBLAS | BSD 3-Clause | `subsystem/qwen_asr/openblas/` |
-| QRCode.js | MIT | `local_data/package/qrcode.min.js` |
+| QRCode.js | MIT | `github.com/skip2/go-qrcode`（依赖声明：`subsystem/lunar_harness/go.mod`） |
 
 **(b) 运行时/动态依赖（运行时需要，未捆绑）：**
 

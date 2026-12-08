@@ -31,11 +31,11 @@
 
 - 统一推理运行时是**独立 Go 模块**：`subsystem/selenode_runtime/`（`module LunarSubsystem/SelenodeRuntime`），一个进程内后端承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐与三套 TTS。
 - **单向依赖**：只允许 `lunar_harness` 引用 `selenode_runtime`（`go.mod` 里以本地 `replace` 指向同级目录）。运行时**不得** import `LunarSubsystem/LunarHarness/...` 下任何包；它运行期需要的宿主能力全部收敛在 `selenode_runtime/host` 端口层（日志、数据根目录、服务地址、任务进度、媒体句柄登记、直驱入口），由 `app/runtime_hooks.go` 与 `engine/config` 注入。自查：`go list -deps ./... | Select-String LunarHarness` 在运行时模块内必须无输出。
-- **C++ 源码分层**（`cpp/`）：`kernel`（张量/图/后端/量化/GGUF 的完整实现，core + CPU + CUDA 三层，属于本项目自有源码）、`foundation`（内核之上的上下文/图/后端封装）、`operator`（算子封装）、`channel`（ABI 与模型之间的文本通道接口）、`image`（扩散/VAE/文本编码器/放大，自有实现）、`model`（qwen3 / qwen35 / gemma4 / qwen3vl 与分词、模板、KV 快照、采样）、`abi`（核心库 C ABI）、`media`（图像/视频/音频解码与叠印）；音乐、语音、对齐各自是独立子工程。各模块的对外头文件统一收在同一个公开根 `cpp/include/`（`selenode/<模块>/*.h`，包含路径即 `#include "selenode/<模块>/<文件>.h"`），模块目录内不再各自建 `include/`。随仓库分发的第三方代码与许可证登记在 `cpp/licenses/PROVENANCE.md`。
+- **C++ 源码分层**（`cpp/`）：`kernel`（张量/图/后端/量化/GGUF 的完整实现，core + CPU + CUDA 三层，属于本项目自有源码）、`foundation`（内核之上的上下文/图/后端封装）、`operator`（算子封装）、`channel`（ABI 与模型之间的文本通道接口）、`image`（扩散/VAE/文本编码器/放大，自有实现）、`model`（qwen3 / qwen35 / gemma4 / qwen3vl 与分词、模板、KV 快照、采样）、`abi`（核心库 C ABI）、`media`（图像/视频/音频解码与叠印）；音乐、语音、对齐各自是独立子工程。各模块的对外头文件统一收在同一个公开根 `cpp/include/`（`<模块>/*.h`，包含路径即 `#include "<模块>/<文件>.h"`），模块目录内不再各自建 `include/`。随仓库分发的第三方代码与许可证登记在 `cpp/licenses/PROVENANCE.md`。
 - **完整性约定**：推理能力连同其 Go 实现与 HTTP 端点都属于 `selenode_runtime`（`runtime`、`scheduler`、`speech`、`broadcaster`、`musicgen`、`config`、`native`、`httpapi`、`host`）。协议⇄引擎的适配层（`StreamRequest` → 引擎请求、引擎输出 → `Reply`、思考分流、图像地址补全）属于宿主：`engine/selenodebridge`。其他模块只允许调用这些包，不得在 `server/`、`engine/` 其他地方再实现模型调用机制；HTTP 层只注册路由。
 - 模型清单由 `local_data/config/models.yaml` 声明（`selenode_runtime/config`）：`id` / `kind`（llm、vlm、embedding、asr、music、image、tts、align、separate）/ `slot` / `backend` / 权重路径 / 上下文与采样参数。
-- 主库为 `local_data/engine/selenode_runtime.dll`（不带序号），承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐 / 三套 TTS / 歌词对齐与媒体转码；只有 ONNX Runtime 体系的人声分离与 GPT-SoVITS 走 `selenode_runtime_ort.dll` 侧车。对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI，运行依赖只有一份 `selenode_kernel*.dll`。
-- 所有 CMake 构建树收敛到 `subsystem/selenode_runtime/build/`（`kernel`、`next`、`onnxruntime`）；内核由 `build_kernel.ps1` 构建并部署，主库由 `build_next.ps1` 构建并部署；`lunar_harness/build.ps1` 只负责按需调用这两个脚本并把产物部署到 `local_data/engine`。
+- 主库为 `local_data/engine/selenode_runtime.dll`（不带序号），承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 人声分离与媒体转码；没有第二个运行时侧车。对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI，运行依赖只有一份 `selenode_kernel*.dll`。
+- 所有 CMake 构建树收敛到 `subsystem/selenode_runtime/build/`（`kernel`、`next`）；内核由 `build_kernel.ps1` 构建并部署，主库由 `build_next.ps1` 构建并部署；`lunar_harness/build.ps1` 只负责按需调用这两个脚本并把产物部署到 `local_data/engine`。
 - GPU 后端在 `ht_init` 时探测一次（CUDA → CPU），结果进程内固定；内核只构建 CUDA 与 CPU 两套后端，模型只使用选定后端的设备。
 
 ### KV 上下文驻留

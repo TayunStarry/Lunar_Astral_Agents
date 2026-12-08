@@ -17,7 +17,7 @@ import (
 const LibraryChannel = "library"
 
 // AssetsIconPrefix 内嵌图标资源的挂载前缀。
-// 群成员默认头像与窗口图标共用 assets/icons 这一份 go:embed 资源。
+// 群成员默认头像与窗口图标共用 assets_embed 的 icons 资源域。
 const AssetsIconPrefix = "/assets/icon/"
 
 // httpMux HTTP 路由复用器实例（Start 中创建）

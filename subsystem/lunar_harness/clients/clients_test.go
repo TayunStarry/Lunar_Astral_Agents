@@ -8,8 +8,8 @@ import (
 // 六个前端的入口页与关键资源必须都能在内嵌树中解析出来。
 //
 // 六个前端现在各自独占 clients/ 下的子树（crystal/、lunar/、mobile/、library/、memory/、database/），
-// 入口页取不到就等于整个前端白屏——而 go:embed 的模式写成
-// 目录名时丢失文件是编译期静默的，只有真去 Open 一次才会暴露。
+// 入口页取不到就等于整个前端白屏——资源统一由 assets_embed 嵌入，
+// 只有真去 Open 一次才会暴露资源缺失或目录结构变化。
 func TestFrontendEntrypointsAreEmbedded(t *testing.T) {
 	cases := []struct {
 		name string

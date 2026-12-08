@@ -22,9 +22,9 @@
 | `omnivoice-base` | tts | tts | OmniVoice base Q8_0 + tokenizer F32 | — | 参考音频 PCM + ref_text |
 | `minimax-music-3` | music | gpu_generate | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | — | 30 步、300s 上限 |
 | `qwen-aligner-3-0.6b` | align | cpu_align | Qwen3-ForcedAligner-0.6B Q8_0 | — | 逐字 / 逐行时间轴 |
-| `vocals-onnx` | separate | cpu_separate | Spleeter 2stems（人声 + 伴奏 ONNX） | — | 走 ORT 侧车 |
+| `spleeter-2stems` | separate | cpu_separate | Spleeter 2stems F16 GGUF（人声 + 伴奏同一文件） | — | SN 内核，CPU |
 
-用途绑定（`mapping`）：`primary_reasoning → gemma-4-12b`（KV 快照 4096 MiB）、`light_reasoning → qwen-3-0.6b`（快照 512 MiB、60s 空闲卸载）、`text_embedding → qwen-embedding-3-0.6b`、`audio_transcriber → qwen-asr-3-0.6b`、`image_generation → qwen-image-2.1`、`speech_generation → qwen-tts-3-0.6b`（附加 `voice_design_model: qwen-tts-3-voicedesign-1.7b`、`omnivoice_model: omnivoice-base`）、`music_generation → minimax-music-3`、`lyrics_aligner → qwen-aligner-3-0.6b`、`vocal_separator → vocals-onnx`。`ternary-bonsai-2.5-27b` 未被用途引用，作为备用档（按物理 id 直接装载）。
+用途绑定（`mapping`）：`primary_reasoning → gemma-4-12b`（KV 快照 4096 MiB）、`light_reasoning → qwen-3-0.6b`（快照 512 MiB、60s 空闲卸载）、`text_embedding → qwen-embedding-3-0.6b`、`audio_transcriber → qwen-asr-3-0.6b`、`image_generation → qwen-image-2.1`、`speech_generation → qwen-tts-3-0.6b`（附加 `voice_design_model: qwen-tts-3-voicedesign-1.7b`、`omnivoice_model: omnivoice-base`）、`music_generation → minimax-music-3`、`lyrics_aligner → qwen-aligner-3-0.6b`、`vocal_separator → spleeter-2stems`。`ternary-bonsai-2.5-27b` 未被用途引用，作为备用档（按物理 id 直接装载）。
 
 ---
 

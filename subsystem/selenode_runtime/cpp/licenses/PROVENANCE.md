@@ -8,6 +8,12 @@
 全文仍按 MIT 要求保留在 `licenses/`（`llama.cpp.LICENSE.txt`、`stable-diffusion.cpp.LICENSE.txt`），
 修改与分发均按 MIT 处理。
 
+`qwen4` 推理实现（原独立引擎 `strata`）同理：内核源码在 `cpp/kernel/src/qwen4/`（含其 fork 的
+ggml 与第三方小库），算子与宿主入口在 `cpp/operator/src/qwen4/`，公开头文件在
+`cpp/include/kernel/qwen4/` 与 `cpp/include/operator/qwen4/`。独立目录与独立构建已删除，只保留
+这份实现；其 MIT 版权行与许可证全文保留在 `licenses/strata.LICENSE.txt`（`Copyright (c) 2026
+Niko1221 and the Strata contributors`）。
+
 许可证全文见同目录 `*.LICENSE.txt`。
 
 ## 1. 随仓库分发、编译进产物的第三方代码
@@ -23,12 +29,13 @@
 | zip / miniz | MIT（`zip.LICENSE.txt`）/ public domain（`miniz.LICENSE.txt`） | `cpp/image/support/`，zip 读写（safetensors 等） |
 | darts-clone | BSD-3-Clause（`darts-clone.LICENSE.txt`） | `cpp/image/support/darts.h`，分词双数组 trie |
 | yyjson | MIT（`yyjson.LICENSE.txt`） | `cpp/model/music/yyjson/`，音乐请求 JSON 编解码 |
+| ggml（`strata-ggml` fork） | MIT（原地保留：`kernel/src/qwen4/third_party/ggml/LICENSE`，pin `3cf03257`） | `cpp/kernel/src/qwen4/third_party/ggml/`，qwen4 内核的张量类型与量化块定义 |
+| gufo / libstrix（gfx11 路由 GEMM 与工作组屏障） | MIT（原地保留：各自 `NOTICE.md`） | `cpp/operator/src/qwen4/prefill/`，由上游 kernel 改写的路由专家 GEMM 与屏障实现 |
 
 ## 2. 运行期依赖（不编译进仓库）
 
 | 依赖 | 许可证 | 说明 |
 |---|---|---|
-| ONNX Runtime（`onnxruntime.dll`） | MIT（`onnxruntime.LICENSE.txt`，`Copyright (c) Microsoft Corporation`） | 人声分离（`selenode_runtime_ort.dll`）与 GPT-SoVITS 的推理后端；随发布包分发，不修改 |
 | CUDA Runtime / cuBLAS / nvJitLink | NVIDIA EULA | 由 `build_kernel.ps1` 从本机 CUDA Toolkit 复制到 `local_data/engine`；仅作为 CUDA 后端的运行库 |
 | FFmpeg / FFprobe | LGPL-2.1-or-later（本项目自编译，未启用 GPL / nonfree） | 随包分发独立可执行文件 `local_data/engine/ffmpeg/{ffmpeg,ffprobe}.exe`；媒体层通过子进程调用（`media/src/ffmpeg.cpp`），**不与任何本项目 DLL 链接**。PATH 优先，缺失时回落到该目录。构建见 `build_ffmpeg.ps1`（禁用全部 GPL 组件与 x86 汇编，PNG 所需 zlib 静态并入；HTTPS 由 Windows SChannel 提供，不引入 OpenSSL/GnuTLS）。许可证与源码获取说明见 `local_data/engine/ffmpeg/` 下的 `COPYING.LGPLv2.1` / `COPYING.LGPLv3` / `LICENSE.md` / `SOURCE.txt` |
 | zlib | zlib License（`zlib.LICENSE.txt`） | 仅静态链接进随包 `ffmpeg.exe` / `ffprobe.exe`（PNG 编解码所需），不进入 `selenode_runtime.dll` |

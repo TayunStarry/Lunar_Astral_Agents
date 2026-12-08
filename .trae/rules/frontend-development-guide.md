@@ -1,6 +1,6 @@
 ---
 alwaysApply: false
-globs: subsystem/lunar_harness/clients/**/*.js,subsystem/lunar_harness/clients/**/*.html,subsystem/lunar_harness/clients/**/*.css,subsystem/lunar_harness/assets/**/*.js,subsystem/lunar_harness/assets/**/*.css
+globs: subsystem/assets_embed/assets/clients/**/*.js,subsystem/assets_embed/assets/clients/**/*.html,subsystem/assets_embed/assets/clients/**/*.css,subsystem/assets_embed/assets/frontend/**/*.js,subsystem/assets_embed/assets/frontend/**/*.css
 ---
 # 星月智能 前端开发指南
 
@@ -34,7 +34,7 @@ globs: subsystem/lunar_harness/clients/**/*.js,subsystem/lunar_harness/clients/*
 
 跨项目共有两种架构模式，按复杂度选择：
 
-**复杂应用** — ES Module 类架构（`subsystem/lunar_harness/clients/lunar`、`subsystem/lunar_harness/clients/crystal`）：
+**复杂应用** — ES Module 类架构（`subsystem/assets_embed/assets/clients/lunar`、`subsystem/assets_embed/assets/clients/crystal`）：
 - 每个功能域封装为独立类（`WebSocketClient`、`AudioQueue`）
 - 主入口 `App` 类聚合各模块，通过 `DOMContentLoaded` 启动
 - 代码分隔符 `// ==== 区块名 ====` 标记功能边界

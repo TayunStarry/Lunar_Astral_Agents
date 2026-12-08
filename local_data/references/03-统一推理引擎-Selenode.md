@@ -28,12 +28,11 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 
 | 文件 | 角色 |
 |---|---|
-| `selenode_runtime.dll` | 主库。LLM / VLM / 嵌入 / ASR / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 媒体转码 |
+| `selenode_runtime.dll` | 主库。LLM / VLM / 嵌入 / ASR / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 人声分离 / 媒体转码 |
 | `selenode_kernel.dll` + `_cuda` / `_cpu` / `_base` | 内核：张量、图、后端、量化、GGUF 读取 |
-| `selenode_runtime_ort.dll` | 可选侧车。只承载 ONNX Runtime 体系的人声分离（Spleeter 2stems） |
-| `onnxruntime.dll`、CUDA 运行库、`ffmpeg` | 运行依赖，随 `local_data/engine/` 分发 |
+| CUDA 运行库、`ffmpeg` | 运行依赖，随 `local_data/engine/` 分发 |
 
-主库是唯一入口，除人声分离外的一切都走它。这样"卸载模型"只需要对一个库发指令，显存回收路径只有一条。
+主库是唯一入口，所有能力都走它，没有第二个运行时侧车。这样"卸载模型"只需要对一个库发指令，显存回收路径只有一条。
 
 ---
 
@@ -126,7 +125,7 @@ mapping:
 | `music` | 整曲生成 | `gpu_generate` | MiniMax Music 3（主干 + depth + cond + DiT + vocoder） |
 | `tts` | 语音合成 | `tts` | Qwen3-TTS（克隆 / 音色设计）、OmniVoice |
 | `align` | 歌词强制对齐 | `cpu_align` | Qwen3-ForcedAligner-0.6B |
-| `separate` | 人声分离 | `cpu_separate` | Spleeter 2stems（ONNX） |
+| `separate` | 人声分离 | `cpu_separate` | Spleeter 2stems（F16 GGUF） |
 
 完整字段与默认值见 [附录 A](附录A-模型与参数参考.md)。
 
@@ -162,7 +161,7 @@ mapping:
 | `cpu_embed` | 嵌入模型常驻 | 不抢显存，服务记忆 |
 | `cpu_asr` | ASR 单载 | 空闲按 `idle_unload_seconds` 回收 |
 | `cpu_align` | 对齐单载 | 与 ASR 分开，避免对齐时把转写模型挤掉 |
-| `cpu_separate` | 分离单载 | 走 ORT 侧车 |
+| `cpu_separate` | 分离单载 | CPU 后端，与其它槽位互不影响 |
 
 ### 装载与切换
 
@@ -269,6 +268,27 @@ caption（英文描述）+ lyrics（带结构标签）
 
 `ht_media_probe` 只读文件头与容器信息，返回 kind / mime / 宽高 / 时长 / 帧数 / 内容哈希；`ht_media_audio_window` 可从视频容器里只取 `[start_ms, end_ms)` 的音频。视频理解不必先落一份完整音频。
 
+### 8. 人声分离
+
+Spleeter 2stems 是纯卷积 U-Net，两个 stem 装在同一份 F16 GGUF 里，图由 `cpp/model/separate/spleeter.cpp` 固定实现（不走任何 ONNX 运行时）：
+
+```
+44.1kHz 立体声 → STFT(4096/1024, 周期 Hann)
+  → 每 512 帧 × 1024 频点 × 2 声道 一块，送模型
+  → 编码器 5×5/2 ×6（2→16→32→64→128→256→512）
+  → 解码器 ConvTranspose 5×5/2 ×6 + 跳连拼接
+  → 4×4 dilation 2 输出层 → sigmoid → 乘回幅度谱
+```
+
+要点：
+
+- **BN 不折叠**：解码器跳连取的是编码器「BN 之前」的卷积输出，所以编码器权重按原样导出，BN 以 `scale/shift` 两个向量随图计算。
+- **SAME 语义**：编码器按 TF 惯例左 1 右 2 补零；转置卷积输出 2W+3，裁左 1 右 2 回到 2W。
+- **固定 chunk**：图按 512 帧建一次，整曲按块流式计算并按帧偏移重叠相加，内存占用与时长无关。
+- **掩码与输出**：`|v|² / (|v|² + |a|²)` 乘回复频谱 → iSTFT → 重采样到 16kHz 单声道；当前 ABI 只回人声轨。
+
+权重由 `tools/convert_spleeter` 从 ONNX 导出转换（自带最小 protobuf 读取与 GGUF 直写），数值回归用 `spleeter_check` 对固定 golden 比对。
+
 ---
 
 ## 八、性能旋钮
@@ -334,5 +354,6 @@ ht_shutdown → 清空快照表与热点名单 → 下次冷启动
 - **单 GPU**：后端在 `ht_init` 时探测一次，CUDA → CPU，进程内固定；不支持运行中换后端或多卡拆分。
 - **生成槽互斥**：聊天时画图会换出主模型，这是设计而非缺陷；换回时靠 KV 快照减少损失。
 - **TTS 单载**：不能同时用两个音色引擎合成；切换有固定序列。
-- **人声分离依赖侧车**：`selenode_runtime_ort.dll` 缺失时，分离能力关闭，对齐直接放弃人声区间定位，退回整段对齐。
+- **人声分离依赖权重文件**：`spleeter-2stems-f16.gguf` 缺失时，分离能力关闭，对齐直接放弃人声区间定位，退回整段对齐。
+- **人声分离走 CPU**：Spleeter 是纯卷积 U-Net，`cpu_separate` 槽固定 CPU 后端；不参与显存竞争，也不随生成槽切换被换出。
 - **模型文件缺失不阻断启动**：按需装载，缺哪个哪个报错；首次启动会拉起下载引导。

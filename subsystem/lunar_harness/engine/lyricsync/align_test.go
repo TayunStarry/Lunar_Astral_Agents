@@ -118,7 +118,7 @@ func TestSeparateStarSong(t *testing.T) {
 	}
 	defer runtime.Shutdown()
 	if !runtime.SeparateEnabled() {
-		t.Skip("selenode_runtime_6.dll 未提供人声分离")
+		t.Skip("统一引擎未提供人声分离")
 	}
 
 	path := filepath.Join(root, "local_data/multimedia/generated/星月之歌/星月之歌.wav")
