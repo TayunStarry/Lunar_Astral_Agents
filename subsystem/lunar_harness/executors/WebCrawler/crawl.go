@@ -41,13 +41,13 @@ func Crawl(query string, detailCount int, cfg Config, deadline time.Time) (Crawl
 	}
 	logger.Info("CrystalAstral", "Web-Search 开始检索，计划详情页 %d 个", n)
 
-	home, err := browser.OpenWebViewSession("", "网页搜索:首页", 1280, 860)
-	if err != nil {
-		return CrawlResult{}, fmt.Errorf("打开浏览器会话失败: %w", err)
+	// 首页窗口常驻：已开启则直接复用，本次检索结束后不再关闭
+	// （搜索结果页留在窗口里供用户查看，下一次检索只换页面不换窗口）
+	if _, err := searchHome.acquire(); err != nil {
+		return CrawlResult{}, fmt.Errorf("打开浏览器窗口失败: %w", err)
 	}
 	// 首页配额与详情页同一口径：总提取上限 ÷（详情页数 + 首页 1 条）
-	outcome, searchErr := searchWithFallback(home, query, cfg.PerPageChars(n+1), cfg, deadline)
-	home.Close()
+	outcome, searchErr := searchWithFallback(&searchHome, query, cfg.PerPageChars(n+1), cfg, deadline)
 	if searchErr != nil {
 		return CrawlResult{}, searchErr
 	}

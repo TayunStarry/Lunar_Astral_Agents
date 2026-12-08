@@ -18,8 +18,9 @@ import (
 
 // searchWithFallback 依序尝试搜索引擎降级链，返回首个有效结果页。
 // 有效 = 导航成功 + 识别为搜索结果页 + 过滤字典站/去重后仍有结果 + 非工具站兜底 + 正文可提取。
+// home 是常驻的首页窗口：每个引擎尝试前取一次，窗口被用户关掉时会自动重开。
 // homeTextMax 是首页（搜索结果页）的正文提取配额（总上限由所有页面均分）。
-func searchWithFallback(sess *browser.WebViewSession, query string, homeTextMax int, cfg Config, deadline time.Time) (searchOutcome, error) {
+func searchWithFallback(home *homeWindow, query string, homeTextMax int, cfg Config, deadline time.Time) (searchOutcome, error) {
 	var lastErr error
 	for _, e := range engineFallbackOrder {
 		// 总时长已用尽时不再打开新的引擎页面：否则 404 / 反爬页面会把
@@ -27,6 +28,12 @@ func searchWithFallback(sess *browser.WebViewSession, query string, homeTextMax 
 		if time.Now().After(deadline) {
 			lastErr = fmt.Errorf("搜索总时长已超限")
 			logger.Info("CrystalAstral", "Web-Search 总时长已超限，停止尝试后续引擎")
+			break
+		}
+		sess, err := home.acquire()
+		if err != nil {
+			lastErr = fmt.Errorf("打开首页窗口失败: %w", err)
+			logger.Info("CrystalAstral", "Web-Search 首页窗口不可用，停止尝试后续引擎: %v", err)
 			break
 		}
 		searchURL := e.searchURL + url.QueryEscape(query)

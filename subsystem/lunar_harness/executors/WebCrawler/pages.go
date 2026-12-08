@@ -1,9 +1,9 @@
 package WebCrawler
 
 // pages.go 两套页面的详情采集：
-//   - 「网页搜索:首页」由 host.go 打开并完成搜索与结果提取，拿到可用详情页链接后关闭；
-//   - 「网页搜索:详情」按筛选结果同时打开全部窗口，全部等待加载完成后统一提取正文，
-//     提取完成后统一关闭窗口。
+//   - 「网页搜索:首页」是常驻窗口（见 home.go），本次检索不关闭；
+//   - 「网页搜索:详情」按筛选结果同时打开全部窗口，每扇窗口加载完成即开始
+//     滚动提取（不等待其他页面），全部结束后统一关闭窗口。
 //
 // 打开失败或提取不到有效正文的页面直接舍弃，不进入摘要与报告流程。
 
@@ -52,65 +52,46 @@ func planDetailPages(outcome searchOutcome, cache *PageCache, n int) []SearchHit
 }
 
 // collectDetailPages 用「网页搜索:详情」窗口同时打开全部目标页面：
-// 阶段一并发创建窗口并导航（各自等待加载完成）；阶段二在全部窗口就绪后
-// 统一滚动提取正文；最后统一关闭窗口。返回按打开顺序排列的采集结果。
+// 每扇窗口各自「打开 → 导航 → 滚动提取」，谁的页面先就绪谁先开始提取，
+// 不再等全部窗口加载完再统一提取；全部结束后统一关闭窗口。
+// 返回按打开顺序排列的采集结果。
 func collectDetailPages(targets []SearchHit, cfg Config, deadline time.Time) ([]PageCapture, bool) {
 	if time.Now().After(deadline) {
 		return nil, true
 	}
 	titles := detailWindowTitles(len(targets))
 	sessions := make([]*browser.WebViewSession, len(targets))
-	navErrs := make([]error, len(targets))
 	captures := make([]PageCapture, len(targets))
 	ok := make([]bool, len(targets))
 	interrupted := false
 
-	// 阶段一：同时打开全部详情窗口并导航，各自等待页面加载完成
+	// 单页配额 = 总提取上限 ÷ 计划页面条目数，与首页配额同一口径均分。
+	// 各页独立走查，配额在开跑前算好，避免并发期读取配置。
+	perPage := cfg.PerPageChars(cfg.DetailCount() + 1)
+
+	// 每页一条流水线：窗口就绪即导航，导航完成即提取，互不等待
 	var wg sync.WaitGroup
 	for i := range targets {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			if time.Now().After(deadline) {
-				navErrs[i] = fmt.Errorf("总时长已超限，跳过详情页")
+				logger.SubWarn("CrystalAstral", "WebSearch", "总时长已超限，跳过详情页: %s", textutil.TruncateRunes(targets[i].URL, 512))
 				return
 			}
 			sess, err := browser.OpenWebViewSession("", titles[i], 960, 720)
 			if err != nil {
-				navErrs[i] = fmt.Errorf("打开窗口失败: %w", err)
+				logger.SubWarn("CrystalAstral", "WebSearch", "详情页打开失败，舍弃该网页: %s (%v)", textutil.TruncateRunes(targets[i].URL, 512), err)
 				return
 			}
 			sessions[i] = sess
-			navErrs[i] = navTo(sess, targets[i].URL, 15*time.Second, 1200*time.Millisecond)
-		}(i)
-	}
-	wg.Wait()
 
-	for i, err := range navErrs {
-		if err == nil {
-			continue
-		}
-		logger.SubWarn("CrystalAstral", "WebSearch", "详情页打开失败，舍弃该网页: %s (%v)", textutil.TruncateRunes(targets[i].URL, 512), err)
-		if sessions[i] != nil {
-			sessions[i].Close()
-			sessions[i] = nil
-		}
-		if !time.Now().After(deadline) {
-			interrupted = interrupted || strings.Contains(err.Error(), "会话已关闭")
-		}
-	}
-
-	// 阶段二：全部窗口加载完成后，统一并发滚动提取正文
-	// （单页配额 = 总提取上限 ÷ 计划页面条目数，与首页配额同一口径均分）
-	perPage := cfg.PerPageChars(cfg.DetailCount() + 1)
-	for i := range sessions {
-		if sessions[i] == nil {
-			continue
-		}
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			walk := walkPage(sessions[i], perPage, cfg, deadline, nil)
+			if err := navTo(sess, targets[i].URL, 15*time.Second, 1200*time.Millisecond); err != nil {
+				logger.SubWarn("CrystalAstral", "WebSearch", "详情页加载失败，舍弃该网页: %s (%v)", textutil.TruncateRunes(targets[i].URL, 512), err)
+				return
+			}
+			// 本页加载完成即提取正文，不等待其他详情页
+			walk := walkPage(sess, perPage, cfg, deadline, nil)
 			if strings.TrimSpace(walk.Text) == "" {
 				logger.SubWarn("CrystalAstral", "WebSearch", "页面未提取到有效正文，舍弃该网页: %s", textutil.TruncateRunes(targets[i].URL, 512))
 				return
@@ -127,14 +108,15 @@ func collectDetailPages(targets []SearchHit, cfg Config, deadline time.Time) ([]
 	}
 	wg.Wait()
 
-	// 用户在截止时间前手动关窗视为中断（以已采集信息收尾）
-	for _, sess := range sessions {
-		if sess != nil && !sess.IsAlive() && !time.Now().After(deadline) {
+	// 用户在截止时间前手动关窗导致未采到正文视为中断（以已采集信息收尾）；
+	// 已经提取完的页面不受后续关窗影响。
+	for i, sess := range sessions {
+		if sess != nil && !ok[i] && !sess.IsAlive() && !time.Now().After(deadline) {
 			interrupted = true
 		}
 	}
 
-	// 统一关闭全部详情窗口
+	// 统一关闭全部详情窗口（首页窗口不在此列）
 	for _, sess := range sessions {
 		if sess != nil {
 			sess.Close()
