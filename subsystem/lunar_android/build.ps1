@@ -1,4 +1,4 @@
-# Lunar Android - 独立编译脚本
+﻿# Lunar Android - 独立编译脚本
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
 #   build  编译模式：从 Harness 共享资源生成五档 mipmap 图标 → Gradle assembleDebug

@@ -1,4 +1,4 @@
-# Lunar Harness - 编译脚本
+﻿# Lunar Harness - 编译脚本
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
 #   build  编译模式：图标 → 关闭运行中服务 → 原生推理库（按需增量）→
@@ -86,10 +86,8 @@ function Stop-RunningCore {
 }
 
 # ---------- 统一推理引擎原生库构建 ----------
-# 全部分支（文本 / 图像 / 语音 / 音乐 / 对齐）收敛为单主库 selenode_runtime.dll，
-# 只有 ONNX Runtime 的 Spleeter 在侧车 selenode_runtime_ort.dll。
-# -WithEngine 一次性重建，-SkipEngine 一次性跳过；build_next.ps1 同时产出两个 DLL。
-# ORT 侧车缺少开发包时不产出，运行期只是人声分离不可用。
+# 全部分支（文本 / 图像 / 语音 / 音乐 / 对齐 / 人声分离）收敛为单主库 selenode_runtime.dll。
+# -WithEngine 一次性重建，-SkipEngine 一次性跳过；build_next.ps1 产出主库并部署内核。
 function Invoke-EngineBuild {
     if ($WithEngine -and $SkipEngine) {
         throw "-WithEngine 与 -SkipEngine 不能同时使用"
@@ -187,7 +185,7 @@ Invoke-BuildScript -Name "Lunar Harness" -Body {
 
     Write-Stage "图标与运行环境"
     if ($TargetOS -eq "windows") {
-        Update-IconSyso -IconPath (Join-Path $ScriptDir "assets\icons\icon.ico") `
+        Update-IconSyso -IconPath (Join-Path $repoRoot "subsystem\assets_embed\assets\icons\icon.ico") `
             -SysoPath (Join-Path $ScriptDir "icon.syso") `
             -Arch $TargetArch -GoPath $Go -StateDir (Join-Path $repoRoot "local_data\cache\icon-syso") | Out-Null
     }
@@ -204,7 +202,7 @@ Invoke-BuildScript -Name "Lunar Harness" -Body {
     Invoke-EndpointDocsGenerate -BuildVersion $buildVersion
 
     Write-Stage "编译"
-    # 启用 CGO（sqlite3 / onnxruntime 等依赖 C 运行时）
+    # 启用 CGO（sqlite3 等依赖 C 运行时）
     $env:CGO_ENABLED = "1"
     $env:GOOS = $TargetOS
     $env:GOARCH = $TargetArch

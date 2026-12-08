@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
     构建随包分发的 LGPL 版 FFmpeg（禁用全部 GPL 组件），产物部署到 local_data/engine/ffmpeg。

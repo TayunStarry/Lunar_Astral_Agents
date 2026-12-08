@@ -69,6 +69,8 @@ subsystem/**/local_data/
 deepdemos.*
 icon/
 run_tts.ps1
+third_party/
+kv_snapshots/
 
 # ──────────────────────────────────────────────
 # 五、依赖、包管理器与通用缓存
@@ -178,6 +180,8 @@ logs/
 # 十三、模型、音色与大体积媒体（外置分发）
 # ──────────────────────────────────────────────
 *.bin
+# 数值回归 golden 属于测试数据（98KB），随仓库走
+!subsystem/selenode_runtime/cpp/next/tests/data/*.bin
 *.pth
 *.gguf
 *.safetensors

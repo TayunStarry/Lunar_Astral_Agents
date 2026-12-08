@@ -23,32 +23,36 @@ models:
     min_p: 0.0
     repeat_penalty: 1.0
     presence_penalty: 0.0
-# 主推理候选 · Qwen4 35B-A3B（GGML，split 两片）
+# 主推理候选 · Qwen4 35B-A3B（GGML，单文件主干 + 权重包）
 - id: qwen-4-35b-a3b
-  kind: vlm
+  kind: llm
   slot: gpu_generate
   backend: cuda
-  model: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-  mmproj: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
-  draft: ""
-  spec_draft_max: 2
+  # 主干 GGUF：权重来源，也是聊天模板与分词器的来源
+  model: ./local_data/models/primary_reasoning/qwen4-35b-a3b/trunk.gguf
+  # 视觉投影（clip + qwen3vl_merger）：装载后引擎开 --vision，带图请求走 GENI
+  mmproj: ./local_data/models/primary_reasoning/qwen4-35b-a3b/mmproj.gguf
+  # 生成由装在本进程内的 qwen4exp 引擎承担（源码在 cpp/kernel/src/qwen4 与 cpp/operator/src/qwen4）：
+  # 本库只用主干 GGUF 的元数据做聊天模板与分词，推理与 KV 全部在同一个进程、同一个 CUDA 上下文里。
+  # 随附的权重产物：
+  #   trunk40.gguf  = 合成的主干单文件（含模板与分词器）
+  #   *.pack        = iq_pack --compat-bf16 的权重包
+  #   trunk40.strp  = 40 层 STRP v1 热度排名
+  pack: ./local_data/models/primary_reasoning/qwen4-35b-a3b/pack
+  # Engram（n-gram）表已在独立的 *.engram.gguf 里；驻留方式：ssd 按需读盘（默认，不占内存）、
+  # mmap 映射、ram 读进内存并锁页（最快）。row_cache 为行缓存条数，0 用引擎默认。
+  ple: ./local_data/models/primary_reasoning/qwen4-35b-a3b/engram.gguf
+  engram_placement: ssd
+  engram_row_cache: 0
+  expert_profile: ./local_data/models/primary_reasoning/qwen4-35b-a3b/expert-profile.strp
+  expert_cache_mode: auto
+  prefill_mode: auto
+  spec_window: 2
+  # KV 快照：按智能体标识（cache_key）每个一个会话文件，落在 <目录>/<主干名>/ 下。
+  # 是否保留与热点名单由 mapping.primary_reasoning 的 kv_prefix_cache_mb / kv_cache_hot_agents 决定。
+  kv_snapshot_dir: ./local_data/kv_snapshots
+  kv_snapshot_total_mb: 4096
   ctx: 32768
-  # RTX 4070 12GB + 32K + MTP 实测可运行。同提示词 8 线程实测（ctx 32768、ub 64）：
-  # ngl=20 prefill 1714ms / 生成 79ms per token；ngl=32 prefill 1179ms / 生成 84ms per token。
-  # 预填充少 31%、单 token 多 6%，本系统以长提示词为主，取 32。
-  ngl: 32
-  threads: 8
-  no_page_cache: true
-  # 混合放置时禁止把 CPU 权重的大批量算子提升到 GPU，避免反复跨 PCIe 复制权重。
-  # 缺省 -1 即自动：Qwen4Exp 混合放置关闭，全 GPU 开启；1 强制开启，0 强制关闭。
-  op_offload: -1
-  batch:
-    # Qwen4 的 MoE/Hyper-Connection 激活较宽，512 的预填充分块会推高显存峰值。
-    # 先用 64，再按同一提示词的 prefill 耗时与显存占用在 32/64/128 间对照。
-    n_ubatch: 64
-  kv_cache:
-    k: f16
-    v: f16
 # 主推理候选 · 三值混合注意力模型（GGML）
 - id: ternary-bonsai-2.5-27b
   kind: vlm
@@ -178,29 +182,18 @@ models:
   slot: cpu_align
   backend: cpu
   model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
-# 人声分离模型（ONNX Runtime）
-- id: vocals-onnx
+# 人声分离模型（SN 内核 + F16 GGUF，两个 stem 同文件）
+- id: spleeter-2stems
   kind: separate
   slot: cpu_separate
   backend: cpu
-  model: ./local_data/models/vocal_separator/vocals.fp16.onnx
-  accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
+  model: ./local_data/models/vocal_separator/spleeter-2stems-f16.gguf
   threads: 4
 
 mapping:
   # 主要推理模型
   primary_reasoning:
-    model: gemma-4-12b
-    # 按智能体保存的完整上下文快照（跨智能体、跨模型切换复用）
-    kv_prefix_cache_mb: 4096
-    kv_cache_hot_agents_top_k: 5
-    kv_cache_hot_agents:
-    - dialogue_bridging
-    - memory_tagger
-    - memory_organizer
-    - diary_writer
-    - mutual_forum
-    - document_reader
+    model: qwen-4-35b-a3b
     idle_unload_seconds: 900
   # 轻量推理模型
   light_reasoning:
@@ -226,4 +219,4 @@ mapping:
   # 歌词对齐模型
   lyrics_aligner: qwen-aligner-3-0.6b
   # 人声分离模型
-  vocal_separator: vocals-onnx
+  vocal_separator: spleeter-2stems

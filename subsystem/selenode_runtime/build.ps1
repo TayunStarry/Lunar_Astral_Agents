@@ -1,4 +1,4 @@
-# 月枢统一推理运行时 - 编译脚本（独立 Go 模块）
+﻿# 月枢统一推理运行时 - 编译脚本（独立 Go 模块）
 #
 # 本目录是独立 Go 模块（module LunarSubsystem/SelenodeRuntime），只允许被
 # subsystem/lunar_harness 单向依赖；它自身不依赖仓库内任何其他模块。

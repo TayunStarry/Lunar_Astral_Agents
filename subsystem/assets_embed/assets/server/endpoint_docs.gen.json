@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1205.2325",
+    "version": "26.1208.2336",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -18,6 +18,17 @@
     "variable.go"
   ],
   "paths": {
+    "/": {
+      "get": {
+        "summary": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
+        "description": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/agent/audio/alignments": {
       "post": {
         "summary": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
@@ -206,6 +217,17 @@
         "description": "扫描包目录",
         "operationId": "ltpxhost.ScanPackagesHandler",
         "x-handler": "ltpxhost.ScanPackagesHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/assets/": {
+      "get": {
+        "summary": "前端公共资源（共享 ES Module / 第三方依赖 / 渲染引擎，内嵌 assets 资源）",
+        "description": "前端公共资源（共享 ES Module / 第三方依赖 / 渲染引擎，内嵌 assets 资源）",
         "responses": {
           "200": {
             "description": "成功"
@@ -593,6 +615,17 @@
         }
       }
     },
+    "/database-ui/": {
+      "get": {
+        "summary": "数据库管理静态前端（内嵌 clients/database 资源，由前端群聊入口打开）",
+        "description": "数据库管理静态前端（内嵌 clients/database 资源，由前端群聊入口打开）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/database/api/list": {
       "get": {
         "summary": "数据库文件列表（database/ 子树）",
@@ -776,6 +809,17 @@
         "description": "导出核心智能实况的模型调用轮次（输出/工具序列/时长）为 Markdown（.md）",
         "operationId": "DataDumpTranscriptHandler",
         "x-handler": "DataDumpTranscriptHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/desktop/": {
+      "get": {
+        "summary": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
+        "description": "琉璃桌面静态前端（内嵌 clients/crystal 资源）",
         "responses": {
           "200": {
             "description": "成功"
@@ -1056,6 +1100,17 @@
         }
       }
     },
+    "/library/": {
+      "get": {
+        "summary": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
+        "description": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/library/api/archive": {
       "get": {
         "summary": "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）",
@@ -1212,6 +1267,17 @@
         }
       }
     },
+    "/memory-ui/": {
+      "get": {
+        "summary": "记忆库内容管理静态前端（内嵌 clients/memory 资源，由前端群聊入口打开）",
+        "description": "记忆库内容管理静态前端（内嵌 clients/memory 资源，由前端群聊入口打开）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/memory/": {
       "delete": {
         "summary": "记忆库（全局类型化读写/条目列举/分组集合管理/重建）",
@@ -1304,6 +1370,17 @@
         "description": "通用页面操作智能体脚本（Mini-LTP）",
         "operationId": "ltpxhost.MiniLTPAgentHandler",
         "x-handler": "ltpxhost.MiniLTPAgentHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/mobile/": {
+      "get": {
+        "summary": "月华移动端静态前端（内嵌 clients/mobile 资源）",
+        "description": "月华移动端静态前端（内嵌 clients/mobile 资源）",
         "responses": {
           "200": {
             "description": "成功"
@@ -1481,6 +1558,17 @@
         "description": "消息写入队列（文本/六类内容信封数组）",
         "operationId": "messageBatchHandler",
         "x-handler": "messageBatchHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/ws": {
+      "get": {
+        "summary": "WebSocket 消息通道（结构化消息投递给全部连接；引擎总线原始帧仅投递给显式订阅 ?bus=1 的同频道连接）",
+        "description": "WebSocket 消息通道（结构化消息投递给全部连接；引擎总线原始帧仅投递给显式订阅 ?bus=1 的同频道连接）",
         "responses": {
           "200": {
             "description": "成功"

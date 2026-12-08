@@ -1,4 +1,4 @@
-# Lunar Assets Embed - 编译脚本
+﻿# Lunar Assets Embed - 编译脚本
 #
 # 本模块是纯 Go 库：没有可执行产物，只被其它子系统 import。
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
@@ -9,7 +9,14 @@
 
 param(
     [ValidateSet("build", "test")]
-    [string]$Mode = "build"
+    [string]$Mode = "build",
+
+    # 与统一构建脚本保持同一套参数；纯 Go 资源库不区分目标平台
+    [ValidateSet("windows", "linux", "darwin")]
+    [string]$TargetOS = "windows",
+
+    [ValidateSet("amd64", "arm64")]
+    [string]$TargetArch = "amd64"
 )
 
 $ErrorActionPreference = "Stop"

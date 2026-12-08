@@ -98,9 +98,8 @@ if ($code -ne 0) {
 
 $runtime = Join-Path $outDir 'selenode_runtime.dll'
 if (-not (Test-Path $runtime)) { throw "构建成功但未找到 $runtime" }
-$ortRuntime = Join-Path $outDir 'selenode_runtime_ort.dll'
 
-# 部署：主库与 ORT 侧车不带序号，ggml 系列与 CUDA 运行库同批覆盖，避免新旧版本错配。
+# 部署：主库不带序号，ggml 系列与 CUDA 运行库同批覆盖，避免新旧版本错配。
 if (-not $SkipDeploy) {
     Write-Host "[5/5] 部署 -> $destDir"
     New-Item -ItemType Directory -Force -Path $destDir | Out-Null
@@ -117,15 +116,10 @@ if (-not $SkipDeploy) {
         }
     }
 
-    if (Test-Path $ortRuntime) {
-        Copy-Item -Force $ortRuntime (Join-Path $destDir 'selenode_runtime_ort.dll')
-        Write-Host "已复制 selenode_runtime_ort.dll"
-        # ORT 侧车运行期依赖 onnxruntime.dll（Spleeter）。
-        $ortBin = Join-Path $buildRoot 'onnxruntime\bin\onnxruntime.dll'
-        if (Test-Path $ortBin) {
-            Copy-Item -Force $ortBin (Join-Path $destDir 'onnxruntime.dll')
-            Write-Host "已复制 onnxruntime.dll"
-        }
+    # 历史侧车产物不再分发：部署时清掉，避免运行期误装两套实现。
+    foreach ($stale in @('selenode_runtime_ort.dll', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
+        $path = Join-Path $destDir $stale
+        if (Test-Path $path) { Remove-Item -Force $path; Write-Host "已移除旧产物 $stale" }
     }
 
     foreach ($name in @('selenode_kernel.dll', 'selenode_kernel_base.dll',

@@ -15,11 +15,11 @@ jacoco {
 }
 
 // APK 内置的是原生界面实际会用到的本地资源（头像图标 / 壁纸 / 悬浮窗图集）。
-// 这些资源由 Harness 与安卓共用，统一维护在 subsystem/lunar_harness/assets，
+// 这些资源由 Harness 与安卓共用，统一维护在 subsystem/assets_embed/assets，
 // 本工程只读引用，避免同一份资源在两处各存一份而失同步。
-val lunarRoot = rootProject.projectDir.parentFile.resolve("lunar_harness")
-require(lunarRoot.resolve("assets").isDirectory) {
-    "未找到 Harness 共享资源目录: ${lunarRoot.resolve("assets")}（subsystem/lunar_android 需与 subsystem/lunar_harness 同仓库）"
+val assetsRoot = rootProject.projectDir.parentFile.resolve("assets_embed/assets")
+require(assetsRoot.isDirectory) {
+    "未找到统一内嵌资源目录: $assetsRoot（subsystem/lunar_android 需与 subsystem/assets_embed 同仓库）"
 }
 
 // 版本号：build.ps1 通过 -PappVersionName 传入同一次构建的值；
@@ -82,19 +82,19 @@ dependencies {
 
 /**
  * 同步本地资源：
- * - assets/icons                 → /assets/icon/（月华 / 琉璃头像，PNG 负载直接从 .ico 提取）
- * - assets/background/tree-water → 安卓默认壁纸（与桌面端随机图库共用同一棵树）
- * - assets/lunar.atlas_engine/atlas → 悬浮窗人物的动作贴图（只带图集，不带网页渲染引擎脚本）
+ * - icons/                                  → /assets/icon/（月华 / 琉璃头像，PNG 负载直接从 .ico 提取）
+ * - frontend/background/tree-water.webp     → 安卓默认壁纸（与桌面端随机图库共用同一棵树）
+ * - frontend/lunar.atlas_engine/atlas       → 悬浮窗人物的动作贴图（只带图集，不带网页渲染引擎脚本）
  * 用户自选壁纸保存在应用私有目录。
  */
 val syncWebUI = tasks.register<Sync>("syncWebUI") {
-    from(lunarRoot.resolve("assets/icons")) {
+    from(assetsRoot.resolve("icons")) {
         into("web/assets/icon")
     }
-    from(lunarRoot.resolve("assets/background/tree-water.webp")) {
+    from(assetsRoot.resolve("frontend/background/tree-water.webp")) {
         into("web/assets/background")
     }
-    from(lunarRoot.resolve("assets/lunar.atlas_engine/atlas")) {
+    from(assetsRoot.resolve("frontend/lunar.atlas_engine/atlas")) {
         into("web/assets/lunar.atlas_engine/atlas")
     }
     into(layout.buildDirectory.dir("generated/webuiAssets"))
