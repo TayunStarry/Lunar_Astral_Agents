@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1208.2336",
+    "version": "26.1209.0944",
     "x-service": "LunarHarness"
   },
   "servers": [

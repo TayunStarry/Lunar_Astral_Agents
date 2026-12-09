@@ -233,6 +233,7 @@ function Copy-VCRuntime {
         [Parameter(Mandatory = $true)][string]$DestDir,
         [string[]]$Names = @(
             'msvcp140.dll',
+            'msvcp140_atomic_wait.dll',
             'msvcp140_codecvt_ids.dll',
             'vcruntime140.dll',
             'vcruntime140_1.dll',

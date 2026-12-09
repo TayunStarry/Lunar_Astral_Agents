@@ -130,7 +130,7 @@
     <pre class="tree">local_data/
 ├─ config/
 │  └─ models.yaml                   ← 模型清单（路径、槽位与生成参数）
-├─ engine/                          ← 月枢统一推理架构 DLL（selenode_runtime.dll 与 selenode_runtime_2..9）
+├─ engine/                          ← 月枢统一推理架构 DLL（selenode_runtime.dll）
 └─ models/
    ├─ primary_reasoning/            ← 主对话模型 + 草稿模型 + 多模态投影
    ├─ light_reasoning/              ← 轻量检索 / 摘要模型
@@ -206,8 +206,9 @@
       <div class="mini">
         <h3>引擎与运行库 DLL</h3>
         <ul>
-          <li><code>selenode_runtime_3.dll</code>、<code>selenode_runtime_4.dll</code>、<code>selenode_runtime_5.dll</code>（<code>local_data/engine/</code>）</li>
-          <li><code>vulkan-1.dll</code>、<code>libgomp-1.dll</code>、<code>libwinpthread-1.dll</code></li>
+          <li><code>selenode_runtime.dll</code> 与 <code>selenode_kernel*.dll</code>（<code>local_data/engine/</code>）</li>
+          <li><code>cudart64_13.dll</code>、<code>cublas64_13.dll</code>、<code>cublasLt64_13.dll</code>、<code>nvJitLink_130_0.dll</code>（CUDA 运行库）</li>
+          <li><code>msvcp140.dll</code>、<code>msvcp140_atomic_wait.dll</code>、<code>msvcp140_codecvt_ids.dll</code>、<code>vcruntime140.dll</code>、<code>vcruntime140_1.dll</code>、<code>vcomp140.dll</code></li>
         </ul>
       </div>
     </div>
