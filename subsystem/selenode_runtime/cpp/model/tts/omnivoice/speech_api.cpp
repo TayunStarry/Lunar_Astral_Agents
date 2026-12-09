@@ -1,7 +1,7 @@
-// speech_api.cpp: unified speech ABI for selenode_runtime_4 (OmniVoice).
+// speech_api.cpp: unified speech ABI for OmniVoice.
 //
 // Wraps the existing ov_* C API so the Go host can load, synthesize and
-// unload through the same ht_* surface used by Qwen3-TTS (DLL3).
+// unload through the same ht_* surface used by Qwen3-TTS.
 
 #include "selenode_runtime.h"
 #include "speech_util.h"

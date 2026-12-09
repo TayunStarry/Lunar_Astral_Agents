@@ -1,4 +1,4 @@
-// speech_api.cpp: unified speech ABI for selenode_runtime_3 (Qwen3-TTS).
+// speech_api.cpp: unified speech ABI for Qwen3-TTS.
 //
 // The library keeps the legacy qwen3_tts_* entry points, but the Go host now
 // only talks to the ht_* surface declared in selenode_runtime.h. Keeping one
