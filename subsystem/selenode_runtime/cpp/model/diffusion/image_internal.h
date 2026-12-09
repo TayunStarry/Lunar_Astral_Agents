@@ -1,4 +1,4 @@
-// DLL2（selenode_runtime_2）内部共享定义：句柄、装载参数与图像编解码。
+// 图像侧内部共享定义：句柄、装载参数与图像编解码。
 #ifndef HT_IMAGE_INTERNAL_H
 #define HT_IMAGE_INTERNAL_H
 

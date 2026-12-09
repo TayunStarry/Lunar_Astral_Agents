@@ -1,4 +1,4 @@
-// music_api.cpp: selenode_runtime_5 的音乐生成 ABI 实现。
+// music_api.cpp: 音乐生成的 ABI 实现。
 //
 // 上游 minimaxmusic.cpp（MiniMax Music 3 / SN）本身只有可执行文件入口
 // （mm-synth / mm-server），本文件是 Go 侧唯一桥接层：

@@ -1,8 +1,7 @@
 #pragma once
-// speech_util.h: JSON / base64 helpers shared by the TTS native libraries.
+// speech_util.h: JSON / base64 helpers shared by the TTS implementations.
 //
-// Kept header-only so both selenode_runtime_3 (Qwen3-TTS) and
-// selenode_runtime_4 (OmniVoice) can use it without a new static target.
+// Kept header-only so Qwen3-TTS and OmniVoice can use it without a new static target.
 
 #include <nlohmann/json.hpp>
 

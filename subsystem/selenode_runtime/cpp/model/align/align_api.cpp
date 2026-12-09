@@ -1,4 +1,4 @@
-// align_api.cpp —— selenode_runtime_6 的 C ABI：歌词强制对齐与人声分离。
+// align_api.cpp —— 歌词强制对齐与人声分离的 C ABI。
 //
 // 与其它原生库共用 ht_load_model / ht_free_string 等基础导出；
 // 本库额外提供：
