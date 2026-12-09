@@ -1,4 +1,4 @@
-// qwen4exp 通道实现：引擎编进本库同进程运行（源码在 cpp/kernel/src/qwen4 与 cpp/operator/src/qwen4），
+// qwen4exp 通道实现：引擎编进本库同进程运行（源码在 cpp/kernel/src 与 cpp/operator/src），
 // 本文件只做参数、行协议与分词，不含任何推理逻辑。没有子进程、没有管道、没有第二个 CUDA 上下文。
 #include "model/qwen4exp.h"
 
@@ -7,7 +7,7 @@
 #include "model/chat_template.h"
 #include "model/qwen3vl_vision.h"
 
-#include "operator/qwen4/host/serve_api.h"
+#include "operator/host/serve_api.h"
 
 #include <algorithm>
 #include <atomic>

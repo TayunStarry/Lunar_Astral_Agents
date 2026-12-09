@@ -143,9 +143,9 @@ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../image"
 find_package(CUDAToolkit REQUIRED)
 
 # ---------------------------------------------------------------- qwen4 引擎
-# qwen4 的唯一推理实现：内核源码在 kernel/src/qwen4，算子与宿主入口在 operator/src/qwen4，
+# qwen4 的唯一推理实现：内核源码在 kernel/src，算子与宿主入口在 operator/src，
 # 编成静态库直接链进 selenode_runtime.dll —— 同进程、同一个 CUDA 上下文，没有独立的引擎 DLL
-# 与独立构建树。构建树落在 build/next/qwen4（几何生成头在 build/next/strata_geometry）。
+# 与独立构建树。构建树落在 build/next/strata（几何生成头在 build/next/strata_geometry）。
 set(STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE)
 set(STRATA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(STRATA_GEOMETRY q4_lite CACHE STRING "" FORCE)
@@ -154,8 +154,8 @@ set(STRATA_NATIVE_EXPERTS ON CACHE BOOL "" FORCE)
 if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
     set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA 架构（qwen4 引擎）；默认取本机显卡" FORCE)
 endif ()
-add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../kernel/src/qwen4"
-                 "${CMAKE_BINARY_DIR}/qwen4")
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../kernel/src"
+                 "${CMAKE_BINARY_DIR}/strata")
 
 # --- 扩散（DiT + VAE + Qwen3-VL 文本编码器 + euler/CFG；同一上下文内含 4x 放大） ---
 add_library(selenode_diffusion STATIC

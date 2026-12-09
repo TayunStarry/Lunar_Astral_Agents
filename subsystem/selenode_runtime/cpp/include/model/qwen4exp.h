@@ -1,7 +1,7 @@
 // qwen4exp 通道：qwen4 的唯一实现。
 //
 // 推理由 qwen4exp 引擎在同进程内承担（引擎编进本库，与主库共用同一个 CUDA 上下文，
-// 源码在 cpp/kernel/src/qwen4 与 cpp/operator/src/qwen4，没有子进程、没有管道）。本类只做三件事：
+// 源码在 cpp/kernel/src 与 cpp/operator/src，没有子进程、没有管道）。本类只做三件事：
 // 拼引擎参数、把请求行与输出行搬进搬出、用主干 GGUF 元数据里的分词器与聊天模板在文本与 id 间转换。
 //
 // 引擎自带 serve 协议：输入 `GEN <max_new> [key=value ...] <id,id,...>`，输出逐 token 的 `T <id>`，
