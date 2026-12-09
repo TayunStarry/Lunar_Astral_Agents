@@ -8,9 +8,9 @@
 全文仍按 MIT 要求保留在 `licenses/`（`llama.cpp.LICENSE.txt`、`stable-diffusion.cpp.LICENSE.txt`），
 修改与分发均按 MIT 处理。
 
-`qwen4` 推理实现（原独立引擎 `strata`）同理：内核源码在 `cpp/kernel/src/qwen4/`（含其 fork 的
-ggml 与第三方小库），算子与宿主入口在 `cpp/operator/src/qwen4/`，公开头文件在
-`cpp/include/kernel/qwen4/` 与 `cpp/include/operator/qwen4/`。独立目录与独立构建已删除，只保留
+`qwen4` 推理实现（原独立引擎 `strata`）同理：内核源码在 `cpp/kernel/src/`（含其 fork 的
+ggml 与第三方小库），算子与宿主入口在 `cpp/operator/src/`，公开头文件在
+`cpp/include/kernel/` 与 `cpp/include/operator/`。独立目录与独立构建已删除，只保留
 这份实现；其 MIT 版权行与许可证全文保留在 `licenses/strata.LICENSE.txt`（`Copyright (c) 2026
 Niko1221 and the Strata contributors`）。
 
@@ -29,8 +29,8 @@ Niko1221 and the Strata contributors`）。
 | zip / miniz | MIT（`zip.LICENSE.txt`）/ public domain（`miniz.LICENSE.txt`） | `cpp/image/support/`，zip 读写（safetensors 等） |
 | darts-clone | BSD-3-Clause（`darts-clone.LICENSE.txt`） | `cpp/image/support/darts.h`，分词双数组 trie |
 | yyjson | MIT（`yyjson.LICENSE.txt`） | `cpp/model/music/yyjson/`，音乐请求 JSON 编解码 |
-| ggml（`strata-ggml` fork） | MIT（原地保留：`kernel/src/qwen4/third_party/ggml/LICENSE`，pin `3cf03257`） | `cpp/kernel/src/qwen4/third_party/ggml/`，qwen4 内核的张量类型与量化块定义 |
-| gufo / libstrix（gfx11 路由 GEMM 与工作组屏障） | MIT（原地保留：各自 `NOTICE.md`） | `cpp/operator/src/qwen4/prefill/`，由上游 kernel 改写的路由专家 GEMM 与屏障实现 |
+| ggml（llama.cpp 及 Agention fork） | MIT（`llama.cpp.LICENSE.txt`） | `cpp/include/kernel/quant/`：`strata-quant-common.h`（i-quant 块布局与码本，源出 llama.cpp `3cf03257`）与 `ggml-common-tq.h`（APR trellis 格式，源出 agentionai/llama.cpp `073bc9e68`）；qwen4 内核的量化块定义全部来自这两个头文件 |
+| gufo / libstrix（gfx11 路由 GEMM 与工作组屏障） | MIT（见 `cpp/operator/src/prefill/NOTICE.md`） | `cpp/operator/src/prefill/`，由上游 kernel 改写的路由专家 GEMM 与屏障实现 |
 
 ## 2. 运行期依赖（不编译进仓库）
 
