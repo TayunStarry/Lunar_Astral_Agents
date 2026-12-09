@@ -83,7 +83,7 @@ struct LoadConfig {
     bool no_page_cache = false;
     // 模型级采样默认值（models.yaml 的 sampling 段）；请求里没写的字段用它。
     SamplingConfig sampling;
-    // qwen4exp 引擎（qwen4 的唯一实现，编进本库，源码在 cpp/kernel/src/qwen4 与 cpp/operator/src/qwen4）：
+    // qwen4exp 引擎（qwen4 的唯一实现，编进本库，源码在 cpp/kernel/src 与 cpp/operator/src）：
     // pack 非空时生成由引擎承载，本库只用主干 GGUF 的元数据做模板与分词。
     std::string pack;
     std::string ple;
