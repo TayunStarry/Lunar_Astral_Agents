@@ -69,7 +69,7 @@ func TestAlignStarSong(t *testing.T) {
 		lyricsync.SeparateFunc = nil
 	}
 	if !runtime.AlignEnabled() {
-		t.Skip("selenode_runtime_6.dll 未就绪")
+		t.Skip("歌词对齐未启用（引擎未装载对齐模型）")
 	}
 
 	lines := []string{
