@@ -1,6 +1,6 @@
 package memory
 
-// context_test.go 统一交互上下文文本：单段 RAG 记忆，标题 + 正文 + 链接，空字段省略。
+// context_test.go 统一交互上下文文本：单段可检索记忆，标题 + 正文 + 链接，空字段省略。
 
 import (
 	"strings"

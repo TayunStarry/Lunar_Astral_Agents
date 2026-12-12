@@ -34,6 +34,9 @@ var (
 )
 
 // extractThinkingBlocks 提取思考区内容并返回剩余文本
+//
+// 只认模型自己吐出的成对标记：思考与正文的分离由引擎完成，
+// 引擎已经保证 text 里不含思考、reasoning 单独下发。
 func extractThinkingBlocks(text string) ([]string, string) {
 	blocks := make([]string, 0)
 	for _, match := range thinkingRegex.FindAllStringSubmatch(text, -1) {

@@ -1,17 +1,14 @@
 package memory
 
-// query_route_test.go 覆盖新版三段召回：
-//  1. 发言者专属只查本轮最后一个发言者的分区；
-//  2. 应答者专属只取该人格分区里 RoleAssistant 的记录；
-//  3. 全局共享用剩余额度补齐，按记录 ID 去重，表情包分区不参与；
-//  4. 联想记忆在多个关键词间分配预算、按记录 ID 去重；
-//  5. 单角色查询与表情包检索保持原有边界。
+// query_route_test.go 覆盖主动查询与发言人统计：
+//  1. 发言人统计只算该分区的有效聊天记录，给条数与最近时间；
+//  2. 联想记忆在多个关键词间分配预算、按记录 ID 去重；
+//  3. 单角色查询与表情包检索保持原有边界。
 //
 // 未注入嵌入实现，rank 自动退回关键词匹配，断言不依赖真实模型。
 
 import (
 	"context"
-	"fmt"
 	"testing"
 )
 
@@ -40,80 +37,48 @@ func newRecord(id, role, content string, timestamp int64) Record {
 	return Record{ID: id, Role: role, Content: content, Timestamp: timestamp}
 }
 
-// TestRecallThreeSegments 发言者、应答者、全局三段各自归属正确。
-func TestRecallThreeSegments(t *testing.T) {
+// TestSpeakerMemoryStat 发言人统计只算有效聊天记录，并给出最近时间。
+func TestSpeakerMemoryStat(t *testing.T) {
 	d := newRouteStore(t)
-	for i := 0; i < RecallSpeakerLimit+2; i++ {
-		seedRecords(t, d, "alice", newRecord(fmt.Sprintf("a-%02d", i), RoleUser, fmt.Sprintf("咖啡记录%02d", i), int64(10+i)))
-	}
-	seedRecords(t, d, "月华",
-		newRecord("l-user", RoleUser, "咖啡 用户侧残留", 30),
-		newRecord("l-01", RoleAssistant, "咖啡 我自己说过", 31),
+	seedRecords(t, d, "alice",
+		newRecord("a-01", RoleUser, "早上好", 10),
+		newRecord("a-02", RoleAssistant, "早呀", 12),
+		newRecord("a-03", RoleUser, "  ", 20), // 空正文不计
 	)
-	seedRecords(t, d, "bob", newRecord("b-01", RoleUser, "咖啡 全局命中", 40))
-	seedRecords(t, d, EmojiPartition, Record{ID: "e-01", Content: "咖啡 表情", Timestamp: 50})
+	seedRecords(t, d, EmojiPartition, Record{ID: "e-01", Content: "开心", Timestamp: 99})
 
-	result, err := d.Recall(context.Background(), RecallRequest{Speaker: "alice", Persona: "月华", Query: "咖啡"})
-	if err != nil {
-		t.Fatalf("三段召回失败: %v", err)
+	stat, ok := d.SpeakerMemoryStat("alice")
+	if !ok {
+		t.Fatal("有记录时应返回 ok")
 	}
-	if got := len(result.Speaker); got != RecallSpeakerLimit {
-		t.Fatalf("发言者条目应限制为 %d，实得 %d", RecallSpeakerLimit, got)
+	if stat.Records != 2 {
+		t.Fatalf("统计应为 2 条记录，实得 %+v", stat)
 	}
-	for _, entry := range result.Speaker {
-		if entry.Namespace != "alice" {
-			t.Fatalf("发言者条目混入其它分区: %+v", entry)
-		}
+	if stat.LastTimestamp != 12 {
+		t.Fatalf("最近时间应为 12，实得 %d", stat.LastTimestamp)
 	}
-	if got := len(result.Persona); got != 1 || result.Persona[0].ID != "l-01" {
-		t.Fatalf("应答者条目只应取 RoleAssistant 记录，实得 %+v", result.Persona)
+	if _, ok := d.SpeakerMemoryStat("bob"); ok {
+		t.Fatal("没有记录的分区不应返回 ok")
 	}
-	for _, entry := range result.Global {
-		if entry.Namespace == EmojiPartition {
-			t.Fatalf("全局结果不应包含表情包分区: %+v", entry)
-		}
-		if entry.ID == "l-01" {
-			t.Fatalf("全局结果不应重复应答者段已取走的记录: %+v", entry)
-		}
+	if _, ok := d.SpeakerMemoryStat("  "); ok {
+		t.Fatal("空发言人不应返回 ok")
 	}
 }
 
-// TestRecallExcludesUsedFromGlobal 全局段用剩余额度补齐，且不重复前三段取走的记录。
-func TestRecallExcludesUsedFromGlobal(t *testing.T) {
+// TestSpeakerMemoryStatUsesLastRecord 索引时间取分区最后一条有效记录，
+// 避免旧入档时间大于新发言时间时把“最近一条”顶回过去。
+func TestSpeakerMemoryStatUsesLastRecord(t *testing.T) {
 	d := newRouteStore(t)
-	seedRecords(t, d, "alice", newRecord("a-01", RoleUser, "咖啡", 1))
-	seedRecords(t, d, "月华", newRecord("l-01", RoleAssistant, "咖啡", 2))
-	seedRecords(t, d, "bob", newRecord("b-01", RoleUser, "咖啡", 3))
-	seedRecords(t, d, "carol", newRecord("c-01", RoleUser, "咖啡", 4))
-
-	result, err := d.Recall(context.Background(), RecallRequest{Speaker: "alice", Persona: "月华", Query: "咖啡"})
-	if err != nil {
-		t.Fatalf("三段召回失败: %v", err)
+	seedRecords(t, d, "alice",
+		newRecord("a-01", RoleUser, "旧记录，入档时间偏晚", 200),
+		newRecord("a-02", RoleUser, "新记录，发言时间偏早", 100),
+	)
+	stat, ok := d.SpeakerMemoryStat("alice")
+	if !ok {
+		t.Fatal("有记录时应返回 ok")
 	}
-	seen := map[string]bool{}
-	for _, group := range [][]Entry{result.Speaker, result.Persona, result.Global} {
-		for _, entry := range group {
-			if seen[entry.ID] {
-				t.Fatalf("结果出现重复记录: %s", entry.ID)
-			}
-			seen[entry.ID] = true
-		}
-	}
-	if !seen["b-01"] || !seen["c-01"] {
-		t.Fatalf("全局段应补足其余分区记录，实得 %+v", result.Global)
-	}
-}
-
-// TestRecallEmptyQuery 空查询不返回任何内容。
-func TestRecallEmptyQuery(t *testing.T) {
-	d := newRouteStore(t)
-	seedRecords(t, d, "alice", newRecord("a-01", RoleUser, "咖啡", 1))
-	result, err := d.Recall(context.Background(), RecallRequest{Speaker: "alice", Persona: "月华", Query: "  "})
-	if err != nil {
-		t.Fatalf("三段召回失败: %v", err)
-	}
-	if len(result.Speaker)+len(result.Persona)+len(result.Global) != 0 {
-		t.Fatalf("空查询不应召回任何条目: %+v", result)
+	if stat.LastTimestamp != 100 {
+		t.Fatalf("应取最后一条记录的 100，实得 %d", stat.LastTimestamp)
 	}
 }
 

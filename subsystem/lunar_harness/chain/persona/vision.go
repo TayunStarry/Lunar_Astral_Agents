@@ -84,8 +84,8 @@ func resolveImageBytes(source string) ([]byte, error) {
 		return base64.StdEncoding.DecodeString(source[marker+len("base64,"):])
 	}
 	rel := source
-	if strings.HasPrefix(rel, fileReadPath) {
-		rel = strings.TrimPrefix(rel, fileReadPath)
+	if after, ok := strings.CutPrefix(rel, fileReadPath); ok {
+		rel = after
 	}
 	if cut := strings.IndexAny(rel, "?#"); cut >= 0 {
 		rel = rel[:cut]

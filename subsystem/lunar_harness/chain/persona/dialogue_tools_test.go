@@ -77,7 +77,7 @@ func TestWebRejectsMalformedInput(t *testing.T) {
 		{"未知字段", map[string]any{"tool": "search", "instruction": "x"}, "不支持的字段"},
 		{"type 类型错误", map[string]any{"type": 1, "instruction": "x"}, "type 必须是字符串"},
 		{"handle 类型错误", map[string]any{"type": "search", "instruction": "x", "handle": "x"}, "handle 必须是字符串数组"},
-		{"details 类型错误", map[string]any{"type": "search", "instruction": "x", "details": "true"}, "details 必须是布尔值"},
+		{"details 类型错误", map[string]any{"type": "search", "instruction": "x", "details": "maybe"}, "details 必须是布尔值"},
 		{"缺 instruction", map[string]any{"type": "search", "handle": []any{}}, "instruction 不能为空"},
 	}
 	for _, tc := range cases {

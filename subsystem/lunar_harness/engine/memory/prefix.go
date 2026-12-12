@@ -59,8 +59,7 @@ func WithSpeakerPrefix(name, content string) string {
 	return SpeakerPrefix(name) + body
 }
 
-// stripBody 剥离前缀与 @ 标记，并去掉首尾空白。
-//
+// stripBody 剥离前缀与 @ 标记，并去掉首尾空白。//
 // @ 标记 `[对 … 说]` 剔除后不能带走真实发言，也不能残留空括号或双空格；
 // `[回复 …]` 引用块保持原样（块内若含 @ 标记，只剔标记本身）。
 func stripBody(content string) string {
@@ -71,6 +70,11 @@ func stripBody(content string) string {
 	}
 	return strings.TrimSpace(body)
 }
+
+// CleanChatBody 剥离群聊 / 用户前缀与 @ 标记，返回纯正文。
+//
+// 轮转管线用它把窗口消息变成可入库正文，保证与聊天入库使用同一套前缀文法。
+func CleanChatBody(content string) string { return stripBody(content) }
 
 // invalidPartitionChars 不能出现在 Windows 目录名中的字符（含路径分隔符）。
 const invalidPartitionChars = "\\/:*?\"<>|"

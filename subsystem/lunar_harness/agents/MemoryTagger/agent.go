@@ -72,9 +72,6 @@ func chat(ctx context.Context, messages []chatMessage) (agentbase.Reply, error) 
 		Role:        modelRole,
 		Messages:    messages,
 		Temperature: &temp,
-		// 标签生成只需结构化抽取，显式关闭思考：推理模型会先把输出耗在
-		// reasoning_content 上，导致 content 为空。
-		Extra:   agentbase.NoThinkingExtra(),
-		Timeout: callTimeout,
+		Timeout:     callTimeout,
 	})
 }

@@ -3,6 +3,7 @@ package persona
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
@@ -15,6 +16,20 @@ import (
 )
 
 const failureReply = "刚才有点走神，你再说一遍好吗？"
+
+// turnPersonaValue 当前回合的人格标识。
+// 回合内的工具调用（绘画、截图）与表情包推送都按它决定发言者，
+// 避免所有产出统一落到默认人格月华名下。
+var turnPersonaValue atomic.Value
+
+// currentTurnSender 当前回合的发言者显示名；不在回合内时为空（沿用默认人格）。
+func currentTurnSender() string {
+	persona, _ := turnPersonaValue.Load().(string)
+	if persona == "" {
+		return ""
+	}
+	return fastAckSender(persona)
+}
 
 // Start 启动 Go 原生月华智能体
 func Start() error {
@@ -29,11 +44,13 @@ func Start() error {
 
 	// 角色实例：系统提示词由两侧人格文件各自的装配函数提供
 	dialogueRole = newDialogueRole()
-	memorizerRole = &MemorizerRole{}
 
 	initConversationCache(func(messages []PostMessage) {
 		dialogueRole.coverContext(messages)
 	})
+
+	// 轮转管线独立于人格回合运行：载入未完成任务并开始后台整理。
+	startMemoryRotation()
 
 	life.Init()
 	// Tick 间隔是空闲阈值的唯一口径：生活侧按它把 15 分钟空闲换算成 Tick 数。
@@ -46,6 +63,7 @@ func Start() error {
 	// 故不随 init() 一起上移到 app。
 	life.SetWishHooks(pushDueWishItems)
 	life.SetDialogueRoundsProvider(recentAffectionRounds)
+	life.SetEventAnchorProvider(lifeEventAnchors)
 	go func() {
 		if err := wishchain.Init(context.Background()); err != nil {
 			logger.Warn(lunarCoreModule, "[心愿] 启动初始化未完成，将在生活事件中重试: %v", err)
@@ -71,6 +89,7 @@ func Stop() {
 	}
 	close(stopCh)
 	loopWG.Wait()
+	stopMemoryRotation(10 * time.Second)
 	if tickSchedulerInstance != nil {
 		tickSchedulerInstance.Stop()
 		tickSchedulerInstance = nil
@@ -153,8 +172,6 @@ func runDialogueTurn(incoming []PostMessage) {
 	finalResponse = ""
 	stateMu.Unlock()
 	defer func() {
-		// 本轮被挤出近期窗口的消息在回合末即时落库，不再等下一轮。
-		persistPendingMemories()
 		// 兜底清空本回合缓冲：任何提前返回的分支都不能把消息留在队列里
 		clearTurnContext()
 		persistConversation()
@@ -168,20 +185,50 @@ func runDialogueTurn(incoming []PostMessage) {
 	}
 
 	// 双人格共享一份历史：路由只决定本轮归属的智能体标识、系统提示词、工具清单与心情，
-	// 历史数组、愿望与当前时间全部沿用同一份实现；RAG 三段按本轮人格召回。
+	// 历史数组、愿望与当前时间全部沿用同一份实现；对话者记忆索引按本轮对话者取。
 	persona := RoutePersona(incoming)
+	turnPersonaValue.Store(persona)
+	defer turnPersonaValue.Store("")
+	partner := lastConversationPartner(incoming)
+	if partner == "" && isIdleBatch(incoming) {
+		// 空闲会话没有真实发言人：屋里只有另一个人格，记忆索引按对方统计。
+		partner = peerSpeaker(persona)
+	}
+	setTurnPartner(partner)
+	defer setTurnPartner("")
 	dialogueRole.applyPersona(personaConfig(persona))
-	updatePreviousMemories(persona)
+	// 运行时消息一轮只生成一次：同一回合内的多次工具调用复用同一份时间/心情/
+	// 对话者索引，子序列严格延长上一轮，工具轮才能从快照末尾续算。
+	runtimeMessages := []PostMessage{buildRuntimeGlobalMessage(persona)}
+	if idleTurn {
+		// 生活事件只在月华与琉璃的互动回合里出现；真实用户回合永远不触发。
+		// 没有新事件时，再按概率给一次「接着上一轮聊」的提示，否则自然留白。
+		if event := life.MaybeLifeEvent(time.Now(), persona, partner); event != nil {
+			runtimeMessages = append(runtimeMessages, PostMessage{
+				Role:        RoleUser,
+				Source:      lifeEventSource,
+				ContextOnly: true,
+				Content:     life.EventRuntimeMessage(*event),
+			})
+		} else if topic := life.MaybeTopicContinuation(time.Now(), persona, partner); topic != nil {
+			runtimeMessages = append(runtimeMessages, PostMessage{
+				Role:        RoleUser,
+				Source:      lifeTopicSource,
+				ContextOnly: true,
+				Content:     topic.ContextText(),
+			})
+		}
+	}
+	dialogueRole.RuntimeMessages = runtimeMessages
 
-	// 纯追加模型：运行时状态与记忆召回也按轮写进唯一历史，下一轮原样重放，
-	// 保证新提示词严格延长上一轮已生成的 token 序列。二者只进模型上下文，
-	// 不进入持久化与记忆归档。
+	// 纯追加模型：运行时消息（含对话者记忆索引与生活事件）也按轮写进唯一历史，
+	// 下一轮原样重放，保证新提示词严格延长上一轮已生成的 token 序列。
+	// 它们只进模型上下文，不进入持久化与记忆归档。
 	if dialogueRole.AppendOnly {
-		dialogueRole.writeContext(contextOnlyMessage(buildRuntimeGlobalMessage(persona)))
-		for _, message := range dialogueRole.RagMessages {
+		for _, message := range dialogueRole.RuntimeMessages {
 			dialogueRole.writeContext(contextOnlyMessage(message))
 		}
-		dialogueRole.RagMessages = nil
+		dialogueRole.RuntimeMessages = nil
 	}
 
 	// 本回合消息进入唯一历史数组：谁回答都写同一份，不存在两套上下文。
@@ -200,7 +247,7 @@ func runDialogueTurn(incoming []PostMessage) {
 			logger.Warn(lunarCoreModule, "[人格回合] 本轮应答失败: %s", failure)
 			return
 		}
-		emitPersonaText(persona, "text", randomDefaultMessage(), false)
+		emitPersonaText(persona, "text", randomDefaultMessage(persona), false)
 		return
 	}
 
@@ -211,8 +258,15 @@ func runDialogueTurn(incoming []PostMessage) {
 	}
 	cleaned := strings.TrimSpace(strings.Join(validMessage, "\n"))
 	if cleaned == "" {
+		if len(parsed.ActionBlocks) > 0 {
+			// 只有动作与旁白、没有台词：模型其实演完了这一轮，只是没开口。
+			// 补一句语气词接住它，不能当成「没有输出」去发兜底整句。
+			logger.Info(lunarCoreModule, "[人格回合] 本轮只有动作没有台词，补语气词收尾")
+			emitPersonaText(persona, "text", personaFiller(persona), false)
+			return
+		}
 		logger.Error(lunarCoreModule, "[人格回合] 清洗后的文本为空")
-		emitPersonaText(persona, "text", randomDefaultMessage(), false)
+		emitPersonaText(persona, "text", randomDefaultMessage(persona), false)
 		return
 	}
 	replyText := strings.TrimSpace(parsed.DisplayText)
@@ -223,11 +277,11 @@ func runDialogueTurn(incoming []PostMessage) {
 	// 动作由前端引擎根据推送消息自行匹配；人格回合只负责表情包
 	if len(parsed.ActionBlocks) > 0 {
 		if sticker := queryStickerMatched(cleaned); sticker != "" {
-			pushAssistantImage([]string{sticker}, true)
+			pushAssistantImage([]string{sticker}, true, fastAckSender(persona))
 		}
 	} else if len([]rune(cleaned)) <= 36 && randomFloat(0, 1) < 0.15 {
 		if sticker := queryStickerMatched(cleaned); sticker != "" {
-			pushAssistantImage([]string{sticker}, true)
+			pushAssistantImage([]string{sticker}, true, fastAckSender(persona))
 		}
 	}
 
@@ -258,10 +312,22 @@ func pushProcessBlocks(persona string, codeBlocks []string) {
 	}
 }
 
-// randomDefaultMessage 随机回答
-func randomDefaultMessage() string {
-	messages := []string{"月华在哦", "怎么了吗?", "详细说说?"}
-	return messages[randomFloor(0, len(messages)-1)]
+// randomDefaultMessage 模型完全空输出时的兜底整句（按人格区分口吻）
+func randomDefaultMessage(persona string) string {
+	if persona == PersonaCrystal {
+		return []string{"琉璃在呢", "怎么了？", "你说，我听着"}[randomFloor(0, 2)]
+	}
+	return []string{"月华在哦", "怎么了吗?", "详细说说?"}[randomFloor(0, 2)]
+}
+
+// personaFiller 当前人格的语气词：模型只演了动作、没有台词时用它收尾。
+//
+// 语气词不是兜底整句：这一轮的表达已经由动作完成，缺的只是「开口」这一下。
+func personaFiller(persona string) string {
+	if persona == PersonaCrystal {
+		return []string{"唔", "嗯", "……嗯"}[randomFloor(0, 2)]
+	}
+	return []string{"嗯", "唔", "嗯……"}[randomFloor(0, 2)]
 }
 
 // ==== 队列入口 ====
@@ -283,6 +349,10 @@ func EnqueueMessage(messages ...PostMessage) {
 			if containsMessageID(unreadContext, message.ID) || containsMessageID(turnContext, message.ID) {
 				continue
 			}
+		}
+		if message.Timestamp <= 0 {
+			// 到达即记发言时间，避免排队到回合开始才统一打点。
+			message.Timestamp = time.Now().Unix()
 		}
 		accepted = append(accepted, message)
 	}

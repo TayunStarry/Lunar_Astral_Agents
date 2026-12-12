@@ -44,9 +44,6 @@ func TestGenerateDisablesThinkingAndParsesTags(t *testing.T) {
 	if len(tags) != 2 || tags[0] != "猫" {
 		t.Fatalf("标签结果不正确: %v", tags)
 	}
-	if enabled, ok := got.ChatTemplateKwargs["enable_thinking"]; !ok || enabled != false {
-		t.Fatalf("标签请求未关闭思考: %+v", got.ChatTemplateKwargs)
-	}
 	if got.MaxTokens != 0 {
 		t.Fatalf("标签请求不应设置 max_tokens: %d", got.MaxTokens)
 	}

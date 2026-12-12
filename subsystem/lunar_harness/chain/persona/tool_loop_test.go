@@ -43,19 +43,21 @@ func resetDialogueGlobals(t *testing.T) {
 	unreadMu.Lock()
 	unreadContext = nil
 	turnContext = nil
-	unreadRecords = nil
 	unreadMu.Unlock()
+	rotationQueue.mu.Lock()
+	rotationQueue.jobs = nil
+	rotationQueue.prevSummary = ""
+	rotationQueue.mu.Unlock()
 }
 
 // newLoopTestRole 构造只用于工具循环的对话者。
 func newLoopTestRole() *DialogueRole {
 	role := &DialogueRole{
 		ModelBuilder: &ModelBuilder{
-			RoleTag:           "对话者",
-			ReasoningStrength: "low",
-			EnableTools:       true,
-			SystemPrompt:      "系统提示",
-			ContextLimit:      20,
+			RoleTag:      "对话者",
+			EnableTools:  true,
+			SystemPrompt: "系统提示",
+			ContextLimit: 20,
 		},
 	}
 	return role
@@ -203,7 +205,7 @@ func TestToolRoundTextPushedAsNormalMessage(t *testing.T) {
 	})
 
 	modelCalls := 0
-	useDialogueModel(t, func(_ *ModelBuilder, _ []PostMessage, _ []ToolCall) (*ModelResponse, error) {
+	useDialogueModel(t, func(_ *ModelBuilder, _ []ToolCall) (*ModelResponse, error) {
 		modelCalls++
 		if modelCalls == 1 {
 			return stubResponse("我先查一下", stubToolCall("lookup-1", "dialogue_test_lookup", `{"q":"星月"}`)), nil
@@ -278,7 +280,7 @@ func TestToolLoopStopsAtRoundLimit(t *testing.T) {
 	})
 
 	modelCalls := 0
-	useDialogueModel(t, func(_ *ModelBuilder, _ []PostMessage, tools []ToolCall) (*ModelResponse, error) {
+	useDialogueModel(t, func(_ *ModelBuilder, tools []ToolCall) (*ModelResponse, error) {
 		modelCalls++
 		if len(tools) == 0 {
 			return stubResponse("收尾完成"), nil
@@ -317,7 +319,7 @@ func TestToolLoopAllowsRepeatedToolCall(t *testing.T) {
 		atomic.AddInt32(&executions, 1)
 		return ToolResult{Text: "ok"}
 	})
-	useDialogueModel(t, func(_ *ModelBuilder, _ []PostMessage, tools []ToolCall) (*ModelResponse, error) {
+	useDialogueModel(t, func(_ *ModelBuilder, tools []ToolCall) (*ModelResponse, error) {
 		if len(tools) == 0 {
 			return stubResponse("收尾完成"), nil
 		}
@@ -342,7 +344,7 @@ func TestToolExecutionFailure(t *testing.T) {
 	t.Run("未注册工具", func(t *testing.T) {
 		resetDialogueGlobals(t)
 		role := newLoopTestRole()
-		useDialogueModel(t, func(_ *ModelBuilder, _ []PostMessage, _ []ToolCall) (*ModelResponse, error) {
+		useDialogueModel(t, func(_ *ModelBuilder, _ []ToolCall) (*ModelResponse, error) {
 			return stubResponse("我来查一下", stubToolCall("missing-call", "dialogue_test_missing", `{}`)), nil
 		})
 
@@ -362,7 +364,7 @@ func TestToolExecutionFailure(t *testing.T) {
 		useTestTool(t, "dialogue_test_panic", func(map[string]any) ToolResult {
 			panic("boom")
 		})
-		useDialogueModel(t, func(_ *ModelBuilder, _ []PostMessage, _ []ToolCall) (*ModelResponse, error) {
+		useDialogueModel(t, func(_ *ModelBuilder, _ []ToolCall) (*ModelResponse, error) {
 			return stubResponse("", stubToolCall("panic-call", "dialogue_test_panic", `{}`)), nil
 		})
 

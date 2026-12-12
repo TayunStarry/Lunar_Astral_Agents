@@ -75,9 +75,9 @@ func dumpCoreContext(includeImages bool) (any, error) {
 		addRole("dialogue", Dialogue.Role, dialogueRole.ModelBuilder)
 	}
 	sections["memory"] = map[string]any{
-		"label":         "记忆入库与检索",
+		"label":         "记忆入库与主动检索",
 		"message_count": 0,
-		"note":          "记忆者不是独立智能体：它只负责写入长期记忆与生成检索摘要，能力通过" + Dialogue.Role + "的 fetch_resources 工具暴露",
+		"note":          "记忆者不是独立智能体：它只负责写入长期记忆，检索由" + Dialogue.Role + "按需通过 fetch_resources 工具发起",
 	}
 
 	return map[string]any{

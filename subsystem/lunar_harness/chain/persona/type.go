@@ -2,6 +2,7 @@ package persona
 
 import (
 	"encoding/json"
+	"sync"
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
@@ -179,8 +180,11 @@ type PostMessage struct {
 	// 让下一轮提示词与引擎快照里的 token 序列保持一致。
 	ReasoningContent string `json:"reasoning_content,omitempty"`
 	// ContextOnly 只参与模型上下文、不进入持久化与记忆归档
-	// （纯追加模式下运行时状态与记忆召回也按轮写进历史）。
+	// （纯追加模式下运行时状态与对话者记忆索引也按轮写进历史）。
 	ContextOnly bool `json:"-"`
+	// Timestamp 原始发言时间（Unix 秒）：淘汰入档时写入记忆库，
+	// 不用入档时刻冒充发言时刻；只作记忆归属，不进提示词。
+	Timestamp int64 `json:"-"`
 }
 
 // ==== 工具调用 ====
@@ -370,6 +374,9 @@ type PushImageData struct {
 	Type    string   `json:"type"`
 	Sticker bool     `json:"sticker,omitempty"`
 	Images  []string `json:"images"`
+	// Sender 发言者显示名：表情包与图片必须跟随本轮人格，
+	// 省略时前端会按默认人格当成月华，琉璃回合的表情包就会顶着月华的名字。
+	Sender string `json:"sender,omitempty"`
 }
 
 // ==== Tick 调度 ====
@@ -394,13 +401,6 @@ type routeState struct {
 // tickScheduler 月华调度器实例别名（泛型实参为月华快照）。
 type tickScheduler = tickloop.Scheduler[TickSnapshot]
 
-// RuntimeGlobalMessage 对话者运行时消息的全局共享数据。
-// 当前时间、心情、刚刚在做的事情与完整愿望清单由 buildRuntimeGlobalMessage 统一注入。
-type RuntimeGlobalMessage struct {
-	Timestamp int64  `json:"timestamp"`
-	MoodLabel string `json:"mood_label"`
-}
-
 // TextChunk 正文切片
 type TextChunk struct {
 	Display string
@@ -423,20 +423,26 @@ type ModelBuilder struct {
 	AgentID string
 	RoleTag string
 	// Persona 本回合回答的人格标识：共享历史装配时据此还原双方发言的角色。
-	Persona           string
-	ReasoningStrength string
-	EnableTools       bool
-	DisableThinking   bool
-	Messages          []PostMessage
-	RagMessages       []PostMessage
-	RuntimeMessages   []PostMessage
-	SystemPrompt      string
-	ContextLimit      int
-	// ArchiveDiscarded 超出窗口的消息是否移入未读记录（月华对话窗口使用）
+	Persona         string
+	EnableTools     bool
+	DisableThinking bool
+	Messages        []PostMessage
+	RuntimeMessages []PostMessage
+	SystemPrompt    string
+	ContextLimit    int
+	// ContextRuneBudget 消息正文的近似字符预算（0 取默认值）。
+	// 触顶前先清工具回执，再提前轮转历史；单条超长用户消息单独压缩或存档。
+	ContextRuneBudget int
+	// ArchiveDiscarded 超出窗口的消息是否移入轮转队列（月华对话窗口使用）
 	ArchiveDiscarded bool
 	// AppendOnly 当前模型只能按纯追加复用上下文（混合 / 循环架构）：
 	// 历史逐轮追加，不剥离思考、不回改已生成段。
 	AppendOnly bool
+	// summaryMu 保护轮转摘要；摘要由后台管线写入、回合装配读取。
+	summaryMu sync.RWMutex
+	// rotationSummary 近期窗口顶部的压缩摘要。
+	// 只作为当前上下文的压缩参考，不进入持久化缓存，也不写入任何记忆库。
+	rotationSummary string
 }
 
 // DialogueRole 对话者角色（唯一的对话者实例：人格只改系统提示词、工具与心情）
@@ -447,7 +453,4 @@ type DialogueRole struct {
 }
 
 // ModelRunFunc 对话者单轮模型调用入口；测试可注入替身，生产默认走 ModelBuilder.run。
-type ModelRunFunc func(builder *ModelBuilder, appendContext []PostMessage, tools []ToolCall) (*ModelResponse, error)
-
-// MemorizerRole 记忆入库与检索流程（非独立智能体：不持有模型上下文，也不参与 function calling）
-type MemorizerRole struct{}
+type ModelRunFunc func(builder *ModelBuilder, tools []ToolCall) (*ModelResponse, error)

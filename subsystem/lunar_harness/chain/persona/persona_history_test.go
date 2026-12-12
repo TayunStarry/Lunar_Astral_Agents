@@ -1,7 +1,7 @@
 package persona
 
 // persona_history_test.go 双人格共享的唯一历史：同一个数组、同一个 assistant 角色、
-// 同一份 56 条 / 28 条批量淘汰策略；任何人格都不另立数组，也不搬运历史。
+// 同一份 128 条 / 80 条批量淘汰策略；任何人格都不另立数组，也不搬运历史。
 
 import (
 	"fmt"
@@ -49,7 +49,7 @@ func TestSharedHistoryKeepsBothPersonasAsAssistant(t *testing.T) {
 	}
 }
 
-// 历史触顶一次性淘汰最早的一半：56 条上限、触顶移出 28 条。
+// 历史触顶一次性淘汰最早的 80 条：128 条上限、触顶后保留最新 48 条。
 func TestSharedHistoryTrimsEarliestBatch(t *testing.T) {
 	role := withSharedHistory(t)
 	for i := 0; i < maxCacheMessages; i++ {
@@ -57,11 +57,11 @@ func TestSharedHistoryTrimsEarliestBatch(t *testing.T) {
 	}
 	appendHistory(PostMessage{Role: RoleAssistant, Content: fmt.Sprintf("第 %d 条", maxCacheMessages)})
 
-	wantLen := maxCacheMessages/2 + 1
+	wantLen := maxCacheMessages - recentArchiveBatch + 1
 	if len(role.Messages) != wantLen {
 		t.Fatalf("触顶后应剩 %d 条，实得 %d 条", wantLen, len(role.Messages))
 	}
-	if want := fmt.Sprintf("第 %d 条", maxCacheMessages/2); role.Messages[0].Content != want {
-		t.Fatalf("应淘汰最早的 %d 条，首条应为 %q，实得 %q", maxCacheMessages/2, want, role.Messages[0].Content)
+	if want := fmt.Sprintf("第 %d 条", recentArchiveBatch); role.Messages[0].Content != want {
+		t.Fatalf("应淘汰最早的 %d 条，首条应为 %q，实得 %q", recentArchiveBatch, want, role.Messages[0].Content)
 	}
 }

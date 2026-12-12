@@ -24,15 +24,24 @@ import (
 
 // ResourcesConversionHandle 未读上下文的统一资源预处理：返回「可直接进模型上下文」的消息副本。
 func ResourcesConversionHandle(messages []PostMessage) []PostMessage {
+	converted, _ := ResourcesConversionHandleWithReport(messages)
+	return converted
+}
+
+// ResourcesConversionHandleWithReport 同 ResourcesConversionHandle，并返回被丢弃信封的原因。
+//
+// 供 HTTP 面使用：外部调用方是程序，媒体静默没进来只会让它对着看不见的图继续对话，
+// 因此 /agent 会把非空原因直接变成 4xx。
+func ResourcesConversionHandleWithReport(messages []PostMessage) ([]PostMessage, []string) {
 	if len(messages) == 0 {
-		return messages
+		return messages, nil
 	}
 	prepared := prepareInboundMessages(messages)
 	converted := make([]PostMessage, len(prepared.Messages))
 	for index := range prepared.Messages {
 		converted[index] = convertMessageResources(prepared.Messages[index])
 	}
-	return converted
+	return converted, prepared.Reasons
 }
 
 // convertMessageResources 单条消息的内部内容项清洗

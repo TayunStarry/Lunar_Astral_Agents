@@ -11,10 +11,11 @@ func ToolCatalog() []agentinfo.Agent {
 	return []agentinfo.Agent{{
 		ID:   AgentID,
 		Name: RoleName,
-		Note: "记忆整理：相似条目归类与超长正文处理（精简或拆分）。",
+		Note: "记忆整理：批量去重合并、拆分超长条目、丢弃无价值内容，并生成轮转摘要。",
 		Tools: []agentinfo.Tool{
-			{Name: mergeToolName, Description: "提交一组相似记忆整理后的条目，或显式舍弃整组"},
+			{Name: batchToolName, Description: "提交一批记忆标准化后的最终条目"},
 			{Name: fitToolName, Description: "提交超长记忆处理结果：精简成一条或拆成多条"},
+			{Name: summaryToolName, Description: "提交一段无用户标识的上下文压缩摘要"},
 		},
 	}}
 }

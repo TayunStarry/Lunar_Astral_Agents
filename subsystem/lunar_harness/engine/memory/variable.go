@@ -70,14 +70,8 @@ const (
 	// EmojiCandidateTopK 表情包匹配参与随机挑选的候选数。
 	EmojiCandidateTopK = 5
 
-	// RecallTotalBudget 一轮聊天 RAG 的总条数上限，三段共享。
-	RecallTotalBudget = 32
-	// RecallSpeakerLimit 发言者专属 RAG 的条数上限。
-	RecallSpeakerLimit = 5
-	// RecallPersonaLimit 应答者专属 RAG 的条数上限。
-	RecallPersonaLimit = 5
-	// RecallMinSimilarity 向量召回的最低余弦相似度；低于该值的记录不进入 RAG。
-	RecallMinSimilarity = 0.35
+	// MinSimilarity 向量检索的最低余弦相似度；低于该值的记录不返回。
+	MinSimilarity = 0.35
 
 	// EmojiPartition 表情包分区目录名。
 	EmojiPartition = "EMOTIONAL_EXPRESSION"
@@ -98,6 +92,13 @@ const (
 	// MaxManagedContentRunes 记忆内容管理界面单条正文的字符上限。
 	// 由用户在需求中明确指定（512 字符），录入与编辑时都必须遵守。
 	MaxManagedContentRunes = 512
+
+	// MaxRetainedRunes 远期记忆库单条记忆的字符上限。
+	//
+	// 轮转管线必须把所有最终条目压到该上限以内：超长内容由记忆整理智能体
+	// 拆成多条独立知识点，或在确认无法有效压缩后丢弃；存储层只做最后一道
+	// 硬校验，绝不静默截断。
+	MaxRetainedRunes = 256
 )
 
 const (

@@ -28,6 +28,8 @@ type inboundResult struct {
 	Total int
 	// Invalid 被丢弃的信封数
 	Invalid int
+	// Reasons 被丢弃信封的原因（按出现顺序，与 Invalid 条数一致）
+	Reasons []string
 }
 
 // prepareInboundMessages 逐信封校验、落盘、清洗；无效信封单独丢弃。
@@ -58,6 +60,7 @@ func prepareInboundMessage(message PostMessage, result *inboundResult) PostMessa
 			invalid++
 			result.Total++
 			result.Invalid++
+			result.Reasons = append(result.Reasons, fmt.Sprintf("%s：%s", item.Type, reason))
 			logger.Warn(lunarCoreModule, "[信封] 丢弃 type=%s source=%s name=%s reason=%s",
 				item.Type, envelopeSource(item), envelopeName(item), reason)
 			continue
@@ -71,6 +74,7 @@ func prepareInboundMessage(message PostMessage, result *inboundResult) PostMessa
 		if err != nil {
 			invalid++
 			result.Invalid++
+			result.Reasons = append(result.Reasons, fmt.Sprintf("%s：%v", item.Type, err))
 			logger.Warn(lunarCoreModule, "[信封] 丢弃 type=%s source=%s name=%s reason=%v",
 				item.Type, envelopeSource(item), envelopeName(item), err)
 			continue

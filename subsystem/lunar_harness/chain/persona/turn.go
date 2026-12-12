@@ -58,36 +58,6 @@ func normalizeIncomingContent(content any) any {
 	return content
 }
 
-// updatePreviousMemories 用本轮用户消息构建三段 RAG。
-func updatePreviousMemories(persona string) {
-	unreadMu.Lock()
-	pending := append([]PostMessage(nil), turnContext...)
-	unreadMu.Unlock()
-	userMessages := make([]string, 0)
-	for _, message := range pending {
-		if message.Role != RoleUser || isInternalSource(message.Source) {
-			continue
-		}
-		text := strings.TrimSpace(messageText(message))
-		if text == "" || isDueWishNotice(text) {
-			continue
-		}
-		userMessages = append(userMessages, text)
-	}
-	// RAG 上下文：唯一检索入口，按本轮应答人格与用户消息召回三段记忆。
-	applyRag(persona, userMessages)
-}
-
-// persistPendingMemories 把本轮被挤出近期窗口的消息写入记忆库。
-//
-// 在回合末调用：淘汰发生时同一轮就落库，不再等下一轮开始。
-func persistPendingMemories() {
-	if memorizerRole == nil {
-		return
-	}
-	memorizerRole.persistUnreadRecords()
-}
-
 // normalizeToolImage 把工具返回的图片统一转换为视觉读取引用
 //
 // 工具（截图者等）天然产出 base64 data URI，尺寸可能大于视觉上限；直接放进

@@ -42,12 +42,20 @@ func StoreChatRecord(ctx context.Context, input ChatRecord) (string, error) {
 	return globalStore.StoreChatRecord(ctx, input)
 }
 
-// Recall 全局聊天记忆三段召回。
-func Recall(ctx context.Context, request RecallRequest) (RecallResult, error) {
+// StoreChatRecords 全局批量入库聊天发言。
+func StoreChatRecords(ctx context.Context, inputs []ChatRecord) ([]Record, error) {
 	if globalStore == nil {
-		return RecallResult{}, fmt.Errorf("全局记忆库未初始化")
+		return nil, fmt.Errorf("全局记忆库未初始化")
 	}
-	return globalStore.Recall(ctx, request)
+	return globalStore.StoreChatRecords(ctx, inputs)
+}
+
+// SpeakerMemoryStat 全局发言人记忆统计（人格运行时消息使用）。
+func SpeakerMemoryStat(speaker string) (SpeakerMemory, bool) {
+	if globalStore == nil {
+		return SpeakerMemory{}, false
+	}
+	return globalStore.SpeakerMemoryStat(speaker)
 }
 
 // QueryAssociativeMemory 全局联想记忆查询。
@@ -82,28 +90,20 @@ func SearchEmoji(ctx context.Context, query string, topK int) ([]Entry, error) {
 	return globalStore.SearchEmoji(ctx, query, topK)
 }
 
-// ListConsolidationItems 全局列出聊天记录及向量（生活链整理使用）。
+// AppendRotationRecords 全局把一批标准化后的记忆按用户分区写入远期记忆库。
+func AppendRotationRecords(ctx context.Context, inputs []RotationRecord) (RotationWriteReport, error) {
+	if globalStore == nil {
+		return RotationWriteReport{}, fmt.Errorf("全局记忆库未初始化")
+	}
+	return globalStore.AppendRotationRecords(ctx, inputs)
+}
+
+// ListConsolidationItems 全局列出聊天记录及向量（日记生成与记忆导出使用）。
 func ListConsolidationItems() []ConsolidationItem {
 	if globalStore == nil {
 		return nil
 	}
 	return globalStore.ListConsolidationItems()
-}
-
-// ReplaceChatRecords 全局替换一组聊天记录（生活链整理使用）。
-func ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedContents []string) error {
-	if globalStore == nil {
-		return fmt.Errorf("全局记忆库未初始化")
-	}
-	return globalStore.ReplaceChatRecords(ctx, oldIDs, mergedContents)
-}
-
-// RemoveChatRecords 全局删除一组聊天记录（生活链丢弃逐字符重复记录时使用）。
-func RemoveChatRecords(ids []string) error {
-	if globalStore == nil {
-		return fmt.Errorf("全局记忆库未初始化")
-	}
-	return globalStore.RemoveChatRecords(ids)
 }
 
 // MigrateLegacy 全局执行启动布局迁移（不包含向量重建）。

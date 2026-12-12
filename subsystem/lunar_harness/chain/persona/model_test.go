@@ -12,7 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 )
 
-// TestWriteContextBatchEviction 近期记忆第一阶段只追加，触顶时批量淘汰最早一半。
+// TestWriteContextBatchEviction 近期记忆只追加，触顶时批量淘汰最早的 80 条。
 func TestWriteContextBatchEviction(t *testing.T) {
 	resetUnreadRecords(t)
 	builder := &ModelBuilder{ContextLimit: maxCacheMessages, ArchiveDiscarded: true}
@@ -27,23 +27,24 @@ func TestWriteContextBatchEviction(t *testing.T) {
 		t.Fatalf("未触顶时不应淘汰任何消息，实际淘汰 %d 条", got)
 	}
 
-	// 第 57 条写入前窗口已到 56：最早的 28 条入记忆库，剩下 28 条继续累加。
-	builder.writeContext(PostMessage{Role: RoleUser, Content: "第57条"})
+	// 第 129 条写入前窗口已到 128：最早的 80 条入记忆库，剩下 48 条继续累加。
+	builder.writeContext(PostMessage{Role: RoleUser, Content: "第129条"})
 	discarded := readUnreadRecords()
-	if len(discarded) != maxCacheMessages/2 {
-		t.Fatalf("应淘汰 %d 条，实际 %d 条", maxCacheMessages/2, len(discarded))
+	if len(discarded) != recentArchiveBatch {
+		t.Fatalf("应淘汰 %d 条，实际 %d 条", recentArchiveBatch, len(discarded))
 	}
-	if discarded[0].Content != "第1条" || discarded[len(discarded)-1].Content != "第28条" {
-		t.Fatalf("淘汰的应是最早的 28 条，实际 %q ... %q",
-			discarded[0].Content, discarded[len(discarded)-1].Content)
+	lastArchived := fmt.Sprintf("第%d条", recentArchiveBatch)
+	if discarded[0].Content != "第1条" || discarded[len(discarded)-1].Content != lastArchived {
+		t.Fatalf("淘汰的应是最早的 %d 条，实际 %q ... %q",
+			recentArchiveBatch, discarded[0].Content, discarded[len(discarded)-1].Content)
 	}
-	if len(builder.Messages) != maxCacheMessages/2+1 {
-		t.Fatalf("保留窗口应为 %d 条，实际 %d", maxCacheMessages/2+1, len(builder.Messages))
+	if len(builder.Messages) != recentKeepMessages+1 {
+		t.Fatalf("保留窗口应为 %d 条，实际 %d", recentKeepMessages+1, len(builder.Messages))
 	}
-	if builder.Messages[0].Content != "第29条" {
-		t.Fatalf("保留窗口应从第 29 条开始，实际 %q", builder.Messages[0].Content)
+	if builder.Messages[0].Content != "第81条" {
+		t.Fatalf("保留窗口应从第 81 条开始，实际 %q", builder.Messages[0].Content)
 	}
-	if builder.Messages[len(builder.Messages)-1].Content != "第57条" {
+	if builder.Messages[len(builder.Messages)-1].Content != "第129条" {
 		t.Fatalf("新消息应追加在窗口末尾，实际 %q", builder.Messages[len(builder.Messages)-1].Content)
 	}
 }
@@ -100,18 +101,18 @@ func TestWriteContextDropsArchivedCache(t *testing.T) {
 		builder.writeContext(PostMessage{ID: fmt.Sprintf("m-%d", i), Role: RoleUser, Content: fmt.Sprintf("第%d条", i)})
 	}
 
-	// 窗口保留第 29 条起，缓存里第 1–28 条已入档，不该再留。
+	// 窗口保留第 81 条起，缓存里第 1–80 条已入档，不该再留。
 	cacheMu.Lock()
 	first, length := "", len(cachedMessages)
 	if length > 0 {
 		first = cachedMessages[0].ID
 	}
 	cacheMu.Unlock()
-	if first != "m-29" {
-		t.Fatalf("缓存应从已入档边界之后开始（m-29），实际 %q", first)
+	if first != "m-81" {
+		t.Fatalf("缓存应从已入档边界之后开始（m-81），实际 %q", first)
 	}
-	if length != maxCacheMessages-maxCacheMessages/2 {
-		t.Fatalf("缓存应剩 %d 条，实际 %d 条", maxCacheMessages-maxCacheMessages/2, length)
+	if length != recentKeepMessages {
+		t.Fatalf("缓存应剩 %d 条，实际 %d 条", recentKeepMessages, length)
 	}
 
 	// 落到磁盘的那份也必须已经退缩，否则重启仍会把它们读回窗口。
@@ -123,12 +124,12 @@ func TestWriteContextDropsArchivedCache(t *testing.T) {
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		t.Fatalf("对话缓存不是合法 JSON: %v", err)
 	}
-	if len(saved) == 0 || saved[0].ID != "m-29" {
-		t.Fatalf("落盘缓存应从 m-29 开始，实际 %+v", saved)
+	if len(saved) == 0 || saved[0].ID != "m-81" {
+		t.Fatalf("落盘缓存应从 m-81 开始，实际 %+v", saved)
 	}
 }
 
-// TestAssembleMessagesOrder 本轮用户消息排在最后，运行时与记忆召回落在其前，
+// TestAssembleMessagesOrder 本轮用户消息排在最后，运行时消息落在其前，
 // 历史整体保持在前缀位置（缓存命中），且 ID 不进提示词。
 func TestAssembleMessagesOrder(t *testing.T) {
 	builder := &ModelBuilder{
@@ -140,7 +141,7 @@ func TestAssembleMessagesOrder(t *testing.T) {
 		},
 		RuntimeMessages: []PostMessage{{Role: RoleUser, Content: "## 当前状态"}},
 	}
-	messages := builder.assembleMessages([]PostMessage{{Role: RoleUser, Content: "## 远期记忆"}})
+	messages := builder.assembleMessages()
 
 	got := make([]string, 0, len(messages))
 	for _, message := range messages {
@@ -151,7 +152,6 @@ func TestAssembleMessagesOrder(t *testing.T) {
 		"user:上一轮提问",
 		"assistant:上一轮回答",
 		"user:## 当前状态",
-		"user:## 远期记忆",
 		"user:这一轮提问",
 	}
 	if len(got) != len(want) {
@@ -181,7 +181,7 @@ func TestAssembleMessagesToolRound(t *testing.T) {
 		},
 		RuntimeMessages: []PostMessage{{Role: RoleUser, Content: "## 当前状态"}},
 	}
-	messages := builder.assembleMessages(nil)
+	messages := builder.assembleMessages()
 	if len(messages) != 5 {
 		t.Fatalf("消息条数 = %d，期望 5: %+v", len(messages), messages)
 	}
@@ -209,7 +209,7 @@ func TestAssembleMessagesKeepsAssistantRole(t *testing.T) {
 			{Role: RoleUser, Content: "[用户: 钛宇]: 谢谢"},
 		},
 	}
-	messages := builder.assembleMessages(nil)
+	messages := builder.assembleMessages()
 
 	got := make([]string, 0, len(messages))
 	for _, message := range messages {
@@ -262,22 +262,27 @@ func TestPersonaAgentIdentity(t *testing.T) {
 	}
 }
 
-// resetUnreadRecords 清空待写记忆缓冲。
+// resetUnreadRecords 清空轮转队列（旧用例名保留，避免大范围改动）。
 func resetUnreadRecords(t *testing.T) {
 	t.Helper()
-	unreadMu.Lock()
-	unreadRecords = nil
-	unreadMu.Unlock()
+	rotationQueue.mu.Lock()
+	rotationQueue.jobs = nil
+	rotationQueue.prevSummary = ""
+	rotationQueue.mu.Unlock()
 	t.Cleanup(func() {
-		unreadMu.Lock()
-		unreadRecords = nil
-		unreadMu.Unlock()
+		rotationQueue.mu.Lock()
+		rotationQueue.jobs = nil
+		rotationQueue.prevSummary = ""
+		rotationQueue.mu.Unlock()
 	})
 }
 
-// readUnreadRecords 读取待写记忆缓冲的副本。
-func readUnreadRecords() []PostMessage {
-	unreadMu.Lock()
-	defer unreadMu.Unlock()
-	return append([]PostMessage(nil), unreadRecords...)
+// readUnreadRecords 读取首个轮转任务的条目（测试观察窗口淘汰结果）。
+func readUnreadRecords() []rotationItem {
+	rotationQueue.mu.Lock()
+	defer rotationQueue.mu.Unlock()
+	if len(rotationQueue.jobs) == 0 {
+		return nil
+	}
+	return append([]rotationItem(nil), rotationQueue.jobs[0].Items...)
 }

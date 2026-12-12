@@ -3,7 +3,6 @@ package memory
 // store.go 按用户名分区的磁盘存储：每个分区一个目录，目录内只有 records.json。
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -210,27 +209,67 @@ func (d *Store) appendRecordLocked(partition string, rec Record) (Record, error)
 }
 
 // appendChatRecord 去重后追加一条聊天发言。
-//
-// 去重只有两条：同一 MessageID 已存在时直接返回原记录；
-// 分区末尾已是同角色同正文时视为同一条发言的重复写入，也不再追加。
 func (d *Store) appendChatRecord(partition string, rec Record) (Record, error) {
+	saved, err := d.appendChatRecords(partition, []Record{rec})
+	if err != nil {
+		return Record{}, err
+	}
+	if len(saved) == 0 {
+		return Record{}, nil
+	}
+	return saved[0], nil
+}
+
+// appendChatRecords 去重后追加一批聊天发言，同一分区只落盘一次。
+//
+// 去重规则与单条写入一致：同一 MessageID 已存在时直接复用原记录；
+// 分区末尾已是同角色同正文时视为同一条发言的重复写入，也不再追加。
+func (d *Store) appendChatRecords(partition string, recs []Record) ([]Record, error) {
+	if strings.TrimSpace(partition) == "" {
+		return nil, fmt.Errorf("记忆分区不能为空")
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	records := d.records[partition]
-	if rec.ID != "" {
-		for _, existing := range records {
-			if existing.ID == rec.ID {
-				return existing, nil
+	before := len(d.records[partition])
+	existing := make(map[string]Record, before)
+	for _, record := range d.records[partition] {
+		if record.ID != "" {
+			existing[record.ID] = record
+		}
+	}
+	saved := make([]Record, 0, len(recs))
+	for _, rec := range recs {
+		if rec.ID != "" {
+			if found, ok := existing[rec.ID]; ok {
+				saved = append(saved, found)
+				continue
 			}
 		}
-	}
-	if count := len(records); count > 0 {
-		last := records[count-1]
-		if last.Role == rec.Role && last.Content == rec.Content {
-			return last, nil
+		if count := len(d.records[partition]); count > 0 {
+			last := d.records[partition][count-1]
+			if last.Role == rec.Role && last.Content == rec.Content {
+				saved = append(saved, last)
+				continue
+			}
 		}
+		if rec.ID == "" {
+			rec.ID = newRecordID()
+		}
+		if rec.Timestamp <= 0 {
+			rec.Timestamp = time.Now().Unix()
+		}
+		d.records[partition] = append(d.records[partition], rec)
+		existing[rec.ID] = rec
+		saved = append(saved, rec)
 	}
-	return d.appendRecordLocked(partition, rec)
+	if len(d.records[partition]) == before {
+		return saved, nil
+	}
+	if err := d.savePartitionLocked(partition); err != nil {
+		d.records[partition] = d.records[partition][:before]
+		return nil, err
+	}
+	return saved, nil
 }
 
 // partitionSnapshot 返回单个分区的只读副本。
@@ -301,136 +340,4 @@ func (d *Store) ListConsolidationItems() []ConsolidationItem {
 		return out[i].ID < out[j].ID
 	})
 	return out
-}
-
-// ReplaceChatRecords 用若干条合并结果替换同一分区内的一组旧记录。
-//
-// 生活链整理专用：先在内存中构造新记录并整分区落盘，成功后旧记录才消失；
-// 落盘失败时内存与磁盘都保持原样。新记录的命名空间继承旧记录的分区。
-// 新正文会重新生成向量，保证合并后的记忆仍可被语义检索命中。
-func (d *Store) ReplaceChatRecords(ctx context.Context, oldIDs []string, mergedContents []string) error {
-	contents := make([]string, 0, len(mergedContents))
-	for _, content := range mergedContents {
-		if trimmed := strings.TrimSpace(content); trimmed != "" {
-			contents = append(contents, trimmed)
-		}
-	}
-	if len(contents) == 0 {
-		return fmt.Errorf("合并后的正文不能为空")
-	}
-	if len(oldIDs) == 0 {
-		return fmt.Errorf("待替换的记录不能为空")
-	}
-	vectors := make([][]float32, len(contents))
-	for index, content := range contents {
-		vector, err := d.embedText(ctx, content)
-		if err != nil {
-			logger.Warn("FileManager", "[记忆] 合并结果向量生成失败（仅保留正文）: %v", err)
-			continue
-		}
-		vectors[index] = vector
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.initialized {
-		return fmt.Errorf("记忆库未初始化")
-	}
-	remove := make(map[string]bool, len(oldIDs))
-	for _, id := range oldIDs {
-		remove[id] = true
-	}
-	partition := ""
-	role := ""
-	kept := make(map[string][]Record, len(d.records))
-	changed := make(map[string]bool)
-	for name, records := range d.records {
-		next := make([]Record, 0, len(records))
-		for _, rec := range records {
-			if remove[rec.ID] {
-				if partition == "" {
-					partition = name
-					role = rec.Role
-				}
-				continue
-			}
-			next = append(next, rec)
-		}
-		kept[name] = next
-		if len(next) != len(records) {
-			changed[name] = true
-		}
-	}
-	if partition == "" {
-		return fmt.Errorf("待替换的记录不存在")
-	}
-	stamp := nowUnix()
-	for index, content := range contents {
-		kept[partition] = append(kept[partition], Record{
-			ID:        newRecordID(),
-			Role:      role,
-			Content:   content,
-			Timestamp: stamp,
-			Embedding: vectors[index],
-		})
-	}
-
-	// 先写受影响分区，再替换内存；写入失败时内存不动。
-	changed[partition] = true
-	original := d.records
-	d.records = kept
-	for name := range changed {
-		if err := d.savePartitionLocked(name); err != nil {
-			d.records = original
-			return err
-		}
-	}
-	return nil
-}
-
-// RemoveChatRecords 删除若干条聊天记录（逐字符重复的冗余记录）。
-//
-// 与 ReplaceChatRecords 一样先改内存再整分区落盘：成功后旧记录才消失，
-// 落盘失败时内存回滚，磁盘保持原样。
-func (d *Store) RemoveChatRecords(ids []string) error {
-	if len(ids) == 0 {
-		return nil
-	}
-	remove := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		remove[id] = true
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.initialized {
-		return fmt.Errorf("记忆库未初始化")
-	}
-	kept := make(map[string][]Record, len(d.records))
-	changed := make(map[string]bool)
-	removed := 0
-	for name, records := range d.records {
-		next := make([]Record, 0, len(records))
-		for _, rec := range records {
-			if remove[rec.ID] {
-				removed++
-				continue
-			}
-			next = append(next, rec)
-		}
-		kept[name] = next
-		if len(next) != len(records) {
-			changed[name] = true
-		}
-	}
-	if removed == 0 {
-		return fmt.Errorf("待删除的记录不存在")
-	}
-	original := d.records
-	d.records = kept
-	for name := range changed {
-		if err := d.savePartitionLocked(name); err != nil {
-			d.records = original
-			return err
-		}
-	}
-	return nil
 }

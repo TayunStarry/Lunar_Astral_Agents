@@ -39,16 +39,14 @@ const (
 // ==== 队列与思考状态 ====
 
 var (
-	// unreadMu 保护统一未读队列与淘汰消息缓冲池
+	// unreadMu 保护统一未读队列与本回合消息缓冲
 	unreadMu sync.Mutex
 	// unreadContext 统一未读队列：文本与视频/音频 URL 内容项按到达时序混排
 	unreadContext []PostMessage
 	// turnContext 本回合消息缓冲：pullContext 取走队列后由 writeMessage 写入这里，
-	// 供本轮上下文重组与近期记忆更新消费。它不会回填 unreadContext——
+	// 供本轮上下文重组与回合末写入近期窗口。它不会回填 unreadContext——
 	// 否则提前返回的分支（如点名琉璃）会把同一批消息留在队列里，下个 Tick 反复处理。
 	turnContext []PostMessage
-	// unreadRecords 对话者淘汰的历史消息（待记忆流程写入记忆库）
-	unreadRecords []PostMessage
 	// lastUserTextMu 保护最新用户发言
 	lastUserTextMu sync.Mutex
 	// lastUserText 最新用户发言（供生活体系更新心情/情感取向）
@@ -82,8 +80,6 @@ var (
 	loopWG sync.WaitGroup
 	// dialogueRole 对话者角色实例
 	dialogueRole *DialogueRole
-	// memorizerRole 记忆流程实例（不是独立智能体：只做记忆入库与检索召回）
-	memorizerRole *MemorizerRole
 )
 
 // ==== 工具注册表 ====
@@ -121,19 +117,44 @@ var (
 const (
 	// conversationCacheFile 对话缓存文件（相对 LocalDir）
 	conversationCacheFile = "database/messages.json"
-	// maxCacheMessages 近期记忆与月华对话窗口共用的消息条数上限（56 条）。
+	// maxCacheMessages 近期记忆与对话窗口共用的消息条数上限（128 条）。
 	//
-	// 近期记忆第一阶段只追加不改写；达到上限时一次性把最早的一半（28 条）
-	// 移入记忆库，剩下的继续累加，直到下一次触顶。
-	maxCacheMessages = 56
+	// 字符预算会先一步触发治理；条数上限是保底：达到上限时一次性淘汰最早的
+	// 80 条、保留最新 48 条，剩下的继续累加，直到下一次触顶。一次多退一些，
+	// 窗口能在更长的时间里保持整体追加，引擎快照才能持续从末尾续算。
+	maxCacheMessages = 128
+	// recentKeepMessages 触顶后保留的最新条数。
+	recentKeepMessages = 48
+	// recentArchiveBatch 单次触顶淘汰的条数（128 - 48）。
+	recentArchiveBatch = maxCacheMessages - recentKeepMessages
+	// archiveWriteBatch 淘汰记录写入记忆库时的分组条数：
+	// 80 条按 20 条一组，分组生成向量并按发言人批量落盘。
+	archiveWriteBatch = 20
+
+	// contextRuneBudget 人格上下文里消息正文的近似字符预算。
+	//
+	// 模型上下文为 32k：系统提示词、工具声明与输出各占一部分，留给历史与
+	// 运行时状态约 16k 字（中文约 1 字 1 token）。只治理正文，不改系统提示词；
+	// 需要更激进的压缩时调小该值即可。
+	contextRuneBudget = 16000
+	// contextRuneSoftPercent 占用达到预算的该比例即视为濒临告急，开始治理。
+	contextRuneSoftPercent = 85
+	// contextKeepPercent 治理后希望回落到预算的该比例以下。
+	contextKeepPercent = 45
+	// userMessageOversizeRunes 单条用户消息超过该长度即视为超长消息。
+	userMessageOversizeRunes = 5000
+	// oversizedHeadRunes 超长消息在窗口里保留的开头长度。
+	oversizedHeadRunes = 1200
+	// oversizedTailRunes 存档失败时，头尾截断保留的结尾长度。
+	oversizedTailRunes = 400
 
 	// affectionRoundWindow 情感认知评估时每个角色取用的最近轮数
 	affectionRoundWindow = 5
 	// maxToolRounds 单次应答允许的工具调用轮次上限
 	maxToolRounds = 5
 
-	// ragTemplateTimeLayout 记忆行时间格式（本地时区，分钟精度）
-	ragTemplateTimeLayout = "2006-01-02 15:04"
+	// memoryHintTimeLayout 运行时记忆索引的时间格式（本地时区，分钟精度）
+	memoryHintTimeLayout = "2006-01-02 15:04"
 
 	// fileReadPath 前端可查看原图的读取端点
 	fileReadPath = "/file/read/"

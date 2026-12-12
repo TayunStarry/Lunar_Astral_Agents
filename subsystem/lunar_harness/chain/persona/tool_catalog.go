@@ -12,7 +12,7 @@ import (
 // 其它智能体（绘制者、音乐 MV 导演、截图者等）各自在自己包的 catalog.go 里提供
 // ToolCatalog()，由装配层汇总，链侧从注册表派生工具目录。
 //
-// 注意：记忆者不是独立智能体——它只是记忆入库与检索的后端流程，相关能力通过
+// 注意：记忆者不是独立智能体——它只是记忆入库的后端流程，检索能力通过
 // 对话者的 fetch_resources 工具暴露，因此这里不把它列为一个智能体。
 func ToolCatalog() []agentinfo.Agent {
 	return []agentinfo.Agent{

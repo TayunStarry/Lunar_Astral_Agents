@@ -6,35 +6,29 @@ package persona
 // 记忆库的图片分区只承载表情包，由内容管理界面维护，聊天里的图片不进入。
 // 月华与琉璃的发言一律以 assistant 角色落库，归属各自的分区；
 // 用户发言以 user 角色落库，归属发言人昵称。
-// 写入失败只记日志并跳过，绝不让一条记忆写失败卡住整轮对话。
+// 窗口淘汰时只负责转换与入队；真正的写入由轮转管线异步完成，失败按队列重试。
 
 import (
-	"context"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
-// persistMemory 落一条消息正文，返回是否写入成功。
-func persistMemory(message PostMessage, content string) bool {
-	if strings.TrimSpace(content) == "" {
-		return false
+// chatRecordFor 把一条消息转换成待入库记录，保留原始发言时间。
+func chatRecordFor(message PostMessage, content string) (memory.ChatRecord, bool) {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return memory.ChatRecord{}, false
 	}
 	speaker, role := memorySpeakerRole(message, content)
-	id, err := memory.StoreChatRecord(context.Background(), memory.ChatRecord{
+	return memory.ChatRecord{
 		Speaker:   speaker,
 		Role:      role,
 		Content:   content,
 		MessageID: message.ID,
-	})
-	if err != nil {
-		logger.Warn(lunarCoreModule, "[记忆] 会话写入失败（已跳过本条正文）: %v", err)
-		return false
-	}
-	// 正文为空（纯图片 / 纯引用等）时记忆库静默跳过，不计入写入数
-	return id != ""
+		Timestamp: message.Timestamp,
+	}, true
 }
 
 // memorySpeakerRole 计算一条消息的记忆归属与角色。

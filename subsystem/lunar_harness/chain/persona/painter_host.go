@@ -8,8 +8,9 @@ import "LunarSubsystem/LunarHarness/agents/Painter"
 type PainterHost struct{}
 
 // PushImages 推送图片并返回可查看地址。
+// 发言者跟随当前回合人格：琉璃回合画出的图不能顶着月华的名字出现。
 func (PainterHost) PushImages(images []string) []string {
-	return pushAssistantImage(images, false)
+	return pushAssistantImage(images, false, currentTurnSender())
 }
 
 // RegisterPainterImages 只登记图片资源并返回可查看地址。

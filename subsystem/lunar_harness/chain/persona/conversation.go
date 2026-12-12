@@ -370,10 +370,13 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 	return true
 }
 
-// pushAssistantImage 推送助手图片并写入近期记忆
-func pushAssistantImage(images []string, isSticker bool) []string {
+// pushAssistantImage 推送助手图片并写入近期记忆。
+//
+// sender 是本轮人格的发言者显示名：表情包、插图都必须以产出它的角色身份出现，
+// 不能统一落到默认人格月华头上。
+func pushAssistantImage(images []string, isSticker bool, sender string) []string {
 	canonical := RegisterPainterImages(images)
-	PushMessageFunc("image", PushImageData{Type: "image", Images: canonical, Sticker: isSticker})
+	PushMessageFunc("image", PushImageData{Type: "image", Images: canonical, Sticker: isSticker, Sender: sender})
 	for _, image := range canonical {
 		if image == "" {
 			continue
@@ -390,6 +393,7 @@ func pushAssistantImage(images []string, isSticker bool) []string {
 			ID:         newID(),
 			Role:       RoleAssistant,
 			Categories: []string{"image"},
+			Sender:     sender,
 			ImageSrc:   src,
 			ImageLabel: label,
 			Timestamp:  time.Now().UnixMilli(),
@@ -443,11 +447,40 @@ func appendCachedMessageUnique(record CachedMessage) bool {
 	return true
 }
 
+// stampArchivedTimes 从对话缓存回填被淘汰消息的原始发言时间。
+//
+// 缓存的 Timestamp 是毫秒（与前端 messages.js 一致），记忆库按秒落库；
+// 找不到对应 ID 时保持 0，由记忆写入层按入档时间兜底。
+func stampArchivedTimes(messages []PostMessage) {
+	if len(messages) == 0 {
+		return
+	}
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	if len(cachedMessages) == 0 {
+		return
+	}
+	times := make(map[string]int64, len(cachedMessages))
+	for _, record := range cachedMessages {
+		if record.ID != "" && record.Timestamp > 0 {
+			times[record.ID] = record.Timestamp / 1000
+		}
+	}
+	for i := range messages {
+		if messages[i].Timestamp > 0 {
+			continue
+		}
+		if ts := times[strings.TrimSpace(messages[i].ID)]; ts > 0 {
+			messages[i].Timestamp = ts
+		}
+	}
+}
+
 // dropCachedBefore 让持久化缓存跟上近期记忆的批量淘汰。
 //
 // 窗口里保留的第一条带 ID 的真实消息就是缓存边界：它之前的记录已经入档。
-// 那些记录若继续留在 messages.json 里，重启后会被读回窗口，等到下次触顶
-// 再入档一次，而记忆库不做去重。找不到边界（ID 为空或不在缓存里）时不动。
+// 那些记录若继续留在 messages.json 里，重启后会被读回窗口，重复占用近期额度；
+// 记忆库虽按 MessageID 去重，窗口仍会被同一批旧消息重新挤满。找不到边界时不动。
 func dropCachedBefore(messages []PostMessage) {
 	index := -1
 	cacheMu.Lock()
@@ -670,6 +703,8 @@ func initConversationCache(loadContext func([]PostMessage)) {
 		}
 		// 带回稳定 ID：窗口下次批量淘汰时靠它对齐持久化缓存的退让边界。
 		message.ID = record.ID
+		// 带回原始发言时间：记忆入档用它，不能用入档时刻冒充。
+		message.Timestamp = record.Timestamp / 1000
 		context = append(context, *message)
 	}
 	if len(context) > 0 {

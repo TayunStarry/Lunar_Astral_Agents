@@ -1,85 +1,20 @@
 package persona
 
+// memorizer.go 窗口轮转的取料阶段。
+//
+// 只做两件事：把被挤出近期窗口的消息拆成「可入库条目」与「图片候选句柄」。
+// 价值过滤、摘要、标准化与落库都在异步轮转管线里完成，本文件不发起任何模型调用，
+// 也不阻塞人格回合。
+
 import (
-	"context"
 	"path/filepath"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/agents/Crystal"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
-	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
-
-// persistUnreadRecords 把缓冲消息逐个写入记忆库
-//
-// 进入这里的是被近期记忆窗口批量淘汰（触顶后移出最早一半）的消息，
-// 属于远期记忆：只保留文本与资源句柄，图片本体、播放地址与二进制一律不入库。
-func (role *MemorizerRole) persistUnreadRecords() {
-	unreadMu.Lock()
-	records := append([]PostMessage(nil), unreadRecords...)
-	unreadMu.Unlock()
-	if len(records) == 0 {
-		return
-	}
-	if !ensureMemoryReady() {
-		logger.Warn(lunarCoreModule, "[记忆] 记忆库未就绪，保留缓冲消息待下次触发")
-		return
-	}
-	written := 0
-	for _, message := range records {
-		if message.Role == RoleTool {
-			continue
-		}
-		content := strings.TrimSpace(memoryRecordText(message))
-		// 愿望提醒是生活体系生成的内部消息（以琉璃名义的「XX愿望到期」），
-		// 不属于任何人的真实发言，一律不进远期记忆，避免污染分区与整理结果
-		if isDueWishNotice(content) {
-			continue
-		}
-		if persistMemory(message, content) {
-			written++
-		}
-		// 被顶出近期窗口的图片同时登记为表情包候选：本体复制到表情包目录，
-		// 是否入库交给生活链「模因剪裁」阶段判定。
-		registerEmojiCandidates(message)
-	}
-	unreadMu.Lock()
-	unreadRecords = nil
-	unreadMu.Unlock()
-	logger.Info(lunarCoreModule, "[记忆] 已写入 %d 条消息到记忆库", written)
-}
-
-// registerEmojiCandidates 把一条消息里的图片登记为表情包候选。
-//
-// 只登记、不判定：视觉解读、向量化与入库判定都在生活链「模因剪裁」阶段完成。
-func registerEmojiCandidates(message PostMessage) {
-	items := asItems(message.Content)
-	for _, item := range items {
-		if item.Type != ContentImageURL {
-			continue
-		}
-		handle := strings.TrimSpace(item.ResourceHandle)
-		if handle == "" {
-			continue
-		}
-		res, ok := resource.Lookup(handle)
-		if !ok || res.Kind != resource.KindImage {
-			continue
-		}
-		blobRel := strings.TrimSpace(res.BlobPath)
-		if blobRel == "" {
-			continue
-		}
-		abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(blobRel))
-		if _, err := memory.AddChatImageCandidate(abs, res.Handle, "chat-image"); err != nil {
-			logger.Warn(lunarCoreModule, "[记忆] 登记表情包候选失败: %v", err)
-		}
-	}
-}
 
 // memoryRecordText 远期记忆的文本形态：只保留文本与资源句柄。
 //
@@ -111,88 +46,78 @@ func memoryRecordText(message PostMessage) string {
 	return strings.Join(parts, " ")
 }
 
-// buildRagMessages 按本轮应答人格与用户消息召回三段记忆，转成模型上下文消息。
+// rotationItemsFromMessages 把一批被挤出窗口的消息拆成轮转条目与图片句柄。
 //
-// 发言者与全局两段是用户侧上下文；应答者自己的发言逐条还原成 assistant，
-// 角色始终是助理，只靠正文里的用户前缀区分是谁。
-func (role *MemorizerRole) buildRagMessages(persona string, userMessages []string) []PostMessage {
-	speaker, query := lastSpeakerAndQuery(userMessages)
-	attitude := ragAttitudeSentence(speaker)
-	if !ensureMemoryReady() {
-		logger.Warn(lunarCoreModule, "[记忆] 记忆库未就绪，本轮只带态度评价")
-		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
-			return []PostMessage{{Role: RoleUser, Content: text}}
+// 跳过工具消息、愿望到期提醒与没有正文的消息；归属与角色复用聊天入库的判定，
+// 正文统一走 memory.CleanChatBody 剥离前缀与 @ 标记。
+func rotationItemsFromMessages(messages []PostMessage) ([]rotationItem, []string) {
+	items := make([]rotationItem, 0, len(messages))
+	handles := make([]string, 0, len(messages))
+	seenHandle := make(map[string]bool)
+	for _, message := range messages {
+		if message.Role == RoleTool || message.ContextOnly {
+			continue
 		}
-		return nil
-	}
-	if query == "" {
-		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
-			return []PostMessage{{Role: RoleUser, Content: text}}
+		content := strings.TrimSpace(memoryRecordText(message))
+		if content == "" || isDueWishNotice(content) {
+			continue
 		}
-		return nil
-	}
-	result, err := memory.Recall(context.Background(), memory.RecallRequest{
-		Speaker: speaker,
-		Persona: personaSpeaker(persona),
-		Query:   query,
-	})
-	if err != nil {
-		logger.Warn(lunarCoreModule, "[记忆] 三段召回失败，本轮只带态度评价: %v", err)
-		if text := renderSpeakerRag(speaker, attitude, nil); text != "" {
-			return []PostMessage{{Role: RoleUser, Content: text}}
+		record, ok := chatRecordFor(message, content)
+		if !ok {
+			continue
 		}
-		return nil
-	}
-
-	messages := make([]PostMessage, 0, len(result.Persona)+2)
-	if text := renderSpeakerRag(speaker, attitude, result.Speaker); text != "" {
-		messages = append(messages, PostMessage{Role: RoleUser, Content: text})
-	}
-	for _, entry := range result.Persona {
-		body := strings.TrimSpace(entry.Content)
+		body := memory.CleanChatBody(record.Content)
 		if body == "" {
 			continue
 		}
-		messages = append(messages, PostMessage{
-			Role:    RoleAssistant,
-			Content: memory.WithSpeakerPrefix(personaSpeaker(persona), body),
+		items = append(items, rotationItem{
+			Namespace: record.Speaker,
+			Role:      record.Role,
+			Content:   body,
+			Timestamp: record.Timestamp,
 		})
+		for _, handle := range messageImageHandles(message) {
+			if seenHandle[handle] {
+				continue
+			}
+			seenHandle[handle] = true
+			handles = append(handles, handle)
+		}
 	}
-	if text := renderGlobalRag(result.Global); text != "" {
-		messages = append(messages, PostMessage{Role: RoleUser, Content: text})
-	}
-	return messages
+	return items, handles
 }
 
-// lastSpeakerAndQuery 取本轮最后一个用户发言者与合并后的查询正文。
-//
-// 月华 / 琉璃的前缀是人格自己的发言（含系统代发与愿望提醒），不算用户发言者。
-func lastSpeakerAndQuery(userMessages []string) (string, string) {
-	speaker := ""
-	bodies := make([]string, 0, len(userMessages))
-	for _, message := range userMessages {
-		parts := memory.SplitConversationPrefix(strings.TrimSpace(message))
-		name := strings.TrimSpace(parts.UserName)
-		if name == agentinfo.SpeakerLunar || name == agentinfo.SpeakerCrystal {
+// messageImageHandles 取一条消息里已登记句柄的图片。
+func messageImageHandles(message PostMessage) []string {
+	out := make([]string, 0)
+	for _, item := range asItems(message.Content) {
+		if item.Type != ContentImageURL {
 			continue
 		}
-		if name != "" {
-			speaker = name
-		}
-		if body := strings.TrimSpace(parts.Body); body != "" {
-			bodies = append(bodies, body)
+		if handle := strings.TrimSpace(item.ResourceHandle); handle != "" {
+			out = append(out, handle)
 		}
 	}
-	return speaker, strings.Join(bodies, " ")
+	return out
 }
 
-// ragAttitudeSentence 取发言者的态度评价（确定性映射，不调模型）。
+// registerRotationEmoji 把轮转消息里的图片登记为表情包候选。
 //
-// 没有态度数据时返回空串，渲染时整行省略；琉璃是人格而不是用户，不渲染成「对用户的态度」。
-func ragAttitudeSentence(speaker string) string {
-	speaker = strings.TrimSpace(speaker)
-	if speaker == "" || speaker == Crystal.SpeakerName {
-		return ""
+// 只登记、不判定：本体复制到表情包目录，视觉解读、向量化与入库判定由后续流程完成。
+// 登记失败只记日志，不影响记忆落库。
+func registerRotationEmoji(handles []string) {
+	for _, handle := range handles {
+		res, ok := resource.Lookup(handle)
+		if !ok || res.Kind != resource.KindImage {
+			continue
+		}
+		blobRel := strings.TrimSpace(res.BlobPath)
+		if blobRel == "" {
+			continue
+		}
+		abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(blobRel))
+		if _, err := memory.AddChatImageCandidate(abs, res.Handle, "chat-image"); err != nil {
+			logger.Warn(lunarCoreModule, "[记忆] 登记表情包候选失败: %v", err)
+		}
 	}
-	return wishchain.AttitudeSentence(speaker)
 }

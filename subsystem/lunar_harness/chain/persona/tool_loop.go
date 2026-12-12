@@ -61,7 +61,7 @@ func (role *DialogueRole) roundReply(ctx context.Context, round int, cache *Chat
 		return agentbase.Reply{}, err
 	}
 	role.prepareRoundContext()
-	response, err := dialogueModelRun(role.ModelBuilder, role.RagMessages, role.personaTools())
+	response, err := dialogueModelRun(role.ModelBuilder, role.personaTools())
 	if err != nil {
 		return agentbase.Reply{}, fmt.Errorf("模型调用失败（第 %d 轮）: %w", round, err)
 	}
@@ -119,11 +119,16 @@ func (role *DialogueRole) prepareRoundContext() {
 	}
 	role.formatHistoricalMessages()
 	if role.AppendOnly {
-		// 纯追加模型：运行时状态已在回合开始时写进历史，不能再插到中间。
+		// 纯追加模型：运行时消息（含对话者记忆索引）已在回合开始时写进历史，
+		// 不能再插到中间。
 		role.RuntimeMessages = nil
 		return
 	}
-	role.RuntimeMessages = []PostMessage{buildRuntimeGlobalMessage(role.Persona)}
+	if len(role.RuntimeMessages) == 0 {
+		// 直接进入工具循环（测试或旁路调用）时补一份本轮运行时快照；
+		// 正常回合已在回合开始时生成，这里复用它，不重算时间。
+		role.RuntimeMessages = []PostMessage{buildRuntimeGlobalMessage(role.Persona)}
+	}
 }
 
 // personaTools 组装本轮暴露给模型的工具：人格决定清单，执行器共用同一个注册表。
@@ -133,7 +138,7 @@ func (role *DialogueRole) personaTools() []ToolCall {
 
 // finalizeReply 达到轮次上限后不带工具再要一次终稿。
 func (role *DialogueRole) finalizeReply() agentbase.Reply {
-	response, err := dialogueModelRun(role.ModelBuilder, role.RagMessages, nil)
+	response, err := dialogueModelRun(role.ModelBuilder, nil)
 	if err == nil && len(response.Body.Choices) > 0 {
 		message := response.Body.Choices[0].Message
 		_, body := extractThinkingBlocks(message.Content)

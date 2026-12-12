@@ -37,31 +37,22 @@ type Entry struct {
 // ChatRecord 一条待入库的聊天发言。
 //
 // Speaker 是发言人目录名（用户昵称，或月华 / 琉璃）；
-// Role 取 RoleUser / RoleAssistant；MessageID 是消息稳定 ID，用于写入去重。
+// Role 取 RoleUser / RoleAssistant；MessageID 是消息稳定 ID，用于写入去重；
+// Timestamp 是原始发言时间（秒），<=0 时按入档时间兜底。
 type ChatRecord struct {
 	Speaker   string
 	Role      string
 	Content   string
 	MessageID string
+	Timestamp int64
 }
 
-// RecallRequest 一轮聊天记忆召回的输入。
-//
-// Speaker 是本轮最后一个发言的用户，Persona 是本轮应答的人格发言名；
-// Query 是本轮用户消息的合并正文。
-type RecallRequest struct {
-	Speaker string
-	Persona string
-	Query   string
-}
-
-// RecallResult 三段召回结果：发言者专属、应答者专属、全局共享额度。
-//
-// 每段内部按语义相关度降序，不按时间重排。
-type RecallResult struct {
-	Speaker []Entry
-	Persona []Entry
-	Global  []Entry
+// SpeakerMemory 某位发言人的记忆统计（不含正文）。
+type SpeakerMemory struct {
+	// Records 该发言人分区中的有效聊天记录数（用户分区为用户发言，人格分区为人格发言）。
+	Records int
+	// LastTimestamp 该分区最近一条记录的时间（秒）；没有记录时为 0。
+	LastTimestamp int64
 }
 
 // EmojiMatch 表情包匹配结果。
@@ -151,7 +142,7 @@ type RebuildReport struct {
 	Failed  int    `json:"failed"`
 }
 
-// ConsolidationItem 生活链整理读取的条目（带向量，供相似度分组）。
+// ConsolidationItem 日记生成 / 记忆导出读取的条目（带向量，供相似度分组）。
 type ConsolidationItem struct {
 	ID        string
 	Namespace string

@@ -23,6 +23,11 @@ const (
 	idleSource = "idle"
 	// peerSource 人格之间转发回合的来源标记。
 	peerSource = "peer"
+	// lifeEventSource 生活事件运行时上下文的来源标记：只进本轮模型上下文，
+	// 不广播、不归档、不写记忆库。
+	lifeEventSource = "life_event"
+	// lifeTopicSource 生活话题延续提示的来源标记：与事件一样只进本轮上下文。
+	lifeTopicSource = "life_topic"
 	// idlePeerTurns 一次空闲唤醒后允许的接话次数：
 	// 发起者请求 → 接手者完成并回应 → 发起者回应，共两次转发。
 	idlePeerTurns = 2
@@ -71,7 +76,7 @@ func isIdleBatch(messages []PostMessage) bool {
 
 // isInternalSource 判断来源是否属于只进入模型上下文的调度消息。
 func isInternalSource(source string) bool {
-	return source == idleSource || source == peerSource
+	return source == idleSource || source == peerSource || source == lifeEventSource || source == lifeTopicSource
 }
 
 // forwardToPeer 把本回合交给另一个人格；没有剩余接话额度时返回 false。

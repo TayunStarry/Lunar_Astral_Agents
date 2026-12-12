@@ -2,7 +2,7 @@ package memory
 
 // context.go 跨链路统一的交互上下文文本。
 //
-// 记忆最终会被聊天 RAG、生活链召回直接拼进 `- [时间] 正文` 这样的单行条目，
+// 记忆最终会被人格主动检索、窗口轮转直接拼进 `- [时间] 正文` 这样的单行条目，
 // 所以一条记忆必须是一段完整、自洽、不含排版结构的纯文本：对象标题在前，
 // 正文紧随其后，链接放在行尾。正文里的 Markdown 标题、列表符号、引用块与空行
 // 只去掉排版符号并压平成一段，不截断任何可见内容。
@@ -19,7 +19,7 @@ type ContextRecord struct {
 	Link string
 }
 
-// String 渲染为单段 RAG 记忆：`《对象》：正文。链接：URL`；空字段整段省略。
+// String 渲染为单段可检索记忆：`《对象》：正文。链接：URL`；空字段整段省略。
 func (r ContextRecord) String() string {
 	subject := strings.TrimSpace(r.Subject)
 	detail := compactParagraph(r.Detail)

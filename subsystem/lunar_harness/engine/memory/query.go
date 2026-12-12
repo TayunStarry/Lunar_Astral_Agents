@@ -1,6 +1,9 @@
 package memory
 
-// query.go 两个查询接口与表情包匹配。
+// query.go 主动查询接口与表情包匹配。
+//
+// 聊天链不再做被动召回：人格从运行时消息拿到「与当前对话者有多少条记忆」的索引，
+// 需要细节时自行用 fetch_resources 的 memory 模式按关键词检索。
 
 import (
 	"context"
@@ -11,70 +14,31 @@ import (
 	"strings"
 )
 
-// Recall 一轮聊天 RAG 三段召回。
+// SpeakerMemoryStat 返回某位发言人在记忆库里的累计情况。
 //
-// 发言者专属：本轮最后一个发言者的分区；
-// 应答者专属：本轮应答人格自己的分区，只取 RoleAssistant 的记录；
-// 全局共享：其余分区按剩余额度补足。
-// 三段共用 RecallTotalBudget；结果按语义相关度降序，不做时间重排；
-// 向量相似度低于 RecallMinSimilarity 的记录不进入结果。
-func (d *Store) Recall(ctx context.Context, request RecallRequest) (RecallResult, error) {
-	var result RecallResult
-	if !d.Ready() {
-		return result, fmt.Errorf("记忆库未初始化")
+// 只统计聊天分区里带有效角色、正文非空的记录；分区不存在或没有记录时 ok=false。
+// 供人格运行时消息给出「之前与对方有多少条对话」的索引，不返回任何正文。
+func (d *Store) SpeakerMemoryStat(speaker string) (SpeakerMemory, bool) {
+	speaker = strings.TrimSpace(speaker)
+	if speaker == "" {
+		return SpeakerMemory{}, false
 	}
-	query := strings.TrimSpace(request.Query)
-	if query == "" {
-		return result, nil
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	if !d.initialized {
+		return SpeakerMemory{}, false
 	}
-	speaker := strings.TrimSpace(request.Speaker)
-	persona := strings.TrimSpace(request.Persona)
-
-	used := make(map[string]bool)
-	remaining := RecallTotalBudget
-
-	if speaker != "" && remaining > 0 {
-		limit := RecallSpeakerLimit
-		if limit > remaining {
-			limit = remaining
+	var stat SpeakerMemory
+	for _, rec := range d.records[speaker] {
+		if strings.TrimSpace(rec.Content) == "" || !validChatRole(rec.Role) {
+			continue
 		}
-		entries := d.rank(ctx, partitionCandidates(speaker, d.partitionSnapshot(speaker)), query, limit)
-		result.Speaker = entries
-		for _, entry := range entries {
-			used[entry.ID] = true
-		}
-		remaining -= len(entries)
+		stat.Records++
+		// 分区按入档顺序追加，最后一条有效记录就是最近一次对话；
+		// 不用 max，避免旧的“入档时间”压过新记录的“发言时间”。
+		stat.LastTimestamp = rec.Timestamp
 	}
-
-	if persona != "" && remaining > 0 {
-		limit := RecallPersonaLimit
-		if limit > remaining {
-			limit = remaining
-		}
-		entries := d.rank(ctx, roleCandidates(persona, d.partitionSnapshot(persona), RoleAssistant), query, limit)
-		result.Persona = entries
-		for _, entry := range entries {
-			used[entry.ID] = true
-		}
-		remaining -= len(entries)
-	}
-
-	if remaining > 0 {
-		candidates := make([]partitionedRecord, 0)
-		for name, records := range d.allSnapshot() {
-			if name == EmojiPartition {
-				continue
-			}
-			for _, rec := range records {
-				if used[rec.ID] {
-					continue
-				}
-				candidates = append(candidates, partitionedRecord{Partition: name, Record: rec})
-			}
-		}
-		result.Global = d.rank(ctx, candidates, query, remaining)
-	}
-	return result, nil
+	return stat, stat.Records > 0
 }
 
 // QueryAssociativeMemory 联想记忆查询。
@@ -193,18 +157,6 @@ func partitionCandidates(partition string, records []Record) []partitionedRecord
 	return out
 }
 
-// roleCandidates 只保留指定角色的记录。
-func roleCandidates(partition string, records []Record, role string) []partitionedRecord {
-	out := make([]partitionedRecord, 0, len(records))
-	for _, rec := range records {
-		if rec.Role != role {
-			continue
-		}
-		out = append(out, partitionedRecord{Partition: partition, Record: rec})
-	}
-	return out
-}
-
 // rank 对候选记录按查询文本排序：优先向量相似度，嵌入不可用时退回关键词匹配。
 func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query string, limit int) []Entry {
 	if limit <= 0 || len(candidates) == 0 || strings.TrimSpace(query) == "" {
@@ -216,7 +168,7 @@ func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query 
 	return rankByKeyword(candidates, query, limit)
 }
 
-// rankByVector 按余弦相似度降序取前 limit 条；低于 RecallMinSimilarity 的丢弃。
+// rankByVector 按余弦相似度降序取前 limit 条；低于 MinSimilarity 的丢弃。
 func rankByVector(candidates []partitionedRecord, vector []float32, limit int) []Entry {
 	entries := make([]Entry, 0, len(candidates))
 	for _, item := range candidates {
@@ -224,7 +176,7 @@ func rankByVector(candidates []partitionedRecord, vector []float32, limit int) [
 			continue
 		}
 		similarity := cosine(vector, item.Record.Embedding)
-		if similarity < RecallMinSimilarity {
+		if similarity < MinSimilarity {
 			continue
 		}
 		entries = append(entries, toEntry(item, similarity))
