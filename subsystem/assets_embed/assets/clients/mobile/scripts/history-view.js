@@ -354,6 +354,7 @@ export class HistoryView {
 		const isSelf = identity.kind === 'self';
 		const item = document.createElement('div');
 		item.className = `history-item ${isSelf ? 'is-user' : 'is-assistant'}`;
+		if (identity.kind === 'lunar') item.classList.add('is-lunar');
 		if (identity.kind === 'human') item.classList.add('is-human');
 		if (identity.kind === 'crystal') item.classList.add('is-crystal');
 		if (msg.id) item.dataset.id = msg.id;

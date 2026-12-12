@@ -210,6 +210,7 @@ function buildMessageElement(msg) {
     const identity = resolveIdentity(msg);
     const isUser = identity.kind === 'self';
     el.className = `message ${isUser ? 'user-message' : 'assistant-message'}`;
+    if (identity.kind === 'lunar') el.classList.add('lunar-message');
     if (identity.kind === 'human') el.classList.add('human-message');
     if (identity.kind === 'crystal') el.classList.add('crystal-message');
     if (msg.id) el.dataset.id = msg.id;
@@ -263,7 +264,7 @@ function buildMessageElement(msg) {
         <span class="header-name">${escapeHtml(displayName)}</span>
         ${sourceChip}
         ${buildCategoryBadges(msg.categories)}
-        <span class="header-time">${msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : getTimeString()}</span>
+        <span class="header-time">${msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : getTimeString()}</span>
     `;
     main.appendChild(header);
 

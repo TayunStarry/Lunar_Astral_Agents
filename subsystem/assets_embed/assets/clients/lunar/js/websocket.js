@@ -10,6 +10,20 @@ function updateConnectionStatusUI(state) {
     }
 }
 
+// ---------- 智能体运行状态 ----------
+// 状态行的落位与文案由共享层 core/agent-status.js 提供；
+// 这里只负责把引擎帧里的状态转交过去，不根据消息内容反推。
+let agentStatusView = null;
+
+function agentStatusOf() {
+    if (!agentStatusView) {
+        const host = document.querySelector('.chat-peer-status');
+        if (!host) return null;
+        agentStatusView = new window.LunarShared.agentStatus.AgentStatusView(host);
+    }
+    return agentStatusView;
+}
+
 // ---------- WebSocket 消息处理 ----------
 function handleWebSocketMessage(msg) {
     const type = msg.type || '';
@@ -79,7 +93,7 @@ function handleWebSocketMessage(msg) {
             const src = (img.startsWith('data:') || img.startsWith('http') || img.startsWith('/'))
                 ? img
                 : ('/file/read/' + img.replace(/^\.?\//, ''));
-            addMessage({ id: generateId(), role: 'assistant', categories: ['image'], content: '', imageSrc: src, imageLabel: isSticker ? '表情包' : '图片', timestamp: Date.now() });
+            addMessage({ id: generateId(), role: 'assistant', categories: ['image'], content: '', sender: data.sender || '', imageSrc: src, imageLabel: isSticker ? '表情包' : '图片', timestamp: Date.now() });
         });
         return;
     }
@@ -100,8 +114,11 @@ function handleWebSocketMessage(msg) {
         return;
     }
 
-    // 引擎控制消息（动作/移动指令等）：仅供引擎侧消费，不在聊天区展示原文
+    // 引擎控制消息（动作/移动指令等）：不在聊天区展示原文；
+    // agent_status 转交状态行，其余帧（动作、移动、TTS 指令）交给人物引擎
     if (type === 'engine') {
+        const state = window.LunarShared?.agentStatus?.parseAgentStatus(msg);
+        if (state) agentStatusOf()?.set(state);
         return;
     }
 
@@ -130,14 +147,18 @@ function connectWebSocket() {
                     reconnectTimer = desktopSocketClient.reconnectTimer;
                     backendConnected = false;
                     updateConnectionStatusUI('disconnected');
+                    // 断线后不再有状态点送达，先收回「思考中」，避免留在最后一帧上
+                    agentStatusView?.reset();
                 } else if (status === 'failed') {
                     reconnectAttempts = detail.attempts || reconnectAttempts;
                     backendConnected = false;
                     updateConnectionStatusUI('failed');
+                    agentStatusView?.reset();
                     showToast('后端连接失败，已进入本地模式', 'error');
                 } else if (status === 'closed' || status === 'error') {
                     backendConnected = false;
                     updateConnectionStatusUI('disconnected');
+                    agentStatusView?.reset();
                 }
             }
         });

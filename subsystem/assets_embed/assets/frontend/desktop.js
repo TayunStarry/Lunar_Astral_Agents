@@ -22,6 +22,7 @@ import * as avatar from './core/avatar.js';
 import * as mentions from './core/mentions.js';
 import * as background from './core/background.js';
 import * as pendingFiles from './core/pending-files.js';
+import * as agentStatus from './core/agent-status.js';
 
 window.LunarShared = {
 	constants,
@@ -36,6 +37,7 @@ window.LunarShared = {
 	mentions,
 	background,
 	pendingFiles,
+	agentStatus,
 	WebSocketClient,
 	AudioQueueManager,
 	createAudioQueue,

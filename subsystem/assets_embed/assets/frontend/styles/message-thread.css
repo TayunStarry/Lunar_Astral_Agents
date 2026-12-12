@@ -1,6 +1,9 @@
 /* ============================================================
- *  星月智能 · 消息终端（桌面端）— 消息列表与气泡
+ *  星月智能 · 消息线程基础样式（桌面端 / 安卓端共用）
  *  QQNT：头像 + 名称行 + 单层气泡；外部用户与群成员用头像/来源标签区分
+ *
+ *  本文件只描述消息行、气泡、引用与 Markdown 正文的通用形态；
+ *  悬浮操作条（桌面鼠标交互）与各端尺寸差异由各自页面覆盖。
  * ============================================================ */
 
 /* ===== 消息行 ===== */
@@ -83,9 +86,13 @@
 }
 
 .header-time {
-	font-size: 10px;
+	font-size: 11px;
 	font-variant-numeric: tabular-nums;
-	opacity: 0.85;
+}
+
+/* 同一人连续发言只在组头报时：每条都挂时间戳会把名称行变成噪音 */
+.message.is-grouped .header-time {
+	display: none;
 }
 
 .header-source {
@@ -158,14 +165,26 @@
 	background: var(--qq-bg-panel);
 }
 
-/* 琉璃：淡紫描边与浅紫底，和月华的白色气泡区分 */
+/* 人格气泡：底色取人物主题色微染（一层半透明叠加，深浅色都贴合中性底），
+ * 描边同色加强，名称行用主色（月华红黑 → 红，琉璃蓝白 → 蓝） */
+.lunar-message .message-bubble {
+	border-color: var(--qq-bubble-lunar-line);
+	background-image: linear-gradient(var(--qq-bubble-lunar-fill), var(--qq-bubble-lunar-fill));
+}
+
 .crystal-message .message-bubble {
-	border-color: rgba(150, 110, 255, 0.3);
-	background: #f8f5ff;
+	border-color: var(--qq-bubble-crystal-line);
+	background-image: linear-gradient(var(--qq-bubble-crystal-fill), var(--qq-bubble-crystal-fill));
+}
+
+.lunar-message .header-name {
+	color: var(--qq-name-lunar);
+	font-weight: 600;
 }
 
 .crystal-message .header-name {
-	color: #7a5af0;
+	color: var(--qq-name-crystal);
+	font-weight: 600;
 }
 
 .quote-selected .message-bubble {
@@ -485,20 +504,6 @@ mark.search-hit,
 	.message-main {
 		max-width: calc(100% - 52px);
 	}
-}
-
-/* ===== 深色主题：琉璃气泡改半透明紫，避免亮底刺眼 ===== */
-@media (prefers-color-scheme: dark) {
-	.crystal-message .message-bubble {
-		background: rgba(150, 110, 255, 0.16);
-		border-color: rgba(150, 110, 255, 0.4);
-	}
-}
-
-:root.dark-mode .crystal-message .message-bubble,
-body.dark-mode .crystal-message .message-bubble {
-	background: rgba(150, 110, 255, 0.16);
-	border-color: rgba(150, 110, 255, 0.4);
 }
 
 /* ===== 乐观渲染：发送中 / 发送失败 ===== */

@@ -345,7 +345,7 @@ function selectCard(card) {
         selectedCard.classList.remove('selected', 'settings-open');
     }
     selectedCard = card;
-    // 通过 .selected 触发持续的慢速高亮闪烁（隐藏标签、显示黑色齿轮按钮）
+    // 重挂 .selected 以重启选中动效：隐藏类型标签，露出齿轮按钮
     card.classList.remove('selected');
     void card.offsetWidth;
     card.classList.add('selected');

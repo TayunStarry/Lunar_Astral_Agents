@@ -7,12 +7,24 @@
     <title>『 星月智能 - 琉璃 』</title>
     <link rel="icon" type="image/x-icon" href="/assets/icon/icon_crystal.ico">
     <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+    <link rel="stylesheet" href="/assets/styles/tokens.css">
+    <link rel="stylesheet" href="/assets/styles/background.css">
     <link rel="stylesheet" href="style.css">
+    <script>
+        // 首帧前落定主题，避免深色用户先看到一眼浅色再翻转
+        (function () {
+            try {
+                var saved = localStorage.getItem('crystal.theme');
+                var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+                document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+            } catch (err) { /* 隐私模式下读不到，交给 boot.js 按系统偏好渲染 */ }
+        })();
+    </script>
 </head>
 
 <body>
-    <div class="background"></div>
-    <div class="glass-effect"></div>
+    <!-- 壁纸层：模块脚本按共享背景设置填充图片，首帧先铺底色避免闪白 -->
+    <div class="lunar-bg" aria-hidden="true"></div>
 
     <!-- 网格视图 -->
     <div class="page-grid" id="pageGrid"></div>
@@ -33,6 +45,9 @@
         </button>
         <button class="sidebar-btn sidebar-btn-sort" id="quickSortBtn" title="快速排序">
             <i class="fas fa-sort"></i>
+        </button>
+        <button class="sidebar-btn" id="themeToggle" type="button" title="切换深色 / 浅色" aria-label="切换深色 / 浅色">
+            <i class="fas fa-moon"></i>
         </button>
     </aside>
 
@@ -246,6 +261,7 @@
     </div>
 
     <script src="script.js"></script>
+    <script type="module" src="boot.js"></script>
 </body>
 
 </html>

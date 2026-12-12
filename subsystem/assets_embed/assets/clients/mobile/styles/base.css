@@ -107,6 +107,14 @@ textarea {
 	text-overflow: ellipsis;
 }
 
+/* 状态行既是「N 人 · 成员」也是运行状态（思考 / 绘画…），
+ * 两种内容都按同一行排：圆点与文案居中对齐 */
+#headStatus {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
 .m-head-actions {
 	display: flex;
 	align-items: center;

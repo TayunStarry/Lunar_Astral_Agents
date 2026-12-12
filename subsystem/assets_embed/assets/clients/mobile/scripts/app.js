@@ -13,6 +13,7 @@ import { extractWebpageEnvelopes } from '/assets/core/media.js';
 import { formatFileSize } from './file.js';
 import * as Avatar from '/assets/core/avatar.js';
 import { attachMentionMenu } from '/assets/core/mentions.js';
+import { AgentStatusView } from '/assets/core/agent-status.js';
 
 class LunarCoreApp {
 	wsClient = null;
@@ -29,6 +30,8 @@ class LunarCoreApp {
 	userName = '我';
 	/** 上一次语音状态：用于识别「用户主动关闭语音」并通知安卓悬浮窗 */
 	lastVoiceState = 'idle';
+	/** 顶栏运行状态视图：待机时还原「3 人 · 成员」 */
+	agentStatus = null;
 
 	constructor() {
 		// 确保称呼可用：读取本浏览器存储（桌面布局与移动布局共用一份）
@@ -37,6 +40,7 @@ class LunarCoreApp {
 			this.refreshMyAvatar();
 		});
 		this.initElements();
+		this.initAgentStatus();
 		this.initAndroidMenu();
 		this.initAvatar();
 		this.initMentions();
@@ -62,6 +66,16 @@ class LunarCoreApp {
 			(msg) => this.showError(msg),
 			() => this.updateActionButton()
 		);
+	}
+
+	/**
+	 * 顶栏运行状态：把「星月智能」当前在做什么（思考 / 绘画 / 搜索…）
+	 * 写进状态行；状态由智能体自己上报，不从消息内容反推。
+	 */
+	initAgentStatus() {
+		const host = document.getElementById('headStatus');
+		if (!host) return;
+		this.agentStatus = new AgentStatusView(host);
 	}
 
 	/**
@@ -331,6 +345,10 @@ class LunarCoreApp {
 		this.wsClient = new WebSocketClient(wsUrl);
 		this.wsClient.onMessage((message) => this.handleWebSocketMessage(message));
 		this.wsClient.onError((error) => { console.error('WebSocket error:', error); this.showError('连接错误，请刷新页面'); });
+		// 断线后不再有状态点送达，先收回顶栏的「思考中」
+		this.wsClient.onStatus((status) => {
+			if (status === 'closed' || status === 'failed' || status === 'reconnecting') this.agentStatus?.reset();
+		});
 		this.wsClient.connect();
 	}
 
@@ -366,6 +384,7 @@ class LunarCoreApp {
 					// 先进入历史列表，再弹预览
 					this.historyView?.appendLive({
 						role: 'assistant', categories: ['image'], content: '',
+						sender: data.sender || '',
 						imageSrc: imageUrl, imageLabel: label, timestamp: Date.now()
 					});
 					if (window.previewImage) {
@@ -377,11 +396,14 @@ class LunarCoreApp {
 
 			case 'engine': {
 				// 引擎控制消息：仅供引擎侧消费，不在响应展示区显示；
-				// 安卓悬浮窗借用同一份智能体状态，显示与网页一致的情景动作。
+				// 智能体运行状态同时写进顶栏状态行与安卓悬浮窗，两处说的是同一件事。
 				const engine = message.data || {};
 				if (engine.type === 'agent_status') {
 					const state = engine.payload && engine.payload.state;
-					if (state) window.LunarAndroid?.setAgentState?.(state);
+					if (state) {
+						this.agentStatus?.set(state);
+						window.LunarAndroid?.setAgentState?.(state);
+					}
 				}
 				break;
 			}

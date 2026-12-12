@@ -131,7 +131,7 @@
 
 .history-time {
 	color: var(--qq-text-3);
-	opacity: 0.85;
+	font-size: 11px;
 }
 
 /* ===== 气泡 ===== */
@@ -271,8 +271,8 @@
 	border-radius: var(--qq-r-lg);
 	border-top-right-radius: var(--qq-r-xs);
 	border-color: transparent;
-	background: var(--qq-accent-gradient);
-	color: var(--qq-accent-fg);
+	background: var(--qq-bubble-self);
+	color: var(--qq-bubble-self-fg);
 	box-shadow: 0 2px 8px rgba(0, 120, 255, 0.22);
 }
 
@@ -289,10 +289,26 @@
 	color: var(--qq-accent-fg);
 }
 
-/* 琉璃：淡紫描边，与月华区分 */
+/* 人格气泡：底色取人物主题色微染（半透明叠加，深浅色都贴合中性底），
+ * 描边同色加强，昵称用主色（月华红黑 → 红，琉璃蓝白 → 蓝） */
+.history-item.is-lunar .history-bubble {
+	border-color: var(--qq-bubble-lunar-line);
+	background-image: linear-gradient(var(--qq-bubble-lunar-fill), var(--qq-bubble-lunar-fill));
+}
+
 .history-item.is-crystal .history-bubble {
-	border-color: rgba(150, 110, 255, 0.32);
-	background: var(--qq-crystal-bubble, #f7f3ff);
+	border-color: var(--qq-bubble-crystal-line);
+	background-image: linear-gradient(var(--qq-bubble-crystal-fill), var(--qq-bubble-crystal-fill));
+}
+
+.history-item.is-lunar .history-sender {
+	color: var(--qq-name-lunar);
+	font-weight: 600;
+}
+
+.history-item.is-crystal .history-sender {
+	color: var(--qq-name-crystal);
+	font-weight: 600;
 }
 
 /* QQ 适配器转入的其他用户：白色气泡 + 更明确的描边，昵称前带来源 */
@@ -321,11 +337,6 @@
 
 /* ===== 深色主题 ===== */
 @media (prefers-color-scheme: dark) {
-	.history-item.is-crystal .history-bubble {
-		background: rgba(150, 110, 255, 0.16);
-		border-color: rgba(150, 110, 255, 0.4);
-	}
-
 	.history-item.is-user .history-bubble {
 		box-shadow: none;
 	}

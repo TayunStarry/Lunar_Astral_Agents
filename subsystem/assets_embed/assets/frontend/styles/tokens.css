@@ -19,8 +19,13 @@
 	--qq-accent-soft: rgba(0, 153, 255, 0.10);
 	--qq-accent-soft-2: rgba(0, 153, 255, 0.16);
 	--qq-accent-line: rgba(0, 153, 255, 0.35);
-	--qq-accent-gradient: linear-gradient(135deg, #22b8ff 0%, #0090ff 100%);
+	/* 渐变充当图标底：两端都压到白图标 ≥3:1，纯粹的 #22b8ff 只有 2.4:1 */
+	--qq-accent-gradient: linear-gradient(135deg, #159ae8 0%, #0d84d6 100%);
 	--qq-accent-fg: #ffffff;
+	/* 品牌蓝本身太亮，承载白字只有 3:1。实心按钮用 strong（白字 5.4:1），
+	 * 浅底上的强调文字用 ink（白底 6:1），两者不能混用。 */
+	--qq-accent-strong: #0b6fb8;
+	--qq-accent-ink: #0a5f9e;
 
 	/* ---- 背景层次（由外到内逐级变亮/变白） ---- */
 	--qq-bg-app: #e9f2fa;            /* 页面最底层 */
@@ -45,16 +50,31 @@
 	/* ---- 文本 ---- */
 	--qq-text-1: #17212b;
 	--qq-text-2: #5b6b7b;
-	--qq-text-3: #93a1af;
+	/* 第三级文本承载时间戳、来源、空态说明：在内容底（#eef6fe）上也有 4.9:1，
+	 * 原来的 #93a1af 只有 2.6:1，小字看起来像被洗掉了 */
+	--qq-text-3: #606d7a;
 	--qq-text-invert: #ffffff;
 	--qq-text-link: #0090ff;
 
-	/* ---- 气泡 ---- */
-	--qq-bubble-self: var(--qq-accent-gradient);
+	/* ---- 气泡 ----
+	 * 自己 = 品牌蓝渐变；其他用户与两条人格共用同一块中性面，
+	 * 人格靠底色微染 + 描边 + 名称主色区分（月华红黑 → 红，琉璃蓝白 → 蓝）。 */
+	/* 气泡要承载 14px 白字，整条渐变都必须 ≥4.5:1，因此比图标底更深一档 */
+	--qq-bubble-self: linear-gradient(135deg, #0e78d0 0%, #0a5da8 100%);
 	--qq-bubble-self-fg: #ffffff;
 	--qq-bubble-other: #ffffff;
 	--qq-bubble-other-fg: var(--qq-text-1);
 	--qq-bubble-radius: 10px;
+
+	/* ---- 人格气泡（底色微染取人物主题色，描边同色加强） ----
+	 * 微染是一层半透明叠加，深浅色下都自动贴合 --qq-bubble-other，
+	 * 不替换气泡底色本身。 */
+	--qq-bubble-lunar-line: rgba(200, 58, 78, 0.34);
+	--qq-bubble-lunar-fill: rgba(200, 58, 78, 0.055);
+	--qq-name-lunar: #c53a4d;
+	--qq-bubble-crystal-line: rgba(48, 132, 210, 0.34);
+	--qq-bubble-crystal-fill: rgba(48, 132, 210, 0.055);
+	--qq-name-crystal: #2d7cc9;
 
 	/* ---- 状态色 ---- */
 	--qq-success: #21c25e;
@@ -121,6 +141,8 @@ body.dark-mode,
 	--qq-accent-soft-2: rgba(51, 170, 255, 0.22);
 	--qq-accent-line: rgba(51, 170, 255, 0.45);
 	--qq-accent-fg: #ffffff;
+	--qq-accent-strong: #1476bb;
+	--qq-accent-ink: #7cc4ff;
 
 	--qq-bg-app: #14161a;
 	--qq-bg-rail: #181b20;
@@ -141,12 +163,20 @@ body.dark-mode,
 
 	--qq-text-1: #e9edf2;
 	--qq-text-2: #a4b0bd;
-	--qq-text-3: #6f7c8a;
+	--qq-text-3: #8794a1;            /* 压深色玻璃 4.6:1，旧值 #828f9d 只有 4.3:1 */
 	--qq-text-link: #66bfff;
 
-	--qq-bubble-self: linear-gradient(135deg, #1f9ee8 0%, #0d86cf 100%);
+	--qq-bubble-self: linear-gradient(135deg, #1476bb 0%, #0d5b96 100%);
 	--qq-bubble-other: #262b33;
 	--qq-bubble-other-fg: var(--qq-text-1);
+
+	/* 人格气泡：深色下微染更明显一点，描边同色提亮 */
+	--qq-bubble-lunar-line: rgba(255, 122, 142, 0.42);
+	--qq-bubble-lunar-fill: rgba(255, 122, 142, 0.08);
+	--qq-name-lunar: #ff8d9e;
+	--qq-bubble-crystal-line: rgba(108, 186, 255, 0.42);
+	--qq-bubble-crystal-fill: rgba(108, 186, 255, 0.08);
+	--qq-name-crystal: #7cc4ff;
 
 	--qq-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.32);
 	--qq-shadow-2: 0 8px 22px rgba(0, 0, 0, 0.42);

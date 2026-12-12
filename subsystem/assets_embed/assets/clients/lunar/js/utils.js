@@ -8,7 +8,8 @@ function generateId() {
 }
 
 function getTimeString() {
-    return window.LunarShared.utils.formatTime(undefined, true);
+    // 名称行只到分钟：秒级时间戳在聊天流里是噪音，精确时间看消息详情
+    return window.LunarShared.utils.formatTime(undefined, false);
 }
 
 function escapeHtml(str) {

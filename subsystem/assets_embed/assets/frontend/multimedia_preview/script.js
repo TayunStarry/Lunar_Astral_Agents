@@ -61,21 +61,6 @@ class MultimediaPreview {
 		 */
 		this.mediaType = 'image';
 		/**
-		 * 是否正在拖拽
-		 * @type {boolean}
-		 */
-		this.isDragging = false;
-		/**
-		 * 拖拽开始时的X坐标
-		 * @type {number}
-		 */
-		this.startX = 0;
-		/**
-		 * 拖拽开始时的Y坐标
-		 * @type {number}
-		 */
-		this.startY = 0;
-		/**
 		 * 当前图片X偏移量
 		 * @type {number}
 		 */
@@ -91,15 +76,22 @@ class MultimediaPreview {
 		 */
 		this.currentScale = 1;
 		/**
-		 * 鼠标移动事件处理函数
-		 * @type {function(Event): void}
+		 * 当前按下的指针（鼠标或手指），pointerId → 坐标
+		 * @type {Map<number, {x: number, y: number}>}
 		 */
-		this.handleMouseMove = this.handleMouseMove.bind(this);
+		this.pointers = new Map();
 		/**
-		 * 鼠标抬起事件处理函数
-		 * @type {function(Event): void}
+		 * 当前手势状态：drag / pinch
+		 * @type {object|null}
 		 */
-		this.handleMouseUp = this.handleMouseUp.bind(this);
+		this.gesture = null;
+		/**
+		 * 上一次单击的时间与位置（双击缩放判定）
+		 * @type {number}
+		 */
+		this.lastTap = 0;
+		this.lastTapX = 0;
+		this.lastTapY = 0;
 		/**
 		 * 键盘按键事件处理函数
 		 * @type {function(KeyboardEvent): void}
@@ -185,6 +177,9 @@ class MultimediaPreview {
 		this.currentScale = 1;
 		this.currentX = 0;
 		this.currentY = 0;
+		this.pointers.clear();
+		this.gesture = null;
+		this.lastTap = 0;
 		/** 视频模式隐藏缩放控制 */
 		const zoomGroup = this.modal.querySelector('.control-group');
 		/** 视频模式隐藏重置按钮 */
@@ -256,8 +251,11 @@ class MultimediaPreview {
 	bindEvents() {
 		// 只在图片模式下绑定拖拽和缩放事件
 		if (this.mediaType === 'image' && this.img && this.imgContainer) {
-			// 拖拽事件
-			this.imgContainer.addEventListener('mousedown', e => this.startDragging(e));
+			// 指针事件同时覆盖鼠标与手指：拖动、双指缩放、双击缩放、下滑关闭
+			this.imgContainer.addEventListener('pointerdown', e => this.onPointerDown(e));
+			this.imgContainer.addEventListener('pointermove', e => this.onPointerMove(e));
+			this.imgContainer.addEventListener('pointerup', e => this.onPointerUp(e));
+			this.imgContainer.addEventListener('pointercancel', e => this.onPointerUp(e));
 			// 滚轮缩放
 			this.modal.addEventListener('wheel',
 				e => {
@@ -317,79 +315,202 @@ class MultimediaPreview {
 		}
 	};
 	/**
-	 * 开始拖拽图片
-	 * @param {MouseEvent} e - 鼠标事件对象
+	 * 按下：开始拖拽，或与已按下的手指组成双指缩放
+	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
-	startDragging(e) {
-		// 仅在图片模式下且鼠标左键点击时触发
-		if (e.button !== 0 || this.mediaType !== 'image') return;
-		// 标记开始拖拽
-		this.isDragging = true;
-		// 记录鼠标按下时的初始坐标
-		this.startX = e.clientX;
-		this.startY = e.clientY;
-		// 获取图片当前的偏移量，若无则默认为 0
-		this.currentX = parseFloat(this.img.getAttribute('data-x')) || 0;
-		this.currentY = parseFloat(this.img.getAttribute('data-y')) || 0;
-		// 禁用过渡动画，避免拖拽时卡顿
+	onPointerDown(event) {
+		if (!this.img || this.mediaType !== 'image') return;
+		// 只响应鼠标左键；触屏没有 button 概念
+		if (event.pointerType === 'mouse' && event.button !== 0) return;
+		if (this.pointers.size >= 2) return;
+		event.preventDefault();
+		this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+		try {
+			this.imgContainer.setPointerCapture(event.pointerId);
+		} catch {
+			// 元素已脱离文档时部分 WebView 会抛错，忽略即可
+		}
 		this.img.style.transition = 'none';
-		// 启用硬件加速，提升拖拽性能
 		this.img.style.willChange = 'transform';
-		// 改变鼠标样式为“抓取中”
-		this.imgContainer.style.cursor = 'grabbing';
-		// 绑定鼠标移动与抬起事件到 document，确保拖拽过程流畅
-		document.addEventListener('mousemove', this.handleMouseMove);
-		document.addEventListener('mouseup', this.handleMouseUp);
-		// 阻止默认行为与事件冒泡，避免页面滚动或冲突
-		e.preventDefault();
-		e.stopPropagation();
+
+		if (this.pointers.size === 1) {
+			this.gesture = {
+				mode: 'drag',
+				startX: event.clientX,
+				startY: event.clientY,
+				baseX: this.currentX,
+				baseY: this.currentY,
+				startTime: Date.now(),
+				moved: false,
+				dismiss: 0
+			};
+			this.imgContainer.style.cursor = 'grabbing';
+			return;
+		}
+
+		// 第二根手指落下：切成双指缩放
+		const [first, second] = [...this.pointers.values()];
+		this.gesture = {
+			mode: 'pinch',
+			startDist: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
+			startScale: this.currentScale,
+			moved: true,
+			dismiss: 0
+		};
 	}
+
 	/**
-	 * 处理鼠标移动事件，更新图片位置
-	 * @param {MouseEvent} e - 鼠标事件对象
+	 * 移动：单指拖动（未放大时向下拖可关闭预览），双指缩放
+	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
-	handleMouseMove(e) {
-		// 仅在拖拽状态下且图片模式下触发
-		if (!this.isDragging || this.mediaType !== 'image') return;
-		/** 计算鼠标移动距离 */
-		const deltaX = e.clientX - this.startX;
-		/** 计算鼠标移动距离 */
-		const deltaY = e.clientY - this.startY;
-		/** 计算新的图片位置 */
-		const newPositionX = this.currentX + deltaX;
-		/** 计算新的图片位置 */
-		const newPositionY = this.currentY + deltaY;
-		// 更新图片位置
-		this.img.style.transform = `translate3d(${newPositionX}px, ${newPositionY}px, 0) scale(${this.currentScale})`;
+	onPointerMove(event) {
+		const pointer = this.pointers.get(event.pointerId);
+		if (!pointer || !this.gesture) return;
+		pointer.x = event.clientX;
+		pointer.y = event.clientY;
+
+		if (this.gesture.mode === 'pinch' && this.pointers.size >= 2) {
+			const [first, second] = [...this.pointers.values()];
+			const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
+			const centerX = (first.x + second.x) / 2;
+			const centerY = (first.y + second.y) / 2;
+			this.setScale(this.gesture.startScale * (distance / this.gesture.startDist), centerX, centerY);
+			return;
+		}
+
+		if (this.gesture.mode !== 'drag') return;
+		const deltaX = event.clientX - this.gesture.startX;
+		const deltaY = event.clientY - this.gesture.startY;
+		if (!this.gesture.moved && Math.hypot(deltaX, deltaY) > 8) this.gesture.moved = true;
+
+		// 未放大时向下拖动：跟手位移并淡出遮罩，松手决定是否关闭
+		if (this.currentScale <= 1.01 && deltaY > 0 && Math.abs(deltaY) > Math.abs(deltaX)) {
+			this.gesture.dismiss = deltaY;
+			this.img.style.transform = `translate3d(0, ${deltaY}px, 0) scale(1)`;
+			this.modal.style.opacity = String(Math.max(0.35, 1 - deltaY / 420));
+			return;
+		}
+
+		if (this.currentScale > 1.01) {
+			this.currentX = this.gesture.baseX + deltaX;
+			this.currentY = this.gesture.baseY + deltaY;
+			this.applyTransform();
+		}
 	}
+
 	/**
-	 * 处理鼠标抬起事件，结束拖拽
+	 * 抬起：结束手势，处理下滑关闭与双击缩放
+	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
-	handleMouseUp() {
-		// 仅在拖拽状态下且图片模式下触发
-		if (!this.isDragging || this.mediaType !== 'image') return;
-		// 标记为不在拖拽状态
-		this.isDragging = false;
-		// 设置图片容器样式
+	onPointerUp(event) {
+		if (!this.pointers.has(event.pointerId)) return;
+		this.pointers.delete(event.pointerId);
+		const gesture = this.gesture;
+		if (!gesture) return;
+
+		// 双指里松开一根：把剩下的手指当成新的拖拽起点
+		if (this.pointers.size === 1 && gesture.mode === 'pinch') {
+			const [remaining] = [...this.pointers.values()];
+			this.gesture = {
+				mode: 'drag',
+				startX: remaining.x,
+				startY: remaining.y,
+				baseX: this.currentX,
+				baseY: this.currentY,
+				startTime: Date.now(),
+				moved: true,
+				dismiss: 0
+			};
+			return;
+		}
+		if (this.pointers.size > 0) return;
+
+		this.gesture = null;
 		this.imgContainer.style.cursor = 'grab';
-		/** 获取图片当前的变换矩阵 */
-		const computedStyle = window.getComputedStyle(this.img);
-		/** 解析图片当前的变换矩阵 */
-		const matrix = new DOMMatrix(computedStyle.transform);
-		// 提取图片的新位置
-		this.currentX = matrix.m41;
-		this.currentY = matrix.m42;
-		// 更新图片的 data-x 和 data-y 属性
-		this.img.setAttribute('data-x', this.currentX);
-		this.img.setAttribute('data-y', this.currentY);
-		// 恢复图片的过渡动画
 		this.img.style.willChange = 'auto';
-		// 移除鼠标移动与抬起事件监听器
-		document.removeEventListener('mousemove', this.handleMouseMove);
-		document.removeEventListener('mouseup', this.handleMouseUp);
+
+		if (gesture.mode === 'pinch') {
+			this.settleScale();
+			return;
+		}
+
+		if (gesture.dismiss > 0) {
+			if (gesture.dismiss > 110) {
+				this.close();
+				return;
+			}
+			this.img.style.transition = 'transform 0.22s ease';
+			this.img.style.transform = 'translate3d(0, 0, 0) scale(1)';
+			this.modal.style.opacity = '1';
+			return;
+		}
+
+		if (!gesture.moved && Date.now() - gesture.startTime < 320) {
+			this.handleTap(gesture.startX, gesture.startY);
+			return;
+		}
+		this.settleScale();
+	}
+
+	/** 手势结束后把位移与缩放写回记录，并清理过渡 */
+	settleScale() {
+		if (!this.img) return;
+		// 回到适应屏幕时归零位移，避免「缩回原大小但图仍偏在一边」
+		if (this.currentScale <= 1.01) {
+			this.currentX = 0;
+			this.currentY = 0;
+		}
+		this.applyTransform();
+		this.img.setAttribute('data-scale', String(this.currentScale));
+		this.img.setAttribute('data-x', String(this.currentX));
+		this.img.setAttribute('data-y', String(this.currentY));
+		this.updateScaleInfo();
+	}
+
+	/**
+	 * 应用当前位移与缩放
+	 * @param {string} [transition=''] - 过渡；拖拽与双指缩放期间传空字符串
+	 * @returns {void}
+	 */
+	applyTransform(transition = '') {
+		if (!this.img) return;
+		this.img.style.transition = transition;
+		this.img.style.transform = `translate3d(${this.currentX}px, ${this.currentY}px, 0) scale(${this.currentScale})`;
+	}
+
+	/**
+	 * 单击/双击：双击在原图与 2.5 倍之间切换，以点击点为缩放中心
+	 * @param {number} x - 点击点 X 坐标
+	 * @param {number} y - 点击点 Y 坐标
+	 * @returns {void}
+	 */
+	handleTap(x, y) {
+		const now = Date.now();
+		const isDouble = now - this.lastTap < 300
+			&& Math.hypot(x - this.lastTapX, y - this.lastTapY) < 48;
+		if (!isDouble) {
+			this.lastTap = now;
+			this.lastTapX = x;
+			this.lastTapY = y;
+			this.settleScale();
+			return;
+		}
+		this.lastTap = 0;
+		if (this.currentScale > 1.01) {
+			this.currentScale = 1;
+			this.currentX = 0;
+			this.currentY = 0;
+			this.applyTransform('transform 0.2s ease');
+			this.img.setAttribute('data-scale', '1');
+			this.img.setAttribute('data-x', '0');
+			this.img.setAttribute('data-y', '0');
+			this.updateScaleInfo();
+			return;
+		}
+		this.setScale(2.5, x, y, true);
 	}
 	/**
 	 * 缩放图片（仅对图片有效）
@@ -399,47 +520,48 @@ class MultimediaPreview {
 	 * @returns {void}
 	 */
 	zoom(scaleFactor, centerX = null, centerY = null) {
-		// 仅在图片模式下触发
 		if (!this.img || this.mediaType !== 'image') return;
-		/** 旧的缩放比例 */
-		const oldScale = this.currentScale;
-		/** 新的缩放比例 */
-		const newScale = this.currentScale * scaleFactor;
-		// 限制缩放范围
-		if (newScale < 0.1 || newScale > 10) return;
-		this.currentScale = newScale;
-		this.img.setAttribute('data-scale', this.currentScale);
-		// 如果没有指定中心点，使用图片中心
 		if (centerX === null || centerY === null) {
-			/** 获取图片当前的边界矩形 */
-			const imageRect = this.img.getBoundingClientRect();
-			centerX = imageRect.left + imageRect.width / 2;
-			centerY = imageRect.top + imageRect.height / 2;
+			const rect = this.img.getBoundingClientRect();
+			centerX = rect.left + rect.width / 2;
+			centerY = rect.top + rect.height / 2;
 		}
-		/** 获取图片当前的边界矩形 */
-		const imageRect = this.img.getBoundingClientRect();
-		/** 图片中心X坐标 */
-		const imgCenterX = imageRect.left + imageRect.width / 2;
-		/** 图片中心Y坐标 */
-		const imgCenterY = imageRect.top + imageRect.height / 2;
-		/** 鼠标偏移量X */
-		const mouseOffsetX = centerX - imgCenterX;
-		/** 鼠标偏移量Y */
-		const mouseOffsetY = centerY - imgCenterY;
-		/** 缩放比例 */
-		const scaleRatio = newScale / oldScale;
-		// 计算新的图片位置
-		this.currentX = this.currentX + mouseOffsetX * (1 - scaleRatio);
-		this.currentY = this.currentY + mouseOffsetY * (1 - scaleRatio);
-		// 应用变换
-		this.img.style.transition = 'transform 0.15s ease';
-		this.img.style.transform = `translate3d(${this.currentX}px, ${this.currentY}px, 0) scale(${this.currentScale})`;
-		this.img.setAttribute('data-x', this.currentX);
-		this.img.setAttribute('data-y', this.currentY);
-		// 更新显示
+		this.setScale(this.currentScale * scaleFactor, centerX, centerY, true);
+	}
+
+	/**
+	 * 以某个视口坐标为中心缩放到目标比例。
+	 * 拖拽与双指缩放期间不加过渡，按钮与双击缩放才加。
+	 * @param {number} nextScale - 目标缩放比例
+	 * @param {number} centerX - 缩放中心X坐标
+	 * @param {number} centerY - 缩放中心Y坐标
+	 * @param {boolean} [animate=false] - 是否带过渡
+	 * @returns {void}
+	 */
+	setScale(nextScale, centerX, centerY, animate = false) {
+		if (!this.img || this.mediaType !== 'image') return;
+		// 下限留一点余量（0.5）保持桌面端「缩小」按钮的手感，上限 10 倍
+		const clamped = Math.min(10, Math.max(0.5, nextScale));
+		if (!Number.isFinite(clamped)) return;
+		const oldScale = this.currentScale;
+		if (Math.abs(clamped - oldScale) < 0.0001) return;
+
+		const rect = this.img.getBoundingClientRect();
+		const imgCenterX = rect.left + rect.width / 2;
+		const imgCenterY = rect.top + rect.height / 2;
+		const scaleRatio = clamped / oldScale;
+		this.currentX += (centerX - imgCenterX) * (1 - scaleRatio);
+		this.currentY += (centerY - imgCenterY) * (1 - scaleRatio);
+		this.currentScale = clamped;
+
+		this.img.setAttribute('data-scale', String(clamped));
+		this.img.setAttribute('data-x', String(this.currentX));
+		this.img.setAttribute('data-y', String(this.currentY));
+		this.applyTransform(animate ? 'transform 0.15s ease' : '');
 		this.updateScaleInfo();
-		// 清理过渡效果
-		setTimeout(() => this.img.style.transition = 'none', 150);
+		if (animate) setTimeout(() => {
+			if (this.img) this.img.style.transition = 'none';
+		}, 160);
 	}
 	/**
 	 * 重置图片状态（缩放和位置）
@@ -658,10 +780,11 @@ class MultimediaPreview {
 				cancelAnimationFrame(this.waveformLoop);
 				this.waveformLoop = 0;
 			}
-			// 移除事件监听器
+			// 移除事件监听器（指针事件绑在容器上，随节点移除一起释放）
 			document.removeEventListener('keydown', this.handleKeyDown);
-			document.removeEventListener('mousemove', this.handleMouseMove);
-			document.removeEventListener('mouseup', this.handleMouseUp);
+			this.pointers.clear();
+			this.gesture = null;
+			this.lastTap = 0;
 			// 移除模态框
 			this.modal.remove();
 			// 清理引用

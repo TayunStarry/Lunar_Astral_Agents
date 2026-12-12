@@ -13,7 +13,7 @@
     --lunar-music-accent: var(--qq-accent, #0090ff);
     --lunar-music-ink: var(--qq-text-1, #17212b);
     --lunar-music-muted: var(--qq-text-2, #5b6b7b);
-    --lunar-music-faint: var(--qq-text-3, #93a1af);
+    --lunar-music-faint: var(--qq-text-3, #606d7a);
     --lunar-music-line: var(--qq-line, rgba(17, 34, 51, 0.08));
     --lunar-music-line-strong: var(--qq-line-strong, rgba(17, 34, 51, 0.16));
     --lunar-music-surface: var(--qq-bg-field, #f2f6fa);

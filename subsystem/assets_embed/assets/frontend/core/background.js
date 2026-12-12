@@ -1,7 +1,7 @@
 /**
  * 星月智能 · 共享背景设置
  *
- *   - random：系统内嵌背景图库（assets/background），每次打开页面随机一张
+ *   - random：系统内嵌背景图库（assets/frontend/background），每次打开页面随机一张
  *   - image：用户自选背景图（压缩为 data URL 后写入本地存储）
  *
  * 设置保存在 localStorage，桌面端与移动端同源，共用同一份选择。
