@@ -21,6 +21,13 @@ var configHeaderComments = map[string]string{
 
 // configKeyComments 配置名 → 点分键路径 → 该行的注释。
 var configKeyComments = map[string]map[string]string{
+	"models": {
+		"tts":                       "TTS 长文本合成策略（Unicode 字符数；修改后下一次合成自动生效）",
+		"tts.split_threshold_runes": "达到该字符数时触发切片，触发后作为期望段长；实际段长不超过 max_chunk_runes",
+		"tts.max_chunk_runes":       "单个合成片段的安全字符上限，无可用标点时按此长度硬切",
+		"tts.chunk_timeout_seconds": "等待单个片段合成结果的超时秒数",
+	},
+
 	"general": {
 		"system":                     "系统级设置：运行与安全、聊天显存守卫、客户端显示",
 		"system.developer":           "开发者模式：输出调试日志",
@@ -37,19 +44,17 @@ var configKeyComments = map[string]map[string]string{
 		"agent.append_settings":  "逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加",
 		"agent.disable_thinking": "禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）",
 
-		"web_search":                   "网络搜索智能体：检索词提炼、页面抓取与摘要预算",
-		"web_search.max_pages":         "单次搜索的页面条目总数：首页恒占 1 条，其余为详情页",
-		"web_search.max_results":       "结果页解析的检索结果条数",
-		"web_search.summary_max_chars": "统一摘要的字符上限",
-		"web_search.max_run_seconds":   "单次检索总时长上限（秒）",
-		"web_search.cache_enabled":     "近期访问标记开关：命中过的页面短期内不重复抓取",
-		"web_search.cache_ttl_days":    "近期访问标记有效期（天）",
-		"web_search.text_total_chars":  "全部页面正文的总字符上限（由所有页面均分）",
-		"web_search.scroll_settle_ms":  "滚动走查每步之间的等待毫秒数",
-		"web_search.scroll_max_steps":  "单页滚动步数上限",
+		"web_search":                  "网络搜索智能体：检索词提炼、页面抓取与摘要预算",
+		"web_search.max_pages":        "单次搜索的页面条目总数：首页恒占 1 条，其余为详情页",
+		"web_search.max_results":      "结果页解析的检索结果条数",
+		"web_search.max_run_seconds":  "单次检索总时长上限（秒）",
+		"web_search.cache_enabled":    "近期访问标记开关：命中过的页面短期内不重复抓取",
+		"web_search.cache_ttl_days":   "近期访问标记有效期（天）",
+		"web_search.text_total_chars": "全部页面正文的总字符上限（由所有页面均分）",
+		"web_search.scroll_settle_ms": "滚动走查每步之间的等待毫秒数",
+		"web_search.scroll_max_steps": "单页滚动步数上限",
 
 		"document_reader":                  "文献解析：大文件轻量扫描通道",
-		"document_reader.swap_model":       "扫描前是否卸载主模型并加载轻量模型",
 		"document_reader.scan_threshold":   "启用轻量扫描的字符阈值（低于此值直读原文）",
 		"document_reader.scan_max_chunks":  "单次扫描最多处理的片数",
 		"document_reader.scan_chunk_runes": "扫描单片字符上限",

@@ -5,7 +5,6 @@ document_reader:
   scan_chunk_runes: 8000
   scan_max_chunks: 60
   scan_threshold: 24000
-  swap_model: true
 system:
   allow_lan: false
   auto_https_proxy: false
@@ -24,5 +23,4 @@ web_search:
   max_run_seconds: 420
   scroll_max_steps: 12
   scroll_settle_ms: 280
-  summary_max_chars: 4096
   text_total_chars: 60000

@@ -79,7 +79,6 @@ seed: 随机种子
 server: 服务器配置
 speed: 语速倍率
 steps: 方案推荐步数
-summary_max_chars: 单页摘要字符上限
 target_dir: 程序根目录
 
 # 分节标题：语音合成配置

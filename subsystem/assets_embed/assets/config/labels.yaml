@@ -25,7 +25,6 @@ seed: 随机种子
 disable_postproc: 关闭输出后处理
 max_pages: 结果页数上限
 max_results: 搜索结果数
-summary_max_chars: 单页摘要字符上限
 max_run_seconds: 单次运行时长上限(秒)
 character_renderer: 角色渲染器(atlas/bedrock/live2d/gif)
 gitee_owner: Gitee 仓库属主
