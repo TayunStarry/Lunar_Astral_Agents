@@ -3,14 +3,12 @@ package life
 // variable.go 生活体系的常量、状态与依赖注入点。
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
@@ -25,10 +23,6 @@ const (
 	idleActivation = 15 * time.Minute
 	// defaultTickInterval 未注入 Tick 间隔时的默认值（与调度器 5Hz 一致）
 	defaultTickInterval = 200 * time.Millisecond
-	// memoryClusterThreshold 相似条目聚类阈值
-	memoryClusterThreshold float32 = 0.90
-	// memoryGroupMaxItems 单个合并组的条目上限（限制的是模型输入，不是正文）
-	memoryGroupMaxItems = 8
 	// biliPullInterval B 站消息中心拉取间隔
 	biliPullInterval = 5 * time.Minute
 	// biliMaxPages 单次拉取的最大翻页数
@@ -56,15 +50,6 @@ var (
 	// idleHook 长时间空闲时唤醒一个人格（由 lunar 注入）
 	idleHook func(persona string)
 
-	// mergeHook 相似组的模型整理：返回事实条目，或「整组没有可整理正文」的舍弃决定
-	mergeHook = func(ctx context.Context, contents []string) (MemoryOrganizer.Result, error) {
-		return MemoryOrganizer.Organize(ctx, contents)
-	}
-	// fitHook 超长整理产物的处理：由记忆整理智能体决定精简还是拆分成多条
-	fitHook = func(ctx context.Context, text string, limit int) ([]string, error) {
-		return MemoryOrganizer.Fit(ctx, text, limit)
-	}
-
 	// biliEnqueueHook 把一条 B 站消息投递给对话者（由 lunar 注入）
 	biliEnqueueHook = func(message BiliMessage) bool { return false }
 	// biliPullHook 拉取消息中心（测试可替换为确定性桩）
@@ -73,11 +58,9 @@ var (
 	biliPostHook = postBiliReply
 
 	// 固定步骤注入点，测试可替换为记录调用顺序的桩
-	wishStepHook          = settleWishesStep
-	moodStepHook          = updateMoodStep
-	affectionStepHook     = updateAffectionStep
-	memoryPendingStepHook = mergePendingMemories
-	memoryMergeRunHook    = runMemoryBatches
+	wishStepHook      = settleWishesStep
+	moodStepHook      = updateMoodStep
+	affectionStepHook = updateAffectionStep
 )
 
 // biliSeenSet 把去重列表转成集合。

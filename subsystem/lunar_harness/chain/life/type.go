@@ -2,13 +2,13 @@ package life
 
 // type.go 生活体系的类型定义。
 //
-// 生活系统只剩两件事：固定维护（愿望 / 心情 / 态度 / 记忆整理）与
-// 在长时间空闲时唤醒一个人格，让她按自己的心情决定做什么、和谁说话。
-// 生活侧不生成聊天内容、不派发执行器，所有对话与工具调用都发生在人格回合里。
+// 生活系统负责三件事：固定维护（愿望 / 心情 / 对他人态度）、
+// 在长时间空闲时唤醒一个人格，以及为「月华 ↔ 琉璃」的互动回合
+// 维护生活事件状态、事件库并产出本轮的生活背景素材。
+// 记忆整理不在这里：窗口轮转时由人格链的轮转管线异步完成。
+// 生活侧不生成聊天正文、不派发执行器，所有说话与工具调用都发生在人格回合里。
 
 import (
-	"time"
-
 	"LunarSubsystem/LunarHarness/engine/bilibili"
 )
 
@@ -32,7 +32,9 @@ type State struct {
 	BiliWatermark int64 `json:"bili_watermark,omitempty"`
 	// LastBiliPullAt 上次拉取消息中心的时间（Unix 秒）
 	LastBiliPullAt int64 `json:"last_bili_pull_at,omitempty"`
-	UpdatedAt      int64 `json:"updated_at"`
+	// Event 生活事件系统的持久化状态：日切、饭点槽位、场景与冷却。
+	Event     EventState `json:"event,omitempty"`
+	UpdatedAt int64      `json:"updated_at"`
 }
 
 // BiliMessage 一条待投递的 B 站消息。
@@ -59,24 +61,4 @@ type BiliReplyTask struct {
 	Text      string               `json:"text"`
 	Attempts  int                  `json:"attempts,omitempty"`
 	LastError string               `json:"last_error,omitempty"`
-}
-
-// Env 记忆整理执行器使用的空环境（保留以复用 memory_event.go 的步骤接口）。
-type Env struct {
-	Now         time.Time
-	MoodLabel   string
-	LastRecords map[string]string
-}
-
-// EventStep 记忆整理单个原子步骤的结果。
-type EventStep struct {
-	Done   bool
-	Record string
-	Detail string
-}
-
-// memoryRunData 记忆整理运行状态（仅用于进度展示）。
-type memoryRunData struct {
-	Index int `json:"index"`
-	Total int `json:"total"`
 }

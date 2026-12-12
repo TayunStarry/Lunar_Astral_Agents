@@ -15,6 +15,9 @@ import (
 
 // Step 由 Tick 调度器调用：执行固定维护，然后唤醒一个人格。
 func Step(ctx context.Context) error {
+	// 事件状态在人格回合里只改内存；到这里统一落盘，避免把磁盘写入塞进回复路径。
+	flushEventState()
+
 	for _, failure := range runFixedSteps(ctx) {
 		logger.Warn(Module, "[生活] 维护步骤未完成: %v", failure)
 	}

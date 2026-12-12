@@ -15,6 +15,8 @@ import (
 
 func resetState(t *testing.T) {
 	t.Helper()
+	// 先把上一个用例的延迟落盘同步完成并作废定时器，再切换数据目录。
+	flushEventState()
 	testenv.Isolate(t)
 	// 测试默认放开发布开关；验证关闭态的用例自行覆写。
 	previous := biliPublishAllowed
@@ -22,6 +24,9 @@ func resetState(t *testing.T) {
 	t.Cleanup(func() { biliPublishAllowed = previous })
 	mu.Lock()
 	state = State{Version: 1}
+	eventStateDirty = false
+	eventSaveScheduled = false
+	eventSaveTimer = nil
 	mu.Unlock()
 }
 
@@ -87,21 +92,18 @@ func TestStepWakesNextPersona(t *testing.T) {
 	previousWish := wishStepHook
 	previousMood := moodStepHook
 	previousAffection := affectionStepHook
-	previousMemory := memoryPendingStepHook
 	previousPull := biliPullHook
 	biliPublishAllowed = func() bool { return false }
 	idleHook = nil
 	wishStepHook = nil
 	moodStepHook = nil
 	affectionStepHook = nil
-	memoryPendingStepHook = nil
 	biliPullHook = func(context.Context) int { return 0 }
 	t.Cleanup(func() {
 		idleHook = previousIdle
 		wishStepHook = previousWish
 		moodStepHook = previousMood
 		affectionStepHook = previousAffection
-		memoryPendingStepHook = previousMemory
 		biliPullHook = previousPull
 	})
 
