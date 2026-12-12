@@ -69,7 +69,7 @@
   <g font-size="12" fill="#4b5563">
     <text x="774" y="396">· 每个模型自带 idle_unload_seconds</text>
     <text x="774" y="418">· 主推理 900s，轻推理 60s，ASR 120s</text>
-    <text x="774" y="440">· 卸载不丢上下文：KV 快照寄存</text>
+    <text x="774" y="440">· 卸载不丢上下文：KV 快照留仓</text>
     <text x="774" y="462">· 状态查询用 Peek，不触发重载</text>
   </g>
 

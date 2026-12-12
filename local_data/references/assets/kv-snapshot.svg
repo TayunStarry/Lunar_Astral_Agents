@@ -9,7 +9,7 @@
   </defs>
   <rect width="1160" height="780" fill="#ffffff"/>
   <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">KV 缓存快照的生命周期</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">按「模型指纹 + 智能体标识」保存完整上下文；命中即续算，卸载即寄存，重载即恢复</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">按「模型指纹 + 智能体标识」保存完整上下文；命中即续算，卸载只释放显存，重载即恢复，必要时落盘</text>
 
   <!-- 请求 -->
   <rect x="36" y="92" width="250" height="76" rx="9" fill="#f7f5f0" stroke="#cfc8b8"/>
@@ -20,7 +20,7 @@
 
   <!-- 查表 -->
   <rect x="330" y="86" width="250" height="88" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="348" y="112" font-size="14" font-weight="700" fill="#1f2933">查快照表</text>
+  <text x="348" y="112" font-size="14" font-weight="700" fill="#1f2933">查仓库（kvstore）</text>
   <text x="348" y="134" font-size="12" fill="#4b5563">键：模型指纹 + 智能体标识</text>
   <text x="348" y="152" font-size="11" fill="#6b7280">指纹 = 权重 + ctx + KV 量化 + FA</text>
   <text x="348" y="168" font-size="11" fill="#6b7280">带图请求再比媒体指纹</text>
@@ -83,12 +83,12 @@
     <text x="54" y="456" fill="#6b7280">yaml 名单只是重排前的兜底</text>
   </g>
 
-  <!-- 卸载寄存 -->
+  <!-- 卸载不搬表 -->
   <rect x="36" y="498" width="520" height="118" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="54" y="524" font-size="14" font-weight="700" fill="#3b5b7a">模型卸载：整表寄存</text>
-  <text x="54" y="548" font-size="12" fill="#4b5563">切到图像 / 音乐 / 其他模型时，当前模型的快照表整体移入进程级注册表。</text>
-  <text x="54" y="570" font-size="12" fill="#4b5563">注册表键是模型指纹；同指纹再次装载时原样取回，表内容不丢。</text>
-  <text x="54" y="592" font-size="11" fill="#6b7280">禁止在卸载路径清空快照；只有 ht_shutdown 才清空整个注册表。</text>
+  <text x="54" y="524" font-size="14" font-weight="700" fill="#3b5b7a">模型卸载：只释放显存</text>
+  <text x="54" y="548" font-size="12" fill="#4b5563">切到图像 / 音乐 / 其他模型时，条目原地不动 —— 表本来就不在模型句柄里。</text>
+  <text x="54" y="570" font-size="12" fill="#4b5563">键是「模型指纹 + 智能体标识」；同指纹再次装载时直接命中，没有第二张寄存表。</text>
+  <text x="54" y="592" font-size="11" fill="#6b7280">禁止在卸载路径清空条目；只有 ht_shutdown 才清空进程内仓库。</text>
 
   <rect x="580" y="498" width="544" height="118" rx="9" fill="#fbfaf7" stroke="#cfc8b8"/>
   <text x="598" y="524" font-size="14" font-weight="700" fill="#6b5b3e">最长公共前缀，不是整段前缀</text>
@@ -99,12 +99,12 @@
   <!-- 恢复与关闭 -->
   <rect x="36" y="646" width="520" height="96" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
   <text x="54" y="672" font-size="14" font-weight="700" fill="#8a6d3b">重载恢复</text>
-  <text x="54" y="694" font-size="12" fill="#4b5563">同指纹模型重新装载 → from registry → 校验兼容性 → 搬运 → 续算</text>
+  <text x="54" y="694" font-size="12" fill="#4b5563">同指纹模型重新装载 → 从仓库命中（必要时从盘上还原）→ 校验兼容性 → 续算</text>
   <text x="54" y="716" font-size="11" fill="#6b7280">不兼容（上下文长度 / KV 量化 / FA 变了）→ 丢弃并全量 prefill</text>
 
   <rect x="580" y="646" width="544" height="96" rx="9" fill="#fdf4f2" stroke="#c98b7a"/>
   <text x="598" y="672" font-size="14" font-weight="700" fill="#9a4b36">进程退出</text>
-  <text x="598" y="694" font-size="12" fill="#4b5563">ht_shutdown 清空进程级快照表与热点名单</text>
+  <text x="598" y="694" font-size="12" fill="#4b5563">ht_shutdown 清空进程内仓库与热点名单；manifest 保留在盘上</text>
   <text x="598" y="716" font-size="11" fill="#6b7280">下次 Init 必须从冷状态开始，不允许把上一轮的 KV 带进新实例</text>
 
   <!-- 统计 -->
@@ -114,6 +114,6 @@
     <text x="596" y="320">live_hits / saved / restored</text>
     <text x="596" y="338">skip_oversize / skip_short</text>
     <text x="596" y="356">skip_missing / dropped_bad</text>
-    <text x="596" y="374">evicted / resident_mb / entries</text>
+    <text x="596" y="374">evicted / resident_mb / disk_mb</text>
   </g>
 </svg>

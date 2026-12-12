@@ -9,7 +9,7 @@
   </defs>
   <rect width="1200" height="860" fill="#ffffff"/>
   <text x="40" y="44" font-size="23" font-weight="700" fill="#1f2933">一条消息的完整旅程</text>
-  <text x="40" y="70" font-size="12" fill="#6b7280">从输入到出声：批次收敛、记忆注入、工具接力、流式输出、异步写库</text>
+  <text x="40" y="70" font-size="12" fill="#6b7280">从输入到出声：批次收敛、记忆索引、工具接力、流式输出、异步写库</text>
 
   <!-- 阶段编号列 -->
   <g font-size="12" fill="#8a6d3b" font-weight="700">
@@ -34,15 +34,15 @@
 
   <!-- 03 记忆 -->
   <rect x="86" y="282" width="520" height="72" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="104" y="308" font-size="14" font-weight="700" fill="#1f2933">远期记忆召回</text>
-  <text x="104" y="330" font-size="12" fill="#4b5563">embedding 查询 → 发言者 / 应答者 / 全局三段，按相关度拼接</text>
-  <text x="104" y="348" font-size="11" fill="#6b7280">预算 32 条，单段 5 条，余弦低于 0.35 丢弃</text>
+  <text x="104" y="308" font-size="14" font-weight="700" fill="#1f2933">对话者记忆索引</text>
+  <text x="104" y="330" font-size="12" fill="#4b5563">运行时只给条数 / 最近发言时间 / 态度（仅真实用户），正文按需检索</text>
+  <text x="104" y="348" font-size="11" fill="#6b7280">不做被动召回，不自动注入记忆正文</text>
   <line x1="346" y1="354" x2="346" y2="376" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#a)"/>
 
   <!-- 04 组装 -->
   <rect x="86" y="376" width="520" height="80" rx="9" fill="#ffffff" stroke="#cfc8b8"/>
   <text x="104" y="402" font-size="14" font-weight="700" fill="#1f2933">上下文组装（chain/persona/model.go）</text>
-  <text x="104" y="424" font-size="12" fill="#4b5563">系统提示词 → 记忆三段 → 近期消息 → 本轮批次（图/文件用句柄）</text>
+  <text x="104" y="424" font-size="12" fill="#4b5563">系统提示词 → 持久历史 → 运行时消息 → 本轮批次（图/文件用句柄）</text>
   <text x="104" y="444" font-size="11" fill="#6b7280">同一人格的系统提示词与工具 Schema 保持稳定，便于 KV 快照复用</text>
   <line x1="346" y1="456" x2="346" y2="478" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#b)"/>
 

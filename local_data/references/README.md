@@ -19,16 +19,17 @@
 
 ---
 
-## 二、六个核心机制（本目录的主线）
+## 二、七个核心机制（本目录的主线）
 
 | 机制 | 一句话定位 | 详述 |
 |---|---|---|
 | **统一推理引擎** Selenode Unified Inference Runtime | 一个进程内的原生后端，同时承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 人声分离 | [03-统一推理引擎-Selenode.md](03-统一推理引擎-Selenode.md) |
 | **核心主程序** Lunar Harness · Flash | 单链调度 + 人格回合 + 引擎直驱；轻上下文、快交接 | [02-核心主程序-LunarHarness-Flash.md](02-核心主程序-LunarHarness-Flash.md) |
 | **资源句柄** Resource Handle | 文件、图片、音频、视频、动图、网页、记忆统一编址，模型只搬句柄不搬正文 | [05-资源句柄.md](05-资源句柄.md) |
-| **KV 缓存快照** KV Cache Snapshot | 按"模型指纹 + 智能体标识"保存完整上下文，跨轮复用、跨模型切换寄存与恢复 | [04-KV缓存快照.md](04-KV缓存快照.md) |
+| **KV 缓存快照** KV Cache Snapshot | 按"模型指纹 + 智能体标识"保存完整上下文，跨轮复用、跨模型切换仍可命中、可落盘跨重启 | [04-KV缓存快照.md](04-KV缓存快照.md) |
 | **智能体阵列** Agent Matrix | 一族专职智能体接力完成一件任务，统一"四输入三输出"契约 | [06-智能体阵列.md](06-智能体阵列.md) |
-| **远期记忆** Prospective Memory | 跨会话的语义记忆：分区、向量召回、三段注入、双人格共享 | [08-远期记忆.md](08-远期记忆.md) |
+| **远期记忆** Prospective Memory | 跨会话的语义记忆：分区、向量检索、运行时索引 + 主动查询、双人格共享 | [08-远期记忆.md](08-远期记忆.md) |
+| **生活事件** Life Events | 只在人格互动回合按概率产出的生活背景素材，不生成聊天正文 | [12-生活事件系统.md](12-生活事件系统.md) |
 
 ---
 
@@ -47,7 +48,8 @@
 - 加一个智能体或工具 → 06、09
 - 动 KV 缓存、显存策略 → 03、04
 - 动文件、图片、音频的存取 → 05
-- 动记忆召回与写库 → 08
+- 动记忆索引、主动检索与写库 → 08
+- 动生活事件、饭点、场景与随机内容 → 12
 - 动绘画、音乐、演绎、日记 → 10
 - 动扩展包、检索、观影、论坛、QQ → 07
 
@@ -67,11 +69,12 @@
 | 智能体 | `agents/<Name>/` 下的专职推理单元，唯一允许发起模型调用的位置 | `agents/`、`protocol/agentbase` |
 | 聚合工具 | 一个工具用 `type` 分支承载一族能力，输入输出固定四进三出 | `protocol/agentdispatch` |
 | 句柄 | `@D.003` 这类稳定引用，指向文件 / 图片 / 音频 / 视频 / 动图 / 网页 | `engine/resource` |
-| KV 快照 | 某智能体上一次完整上下文的 KV 字节 + token 序列 | `cpp/include/selenode/model/kv_snapshot.h` |
+| KV 快照 | 某智能体上一次完整上下文的 KV 字节 + token 序列 | `cpp/include/kvstore/kv_store.h` |
+| 块仓库 | 快照字节的内容寻址存储（`blocks/<sha>` + 每份快照一份 manifest） | `cpp/include/kvstore/kv_disk.h` |
 | 热点名单 | 允许跨调用保留快照的非人格智能体 Top-K | `app/hot_agents.go` |
 | 远期记忆 | 跨会话语义记忆库（区别于"本轮消息"） | `engine/memory` |
-| 三段召回 | 发言者记忆 / 应答者记忆 / 全局记忆 | `chain/persona/memorizer.go` |
-| 引擎直驱 | 外部 HTTP 请求直接进引擎，不排队、不占 Tick、不产生工具循环 | `engine/selenodebridge/direct.go` |
+| 对话者记忆索引 | 运行时给出条数 / 最近发言时间 / 态度（仅真实用户），正文由人格按需检索 | `chain/persona/runtime_message.go` |
+| 引擎直驱 | 外部 HTTP 请求直接进引擎，不排队、不占 Tick、不产生工具循环 | `subsystem/selenode_runtime/chat/direct.go` |
 
 ---
 
@@ -91,7 +94,7 @@
 | `assets/kv-snapshot.svg` KV 快照生命周期 | 04 |
 | `assets/handle-lifecycle.svg` 句柄生命周期 | 05 |
 | `assets/agent-matrix.svg` 智能体阵列与四进三出 | 06 |
-| `assets/memory-recall.svg` 远期记忆与三段召回 | 08 |
+| `assets/memory-recall.svg` 远期记忆与主动检索 | 08 |
 
 ---
 
@@ -100,7 +103,7 @@
 - 文档只写**当前实现**。不写"曾经如何"、不写兼容分支、不写未来计划。
 - 参数、默认值、上限一律从代码常量与 `local_data/config/*.yaml` 取，文档与代码冲突时以代码为准，并应当修正文档。
 - 新增机制时，先改代码，再改本目录对应文档；跨文档引用用相对路径。
-- 相关硬性规范在 `.trae/rules/`：`agent-chain-boundary.md`（谁可以调模型）、`development-constraints.md`（截断 / 记忆 / 迁移）、`life-chain-memory.md`（生活体系记忆）。
+- 相关硬性规范在 `.trae/rules/`：`agent-chain-boundary.md`（谁可以调模型）、`development-constraints.md`（截断 / 记忆 / 迁移）、`life-chain-memory.md`（记忆写入与窗口轮转）、`life-events.md`（生活事件触发与内容边界）。
 
 ---
 
@@ -116,7 +119,7 @@
 | 智能体 ID | snake_case，登记在 `protocol/agentinfo`，不得漂移 | `document_reader`、`music_shot` |
 | 布尔 | `is` / `has` / `can` / `allow` 开头或明确的形容词 | `flashAttn`、`allowLAN`、`keepLoaded` |
 | 资源句柄 | `@<类型码>.<序号>`，类型码大写单字母 | `@D.003`、`@I.021` |
-| 配置键 | YAML 小写下划线；与 Go 字段一一对应 | `kv_prefix_cache_mb`、`idle_unload_seconds` |
+| 配置键 | YAML 小写下划线；与 Go 字段一一对应 | `kv_cache_hot_agents`、`idle_unload_seconds` |
 
 术语统一使用：**人格回合**（不是"思维链"）、**智能体**（不是"子模型"）、**句柄**（不是"文件 ID"）、**快照**（不是"缓存文件"）、**引擎直驱**（不是"直连模式"）。
 

@@ -24,7 +24,7 @@
 | `qwen-aligner-3-0.6b` | align | cpu_align | Qwen3-ForcedAligner-0.6B Q8_0 | — | 逐字 / 逐行时间轴 |
 | `spleeter-2stems` | separate | cpu_separate | Spleeter 2stems F16 GGUF（人声 + 伴奏同一文件） | — | SN 内核，CPU |
 
-用途绑定（`mapping`）：`primary_reasoning → gemma-4-12b`（KV 快照 4096 MiB）、`light_reasoning → qwen-3-0.6b`（快照 512 MiB、60s 空闲卸载）、`text_embedding → qwen-embedding-3-0.6b`、`audio_transcriber → qwen-asr-3-0.6b`、`image_generation → qwen-image-2.1`、`speech_generation → qwen-tts-3-0.6b`（附加 `voice_design_model: qwen-tts-3-voicedesign-1.7b`、`omnivoice_model: omnivoice-base`）、`music_generation → minimax-music-3`、`lyrics_aligner → qwen-aligner-3-0.6b`、`vocal_separator → spleeter-2stems`。`ternary-bonsai-2.5-27b` 未被用途引用，作为备用档（按物理 id 直接装载）。
+用途绑定（`mapping`）：`primary_reasoning → gemma-4-12b`（KV 快照 4096 MiB）、`light_reasoning → qwen-3-0.6b`（快照 512 MiB、60s 空闲卸载）、`text_embedding → qwen-embedding-3-0.6b`、`audio_transcriber → qwen-asr-3-0.6b`、`image_generation → qwen-image-2.1`、`voice_cloning → qwen-tts-3-0.6b`、`voice_design → qwen-tts-3-voicedesign-1.7b`、`voice_fallback → omnivoice-base`、`music_generation → minimax-music-3`、`lyrics_aligner → qwen-aligner-3-0.6b`、`vocal_separator → spleeter-2stems`。`ternary-bonsai-2.5-27b` 未被用途引用，作为备用档（按物理 id 直接装载）。
 
 ---
 
@@ -35,9 +35,7 @@
 | 字段 | 类型 | 默认 | 含义 |
 |---|---|---|---|
 | `id` | string | 必填 | 物理模型名（小写字母/数字/点/连字符）；运行期按 `mapping` 的用途键定位它 |
-| `kind` | enum | 必填 | `llm` / `vlm` / `embedding` / `asr` / `music` / `image` / `tts` / `align` / `separate` |
-| `slot` | enum | 按 kind | `gpu_generate` / `cpu_embed` / `cpu_asr` / `tts` / `cpu_align` / `cpu_separate` |
-| `backend` | enum | `auto` | `auto` / `cuda` / `cpu` |
+| `kind` | enum | 必填 | `llm` / `vlm` / `embedding` / `asr` / `music` / `image` / `tts` / `align` / `separate`；槽位与执行后端都由它推导（`slot` 不再是配置项） |
 | `model` | path | 必填 | 主权重 |
 | `mmproj` | path | — | 视觉 / 音频投影 |
 | `draft` | path | — | MTP 草稿模型 |
@@ -45,8 +43,6 @@
 | `ngl` | int | — | 上卡层数；99 表示尽量全部 |
 | `flash_attn` | bool | false | FlashAttention |
 | `threads` | int | — | CPU 线程 |
-| `no_page_cache` | bool | false | 普通权重无缓冲读；Engram/PLE 随机行表仍单独映射并预取 |
-| `op_offload` | int / 缺省 | -1 | 主机权重算子是否提升 GPU：-1 自动、0 关闭、1 开启；Qwen4 混合放置自动关闭 |
 | `idle_unload_seconds` | int | 0 | 空闲卸载秒数；0 表示不自动卸载（可在 `mapping` 条目覆盖） |
 
 ### 用途映射（mapping）
@@ -60,22 +56,16 @@
 | `text_embedding` | `embedding` | 文本向量 |
 | `audio_transcriber` | `asr` | 语音转写 |
 | `image_generation` | `image` | 图像生成 |
-| `speech_generation` | `tts` | 系统默认语音合成（声音克隆）；音色设计与 OmniVoice 写在该条目的字段里 |
+| `voice_cloning` | `tts` | 系统默认语音合成（声音克隆）；必须不是音色设计模型 |
+| `voice_design` | `tts` | 音色设计；模型必须 `voice_design: true` |
+| `voice_fallback` | `tts` | 备用克隆引擎（OmniVoice）；模型必须 `engine: omnivoice` |
 | `music_generation` | `music` | 音乐生成 |
 | `lyrics_aligner` | `align` | 歌词对齐 |
 | `vocal_separator` | `separate` | 人声分离 |
 
-用途级可覆盖项：`kv_prefix_cache_mb`、`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`。
+用途级可覆盖项：`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`。KV 内存预算不在此列，它只有全局一处（kvstore 策略的 `ram_mib`）。
 
-语音用途的附加字段（只允许写在 `speech_generation` 上）：
-
-| 字段 | 类型 | 含义 |
-|---|---|---|
-| `model` | string | 系统默认 TTS（声音克隆），`/broadcaster/synthesize` 未指定引擎时用它 |
-| `voice_design_model` | string | 音色设计模型；必须 `kind: tts` 且 `voice_design: true` |
-| `omnivoice_model` | string | OmniVoice 克隆模型；必须 `kind: tts` 且 `engine: omnivoice` |
-
-两个附加模型不占用途名，按物理 id 出现在可装载名单里；旧的拆分用途键 `speech_generation_design` / `speech_generation_omnivoice` 已废弃，加载期报错。
+语音占三个独立用途键，各绑定一个物理模型：`/broadcaster/synthesize` 未指定引擎时取 `voice_cloning`，`QwenDesign` 取 `voice_design`，`OmniVoice` 取 `voice_fallback`。
 
 ### 默认配置文件
 
@@ -90,7 +80,7 @@
 | 字段 | 默认 | 含义 |
 |---|---|---|
 | `kv_cache.k` / `.v` | 模型默认 | KV 量化，如 `q8_0` / `f16` |
-| `kv_prefix_cache_mb` | 1024 | 每模型快照预算（MiB）；0 关闭 |
+| `ram_mib`（kvstore 策略） | 4096 | 全局快照内存预算（MiB）；0 关闭；不在 `models.yaml` 里配 |
 | `kv_cache_hot_agents` | — | 静态热点名单（重排前兜底） |
 | `kv_cache_hot_agents_top_k` | 5 | 自动名单名额 |
 | `batch.n_batch` / `n_ubatch` | 模型默认 | 批处理规模 |
@@ -154,8 +144,8 @@
 | 字段 | 含义 |
 |---|---|
 | `engine` | `qwen` / `omnivoice` |
-| `model_dir` | 模型目录（含分词 / 配置） |
-| `codec` | OmniVoice 编解码器 |
+| `model` | 主干权重完整路径；分词 / 声码器等附属文件从它所在目录解析 |
+| `codec` | OmniVoice 编解码器；与 `model` 同目录 |
 | `voice_design` | 是否为音色设计模型 |
 | `language` | 语言提示；留空按句子判定 |
 | `instruct` | 音色关键词；VoiceDesign 必填 |
@@ -194,10 +184,7 @@
 
 | 常量 | 值 |
 |---|---|
-| `RecallTotalBudget` | 32 |
-| `RecallSpeakerLimit` | 5 |
-| `RecallPersonaLimit` | 5 |
-| `RecallMinSimilarity` | 0.35 |
+| `MinSimilarity` | 0.35 |
 | `TopKDefault` | 32 |
 | `SingleUserTopKDefault` | 5 |
 | `EmojiCandidateTopK` | 5 |
@@ -231,7 +218,7 @@
 
 | 常量 | 值 |
 |---|---|
-| `DefaultKVPrefixCacheMB` | 1024 |
+| `kvcache.DefaultPolicy().RAMMiB` | 4096 |
 | `DefaultKVCacheHotAgentsTopK` | 5 |
 | 显存等待轮询 / 上限 | 100ms / 3s |
 | 显存稳定阈值 | 32 MiB |
@@ -253,12 +240,12 @@
 | 症状 | 调整 |
 |---|---|
 | 启动即 OOM | 降 `ngl`、缩 `ctx`、KV 改 `q8_0` |
-| 解码很慢、显存频繁换页 | 确认没有多个生成模型同时驻留；降 `max_gib`；开 `no_page_cache` |
-| 首 token 慢 | 调大 `kv_prefix_cache_mb`；检查 `skip_missing` / `skip_short` |
+| 解码很慢、显存频繁换页 | 确认没有多个生成模型同时驻留；降 `max_gib`；缩短上下文 |
+| 首 token 慢 | 调大 kvstore 策略的 `ram_mib`；检查 `skip_missing` / `skip_short` |
 | 画图后聊天卡 | 正常换入换出；减少图文交替，或把图像模型换小 |
 | 音乐生成 OOM | `keep_loaded: false`；缩短 `duration`；降 `steps` |
 | 语音断续 | 减小单句长度；确认 TTS 槽位没有被生成槽抢占 |
-| 记忆召回不准 | 检查向量是否重建；确认分区与发言人；适当提高 topK（不超过 32） |
+| 记忆检索不准 | 检查向量是否重建；确认分区与发言人；适当提高 topK（不超过 32） |
 
 ---
 

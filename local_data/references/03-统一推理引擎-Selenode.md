@@ -87,30 +87,28 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 
 `local_data/config/models.yaml` 是唯一模型清单，分两段：
 
-- `models`：物理模型，每条至少声明 `id`（模型自己的名字，如 `gemma-4-12b`）、`kind`、权重路径与装载参数；`slot` 缺省按 `kind` 推导。
-- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`light_reasoning`、`text_embedding`、`audio_transcriber`、`image_generation`、`speech_generation`、`music_generation`、`lyrics_aligner`、`vocal_separator`）。
+- `models`：物理模型，每条至少声明 `id`（模型自己的名字，如 `gemma-4-12b`）、`kind`、权重路径与装载参数。槽位由 `kind` 推导，执行后端由槽位推导：CPU 槽固定 CPU，其余由引擎按 `ht_init` 的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
+- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`light_reasoning`、`text_embedding`、`audio_transcriber`、`image_generation`、`voice_cloning`、`voice_design`、`voice_fallback`、`music_generation`、`lyrics_aligner`、`vocal_separator`）。
 
-换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（`kv_prefix_cache_mb`、`kv_cache_hot_agents`、`idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
+换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
 
 ```yaml
 mapping:
   light_reasoning: qwen-3-0.6b
   primary_reasoning:
     model: gemma-4-12b
-    kv_prefix_cache_mb: 4096
     kv_cache_hot_agents: [dialogue_bridging, memory_tagger]
 ```
 
-语音只占一个用途键 `speech_generation`：它的 `model` 就是系统默认 TTS（声音克隆），同一引擎的其它形态用字段声明，不再各占一个用途名：
+语音占三个独立用途键 `voice_cloning` / `voice_design` / `voice_fallback`，各绑定一个物理模型：
 
 ```yaml
-  speech_generation:
-    model: qwen-tts-3-0.6b
-    voice_design_model: qwen-tts-3-1.7b-voicedesign
-    omnivoice_model: omnivoice-base
+  voice_cloning: qwen-tts-3-0.6b
+  voice_design: qwen-tts-3-1.7b-voicedesign
+  voice_fallback: omnivoice-base
 ```
 
-两个附加模型必须分别满足 `voice_design: true` 与 `engine: omnivoice`，写错在加载期报错；它们不占用途名，仍按物理 id 出现在可装载名单里，`/broadcaster/synthesize` 传入 `QwenDesign` / `OmniVoice` 时按字段取到对应模型。
+`voice_design` 必须指向 `voice_design: true` 的模型，`voice_fallback` 必须指向 `engine: omnivoice` 的模型，写错在加载期报错；`/broadcaster/synthesize` 未指定引擎时取 `voice_cloning`，传入 `QwenDesign` / `OmniVoice` 时分别取 `voice_design` / `voice_fallback`。
 
 
 ### 能力类型（kind）
@@ -132,9 +130,9 @@ mapping:
 ### 校验规则
 
 - 物理模型 `id` 只用小写字母、数字、点与连字符（与 `mapping` 的写法一致），重复或不合规在加载期报错。
-- `mapping` 指向的模型必须存在，用途与模型类型必须匹配（如 `image_generation` 只能绑 `kind: image`）；`speech_generation_design` / `speech_generation_omnivoice` 这类拆分写法已废弃，加载期直接报错。
-- 语音用途的 `voice_design_model` / `omnivoice_model` 必须指向 `kind: tts` 且形态匹配的模型；写在别的用途上同样是配置错误。
-- 已被用途引用的物理模型不会再以物理 id 单独出现在可装载名单里，同一份权重不会装两遍；没有被任何用途引用的模型（含语音的两个附加模型）作为备用档保留，可按物理 id 直接装载。
+- `mapping` 指向的模型必须存在，用途与模型类型必须匹配（如 `image_generation` 只能绑 `kind: image`）。
+- 语音用途必须绑 `kind: tts` 且形态匹配：`voice_design` 要求 `voice_design: true`，`voice_fallback` 要求 `engine: omnivoice`，`voice_cloning` 不能是音色设计模型。
+- 已被用途引用的物理模型不会再以物理 id 单独出现在可装载名单里，同一份权重不会装两遍；没有被任何用途引用的模型作为备用档保留，可按物理 id 直接装载。
 
 ### 配置文件与默认模板
 
@@ -165,25 +163,53 @@ mapping:
 
 ### 装载与切换
 
-`Scheduler.Acquire(modelID)` 是唯一入口，返回 `(handle, release, error)`：
+`Scheduler.Acquire(modelID)` 是推理侧唯一入口，返回 `(handle, release, error)`：
 
-1. 取模型所属槽位的锁（同槽位天然串行）；
+1. 取模型所属槽位的**执行令牌**（`slot.gate`，容量 1）：同槽位天然串行，不同槽位之间没有共享锁；
 2. 若槽内不是目标模型：先卸载在位模型；
 3. 若目标是 GPU 生成槽：顺手卸载 TTS 槽（它不随生成槽切换自动释放），再等显存真正归还；
 4. 组装 `ParamsJSON`，调 `ht_load_model`；
-5. 记录装载时间与最近使用时间，释放锁。
+5. 把「谁在位、句柄、装载/最近使用时间」写进状态快照。
 
-`release` 只更新最近使用时间并解锁，不卸载——卸载由空闲协程按 `idle_unload_seconds` 决定。
+`release` 只更新最近使用时间并归还执行令牌，不卸载——卸载由空闲协程按 `idle_unload_seconds` 决定。
+
+### 观测与控制面（并发契约）
+
+槽位内部有两类互不相干的同步原语，职责必须严格分开：
+
+| 原语 | 保护对象 | 持有时长 |
+|---|---|---|
+| `gate`（执行令牌） | 一次推理的全程独占、装载 / 卸载 / 换出 | 可能几分钟（=整次生成） |
+| `stateMu`（快照锁） | 谁在位、句柄、时间戳 | 几条赋值 |
+
+观测（`Status` / `Peek` / `Snapshot`）**只碰 `stateMu`，绝不等 `gate`**。它们被控制台每帧渲染与 HTTP 状态端点调用；一旦等推理结束，整个控制台与接口面都会在一次生成期间失去响应——这正是「推理中动一下 TUI 就卡死」的根因。
+
+控制指令分两种语义：
+
+- `Acquire` / `Unload` / `UnloadSlot`：阻塞到拿到令牌，供链内必须完成的流程使用；
+- `TryAcquire` / `TryUnload` / `TryUnloadSlot`：限时等待，超时返回 `ErrSlotBusy`，供 HTTP / TUI 这类必须立刻给出回执的控制面使用。
+
+对应的三条调用约定：
+
+- HTTP `/agent/status`、`/agent/models` 读 `runtime.SlotSnapshot()`（后台 200ms 刷新的快照）；
+- HTTP `/agent/models/{load,unload}` 用 `TryAcquire` / `TryUnload`，2 秒内拿不到执行权回 409 并说明「槽位正在推理」；已装载的模型再次 `load` 是幂等的；
+- 控制台「推理实况」帧读宿主缓存（250ms 刷新），渲染路径不跨进运行时、也不解析后端 JSON。
 
 ### 显存等待
 
-卸载是同步的，但驱动回收与 DLL 收尾可能滞后。`waitVRAMRelease` 每 100ms 采样一次空闲显存：
+这是一条安全措施：显存没还回来就装载，放不下的层会被 WDDM 搬到共享内存，解码速度从 0.15s/token 掉到几秒。`waitVRAMRelease` 每 100ms 采样一次空闲显存：
 
-- 连续两次采样增长不超过 32 MiB → 认为释放完成；
-- 最多等 3 秒；
-- 查询不可用（CPU 后端）→ 不等待。
+- 按模型 `vram.max_gib` 判定：空闲显存够装载就直接放行；
+- 没有显存需求时按「增长停滞」判定：连续两次采样增长不超过 32 MiB → 认为释放完成（空闲停在 0 不算释放完成）；
+- 最多等 30 秒（`vramWaitMax`），超时且空间不够则返回「显存不足」让本次装载失败，进程仍可用；
+- **拿不到实测数字就不做任何判定**：不猜、不等待、不打日志。
 
-为什么要等：显存没还回来就装载，放不下的层会被 WDDM 搬到共享内存，解码速度从 0.15s/token 掉到几秒——比多等这一会儿贵得多。
+数字来自 `ht_backend_info` 的 `cuda.devices[].memory_free_mib` / `memory_total_mib`（`cudaMemGetInfo` 的当场值，字节 / 1048576）。两个约束：
+
+- **必须实时读**：`runtime.BackendInfo()` 每次都向原生库要一次，不回放 `Init` 时的快照——空闲显存随装载 / 卸载变化，缓存启动值会让状态端点和界面永远显示同一个数字，测量就成了摆设。`runtime.BackendSummary()` 只给界面展示选定后端（进程内固定），不含显存。
+- **卸载即归还**：`lib.UnloadModel` 是同步的。RTX 4070 / 12281 MiB 上实测 0.6B 模型占用 3992 MiB，卸载后 0ms 空闲显存即回到基线 11107 MiB，没有滞后。所以这一支基本在一次采样内放行。
+
+语义边界：判定看的是「上一位模型是否把显存交还」，不是「目标模型需要多少」。文本模型没声明 `vram.max_gib` 时永远走停滞判定（不会因为预算不足被拒装）；只有声明了预算的模型（当前是 `qwen-image-2.1`，10 GiB）会在 30 秒内等不到足够空间时明确失败。回归用例：`runtime/vram_release_test.go`（`HT_INTEGRATION=1`）。
 
 ### 空闲卸载
 
@@ -301,10 +327,9 @@ Spleeter 2stems 是纯卷积 U-Net，两个 stem 装在同一份 F16 GGUF 里，
 | `flash_attn` | FlashAttention | 支持就开 |
 | `batch.n_batch/n_ubatch` | 批处理 | 影响 prefill 速度与峰值显存 |
 | `threads` | CPU 线程 | 与物理核数匹配，不要超过 |
-| `no_page_cache` | 权重无缓冲读 | 常驻内存只剩权重本身，适合小内存机器 |
 | `keep_loaded` | 音乐两组常驻 | 16GB 以上再开，否则严格轮换 |
 | `idle_unload_seconds` | 空闲卸载 | 越短越省显存，越频繁重载 |
-| `kv_prefix_cache_mb` | 快照预算 | 主推理 4096，其余 512~1024 |
+| `kv_cache_hot_agents` | 跨调用保留快照的子智能体名单 | 主推理 6 个子智能体 |
 
 ---
 
@@ -316,23 +341,26 @@ ht_init(cfg)
   ├─ 建立内核与媒体子系统
   └─ 读模型清单（Go 侧传入）
 
+ht_init(cfg) 末尾 → store().initialize() 打开 SSD 层、按 manifest 重建索引
 首次请求 → Acquire → ht_load_model → 推理 → release
-空闲超时 → ht_unload_model → KV 快照寄存到进程级注册表
-再次请求 → 同模型重载 → 从注册表取回快照
-ht_shutdown → 清空快照表与热点名单 → 下次冷启动
+空闲超时 → ht_unload_model → 只释放显存；kvstore 里的条目原地不动
+再次请求 → 同模型重载 → 按同一组键直接命中 → 校验前缀与媒体指纹 → 恢复
+ht_shutdown → 清空仓库与热点名单 → 下次冷启动（manifest 仍在盘上，重启后可命中）
 ```
 
-`ht_shutdown` 必须清空进程级快照，否则下一次 `Init` 会带着上一轮的 KV 进新实例，状态不干净。
+`ht_shutdown` 必须清空进程内仓库，否则下一次 `Init` 会带着上一轮的 KV 进新实例，状态不干净；盘上的 manifest 不受影响，靠 `initialize()` 重新装载。
 
 ---
 
 ## 十、对外 API
 
-`selenode_runtime/httpapi` 把引擎能力暴露成 HTTP，`server` 只登记路由：
+`selenode_runtime/httpapi` 把引擎能力暴露成 HTTP，端点清单与处理器都在
+`selenode_runtime/endpoints`（`Routes`）：宿主只把它拼进自己的统一路由表，
+独立编译时引擎自己装载同一份清单。两侧的推理面因此不可能分叉。
 
 | 端点 | 能力 |
 |---|---|
-| `POST /agent/chat/completions` | 多模态推理（非流式，直驱） |
+| `POST /agent/chat/completions` | 多模态推理（SSE 流式 / 非流式直驱；默认输出思考） |
 | `POST /agent/embeddings` | 文本嵌入 |
 | `POST /agent/images/generations` | 图像生成（OpenAI images 兼容 + 扩展参数） |
 | `POST /agent/music/generations` | 整曲生成 |
@@ -342,10 +370,166 @@ ht_shutdown → 清空快照表与热点名单 → 下次冷启动
 | `GET /agent/models` | 模型清单与槽位状态 |
 | `POST /agent/models/load|unload` | 显式装卸 |
 | `GET /agent/status` | 引擎运行状态 |
+| `GET|POST /agent/kv/caches` | HTTP 面 KV 缓存凭据（观测 / 释放） |
+| `POST /broadcaster/synthesize` | 语音合成统一入口 |
+| `GET /broadcaster/capabilities|status` | 能力矩阵与槽位观测 |
+| `GET /agent/models`、`GET /agent/models/{id}` | 模型清单与单个检索 |
+| `POST /agent/models/load|unload` | 显式装卸 |
+| `GET /agent/status` | 引擎运行状态 |
+| `GET|POST /agent/kv/caches` | HTTP 面 KV 缓存凭据（观测 / 释放） |
 | `POST /broadcaster/synthesize` | 语音合成统一入口 |
 | `GET /broadcaster/capabilities|status` | 能力矩阵与槽位观测 |
 
 `/agent/chat/completions` 的模型名固定 `primary_reasoning`，嵌入固定 `text_embedding`。外部调用方不需要理解槽位，引擎自己排队与换入换出。
+
+### OpenAI v1 兼容面
+
+对外只有 `/agent/*` 一套地址，**不再提供 `/v1` 前缀**：同一条能力挂两份路径，等于两份
+行为要一起维护，而客户端真正需要的只是「协议形状按 OpenAI 给」。第三方 SDK 把
+`base_url` 设成 `http://host:port/agent` 即可接入（SDK 自己拼 `/chat/completions`），
+不需要改任何字段。除标准字段外还接受 `kv_cache`、`thinking`、`reasoning_content`。
+
+`/agent/` 兜底回 JSON 404（`code: unknown_url`），未知路径不会落到前端静态页。
+
+**finish_reason 值域**：只出现 `stop` / `length` / `tool_calls` / `content_filter` /
+`function_call`。引擎词表里的 `eos`、`cancel` 与空值统一折成 `stop`；有工具调用时报
+`tool_calls`（被 `length` 截断的半截调用除外）。
+
+**终止语义**（与 OpenAI 服务端一致）：
+
+| 情形 | 写出顺序 |
+|---|---|
+| 正常结束 | 增量帧 → `finish_reason` 帧 → `usage` 帧（`include_usage` 时）→ `kv_cache` 帧（扩展）→ `data: [DONE]` |
+| 客户端断开 | 立即停生成，不补任何收尾帧 |
+| 推理失败 | 一帧 `{"error":{message,type,code}}` 后关闭；不发 finish 帧、不发 `[DONE]` |
+| 空闲超限（10 分钟没有任何增量） | 按 `finish_reason: "length"` 收尾 + `[DONE]`（内容确实被截断，不能报 stop） |
+
+流式路径**没有总时长上限**：长输出只要还在吐字就会一直流下去，只有「连续无输出」才会被
+空闲看门狗截断。等待期间每 15 秒发一帧 SSE 注释 `: keep-alive`，避免冷 prefill 触发客户端
+读超时；注释帧永远在 `[DONE]` 之前停发。非流式拿不到增量判活，仍保留 10 分钟总上限，
+超时回 `504` + `code: "timeout"`（提示改用 `stream=true`），不会返回半截正文。
+
+**不静默降级**：标准里存在但引擎做不到的字段一律 400 并指明 `param`——`n>1`、
+`logprobs:true`、`top_logprobs>0`、`response_format.type` 非 `text`。`max_completion_tokens`
+会补一份 `max_tokens`；`tool_choice:"none"` 会把 `tools` 声明摘掉（模板没有这个开关，
+不摘掉模型仍会发起调用）。未知 `/agent/*` 路径回 JSON 404（`code: unknown_url`），
+不会落到前端静态页。`messages[].role` 只接受 `system` / `developer` / `user` /
+`assistant` / `tool` / `function`，其它角色回 400 `messages[i].role`——聊天模板会把
+未知角色的消息整条丢掉，静默丢内容比报错难查。
+
+**错误状态码**：原生返回码随 `native.NativeError` 一起传上来，HTTP 层按码分类，
+不靠文案猜。
+
+| 原生返回码 | 对外 | `code` |
+|---|---|---|
+| `HT_ERR_ARG`（1） | 400 | 上下文超限 `context_length_exceeded`，其它 `invalid_value` |
+| `HT_ERR_UNSUPPORTED`（7） | 400 | `unsupported_input`（如模型没有 mmproj 却传了图片） |
+| `HT_ERR_BACKEND` / `FATAL` / `IO` / `INTERNAL` | 502 | `server_error` |
+| 超时（未出增量） | 504 | `timeout` |
+
+这条分界线必须守住：SDK 的重试策略只看状态码，把「请求写错了」回成 5xx，客户端就会
+对着一个必然失败的请求无休止重试。流内错误帧同理——SSE 已开流改不了状态码，错误对象
+里仍按 `type`（`invalid_request_error` / `server_error`）与 `code` 区分。
+
+### 文本补全（/agent/completions）
+
+本引擎只有对话补全，没有「原始文本续写」通道：`prompt` 作为一条 `user` 消息走聊天模板，
+`choices[].text` 就是模型正文。这与 llama.cpp / vLLM 对聊天模型提供 completions 的做法一致，
+不是假装——模板执行结果就是模型真正看到的东西。
+
+- 帧形态：`object: "text_completion"`，首帧 `text: ""`，增量走 `choices[].text`，
+  终止语义与 `/agent/chat/completions` 共用同一套判据（`finish_reason` → 可选 `usage` → `[DONE]`，
+  断连静默、空闲按 `length`、失败写 `error` 帧）。
+- `thinking` 缺省关闭（文本补全没有思考通道），显式 `true` 回 400。
+- 明确 400 的字段：`prompt` 数组 / token 数组（需要多条生成与反分词）、`echo`（回显会让
+  token 计量失真）、`suffix`（插入式补全）、`best_of>1`、`logprobs>0`、`n>1`。
+
+### 流式输出（SSE）
+
+带 `"stream": true` 时按 SSE 输出，帧形态与 OpenAI v1 一致：首帧
+`delta:{"role":"assistant","content":""}`，之后每个增量一帧（`delta.content` /
+`delta.reasoning_content` / `delta.tool_calls`），每帧带 `logprobs: null`；
+末帧 `data: [DONE]`。思考走 `delta.reasoning_content`（DeepSeek 风格扩展），
+正文走 `delta.content`。
+
+```http
+POST /agent/chat/completions
+{"messages":[{"role":"user","content":"你好"}],"stream":true}
+```
+
+工具调用在生成结束后按 OpenAI 形态补帧：每条调用一帧
+`delta.tool_calls:[{index,id,type:"function",function:{name,arguments}}]`，参数是完整
+JSON 字符串（为空时补 `{}`），随后才是 `finish_reason: "tool_calls"`。
+
+思考默认开启（`"thinking": true`），显式传 `false` 才关；非流式响应把思考放在
+`choices[0].message.reasoning_content`，老调用方按原字段读取不受影响（新字段可忽略）。
+客户端断开或写失败时增量回调返回 false，原生层立刻停止生成，不留空转。
+
+### 多模态内容
+
+`messages[].content` 用 OpenAI 的数组形态，但媒体项由信封协议承载：`/agent` 入口先把第三方
+的常见发图形态折算成 `image_static`（来源记 `client_upload`，MIME 取声明），再走「声明校验 →
+落盘 → 字节校验 → 清洗」，模型拿到的是原始资源引用 + 句柄。入站认这四种形态：
+
+| 入站形态 | 来源 |
+| --- | --- |
+| `{"type":"image_url","image_url":{"url":"…"}}` | OpenAI Chat Completions |
+| `{"type":"image_url","image_url":"…"}` | 简化写法 |
+| `{"type":"input_image","image_url":"…"}` | OpenAI Responses |
+| `{"type":"image","source":{"type":"base64"\|"url",…}}` | Anthropic Messages |
+
+`detail` 被忽略；`image/source.type` 只认 `base64` 与 `url`（`file` 指向 Anthropic 自家文件库，
+本端点读不到）。声明的动图（`image/gif`、`image/apng`）直接 400：信封里动图只以 G 句柄形态
+存在，而这条通道没有视觉工具，句柄没有意义。
+
+```json
+{"role":"user","content":[
+  {"type":"text","text":"这张图里是什么？"},
+  {"type":"image_url","image_url":{"url":"data:image/png;base64,..."}}
+]}
+```
+
+类型只能由发送侧声明：`video_url` / `audio_url` / `input_audio` 仍是无效形态。`/agent` 对
+任何「没能接收的媒体」直接返回 400 `invalid_request_error`（消息带被丢弃的原因），不再
+静默降级——外部程序看不到控制台日志，静默丢图只会让模型对着看不见的画面作答。认不出的
+内容项类型同样 400（消息指出第几条消息第几项），不认识的文字类型请改用 `text`。浏览器与
+QQ 渠道保持宽松策略：丢弃并在消息里留占位文本。
+
+纯服务模式（`-ai-server`）与主程序共用同一条入站链路，并额外挂 `/file/read/`：信封落盘后
+模型拿到的是本机视觉引用 `http://host:port/file/read/<仓库路径>`，这条地址在纯服务模式下
+必须真实可读，否则引擎取不到原图。
+
+### KV 缓存凭据
+
+引擎的 KV 前缀缓存活在引擎进程里（按 `cache_key` + 最长公共前缀复用），HTTP 客户端
+携带的是「这段上下文已经算过」的凭据：
+
+```json
+"kv_cache": {"id": "net_3f2a…", "mode": "append", "covered_tokens": 812, "digest": "sha256:…"}
+```
+
+- `mode=append`：只带新的一轮，服务端用 `id` 找回基座并拼接，引擎在同一 `cache_key`
+  上命中前缀缓存；`digest` / `covered_tokens` 是可选断言，对不上回 409 `kv_cache_mismatch`，
+  客户端据此重放全量；
+- `mode=full`：把完整对话带回来，服务端按对话根（系统消息 + 第一条用户消息）推导稳定的
+  `cache_key`，同一段对话重放多少次都落到同一条缓存上；
+- 请求里的 `"include_kv_cache": true` 表示「这次也给我凭据」（响应带 `kv_cache`）。
+
+`usage.prompt_tokens_details.cached_tokens` 是引擎实测的命中量，可以直接核对复用效果。
+网络请求的 `cache_priority` 恒为 0：句柄只复用连续调用之间的现场上下文，
+**不写进程级 KV 仓库**。
+
+### 纯 AI 服务模式与实况屏
+
+同一个可执行文件 `Lunar_Harness.exe` 加 `-ai-server` 就是纯 AI 服务器：不启动人格、
+生活、分镜与前端，只装载统一推理引擎、监听推理端点并在控制台展示服务指标。
+监听地址沿用配置的 `basic_port`，与主程序共用同一次独占绑定（不再有第二个端口）。
+
+两种形态共用同一套端点与处理器，也共用「推理实况」：HTTP 请求不携带智能体 ID，
+运行时统一以 `网络请求` 登记一条实况轮次（思考与正文分通道），与智能体调用同屏显示；
+它不参与人格侧模型计量与热点名单，也不会改写 KV 快照统计的归属。纯服务模式的控制台
+复用宿主 TUI 的主题与框体（`engine/console`），左栏实况、右栏输出速度/缓存命中/
+显存与槽位；没有终端时降级为「只服务、不画界面」，不需要额外参数。
 
 ---
 
