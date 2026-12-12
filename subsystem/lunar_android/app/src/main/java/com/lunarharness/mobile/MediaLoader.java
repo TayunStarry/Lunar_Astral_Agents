@@ -15,6 +15,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -36,6 +40,11 @@ final class MediaLoader {
         void onLoaded(Drawable drawable, int width, int height);
     }
 
+    /** 只读尺寸的回调：宽高为 0 表示这张图不可用。 */
+    interface SizeCallback {
+        void onMeasured(int width, int height);
+    }
+
     private static volatile Context app;
 
     private static final ExecutorService POOL = Executors.newFixedThreadPool(3, runnable -> {
@@ -44,8 +53,23 @@ final class MediaLoader {
         return thread;
     });
 
+    /**
+     * 只读文件头的测量线程池。
+     *
+     * 与像素解码分开：测量每张只要几毫秒，不能被大图解码排队拖慢；
+     * 打开聊天时几十张图要在首屏前全部测完。
+     */
+    private static final ExecutorService MEASURE_POOL = Executors.newFixedThreadPool(6, runnable -> {
+        Thread thread = new Thread(runnable, "lunar-image-measure");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    /** 同一地址只测一次：并发请求挂到同一个等待队列，避免重复下载。 */
+    private static final Map<String, List<SizeCallback>> SIZE_WAITERS = new HashMap<>();
+
     private static final LruCache<String, Bitmap> CACHE =
-            new LruCache<String, Bitmap>((int) (Runtime.getRuntime().maxMemory() / 8)) {
+            new LruCache<String, Bitmap>((int) (Runtime.getRuntime().maxMemory() / 6)) {
                 @Override
                 protected int sizeOf(String key, Bitmap value) {
                     return value.getByteCount();
@@ -130,6 +154,92 @@ final class MediaLoader {
         return SIZE_CACHE.get(cacheKey(path));
     }
 
+    /**
+     * 已经解码在内存里的图片，可直接同步上屏。
+     *
+     * 列表绑定阶段先问一次：命中就当场贴上，不排队、不闪占位；
+     * 预解码过的前几屏因此完全同步显示。
+     */
+    static Drawable cachedDrawable(String path) {
+        if (path == null || path.isEmpty()) return null;
+        Bitmap bitmap = CACHE.get(cacheKey(path));
+        return bitmap == null ? null : bitmapDrawable(bitmap);
+    }
+
+    /**
+     * 只读取图片宽高，不解码像素。
+     *
+     * 列表真正需要的是「最终占位高度」，而宽高在文件头里就有
+     * （JPEG / PNG / GIF / WebP 都支持），比完整解码快一个量级，也不占 Bitmap 内存。
+     * 字节走同一套磁盘缓存，后面真正显示时就是本地读取，不再有网络等待。
+     *
+     * 回调在测量线程池上执行，调用方需要自己切回主线程。
+     */
+    static void measure(final String path, final SizeCallback callback) {
+        if (path == null || path.isEmpty()) {
+            callback.onMeasured(0, 0);
+            return;
+        }
+        final String key = cacheKey(path);
+        synchronized (SIZE_WAITERS) {
+            int[] known = SIZE_CACHE.get(key);
+            if (known != null) {
+                callback.onMeasured(known[0], known[1]);
+                return;
+            }
+            Bitmap decoded = CACHE.get(key);
+            if (decoded != null) {
+                rememberSize(key, decoded.getWidth(), decoded.getHeight());
+                callback.onMeasured(decoded.getWidth(), decoded.getHeight());
+                return;
+            }
+            List<SizeCallback> waiting = SIZE_WAITERS.get(key);
+            if (waiting != null) {
+                waiting.add(callback);
+                return;
+            }
+            waiting = new ArrayList<>();
+            waiting.add(callback);
+            SIZE_WAITERS.put(key, waiting);
+        }
+        MEASURE_POOL.execute(() -> {
+            int width = 0;
+            int height = 0;
+            try {
+                byte[] bytes = fetchBytes(path);
+                if (bytes != null && bytes.length > 0) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, bounds);
+                    width = bounds.outWidth;
+                    height = bounds.outHeight;
+                }
+            } catch (Exception | OutOfMemoryError e) {
+                android.util.Log.w("LunarImage", "尺寸读取失败: " + describe(path), e);
+            }
+            if (width > 0 && height > 0) rememberSize(key, width, height);
+            List<SizeCallback> targets;
+            synchronized (SIZE_WAITERS) {
+                targets = SIZE_WAITERS.remove(key);
+            }
+            if (targets == null) return;
+            for (SizeCallback target : targets) {
+                try {
+                    target.onMeasured(width, height);
+                } catch (RuntimeException e) {
+                    // 单个等待方出错不能拖住同地址的其余等待方
+                    android.util.Log.w("LunarImage", "尺寸回调失败: " + describe(path), e);
+                }
+            }
+        });
+    }
+
+    /** 登记已知宽高：历史记录里带着上次测得的尺寸，打开即可按最终比例占位。 */
+    static void remember(String path, int width, int height) {
+        if (path == null || path.isEmpty()) return;
+        rememberSize(cacheKey(path), width, height);
+    }
+
     /** 预取图片（缓存命中时同步完成）；onDone 只用于统计完成数，可为 null。 */
     static void preload(String path, int maxWidth, Runnable onDone) {
         loadAsync(path, maxWidth, (drawable, width, height) -> {
@@ -148,6 +258,9 @@ final class MediaLoader {
         CACHE.evictAll();
         ANIMATED_CACHE.evictAll();
         SIZE_CACHE.evictAll();
+        synchronized (SIZE_WAITERS) {
+            SIZE_WAITERS.clear();
+        }
     }
 
     /** 设置到 ImageView 后再次启动动图，兼容部分机型在 attach 前 start 不生效。 */

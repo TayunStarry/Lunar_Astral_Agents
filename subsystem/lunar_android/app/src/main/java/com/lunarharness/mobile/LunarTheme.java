@@ -116,6 +116,44 @@ final class LunarTheme {
         return dark(context) ? 0x1AFFFFFF : 0x12112233;
     }
 
+    // ==== 人格气泡（对应 --qq-bubble-lunar / --qq-bubble-crystal） ====
+    // 自己 = 品牌蓝渐变，其他用户与两条人格 = 同一块中性面；
+    // 人格只靠描边的主题色区分：月华红黑 → 红，琉璃蓝白 → 蓝，不做整块染色。
+
+    static int bubbleLunarLine(Context context) {
+        return dark(context) ? 0x6BFF7A8E : 0x57C83A4E;
+    }
+
+    static int bubbleCrystalLine(Context context) {
+        return dark(context) ? 0x6B6CBAFF : 0x573084D2;
+    }
+
+    static int nameLunar(Context context) {
+        return dark(context) ? 0xFFFF8D9E : 0xFFC53A4D;
+    }
+
+    static int nameCrystal(Context context) {
+        return dark(context) ? 0xFF7CC4FF : 0xFF2D7CC9;
+    }
+
+    /** 别人的气泡：人格只换描边色，填充与其他用户一致。 */
+    static Drawable otherBubble(Context context, String kind) {
+        if ("lunar".equals(kind)) {
+            return roundStroke(context, bubbleOther(context), 12, bubbleLunarLine(context));
+        }
+        if ("crystal".equals(kind)) {
+            return roundStroke(context, bubbleOther(context), 12, bubbleCrystalLine(context));
+        }
+        return roundStroke(context, bubbleOther(context), 12, line(context));
+    }
+
+    /** 名称行颜色：人格用自己的主色，其他用户保持中性灰。 */
+    static int senderColor(Context context, String kind) {
+        if ("lunar".equals(kind)) return nameLunar(context);
+        if ("crystal".equals(kind)) return nameCrystal(context);
+        return text2(context);
+    }
+
     static int danger(Context context) {
         return dark(context) ? 0xFFFF6B6D : 0xFFFF4D4F;
     }

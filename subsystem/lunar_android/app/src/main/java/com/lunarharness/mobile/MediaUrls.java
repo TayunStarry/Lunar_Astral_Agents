@@ -11,8 +11,7 @@ final class MediaUrls {
     private MediaUrls() {
     }
 
-    static String thumbnail(String raw, int side) {
-        if (raw == null) return "";
+    static String thumbnail(String raw, int side) {        if (raw == null) return "";
         String value = raw.trim();
         if (value.isEmpty() || value.startsWith("data:")) return value;
 
@@ -30,5 +29,17 @@ final class MediaUrls {
         if (hash >= 0) rel = rel.substring(0, hash);
         if (!rel.startsWith("multimedia/")) return value;
         return "/file/thumb/" + rel + "?size=" + side;
+    }
+
+    /** 相对路径统一补成后端读取地址；data / http 原样保留。 */
+    static String resolve(String raw) {
+        if (raw == null) return "";
+        String value = raw.trim();
+        if (value.isEmpty()) return "";
+        if (value.startsWith("data:") || value.startsWith("http://") || value.startsWith("https://")
+                || value.startsWith("/")) {
+            return value;
+        }
+        return "/file/read/" + value.replaceAll("^\\.?/", "");
     }
 }

@@ -22,6 +22,9 @@ require(assetsRoot.isDirectory) {
     "未找到统一内嵌资源目录: $assetsRoot（subsystem/lunar_android 需与 subsystem/assets_embed 同仓库）"
 }
 
+// app 构建输出与测试报告统一放到 subsystem/lunar_build/out/android-app。
+layout.buildDirectory.set(rootProject.projectDir.parentFile.resolve("lunar_build/out/android-app"))
+
 // 版本号：build.ps1 通过 -PappVersionName 传入同一次构建的值；
 // 单独执行 Gradle 时按当前编译时间生成。
 val appVersionName = (findProperty("appVersionName") as String?)
@@ -82,12 +85,38 @@ dependencies {
 
 /**
  * 同步本地资源：
- * - icons/                                  → /assets/icon/（月华 / 琉璃头像，PNG 负载直接从 .ico 提取）
- * - frontend/background/tree-water.webp     → 安卓默认壁纸（与桌面端随机图库共用同一棵树）
- * - frontend/lunar.atlas_engine/atlas       → 悬浮窗人物的动作贴图（只带图集，不带网页渲染引擎脚本）
+ * - webapp/                                  → web/app/（安卓自己的 Web 前端，随 APK 分发）
+ * - frontend/core、styles 与第三方依赖       → web/assets/（与桌面端共用同一份消息渲染）
+ * - icons/                                   → web/assets/icon/（月华 / 琉璃头像）
+ * - frontend/background/tree-water.webp      → 安卓默认壁纸
+ * - frontend/lunar.atlas_engine/atlas        → 悬浮窗人物的动作贴图
  * 用户自选壁纸保存在应用私有目录。
  */
 val syncWebUI = tasks.register<Sync>("syncWebUI") {
+    from(rootProject.projectDir.resolve("webapp")) {
+        into("web/app")
+    }
+    from(assetsRoot.resolve("frontend/core")) {
+        into("web/assets/core")
+    }
+    from(assetsRoot.resolve("frontend/styles")) {
+        into("web/assets/styles")
+    }
+    from(assetsRoot.resolve("frontend/fontAwesome")) {
+        into("web/assets/fontAwesome")
+    }
+    from(assetsRoot.resolve("frontend/highlight")) {
+        into("web/assets/highlight")
+    }
+    from(assetsRoot.resolve("frontend/multimedia_preview")) {
+        into("web/assets/multimedia_preview")
+    }
+    from(assetsRoot.resolve("frontend/music_player")) {
+        into("web/assets/music_player")
+    }
+    from(assetsRoot.resolve("frontend/marked.min.js")) {
+        into("web/assets")
+    }
     from(assetsRoot.resolve("icons")) {
         into("web/assets/icon")
     }

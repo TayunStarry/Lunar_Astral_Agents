@@ -32,6 +32,19 @@ final class BackendProxy {
         void close();
     }
 
+    /**
+     * 媒体落盘出口：代理收到响应头后决定是否缓存，正文边转发边写入。
+     * open 返回 null 表示这次响应不缓存，仍按普通隧道转发。
+     */
+    interface CacheSink {
+        OutputStream open(String target, String contentType, long length, String disposition)
+                throws IOException;
+
+        void commit(long written);
+
+        void abort();
+    }
+
     private static final String TAG = "LunarBackendProxy";
     private static final int CONNECT_TIMEOUT_MS = 8000;
     private static final int COPY_BUFFER = 16 * 1024;
@@ -96,6 +109,184 @@ final class BackendProxy {
         uplink.start();
 
         pump(upstream.in(), client.getOutputStream(), upstream, client);
+    }
+
+    /**
+     * 与 {@link #forward} 相同，但在转发响应正文时顺手写入媒体缓存。
+     *
+     * 只处理完整响应：200，或 Content-Range 覆盖整个文件的 206。分段视频的
+     * 局部 Range 不落盘，避免把半段文件登记成完整媒体。客户端断开时放弃
+     * 当前 .part，不污染索引。
+     */
+    void forwardCached(Socket client, InputStream clientIn, Upstream upstream,
+                       RequestLine request, byte[] rawHeader, CacheSink cache)
+            throws IOException {
+        OutputStream upstreamOut = upstream.out();
+        upstreamOut.write(buildHead(request, rawHeader));
+        upstreamOut.flush();
+
+        Thread uplink = new Thread(
+                () -> pump(clientIn, upstreamOut, client, upstream), "lunar-uplink");
+        uplink.setDaemon(true);
+        uplink.start();
+
+        InputStream upstreamIn = upstream.in();
+        byte[] rawResponseHead = Io.readHeader(upstreamIn, 64 * 1024);
+        if (rawResponseHead == null) throw new IOException("后端响应头为空");
+        ResponseHead response = ResponseHead.parse(rawResponseHead);
+
+        OutputStream clientOut = client.getOutputStream();
+        clientOut.write(rawResponseHead);
+        clientOut.flush();
+
+        OutputStream cacheOut = null;
+        if (cache != null && response.cacheable(request.method)) {
+            cacheOut = cache.open(request.target, response.contentType,
+                    response.contentLength, response.disposition);
+        }
+        if (cacheOut == null) {
+            pump(upstreamIn, clientOut, upstream, client);
+            return;
+        }
+
+        long written = 0;
+        boolean caching = true;
+        byte[] buffer = new byte[COPY_BUFFER];
+        try {
+            while (written < response.contentLength) {
+                int want = (int) Math.min(buffer.length, response.contentLength - written);
+                int count = upstreamIn.read(buffer, 0, want);
+                if (count < 0) break;
+                clientOut.write(buffer, 0, count);
+                if (caching) {
+                    try {
+                        cacheOut.write(buffer, 0, count);
+                    } catch (IOException e) {
+                        // 落盘失败（例如存储已满）不能影响正在播放的内容
+                        Log.w(TAG, "媒体缓存写入失败，改为仅转发: " + Io.describe(e));
+                        cache.abort();
+                        caching = false;
+                    }
+                }
+                written += count;
+            }
+            clientOut.flush();
+            if (caching) {
+                try {
+                    cacheOut.flush();
+                } catch (IOException e) {
+                    Log.w(TAG, "媒体缓存收尾失败，改为仅转发: " + Io.describe(e));
+                    cache.abort();
+                    caching = false;
+                }
+            }
+            if (caching) {
+                if (written == response.contentLength) {
+                    cache.commit(written);
+                } else {
+                    cache.abort();
+                }
+            }
+        } catch (IOException e) {
+            cache.abort();
+            throw e;
+        }
+    }
+
+    /** 解析后的后端响应头；只保留缓存判定需要的字段。 */
+    private static final class ResponseHead {
+        int status;
+        long contentLength = -1;
+        String contentType = "";
+        String disposition;
+        String contentRange;
+        boolean chunked;
+        String contentEncoding;
+
+        static ResponseHead parse(byte[] raw) throws IOException {
+            String text = new String(raw, StandardCharsets.ISO_8859_1);
+            String[] lines = text.split("\r\n");
+            if (lines.length == 0) throw new IOException("无效响应头");
+            String[] first = lines[0].split(" ", 3);
+            if (first.length < 2) throw new IOException("无效状态行");
+            ResponseHead head = new ResponseHead();
+            try {
+                head.status = Integer.parseInt(first[1]);
+            } catch (NumberFormatException e) {
+                throw new IOException("无效状态码");
+            }
+            for (int index = 1; index < lines.length; index++) {
+                String line = lines[index];
+                int colon = line.indexOf(':');
+                if (colon <= 0) continue;
+                String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+                String value = line.substring(colon + 1).trim();
+                switch (name) {
+                    case "content-length":
+                        try {
+                            head.contentLength = Long.parseLong(value);
+                        } catch (NumberFormatException ignored) {
+                            head.contentLength = -1;
+                        }
+                        break;
+                    case "content-type":
+                        head.contentType = value;
+                        break;
+                    case "content-disposition":
+                        head.disposition = value;
+                        break;
+                    case "content-range":
+                        head.contentRange = value;
+                        break;
+                    case "transfer-encoding":
+                        head.chunked = value.toLowerCase(Locale.ROOT).contains("chunked");
+                        break;
+                    case "content-encoding":
+                        head.contentEncoding = value;
+                        break;
+                    default:
+                        break;
+                }
+            }
+            return head;
+        }
+
+        boolean cacheable(String method) {
+            if (!"GET".equals(method)) return false;
+            if (status != 200 && status != 206) return false;
+            if (chunked || contentLength <= 0) return false;
+            if (contentEncoding != null && !contentEncoding.isEmpty()
+                    && !"identity".equalsIgnoreCase(contentEncoding)) return false;
+            if (!mediaType()) return false;
+            return status == 200 || fullContentRange();
+        }
+
+        private boolean mediaType() {
+            String type = contentType.toLowerCase(Locale.ROOT);
+            int semicolon = type.indexOf(';');
+            if (semicolon >= 0) type = type.substring(0, semicolon).trim();
+            if (type.startsWith("image/") || type.startsWith("audio/")
+                    || type.startsWith("video/")) return true;
+            return type.equals("application/ogg")
+                    || type.equals("application/octet-stream");
+        }
+
+        /** 206 必须是 0..total-1 的完整文件，局部 Range 不进入缓存。 */
+        private boolean fullContentRange() {
+            if (contentRange == null || !contentRange.startsWith("bytes ")) return false;
+            String spec = contentRange.substring(6).trim();
+            int slash = spec.indexOf('/');
+            int dash = spec.indexOf('-');
+            if (slash < 0 || dash < 0 || dash > slash) return false;
+            try {
+                long start = Long.parseLong(spec.substring(0, dash).trim());
+                long end = Long.parseLong(spec.substring(dash + 1, slash).trim());
+                long total = Long.parseLong(spec.substring(slash + 1).trim());
+                return start == 0 && end == total - 1 && contentLength == total;
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
     }
 
     private byte[] buildHead(RequestLine request, byte[] rawHeader) {

@@ -125,6 +125,124 @@ final class MediaCache {
         }
     }
 
+    /**
+     * 一次正在落盘的媒体写入。
+     *
+     * 代理层把响应字节同时写给 WebView 和这里；只有完整收完 Content-Length
+     * 才提交索引，连接中断或长度不符时删除 .part，避免把半张图当成缓存。
+     */
+    static final class Sink {
+        private final String url;
+        private final Kind kind;
+        private final File target;
+        private final File part;
+        private final String displayName;
+        private final long expected;
+        private final OutputStream out;
+
+        private Sink(String url, Kind kind, File target, File part,
+                     String displayName, long expected, OutputStream out) {
+            this.url = url;
+            this.kind = kind;
+            this.target = target;
+            this.part = part;
+            this.displayName = displayName;
+            this.expected = expected;
+            this.out = out;
+        }
+
+        OutputStream stream() {
+            return out;
+        }
+
+        void commit(Context context, long written) {
+            boolean ok = false;
+            try {
+                out.flush();
+                out.close();
+                if (written > 0 && written == expected && part.isFile()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                    ok = part.renameTo(target);
+                }
+            } catch (IOException e) {
+                Log.w(TAG, "媒体缓存收尾失败: " + Io.describe(e));
+            }
+            if (!ok) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+                return;
+            }
+            register(context, url, displayName, kind, target);
+        }
+
+        void abort() {
+            Io.closeQuietly(out);
+            //noinspection ResultOfMethodCallIgnored
+            part.delete();
+        }
+    }
+
+    /** 开始写入一条媒体；地址没有可识别扩展名、长度未知或超过总上限时返回 null。 */
+    static Sink begin(Context context, String url, long length, String displayName) {
+        if (url == null || url.isEmpty() || length <= 0) return null;
+        init(context);
+        Kind kind = Kind.of(url);
+        if (kind == Kind.OTHER) return null;
+        if (length > UserConfig.cacheLimitBytes(context)) return null;
+        if (touch(context, url) != null) return null;
+        File target = fileFor(url, kind);
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return null;
+        // 同一地址并发请求时各自用独立的 .part，最后完整的一份提交即可
+        File part = new File(parent, target.getName() + "." + System.nanoTime() + ".part");
+        try {
+            return new Sink(url, kind, target, part, displayName, length,
+                    new FileOutputStream(part));
+        } catch (IOException e) {
+            Log.w(TAG, "媒体缓存创建失败: " + Io.describe(e));
+            return null;
+        }
+    }
+
+    /** 从 Content-Disposition 提取展示名；解析失败时返回 null，由地址兜底。 */
+    static String nameFromDisposition(String disposition) {
+        if (disposition == null || disposition.isEmpty()) return null;
+        String lower = disposition.toLowerCase(Locale.ROOT);
+        int extended = lower.indexOf("filename*=");
+        if (extended >= 0) {
+            String value = disposition.substring(extended + "filename*=".length()).trim();
+            int end = value.indexOf(';');
+            if (end >= 0) value = value.substring(0, end).trim();
+            value = stripQuotes(value);
+            int quote = value.indexOf("''");
+            if (quote >= 0) value = value.substring(quote + 2);
+            try {
+                return java.net.URLDecoder.decode(value, "UTF-8");
+            } catch (Exception ignored) {
+                return value;
+            }
+        }
+        int plain = lower.indexOf("filename=");
+        if (plain < 0) return null;
+        String value = disposition.substring(plain + "filename=".length()).trim();
+        int end = value.indexOf(';');
+        if (end >= 0) value = value.substring(0, end).trim();
+        value = stripQuotes(value);
+        try {
+            return java.net.URLDecoder.decode(value, "UTF-8");
+        } catch (Exception ignored) {
+            return value;
+        }
+    }
+
+    private static String stripQuotes(String value) {
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            return value.substring(1, value.length() - 1);
+        }
+        return value;
+    }
+
     private static final Object LOCK = new Object();
     private static final Map<String, Object> DOWNLOAD_LOCKS = new HashMap<>();
     /**
@@ -158,7 +276,38 @@ final class MediaCache {
                 //noinspection ResultOfMethodCallIgnored
                 new File(root, kind.dir).mkdirs();
             }
+            // 上次进程被杀时留下的未完成下载不应占着空间
+            for (Kind kind : Kind.values()) {
+                File[] files = new File(root, kind.dir).listFiles();
+                if (files == null) continue;
+                for (File file : files) {
+                    if (file.getName().endsWith(".part")) {
+                        //noinspection ResultOfMethodCallIgnored
+                        file.delete();
+                    }
+                }
+            }
             loadLocked();
+        }
+    }
+
+    /** 按缓存键查找条目；不会改动最近使用时间。 */
+    static Entry find(Context context, String key) {
+        if (key == null || key.isEmpty()) return null;
+        init(context);
+        synchronized (LOCK) {
+            Entry entry = ENTRIES.get(key);
+            if (entry == null) return null;
+            File file = new File(root, entry.kind.dir + "/" + entry.key + "."
+                    + extensionOf(entry.url));
+            if (!file.isFile() || file.length() <= 0) {
+                ENTRIES.remove(key);
+                markDirtyLocked();
+                return null;
+            }
+            entry.file = file;
+            entry.size = file.length();
+            return entry;
         }
     }
 
@@ -508,11 +657,11 @@ final class MediaCache {
         if (throttle && now - lastSaveAt < 1000) return;
         lastSaveAt = now;
         dirty = false;
-        JSONObject object = new JSONObject();
-        JSONArray array = new JSONArray();
-        for (Entry entry : ENTRIES.values()) {
-            JSONObject item = new JSONObject();
-            try {
+        try {
+            JSONObject object = new JSONObject();
+            JSONArray array = new JSONArray();
+            for (Entry entry : ENTRIES.values()) {
+                JSONObject item = new JSONObject();
                 item.put("key", entry.key);
                 item.put("name", entry.name);
                 item.put("url", entry.url);
@@ -520,11 +669,7 @@ final class MediaCache {
                 item.put("size", entry.size);
                 item.put("lastUsed", entry.lastUsed);
                 array.put(item);
-            } catch (Exception ignored) {
-                // 字段均为基本类型，正常不会失败
             }
-        }
-        try {
             object.put("version", INDEX_VERSION);
             object.put("entries", array);
             File temp = new File(root, INDEX_FILE + ".tmp");

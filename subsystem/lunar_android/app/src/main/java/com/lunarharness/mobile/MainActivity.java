@@ -37,10 +37,10 @@ import java.io.InputStream;
 /**
  * 星月智能 Android 主界面。
  *
- * 纯原生实现，不再内嵌 WebView 与任何人物渲染引擎：
+ * 原生只保留设置与悬浮人物，聊天界面交给 Web：
  * - 启动默认直接进入悬浮窗（人物渲染只由悬浮窗负责）；
  * - 主页面是原生参数设置页，视觉与聊天页共用 QQNT 令牌与本地壁纸；
- * - 聊天窗口是独立的原生消息界面（{@link ChatActivity}）。
+ * - 聊天窗口是独立的 WebView 宿主（{@link WebUiActivity}），加载后端内嵌的 /android/。
  */
 public final class MainActivity extends Activity {
 
@@ -119,6 +119,8 @@ public final class MainActivity extends Activity {
     private FloatingVoiceWindow floatingWindow;
     private FloatingSession session;
     private boolean floatingMode;
+    /** 仅悬浮宿主：不构建任何原生设置/页面视图。 */
+    private boolean headless;
     /** 进入悬浮窗时的白色加载页（白底 + 应用图标），盖住设置页避免闪烁。 */
     private FrameLayout floatingSplash;
     /** 等待用户授予悬浮窗权限后自动进入悬浮模式。 */
@@ -140,12 +142,6 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         CrashLog.install(this);
         LunarTheme.applyStatusBar(getWindow(), this);
-        gateway = LocalGateway.ensure(this);
-        MediaCache.init(this);
-        // 启动时按当前上限收敛一次：用户可能刚在系统设置里换过存储或改过上限
-        new Thread(() -> MediaCache.trim(this), "lunar-cache-trim").start();
-        RemoteBridge.get().refresh(this);
-        buildUi();
 
         Intent intent = getIntent();
         boolean showSettings = intent != null
@@ -153,15 +149,37 @@ public final class MainActivity extends Activity {
         fromChat = intent != null && intent.getBooleanExtra(EXTRA_FROM_CHAT, false);
         if (intent != null) intent.removeExtra(EXTRA_SHOW_SETTINGS);
         if (intent != null) intent.removeExtra(EXTRA_FROM_CHAT);
-        if (intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false)) {
-            intent.removeExtra(EXTRA_ENTER_FLOATING);
-            showFloatingSplash();
-            root.post(this::startFloating);
+
+        boolean enterFloating = intent != null && intent.getBooleanExtra(EXTRA_ENTER_FLOATING, false);
+        if (enterFloating) intent.removeExtra(EXTRA_ENTER_FLOATING);
+
+        // 正常启动直接交给 Web，不要在原生壳里做初始化和页面构建
+        if (!enterFloating) {
+            headless = true;
+            startActivity(new Intent(this, WebUiActivity.class));
+            finish();
+            if (showSettings) return;
             return;
         }
-        if (showSettings) return;
-        // 悬浮窗是第一优先级界面：启动即进入悬浮模式并退到后台；未授权时由 startFloating 拉起授权
-        if (isConfigured()) startFloating();
+
+        gateway = LocalGateway.ensure(this);
+        MediaCache.init(this);
+        // 启动时按当前上限收敛一次：用户可能刚在系统设置里换过存储或改过上限
+        new Thread(() -> MediaCache.trim(this), "lunar-cache-trim").start();
+        RemoteBridge.get().refresh(this);
+
+        buildHeadlessHost();
+        showFloatingSplash();
+        root.post(this::startFloating);
+    }
+
+    /** 无原生界面的悬浮宿主：只保留壁纸层、加载页与悬浮窗所需上下文。 */
+    private void buildHeadlessHost() {
+        headless = true;
+        root = new FrameLayout(this);
+        root.setBackgroundColor(LunarTheme.appBg(this));
+        setContentView(root);
+        buildFloatingSplash();
     }
 
     private boolean isConfigured() {
@@ -672,7 +690,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (fromChat) {
-            Intent intent = new Intent(this, ChatActivity.class);
+            Intent intent = new Intent(this, WebUiActivity.class);
             // 复用已存在的对话页：保留滚动位置与输入内容，不重建整页
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                     | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -720,7 +738,12 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         actionsParams.topMargin = LunarTheme.dp(this, 12);
         TextView manage = pill("管理缓存", true);
-        manage.setOnClickListener(v -> openCachePage());
+        manage.setOnClickListener(v -> {
+            Intent web = new Intent(this, WebUiActivity.class);
+            web.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(web);
+            finish();
+        });
         actions.addView(manage);
         TextView clear = pill("清空", false);
         clear.setTextColor(LunarTheme.danger(this));
@@ -738,11 +761,6 @@ public final class MainActivity extends Activity {
         hintParams.topMargin = LunarTheme.dp(this, 10);
         card.addView(hint, hintParams);
         return card;
-    }
-
-    private void openCachePage() {
-        startActivity(new Intent(this, CacheActivity.class));
-        overridePendingTransition(R.anim.page_push_in, R.anim.page_push_out);
     }
 
     private void confirmClearCache() {
@@ -1722,7 +1740,7 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            Intent intent = new Intent(this, ChatActivity.class);
+            Intent intent = new Intent(this, WebUiActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(intent);
@@ -1775,7 +1793,7 @@ public final class MainActivity extends Activity {
     }
 
     private View buildFooter() {
-        TextView version = body("星月智能 Android " + LunarTheme.versionLabel(this) + " · 纯原生");
+        TextView version = body("星月智能 Android " + LunarTheme.versionLabel(this) + " · Web 聊天");
         version.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -1790,7 +1808,8 @@ public final class MainActivity extends Activity {
         if (floatingMode || isFinishing()) return;
         if (!isConfigured()) {
             hideFloatingSplash();
-            Toast.makeText(this, "请先在设置页填写远程服务地址", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "请先在连接设置中填写地址", Toast.LENGTH_SHORT).show();
+            returnToWeb();
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
@@ -1823,11 +1842,20 @@ public final class MainActivity extends Activity {
         root.post(() -> moveTaskToBack(true));
     }
 
+    /** 悬浮窗条件不满足时回到 Web 页面，避免留在没有界面的宿主里。 */
+    private void returnToWeb() {
+        Intent web = new Intent(this, WebUiActivity.class);
+        web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        startActivity(web);
+        overridePendingTransition(R.anim.shell_collapse_in, R.anim.shell_collapse_out);
+        finish();
+    }
+
     private void exitFloatingMode(boolean bringToFront) {
         if (!floatingMode) return;
         releaseFloating();
         if (bringToFront) {
-            Intent intent = new Intent(this, MainActivity.class);
+            Intent intent = new Intent(this, WebUiActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             startActivity(intent);
         }
@@ -1866,7 +1894,7 @@ public final class MainActivity extends Activity {
             // 悬浮设置的「返回界面」进入聊天页；设置页从聊天页齿轮或应用入口进入
             releaseFloating();
             try {
-                Intent chat = new Intent(MainActivity.this, ChatActivity.class);
+                Intent chat = new Intent(MainActivity.this, WebUiActivity.class);
                 chat.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
                         | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                 startActivity(chat);
@@ -2058,25 +2086,25 @@ public final class MainActivity extends Activity {
             root.post(this::startFloating);
             return;
         }
-        // 聊天页齿轮：只进入设置，若当前正处悬浮模式则先退出
-        if (intent.getBooleanExtra(EXTRA_SHOW_SETTINGS, false)) {
+        // 设置与桌面图标都回到 Web 界面；悬浮模式先收起，避免原生页闪现
+        if (intent.getBooleanExtra(EXTRA_SHOW_SETTINGS, false)
+                || Intent.ACTION_MAIN.equals(intent.getAction())) {
             intent.removeExtra(EXTRA_SHOW_SETTINGS);
-            if (floatingMode) exitFloatingMode(false);
-            return;
-        }
-        // 从桌面图标重新打开应用：优先回到悬浮窗，而不是停在设置页
-        if (Intent.ACTION_MAIN.equals(intent.getAction())) {
-            if (floatingMode) {
-                floatingLaunchPending = true;
-                root.post(() -> moveTaskToBack(true));
-            } else {
-                root.post(this::startFloating);
-            }
+            if (floatingMode) releaseFloating();
+            Intent web = new Intent(this, WebUiActivity.class);
+            web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+            startActivity(web);
+            finish();
         }
     }
 
     @Override
     public void onBackPressed() {
+        if (headless) {
+            if (floatingMode) releaseFloating();
+            finish();
+            return;
+        }
         // 返回沿层级退：目录 → 概览 → 人物/上一级
         if (drawerOpen) {
             closeDrawer();
@@ -2104,8 +2132,11 @@ public final class MainActivity extends Activity {
                 root.post(this::startFloating);
             } else if (isConfigured()) {
                 Toast.makeText(this, "悬浮窗权限尚未授予，可在设置页重新进入", Toast.LENGTH_SHORT).show();
+                if (headless) returnToWeb();
             }
-        } else if (floatingMode && !suppressFloatingExit && !floatingLaunchPending) {
+        }
+        if (headless) return;
+        if (floatingMode && !suppressFloatingExit && !floatingLaunchPending) {
             exitFloatingMode(false);
         }
         refreshPermissions();

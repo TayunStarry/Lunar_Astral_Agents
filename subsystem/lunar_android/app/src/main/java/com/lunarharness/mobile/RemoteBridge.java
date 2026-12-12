@@ -50,8 +50,9 @@ final class RemoteBridge {
 
     /** 读取当前配置并按需启停工作线程；配置未变时不做任何事。 */
     void refresh(Context context) {
-        String relay = BackendConfig.getRelay(context);
-        String secret = BackendConfig.getRelayKey(context);
+        boolean enabled = BackendConfig.remoteEnabled(context);
+        String relay = enabled ? BackendConfig.getRelay(context) : "";
+        String secret = enabled ? BackendConfig.getRelayKey(context) : "";
         synchronized (lock) {
             if (worker != null && relay.equals(relayUrl) && secret.equals(key)) return;
             stopWorkerLocked();
@@ -151,7 +152,9 @@ final class RemoteBridge {
                 } else if (online.get()) {
                     callback.onResult(true, "远程中转握手成功（房间 " + keys.room + "），电脑端在线");
                 } else {
-                    callback.onResult(true, "远程中转握手成功（房间 " + keys.room + "），电脑端暂未上线");
+                    // 中转可达不等于聊天可用：电脑端未上线时明确按失败提示
+                    callback.onResult(false, "远程中转已连通（房间 " + keys.room
+                            + "），但电脑端未上线，请检查电脑端远程桥接是否开启");
                 }
             } catch (Exception e) {
                 callback.onResult(false, "远程中转握手失败：" + Io.describe(e));

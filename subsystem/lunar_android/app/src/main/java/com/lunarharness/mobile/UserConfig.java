@@ -38,6 +38,12 @@ final class UserConfig {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** 是否显式保存过称呼；用于区分「用户设过」与「回落到默认子幽」。 */
+    static boolean hasUserName(Context context) {
+        String value = prefs(context).getString(KEY_NAME, "");
+        return value != null && !value.trim().isEmpty();
+    }
+
     /** 当前称呼；未设置时回落到「子幽」。 */
     static String getUserName(Context context) {
         String value = prefs(context).getString(KEY_NAME, "");

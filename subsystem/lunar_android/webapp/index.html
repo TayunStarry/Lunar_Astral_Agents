@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<meta name="theme-color" content="#f5f6f8">
+	<meta name="color-scheme" content="light dark">
+	<title>星月智能</title>
+	<link rel="icon" type="image/x-icon" href="/assets/icon/icon.ico">
+
+	<!-- 共享样式：设计令牌 + QQNT 组件 + 消息内容块 -->
+	<link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+	<link rel="stylesheet" href="/assets/multimedia_preview/styles.css">
+	<link rel="stylesheet" href="/assets/music_player/music_player.css">
+	<link rel="stylesheet" href="/assets/styles/tokens.css">
+	<link rel="stylesheet" href="/assets/styles/qqnt.css">
+	<link rel="stylesheet" href="/assets/styles/message-view.css">
+	<link rel="stylesheet" href="/assets/styles/message-thread.css">
+
+	<!-- 安卓端私有样式：壳层 / 消息列表 / 页面栈 -->
+	<link rel="stylesheet" href="styles/messages.css">
+	<link rel="stylesheet" href="styles/shell.css">
+	<link rel="stylesheet" href="styles/pages.css">
+
+	<!-- 共享依赖 -->
+	<script src="/assets/multimedia_preview/script.js"></script>
+	<script src="/assets/music_player/music_player.js"></script>
+	<script src="/assets/marked.min.js"></script>
+	<script src="/assets/highlight/highlight.min.js"></script>
+</head>
+
+<body>
+	<div class="app" id="app" data-state="booting">
+		<div class="app-wallpaper" id="appWallpaper" aria-hidden="true"></div>
+		<div class="app-scrim" aria-hidden="true"></div>
+		<div class="app-backdrop" aria-hidden="true"></div>
+
+		<!-- ===== 顶栏 ===== -->
+		<header class="topbar" id="topbar">
+			<button class="profile-btn" id="profileBtn" type="button" title="编辑称呼与头像" aria-label="编辑称呼与头像">
+				<img class="profile-avatar" id="profileAvatar" alt="">
+			</button>
+			<div class="peer">
+				<span class="peer-text">
+					<span class="peer-name">星月智能</span>
+					<span class="peer-status" id="peerStatus"><span class="peer-status-text">连接中…</span></span>
+				</span>
+			</div>
+			<div class="tb-actions">
+				<button class="tb-btn" id="searchBtn" type="button" title="搜索聊天记录" aria-label="搜索聊天记录">
+					<i class="fas fa-magnifying-glass"></i>
+				</button>
+				<button class="tb-btn" id="settingsBtn" type="button" title="设置" aria-label="设置">
+					<i class="fas fa-gear"></i>
+				</button>
+			</div>
+		</header>
+
+		<div class="net-banner" id="netBanner" hidden>
+			<i class="fas fa-plug-circle-xmark"></i>
+			<span id="netBannerText">连接已断开，正在重连…</span>
+		</div>
+
+		<!-- ===== 消息流 ===== -->
+		<main class="thread" id="thread" role="log" aria-live="polite" aria-label="聊天记录">
+			<div class="thread-date-badge" id="threadDateBadge" hidden aria-hidden="true"><span></span></div>
+			<div class="thread-head" id="threadHead">
+				<button class="load-more" id="loadMoreBtn" type="button" hidden>
+					<i class="fas fa-chevron-up"></i><span>加载更早的消息</span>
+				</button>
+				<span class="thread-hint" id="threadHint"></span>
+			</div>
+			<div class="thread-list" id="threadList"></div>
+			<div class="thread-tail" id="threadTail"></div>
+			<div class="thread-skeleton" id="threadSkeleton" aria-hidden="true">
+				<div class="sk-row"><span class="sk-avatar"></span><span class="sk-bubble"></span></div>
+				<div class="sk-row is-self"><span class="sk-bubble"></span><span class="sk-avatar"></span></div>
+				<div class="sk-row"><span class="sk-avatar"></span><span class="sk-bubble short"></span></div>
+			</div>
+		</main>
+
+		<button class="jump-latest" id="jumpLatest" type="button" hidden aria-label="回到最新消息">
+			<i class="fas fa-arrow-down"></i>
+			<span class="jump-count" id="jumpCount" hidden></span>
+		</button>
+
+		<!-- 右滑引用的落点提示，位置由脚本按气泡计算 -->
+		<div class="swipe-hint" id="swipeHint" hidden aria-hidden="true">
+			<i class="fas fa-quote-left"></i>
+		</div>
+
+		<!-- ===== 输入区 ===== -->
+		<footer class="composer" id="composer">
+			<div class="quote-tray" id="quoteTray" hidden>
+				<div class="quote-tray-head">
+					<span class="quote-tray-title"><i class="fas fa-quote-left"></i> 引用消息</span>
+					<button class="quote-tray-clear" id="quoteClearBtn" type="button">全部取消</button>
+				</div>
+				<div class="quote-tray-list" id="quoteTrayList"></div>
+			</div>
+			<div class="pending-files qq-file-bubbles" id="pendingFiles" hidden></div>
+			<div class="mention-menu" id="mentionMenu" hidden></div>
+
+			<div class="compose-row" id="composeRow">
+				<button class="cmp-btn" id="attachBtn" type="button" title="添加附件" aria-label="添加附件">
+					<i class="fas fa-plus"></i>
+				</button>
+				<div class="compose-field">
+					<textarea id="messageInput" class="message-input" rows="1" placeholder="发消息…"
+						enterkeyhint="send" autocomplete="off" autocapitalize="sentences" spellcheck="false"></textarea>
+					<div class="voice-strip" id="voiceStrip" hidden>
+						<span class="voice-pulse" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+						<span class="voice-strip-text" id="voiceStripText">正在聆听…</span>
+						<button class="voice-stop" id="voiceStopBtn" type="button">停止</button>
+					</div>
+				</div>
+				<button class="cmp-btn send" id="sendBtn" type="button" title="发送" aria-label="发送" hidden>
+					<i class="fas fa-paper-plane"></i>
+				</button>
+				<button class="cmp-btn voice" id="voiceBtn" type="button" title="连续语音" aria-label="连续语音">
+					<i class="fas fa-microphone"></i>
+				</button>
+			</div>
+		</footer>
+
+		<!-- ===== 附件面板 ===== -->
+		<div class="layer layer--sheet" id="attachSheet" hidden>
+			<div class="layer-scrim" data-close></div>
+			<section class="sheet" role="dialog" aria-label="添加附件">
+				<div class="sheet-grip" aria-hidden="true"></div>
+				<header class="sheet-head">
+					<h2>添加附件</h2>
+					<button class="sheet-close qq-iconbtn" type="button" data-close aria-label="关闭">
+						<i class="fas fa-xmark"></i>
+					</button>
+				</header>
+				<div class="attach-grid">
+					<button class="attach-tile" type="button" data-accept="image/*,video/*" data-multiple="1">
+						<span class="attach-icon attach-icon--image"><i class="fas fa-image"></i></span>
+						<span class="attach-label">图片 / 视频</span>
+						<span class="attach-desc">从相册选择，可多选</span>
+					</button>
+					<button class="attach-tile" type="button" data-accept="*/*" data-multiple="1">
+						<span class="attach-icon attach-icon--file"><i class="fas fa-file-arrow-up"></i></span>
+						<span class="attach-label">文件</span>
+						<span class="attach-desc">文档、压缩包、音频</span>
+					</button>
+					<button class="attach-tile" type="button" data-accept="audio/*" data-multiple="0">
+						<span class="attach-icon attach-icon--audio"><i class="fas fa-file-audio"></i></span>
+						<span class="attach-label">语音文件</span>
+						<span class="attach-desc">上传后自动转写</span>
+					</button>
+				</div>
+				<input type="file" id="fileInput" hidden>
+			</section>
+		</div>
+
+		<!-- ===== 消息操作 ===== -->
+		<div class="layer layer--action" id="actionSheet" hidden>
+			<div class="layer-scrim" data-close></div>
+			<section class="action-sheet" id="actionPanel" role="dialog" aria-label="消息操作">
+				<header class="action-preview">
+					<span class="action-preview-sender" id="actionSender"></span>
+					<span class="action-preview-text" id="actionPreview"></span>
+				</header>
+				<div class="action-grid" id="actionGrid"></div>
+				<button class="action-cancel" type="button" data-close>取消</button>
+			</section>
+		</div>
+
+		<!-- ===== 搜索页 ===== -->
+		<div class="layer layer--page" id="searchPage" hidden>
+			<section class="page page--search" role="dialog" aria-label="搜索聊天记录">
+				<header class="page-head">
+					<button class="page-back qq-iconbtn" type="button" data-close aria-label="返回">
+						<i class="fas fa-arrow-left"></i>
+					</button>
+					<label class="search-field">
+						<i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+						<input id="searchInput" type="search" placeholder="搜索聊天记录" autocomplete="off"
+							enterkeyhint="search" aria-label="搜索关键词">
+						<button class="search-clear" id="searchClearBtn" type="button" hidden aria-label="清空">
+							<i class="fas fa-circle-xmark"></i>
+						</button>
+					</label>
+				</header>
+				<div class="page-body">
+					<div class="search-meta" id="searchMeta"></div>
+					<div class="search-list" id="searchList"></div>
+					<div class="qq-empty search-empty" id="searchEmpty">
+						<i class="fas fa-magnifying-glass"></i>
+						<p>输入关键词，定位那段对话</p>
+						<button class="qq-btn search-load-older" id="searchLoadOlder" type="button" hidden>加载更早的记录</button>
+					</div>
+				</div>
+			</section>
+		</div>
+
+		<!-- ===== 设置页 ===== -->
+		<div class="layer layer--page" id="settingsPage" hidden>
+			<section class="page page--settings" role="dialog" aria-label="设置">
+				<header class="page-head">
+					<button class="page-back qq-iconbtn" type="button" data-close aria-label="返回">
+						<i class="fas fa-arrow-left"></i>
+					</button>
+					<h1 class="page-title">设置</h1>
+				</header>
+				<div class="page-body settings-body">
+					<section class="settings-card">
+						<h2 class="settings-title">连接</h2>
+						<div class="settings-status">
+							<span class="status-dot" id="settingsDot"></span>
+							<div class="settings-status-text">
+								<b id="settingsStatusText">连接中…</b>
+								<small id="settingsOrigin"></small>
+							</div>
+						</div>
+						<button class="settings-row" type="button" data-open="connectionPage">
+							<span class="settings-row-icon"><i class="fas fa-server"></i></span>
+							<span class="settings-row-text"><b>连接设置</b><small>局域网地址 / 远程桥接 / 身份密钥</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">外观</h2>
+						<div class="wallpaper-strip" id="wallpaperStrip"></div>
+						<p class="form-hint">默认壁纸随安装包内置；从相册导入的图片保存在本机，离线可用。</p>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">存储</h2>
+						<button class="settings-row" type="button" data-open="cachePage">
+							<span class="settings-row-icon"><i class="fas fa-database"></i></span>
+							<span class="settings-row-text"><b>存储与缓存</b><small id="settingsCacheHint">查看缓存占用、上限与清理</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">权限</h2>
+						<button class="settings-row" type="button" data-open="permissionPage">
+							<span class="settings-row-icon"><i class="fas fa-shield-halved"></i></span>
+							<span class="settings-row-text"><b>权限管理</b><small>麦克风、相机、悬浮窗与通知</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">悬浮窗</h2>
+						<button class="settings-row" type="button" data-action="floating">
+							<span class="settings-row-icon"><i class="fas fa-window-restore"></i></span>
+							<span class="settings-row-text"><b>进入悬浮窗</b><small>后台常驻，只保留头像与语音通话</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">页面</h2>
+						<button class="settings-row" type="button" data-action="reload">
+							<span class="settings-row-icon"><i class="fas fa-rotate-right"></i></span>
+							<span class="settings-row-text"><b>重新加载</b><small>清空页面状态并重新连接</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+						<button class="settings-row settings-row--danger" type="button" data-action="exit">
+							<span class="settings-row-icon"><i class="fas fa-right-from-bracket"></i></span>
+							<span class="settings-row-text"><b>退出应用</b><small>关闭当前安卓应用</small></span>
+							<i class="fas fa-chevron-right"></i>
+						</button>
+					</section>
+
+					<section class="settings-card settings-about">
+						<h2 class="settings-title">关于</h2>
+						<p>星月智能 · 安卓端</p>
+						<p class="settings-version" id="settingsVersion">网页预览</p>
+						<p class="settings-note">消息渲染与桌面端、移动端共用同一套样式与内容块。</p>
+					</section>
+				</div>
+			</section>
+		</div>
+
+		<!-- ===== 连接设置页 ===== -->
+		<div class="layer layer--page" id="connectionPage" hidden>
+			<section class="page page--settings" role="dialog" aria-label="连接设置">
+				<header class="page-head">
+					<button class="page-back qq-iconbtn" type="button" data-close aria-label="返回">
+						<i class="fas fa-arrow-left"></i>
+					</button>
+					<h1 class="page-title">连接设置</h1>
+				</header>
+				<div class="page-body settings-body">
+					<section class="settings-card">
+						<h2 class="settings-title">局域网</h2>
+						<label class="form-field">
+							<span>后端地址</span>
+							<input id="connBackend" type="url" inputmode="url" autocomplete="off"
+								placeholder="http://192.168.1.10:8080">
+						</label>
+						<p class="form-hint">电脑端启动后显示的地址，手机与电脑需在同一局域网。</p>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">远程桥接</h2>
+						<label class="form-field">
+							<span>中转地址</span>
+							<input id="connRelay" type="url" inputmode="url" autocomplete="off"
+								placeholder="wss://relay.example.com">
+						</label>
+						<label class="form-field">
+							<span>身份密钥</span>
+							<input id="connKey" type="password" autocomplete="off" placeholder="身份密钥">
+						</label>
+						<label class="switch-row">
+							<span><b>启用远程桥接</b><small>不在同一局域网时通过中转连接</small></span>
+							<input id="connRemote" type="checkbox" role="switch">
+						</label>
+					</section>
+
+					<div class="form-actions">
+						<button class="qq-btn primary" id="connSave" type="button">保存并重连</button>
+						<button class="qq-btn" id="connTest" type="button">测试连接</button>
+					</div>
+					<div class="probe-result" id="connProbe" hidden></div>
+				</div>
+			</section>
+		</div>
+
+		<!-- ===== 存储与缓存页 ===== -->
+		<div class="layer layer--page" id="cachePage" hidden>
+			<section class="page page--settings" role="dialog" aria-label="存储与缓存">
+				<header class="page-head">
+					<button class="page-back qq-iconbtn" type="button" data-close aria-label="返回">
+						<i class="fas fa-arrow-left"></i>
+					</button>
+					<h1 class="page-title">存储与缓存</h1>
+				</header>
+				<div class="page-body settings-body">
+					<section class="settings-card">
+						<div class="cache-summary">
+							<div class="cache-total">
+								<b id="cacheTotal">0 MB</b>
+								<small id="cacheCount">0 项</small>
+							</div>
+							<span class="cache-limit" id="cacheLimit">上限 512 MB</span>
+						</div>
+						<div class="cache-meter"><span id="cacheMeterFill"></span></div>
+						<p class="form-hint" id="cacheHint">图片、语音与视频会缓存到本机，按最近使用自动淘汰。</p>
+						<p class="form-hint" id="cacheScopeHint">聊天中加载过的图片、语音与视频会缓存在本机；分段播放的超大视频可能暂不缓存。</p>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">按类别</h2>
+						<div class="cache-kinds" id="cacheKinds"></div>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">容量上限</h2>
+						<div class="segmented" id="cacheLimits" role="group" aria-label="缓存容量上限"></div>
+						<p class="form-hint">超过上限后按最近使用时间淘汰旧缓存。</p>
+					</section>
+
+					<section class="settings-card">
+						<h2 class="settings-title">最近缓存</h2>
+						<div class="cache-list" id="cacheEntries"></div>
+						<div class="qq-empty cache-empty" id="cacheEmpty" hidden>
+							<i class="fas fa-box-open"></i>
+							<p>还没有缓存文件</p>
+						</div>
+					</section>
+
+					<button class="qq-btn danger cache-clear" id="cacheClearAll" type="button">
+						清空全部缓存
+					</button>
+				</div>
+			</section>
+		</div>
+
+		<!-- ===== 权限管理页 ===== -->
+		<div class="layer layer--page" id="permissionPage" hidden>
+			<section class="page page--settings" role="dialog" aria-label="权限管理">
+				<header class="page-head">
+					<button class="page-back qq-iconbtn" type="button" data-close aria-label="返回">
+						<i class="fas fa-arrow-left"></i>
+					</button>
+					<h1 class="page-title">权限管理</h1>
+				</header>
+				<div class="page-body settings-body">
+					<section class="settings-card">
+						<h2 class="settings-title">应用权限</h2>
+						<div class="permission-row" data-perm="audio">
+							<span class="settings-row-icon"><i class="fas fa-microphone"></i></span>
+							<span class="settings-row-text"><b>麦克风</b><small>连续语音与语音消息</small></span>
+							<span class="perm-state" data-state="audio">未授权</span>
+							<button class="perm-action" type="button" data-request="audio">去授权</button>
+						</div>
+						<div class="permission-row" data-perm="overlay">
+							<span class="settings-row-icon"><i class="fas fa-window-restore"></i></span>
+							<span class="settings-row-text"><b>悬浮窗</b><small>在其他应用上层显示人物</small></span>
+							<span class="perm-state" data-state="overlay">未授权</span>
+							<button class="perm-action" type="button" data-request="overlay">去授权</button>
+						</div>
+						<div class="permission-row" data-perm="notifications">
+							<span class="settings-row-icon"><i class="fas fa-bell"></i></span>
+							<span class="settings-row-text"><b>通知</b><small>后台语音与任务状态提醒</small></span>
+							<span class="perm-state" data-state="notifications">未授权</span>
+							<button class="perm-action" type="button" data-request="notifications">去授权</button>
+						</div>
+						<div class="permission-row" data-perm="camera">
+							<span class="settings-row-icon"><i class="fas fa-camera"></i></span>
+							<span class="settings-row-text"><b>相机</b><small>拍照与视频通话</small></span>
+							<span class="perm-state" data-state="camera">未授权</span>
+							<button class="perm-action" type="button" data-request="camera">去授权</button>
+						</div>
+					</section>
+					<p class="form-hint">系统权限弹窗由安卓管理；从系统页面返回后，这里会自动刷新状态。</p>
+					<button class="qq-btn" id="permSystem" type="button">打开系统应用设置</button>
+				</div>
+			</section>
+		</div>
+
+		<!-- ===== 缓存预览 ===== -->
+		<div class="layer layer--action" id="cachePreview" hidden>
+			<div class="layer-scrim" data-close></div>
+			<section class="action-sheet cache-preview-sheet" role="dialog" aria-label="缓存预览">
+				<div class="sheet-grip"></div>
+				<header class="cache-preview-head">
+					<h2 id="cachePreviewTitle">缓存预览</h2>
+					<button class="qq-iconbtn" type="button" data-close aria-label="关闭预览">
+						<i class="fas fa-xmark"></i>
+					</button>
+				</header>
+				<div class="cache-preview-body" id="cachePreviewBody"></div>
+			</section>
+		</div>
+
+		<!-- ===== HTML 文档查看器（共享 html-viewer 依赖） ===== -->
+		<div class="html-viewer" id="lunarHtmlViewer" aria-hidden="true">
+			<header class="html-viewer-head">
+				<span id="lunarHtmlViewerTitle">HTML 预览</span>
+				<button class="qq-iconbtn" id="lunarHtmlViewerClose" type="button" title="关闭">
+					<i class="fas fa-xmark"></i>
+				</button>
+			</header>
+			<iframe id="lunarHtmlViewerFrame" sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+				title="HTML 预览"></iframe>
+		</div>
+
+		<div class="toast-container" id="toastContainer"></div>
+	</div>
+
+	<script type="module" src="scripts/app.js"></script>
+</body>
+
+</html>

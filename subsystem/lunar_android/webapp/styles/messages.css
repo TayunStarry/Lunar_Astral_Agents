@@ -1,0 +1,421 @@
+/* ============================================================
+ *  星月智能 · 安卓端 — 消息线程适配层
+ *
+ *  基础形态来自 /assets/styles/message-thread.css（与桌面端共用同一份），
+ *  这里只做安卓端的尺寸、分组、触控与日期分隔补充；
+ *  消息内容块（图片 / 视频 / 语音 / 文件 / 音乐 / B 站卡）全部复用
+ *  /assets/styles/message-view.css，不在此重写。
+ * ============================================================ */
+
+.thread-list {
+	--shared-image-max-height: 300px;
+	--a-avatar: 36px;
+	--a-gap: 10px;
+	--a-indent: calc(var(--a-avatar) + var(--a-gap));
+}
+
+/* ===== 消息行：更紧凑的触屏节奏 ===== */
+.thread-list .message {
+	gap: var(--a-gap);
+	padding: 3px 0;
+	align-items: flex-start;
+	animation: messageIn 0.18s var(--qq-ease);
+	/* 纵向滚动交给浏览器，横向留给「右滑引用」 */
+	touch-action: pan-y;
+}
+
+.thread-list .message.is-grouped {
+	padding-top: 1px;
+}
+
+.thread-list .msg-avatar {
+	width: var(--a-avatar);
+	height: var(--a-avatar);
+	margin-top: 1px;
+	border: 1px solid var(--qq-line);
+	background: var(--qq-bg-field);
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.thread-list .message.is-grouped .msg-avatar {
+	display: none;
+}
+
+.thread-list .message-main {
+	max-width: calc(100% - var(--a-indent));
+	gap: 3px;
+}
+
+.thread-list .message.is-grouped .message-main {
+	margin-left: var(--a-indent);
+}
+
+.thread-list .message.user-message.is-grouped .message-main {
+	margin-right: var(--a-indent);
+}
+
+.thread-list .user-message {
+	flex-direction: row-reverse;
+}
+
+.thread-list .message-header {
+	gap: 5px;
+	padding: 0 2px;
+	font-size: 11px;
+}
+
+.thread-list .header-name {
+	font-size: 11.5px;
+}
+
+.thread-list .header-time {
+	font-size: 11px;
+}
+
+.thread-list .header-source {
+	font-size: 9.5px;
+	padding: 0 6px;
+}
+
+/* ===== 气泡：单层、圆角与分组折角 ===== */
+.thread-list .message-bubble {
+	padding: 8px 11px;
+	border-radius: 12px;
+	font-size: 14px;
+	line-height: 1.6;
+	transition: transform 0.14s var(--qq-ease), box-shadow var(--qq-dur) var(--qq-ease);
+}
+
+.thread-list .message.is-grouped .message-bubble {
+	border-top-left-radius: 6px;
+	border-top-right-radius: 6px;
+}
+
+.thread-list .message.user-message .message-bubble {
+	background: var(--qq-bubble-self);
+	color: var(--qq-bubble-self-fg);
+	border-color: transparent;
+}
+
+.thread-list .message.user-message.is-grouped .message-bubble {
+	border-top-right-radius: 6px;
+}
+
+/* 触屏没有 hover：按下时轻微内缩，给出可长按的暗示 */
+.thread-list .message.is-pressing .message-bubble {
+	transform: scale(0.986);
+	box-shadow: 0 0 0 2px var(--qq-accent-line);
+}
+
+/* 整表重排（翻页 / 搜索定位）时关掉入场动画，避免一屏几十条同时淡入 */
+.thread-list.is-restoring .message {
+	animation: none;
+}
+
+/* 长按与系统文本选择互斥：气泡默认不可选，长按只出操作面板；
+   需要局部复制时由操作面板的「选择文本」为单条气泡临时放开。 */
+.thread-list .message-bubble {
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+}
+
+.thread-list .message-bubble.is-selectable {
+	-webkit-user-select: text;
+	user-select: text;
+	-webkit-touch-callout: default;
+}
+
+.thread-list .message.is-flashing .message-bubble {
+	animation: messageFlash 1.2s var(--qq-ease);
+}
+
+@keyframes messageFlash {
+	0%, 100% { box-shadow: var(--qq-shadow-1); }
+	18% { box-shadow: 0 0 0 3px var(--qq-accent-line); }
+}
+
+/* ===== 时间与日期 ===== */
+/* 日期分隔正常随消息流滚动；顶部只保留一个浮动的当前日期胶囊。 */
+.thread-date {
+	position: static;
+	z-index: 1;
+	display: flex;
+	justify-content: center;
+	padding: 6px 0 8px;
+	pointer-events: none;
+}
+
+.thread-date-badge {
+	position: sticky;
+	top: 0;
+	z-index: 4;
+	display: flex;
+	align-items: flex-start;
+	justify-content: center;
+	height: 0;
+	pointer-events: none;
+}
+
+.thread-date-badge span {
+	flex: none;
+	transform: translateY(6px);
+	padding: 3px 10px;
+	border-radius: var(--qq-r-pill);
+	background: color-mix(in srgb, var(--qq-bg-panel) 82%, transparent);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	line-height: 1.5;
+	box-shadow: var(--qq-shadow-1);
+	backdrop-filter: blur(8px);
+}
+
+.thread-date span {
+	padding: 3px 10px;
+	border-radius: var(--qq-r-pill);
+	background: color-mix(in srgb, var(--qq-bg-panel) 82%, transparent);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	line-height: 1.5;
+	box-shadow: var(--qq-shadow-1);
+	backdrop-filter: blur(8px);
+}
+
+/* ===== 引用块：可点回原消息 ===== */
+.thread-list .message-quote-item {
+	width: 100%;
+	padding: 3px 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.thread-list .message-quote-item:active {
+	opacity: 0.65;
+}
+
+.thread-list .message-quote-sender {
+	max-width: 40%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ===== 附件与媒体：安卓端宽度约束 ===== */
+.thread-list .message-audio-player {
+	width: min(100%, 260px);
+	height: 36px;
+}
+
+.thread-list .image-grid {
+	gap: 6px;
+	margin: 2px 0;
+}
+
+.thread-list .labeled-image-container {
+	max-width: 100%;
+}
+
+.thread-list .labeled-image-container img {
+	max-width: min(100%, 300px);
+}
+
+.thread-list .video-container {
+	width: min(100%, 300px);
+}
+
+.thread-list .file-attachment {
+	max-width: 100%;
+}
+
+.thread-list .bili-card {
+	width: min(100%, 320px);
+}
+
+.thread-list .voice-transcript-text {
+	font-size: 13px;
+}
+
+.thread-list .audio-replay-btn {
+	margin-top: 4px;
+}
+
+/* 用户气泡里的引用底色与桌面端一致，但触屏下更淡 */
+.thread-list .user-message .message-quote {
+	background: rgba(255, 255, 255, 0.18);
+}
+
+/* ===== Markdown 里的表格在窄屏可横向滚动 ===== */
+.thread-list .markdown-content table {
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+	-webkit-overflow-scrolling: touch;
+}
+
+.thread-list .markdown-content pre {
+	max-width: 100%;
+}
+
+/* ===== 发送状态 ===== */
+.thread-list .message-status {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 2px;
+	font-size: 11px;
+	color: var(--qq-text-3);
+}
+
+.thread-list .user-message .message-status {
+	justify-content: flex-end;
+}
+
+.thread-list .message-status.is-failed {
+	color: var(--qq-danger);
+}
+
+.thread-list .message-retry {
+	padding: 0 2px;
+	border: 0;
+	background: none;
+	color: var(--qq-accent);
+	font: inherit;
+}
+
+.thread-list .message-status .fa-spinner {
+	font-size: 10px;
+}
+
+/* ===== 资源文档入口 ===== */
+.message-doc-ref {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	margin-top: 4px;
+	padding: 6px 10px;
+	border: 1px solid var(--qq-accent-line);
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+}
+
+.message-doc-ref span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* ===== 系统提示 ===== */
+.message-system {
+	justify-content: center;
+	padding: 5px 0;
+}
+
+.message-system .system-chip {
+	padding: 3px 10px;
+	border-radius: var(--qq-r-pill);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	line-height: 1.5;
+}
+
+/* ===== 空态与骨架 ===== */
+.thread-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+	padding: 64px 24px;
+	color: var(--qq-text-3);
+	text-align: center;
+}
+
+.thread-empty i {
+	font-size: 30px;
+	opacity: 0.55;
+}
+
+.thread-empty p {
+	margin: 0;
+	font-size: 13px;
+}
+
+.thread-empty small {
+	font-size: 11px;
+	opacity: 0.75;
+}
+
+.thread-skeleton {
+	padding: 16px 4px;
+}
+
+.thread-skeleton[hidden] {
+	display: none;
+}
+
+.sk-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--a-gap);
+	padding: 7px 0;
+}
+
+.sk-row.is-self {
+	flex-direction: row-reverse;
+}
+
+.sk-avatar {
+	width: var(--a-avatar);
+	height: var(--a-avatar);
+	border-radius: 50%;
+	flex-shrink: 0;
+	background: linear-gradient(100deg, var(--qq-bg-field) 20%, var(--qq-bg-hover) 40%, var(--qq-bg-field) 60%);
+	background-size: 220% 100%;
+	animation: skShimmer 1.3s linear infinite;
+}
+
+.sk-bubble {
+	width: 58%;
+	height: 42px;
+	border-radius: 12px;
+	background: linear-gradient(100deg, var(--qq-bg-field) 20%, var(--qq-bg-hover) 40%, var(--qq-bg-field) 60%);
+	background-size: 220% 100%;
+	animation: skShimmer 1.3s linear infinite;
+}
+
+.sk-bubble.short {
+	width: 36%;
+	height: 32px;
+}
+
+.sk-row.is-self .sk-bubble {
+	background: linear-gradient(100deg, var(--qq-accent-soft) 20%, var(--qq-accent-soft-2) 40%, var(--qq-accent-soft) 60%);
+	background-size: 220% 100%;
+}
+
+@keyframes skShimmer {
+	from { background-position: 120% 0; }
+	to { background-position: -60% 0; }
+}
+
+/* ===== 深色模式下头像描边减淡 ===== */
+@media (prefers-color-scheme: dark) {
+	.thread-list .msg-avatar {
+		border-color: transparent;
+	}
+
+	.thread-date span,
+	.thread-date-badge span {
+		background: rgba(28, 30, 34, 0.82);
+	}
+}

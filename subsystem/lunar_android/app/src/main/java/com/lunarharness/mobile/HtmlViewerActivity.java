@@ -140,7 +140,7 @@ public final class HtmlViewerActivity extends Activity {
         String value = raw == null ? "" : raw.trim();
         if (value.isEmpty() || value.startsWith("file:")) return null;
         LocalGateway gateway = LocalGateway.ensure(this);
-        String absolute = MessageAdapter.resolveMediaUrl(value);
+        String absolute = MediaUrls.resolve(value);
         if (absolute.startsWith("http://") || absolute.startsWith("https://")) return absolute;
         String target = gateway.url(absolute);
         if (target == null) {

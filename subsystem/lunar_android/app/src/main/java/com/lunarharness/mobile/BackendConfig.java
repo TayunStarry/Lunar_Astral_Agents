@@ -21,6 +21,7 @@ final class BackendConfig {
     private static final String KEY_BACKEND = "backend_url";
     private static final String KEY_RELAY = "relay_url";
     private static final String KEY_RELAY_KEY = "relay_key";
+    private static final String KEY_REMOTE = "remote_enabled";
     private static final int DEFAULT_PORT = 36789;
     private static final String RELAY_PATH = "/relay/ws";
 
@@ -62,9 +63,22 @@ final class BackendConfig {
         prefs.edit().putString(KEY_RELAY_KEY, raw == null ? "" : raw.trim()).apply();
     }
 
-    /** 远程桥接地址与身份密钥都已配置时启用远程桥接。 */
+    /** 用户是否勾选了远程桥接；旧配置没有这个键时按已配置处理。 */
+    static boolean getRemote(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs.getBoolean(KEY_REMOTE, true);
+    }
+
+    static void setRemote(Context context, boolean enabled) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        prefs.edit().putBoolean(KEY_REMOTE, enabled).apply();
+    }
+
+    /** 远程桥接开关打开，且地址与身份密钥都已配置时启用。 */
     static boolean remoteEnabled(Context context) {
-        return !getRelay(context).isEmpty() && !getRelayKey(context).isEmpty();
+        return getRemote(context)
+                && !getRelay(context).isEmpty()
+                && !getRelayKey(context).isEmpty();
     }
 
     /** 规范化用户输入；无法解析出主机时返回空串。 */
