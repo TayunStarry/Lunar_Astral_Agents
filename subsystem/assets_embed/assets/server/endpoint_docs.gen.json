@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1209.0944",
+    "version": "26.1212.2359",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -15,7 +15,8 @@
     "url": "/api-docs?format=html"
   },
   "x-generated-from": [
-    "variable.go"
+    "variable.go",
+    "routes.go"
   ],
   "paths": {
     "/": {
@@ -29,12 +30,25 @@
         }
       }
     },
+    "/agent/": {
+      "get": {
+        "summary": "未知的 /agent/* 路径（JSON 404：error.type=invalid_request_error，code=unknown_url）",
+        "description": "未知的 /agent/* 路径（JSON 404：error.type=invalid_request_error，code=unknown_url）",
+        "operationId": "httpapi.APINotFoundHandler",
+        "x-handler": "httpapi.APINotFoundHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/agent/audio/alignments": {
       "post": {
         "summary": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
         "description": "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）",
-        "operationId": "selenodeapi.AlignmentsHandler",
-        "x-handler": "selenodeapi.AlignmentsHandler",
+        "operationId": "httpapi.AlignmentsHandler",
+        "x-handler": "httpapi.AlignmentsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -46,8 +60,8 @@
       "post": {
         "summary": "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）",
         "description": "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）",
-        "operationId": "selenodeapi.SeparationsHandler",
-        "x-handler": "selenodeapi.SeparationsHandler",
+        "operationId": "httpapi.SeparationsHandler",
+        "x-handler": "httpapi.SeparationsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -57,10 +71,10 @@
     },
     "/agent/audio/transcriptions": {
       "post": {
-        "summary": "语音转写（JSON：audio_b64/format/model）",
-        "description": "语音转写（JSON：audio_b64/format/model）",
-        "operationId": "selenodeapi.TranscriptionsHandler",
-        "x-handler": "selenodeapi.TranscriptionsHandler",
+        "summary": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio）",
+        "description": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio）",
+        "operationId": "httpapi.TranscriptionsHandler",
+        "x-handler": "httpapi.TranscriptionsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -70,10 +84,23 @@
     },
     "/agent/chat/completions": {
       "post": {
-        "summary": "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）",
-        "description": "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）",
-        "operationId": "selenodeapi.ChatHandler",
-        "x-handler": "selenodeapi.ChatHandler",
+        "summary": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 primary_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
+        "description": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 primary_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
+        "operationId": "httpapi.ChatHandler",
+        "x-handler": "httpapi.ChatHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/completions": {
+      "post": {
+        "summary": "文本补全（OpenAI completions 兼容层：prompt 作为一条 user 消息走聊天模板，正文回 choices[].text；echo / suffix / best_of>1 / prompt 数组与 token 数组明确 400，thinking 缺省关闭）",
+        "description": "文本补全（OpenAI completions 兼容层：prompt 作为一条 user 消息走聊天模板，正文回 choices[].text；echo / suffix / best_of>1 / prompt 数组与 token 数组明确 400，thinking 缺省关闭）",
+        "operationId": "httpapi.CompletionsHandler",
+        "x-handler": "httpapi.CompletionsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -83,10 +110,10 @@
     },
     "/agent/embeddings": {
       "post": {
-        "summary": "外部文本嵌入（非流式；模型名固定 text_embedding）",
-        "description": "外部文本嵌入（非流式；模型名固定 text_embedding）",
-        "operationId": "selenodeapi.EmbeddingHandler",
-        "x-handler": "selenodeapi.EmbeddingHandler",
+        "summary": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding）",
+        "description": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding）",
+        "operationId": "httpapi.EmbeddingHandler",
+        "x-handler": "httpapi.EmbeddingHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -98,8 +125,21 @@
       "post": {
         "summary": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
         "description": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
-        "operationId": "selenodeapi.ImagesHandler",
-        "x-handler": "selenodeapi.ImagesHandler",
+        "operationId": "httpapi.ImagesHandler",
+        "x-handler": "httpapi.ImagesHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/kv/caches": {
+      "get": {
+        "summary": "HTTP 面 KV 缓存凭据观测（句柄数 / 覆盖 token / 命中次数），POST 释放单个或全部",
+        "description": "HTTP 面 KV 缓存凭据观测（句柄数 / 覆盖 token / 命中次数），POST 释放单个或全部",
+        "operationId": "httpapi.KVCachesHandler",
+        "x-handler": "httpapi.KVCachesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -109,10 +149,23 @@
     },
     "/agent/models": {
       "get": {
-        "summary": "统一推理引擎模型清单与槽位状态",
-        "description": "统一推理引擎模型清单与槽位状态",
-        "operationId": "selenodeapi.ModelsHandler",
-        "x-handler": "selenodeapi.ModelsHandler",
+        "summary": "模型清单（OpenAI v1 list 形状 object:list + data[{id,object,created,owned_by}]，每条附 kind/slot/backend，顶层附 enabled/slots）",
+        "description": "模型清单（OpenAI v1 list 形状 object:list + data[{id,object,created,owned_by}]，每条附 kind/slot/backend，顶层附 enabled/slots）",
+        "operationId": "httpapi.ModelsHandler",
+        "x-handler": "httpapi.ModelsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/models/": {
+      "get": {
+        "summary": "单个模型检索（OpenAI v1 retrieve：/agent/models/{id}；未知 id 回 404 model_not_found，空 id 退化成清单）",
+        "description": "单个模型检索（OpenAI v1 retrieve：/agent/models/{id}；未知 id 回 404 model_not_found，空 id 退化成清单）",
+        "operationId": "httpapi.ModelRetrieveHandler",
+        "x-handler": "httpapi.ModelRetrieveHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -124,8 +177,8 @@
       "post": {
         "summary": "显式加载模型（body: model）",
         "description": "显式加载模型（body: model）",
-        "operationId": "selenodeapi.ModelActionHandler",
-        "x-handler": "selenodeapi.ModelActionHandler",
+        "operationId": "httpapi.ModelActionHandler",
+        "x-handler": "httpapi.ModelActionHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -137,8 +190,8 @@
       "post": {
         "summary": "显式卸载模型（body: model）",
         "description": "显式卸载模型（body: model）",
-        "operationId": "selenodeapi.ModelActionHandler",
-        "x-handler": "selenodeapi.ModelActionHandler",
+        "operationId": "httpapi.ModelActionHandler",
+        "x-handler": "httpapi.ModelActionHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -150,8 +203,8 @@
       "post": {
         "summary": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
         "description": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
-        "operationId": "selenodeapi.MusicHandler",
-        "x-handler": "selenodeapi.MusicHandler",
+        "operationId": "httpapi.MusicHandler",
+        "x-handler": "httpapi.MusicHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -163,8 +216,8 @@
       "get": {
         "summary": "统一推理引擎运行状态",
         "description": "统一推理引擎运行状态",
-        "operationId": "selenodeapi.StatusHandler",
-        "x-handler": "selenodeapi.StatusHandler",
+        "operationId": "httpapi.StatusHandler",
+        "x-handler": "httpapi.StatusHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -349,8 +402,8 @@
     },
     "/background": {
       "get": {
-        "summary": "随机背景图片（内嵌 assets/background 图库）",
-        "description": "随机背景图片（内嵌 assets/background 图库）",
+        "summary": "随机背景图片（内嵌 frontend/background 图库）",
+        "description": "随机背景图片（内嵌 frontend/background 图库）",
         "operationId": "file.RandomBackgroundHandler",
         "x-handler": "file.RandomBackgroundHandler",
         "responses": {
@@ -539,8 +592,8 @@
     },
     "/chat/history": {
       "get": {
-        "summary": "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）",
-        "description": "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）",
+        "summary": "聊天历史游标拉取（since 为客户端本地最新时间戳，只返回不早于它的记录；before 为向上翻页游标，只返回严格早于它的记录；两者互斥，最多 limit 条）",
+        "description": "聊天历史游标拉取（since 为客户端本地最新时间戳，只返回不早于它的记录；before 为向上翻页游标，只返回严格早于它的记录；两者互斥，最多 limit 条）",
         "operationId": "file.ChatHistoryHandler",
         "x-handler": "file.ChatHistoryHandler",
         "responses": {
