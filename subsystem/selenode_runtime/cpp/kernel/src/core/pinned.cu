@@ -1508,6 +1508,7 @@ LoadStats load_experts_ranges(const std::string& path, uint8_t* dst, const std::
 LoadStats load_experts_ranges(const std::string& path, uint8_t* dst, const std::vector<uint64_t>& layer_off,
                               const std::vector<uint64_t>& layer_bytes, int threads, uint64_t chunk,
                               const std::atomic<int>* ready, const PadMap* pad, bool drop_behind) {
+    (void) drop_behind;  // consumed by the Linux I/O path; other platforms use the same entry point
     LoadStats st;
     const uint64_t layers = (uint64_t) layer_off.size();
     st.layers = layers;

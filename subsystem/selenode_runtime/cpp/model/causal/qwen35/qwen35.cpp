@@ -3,7 +3,8 @@
 #include "foundation/gguf_file.h"
 #include "foundation/graph.h"
 #include "foundation/mask.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_stats.h"
+#include "kvstore/kv_store.h"
 #include "model/runtime_types.h"
 #include "model/sampling.h"
 #include "operator/ops.h"
@@ -34,13 +35,6 @@ constexpr int kMaxGraphNodes = 32768;
 
 // 快照恢复要整段拷贝 KV 与循环状态，前缀太短不如直接 prefill。
 constexpr size_t kSnapshotMinPrefix = 64;
-
-// 混合架构（DeltaNet 循环状态）不能只复用一段公共前缀：循环状态只能整段
-// 前进、不能回退，因此只接受「快照确实是请求前缀」的复用。
-bool is_prefix(const std::vector<int32_t>& prefix, const std::vector<int32_t>& full) {
-    return prefix.size() <= full.size() &&
-           std::equal(prefix.begin(), prefix.end(), full.begin());
-}
 
 int32_t argmax_id(const std::vector<float>& values) {
     int32_t best = 0;
@@ -113,17 +107,13 @@ Context& Qwen35Model::work_context(size_t work_bytes, bool no_alloc) {
 }
 
 void Qwen35Model::unload() {
-    park_snapshots();
-    if (!fingerprint_.empty() && snapshots_.enabled()) {
-        kv_snapshot_registry().put(fingerprint_, std::move(snapshots_));
-        snapshots_ = KvSnapshotCache{};
-    }
-    fingerprint_.clear();
-    session_key_.clear();
-    session_tokens_.clear();
-    session_media_ = 0;
-    session_valid_ = false;
+    // 快照只活在全局仓库里：卸载只清本轮的落盘意图，仓库条目原地保留。
+    snap_key_.clear();
+    snap_tokens_.clear();
+    snap_media_ = 0;
+    snap_priority_ = 0;
 
+    fingerprint_.clear();
     tokenizer_.reset();
     chat_template_.reset();
     chat_template_error_.clear();
@@ -148,16 +138,12 @@ void Qwen35Model::unload() {
     folded_weights_.clear();
     token_embd_folded_ = false;
     state_buf_ = Buffer();
-    host_state_buf_ = Buffer();
     weights_buf_ = Buffer();
-    host_weights_buf_ = Buffer();
     state_ctx_.reset();
-    host_state_ctx_.reset();
     kv_bytes_ = 0;
     kv_k_type_ = DType::F16;
     kv_v_type_ = DType::F16;
     weights_.reset();
-    host_weights_.reset();
     work_.reset();
     mtp_work_.reset();
     gpu_.reset();
@@ -166,7 +152,6 @@ void Qwen35Model::unload() {
     cfg_ = Qwen35Config{};
     cfg_.eos_token = -1;
     meta_prefix_ = "qwen35";
-    gpu_layers_ = 0;
 }
 
 channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
@@ -179,8 +164,8 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     }
 
     const std::string arch = file->kv_str("general.architecture");
-    if (arch != "qwen35" && arch != "qwen35moe") {
-        return error(channel::StatusCode::Unsupported, "只支持 qwen35/qwen35moe 架构，实际: " + arch);
+    if (arch != "qwen35") {
+        return error(channel::StatusCode::Unsupported, "只支持 qwen35 架构，实际: " + arch);
     }
     meta_prefix_ = arch;
     const auto meta = [&](const char* key, uint32_t def) {
@@ -213,20 +198,6 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     cfg_.ssm_dt_rank = static_cast<int>(meta("ssm.time_step_rank", 0));
     cfg_.ssm_group = static_cast<int>(meta("ssm.group_count", 0));
     cfg_.full_attention_interval = static_cast<int>(meta("full_attention_interval", 4));
-
-    if (arch == "qwen35moe") {
-        cfg_.has_moe = true;
-        cfg_.n_expert = static_cast<int>(meta("expert_count", 0));
-        cfg_.n_expert_used = static_cast<int>(meta("expert_used_count", 0));
-        cfg_.n_ff_exp = static_cast<int>(meta("expert_feed_forward_length", 0));
-        cfg_.n_ff_shexp = static_cast<int>(meta("expert_shared_feed_forward_length", 0));
-        if (cfg_.n_expert <= 0 || cfg_.n_expert_used <= 0 || cfg_.n_ff_exp <= 0) {
-            return error(channel::StatusCode::Internal, "qwen35moe 专家超参数不完整");
-        }
-        if (cfg_.n_expert_used > cfg_.n_expert) {
-            return error(channel::StatusCode::Internal, "expert_used_count 大于 expert_count");
-        }
-    }
 
     if (cfg_.n_layer_all <= 0 || cfg_.n_embd <= 0 || cfg_.n_head <= 0 || cfg_.n_head_kv <= 0 ||
         cfg_.head_dim <= 0) {
@@ -318,15 +289,6 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
                       static_cast<unsigned long long>(std::hash<std::string>{}(key)));
         fingerprint_ = buf;
     }
-    snapshots_ = KvSnapshotCache{};
-    snapshots_.configure(static_cast<int64_t>(config.kv_prefix_cache_mb) * 1024 * 1024);
-    if (snapshots_.enabled()) {
-        KvSnapshotCache parked;
-        if (kv_snapshot_registry().take(fingerprint_, &parked)) {
-            snapshots_ = std::move(parked);
-            snapshots_.configure(static_cast<int64_t>(config.kv_prefix_cache_mb) * 1024 * 1024);
-        }
-    }
 
     // 后端选择：auto 优先 CUDA，不可用时回落 CPU；cuda 为强约束。
     backend_name_ = config.backend.empty() ? "cpu" : config.backend;
@@ -355,12 +317,6 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
 
     const bool use_gpu = backend_name_ != "cpu";
 
-    // MoE 整层放置：前置层（注意力 + 专家）进显存，其余层整体下沉主机内存。
-    // 这是 12GB 单卡装载 18GB 模型的唯一可行切法；专家级混排在调度器里会按层反复
-    // GPU↔CPU 切换，实测比整层下沉慢一个数量级。
-    gpu_layers_ = use_gpu ? std::clamp(config.n_gpu_layers, 0, cfg_.n_layer_all) : 0;
-    const bool split_weights = use_gpu && cfg_.has_moe && gpu_layers_ < cfg_.n_layer_all;
-
     // 权重：GPU 只建元数据；CPU 把整份权重读入主机内存池。
     size_t weight_data_bytes = 0;
     for (const auto& info : file->tensors()) {
@@ -370,9 +326,6 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     const size_t weight_ctx_bytes =
         use_gpu ? (64ull << 20) + file->tensors().size() * 512 : weight_data_bytes;
     weights_ = std::make_unique<Context>(weight_ctx_bytes, use_gpu);
-    if (split_weights) {
-        host_weights_ = std::make_unique<Context>(weight_ctx_bytes, true);
-    }
 
     struct PendingUpload {
         sn_tensor* tensor = nullptr;
@@ -383,7 +336,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
 
     std::string missing;
     std::string bad_type;
-    auto bind = [&](const std::string& name, bool host = false) -> Tensor {
+    auto bind = [&](const std::string& name) -> Tensor {
         if (!missing.empty() || !bad_type.empty()) {
             return Tensor();
         }
@@ -396,8 +349,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
             bad_type = "张量 " + name + " 的权重类型不受支持: " + dtype_name(info->type);
             return Tensor();
         }
-        Context& target = host ? *host_weights_ : *weights_;
-        Tensor t = target.create_raw(info->type, info->n_dims, info->ne, name.c_str());
+        Tensor t = weights_->create_raw(info->type, info->n_dims, info->ne, name.c_str());
         if (!t.valid()) {
             missing = name;
             return Tensor();
@@ -422,73 +374,49 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     for (int i = 0; i < cfg_.n_layers && missing.empty() && bad_type.empty(); ++i) {
         Layer& layer = layers_[static_cast<size_t>(i)];
         layer.recurrent = ((i + 1) % cfg_.full_attention_interval != 0);
-        const bool host = split_weights && i >= gpu_layers_;
-        layer.attn_norm = bind(layer_name(i, "attn_norm.weight"), host);
-        layer.attn_post_norm = bind(layer_name(i, "post_attention_norm.weight"), host);
-        if (cfg_.has_moe) {
-            layer.ffn_gate_inp = bind(layer_name(i, "ffn_gate_inp.weight"), host);
-            layer.ffn_gate_inp_shexp = bind(layer_name(i, "ffn_gate_inp_shexp.weight"), host);
-            layer.ffn_gate_exps = bind(layer_name(i, "ffn_gate_exps.weight"), host);
-            layer.ffn_up_exps = bind(layer_name(i, "ffn_up_exps.weight"), host);
-            layer.ffn_down_exps = bind(layer_name(i, "ffn_down_exps.weight"), host);
-            layer.ffn_gate_shexp = bind(layer_name(i, "ffn_gate_shexp.weight"), host);
-            layer.ffn_up_shexp = bind(layer_name(i, "ffn_up_shexp.weight"), host);
-            layer.ffn_down_shexp = bind(layer_name(i, "ffn_down_shexp.weight"), host);
-        } else {
-            layer.ffn_gate = bind(layer_name(i, "ffn_gate.weight"), host);
-            layer.ffn_up = bind(layer_name(i, "ffn_up.weight"), host);
-            layer.ffn_down = bind(layer_name(i, "ffn_down.weight"), host);
-        }
+        layer.attn_norm = bind(layer_name(i, "attn_norm.weight"));
+        layer.attn_post_norm = bind(layer_name(i, "post_attention_norm.weight"));
+        layer.ffn_gate = bind(layer_name(i, "ffn_gate.weight"));
+        layer.ffn_up = bind(layer_name(i, "ffn_up.weight"));
+        layer.ffn_down = bind(layer_name(i, "ffn_down.weight"));
         if (layer.recurrent) {
-            layer.attn_qkv = bind(layer_name(i, "attn_qkv.weight"), host);
-            layer.attn_gate = bind(layer_name(i, "attn_gate.weight"), host);
-            layer.ssm_conv1d = bind(layer_name(i, "ssm_conv1d.weight"), host);
-            layer.ssm_dt = bind(layer_name(i, "ssm_dt.bias"), host);
-            layer.ssm_a = bind(layer_name(i, "ssm_a"), host);
-            layer.ssm_alpha = bind(layer_name(i, "ssm_alpha.weight"), host);
-            layer.ssm_beta = bind(layer_name(i, "ssm_beta.weight"), host);
-            layer.ssm_norm = bind(layer_name(i, "ssm_norm.weight"), host);
-            layer.ssm_out = bind(layer_name(i, "ssm_out.weight"), host);
+            layer.attn_qkv = bind(layer_name(i, "attn_qkv.weight"));
+            layer.attn_gate = bind(layer_name(i, "attn_gate.weight"));
+            layer.ssm_conv1d = bind(layer_name(i, "ssm_conv1d.weight"));
+            layer.ssm_dt = bind(layer_name(i, "ssm_dt.bias"));
+            layer.ssm_a = bind(layer_name(i, "ssm_a"));
+            layer.ssm_alpha = bind(layer_name(i, "ssm_alpha.weight"));
+            layer.ssm_beta = bind(layer_name(i, "ssm_beta.weight"));
+            layer.ssm_norm = bind(layer_name(i, "ssm_norm.weight"));
+            layer.ssm_out = bind(layer_name(i, "ssm_out.weight"));
         } else {
-            layer.attn_q = bind(layer_name(i, "attn_q.weight"), host);
-            layer.attn_k = bind(layer_name(i, "attn_k.weight"), host);
-            layer.attn_v = bind(layer_name(i, "attn_v.weight"), host);
-            layer.attn_output = bind(layer_name(i, "attn_output.weight"), host);
-            layer.q_norm = bind(layer_name(i, "attn_q_norm.weight"), host);
-            layer.k_norm = bind(layer_name(i, "attn_k_norm.weight"), host);
+            layer.attn_q = bind(layer_name(i, "attn_q.weight"));
+            layer.attn_k = bind(layer_name(i, "attn_k.weight"));
+            layer.attn_v = bind(layer_name(i, "attn_v.weight"));
+            layer.attn_output = bind(layer_name(i, "attn_output.weight"));
+            layer.q_norm = bind(layer_name(i, "attn_q_norm.weight"));
+            layer.k_norm = bind(layer_name(i, "attn_k_norm.weight"));
         }
     }
     if (cfg_.has_mtp && missing.empty()) {
         Layer& layer = layers_[static_cast<size_t>(cfg_.n_layers)];
         layer.recurrent = false;
         const int il = cfg_.n_layers;
-        const bool host = split_weights && il >= gpu_layers_;
-        layer.attn_norm = bind(layer_name(il, "attn_norm.weight"), host);
-        layer.attn_post_norm = bind(layer_name(il, "post_attention_norm.weight"), host);
-        layer.attn_q = bind(layer_name(il, "attn_q.weight"), host);
-        layer.attn_k = bind(layer_name(il, "attn_k.weight"), host);
-        layer.attn_v = bind(layer_name(il, "attn_v.weight"), host);
-        layer.attn_output = bind(layer_name(il, "attn_output.weight"), host);
-        layer.q_norm = bind(layer_name(il, "attn_q_norm.weight"), host);
-        layer.k_norm = bind(layer_name(il, "attn_k_norm.weight"), host);
-        if (cfg_.has_moe) {
-            layer.ffn_gate_inp = bind(layer_name(il, "ffn_gate_inp.weight"), host);
-            layer.ffn_gate_inp_shexp = bind(layer_name(il, "ffn_gate_inp_shexp.weight"), host);
-            layer.ffn_gate_exps = bind(layer_name(il, "ffn_gate_exps.weight"), host);
-            layer.ffn_up_exps = bind(layer_name(il, "ffn_up_exps.weight"), host);
-            layer.ffn_down_exps = bind(layer_name(il, "ffn_down_exps.weight"), host);
-            layer.ffn_gate_shexp = bind(layer_name(il, "ffn_gate_shexp.weight"), host);
-            layer.ffn_up_shexp = bind(layer_name(il, "ffn_up_shexp.weight"), host);
-            layer.ffn_down_shexp = bind(layer_name(il, "ffn_down_shexp.weight"), host);
-        } else {
-            layer.ffn_gate = bind(layer_name(il, "ffn_gate.weight"), host);
-            layer.ffn_up = bind(layer_name(il, "ffn_up.weight"), host);
-            layer.ffn_down = bind(layer_name(il, "ffn_down.weight"), host);
-        }
-        layer.nextn_eh_proj = bind(layer_name(il, "nextn.eh_proj.weight"), host);
-        layer.nextn_enorm = bind(layer_name(il, "nextn.enorm.weight"), host);
-        layer.nextn_hnorm = bind(layer_name(il, "nextn.hnorm.weight"), host);
-        layer.nextn_shared_head_norm = bind(layer_name(il, "nextn.shared_head_norm.weight"), host);
+        layer.attn_norm = bind(layer_name(il, "attn_norm.weight"));
+        layer.attn_post_norm = bind(layer_name(il, "post_attention_norm.weight"));
+        layer.attn_q = bind(layer_name(il, "attn_q.weight"));
+        layer.attn_k = bind(layer_name(il, "attn_k.weight"));
+        layer.attn_v = bind(layer_name(il, "attn_v.weight"));
+        layer.attn_output = bind(layer_name(il, "attn_output.weight"));
+        layer.q_norm = bind(layer_name(il, "attn_q_norm.weight"));
+        layer.k_norm = bind(layer_name(il, "attn_k_norm.weight"));
+        layer.ffn_gate = bind(layer_name(il, "ffn_gate.weight"));
+        layer.ffn_up = bind(layer_name(il, "ffn_up.weight"));
+        layer.ffn_down = bind(layer_name(il, "ffn_down.weight"));
+        layer.nextn_eh_proj = bind(layer_name(il, "nextn.eh_proj.weight"));
+        layer.nextn_enorm = bind(layer_name(il, "nextn.enorm.weight"));
+        layer.nextn_hnorm = bind(layer_name(il, "nextn.hnorm.weight"));
+        layer.nextn_shared_head_norm = bind(layer_name(il, "nextn.shared_head_norm.weight"));
     }
     if (!bad_type.empty()) {
         return error(channel::StatusCode::Unsupported, bad_type);
@@ -574,12 +502,6 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
             return error(channel::StatusCode::Backend, "权重显存分配失败");
         }
         weights_buf_.set_usage(SN_BACKEND_BUFFER_USAGE_WEIGHTS);
-        if (host_weights_) {
-            host_weights_buf_ = cpu_.alloc_tensors(*host_weights_);
-            if (!host_weights_buf_.valid()) {
-                return error(channel::StatusCode::Backend, "专家权重主机内存分配失败");
-            }
-        }
         for (const PendingUpload& item : pending) {
             Tensor(item.tensor).upload(item.data, 0, item.size);
         }
@@ -643,16 +565,13 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     state_data_bytes +=
         static_cast<size_t>(n_delta) *
         (conv_bytes + ssm_bytes + conv_bytes * static_cast<size_t>(kSpecMaxDraft + 2));
-    if (cfg_.has_mtp) {
+    if (mtp_active_) {
         // 投机解码的循环状态候选槽（K 份快照 + 回退用的第 0 份）。
         state_data_bytes +=
             static_cast<size_t>(n_delta) * ssm_bytes * static_cast<size_t>(kSpecMaxDraft + 1);
     }
     const size_t state_ctx_bytes = use_gpu ? (32ull << 20) : state_data_bytes;
     state_ctx_ = std::make_unique<Context>(state_ctx_bytes, use_gpu);
-    if (split_weights) {
-        host_state_ctx_ = std::make_unique<Context>(32ull << 20, true);
-    }
 
     k_caches_.resize(static_cast<size_t>(cfg_.n_layer_all));
     v_caches_.resize(static_cast<size_t>(cfg_.n_layer_all));
@@ -661,7 +580,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     spec_conv_.resize(static_cast<size_t>(cfg_.n_layer_all));
     spec_ssm_.resize(static_cast<size_t>(cfg_.n_layer_all));
     for (int i = 0; i < cfg_.n_layer_all; ++i) {
-        Context& sctx = (split_weights && i >= gpu_layers_) ? *host_state_ctx_ : *state_ctx_;
+        Context& sctx = *state_ctx_;
         if (layers_[static_cast<size_t>(i)].recurrent) {
             conv_states_[static_cast<size_t>(i)] =
                 sctx.create_1d(DType::F32, static_cast<int64_t>(cfg_.ssm_conv_kernel - 1) *
@@ -670,7 +589,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
                 sctx.create_1d(DType::F32, static_cast<int64_t>(cfg_.ssm_state) *
                                                  cfg_.ssm_state * cfg_.ssm_dt_rank,
                                 "ssm_state");
-            if (cfg_.has_mtp) {
+            if (mtp_active_) {
                 // 投机解码的候选槽：卷积要 j=0..T（T ≤ 草稿上限+1），循环状态要 s=0..T-1。
                 spec_conv_[static_cast<size_t>(i)] = sctx.create_1d(
                     DType::F32, static_cast<int64_t>(cfg_.ssm_conv_kernel - 1) * conv_dim() *
@@ -714,20 +633,11 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     };
 
     if (use_gpu) {
-        if (gpu_layers_ > 0) {
-            state_buf_ = gpu_.alloc_tensors(*state_ctx_);
-            if (!state_buf_.valid()) {
-                return error(channel::StatusCode::Backend, "状态显存分配失败");
-            }
-            state_buf_.clear();
+        state_buf_ = gpu_.alloc_tensors(*state_ctx_);
+        if (!state_buf_.valid()) {
+            return error(channel::StatusCode::Backend, "状态显存分配失败");
         }
-        if (host_state_ctx_) {
-            host_state_buf_ = cpu_.alloc_tensors(*host_state_ctx_);
-            if (!host_state_buf_.valid()) {
-                return error(channel::StatusCode::Backend, "状态主机内存分配失败");
-            }
-            host_state_buf_.clear();
-        }
+        state_buf_.clear();
 
         // 用最坏情况（一个 prefill 分块 + 满上下文 KV 视图）预留计算缓冲。
         Context measure(128ull << 20, /*no_alloc=*/true);
@@ -744,7 +654,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         if (!measure_graph.build(mex) || !sched_->reserve(measure_graph.raw())) {
             return error(channel::StatusCode::Backend, "CUDA 计算缓冲预留失败");
         }
-        if (cfg_.has_mtp) {
+        if (mtp_active_) {
             // 投机验证批次：T = 草稿上限 + 1，同时带状态快照与 MTP 层。
             const int spec_t = kSpecMaxDraft + 1;
             Context sctx_measure(128ull << 20, /*no_alloc=*/true);
@@ -756,12 +666,11 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
             SpecSnapshots sspec;
             sspec.ssm.resize(static_cast<size_t>(cfg_.n_layer_all));
             sspec.conv.resize(static_cast<size_t>(cfg_.n_layer_all));
-            std::vector<float> sprev(static_cast<size_t>(cfg_.n_embd), 0.0f);
             std::vector<MediaUpload> suploads;
             std::vector<Tensor> swrites;
             Tensor sfinal = build_forward(sctx_measure, stok, spos, smask, skv_idx, spec_t,
                                           cfg_.n_ctx, 1, nullptr, &suploads, &swrites, spec_t,
-                                          &sspec, sprev.data());
+                                          &sspec);
             swrites.push_back(sfinal);
             if (!sgraph.build(swrites) || !sched_->reserve(sgraph.raw())) {
                 return error(channel::StatusCode::Backend, "CUDA 投机缓冲预留失败");
@@ -1076,63 +985,12 @@ Tensor Qwen35Model::build_dense_ffn(Context& ctx, const Layer& layer, const Tens
     return op::matmul(ctx, layer.ffn_down, hd_down, (tag + "down").c_str());
 }
 
-Tensor Qwen35Model::build_moe_ffn(Context& ctx, const Layer& layer, const Tensor& x, int T, int il) {
-    const int64_t n_embd = cfg_.n_embd;
-    const int64_t n_expert = cfg_.n_expert;
-    const int64_t n_used = cfg_.n_expert_used;
-
-    // 路由：softmax(全专家 logits) → top-k → 归一化。
-    Tensor logits = op::matmul(ctx, layer.ffn_gate_inp, x, "moe_logits");  // [n_expert, T]
-    Tensor probs = op::softmax(ctx, logits, "moe_probs");
-    Tensor selected = op::top_k(ctx, probs, cfg_.n_expert_used, "moe_topk");  // [k, T]
-    Tensor probs3 = op::reshape_3d(ctx, probs, 1, n_expert, T, "moe_probs3");
-    Tensor weights = op::get_rows(ctx, probs3, selected, "moe_weights");  // [1, k, T]
-
-    Tensor w2 = op::reshape_2d(ctx, weights, n_used, T, "moe_weights2");  // [k, T]
-    Tensor wsum = op::sum_rows(ctx, w2, "moe_weights_sum");                // [1, T]
-    wsum = op::clamp(ctx, wsum, 6.103515625e-5f, std::numeric_limits<float>::infinity(),
-                     "moe_weights_sum_clamp");
-    w2 = op::div(ctx, w2, wsum, "moe_weights_norm");
-    weights = op::reshape_3d(ctx, w2, 1, n_used, T, "moe_weights3");
-
-    // 专家 GEMM：b 固定为 [n_embd, 1, T]，输出 [n_ff, k, T]。
-    Tensor cur = op::reshape_3d(ctx, x, n_embd, 1, T, "moe_cur");
-    Tensor up = op::mul_mat_id(ctx, layer.ffn_up_exps, cur, selected, "moe_up");
-    Tensor gate = op::mul_mat_id(ctx, layer.ffn_gate_exps, cur, selected, "moe_gate");
-    cur = op::mul(ctx, op::silu(ctx, gate, "moe_silu"), up, "moe_act");
-    Tensor experts = op::mul_mat_id(ctx, layer.ffn_down_exps, cur, selected, "moe_down");
-    experts = op::mul(ctx, experts, weights, "moe_weighted");  // [n_embd, k, T]
-
-    // 逐专家切片相加（与参考实现的聚合顺序一致）。
-    Tensor moe_out = op::view_2d(ctx, experts, n_embd, T, experts.nb(2), 0, "moe_exp0");
-    for (int64_t i = 1; i < n_used; ++i) {
-        Tensor part = op::view_2d(ctx, experts, n_embd, T, experts.nb(2),
-                                  static_cast<size_t>(i) * experts.nb(1), "moe_exp");
-        moe_out = op::add(ctx, moe_out, part, "moe_sum");
-    }
-
-    // 共享专家：dense FFN 输出再乘 sigmoid(x·gate_inp_shexp)。
-    if (layer.ffn_up_shexp.valid()) {
-        Tensor gate_name_t = layer.ffn_gate_shexp;
-        Tensor up_name_t = layer.ffn_up_shexp;
-        Tensor down_name_t = layer.ffn_down_shexp;
-        Tensor sh_gate = op::matmul(ctx, gate_name_t, x, "shexp_gate");
-        Tensor sh_up = op::matmul(ctx, up_name_t, x, "shexp_up");
-        Tensor sh_act = op::mul(ctx, op::silu(ctx, sh_gate, "shexp_silu"), sh_up, "shexp_act");
-        Tensor sh = op::matmul(ctx, down_name_t, sh_act, "shexp_down");
-        Tensor sh_gate_inp = op::matmul(ctx, layer.ffn_gate_inp_shexp, x, "shexp_gate_inp");
-        sh_gate_inp = op::sigmoid(ctx, sh_gate_inp, "shexp_gate_sigmoid");
-        moe_out = op::add(ctx, moe_out, op::mul(ctx, sh, sh_gate_inp, "shexp_gated"), "moe_out");
-    }
-    return moe_out;
-}
-
 Tensor Qwen35Model::build_forward(Context& ctx, const Tensor& tok, const Tensor& pos,
                                   const Tensor& mask, const Tensor& kv_idx, int T, int kv_total,
                                   int p0, const std::vector<MediaRows>* media,
                                   std::vector<MediaUpload>* uploads,
                                   std::vector<Tensor>* writes, int snapshots,
-                                  SpecSnapshots* spec, const float* mtp_prev_h,
+                                  SpecSnapshots* spec, const Tensor& mtp_seed,
                                   Tensor* pre_norm_hidden) {
     Tensor cur = op::get_rows(ctx, token_embd_, tok, "embd");
     cur = hadamard_inverse_embedding(ctx, cur, T);
@@ -1168,21 +1026,28 @@ Tensor Qwen35Model::build_forward(Context& ctx, const Tensor& tok, const Tensor&
         Tensor xn = op::mul(ctx, op::rms_norm(ctx, cur, cfg_.eps), layer.attn_post_norm,
                             "post_norm");
 
-        Tensor down = cfg_.has_moe ? build_moe_ffn(ctx, layer, xn, T, i)
-                                   : build_dense_ffn(ctx, layer, xn, T, i, "ffn");
+        Tensor down = build_dense_ffn(ctx, layer, xn, T, i, "ffn");
         cur = op::add(ctx, down, ffn_res, "ffn_res");
     }
 
     Tensor final = op::mul(ctx, op::rms_norm(ctx, cur, cfg_.eps), output_norm_, "output_norm");
-    if (pre_norm_hidden != nullptr && cfg_.has_mtp) {
+    if (pre_norm_hidden != nullptr && mtp_active_) {
         *pre_norm_hidden = final;
     }
 
     // 投机解码：MTP 层与主干在同一张图里跑，顺便刷新它自己的 KV 缓存。
-    // 与参考实现一致：位置 p 的 MTP 输入是 (h_p, token_p)，h_p 取本位置
-    // output_norm 之后的隐藏状态（MTP 自己会再做 hnorm），输出预测 p+1。
-    if (cfg_.has_mtp) {
-        build_mtp_block(ctx, final, tok, pos, mask, kv_idx, p0, T, kv_total, writes, nullptr,
+    // 位置 p 的 MTP 输入是 (h_{p-1}, token_p)：种子取上一位置的隐状态，token 取本位置，
+    // 输出预测 p+1。批内第 0 行用上一批最后一行的 h（mtp_seed），其余行用本批前一行。
+    if (mtp_active_) {
+        Tensor seed =
+            mtp_seed.valid() ? mtp_seed : ctx.create_2d(DType::F32, cfg_.n_embd, 1, "mtp_seed");
+        Tensor shifted = seed;
+        if (T > 1) {
+            Tensor rest =
+                op::view_2d(ctx, final, cfg_.n_embd, T - 1, final.nb(1), 0, "mtp_h_rest");
+            shifted = op::concat_tokens(ctx, seed, rest, "mtp_h_shifted");
+        }
+        build_mtp_block(ctx, shifted, tok, pos, mask, kv_idx, p0, T, kv_total, writes, nullptr,
                         false);
     }
     return final;
@@ -1213,8 +1078,7 @@ Tensor Qwen35Model::build_mtp_block(Context& ctx, const Tensor& h_prev, const Te
     Tensor ffn_res = cur;
     Tensor xn = op::mul(ctx, op::rms_norm(ctx, cur, cfg_.eps), layer.attn_post_norm,
                         "mtp_post_norm");
-    Tensor down = cfg_.has_moe ? build_moe_ffn(ctx, layer, xn, T, il)
-                               : build_dense_ffn(ctx, layer, xn, T, il, "mtp_ffn");
+    Tensor down = build_dense_ffn(ctx, layer, xn, T, il, "mtp_ffn");
     cur = op::add(ctx, down, ffn_res, "mtp_ffn_res");
 
     Tensor hn = op::mul(ctx, op::rms_norm(ctx, cur, cfg_.eps), layer.nextn_shared_head_norm,
@@ -1354,11 +1218,7 @@ channel::Status Qwen35Model::run(const std::vector<int32_t>& tokens, int p0, con
     work_bytes += static_cast<size_t>(kv_len) * T * sizeof(sn_fp16_t);
     if (!use_gpu) {
         // 每层每 token 的激活约占 conv_dim + 2*n_ff + 少量；再加每层一份 DeltaNet 状态快照。
-        // MoE 的 FFN 宽度按 top-k 专家 + 共享专家的总宽度估算。
-        const int64_t ffn_width = cfg_.has_moe
-                                      ? static_cast<int64_t>(cfg_.n_expert_used) * cfg_.n_ff_exp +
-                                            cfg_.n_ff_shexp
-                                      : cfg_.n_ff;
+        const int64_t ffn_width = cfg_.n_ff;
         const int64_t per_token = static_cast<int64_t>(cfg_.n_layers) *
                                   (6 * cfg_.n_embd + 4 * conv_dim() + 2 * ffn_width + 8 * cfg_.ssm_inner);
         work_bytes += static_cast<size_t>(T) * static_cast<size_t>(per_token) * sizeof(float);
@@ -1389,6 +1249,11 @@ channel::Status Qwen35Model::run(const std::vector<int32_t>& tokens, int p0, con
     auto pos_t = ctx.create_1d(DType::I32, T * 4, "pos");
     auto mask = ctx.create_2d(DType::F16, kv_len, T, "mask");
     auto kv_idx = ctx.create_1d(DType::I64, T, "kv_idx");
+    // MTP 的种子隐状态（上一位置的 h）；无上一位置时补零。
+    Tensor mtp_seed;
+    if (mtp_active_) {
+        mtp_seed = ctx.create_2d(DType::F32, cfg_.n_embd, 1, "mtp_seed");
+    }
 
     std::vector<int32_t> pos_host(pos, pos + static_cast<size_t>(T) * 4);
     std::vector<int64_t> kv_idx_host(static_cast<size_t>(T));
@@ -1402,13 +1267,20 @@ channel::Status Qwen35Model::run(const std::vector<int32_t>& tokens, int p0, con
         std::memcpy(pos_t.data(), pos_host.data(), sizeof(int32_t) * pos_host.size());
         std::memcpy(mask.data(), mask_host.data(), sizeof(sn_fp16_t) * mask_host.size());
         std::memcpy(kv_idx.data(), kv_idx_host.data(), sizeof(int64_t) * kv_idx_host.size());
+        if (mtp_seed.valid()) {
+            if (mtp_prev_h != nullptr) {
+                std::memcpy(mtp_seed.data(), mtp_prev_h, sizeof(float) * static_cast<size_t>(cfg_.n_embd));
+            } else {
+                std::memset(mtp_seed.data(), 0, sizeof(float) * static_cast<size_t>(cfg_.n_embd));
+            }
+        }
     }
 
     std::vector<Tensor> writes;
     writes.reserve(static_cast<size_t>(cfg_.n_layers) * 4 + 8);
     Tensor pre_norm;
     Tensor final = build_forward(ctx, tok, pos_t, mask, kv_idx, T, kv_len, p0, media, uploads,
-                                 &writes, spec != nullptr ? T : 1, spec, mtp_prev_h,
+                                 &writes, spec != nullptr ? T : 1, spec, mtp_seed,
                                  hidden_out != nullptr ? &pre_norm : nullptr);
 
     Tensor result;
@@ -1485,6 +1357,11 @@ channel::Status Qwen35Model::run(const std::vector<int32_t>& tokens, int p0, con
                             sizeof(sn_fp16_t) * mask_host.size());
     kv_idx.upload(kv_idx_host.data(), 0,
                             sizeof(int64_t) * kv_idx_host.size());
+    if (mtp_seed.valid()) {
+        const std::vector<float> zeros(static_cast<size_t>(cfg_.n_embd), 0.0f);
+        const float* src = mtp_prev_h != nullptr ? mtp_prev_h : zeros.data();
+        mtp_seed.upload(src, 0, sizeof(float) * static_cast<size_t>(cfg_.n_embd));
+    }
     if (uploads != nullptr) {
         for (const MediaUpload& item : *uploads) {
             item.tensor.upload(item.data, 0, item.bytes);
@@ -1601,12 +1478,22 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         reset_recurrent_state();
     }
     std::vector<float> logits;
+    // MTP 的跨块种子：上一分块最后一个 token 的 output_norm 隐藏状态（h_{p-1}）。
     std::vector<float> prev_h(static_cast<size_t>(cfg_.n_embd), 0.0f);
+    // 生成阶段同一含义：已接受前缀最后一个 token 的 h。
+    std::vector<float> hidden(static_cast<size_t>(cfg_.n_embd), 0.0f);
     int off = start;
     const int chunk_limit = prefill_chunk();
     const int total = static_cast<int>(prompt.size());
+    // 提示词边界快照：末 token 留到快照之后处理，快照覆盖 prompt 的 0..total-2，
+    // 恢复时从这个边界精确接上（末 token 永远重读，省掉的是它前面那一整段）。
+    const bool snap_boundary = !snap_key_.empty() && total > static_cast<int>(kSnapshotMinPrefix);
+    const int prefill_stop = snap_boundary ? total - 1 : total;
     while (off < total) {
-        const int n = std::min(chunk_limit, total - off);
+        int n = std::min(chunk_limit, total - off);
+        if (off < prefill_stop) {
+            n = std::min(n, prefill_stop - off);
+        }
         const int end = off + n;
         const bool last = end == total;
         std::vector<int32_t> chunk(prompt.begin() + off, prompt.begin() + off + n);
@@ -1616,11 +1503,20 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         const channel::Status st =
             run(chunk, off, pos.data() + static_cast<size_t>(off) * 4, last,
                 last ? &logits : nullptr, rows.empty() ? nullptr : &rows, &uploads,
-                mtp ? &chunk_hidden : nullptr, nullptr, nullptr, nullptr);
+                mtp_active_ ? &chunk_hidden : nullptr, nullptr, nullptr,
+                mtp_active_ ? prev_h.data() : nullptr);
         if (!st.ok()) {
             return st;
         }
+        if (mtp_active_) {
+            const size_t n_embd = static_cast<size_t>(cfg_.n_embd);
+            const size_t last_row = chunk_hidden.size() - n_embd;
+            (last ? hidden : prev_h).assign(chunk_hidden.begin() + last_row, chunk_hidden.end());
+        }
         off = end;
+        if (snap_boundary && off == prefill_stop) {
+            capture_boundary(prompt, off);
+        }
     }
     out->prefill_ms = ms_since(prefill_begin);
 
@@ -1635,7 +1531,6 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
     out->stop = "length";
     out->first_token_ms = 0.0;
     bool first_emitted = false;
-    std::vector<float> hidden = std::move(prev_h);
     const int spec_max = mtp ? std::min(mtp_draft_max_, kSpecMaxDraft) : 0;
     // 上一轮起草留下的 MTP 草稿，按位置顺序在下一批里一起送验证。
     std::vector<int32_t> drafts;
@@ -1680,9 +1575,30 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
             break;
         }
 
-        // ---- 草稿：MTP 逐层推演，主模型一批验证 ----
-        // batch[0] 是本轮已确定的 token，其后是上一轮留下的草稿；验证时一次前向给出
-        // 每个位置的词表分布，前缀一致的最长部分直接接受，状态按接受数回退。
+        // ---- 草稿：从刚采出的 token 出发，MTP 逐层推演 ----
+        // 位置 p 的 MTP 输入是 (h_{p-1}, token_p)，输出预测 p+1。所以第一份草稿用
+        // 「上一个已接受 token 的 h + 本轮 token」在位置 p0 起草，后续位置逐个递增。
+        drafts.clear();
+        if (spec_max > 0) {
+            std::vector<float> draft_h = hidden;
+            int32_t draft_tok = next;
+            int at = p0;
+            for (int d = 0; d < spec_max; ++d) {
+                if (produced + d + 1 > budget) {
+                    break;
+                }
+                std::vector<float> draft_logits;
+                std::vector<float> next_h;
+                if (!mtp_forward(draft_h, draft_tok, at, &draft_logits, &next_h).ok()) {
+                    break;
+                }
+                draft_tok = argmax_id(draft_logits);
+                drafts.push_back(draft_tok);
+                draft_h.swap(next_h);
+                ++at;
+            }
+        }
+
         std::vector<int32_t> batch;
         batch.reserve(static_cast<size_t>(spec_max) + 1);
         batch.push_back(next);
@@ -1716,7 +1632,8 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         std::vector<MediaUpload> uploads;
         const channel::Status st =
             run(batch, p0, gen_pos.data(), true, &logits, nullptr, &uploads, &batch_hidden,
-                T > 1 ? &all_logits : nullptr, T > 1 ? &spec : nullptr, nullptr);
+                T > 1 ? &all_logits : nullptr, T > 1 ? &spec : nullptr,
+                mtp_active_ ? hidden.data() : nullptr);
         if (!st.ok()) {
             return st;
         }
@@ -1768,30 +1685,6 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         p0 += keep;
         logical += keep;
 
-        // ---- 下一轮的草稿：MTP 从「本批最后一个被接受的 token」出发 ----
-        // MTP 的位置 p 输入是 (h_p, token_p)：h 与本 token 同一位置，预测 p+1。
-        // 因此只有整批都被接受（keep == T）时最后一行的隐藏状态才连绵有效；
-        // 一旦发生回退，多算的那些行的 h 属于错误的 token，不能再拿来起草。
-        if (spec_max > 0 && keep == T && produced < budget) {
-            std::vector<float> draft_h = hidden;
-            int32_t draft_tok = batch[static_cast<size_t>(T - 1)];
-            int at = p0 - 1;
-            for (int d = 0; d < spec_max; ++d) {
-                if (produced + d + 1 > budget) {
-                    break;
-                }
-                std::vector<float> draft_logits;
-                std::vector<float> next_h;
-                if (!mtp_forward(draft_h, draft_tok, at, &draft_logits, &next_h).ok()) {
-                    break;
-                }
-                draft_tok = argmax_id(draft_logits);
-                drafts.push_back(draft_tok);
-                draft_h.swap(next_h);
-                ++at;
-            }
-        }
-
         bool stopped = false;
         for (int t = 1; t < keep; ++t) {
             const int32_t tok = batch[static_cast<size_t>(t)];
@@ -1820,6 +1713,20 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
     return channel::Status::success();
 }
 
+channel::KvCapability Qwen35Model::kv_capability() const {
+    channel::KvCapability cap;
+    // 混合 DeltaNet：卷积/循环状态随最后一个 token 前进，回退不到任意位置。
+    // 因此只认「仓库里那份快照自己的边界」——不是它的完整前缀都不复用。
+    cap.truncatable = false;
+    cap.append_only = false;
+    cap.max_ctx = cfg_.n_ctx;
+    cap.min_restore_tokens = static_cast<int32_t>(kSnapshotMinPrefix);
+    cap.bytes_per_token =
+        cfg_.n_ctx > 0 ? static_cast<int64_t>(kv_bytes_ / static_cast<size_t>(cfg_.n_ctx)) : 0;
+    cap.media_sensitive = true;
+    return cap;
+}
+
 channel::Status Qwen35Model::generate(const channel::GenerateRequest& request,
                                       channel::GenerateResult* out) {
     if (out == nullptr) {
@@ -1827,64 +1734,55 @@ channel::Status Qwen35Model::generate(const channel::GenerateRequest& request,
     }
     // 带图请求的 token 序列无法区分图片内容，用编码结果指纹参与前缀比对。
     const bool has_media = !request.media.empty();
-    const uint64_t media_hash = kv_media_hash(request.media);
-    const bool use_cache = snapshots_.enabled() && !request.cache_key.empty();
+    const uint64_t media_hash = kvstore::media_hash(request.media);
+    const bool use_cache = kvstore::store().enabled() && !request.cache_key.empty();
     // 显式 seed 让同一条请求可复现（回归对比用）；0 表示沿用进程内随机序列。
     if (request.sampling.seed != 0) {
         rng_.seed(request.sampling.seed);
     }
     int start = 0;
     if (use_cache) {
-        if (session_valid_ && (session_key_ != request.cache_key || session_media_ != media_hash)) {
-            park_snapshots();
-        }
-        if (session_valid_ && session_key_ == request.cache_key && session_media_ == media_hash &&
-            is_prefix(session_tokens_, request.prompt_tokens)) {
-            start = static_cast<int>(session_tokens_.size());
-        }
-        if (start <= 0) {
-            KvSnapshot snap;
-            if (snapshots_.get(request.cache_key, &snap)) {
-                const bool usable = snap.media_hash == media_hash &&
-                                    is_prefix(snap.tokens, request.prompt_tokens) &&
-                                    snap.tokens.size() >= kSnapshotMinPrefix;
-                if (usable &&
-                    restore_state(snap.state,
-                                  static_cast<int>(std::min<size_t>(snap.tokens.size(), cfg_.n_ctx)))
-                        .ok()) {
-                    session_key_ = request.cache_key;
-                    session_media_ = media_hash;
-                    session_priority_ = request.cache_priority;
-                    session_tokens_ = std::move(snap.tokens);
-                    session_valid_ = true;
-                    start = static_cast<int>(session_tokens_.size());
-                } else if (!usable) {
-                    // 这份快照对当前请求不适用，但可能被其它请求复用：放回表里。
-                    snapshots_.put(request.cache_key, std::move(snap));
-                }
+        // 唯一的召回口径：该智能体名下那份快照的 token 序列必须是本次 prompt 的**完整前缀**，
+        // 且恢复点就是快照自己的边界。混合 DeltaNet 的卷积/循环状态不能回退，所以不做部分前缀。
+        kvstore::Entry snap;
+        if (kvstore::store().take(fingerprint_, request.cache_key, &snap)) {
+            const size_t common = snap.media_hash == media_hash
+                                      ? kvstore::common_prefix(snap.tokens, request.prompt_tokens)
+                                      : 0;
+            const int64_t state_bytes = static_cast<int64_t>(snap.state.size());
+            const bool usable = common == snap.tokens.size() && common >= kSnapshotMinPrefix &&
+                                common < request.prompt_tokens.size();
+            if (usable && restore_state(snap.state, static_cast<int>(common)).ok()) {
+                start = static_cast<int>(common);
+                // 取出的条目放回仓库：本轮稍后的边界快照会覆盖同一个键，但请求失败时
+                // 这份仍然要留给下一次（仓库是唯一的账，不能因为一次命中就弄丢一份）。
+                kvstore::store().put(fingerprint_, request.cache_key, std::move(snap), request.cache_priority);
+                kvstore::stats().note(kvstore::Event::restored, state_bytes);
+            } else if (!usable) {
+                // 这份快照对当前请求不适用，但可能被后续请求复用：放回仓库。
+                kvstore::store().put(fingerprint_, request.cache_key, std::move(snap), request.cache_priority);
+                kvstore::stats().note(kvstore::Event::skip_short);
+            } else {
+                kvstore::stats().note(kvstore::Event::dropped_bad);
             }
+        } else {
+            kvstore::stats().note(kvstore::Event::skip_missing);
         }
-    } else if (session_valid_) {
-        park_snapshots();
     }
 
     out->prompt_tokens = static_cast<int32_t>(request.prompt_tokens.size());
     out->cached_tokens = start;
+    // prefill 走到边界时由 generate_range 落快照：一次请求只产生一份，键是智能体标识。
+    snap_key_ = use_cache ? request.cache_key : std::string();
+    snap_media_ = media_hash;
+    snap_priority_ = use_cache ? request.cache_priority : 0;
     const channel::Status st =
         generate_range(request.prompt_tokens, start, request.max_tokens, request.sampling,
                        request.stop_tokens, request.on_token ? &request.on_token : nullptr,
                        request.cancel, has_media ? &request.media : nullptr, out);
-    if (!st.ok()) {
-        return st;
-    }
-    if (use_cache) {
-        session_key_ = request.cache_key;
-        session_media_ = media_hash;
-        session_priority_ = request.cache_priority;
-        session_tokens_ = request.prompt_tokens;
-        session_tokens_.insert(session_tokens_.end(), out->tokens.begin(), out->tokens.end());
-        session_valid_ = true;
-    }
+    snap_key_.clear();
+    snap_media_ = 0;
+    snap_priority_ = 0;
     return st;
 }
 
@@ -1911,10 +1809,10 @@ channel::Status Qwen35Model::capture_state(std::vector<uint8_t>* out, int used) 
             Tensor& k = k_caches_[static_cast<size_t>(i)];
             Tensor& v = v_caches_[static_cast<size_t>(i)];
             if (k.valid()) {
-                items.emplace_back(&k, kv_used_bytes(k.nb(2), k.bytes(), used));
+                items.emplace_back(&k, kvstore::used_bytes(k.nb(2), k.bytes(), used));
             }
             if (v.valid()) {
-                items.emplace_back(&v, kv_used_bytes(v.nb(2), v.bytes(), used));
+                items.emplace_back(&v, kvstore::used_bytes(v.nb(2), v.bytes(), used));
             }
         }
     }
@@ -1953,10 +1851,10 @@ channel::Status Qwen35Model::restore_state(const std::vector<uint8_t>& state, in
             Tensor& k = k_caches_[static_cast<size_t>(i)];
             Tensor& v = v_caches_[static_cast<size_t>(i)];
             if (k.valid()) {
-                items.emplace_back(&k, kv_used_bytes(k.nb(2), k.bytes(), used));
+                items.emplace_back(&k, kvstore::used_bytes(k.nb(2), k.bytes(), used));
             }
             if (v.valid()) {
-                items.emplace_back(&v, kv_used_bytes(v.nb(2), v.bytes(), used));
+                items.emplace_back(&v, kvstore::used_bytes(v.nb(2), v.bytes(), used));
             }
         }
     }
@@ -2011,26 +1909,24 @@ void Qwen35Model::reset_recurrent_state() {
     }
 }
 
-void Qwen35Model::park_snapshots() {
-    if (!session_valid_) {
+void Qwen35Model::capture_boundary(const std::vector<int32_t>& prompt, int used) {
+    // 一次性调用（优先级 0）不留快照：它的上下文只在同一标识的连续调用内有效。
+    if (snap_key_.empty() || snap_priority_ < 1 || used <= 0 || !kvstore::store().enabled()) {
         return;
     }
-    // 一次性调用（优先级 0）的上下文只在同一标识的连续调用内有效，不落快照。
-    if (session_priority_ >= 1 && !session_key_.empty() && snapshots_.enabled()) {
-        KvSnapshot snap;
-        snap.tokens = session_tokens_;
-        snap.media_hash = session_media_;
-        if (capture_state(&snap.state,
-                          static_cast<int>(std::min<size_t>(session_tokens_.size(), cfg_.n_ctx)))
-                .ok()) {
-            snapshots_.put(session_key_, std::move(snap));
-        }
+    if (used > static_cast<int>(prompt.size())) {
+        return;
     }
-    session_valid_ = false;
-    session_key_.clear();
-    session_tokens_.clear();
-    session_media_ = 0;
-    session_priority_ = 0;
+    kvstore::Entry snap;
+    snap.tokens.assign(prompt.begin(), prompt.begin() + used);
+    snap.media_hash = snap_media_;
+    if (!capture_state(&snap.state, used).ok()) {
+        return;
+    }
+    const int64_t saved_bytes = static_cast<int64_t>(snap.state.size());
+    if (kvstore::store().put(fingerprint_, snap_key_, std::move(snap), snap_priority_)) {
+        kvstore::stats().note(kvstore::Event::saved, saved_bytes);
+    }
 }
 
 channel::Status Qwen35Model::compute_logits(const std::vector<int32_t>& prompt,

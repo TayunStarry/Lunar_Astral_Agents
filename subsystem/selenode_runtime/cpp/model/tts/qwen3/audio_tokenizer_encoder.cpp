@@ -127,6 +127,78 @@ static void compute_centered_window(float * window, int n_fft, int win_length) {
 
 AudioTokenizerEncoder::AudioTokenizerEncoder() = default;
 
+namespace {
+
+int64_t gguf_nelements(const selenode::GgufFile::TensorInfo & info) {
+    int64_t n = 1;
+    for (int i = 0; i < info.n_dims; ++i) {
+        n *= info.ne[i];
+    }
+    return n;
+}
+
+// 说话人编码器的卷积权重必须按 F16 装载：sn_conv_1d 的 im2col 只接受 F16 src0，
+// 量化权重交给它会在嵌入提取时直接崩溃（Q4_K 的行长 640 / 192 还不是 256 的倍数）。
+// 这里把文件里的量化 / 其它精度权重反量化成 F32 再降到目标类型。
+bool load_spk_tensor(const selenode::GgufFile & gf,
+                     const selenode::GgufFile::TensorInfo & info,
+                     struct sn_tensor * dst,
+                     std::vector<uint8_t> & scratch,
+                     std::string * error) {
+    const void * src = gf.tensor_data(info);
+    if (src == nullptr) {
+        scratch.resize(info.size);
+        if (!gf.read_tensor_range(info, 0, info.size, scratch.data())) {
+            *error = "Failed to read tensor: " + info.name;
+            return false;
+        }
+        src = scratch.data();
+    }
+
+    if (dst->type == info.type) {
+        sn_backend_tensor_set(dst, src, 0, info.size);
+        return true;
+    }
+
+    const int64_t n = sn_nelements(dst);
+    if (n != gguf_nelements(info)) {
+        *error = "Tensor shape mismatch: " + info.name;
+        return false;
+    }
+
+    std::vector<float> f32((size_t) n);
+    if (info.type == SN_TYPE_F32) {
+        std::memcpy(f32.data(), src, (size_t) n * sizeof(float));
+    } else if (info.type == SN_TYPE_BF16) {
+        sn_bf16_to_fp32_row((const sn_bf16_t *) src, f32.data(), n);
+    } else {
+        const struct sn_type_traits * traits = sn_get_type_traits(info.type);
+        if (!traits || !traits->to_float) {
+            *error = std::string("Unsupported tensor quantization: ") + info.name +
+                     " (" + sn_type_name(info.type) + ")";
+            return false;
+        }
+        traits->to_float(src, f32.data(), n);
+    }
+
+    if (dst->type == SN_TYPE_F16) {
+        std::vector<sn_fp16_t> f16((size_t) n);
+        sn_fp32_to_fp16_row(f32.data(), f16.data(), n);
+        sn_backend_tensor_set(dst, f16.data(), 0, (size_t) n * sizeof(sn_fp16_t));
+        return true;
+    }
+    if (dst->type == SN_TYPE_F32) {
+        sn_backend_tensor_set(dst, f32.data(), 0, (size_t) n * sizeof(float));
+        return true;
+    }
+
+    *error = std::string("Unsupported target tensor type: ") + info.name +
+             " (" + sn_type_name(dst->type) + ")";
+    return false;
+}
+
+} // namespace
+
 AudioTokenizerEncoder::~AudioTokenizerEncoder() {
     free_speaker_encoder_model(model_);
     
@@ -145,6 +217,9 @@ AudioTokenizerEncoder::~AudioTokenizerEncoder() {
 }
 
 bool AudioTokenizerEncoder::load_model(const std::string & model_path) {
+    // 上一次装载失败会在 model_ 里留下半套张量/缓冲；重装前先释放，避免每次重试都泄漏。
+    free_speaker_encoder_model(model_);
+
     auto gf = selenode::GgufFile::open(model_path, &error_msg_);
     if (!gf) {
         return false;
@@ -184,7 +259,12 @@ bool AudioTokenizerEncoder::load_model(const std::string & model_path) {
             continue;
         }
 
-        struct sn_tensor * tensor = sn_new_tensor(model_.ctx, info.type, info.n_dims, info.ne);
+        // spk_enc 里所有 .weight 都是卷积权重，统一按 F16 创建（量化/F32 文件在装载时转换）；
+        // bias 供 F32 卷积输出做广播加，保持文件类型。
+        const bool is_conv_weight = strlen(name) > 7 &&
+                                    strcmp(name + strlen(name) - 7, ".weight") == 0;
+        const enum sn_type dst_type = is_conv_weight ? SN_TYPE_F16 : info.type;
+        struct sn_tensor * tensor = sn_new_tensor(model_.ctx, dst_type, info.n_dims, info.ne);
         sn_set_name(tensor, name);
         
         model_.tensors[name] = tensor;
@@ -243,7 +323,48 @@ bool AudioTokenizerEncoder::load_model(const std::string & model_path) {
         error_msg_ = "Failed to initialize CPU backend for tensor loader";
         return false;
     }
-    const bool loaded = gf->load_tensor_data(model_.ctx, load_backend, &model_.buffer, &error_msg_);
+    model_.buffer = sn_backend_alloc_ctx_tensors(model_.ctx, load_backend);
+    if (!model_.buffer) {
+        sn_backend_free(load_backend);
+        error_msg_ = "Failed to allocate tensor buffer";
+        return false;
+    }
+    std::vector<uint8_t> scratch;
+    bool loaded = true;
+    for (const auto & info : gf->tensors()) {
+        if (strncmp(info.name.c_str(), "spk_enc.", 8) != 0) {
+            continue;
+        }
+        struct sn_tensor * dst = sn_get_tensor(model_.ctx, info.name.c_str());
+        if (!dst) {
+            continue;
+        }
+        if (!load_spk_tensor(*gf, info, dst, scratch, &error_msg_)) {
+            loaded = false;
+            break;
+        }
+    }
+    if (loaded) {
+        // 缺任何一个必需的卷积权重都会在后面构图时空指针解引用，这里提前拒绝。
+        const char * missing = nullptr;
+        if (!model_.conv0_w) missing = "spk_enc.conv0.weight";
+        else if (!model_.mfa_w) missing = "spk_enc.mfa.weight";
+        else if (!model_.asp_conv_w) missing = "spk_enc.asp.conv.weight";
+        else if (!model_.asp_tdnn_w) missing = "spk_enc.asp.tdnn.weight";
+        else if (!model_.fc_w) missing = "spk_enc.fc.weight";
+        else {
+            for (int b = 0; b < 3 && !missing; ++b) {
+                if (!model_.blocks[b].tdnn1_w) missing = "spk_enc.blk.*.tdnn1.weight";
+                else if (!model_.blocks[b].tdnn2_w) missing = "spk_enc.blk.*.tdnn2.weight";
+                else if (!model_.blocks[b].se_conv1_w) missing = "spk_enc.blk.*.se.conv1.weight";
+                else if (!model_.blocks[b].se_conv2_w) missing = "spk_enc.blk.*.se.conv2.weight";
+            }
+        }
+        if (missing) {
+            error_msg_ = std::string("Speaker encoder is incomplete, missing ") + missing;
+            loaded = false;
+        }
+    }
     sn_backend_free(load_backend);
     if (!loaded) {
         return false;
@@ -310,8 +431,10 @@ bool AudioTokenizerEncoder::compute_mel_spectrogram(const float * samples, int32
     
     // With center=False, frames start at 0 and step by hop_length
     n_frames = (padded_length - cfg.n_fft) / cfg.hop_length + 1;
-    if (n_frames <= 0) {
-        error_msg_ = "Audio too short for mel spectrogram";
+    // 反射填充最多向两侧各要 4 帧（block3 的 dilation=4），少于 3 帧既做不了
+    // 反射也拿不到任何音色信息，直接按非法参考音频拒绝，不带着退化图往下算。
+    if (n_frames < 3) {
+        error_msg_ = "Reference audio too short for speaker embedding";
         return false;
     }
     
@@ -382,13 +505,19 @@ static struct sn_tensor * apply_reflect_pad_1d(struct sn_context * ctx,
     struct sn_tensor * right_slices[16];
     
     for (int i = 0; i < pad && i < 16; ++i) {
-        int left_src_idx = pad - i;
+        // 反射索引必须落在 [0, T-1]：短音频（帧数少于 pad 跨度）时
+        // pad-i / T-2-i 会越界成负数偏移，view 指向缓冲区之前，GPU 上直接崩。
+        int64_t left_src_idx = pad - i;
+        if (left_src_idx > T - 1) left_src_idx = T - 1;
+        if (left_src_idx < 0) left_src_idx = 0;
         left_slices[i] = sn_view_3d(ctx, x, 1, C, B,
                                        x->nb[1], x->nb[2],
                                        left_src_idx * x->nb[0]);
         left_slices[i] = sn_cont(ctx, left_slices[i]);
         
-        int right_src_idx = T - 2 - i;
+        int64_t right_src_idx = T - 2 - i;
+        if (right_src_idx < 0) right_src_idx = 0;
+        if (right_src_idx > T - 1) right_src_idx = T - 1;
         right_slices[i] = sn_view_3d(ctx, x, 1, C, B,
                                         x->nb[1], x->nb[2],
                                         right_src_idx * x->nb[0]);
@@ -756,13 +885,12 @@ bool AudioTokenizerEncoder::encode(const float * samples, int32_t n_samples,
 void free_speaker_encoder_model(speaker_encoder_model & model) {
     if (model.buffer) {
         sn_backend_buffer_free(model.buffer);
-        model.buffer = nullptr;
     }
     if (model.ctx) {
         sn_free(model.ctx);
-        model.ctx = nullptr;
     }
-    model.tensors.clear();
+    // 连指针字段一起复位：装载失败后重试时，旧的悬空指针不能被当成有效权重。
+    model = speaker_encoder_model{};
 }
 
 } // namespace qwen3_tts

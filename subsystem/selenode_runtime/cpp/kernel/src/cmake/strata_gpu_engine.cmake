@@ -7,7 +7,7 @@
 macro(strata_gpu_engine)
 if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   add_library(strata_core STATIC ${KERNEL_SRC_ROOT}/core/device.cu ${KERNEL_SRC_ROOT}/core/pinned.cu ${KERNEL_SRC_ROOT}/platform/memory.cpp ${KERNEL_SRC_ROOT}/platform/io_priority.cpp ${KERNEL_SRC_ROOT}/core/graph.cpp ${KERNEL_SRC_ROOT}/core/weights.cpp
-                               ${KERNEL_SRC_ROOT}/core/layout.cpp)
+                               ${KERNEL_SRC_ROOT}/core/layout.cpp ${KERNEL_SRC_ROOT}/core/shard_manifest.cpp)
   target_include_directories(strata_core PUBLIC ${INCLUDE_ROOT})
   # the DFlash2 drafter (${KERNEL_SRC_ROOT}/core/dflash2.cpp, ${KERNEL_SRC_ROOT}/kernels/cuda/dflash2.cu) exists in the CUDA and HIP builds; the Metal and SYCL builds compile without it
   target_compile_definitions(strata_core PUBLIC STRATA_HAVE_DFLASH2=1)
@@ -486,6 +486,10 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   # against llama.cpp on the SAME ids and a tokenizer on one side of that comparison is a second variable.
   # plan v0.3 P5: batched prompt processing (tensor-core GEMMs through cuBLAS).
   add_library(strata_prefill STATIC ${OPERATOR_SRC_ROOT}/prefill/gemm.cu ${OPERATOR_SRC_ROOT}/prefill/kernels.cu ${OPERATOR_SRC_ROOT}/prefill/prefill.cpp)
+  if(SELENODE_ENABLE_PCH)
+    target_precompile_headers(strata_prefill PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_LIST_DIR}/../../../cmake/selenode_cxx_pch.h>")
+  endif()
   if(STRATA_ENABLE_HIP)
     # #313: the RDNA3 WMMA GEMMs include hip_runtime.h: AMD builds only (a CUDA build never sees this file)
     target_sources(strata_prefill PRIVATE ${OPERATOR_SRC_ROOT}/prefill/wmma_gemm.cu)
@@ -558,10 +562,27 @@ if(STRATA_ENABLE_CUDA OR STRATA_ENABLE_HIP)
   target_include_directories(strata_serve_obj PUBLIC ${INCLUDE_ROOT} PRIVATE ${_strata_gpu_include_directories})
   # The engine's compile definitions (STRATA_HAVE_DFLASH2 and friends) travel with these libraries.
   target_link_libraries(strata_serve_obj PUBLIC strata_engine strata_prefill strata_spec ${_strata_gpu_runtime_target})
+  if(SELENODE_ENABLE_PCH)
+    target_precompile_headers(strata_serve_obj PRIVATE
+      "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_LIST_DIR}/../../../cmake/selenode_cxx_pch.h>")
+  endif()
 
   add_library(qwen4exp_engine STATIC $<TARGET_OBJECTS:strata_serve_obj>)
   target_include_directories(qwen4exp_engine PUBLIC ${INCLUDE_ROOT})
   target_link_libraries(qwen4exp_engine PUBLIC strata_engine strata_prefill strata_spec ${_strata_gpu_runtime_target})
+
+  # Qwen3.6-35B-A3B（GGUF arch qwen35moe）的引擎路径：serve 协议、分块读提示词、解码图，
+  # 源码在 ${OPERATOR_SRC_ROOT}/qwen35（来自 Strata 的 q36 实现）。与 qwen4 引擎一样编进主库，
+  # 同进程、同一个 CUDA 上下文；宿主经 strata_q36_serve_run（operator/host/serve_api）驱动。
+  # STRATA_Q36_CPU_POOL：专家不全放显存时的 CPU 专家池（ggml-cpu 的算子在 strata_kernels_cpu 里）。
+  add_library(qwen36_engine STATIC ${OPERATOR_SRC_ROOT}/qwen35/q36_engine.cu)
+  target_include_directories(qwen36_engine PUBLIC ${INCLUDE_ROOT} PRIVATE ${_strata_gpu_include_directories})
+  target_link_libraries(qwen36_engine PUBLIC strata_engine strata_prefill ${_strata_gpu_runtime_target})
+  # 源码里有 UTF-8 中文注释：不告诉 nvcc 编码的话，Windows 会按本地代码页读，多字节序列可能吞掉换行。
+  target_compile_options(qwen36_engine PRIVATE -Xcompiler=/utf-8)
+  if(STRATA_NATIVE_EXPERTS)
+    target_compile_definitions(qwen36_engine PRIVATE STRATA_Q36_CPU_POOL=1)
+  endif()
 
   # ---- 测试与基准脚手架：本项目只保留生产目标，整段在 STRATA_BUILD_TESTS=OFF 时跳过 ----
   if(STRATA_BUILD_TESTS)

@@ -1,7 +1,7 @@
 # Selenode 图像引擎。
 #
 # Qwen Image 扩散（DiT + VAE + Qwen3-VL 文本编码器）与 ESRGAN 放大在这里，
-# 张量/图/后端全部走 build_kernel.ps1 产出的共享内核，本目录只保留图像侧
+# 张量/图/后端全部走 runtime-kernel.ps1 产出的共享内核，本目录只保留图像侧
 # 的模型组件、条件编码、采样循环与 DGL 程序运行时。
 
 set(SN_IMAGE_SUPPORT "${CMAKE_CURRENT_SOURCE_DIR}/support")
@@ -102,6 +102,10 @@ file(GLOB SN_IMAGE_SOURCES CONFIGURE_DEPENDS
 )
 
 add_library(selenode_image STATIC ${SN_IMAGE_SOURCES})
+if(SELENODE_ENABLE_PCH)
+    target_precompile_headers(selenode_image PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/../cmake/selenode_cxx_pch.h>")
+endif()
 target_sources(selenode_image PRIVATE
     $<TARGET_OBJECTS:selenode_image_zip>
     $<TARGET_OBJECTS:selenode_image_onig>
@@ -118,6 +122,12 @@ target_compile_definitions(selenode_image PUBLIC
     _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING
     SELENODE_IMAGE_BUILD_VERSION="selenode"
     SELENODE_IMAGE_BUILD_COMMIT="selenode")
+# The image core is built without C++ exceptions. Remove CMake's default /EHsc
+# for this directory so cl.exe does not report a command-line override D9025.
+if(MSVC)
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+endif()
 target_compile_options(selenode_image PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:/bigobj>
     $<$<COMPILE_LANGUAGE:CXX>:/EHsc->)

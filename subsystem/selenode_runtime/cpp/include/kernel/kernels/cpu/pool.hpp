@@ -27,6 +27,13 @@
 // batch, whose description the host cannot change until that job's `done` has landed.
 #pragma once
 
+#if defined(_MSC_VER)
+// Worker synchronization and queue records are separated by deliberate alignas
+// boundaries; C4324 describes padding required by that false-sharing layout.
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
+
 #include "kernel/kernels/cpu/expert.hpp"
 #include "kernel/kernels/cpu/native_expert.hpp"
 #include "kernel/kernels/cpu/pool_plan.hpp"
@@ -480,3 +487,7 @@ private:
 };
 
 }  // namespace strata::kernels::cpu
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif

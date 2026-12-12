@@ -1389,8 +1389,10 @@ static bool sample_tokens_spec_impl(const float* logits, int n_tokens, int n_voc
     const cudaError_t e = cudaGetLastError();
     if (e != cudaSuccess) {
         if constexpr (Augmented) return false;
-        std::fprintf(stderr, "sample_tokens_spec launch: %s\n", cudaGetErrorString(e));
-        std::exit(1);
+        else {
+            std::fprintf(stderr, "sample_tokens_spec launch: %s\n", cudaGetErrorString(e));
+            std::exit(1);
+        }
     }
     if (stream == nullptr) {
         const cudaError_t sync = cudaDeviceSynchronize();

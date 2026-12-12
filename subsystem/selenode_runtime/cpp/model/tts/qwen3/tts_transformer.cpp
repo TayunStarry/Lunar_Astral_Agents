@@ -709,7 +709,12 @@ bool TTSTransformer::create_tensors(const selenode::GgufFile & file) {
             error_msg_ = "Failed to create tensor: " + std::string(name);
             return false;
         }
-        sn_set_name(tensor, name);
+        // 张量名必须保留 GGUF 里的原始名：GgufFile::load_tensor_data 用
+        // sn_get_tensor(ctx, info.name) 按文件内名字反查上下文张量，写成规范化名会让
+        // 被重命名的张量（talker.output / talker.token_embd / code_pred.output.*）
+        // 匹配失败而被整体跳过，权重保持零初始化。内部引用全部走 model_ 成员指针，
+        // 不依赖名字查找。
+        sn_set_name(tensor, raw_name);
         // 以文件中的原名登记，加载权重时按原文件名查找。
         model_.tensors[raw_name] = tensor;
         
@@ -1230,6 +1235,19 @@ bool TTSTransformer::build_prefill_graph(const int32_t * text_tokens, int32_t n_
     prefill_embd.resize((size_t)prefill_len * hidden_size);
     if (instruct_len > 0) {
         memcpy(prefill_embd.data(), instruct_proj.data(), instruct_proj.size() * sizeof(float));
+    }
+    // 诊断：instruct 段的实际长度与能量，用于确认它真的进入了 prefill。
+    if (instruct_len > 0) {
+        double acc = 0.0;
+        const size_t cnt = instruct_proj.size();
+        for (size_t i = 0; i < cnt; ++i) acc += (double)instruct_proj[i] * instruct_proj[i];
+        TTS_LOG("[tts.prefill] instruct_len=%d proj_elems=%zu proj_l2=%.6f prefill_len=%d"
+                " first=%.4f,%.4f,%.4f,%.4f\n",
+                instruct_len, cnt, cnt > 0 ? std::sqrt(acc) : 0.0, prefill_len,
+                cnt > 0 ? instruct_proj[0] : 0.0f, cnt > 1 ? instruct_proj[1] : 0.0f,
+                cnt > 2 ? instruct_proj[2] : 0.0f, cnt > 3 ? instruct_proj[3] : 0.0f);
+    } else {
+        TTS_LOG("[tts.prefill] no instruct segment, prefill_len=%d\n", prefill_len);
     }
     memcpy(prefill_embd.data() + (size_t)instruct_len * hidden_size,
            role_embed.data(), role_embed.size() * sizeof(float));
@@ -2784,6 +2802,17 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
     output.reserve(max_len * cfg.n_codebooks);
     
     int32_t n_past = prefill_len;
+    // 语音设计模式的时长兜底上限：正常由 eos 偏置收尾，这里只防极端文本无限拖尾。
+    // 取 3 倍目标（至少 +24 帧）：少量样本会走"拖长音"路径，eos 概率极低，
+    // 这类样本由上层按时长/静音比筛掉，不能靠压 cap 硬截（截断就是"话没说完"）。
+    const int32_t length_cap = (target_frames > 0)
+        ? std::max<int32_t>(target_frames * 3, target_frames + 24)
+        : max_len;
+    // 最短长度保护：语音设计模式没有参考音频约束语速，采样偶尔会在半句就吐 eos，
+    // 后半段被截掉听起来就是"话没说完就断了"。目标帧数的 45%（至少 14 帧）之内禁止 eos。
+    const int32_t min_frames = (target_frames > 0)
+        ? std::max<int32_t>(14, target_frames * 45 / 100)
+        : 0;
     std::vector<int32_t> frame_codes(cfg.n_codebooks);
     std::unordered_set<int32_t> generated_cb0_tokens;
     const int32_t suppress_start = cfg.codec_vocab_size - 1024;
@@ -2814,16 +2843,28 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
 
         // EOS logit bias：语音设计模式没有参考音频可推导语速，
         // 超过目标帧数后按帧递增偏置，促使轨迹在目标时长附近收敛，避免无限拖尾。
+        // 斜率取 1.5/帧：句末 eos 与最高码字的 logits 差常在 10~20，低于 1.2/帧
+        // 压不住（实测 0.7/帧 时单词会被拖到 3 秒以上并掉音高）。目标帧数已按
+        // 音节数估准，1.5/帧 只在说完整句之后才开始生效。
         float eff_eos_bias = eos_bias;
         if (target_frames > 0 && frame > target_frames) {
-            eff_eos_bias += 0.1f * (float)(frame - target_frames);
-            if (eff_eos_bias > 6.0f) eff_eos_bias = 6.0f;
+            eff_eos_bias += 1.5f * (float)(frame - target_frames);
+            if (eff_eos_bias > 30.0f) eff_eos_bias = 30.0f;
+        }
+
+        // 兜底：偏置仍未压住时收尾。正常情况下 eos 会在达到 cap 之前若干帧胜出，
+        // 这里的 cap 只是防止极端文本跑成几十秒。
+        if (target_frames > 0 && frame >= length_cap) {
+            break;
         }
 
         // 采样前的偏置保持模块语义：温度 <= 0 时直接叠加，否则先按温度缩放，
         // 交由统一采样器除以温度后等价于原实现的“先除温度再加重”。
         if (eff_eos_bias != 0.0f) {
             logits[cfg.codec_eos_id] += (temperature > 0.0f) ? eff_eos_bias * temperature : eff_eos_bias;
+        }
+        if (frame < min_frames) {
+            logits[cfg.codec_eos_id] = -INFINITY;
         }
         const int32_t next_token = sample_from_logits(logits.data(), cfg.codec_vocab_size,
                                                       temperature, top_k, rng_);

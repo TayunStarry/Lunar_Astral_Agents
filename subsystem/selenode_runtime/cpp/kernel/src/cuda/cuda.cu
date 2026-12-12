@@ -3804,7 +3804,8 @@ static bool sn_cuda_topk_moe_group_fusion(const struct sn_cgraph * cgraph, int n
     const int n_groups     = nodes[0]->ne[1];
     const int n_group_used = nodes[9]->ne[0];
 
-    if (nodes[3]->ne[0] != 2 || nodes[12]->src[2] != nodes[11] || sn_get_op_params_f32(nodes[11], 0) != -INFINITY ||
+    if (nodes[3]->ne[0] != 2 || nodes[12]->src[2] != nodes[11] ||
+            sn_get_op_params_f32(nodes[11], 0) != -std::numeric_limits<float>::infinity() ||
             n_groups > WARP_SIZE) {
         return false;
     }

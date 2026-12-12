@@ -3987,16 +3987,18 @@ __global__ void __launch_bounds__(256) s26_gu_l_kernel(const unsigned long long*
             }
             continue;
         }
+        if constexpr (!TS) {   // the TS branch above stores and continues: its instances never reach the warp sums
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n) s[q][c] = warp_sum(s[q][c]);
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n) s[q][c] = warp_sum(s[q][c]);
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n && lane == c) (upq[q] ? up : gate)[(size_t) (e + c) * L.n_ff + rr[q]] = s[q][c];
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n && lane == c) (upq[q] ? up : gate)[(size_t) (e + c) * L.n_ff + rr[q]] = s[q][c];
+        }
     }
 }
 
@@ -4098,16 +4100,18 @@ __global__ void __launch_bounds__(256) s26_down_l_kernel(const unsigned long lon
                 out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = sum;
             continue;
         }
+        if constexpr (!TS) {   // the TS branch above stores and continues: its instances never reach the warp sums
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n) s[q][c] = warp_sum(s[q][c]);
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n) s[q][c] = warp_sum(s[q][c]);
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n && lane == c) out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = s[q][c];
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n && lane == c) out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = s[q][c];
+        }
     }
 }
 
@@ -4241,16 +4245,18 @@ __global__ void __launch_bounds__(256) s27_gu_kernel(const unsigned long long* _
             }
             continue;
         }
+        if constexpr (!TS) {   // the TS branch above stores and continues: its instances never reach the warp sums
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n) s[q][c] = warp_sum(s[q][c]);
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n) s[q][c] = warp_sum(s[q][c]);
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n && lane == c) (upq[q] ? up : gate)[(size_t) (e + c) * L.n_ff + rr[q]] = s[q][c];
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n && lane == c) (upq[q] ? up : gate)[(size_t) (e + c) * L.n_ff + rr[q]] = s[q][c];
+        }
     }
 }
 
@@ -4322,16 +4328,18 @@ __global__ void __launch_bounds__(256) s27_down_kernel(const unsigned long long*
                 out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = sum;
             continue;
         }
+        if constexpr (!TS) {   // the TS branch above stores and continues: its instances never reach the warp sums
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n) s[q][c] = warp_sum(s[q][c]);
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n) s[q][c] = warp_sum(s[q][c]);
 #pragma unroll
-        for (int q = 0; q < RPW; ++q)
+            for (int q = 0; q < RPW; ++q)
 #pragma unroll
-            for (int c = 0; c < GRP_NC; ++c)
-                if (c < n && lane == c) out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = s[q][c];
+                for (int c = 0; c < GRP_NC; ++c)
+                    if (c < n && lane == c) out[(size_t) ent_dst[e + c] * L.n_embd + r0 + 8 * q] = s[q][c];
+        }
     }
 }
 
@@ -4546,7 +4554,7 @@ void launch_gu(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, con
                float* gate, float* up) {
     // the sub-16 rows (row_dot_80_sub16) assume 80 dots per row: (n_embd / qk) * ipb == 80. The APR trellis types
     // (qk 128, ipb 8: 160 dots at n_embd 2560) take the full-warp multi kernel, as before the sub-16 kernels.
-    const bool g_no_sub16_gu = ::strata::kernels::g_no_sub16_gu || (L.n_embd / Fmt<TG>::qk) * Fmt<TG>::ipb != 80;
+    const bool no_sub16_gu = ::strata::kernels::g_no_sub16_gu || (L.n_embd / Fmt<TG>::qk) * Fmt<TG>::ipb != 80;
     if constexpr (!kSplit<TG>) native_gu_kernel<TG><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
     else if (g_old_kernels || split_off<TG>()) native_gu_kernel<TG><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
     else if constexpr (kStageIqGrid<TG>) {
@@ -4559,16 +4567,16 @@ void launch_gu(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, con
             }
         }
         if (!g_stage_grid || ((TG == 18 || TG == 21) && !stage_tables_on()) || (kTqType<TG> && !tq_stage_on())) {
-            if (g_no_sub16_gu) native_gu_multi_kernel<TG, false, false><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
+            if (no_sub16_gu) native_gu_multi_kernel<TG, false, false><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
             else native_gu_multi_kernel<TG, false, true><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
             return;
         }
         dim3 sg = grid;
         if constexpr (kTqType<TG>) sg.x = (grid.x + tq_row_chunks() - 1) / tq_row_chunks();   // the staged codebook is paid once per chunks
-        if (g_no_sub16_gu) native_gu_multi_kernel<TG, true, false><<<sg, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
+        if (no_sub16_gu) native_gu_multi_kernel<TG, true, false><<<sg, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
         else native_gu_multi_kernel<TG, true, true><<<sg, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
     } else {
-        if (g_no_sub16_gu) native_gu_multi_kernel<TG, false, false><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
+        if (no_sub16_gu) native_gu_multi_kernel<TG, false, false><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
         else native_gu_multi_kernel<TG, false, true><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
     }
 }
@@ -6334,20 +6342,22 @@ __global__ void __launch_bounds__(256) native_gu_lds_kernel(const unsigned long 
                 }
                 continue;
             }
-            for (int j = 0; j < cn; ++j) {
-                const block_q8_1* x = sx + (size_t) j * xb;
-                float s0 = 0.0f, s1 = 0.0f;
-                for (int k = lane; k < nb * F::ipb; k += 32) {
-                    const int kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
-                    const block_q8_1* xk = x + kbx * (F::qk / 32);
-                    const float a = DotG<TG, SG>::f(w0, xk, kbx, iqs, sgrid);
-                    const float b = DotG<TG, SG>::f(w1, xk, kbx, iqs, sgrid);
-                    s0 += a;
-                    s1 += b;
+            if constexpr (!TI) {   // the TI branch above stores and continues: its instances never reach these warp sums
+                for (int j = 0; j < cn; ++j) {
+                    const block_q8_1* x = sx + (size_t) j * xb;
+                    float s0 = 0.0f, s1 = 0.0f;
+                    for (int k = lane; k < nb * F::ipb; k += 32) {
+                        const int kbx = k / F::ipb, iqs = F::step * (k % F::ipb);
+                        const block_q8_1* xk = x + kbx * (F::qk / 32);
+                        const float a = DotG<TG, SG>::f(w0, xk, kbx, iqs, sgrid);
+                        const float b = DotG<TG, SG>::f(w1, xk, kbx, iqs, sgrid);
+                        s0 += a;
+                        s1 += b;
+                    }
+                    s0 = warp_sum(s0);
+                    s1 = warp_sum(s1);
+                    if (lane == 0) { put(row0, c0 + j, s0); if (two) put(row1, c0 + j, s1); }
                 }
-                s0 = warp_sum(s0);
-                s1 = warp_sum(s1);
-                if (lane == 0) { put(row0, c0 + j, s0); if (two) put(row1, c0 + j, s1); }
             }
         }
     }
@@ -7762,7 +7772,7 @@ __device__ __forceinline__ uint32_t w2_ld_b2(const uint8_t* p) {   // 4 bytes at
     const uint16_t* q = reinterpret_cast<const uint16_t*>(p);
     return (uint32_t) q[0] | ((uint32_t) q[1] << 16);
 }
-__device__ __forceinline__ half2 w2_h2(uint32_t v) { half2 h; memcpy(&h, &v, 4); return h; }
+[[maybe_unused]] __device__ __forceinline__ half2 w2_h2(uint32_t v) { half2 h; memcpy(&h, &v, 4); return h; }
 __device__ __forceinline__ uint32_t w2_u32(half2 h) { uint32_t v; memcpy(&v, &h, 4); return v; }
 
 // the raw stage rs of the block's 128 rows: segw words per row from the 4-byte aligned start at or below rs * raw_b

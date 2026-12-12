@@ -13,6 +13,7 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <math_constants.h>
 #include <algorithm>
 
 #include <algorithm>
@@ -27,10 +28,15 @@
 namespace strata::prefill {
 namespace {
 
-constexpr int N = strata::core::kCompiledGeometry.n_embd, HC = strata::core::kCompiledGeometry.hc, D = N * HC, LR = strata::core::kCompiledGeometry.hc_lr;
-constexpr int KU = strata::core::kCompiledGeometry.n_expert_used;   // routed experts per token (10 for Flash-Next)
+constexpr int N = static_cast<int>(strata::core::kCompiledGeometry.n_embd);
+constexpr int HC = static_cast<int>(strata::core::kCompiledGeometry.hc);
+constexpr int D = N * HC, LR = static_cast<int>(strata::core::kCompiledGeometry.hc_lr);
+constexpr int KU = static_cast<int>(strata::core::kCompiledGeometry.n_expert_used);  // checked 1..16
 constexpr int64_t FFC = strata::core::kCompiledGeometry.n_ff;   // the routed (and shared) expert width: 640 for Flash-Next
-constexpr int S = strata::core::kCompiledGeometry.ssm_state_size, HK = strata::core::kCompiledGeometry.ssm_k_heads, HV = strata::core::kCompiledGeometry.ssm_v_heads, C = strata::core::kCompiledGeometry.ssm_conv_channels;
+constexpr int S = static_cast<int>(strata::core::kCompiledGeometry.ssm_state_size);
+constexpr int HK = static_cast<int>(strata::core::kCompiledGeometry.ssm_k_heads);
+constexpr int HV = static_cast<int>(strata::core::kCompiledGeometry.ssm_v_heads);
+constexpr int C = static_cast<int>(strata::core::kCompiledGeometry.ssm_conv_channels);
 
 __device__ __forceinline__ float warp_sum(float v) {
 #pragma unroll
@@ -2309,7 +2315,7 @@ __global__ void route_kernel(const float* __restrict__ logits, int32_t* __restri
     float v[REG];
 #pragma unroll
     for (int i = 0; i < REG; ++i) v[i] = lg[lane + i * 32];
-    float mx = -INFINITY;
+    float mx = -CUDART_INF_F;
 #pragma unroll
     for (int i = 0; i < REG; ++i) mx = fmaxf(mx, v[i]);
     mx = warp_max(mx);
@@ -2331,7 +2337,7 @@ __global__ void route_kernel(const float* __restrict__ logits, int32_t* __restri
             const int oi = __shfl_xor_sync(0xffffffffu, ex, m);
             if (ob > best || (ob == best && oi < ex)) { best = ob; ex = oi; }
         }
-        if ((ex & 31) == lane) { v[ex / 32] = -INFINITY; selected_sum += best; }
+        if ((ex & 31) == lane) { v[ex / 32] = -CUDART_INF_F; selected_sum += best; }
         if (lane == 0) ids[t * KU + rank] = ex;
         if (rank == lane) selected = best;
     }

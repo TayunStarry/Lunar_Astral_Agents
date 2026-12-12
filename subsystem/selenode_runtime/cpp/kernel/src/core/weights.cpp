@@ -52,6 +52,9 @@ enum class Conv : int {
     Bf16High = 1,  ///< f32 container holding a bf16 value: take the high 16 bits
     ToF16 = 2,     ///< f32 container holding an f16 value: a real round-to-nearest-even conversion
     WidenF16 = 3,  ///< fp16 bits to be held as f32: EXACT, and the reason this path exists at all
+    /// Q8_0 blocks (34 B: one fp16 scale, thirty-two int8) to bf16 values, round to nearest even - the pack's own
+    /// conversion, so a standard GGUF's hyper-connection projections land in the arena as the identical bytes.
+    Dequant8ToBf16 = 4,
 };
 
 /// One contiguous run of a tensor's source span with a single destination range and one transform.
@@ -75,6 +78,14 @@ const char* file_name(int id) {
         case 3: return "extra.bin";   // plan v0.3 P6: a native pack's float tensors that the base pack quantized
         default: return nullptr;
     }
+}
+
+/// A bf16 rounding of an f32 value: round to nearest, ties to even, as tools/pack_index.py and ggml both do.
+uint16_t bf16_rne(float x) {
+    uint32_t u;
+    std::memcpy(&u, &x, 4);
+    const uint32_t rounded = u + 0x7fffu + ((u >> 16) & 1u);
+    return (uint16_t) (rounded >> 16);
 }
 
 /// UTF-16 path for CreateFile-free portability: the loader uses `std::fopen`, which on Windows takes an ANSI
@@ -214,13 +225,42 @@ bool WeightTable::read_bf16_host(const std::string& name, std::vector<uint16_t>&
     const auto it = table_.find(name);
     if (it == table_.end()) { err = name + ": no such tensor"; return false; }
     const WeightRef& r = it->second;
-    const char* fn = file_name(r.file_id);
-    if (fn == nullptr || r.kind != WeightKind::Bf16InF32) { err = name + ": not a bf16 row of a pack file"; return false; }
+    const std::string fn = row_path(r.file_id);
+    if (fn.empty()) { err = name + ": not a bf16 row of a pack file"; return false; }
+    // A standard file's Q8_0 hyper-connection row: the arena holds it as bf16, so a host read has to do the same
+    // arithmetic — the row's kind is Bf16InF32 by then, and only the Q8_0 byte count still says where it came from.
+    if (r.kind == WeightKind::Bf16InF32 && r.elements % 32 == 0 &&
+        r.src_bytes == (uint64_t) r.elements / 32 * 34) {
+        const uint64_t elems = (uint64_t) r.elements;
+        if (elems % 32 != 0 || r.src_bytes != elems / 32 * 34) { err = name + ": unexpected Q8_0 source size"; return false; }
+        std::FILE* f = std::fopen(fn.c_str(), "rb");
+        if (!f) { err = "cannot open " + fn; return false; }
+        out.resize((size_t) elems);
+        const uint64_t blocks = elems / 32, per = 1u << 18;
+        std::vector<uint8_t> buf((size_t) (std::min<uint64_t>(blocks, per) * 34));
+        bool ok = true;
+        for (uint64_t done = 0; ok && done < blocks;) {
+            const uint64_t n = std::min<uint64_t>(per, blocks - done);
+            ok = read_at(f, r.src_off + done * 34, buf.data(), (size_t) (n * 34), err, name.c_str());
+            for (uint64_t blk = 0; ok && blk < n; ++blk) {
+                const uint8_t* p = buf.data() + blk * 34;
+                uint16_t d;
+                std::memcpy(&d, p, 2);
+                const float scale = strata::kernels::f32_from_f16(d);
+                for (int j = 0; j < 32; ++j)
+                    out[(size_t) ((done + blk) * 32 + (uint64_t) j)] = bf16_rne(scale * (float) (int8_t) p[2 + j]);
+            }
+            done += n;
+        }
+        std::fclose(f);
+        return ok;
+    }
+    if (r.kind != WeightKind::Bf16InF32) { err = name + ": not a bf16 row of a pack file"; return false; }
     const uint64_t elems = (uint64_t) r.elements;
     const bool raw16 = r.src_bytes == elems * 2;
     if (!raw16 && r.src_bytes != elems * 4) { err = name + ": unexpected source size"; return false; }
-    std::FILE* f = std::fopen((pack_dir_ + "/" + fn).c_str(), "rb");
-    if (!f) { err = "cannot open " + pack_dir_ + "/" + fn; return false; }
+    std::FILE* f = std::fopen(fn.c_str(), "rb");
+    if (!f) { err = "cannot open " + fn; return false; }
     out.resize((size_t) elems);
     bool ok = true;
     if (raw16) {
@@ -238,6 +278,15 @@ bool WeightTable::read_bf16_host(const std::string& name, std::vector<uint16_t>&
     return ok;
 }
 
+std::string WeightTable::row_path(int file) const {
+    if (file >= 16) {
+        const size_t i = (size_t) (file - 16);
+        return i < shard_paths_.size() ? shard_paths_[i] : std::string();
+    }
+    const char* fn = file_name(file);
+    return fn ? pack_dir_ + "/" + fn : std::string();
+}
+
 bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t arena_bytes, std::string& err,
                        const std::set<std::string>* skip) {
     const std::string path = pack_dir + "/index.txt";
@@ -246,6 +295,7 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
 
     uint64_t pool = 0;
     int align = 0;
+    std::vector<std::string> shard_paths;
     // The index's own version, from its first line. v4 adds ne2 after ne1; a v3 file has no such column and its
     // tensors are all two-dimensional. A version this engine does not know may have columns it would misread,
     // so it is refused rather than parsed as far as the known ones go - the same rule native_experts.txt uses.
@@ -266,6 +316,19 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
                 version = v;
             }
             if (std::sscanf(line, "# align %d pool %llu tensors %d", &a, &p, &t) == 3) { pool = p; align = a; }
+            if (std::strncmp(line, "# shards ", 9) == 0) {
+                // A manifest synthesized from a published GGUF (shard_manifest.hpp): the rows point into these
+                // files, in order, `file` 16 + i.  Paths are absolute and may contain spaces; '|' cannot.
+                std::string col(line + 9);
+                while (!col.empty() && (col.back() == '\n' || col.back() == '\r')) col.pop_back();
+                shard_paths.clear();
+                for (size_t from = 0;;) {
+                    const size_t bar = col.find('|', from);
+                    shard_paths.push_back(col.substr(from, bar == std::string::npos ? bar : bar - from));
+                    if (bar == std::string::npos) break;
+                    from = bar + 1;
+                }
+            }
             continue;
         }
         IndexRow r;
@@ -355,6 +418,7 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
     table_.clear();
     report_ = LoadReport{};
     pack_dir_ = pack_dir;
+    shard_paths_ = shard_paths;
 
     const double t_read0 = now_ms();
     double upload_ms = 0;
@@ -369,7 +433,7 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
             wr.ne1 = r.ne1;
             wr.ne2 = r.ne2;
             wr.elements = r.ne0 * (r.ne1 > 0 ? r.ne1 : 1) * (r.ne2 > 0 ? r.ne2 : 1);
-            wr.kind = r.kind;
+            wr.kind = r.kind == WeightKind::Q8ToBf16 ? WeightKind::Bf16InF32 : r.kind;
             wr.code_bits = r.code_bits;
             wr.code_bias = r.code_bias;
             wr.group_elems = r.group_elems;
@@ -395,8 +459,12 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
         }
         if (r.file != cur_file) {
             if (cur) std::fclose(cur);
-            const char* fn = file_name(r.file);
-            const std::string p = pack_dir + "/" + (fn ? fn : "?");
+            const std::string p = row_path(r.file);
+            if (p.empty()) {
+                err = r.name + ": file id " + std::to_string(r.file) + " has no path in this manifest";
+                cudaFreeHost(stage_in); cudaFreeHost(stage_out);
+                return false;
+            }
             cur = std::fopen(p.c_str(), "rb");
             if (!cur) { err = "cannot open " + p; cudaFreeHost(stage_in); cudaFreeHost(stage_out); return false; }
             cur_file = r.file;
@@ -438,9 +506,24 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
             if (r.raw16) c = Conv::Copy;
             else if (r.kind == WeightKind::Bf16InF32) c = Conv::Bf16High;
             else if (r.kind == WeightKind::F16InF32) c = Conv::ToF16;
+            else if (r.kind == WeightKind::Q8ToBf16) c = Conv::Dequant8ToBf16;
             const uint64_t elems = (uint64_t) r.ne0 * (uint64_t) (r.ne1 > 0 ? r.ne1 : 1) *
                                (uint64_t) (r.ne2 > 0 ? r.ne2 : 1);
-            if (c != Conv::Copy && (r.src_bytes != elems * 4 || r.dst_bytes != elems * 2)) {
+            if (c == Conv::Dequant8ToBf16) {
+                // 34 bytes per 32 values in, 2 bytes per value out.  Every number checked: a Q8_0 span that is
+                // not a whole number of blocks cannot be walked, and one that does not say 2 B/elem out is not
+                // the row this loader thinks it is reading.
+                if (elems % 32 != 0 || r.src_bytes != elems / 32 * 34 || r.dst_bytes != elems * 2) {
+                    char buf[320];
+                    std::snprintf(buf, sizeof buf,
+                                  "%s: a Q8_0->bf16 row of %llu elements is %llu B in and %llu B out, not %llu/%llu",
+                                  r.name.c_str(), (unsigned long long) elems, (unsigned long long) r.src_bytes,
+                                  (unsigned long long) r.dst_bytes, (unsigned long long) (elems / 32 * 34),
+                                  (unsigned long long) (elems * 2));
+                    err = buf;
+                    bad = true;
+                }
+            } else if (c != Conv::Copy && (r.src_bytes != elems * 4 || r.dst_bytes != elems * 2)) {
                 // A promoted type is 4 B/elem in and 2 B/elem out, and nothing else.  If those two numbers do
                 // not say so, the shape and the byte counts disagree and the element count this loop would
                 // use to walk the source is not the element count the pack wrote.
@@ -481,6 +564,11 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
             uint64_t done = 0;
             while (done < s.src_bytes) {
                 uint64_t n = std::min(CHUNK, s.src_bytes - done);
+                // A Q8_0 block is 34 bytes and cannot be split: the tail of a plane is read whole.
+                if (s.conv == Conv::Dequant8ToBf16) {
+                    n -= n % 34ull;
+                    if (n == 0) n = s.src_bytes - done;
+                }
                 // WIDENING NEVER SPLITS AN ELEMENT.  CHUNK is even, so a full chunk cannot, but the tail of a
                 // plane whose length is odd would - and half an fp16 is a plausible-looking scale.
                 if (widening && (n & 1ull)) {
@@ -530,6 +618,27 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
                         out_at = s.dst_off + done / 2;
                         break;
                     }
+                    case Conv::Dequant8ToBf16: {
+                        // Q8_0 -> bf16.  The pack did this offline with the same arithmetic (dequantize exactly,
+                        // then round to nearest even), which is what makes a standard file's arena identical.
+                        const uint64_t blocks = n / 34;
+                        out_bytes = blocks * 32 * 2;
+                        uint8_t* o = (uint8_t*) stage_out;
+                        for (uint64_t blk = 0; blk < blocks; ++blk) {
+                            const uint8_t* p = src + blk * 34;
+                            uint16_t d;
+                            std::memcpy(&d, p, 2);
+                            const float scale = strata::kernels::f32_from_f16(d);
+                            for (int j = 0; j < 32; ++j) {
+                                const float v = scale * (float) (int8_t) p[2 + j];
+                                const uint16_t h = bf16_rne(v);
+                                std::memcpy(o + (blk * 32 + (uint64_t) j) * 2, &h, 2);
+                            }
+                        }
+                        host_src = stage_out;
+                        out_at = s.dst_off + done / 34 * 32 * 2;
+                        break;
+                    }
                     case Conv::WidenF16: {
                         // fp16 bits -> f32.  EXACT: every fp16 value is an f32 value, including the
                         // subnormals, so this cannot change a single weight - which is why the engine may do
@@ -567,7 +676,7 @@ bool WeightTable::load(const std::string& pack_dir, void* arena_base, uint64_t a
         wr.ne1 = r.ne1;
         wr.ne2 = r.ne2;
         wr.elements = r.ne0 * (r.ne1 > 0 ? r.ne1 : 1) * (r.ne2 > 0 ? r.ne2 : 1);
-        wr.kind = r.kind;
+        wr.kind = r.kind == WeightKind::Q8ToBf16 ? WeightKind::Bf16InF32 : r.kind;
         wr.code_bits = r.code_bits;
         wr.code_bias = r.code_bias;
         wr.group_elems = r.group_elems;

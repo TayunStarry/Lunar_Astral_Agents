@@ -8,6 +8,7 @@
 #include "kernel/kernels/route_prior.hpp"
 
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <cfloat>
 #include <cmath>
@@ -34,7 +35,7 @@ __global__ void route_prior_k(const float* __restrict__ logits, const int32_t* _
     float* w = weights + (size_t) blockIdx.x * 10;
     const int lane = threadIdx.x;
     float p[16], s[16];
-    float mx = -INFINITY;
+    float mx = -CUDART_INF_F;
 #pragma unroll
     for (int i = 0; i < 16; ++i) { p[i] = lg[lane + 32 * i]; mx = fmaxf(mx, p[i]); }
     mx = wmax(mx);

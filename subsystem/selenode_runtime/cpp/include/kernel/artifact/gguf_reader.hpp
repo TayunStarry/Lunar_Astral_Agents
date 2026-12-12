@@ -38,7 +38,9 @@
 #include "kernel/artifact/model_family.hpp"
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX   // windows.h's min/max macros would break std::min/std::max in every file that includes this one
 #endif
@@ -1049,11 +1051,14 @@ inline std::string geometry_unsupported(const core::ModelGeometry& g) {
     return {};
 }
 
-/// The architecture guard: "" when the engine can read the model whose metadata shard is `f`.
+/// The architecture guard: "" when the engine can read the model whose metadata shard is `f`.  Qwen3.8-Flash-Next
+/// (qwen4exp) is read and checked against the shape the kernels are compiled for; Qwen3.6-35B-A3B (qwen35moe)
+/// must carry every key its own geometry is read from.
 inline std::string check_architecture(const GgufFile& f) {
     const MetaValue* arch = f.get("general.architecture");
     if (!arch) return "missing general.architecture";
-    core::ModelGeometry g;
+    if (model_family_from_arch(arch->s) == ModelFamily::Qwen35Moe) return check_architecture_qwen35moe(f);
+    core::ModelGeometry g;   // anything else is refused by name by read_geometry
     std::string err = read_geometry(f, g);
     if (err.empty()) err = geometry_unsupported(g);
     return err;

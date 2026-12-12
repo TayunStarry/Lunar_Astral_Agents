@@ -96,6 +96,11 @@ static void log_memory_usage(const char * label) {
 
 static void resample_linear(const float * input, int input_len, int input_rate,
                             std::vector<float> & output, int output_rate) {
+    // 采样率为 0 时 ratio=0，输出长度会算出 inf 交给 vector，直接抛异常穿过 C ABI 崩进程。
+    if (input_rate <= 0 || output_rate <= 0 || input_len <= 0) {
+        output.clear();
+        return;
+    }
     double ratio = (double)input_rate / output_rate;
     int output_len = (int)((double)input_len / ratio);
     output.resize(output_len);
@@ -306,6 +311,14 @@ std::vector<int32_t> Qwen3TTS::encode_for_instruct(const std::string & instruct)
     tokens.insert(tokens.end(), body.begin(), body.end());
     tokens.push_back(text_eos_id_);
     tokens.push_back(text_newline_id_);
+
+    // 诊断：确认 instruct 正文确实编码出了 token（body 为空会把 instruct 段退化成纯 header，
+    // 使任意 instruct 产出完全相同的音频）。
+    TTS_LOG("[tts.instruct] chars=%zu body=%zu total=%zu ids:", instruct.size(), body.size(), tokens.size());
+    for (size_t i = 0; i < tokens.size() && i < 12; ++i) {
+        TTS_LOG(" %d", tokens[i]);
+    }
+    TTS_LOG("\n");
     return tokens;
 }
 
@@ -358,6 +371,10 @@ tts_result Qwen3TTS::synthesize_with_voice(const std::string & text,
         result.error_msg = "Failed to load reference audio: " + reference_audio;
         return result;
     }
+    if (ref_samples.empty() || ref_sample_rate <= 0) {
+        result.error_msg = "Invalid reference audio (empty samples or zero sample rate)";
+        return result;
+    }
     
     const int target_rate = 24000;
     if (ref_sample_rate != target_rate) {
@@ -406,6 +423,15 @@ tts_result Qwen3TTS::synthesize_with_voice(const std::string & text,
         return result;
     }
     result.t_encode_ms = get_time_ms() - t_encode_start;
+    
+    // talker 按 hidden_size 个 float 读取说话人向量，维度不符会越界读到别的内存。
+    const int32_t hidden_size = transformer_.get_config().hidden_size;
+    if ((int32_t)speaker_embedding.size() != hidden_size) {
+        result.error_msg = "Speaker embedding size mismatch: encoder=" +
+                           std::to_string(speaker_embedding.size()) +
+                           ", talker=" + std::to_string(hidden_size);
+        return result;
+    }
     
     if (params.print_progress) {
         TTS_LOG( "Speaker embedding extracted: %zu floats\n", speaker_embedding.size());
@@ -459,6 +485,15 @@ tts_result Qwen3TTS::synthesize_with_embedding(const std::string & text,
 
     if (embedding == nullptr || embedding_size <= 0) {
         result.error_msg = "Invalid speaker embedding";
+        return result;
+    }
+
+    // 外部传入（例如磁盘缓存）的向量维度必须与 talker 的 hidden_size 一致，否则 memcpy 越界。
+    const int32_t hidden_size = transformer_.get_config().hidden_size;
+    if (embedding_size != hidden_size) {
+        result.error_msg = "Speaker embedding size mismatch: provided=" +
+                           std::to_string(embedding_size) +
+                           ", talker=" + std::to_string(hidden_size);
         return result;
     }
 
@@ -538,14 +573,33 @@ tts_result Qwen3TTS::synthesize_internal(const std::string & text,
     std::vector<int32_t> speech_codes;
     if (!instruct.empty()) {
         // 语音设计：instruct 以 user 轮次前置，说话人嵌入留空。
-        // 没有参考音频可推导语速，用固定语速先验（约 0.9 帧/字符）约束时长。
+        // 没有参考音频可推导语速，按音节数给时长先验：
+        // 一个汉字算一个音节，三个 ASCII 字母约一个音节，25 帧/秒下取 7 帧/音节。
+        // 旧公式按字节数估算，英文短词（"deep。"=6 字节）会落到下限 8 帧=0.32s，
+        // eos 偏置从 0.32s 就开始累加，模型说到一半就被顶出句末，听感是"话没说完"。
+        auto count_syllables = [](const std::string & s) {
+            int han = 0, alpha = 0;
+            for (size_t i = 0; i < s.size();) {
+                unsigned char c = (unsigned char)s[i];
+                if (c < 0x80) {
+                    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) alpha++;
+                    i++;
+                } else if ((c & 0xF0) == 0xE0) { han++; i += 3; }
+                else if ((c & 0xF8) == 0xF0) { han++; i += 4; }
+                else i++;
+            }
+            return han + (alpha + 2) / 3;
+        };
+        const int32_t n_syllables = count_syllables(text);
+        // 实测这个模型在语音设计模式下的语速约 0.55 s/音节（1.26 s 说"鲸鲸～"两拍），
+        // 25 帧/秒下取 14 帧/音节，并把下限抬到 20 帧（0.8 s）：低于这个长度时
+        // 模型不是在"说完"后收尾，而是把短词拖长或说半截。
+        const int32_t target_frames = std::max<int32_t>(20, n_syllables * 14);
         std::vector<int32_t> instruct_tokens = encode_for_instruct(instruct);
         if (instruct_tokens.empty()) {
             result.error_msg = "Failed to tokenize instruct";
             return result;
         }
-        const int32_t target_frames = std::max<int32_t>(
-            8, (int32_t)(text.size() * 0.9f * 5.0f / 4.0f));
         if (!transformer_.generate(text_tokens.data(), (int32_t)text_tokens.size(),
                                    nullptr, params.max_audio_tokens, speech_codes,
                                    params.language_id, params.repetition_penalty,
@@ -944,6 +998,12 @@ bool load_audio_memory(const uint8_t * data, size_t size,
             std::memcpy(&sr, data + body + 4, 4);
             std::memcpy(&bits_per_sample, data + body + 14, 2);
         } else if (std::memcmp(chunk_id, "data", 4) == 0) {
+            // data 在 fmt 之前、或 fmt 里采样率为 0 时，采样率仍为 0；
+            // 继续往下会让重采样除以 0，必须在入口拒绝。
+            if (sr == 0) {
+                TTS_LOG("ERROR: WAV sample rate unavailable (fmt chunk missing or invalid)\n");
+                return false;
+            }
             sample_rate = (int)sr;
             if (num_channels == 0) {
                 TTS_LOG("ERROR: Invalid channel count\n");

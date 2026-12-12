@@ -46,6 +46,10 @@ enum class WeightKind : int {
     Bf16InF32 = 1,  ///< the pack holds the bf16 value promoted to f32: take the HIGH 16 BITS (exact)
     F32 = 2,        ///< copy 4 bytes per element
     F16InF32 = 3,   ///< an f16 value promoted to f32: a real f32->f16 conversion, not a truncation
+    /// A Q8_0 tensor the engine holds as bf16 (`hc_*`, `ssm_alpha`, `ple_value` of a standard GGUF): dequantize
+    /// to f32 and round to nearest even, which is what the pack wrote.  The arena is then byte-identical to the
+    /// packed one, so the kernels below see exactly the weights they saw before.
+    Q8ToBf16 = 6,
 };
 
 struct WeightRef {
@@ -163,6 +167,10 @@ private:
     std::map<std::string, WeightRef> table_;
     LoadReport report_;
     std::string pack_dir_;
+    /// A manifest synthesized from a standard published GGUF (shard_manifest.hpp) points its rows into the shard
+    /// files themselves: `file` 16 + i means `shard_paths_[i]`, absolute, and `src_off` is absolute in that file.
+    std::vector<std::string> shard_paths_;
+    std::string row_path(int file) const;
 };
 
 }  // namespace strata::core

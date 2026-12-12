@@ -68,7 +68,7 @@ namespace sd {
                 if (embd2)
                     memcpy(values2.data() + count * hidden_size2, embd2->data, rows2 * hidden_size2 * sizeof(float));
             }
-            token_ranges.emplace(source.path, std::pair<int, int>{count, count + total});
+            token_ranges.emplace(source.path, std::pair<int, int>{count, static_cast<int>(count + total)});
             count += int(total);
             auto files = loader.dependencies();
             dependencies.insert(dependencies.end(), files.begin(), files.end());

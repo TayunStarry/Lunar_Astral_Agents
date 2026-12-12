@@ -25,6 +25,13 @@
 // per weight block is the natural-looking mistake.
 #pragma once
 
+#if defined(_MSC_VER)
+// ActQ and the pool records use cache-line/SIMD alignment. C4324 reports the
+// intentional trailing padding; changing alignas would change false-sharing behavior.
+#pragma warning(push)
+#pragma warning(disable: 4324)
+#endif
+
 #include "kernel/core/geometry.hpp"
 
 #include <cstdint>
@@ -33,9 +40,9 @@
 namespace strata::kernels::cpu {
 
 // ---- geometry, all of it fixed by the artifact (tools/verify_q2_0_geometry.py: 202/202 tensors at QK=64) ----
-inline constexpr int H = strata::core::kCompiledGeometry.n_embd;      // 2560 in Flash-Next
-inline constexpr int FF = strata::core::kCompiledGeometry.n_ff;      // expert intermediate width, 640
-inline constexpr int NE = strata::core::kCompiledGeometry.n_expert;      // routed experts per layer, 512
+inline constexpr int H = static_cast<int>(strata::core::kCompiledGeometry.n_embd);   // 2560 in Flash-Next; geometry_checks bounds it
+inline constexpr int FF = static_cast<int>(strata::core::kCompiledGeometry.n_ff);  // expert intermediate width, 640
+inline constexpr int NE = static_cast<int>(strata::core::kCompiledGeometry.n_expert);  // routed experts per layer, <=512
 static_assert(H == strata::core::kCompiledGeometry.n_embd && FF == strata::core::kCompiledGeometry.n_ff,
               "the CPU expert path is compiled for core/geometry.hpp");
 inline constexpr int QK = 64;       // QK2_0: weights per fp16 scale
@@ -205,3 +212,7 @@ void act_quant_q8_1_avx1(const float* x, int n, ActQ& a);
 void s2_expert_scalar(const uint8_t* blob, const float* x, float* out, bool quant_acts);
 
 }  // namespace strata::kernels::cpu
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif

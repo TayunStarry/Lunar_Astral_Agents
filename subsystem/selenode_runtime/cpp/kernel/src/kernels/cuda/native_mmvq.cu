@@ -1342,14 +1342,16 @@ __global__ void native_mmvq_multi_kernel(const typename F::Block* __restrict__ w
         if (int(threadIdx.x) == s26ts::tsum_lane<P>(k) && k < V && row0 + i < n_out) y[std::size_t(j) * n_out + row0 + i] = sum;
         return;
     }
+    if constexpr (!TS) {
 #pragma unroll
-    for (int j = 0; j < NCOLS; ++j) {
+        for (int j = 0; j < NCOLS; ++j) {
 #pragma unroll
-        for (int i = 0; i < ROWS; ++i) {
+            for (int i = 0; i < ROWS; ++i) {
 #pragma unroll
-            for (int l = 0; l < NW - 1; ++l) tmp[j][i] += partial[l][j][i][threadIdx.x];
-            tmp[j][i] = warp_sum(tmp[j][i]);
-            if (threadIdx.x == i && row0 + i < n_out) y[std::size_t(j) * n_out + row0 + i] = tmp[j][i];
+                for (int l = 0; l < NW - 1; ++l) tmp[j][i] += partial[l][j][i][threadIdx.x];
+                tmp[j][i] = warp_sum(tmp[j][i]);
+                if (threadIdx.x == i && row0 + i < n_out) y[std::size_t(j) * n_out + row0 + i] = tmp[j][i];
+            }
         }
     }
 }

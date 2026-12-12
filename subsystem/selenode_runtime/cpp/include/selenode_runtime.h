@@ -75,6 +75,17 @@ HT_API void    ht_free_string(char * s);
    运行时推送即可生效，不必等下一次模型装载。 */
 HT_API int32_t ht_set_kv_hot_agents(const char * json);
 
+/* KV 快照观测与控制（kvstore）。ht_kv_stats 返回进程级复用结局计数与全部快照表
+   的合计水位（单次请求的结局在 ht_chat 响应的 kv_cache 里）；ht_kv_inventory
+   返回逐模型（按指纹）的水位清单，供宿主启动对账；ht_kv_policy_set 下发三级预算、
+   捕获门槛、水位与清理 TTL（字段见 kvstore/kv_policy.h），返回后对后续每次存/取
+   生效；ht_kv_policy_get 回显当前生效策略。三者输出的 out_json 由 ht_free_string
+   释放。策略非法时 ht_kv_policy_set 返回 HT_ERR_ARG 且不改动当前策略。 */
+HT_API int32_t ht_kv_stats(char ** out_json);
+HT_API int32_t ht_kv_inventory(char ** out_json);
+HT_API int32_t ht_kv_policy_get(char ** out_json);
+HT_API int32_t ht_kv_policy_set(const char * json);
+
 /* 推理 */
 HT_API int32_t ht_chat(ht_handle * h, const char * req_json, ht_stream_cb cb,
                        uint32_t ctx_id, void * user, char ** out_json);

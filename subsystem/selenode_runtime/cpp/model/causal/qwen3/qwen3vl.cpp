@@ -3,6 +3,7 @@
 #include "foundation/gguf_file.h"
 #include "foundation/graph.h"
 #include "foundation/mask.h"
+#include "kvstore/kv_stats.h"
 #include "model/runtime_types.h"
 #include "model/sampling.h"
 #include "operator/ops.h"
@@ -71,10 +72,7 @@ Context& Qwen3VLModel::work_context(size_t work_bytes, bool no_alloc) {
 
 void Qwen3VLModel::unload() {
     park_snapshots();
-    if (!fingerprint_.empty() && snapshots_.enabled()) {
-        kv_snapshot_registry().put(fingerprint_, std::move(snapshots_));
-        snapshots_ = KvSnapshotCache{};
-    }
+
     fingerprint_.clear();
     session_key_.clear();
     session_tokens_.clear();
@@ -198,15 +196,6 @@ channel::Status Qwen3VLModel::load(const channel::LoadConfig& config) {
         std::snprintf(buf, sizeof(buf), "%llx",
                       static_cast<unsigned long long>(std::hash<std::string>{}(key)));
         fingerprint_ = buf;
-    }
-    snapshots_ = KvSnapshotCache{};
-    snapshots_.configure(static_cast<int64_t>(config.kv_prefix_cache_mb) * 1024 * 1024);
-    if (snapshots_.enabled()) {
-        KvSnapshotCache parked;
-        if (kv_snapshot_registry().take(fingerprint_, &parked)) {
-            snapshots_ = std::move(parked);
-            snapshots_.configure(static_cast<int64_t>(config.kv_prefix_cache_mb) * 1024 * 1024);
-        }
     }
 
     // 后端选择：auto 优先 CUDA，不可用时回落 CPU；cuda 为强约束。
@@ -1004,6 +993,18 @@ channel::Status Qwen3VLModel::generate_range(
     return channel::Status::success();
 }
 
+channel::KvCapability Qwen3VLModel::kv_capability() const {
+    channel::KvCapability cap;
+    cap.truncatable = true;
+    cap.append_only = false;
+    cap.max_ctx = cfg_.n_ctx;
+    cap.min_restore_tokens = static_cast<int32_t>(kSnapshotMinPrefix);
+    cap.bytes_per_token =
+        cfg_.n_ctx > 0 ? static_cast<int64_t>(kv_bytes_ / static_cast<size_t>(cfg_.n_ctx)) : 0;
+    cap.media_sensitive = true;
+    return cap;
+}
+
 channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
                                        channel::GenerateResult* out) {
     if (out == nullptr) {
@@ -1011,8 +1012,8 @@ channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
     }
     // 带图请求的 token 序列无法区分图片内容，用编码结果指纹参与前缀比对。
     const bool has_media = !request.media.empty();
-    const uint64_t media_hash = kv_media_hash(request.media);
-    const bool use_cache = snapshots_.enabled() && !request.cache_key.empty();
+    const uint64_t media_hash = kvstore::media_hash(request.media);
+    const bool use_cache = kvstore::store().enabled() && !request.cache_key.empty();
     // 显式 seed 让同一条请求可复现（回归对比用）；0 表示沿用进程内随机序列。
     if (request.sampling.seed != 0) {
         rng_.seed(request.sampling.seed);
@@ -1023,14 +1024,16 @@ channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
             park_snapshots();
         }
         if (session_valid_ && session_key_ == request.cache_key && session_media_ == media_hash) {
-            start = static_cast<int>(kv_common_prefix(session_tokens_, request.prompt_tokens));
+            start = static_cast<int>(kvstore::common_prefix(session_tokens_, request.prompt_tokens));
+            if (start > 0) kvstore::stats().note(kvstore::Event::live_hit);
         }
         if (start <= 0) {
-            KvSnapshot snap;
-            if (snapshots_.get(request.cache_key, &snap)) {
+            kvstore::Entry snap;
+            if (kvstore::store().take(fingerprint_, request.cache_key, &snap)) {
                 const size_t common = snap.media_hash == media_hash
-                                          ? kv_common_prefix(snap.tokens, request.prompt_tokens)
+                                          ? kvstore::common_prefix(snap.tokens, request.prompt_tokens)
                                           : 0;
+                const int64_t state_bytes = static_cast<int64_t>(snap.state.size());
                 if (common >= kSnapshotMinPrefix &&
                     restore_kv(snap.state,
                                static_cast<int>(std::min<size_t>(snap.tokens.size(), cfg_.n_ctx)))
@@ -1043,10 +1046,16 @@ channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
                         request.prompt_tokens.begin() + static_cast<ptrdiff_t>(common));
                     session_valid_ = true;
                     start = static_cast<int>(common);
+                    kvstore::stats().note(kvstore::Event::restored, state_bytes);
                 } else if (common < kSnapshotMinPrefix) {
                     // 前缀太短或媒体不同：快照仍可能被后续请求复用，放回表里。
-                    snapshots_.put(request.cache_key, std::move(snap));
+                    kvstore::store().put(fingerprint_, request.cache_key, std::move(snap), request.cache_priority);
+                    kvstore::stats().note(kvstore::Event::skip_short);
+                } else {
+                    kvstore::stats().note(kvstore::Event::dropped_bad);
                 }
+            } else {
+                kvstore::stats().note(kvstore::Event::skip_missing);
             }
         }
     } else if (session_valid_) {
@@ -1114,15 +1123,15 @@ channel::Status Qwen3VLModel::capture_kv(std::vector<uint8_t>* out, int used) {
     // 一大块显存，快照预算也会被空行吃掉。
     size_t total = 0;
     for (size_t i = 0; i < k_caches_.size(); ++i) {
-        total += kv_used_bytes(k_caches_[i].nb(2), k_caches_[i].bytes(), used) +
-                 kv_used_bytes(v_caches_[i].nb(2), v_caches_[i].bytes(), used);
+        total += kvstore::used_bytes(k_caches_[i].nb(2), k_caches_[i].bytes(), used) +
+                 kvstore::used_bytes(v_caches_[i].nb(2), v_caches_[i].bytes(), used);
     }
     out->resize(total);
     size_t off = 0;
     for (size_t i = 0; i < k_caches_.size(); ++i) {
         const Tensor* tensors[2] = {&k_caches_[i], &v_caches_[i]};
         for (const Tensor* t : tensors) {
-            const size_t bytes = kv_used_bytes(t->nb(2), t->bytes(), used);
+            const size_t bytes = kvstore::used_bytes(t->nb(2), t->bytes(), used);
             if (backend_name_ == "cpu") {
                 std::memcpy(out->data() + off, t->data(), bytes);
             } else {
@@ -1137,8 +1146,8 @@ channel::Status Qwen3VLModel::capture_kv(std::vector<uint8_t>* out, int used) {
 channel::Status Qwen3VLModel::restore_kv(const std::vector<uint8_t>& state, int used) {
     size_t total = 0;
     for (size_t i = 0; i < k_caches_.size(); ++i) {
-        total += kv_used_bytes(k_caches_[i].nb(2), k_caches_[i].bytes(), used) +
-                 kv_used_bytes(v_caches_[i].nb(2), v_caches_[i].bytes(), used);
+        total += kvstore::used_bytes(k_caches_[i].nb(2), k_caches_[i].bytes(), used) +
+                 kvstore::used_bytes(v_caches_[i].nb(2), v_caches_[i].bytes(), used);
     }
     if (state.size() != total) {
         return error(channel::StatusCode::Internal, "KV 快照尺寸不匹配");
@@ -1147,7 +1156,7 @@ channel::Status Qwen3VLModel::restore_kv(const std::vector<uint8_t>& state, int 
     for (size_t i = 0; i < k_caches_.size(); ++i) {
         Tensor* tensors[2] = {&k_caches_[i], &v_caches_[i]};
         for (Tensor* t : tensors) {
-            const size_t bytes = kv_used_bytes(t->nb(2), t->bytes(), used);
+            const size_t bytes = kvstore::used_bytes(t->nb(2), t->bytes(), used);
             if (backend_name_ == "cpu") {
                 std::memcpy(t->data(), state.data() + off, bytes);
             } else {
@@ -1164,14 +1173,17 @@ void Qwen3VLModel::park_snapshots() {
         return;
     }
     // 一次性调用（优先级 0）的上下文只在同一标识的连续调用内有效，不落快照。
-    if (session_priority_ >= 1 && !session_key_.empty() && snapshots_.enabled()) {
-        KvSnapshot snap;
+    if (session_priority_ >= 1 && !session_key_.empty() && kvstore::store().enabled()) {
+        kvstore::Entry snap;
         snap.tokens = session_tokens_;
         snap.media_hash = session_media_;
         if (capture_kv(&snap.state,
                        static_cast<int>(std::min<size_t>(session_tokens_.size(), cfg_.n_ctx)))
                 .ok()) {
-            snapshots_.put(session_key_, std::move(snap));
+            const int64_t saved_bytes = static_cast<int64_t>(snap.state.size());
+            if (kvstore::store().put(fingerprint_, session_key_, std::move(snap), session_priority_)) {
+                kvstore::stats().note(kvstore::Event::saved, saved_bytes);
+            }
         }
     }
     session_valid_ = false;

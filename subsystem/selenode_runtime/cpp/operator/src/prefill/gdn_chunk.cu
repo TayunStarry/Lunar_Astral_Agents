@@ -28,11 +28,14 @@
 namespace strata::prefill {
 namespace {
 
-constexpr int S = strata::core::kCompiledGeometry.ssm_state_size, HK = strata::core::kCompiledGeometry.ssm_k_heads, HV = strata::core::kCompiledGeometry.ssm_v_heads, C = strata::core::kCompiledGeometry.ssm_conv_channels;  // as src/prefill/kernels.cu
+constexpr int S = static_cast<int>(strata::core::kCompiledGeometry.ssm_state_size);
+constexpr int HK = static_cast<int>(strata::core::kCompiledGeometry.ssm_k_heads);
+constexpr int HV = static_cast<int>(strata::core::kCompiledGeometry.ssm_v_heads);
+constexpr int C = static_cast<int>(strata::core::kCompiledGeometry.ssm_conv_channels);  // as src/prefill/kernels.cu
 #if defined(__HIPCC__)
-constexpr int KKT_SMEM_BYTES = 2 * 64 * strata::core::kCompiledGeometry.ssm_state_size * (int) sizeof(float);   // 64 KiB: the HIP workgroup LDS limit (swizzled tiles, no row pad)
+constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * strata::core::kCompiledGeometry.ssm_state_size * (int) sizeof(float));   // 64 KiB: HIP LDS limit
 #else
-constexpr int KKT_SMEM_BYTES = 2 * 64 * (strata::core::kCompiledGeometry.ssm_state_size + 1) * (int) sizeof(float);
+constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * (strata::core::kCompiledGeometry.ssm_state_size + 1) * (int) sizeof(float));
 #endif
 constexpr int CH = 64;                              // tokens per chunk (the reference's chunk)
 constexpr int NS = 32;                               // value columns per fwd CTA
@@ -524,7 +527,7 @@ int gdn_chunk_cc_of(int dev) {
     return cc[dev];
 }
 
-int gdn_chunk_cc() {
+[[maybe_unused]] int gdn_chunk_cc() {   // read by gdn_chunk_available: the Volta experimental build only
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) {
         cudaGetLastError();

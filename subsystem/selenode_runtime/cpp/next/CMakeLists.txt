@@ -1,10 +1,12 @@
 # 新运行时（Selenode Next）构建入口。
 #
-# 只依赖共享内核产物（build/kernel/dist），不引用任何历史构建树；
-# 产物放在独立构建树 build/next。
+# 只依赖共享内核产物（subsystem/lunar_build/out/kernel/dist），不引用任何历史构建树；
+# 构建目录由构建入口指定为 subsystem/lunar_build/out/next。
 cmake_minimum_required(VERSION 3.24)
 
 project(selenode_next LANGUAGES C CXX)
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/build_acceleration.cmake)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,16 +15,17 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if (MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/utf-8>")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
+    add_compile_options("$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>")
     add_compile_options("$<$<COMPILE_LANGUAGE:C>:/bigobj>")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/bigobj>")
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 
-# 共享内核：build_kernel.ps1 的产物（include + 各后端导入库）。
-set(SELENODE_KERNEL_DIST "${CMAKE_CURRENT_SOURCE_DIR}/../../build/kernel/dist"
+# 共享内核：runtime-kernel.ps1 的产物（include + 各后端导入库）。
+set(SELENODE_KERNEL_DIST "${CMAKE_CURRENT_SOURCE_DIR}/../../../lunar_build/out/kernel/dist"
     CACHE PATH "共享内核产物目录（include/lib/bin）")
 if (NOT EXISTS "${SELENODE_KERNEL_DIST}/include/selenode_kernel.h")
-    message(FATAL_ERROR "找不到共享内核产物: ${SELENODE_KERNEL_DIST}（先运行 build_kernel.ps1）")
+    message(FATAL_ERROR "找不到共享内核产物: ${SELENODE_KERNEL_DIST}（先运行 runtime-kernel.ps1）")
 endif()
 
 # 统一内核导入目标与编译期布局（SN_MAX_NAME 必须与内核一致）。
@@ -40,7 +43,7 @@ add_library(selenode_jinja STATIC
     ../jinja/jinja/string.cpp
     ../jinja/jinja/value.cpp
 )
-target_include_directories(selenode_jinja PUBLIC
+target_include_directories(selenode_jinja SYSTEM PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/../jinja
     ${SELENODE_KERNEL_DIST}/include
 )
@@ -103,14 +106,19 @@ add_library(selenode_core STATIC
     ../operator/src/ops.cpp
     ../model/src/bpe_tokenizer.cpp
     ../model/src/chat_template.cpp
-    ../model/src/kv_snapshot.cpp
+    ../kvstore/src/kv_store.cpp
+    ../kvstore/src/kv_disk.cpp
+    ../kvstore/src/kv_spill_store.cpp
     ../model/src/model_factory.cpp
     ../model/src/sampling.cpp
+    ../kvstore/src/kv_stats.cpp
+    ../kvstore/src/kv_policy.cpp
     ../model/causal/qwen3/qwen3.cpp
     ../model/causal/qwen3/qwen3vl.cpp
     ../model/causal/qwen3/qwen3vl_vision.cpp
     ../model/causal/qwen3/qwen3asr_audio.cpp
     ../model/causal/qwen35/qwen35.cpp
+    ../model/causal/qwen36/qwen36.cpp
     ../model/causal/qwen4exp/qwen4exp.cpp
     ../model/causal/gemma4/gemma4.cpp
     ../model/causal/gemma4/gemma4_vision.cpp
@@ -122,6 +130,7 @@ target_include_directories(selenode_core PUBLIC
 )
 target_include_directories(selenode_core PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_CURRENT_SOURCE_DIR}/../nlohmann
 )
 
 target_link_libraries(selenode_core PUBLIC
@@ -145,7 +154,7 @@ find_package(CUDAToolkit REQUIRED)
 # ---------------------------------------------------------------- qwen4 引擎
 # qwen4 的唯一推理实现：内核源码在 kernel/src，算子与宿主入口在 operator/src，
 # 编成静态库直接链进 selenode_runtime.dll —— 同进程、同一个 CUDA 上下文，没有独立的引擎 DLL
-# 与独立构建树。构建树落在 build/next/strata（几何生成头在 build/next/strata_geometry）。
+# 与独立构建树。中间目录位于 ${CMAKE_BINARY_DIR}/strata 与 ${CMAKE_BINARY_DIR}/strata_geometry。
 set(STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE)
 set(STRATA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(STRATA_GEOMETRY q4_lite CACHE STRING "" FORCE)
@@ -291,6 +300,7 @@ target_link_libraries(selenode_runtime PRIVATE
     selenode_align
     selenode_separate
     qwen4exp_engine
+    qwen36_engine
 )
 set_target_properties(selenode_runtime PROPERTIES OUTPUT_NAME selenode_runtime)
 
@@ -315,6 +325,9 @@ target_link_libraries(logits_check PRIVATE selenode_core)
 
 add_executable(kv_snapshot_check tests/kv_snapshot_check.cpp)
 target_link_libraries(kv_snapshot_check PRIVATE selenode_core)
+
+add_executable(kv_disk_check tests/kv_disk_check.cpp)
+target_link_libraries(kv_disk_check PRIVATE selenode_core)
 
 add_executable(weight_type_check tests/weight_type_check.cpp)
 target_link_libraries(weight_type_check PRIVATE selenode_core)
@@ -359,7 +372,9 @@ target_link_libraries(spleeter_check PRIVATE selenode_separate)
 add_executable(convert_spleeter ../../tools/convert_spleeter/convert_spleeter.cpp)
 
 if (MSVC)
-    target_compile_options(selenode_jinja PRIVATE /W3)
+    # Third-party Jinja: its own sources carry an unused internal overload (C4505) and int64→int
+    # narrowing in value.cpp (C4244). Neither is ours to rewrite, so both are scoped to this target.
+    target_compile_options(selenode_jinja PRIVATE /W3 /wd4505 /wd4244)
     target_compile_options(selenode_core PRIVATE /W3)
     target_compile_options(op_conformance PRIVATE /W3)
     target_compile_options(qwen3_check PRIVATE /W3)
@@ -368,12 +383,12 @@ if (MSVC)
     target_compile_options(qwen3vl_check PRIVATE /W3)
     target_compile_options(logits_check PRIVATE /W3)
     target_compile_options(kv_snapshot_check PRIVATE /W3)
+    target_compile_options(kv_disk_check PRIVATE /W3)
     target_compile_options(weight_type_check PRIVATE /W3)
     target_compile_options(tokenizer_check PRIVATE /W3)
     target_compile_options(abi_smoke PRIVATE /W3)
     target_compile_options(vision_check PRIVATE /W3)
     target_compile_options(media_check PRIVATE /W3)
-    target_compile_options(selenode_runtime PRIVATE /W3)
     set_source_files_properties(../httplib/httplib.cpp
         PROPERTIES COMPILE_OPTIONS "/w")
 endif()

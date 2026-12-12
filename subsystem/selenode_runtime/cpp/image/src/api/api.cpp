@@ -5,6 +5,7 @@
 #include "tensor.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 
@@ -113,7 +114,11 @@ void sni_ctx_free(sni_ctx_t* context) {
 }
 
 sni_status_t sni_ctx_prepare(sni_ctx_t* context) {
-    return sd::api::call([&] {
+    // 准备阶段要把扩散主干、文本编码器、VAE 依次读盘并放到目标后端，
+    // 是整条绘图链路里最长的一段；开始与结束各留一条，配合组件日志定位停点。
+    LOG_INFO("图像引擎开始准备组件");
+    const auto started = std::chrono::steady_clock::now();
+    const auto status  = sd::api::call([&] {
         if (!context || !context->engine)
             return sd::api::error(SNI_STATUS_INVALID_ARGUMENT, nullptr, "context is required");
         auto& engine = *context->engine;
@@ -123,6 +128,12 @@ sni_status_t sni_ctx_prepare(sni_ctx_t* context) {
         return SNI_STATUS_OK;
     },
                          SNI_STATUS_LOAD_FAILED);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - started)
+                        .count();
+    LOG_INFO("图像引擎组件准备结束（状态 %d，用时 %.1f s）", static_cast<int>(status),
+             static_cast<double>(ms) / 1000.0);
+    return status;
 }
 
 void sni_cancel_generation(sni_ctx_t* context, enum sni_cancel_mode_t mode) {

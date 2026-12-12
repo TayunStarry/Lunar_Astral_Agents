@@ -3,13 +3,20 @@
 
 #include "operator/host/io.hpp"
 
+#include "operator/qwen35/engine.hpp"
+
 #include <exception>
 #include <string>
 #include <vector>
 
 int strata_engine_main(int argc, char** argv);
 
-extern "C" int strata_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb) {
+namespace {
+
+/// Both engines share the wiring: the host's callbacks become the engine's input/output/embedding ports for the
+/// lifetime of `entry`, and the ports go back to the standard streams on the way out.  `entry` is the family's own
+/// run(): qwen4's program entry, or qwen35moe's (which reads the same lines and answers the same protocol).
+int run_engine(int argc, const char* const* argv, const strata_serve_callbacks* cb, int (*entry)(int, char**)) {
     if (cb == nullptr || cb->read_line == nullptr || cb->write_text == nullptr) return -1;
 
     // The engine takes a writable char* array: keep one copy of the arguments.
@@ -39,7 +46,7 @@ extern "C" int strata_serve_run(int argc, const char* const* argv, const strata_
 
     int rc = 0;
     try {
-        rc = strata_engine_main((int) av.size(), av.data());
+        rc = entry((int) av.size(), av.data());
     } catch (const std::exception& e) {
         const std::string msg = std::string("ERR engine: ") + e.what() + "\n";
         cb->write_text(cb->user, msg.data(), (int) msg.size());
@@ -54,4 +61,14 @@ extern "C" int strata_serve_run(int argc, const char* const* argv, const strata_
     strata::host::set_output(nullptr);
     strata::host::set_embedding_source(nullptr);
     return rc;
+}
+
+} // namespace
+
+extern "C" int strata_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb) {
+    return run_engine(argc, argv, cb, &strata_engine_main);
+}
+
+extern "C" int strata_q36_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb) {
+    return run_engine(argc, argv, cb, &strata::qwen35::run);
 }

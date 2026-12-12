@@ -723,7 +723,7 @@ static __global__ void mul_mat_vec_q(
     constexpr int rows_per_cuda_block = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps);
     constexpr int warp_size = sn_cuda_get_physical_warp_size();
 
-    constexpr vec_dot_q_cuda_t vec_dot_q_cuda = get_vec_dot_q_cuda(type);
+    [[maybe_unused]] constexpr vec_dot_q_cuda_t vec_dot_q_cuda = get_vec_dot_q_cuda(type);
 
     const     int tid = warp_size*threadIdx.y + threadIdx.x;
     const     int row0 = rows_per_cuda_block*blockIdx.x;
@@ -1845,7 +1845,7 @@ moe_gu_kernel(const void * gate_tab, const void * up_tab,
 
     const int nblk = K / qk;
     const int nqb  = K / QK8_1;
-    const int row_bytes = nblk * bs;
+    [[maybe_unused]] const int row_bytes = nblk * bs;
     float * shact = act + static_cast<size_t>(T)*n_used*n_ff;
     // 共享专家的激活不按路由权重缩放，但保留 [t][row] 的布局。
     float * out_act = sh_slot ? shact : act;
@@ -1874,7 +1874,7 @@ moe_gu_kernel(const void * gate_tab, const void * up_tab,
         }
     }
 
-    char * stage = nullptr;
+    [[maybe_unused]] char * stage = nullptr;
     if constexpr (STAGED) {
         const size_t xq_bytes = static_cast<size_t>(T)*nqb*sizeof(block_q8_1);
         stage = smem + ((xq_bytes + 15) & ~static_cast<size_t>(15)) +
@@ -1968,17 +1968,17 @@ moe_dn_kernel(const void * down_tab,
     const bool has_sh  = sh_down != nullptr;
     const int  nblk    = n_ff / qk;
     const int  nqb     = n_ff / QK8_1;
-    const int  row_dn  = nblk * bs;
+    [[maybe_unused]] const int  row_dn  = nblk * bs;
     const int  nblk_sh = has_sh ? n_ff_sh / qk : 0;
     const int  nqb_sh  = has_sh ? n_ff_sh / QK8_1 : 0;
-    const int  row_sh  = nblk_sh * bs;
+    [[maybe_unused]] const int  row_sh  = nblk_sh * bs;
 
     const float * shact = act + static_cast<size_t>(T)*n_used*n_ff;
     const float * sg    = shact + static_cast<size_t>(T)*n_ff_sh;
 
     extern __shared__ char smem[];
     const size_t aq_bytes    = static_cast<size_t>(T)*n_used*nqb*sizeof(block_q8_1);
-    const size_t aq_sh_bytes = static_cast<size_t>(T)*nqb_sh*sizeof(block_q8_1);
+    [[maybe_unused]] const size_t aq_sh_bytes = static_cast<size_t>(T)*nqb_sh*sizeof(block_q8_1);
     block_q8_1 * aq    = reinterpret_cast<block_q8_1 *>(smem);
     block_q8_1 * aq_sh = reinterpret_cast<block_q8_1 *>(smem + aq_bytes);
     for (int v = warp; v < T*n_used; v += WPB) {
@@ -1992,8 +1992,8 @@ moe_dn_kernel(const void * down_tab,
     }
     __syncthreads();
 
-    char * stage    = nullptr;
-    char * stage_sh = nullptr;
+    [[maybe_unused]] char * stage    = nullptr;
+    [[maybe_unused]] char * stage_sh = nullptr;
     if constexpr (STAGED) {
         char * base = smem + ((aq_bytes + aq_sh_bytes + 15) & ~static_cast<size_t>(15));
         stage = base + static_cast<size_t>(warp)*T*n_used*row_dn;

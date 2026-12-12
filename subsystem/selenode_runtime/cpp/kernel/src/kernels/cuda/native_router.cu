@@ -22,6 +22,7 @@
 // SOFTWARE.
 #include "kernel/kernels/native_router.hpp"
 #include <cuda_runtime.h>
+#include <math_constants.h>
 #include <atomic>
 #include <cfloat>
 #include <cstddef>
@@ -53,7 +54,7 @@ __global__ void route(const float* __restrict__ logits, int32_t* __restrict__ id
 #pragma unroll
     for (int i = 0; i < 16; ++i) values[i] = logits[lane + i * 32];
     __syncthreads();
-    float maximum = -INFINITY;
+    float maximum = -CUDART_INF_F;
 #pragma unroll
     for (int i = 0; i < 16; ++i) maximum = max(maximum, values[i]);
     maximum = warp_max(maximum);
@@ -84,7 +85,7 @@ __global__ void route(const float* __restrict__ logits, int32_t* __restrict__ id
             if (other > best || (other == best && other_id < expert)) { best = other; expert = other_id; }
         }
         if ((expert & 31) == lane) {
-            values[expert / 32] = -INFINITY;
+            values[expert / 32] = -CUDART_INF_F;
             ids[rank] = expert;
             // Deliberately accumulate by WINNING EXPERT lane, not output rank.
             // Multiple selected experts in one lane add in selection order.
@@ -107,7 +108,7 @@ __global__ void route_multi(const float* __restrict__ logits, int32_t* __restric
 #pragma unroll
     for (int i = 0; i < 16; ++i) values[i] = logits[lane + i * 32];
     __syncwarp();
-    float maximum = -INFINITY;
+    float maximum = -CUDART_INF_F;
 #pragma unroll
     for (int i = 0; i < 16; ++i) maximum = max(maximum, values[i]);
     maximum = warp_max(maximum);
@@ -138,7 +139,7 @@ __global__ void route_multi(const float* __restrict__ logits, int32_t* __restric
             if (other > best || (other == best && other_id < expert)) { best = other; expert = other_id; }
         }
         if ((expert & 31) == lane) {
-            values[expert / 32] = -INFINITY;
+            values[expert / 32] = -CUDART_INF_F;
             ids[rank] = expert;
             selected_sum += best;
         }
@@ -164,7 +165,7 @@ __global__ void route_topk(const float* __restrict__ logits, int32_t* __restrict
     float values[V];
 #pragma unroll
     for (int i = 0; i < V; ++i) values[i] = logits[lane + i * 32];
-    float maximum = -INFINITY;
+    float maximum = -CUDART_INF_F;
 #pragma unroll
     for (int i = 0; i < V; ++i) maximum = max(maximum, values[i]);
     maximum = warp_max(maximum);
@@ -195,7 +196,7 @@ __global__ void route_topk(const float* __restrict__ logits, int32_t* __restrict
             if (other > best || (other == best && other_id < expert)) { best = other; expert = other_id; }
         }
         if ((expert & 31) == lane) {
-            values[expert / 32] = -INFINITY;
+            values[expert / 32] = -CUDART_INF_F;
             ids[rank] = expert;
             selected_sum += best;
         }
@@ -245,7 +246,7 @@ __global__ void route_topk_logits(const float* __restrict__ logits, int32_t* __r
         if ((expert & 31) == lane) {
 #pragma unroll
             for (int i = 0; i < V; ++i) {
-                if (lane + i * 32 == expert) values[i] = -INFINITY;   // unrolled register mask: no dynamic values[expert / 32] local-memory spill
+                if (lane + i * 32 == expert) values[i] = -CUDART_INF_F;   // unrolled register mask: no dynamic values[expert / 32] local-memory spill
             }
             ids[rank] = expert;
         }
@@ -344,7 +345,7 @@ __global__ void route_resident_k(const float* __restrict__ logits, int32_t* __re
         const int e = my[r];
         if (res[e] >= 0) continue;                      // already resident: uniform across the warp
         if (lane == 0) ++tail;
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = -1;
         for (int f = lane; f < 512; f += 32) {
             if (res[f] < 0) continue;
@@ -367,7 +368,7 @@ __global__ void route_resident_k(const float* __restrict__ logits, int32_t* __re
         for (int r = 0; r < 10; ++r) after += res[my[r]] < 0;
     const int sw = __shfl_sync(0xffffffffu, swaps, 0);
     if (sw) {
-        float m = -INFINITY;
+        float m = -CUDART_INF_F;
         for (int r = 0; r < 10; ++r) m = fmaxf(m, l[my[r]]);
         float ex[10], sum = 0.0f;
         for (int r = 0; r < 10; ++r) { ex[r] = expf(l[my[r]] - m); sum += ex[r]; }

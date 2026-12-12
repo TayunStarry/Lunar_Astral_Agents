@@ -11,7 +11,7 @@
 #pragma once
 
 #include "channel/text_channel.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_store.h"
 
 #include <cstdint>
 #include <memory>
@@ -44,9 +44,28 @@ public:
     // 回合结束由引擎按 GGUF 的 eos 自行判定；这里不额外追加停止 token。
     int32_t eot_token() const override { return -1; }
 
+    // Qwen 系模板：思考段由模型自己写成 <think>…</think>；旧模板会把 opening
+    // 标记预置在提示词里、只让模型吐收尾，所以 begin 里也带上模板的 assistant 头。
+    channel::ThinkingMarkers thinking_markers() const override {
+        return channel::ThinkingMarkers{
+            {"<think>", "<thinking>", "<|im_start|>assistant", "assistant\n"},
+            {"</think>", "</thinking>"}};
+    }
+
     // 引擎的会话状态（线性注意力段 + 专家缓存）只按「整段会话续写」保存与恢复，
     // 不能回退到任意前缀：提示词必须严格延长上一轮已生成的 token 序列。
     bool append_only_context() const override { return true; }
+
+    // KV 能力：整段会话只能整段还原；K/V 字节由引擎自己管理，单 token 字节数未知（0）。
+    channel::KvCapability kv_capability() const override {
+        channel::KvCapability cap;
+        cap.truncatable = false;
+        cap.append_only = true;
+        cap.max_ctx = max_context_;
+        cap.bytes_per_token = 0;
+        cap.media_sensitive = true;
+        return cap;
+    }
 
     // 视觉输入：装载了 mmproj 时为真。
     bool supports_vision() const override { return vision_ != nullptr; }
@@ -70,23 +89,17 @@ private:
     // 当前请求的图像嵌入（SVE1 记录序列）：引擎按名字取用，DONE 之后清空。
     std::vector<uint8_t> media_blob_;
     std::string media_blob_name_;
-    // 按智能体标识（cache_key）保存的整段会话：快照指向引擎写的会话文件，
-    // 生命周期（保留/淘汰/删除）由 kv_snapshot_registry 统一管理。
-    KvSnapshotCache snapshots_;
+    // 按智能体标识（cache_key）保存的整段会话：引擎写一份临时会话文件，本类把它切块
+    // 进 kvstore 的 SSD 层并删掉临时文件；索引与生命周期（保留/淘汰/删除）由全局仓库统一管理。
     std::string fingerprint_;
-    // 本模型的快照目录（<kv_snapshot_dir>/<主干文件名>/），每个智能体一个会话文件。
-    std::string snapshot_dir_;
 
     // 引擎的 SAVE / RESTORE：成功返回 true（REFUSED / FATAL / 超时都算失败）。
     bool engine_save(const std::string& path, int timeout_ms);
     bool engine_restore(const std::string& path, int timeout_ms);
-    // 某个智能体标识对应的会话文件路径。
-    std::string snapshot_path(const std::string& key) const;
-    // 会话文件旁的元数据（覆盖的 token 序列与媒体指纹）：冷启动后按 key 恢复要靠它判断前缀。
-    static bool load_snapshot_meta(const std::string& session_path, KvSnapshot* out);
-    static void write_snapshot_meta(const std::string& session_path, const KvSnapshot& snapshot);
-    // 把目录里的会话文件按最旧优先删到总预算（MiB）以内；total_mb <= 0 表示不限制。
-    static void prune_snapshots(const std::string& dir, int total_mb);
+    // 把引擎会话文件切成块写进 CAS，返回条目（blocks 非空即成功）。
+    bool capture_session(kvstore::Entry* out, int64_t* written);
+    // 把条目的块还原成临时会话文件并交给引擎，用完即删。
+    bool restore_session(const kvstore::Entry& snapshot);
 };
 
 } // namespace selenode::model

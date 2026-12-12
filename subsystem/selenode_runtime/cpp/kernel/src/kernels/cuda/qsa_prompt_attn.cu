@@ -14,6 +14,7 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <math_constants.h>
 #include <algorithm>
 #include <cmath>
 
@@ -29,7 +30,7 @@ namespace strata::kernels {
 namespace {
 
 constexpr int HD = 256;           // head_dim
-constexpr int G = strata::core::kCompiledGeometry.n_head / strata::core::kCompiledGeometry.n_head_kv;   // query heads per KV head (12 for Flash-Next); the tiles pad the rows to 16, so G <= 16
+constexpr int G = static_cast<int>(strata::core::kCompiledGeometry.n_head / strata::core::kCompiledGeometry.n_head_kv);  // query heads per KV head; checked 1..16
 static_assert(G >= 1 && G <= 16, "qsa_prompt_attn: query heads per KV head must be 1..16 (one M16 tile)");
 static_assert(HD == strata::core::kCompiledGeometry.head_dim && G == strata::core::kCompiledGeometry.n_head / strata::core::kCompiledGeometry.n_head_kv, "qsa_prompt_attn is compiled for core/geometry.hpp");
 #ifndef D1_CH
@@ -166,7 +167,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_kernel(const float* __res
         S.qh[h][d] = hi;
         S.ql[h][d] = __float2half_rn(x - __half2float(hi));
     }
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; }
 
     float acc[8][4];
 #pragma unroll
@@ -374,10 +375,10 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_kernel(const float* __res
                 sc[3] = fmaf(tg[3], s1, sc[3]);
             }
             const int c = cb + 2 * tig;
-            S.s[gid][c] = c < nh ? sc[0] * qdown : -INFINITY;
-            S.s[gid][c + 1] = c + 1 < nh ? sc[1] * qdown : -INFINITY;
-            S.s[gid + 8][c] = c < nh ? sc[2] * qdown : -INFINITY;
-            S.s[gid + 8][c + 1] = c + 1 < nh ? sc[3] * qdown : -INFINITY;
+            S.s[gid][c] = c < nh ? sc[0] * qdown : -CUDART_INF_F;
+            S.s[gid][c + 1] = c + 1 < nh ? sc[1] * qdown : -CUDART_INF_F;
+            S.s[gid + 8][c] = c < nh ? sc[2] * qdown : -CUDART_INF_F;
+            S.s[gid + 8][c + 1] = c + 1 < nh ? sc[3] * qdown : -CUDART_INF_F;
         }
         __syncthreads();
         if constexpr (PREFETCH) {   // the scores are done with K: V goes over it (read after the softmax's barrier)
@@ -392,7 +393,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_kernel(const float* __res
         {
             constexpr int PER = CH / 8;
             const int r = t >> 3, sub = t & 7;
-            float x[PER], mx = -INFINITY;
+            float x[PER], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < PER; ++j) { x[j] = S.s[r][sub * PER + j]; mx = fmaxf(mx, x[j]); }
 #pragma unroll
@@ -402,7 +403,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_kernel(const float* __res
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < PER; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.s[r][sub * PER + j] = e;
                 sum += e;
             }
@@ -410,7 +411,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_kernel(const float* __res
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             __syncwarp();
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;
@@ -588,7 +589,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_i8_kernel(const float* __
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) qm = fmaxf(qm, __shfl_xor_sync(0xffffffffu, qm, o));
     if (lane == 0) S.qmax[warp] = qm;
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; }
     __syncthreads();
     qm = fmaxf(fmaxf(S.qmax[0], S.qmax[1]), fmaxf(S.qmax[2], S.qmax[3]));
     int qe = 0;
@@ -715,12 +716,12 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_i8_kernel(const float* __
         // online softmax over the four groups' sum (fixed order): row t/8, 4 cells per thread
         {
             const int r = t >> 3, sub = t & 7;
-            float x[4], mx = -INFINITY;
+            float x[4], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
                 const int c = sub * 4 + j;
                 x[j] = c0 + c < n ? (((PA2_PART(0, r, c) + PA2_PART(1, r, c)) + PA2_PART(2, r, c)) + PA2_PART(3, r, c)) * qdown
-                                  : -INFINITY;
+                                  : -CUDART_INF_F;
                 mx = fmaxf(mx, x[j]);
             }
 #pragma unroll
@@ -730,7 +731,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_i8_kernel(const float* __
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.p[r][sub * 4 + j] = e;
                 sum += e;
             }
@@ -738,7 +739,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_i8_kernel(const float* __
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             __syncwarp();
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;
@@ -847,7 +848,7 @@ __global__ void __launch_bounds__(THREADS) decode_attn_i8_split_kernel(const flo
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) qm = fmaxf(qm, __shfl_xor_sync(0xffffffffu, qm, o));
     if (lane == 0) S.qmax[warp] = qm;
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; }
     __syncthreads();
     qm = fmaxf(fmaxf(S.qmax[0], S.qmax[1]), fmaxf(S.qmax[2], S.qmax[3]));
     int qe = 0;
@@ -873,7 +874,7 @@ __global__ void __launch_bounds__(THREADS) decode_attn_i8_split_kernel(const flo
 
     if (ci0 >= ci1) {   // an empty split: m = -inf, l = 0, acc = 0
         for (int i = t; i < G * HD; i += THREADS) pacc[(size_t) (i / HD) * HD + i % HD] = 0.0f;
-        if (t < G) { pml[2 * t] = -INFINITY; pml[2 * t + 1] = 0.0f; }
+        if (t < G) { pml[2 * t] = -CUDART_INF_F; pml[2 * t + 1] = 0.0f; }
         return;
     }
     // the chunk pipeline: cells two chunks ahead, their pool rows one chunk ahead, the data (cp.async) one ahead
@@ -943,12 +944,12 @@ __global__ void __launch_bounds__(THREADS) decode_attn_i8_split_kernel(const flo
         // online softmax over the four groups' sum (fixed order): row t/8, 4 cells per thread
         {
             const int r = t >> 3, sub = t & 7;
-            float x[4], mx = -INFINITY;
+            float x[4], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
                 const int c = sub * 4 + j;
                 x[j] = c0 + c < n ? (((S.part[0][r][c] + S.part[1][r][c]) + S.part[2][r][c]) + S.part[3][r][c]) * qdown
-                                  : -INFINITY;
+                                  : -CUDART_INF_F;
                 mx = fmaxf(mx, x[j]);
             }
 #pragma unroll
@@ -958,7 +959,7 @@ __global__ void __launch_bounds__(THREADS) decode_attn_i8_split_kernel(const flo
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.p[r][sub * 4 + j] = e;
                 sum += e;
             }
@@ -966,7 +967,7 @@ __global__ void __launch_bounds__(THREADS) decode_attn_i8_split_kernel(const flo
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             __syncwarp();
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;
@@ -1049,13 +1050,13 @@ __global__ void __launch_bounds__(HD) decode_attn_merge_kernel(const float* __re
                                                                float* __restrict__ attn) {
     const int qi = blockIdx.x, h = blockIdx.y, d = threadIdx.x;
     const size_t qs = (size_t) qi * nsp * n_head * (HD + 2);
-    float M = -INFINITY;
+    float M = -CUDART_INF_F;
     for (int s = 0; s < nsp; ++s) M = fmaxf(M, part[qs + (size_t) s * n_head * (HD + 2) + (size_t) n_head * HD + 2 * h]);
     float L = 0.0f, o = 0.0f;
     for (int s = 0; s < nsp; ++s) {
         const float* ps = part + qs + (size_t) s * n_head * (HD + 2);
         const float m = ps[(size_t) n_head * HD + 2 * h], l = ps[(size_t) n_head * HD + 2 * h + 1];
-        const float w = m == -INFINITY ? 0.0f : exp2f(m - M);
+        const float w = m == -CUDART_INF_F ? 0.0f : exp2f(m - M);
         L = fmaf(l, w, L);
         o = fmaf(ps[(size_t) h * HD + d], w, o);
     }
@@ -1184,7 +1185,7 @@ __global__ void __launch_bounds__(THREADS, 3) prompt_attn_i8v3_kernel(const floa
     const int t = threadIdx.x, lane = t & 31, warp = t >> 5;
     const int gid = lane >> 2, tig = lane & 3;
     const int dim0 = warp * 64;
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; S.alpha[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; S.alpha[t] = 0.0f; }
 
     // q: rows gid / gid + 8 (heads; 12..15 are pad), this warp's 64 dims as the A fragments of two k-steps of 32,
     // three 8-bit parts with a scale per (row, 64-dim group)
@@ -1299,12 +1300,12 @@ __global__ void __launch_bounds__(THREADS, 3) prompt_attn_i8v3_kernel(const floa
         // online softmax over the four groups' sum (fixed order): rows 0..11, 8 threads a row (warp 3 idles)
         if (t < G * 8) {
             const int r = t >> 3, sub = t & 7;
-            float x[4], mx = -INFINITY;
+            float x[4], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
                 const int c = sub * 4 + j;
                 x[j] = c0 + c < n ? (((S.part[0][r][c] + S.part[1][r][c]) + S.part[2][r][c]) + S.part[3][r][c]) * scale_log2
-                                  : -INFINITY;
+                                  : -CUDART_INF_F;
                 mx = fmaxf(mx, x[j]);
             }
 #pragma unroll
@@ -1314,7 +1315,7 @@ __global__ void __launch_bounds__(THREADS, 3) prompt_attn_i8v3_kernel(const floa
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.p[r][sub * 4 + j] = e;
                 sum += e;
             }
@@ -1322,7 +1323,7 @@ __global__ void __launch_bounds__(THREADS, 3) prompt_attn_i8v3_kernel(const floa
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             __syncwarp();
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;
@@ -1570,7 +1571,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_v70_kernel(const float* _
         S.qh[h][d] = hi;
         S.ql[h][d] = __float2half_rn(x - __half2float(hi));
     }
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; }
 
     float acc[2][2][8];
 #pragma unroll
@@ -1730,12 +1731,12 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_v70_kernel(const float* _
         {
             constexpr int PER = CH / 8;
             const int r = t >> 3, sub = t & 7;
-            float x[PER], mx = -INFINITY;
+            float x[PER], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < PER; ++j) {
                 const int c = sub * PER + j;
                 const float sum4 = ((S.part[0][r][c] + S.part[1][r][c]) + S.part[2][r][c]) + S.part[3][r][c];
-                x[j] = c < nh ? sum4 * qdown : -INFINITY;
+                x[j] = c < nh ? sum4 * qdown : -CUDART_INF_F;
                 mx = fmaxf(mx, x[j]);
             }
 #pragma unroll
@@ -1745,7 +1746,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_v70_kernel(const float* _
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < PER; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.s[r][sub * PER + j] = e;
                 sum += e;
             }
@@ -1753,7 +1754,7 @@ __global__ void __launch_bounds__(THREADS) prompt_attn_v70_kernel(const float* _
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             __syncwarp();
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;
@@ -2005,7 +2006,7 @@ __device__ __forceinline__ void prompt_attn_wmma_body(const float* __restrict__ 
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) qm = fmaxf(qm, __shfl_xor_sync(0xffffffffu, qm, o));
     if (lane == 0) S.qmax[warp] = qm;
-    if (t < 16) { S.mrow[t] = -INFINITY; S.lsum[t] = 0.0f; }
+    if (t < 16) { S.mrow[t] = -CUDART_INF_F; S.lsum[t] = 0.0f; }
     __syncthreads();
     qm = fmaxf(fmaxf(S.qmax[0], S.qmax[1]), fmaxf(S.qmax[2], S.qmax[3]));
     int qe = 0;
@@ -2129,13 +2130,13 @@ __device__ __forceinline__ void prompt_attn_wmma_body(const float* __restrict__ 
         // online softmax over the four groups' sum (fixed order): row t/8, 4 cells per thread
         if (!TR || t < G * 8) {   // (TR: the 4th wave has only the padding rows 12..15 and skips: a whole wave, so the shuffles stay uniform)
             const int r = t >> 3, sub = t & 7;
-            float x[4], mx = -INFINITY;
+            float x[4], mx = -CUDART_INF_F;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
                 const int c = sub * 4 + j;
                 // past the selection, or a masked cell (non-resident page, as in the decode kernel): no weight
                 x[j] = S.valid[c] ? (((S.part[0][r][c] + S.part[1][r][c]) + S.part[2][r][c]) + S.part[3][r][c]) * qdown
-                                  : -INFINITY;
+                                  : -CUDART_INF_F;
                 mx = fmaxf(mx, x[j]);
             }
 #pragma unroll
@@ -2145,14 +2146,14 @@ __device__ __forceinline__ void prompt_attn_wmma_body(const float* __restrict__ 
             float sum = 0.0f;
 #pragma unroll
             for (int j = 0; j < 4; ++j) {
-                const float e = x[j] == -INFINITY ? 0.0f : exp2f(x[j] - m_new);
+                const float e = x[j] == -CUDART_INF_F ? 0.0f : exp2f(x[j] - m_new);
                 S.p[r][sub * 4 + j] = e;
                 sum += e;
             }
 #pragma unroll
             for (int o = 1; o < 8; o <<= 1) sum += __shfl_xor_sync(0xffffffffu, sum, o);
             if (sub == 0) {
-                const float a = m_old == -INFINITY ? 0.0f : exp2f(m_old - m_new);
+                const float a = m_old == -CUDART_INF_F ? 0.0f : exp2f(m_old - m_new);
                 S.alpha[r] = a;
                 S.lsum[r] = fmaf(S.lsum[r], a, sum);
                 S.mrow[r] = m_new;

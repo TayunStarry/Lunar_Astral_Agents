@@ -34,6 +34,11 @@ typedef struct strata_serve_callbacks {
 /// Runs the whole engine lifetime on the calling thread.  cb and both callbacks must be non-null.
 int strata_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb);
 
+/// The same contract for the Qwen3.6 (GGUF arch qwen35moe) engine: its own request loop, its own
+/// conversation cache inside the engine (there is no SAVE / RESTORE here).  The line protocol is
+/// identical (GEN / GENI / T / DONE / PP / STOP / ERR), so a host that speaks one speaks the other.
+int strata_q36_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb);
+
 #ifdef __cplusplus
 }
 #endif

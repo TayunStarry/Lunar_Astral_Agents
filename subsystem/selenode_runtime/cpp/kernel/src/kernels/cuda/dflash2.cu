@@ -11,6 +11,7 @@
 #endif
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <cfloat>
 #include <cmath>
@@ -205,7 +206,7 @@ __global__ void __launch_bounds__(128) attn_part_kernel(const float* __restrict_
     const int64_t ep = tag != nullptr ? ((int64_t) *epoch_ptr << 32) : 0;
     float* const pbase = part + (((size_t) chunk * kDf2Kv + kvh) * 32) * 130;
     if (k_begin >= nkeys) {
-        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -INFINITY : 0.0f;
+        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -CUDART_INF_F : 0.0f;
         return;
     }
     const float scale = rsqrtf((float) HD);
@@ -216,7 +217,7 @@ __global__ void __launch_bounds__(128) attn_part_kernel(const float* __restrict_
         v.x *= scale; v.y *= scale; v.z *= scale; v.w *= scale;
         *reinterpret_cast<float4*>(&Qs[a * AS + d4 * 4]) = v;
     }
-    if (tid < 32) { m_s[tid] = -INFINITY; l_s[tid] = 0.0f; }
+    if (tid < 32) { m_s[tid] = -CUDART_INF_F; l_s[tid] = 0.0f; }
     float O[4][8];
 #pragma unroll
     for (int i = 0; i < 4; ++i)
@@ -280,24 +281,24 @@ __global__ void __launch_bounds__(128) attn_part_kernel(const float* __restrict_
                     const int qi = qg * 4 + i, t = kg * 4 + j, k = k0 + t, row = qi >> 2;
                     bool ok = k < nkeys;
                     if (ok && k < nctx) ok = (lo + k) > (s + row - window) && kvalid[t];   // s + row - j < window, and the slot holds that row
-                    Sc[qi * 33 + t] = ok ? acc[i][j] : -INFINITY;
+                    Sc[qi * 33 + t] = ok ? acc[i][j] : -CUDART_INF_F;
                 }
         }
         __syncthreads();
         {   // online softmax: query = tid / 4, 8 keys each, 4 lanes per query
             const int qi = tid >> 2, sub = tid & 3;
-            float v[8], tmax = -INFINITY;
+            float v[8], tmax = -CUDART_INF_F;
 #pragma unroll
             for (int u = 0; u < 8; ++u) { v[u] = Sc[qi * 33 + sub * 8 + u]; tmax = fmaxf(tmax, v[u]); }
             tmax = fmaxf(tmax, s26ts::xmov<1>(tmax));
             tmax = fmaxf(tmax, s26ts::xmov<2>(tmax));
             const float m_old = m_s[qi];
             const float mn = fmaxf(m_old, tmax);
-            const float corr = (m_old == -INFINITY) ? 0.0f : __expf(m_old - mn);
+            const float corr = (m_old == -CUDART_INF_F) ? 0.0f : __expf(m_old - mn);
             float psum = 0.0f;
 #pragma unroll
             for (int u = 0; u < 8; ++u) {
-                const float p = v[u] == -INFINITY ? 0.0f : __expf(v[u] - mn);
+                const float p = v[u] == -CUDART_INF_F ? 0.0f : __expf(v[u] - mn);
                 Ps[(sub * 8 + u) * PS + qi] = p;
                 psum += p;
             }
@@ -395,7 +396,7 @@ __global__ void __launch_bounds__(128) attn_part_wmma_gfx11_kernel(
     const int64_t ep = tag != nullptr ? ((int64_t) *epoch_ptr << 32) : 0;
     float* const pbase = part + (((size_t) chunk * kDf2Kv + kvh) * 32) * 130;
     if (k_begin >= nkeys) {
-        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -INFINITY : 0.0f;
+        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -CUDART_INF_F : 0.0f;
         return;
     }
     const float scale = rsqrtf((float) HD);
@@ -406,7 +407,7 @@ __global__ void __launch_bounds__(128) attn_part_wmma_gfx11_kernel(
         _Float16 h4[4] = {(_Float16) (v.x * scale), (_Float16) (v.y * scale), (_Float16) (v.z * scale), (_Float16) (v.w * scale)};
         *reinterpret_cast<uint2*>(&Qs[a * AS_H + d4 * 4]) = *reinterpret_cast<const uint2*>(h4);
     }
-    if (tid < 32) { m_s[tid] = -INFINITY; l_s[tid] = 0.0f; }
+    if (tid < 32) { m_s[tid] = -CUDART_INF_F; l_s[tid] = 0.0f; }
 
     // Each wave covers 16 queries (q_tile = (wave >> 1) * 16) and 64 output dims (d_base = (wave & 1) * 64, 4 tiles of 16)
     const int q_tile = (wave >> 1) * 16;
@@ -461,26 +462,26 @@ __global__ void __launch_bounds__(128) attn_part_wmma_gfx11_kernel(
             const int row = qi >> 2;
             bool ok = k < nkeys;
             if (ok && k < nctx) ok = (lo + k) > (s + row - window) && kvalid[t];
-            Sc[qi * 33 + t] = ok ? sc_acc[i] : -INFINITY;
+            Sc[qi * 33 + t] = ok ? sc_acc[i] : -CUDART_INF_F;
         }
         __syncthreads();
 
         // Online softmax: 4 lanes per query, DPP register reduction, writes row-major FP16 Ps[qi][t]
         {
             const int qi = tid >> 2, sub = tid & 3;
-            float v[8], tmax = -INFINITY;
+            float v[8], tmax = -CUDART_INF_F;
 #pragma unroll
             for (int u = 0; u < 8; ++u) { v[u] = Sc[qi * 33 + sub * 8 + u]; tmax = fmaxf(tmax, v[u]); }
             tmax = fmaxf(tmax, s26ts::xmov<1>(tmax));
             tmax = fmaxf(tmax, s26ts::xmov<2>(tmax));
             const float m_old = m_s[qi];
             const float mn = fmaxf(m_old, tmax);
-            const float corr = (m_old == -INFINITY) ? 0.0f : __expf(m_old - mn);
+            const float corr = (m_old == -CUDART_INF_F) ? 0.0f : __expf(m_old - mn);
             float psum = 0.0f;
             _Float16 ph[8];
 #pragma unroll
             for (int u = 0; u < 8; ++u) {
-                const float p = v[u] == -INFINITY ? 0.0f : __expf(v[u] - mn);
+                const float p = v[u] == -CUDART_INF_F ? 0.0f : __expf(v[u] - mn);
                 ph[u] = (_Float16) p;
                 psum += p;
             }
@@ -614,7 +615,7 @@ __global__ void __launch_bounds__(128) attn_part_tc_kernel(
     const int64_t ep = tag != nullptr ? ((int64_t) *epoch_ptr << 32) : 0;
     float* const pbase = part + (((size_t) chunk * kDf2Kv + kvh) * 32) * 130;
     if (k_begin >= nkeys) {
-        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -INFINITY : 0.0f;
+        for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -CUDART_INF_F : 0.0f;
         return;
     }
 
@@ -634,7 +635,7 @@ __global__ void __launch_bounds__(128) attn_part_tc_kernel(
         const uint32_t p1 = f2bf16x2(v.z * scale, v.w * scale);
         *reinterpret_cast<uint2*>(&Qs[a * AS16 + d4 * 4]) = make_uint2(p0, p1);
     }
-    if (tid < 32) { m_s[tid] = -INFINITY; l_s[tid] = 0.0f; }
+    if (tid < 32) { m_s[tid] = -CUDART_INF_F; l_s[tid] = 0.0f; }
 
     float O[8][4];
 #pragma unroll
@@ -715,7 +716,7 @@ __global__ void __launch_bounds__(128) attn_part_tc_kernel(
             const int k = k0 + t, row = qi >> 2;
             bool ok = k < nkeys;
             if (ok && k < nctx) ok = (lo + k) > (s + row - window) && kvalid[t];
-            Sc[qi * 33 + t] = ok ? val : -INFINITY;
+            Sc[qi * 33 + t] = ok ? val : -CUDART_INF_F;
         };
         store_sc(q0 + g,     kb0 + 2 * tig,     sc0[0]);
         store_sc(q0 + g,     kb0 + 2 * tig + 1, sc0[1]);
@@ -730,19 +731,19 @@ __global__ void __launch_bounds__(128) attn_part_tc_kernel(
         // Stage 2: Exact FP32 online softmax -> write Ps16[qi][t] as BF16.
         {
             const int qi = tid >> 2, sub = tid & 3;
-            float v[8], tmax = -INFINITY;
+            float v[8], tmax = -CUDART_INF_F;
 #pragma unroll
             for (int u = 0; u < 8; ++u) { v[u] = Sc[qi * 33 + sub * 8 + u]; tmax = fmaxf(tmax, v[u]); }
             tmax = fmaxf(tmax, __shfl_xor_sync(0xffffffffu, tmax, 1));
             tmax = fmaxf(tmax, __shfl_xor_sync(0xffffffffu, tmax, 2));
             const float m_old = m_s[qi];
             const float mn = fmaxf(m_old, tmax);
-            const float corr = (m_old == -INFINITY) ? 0.0f : __expf(m_old - mn);
+            const float corr = (m_old == -CUDART_INF_F) ? 0.0f : __expf(m_old - mn);
             float psum = 0.0f;
             float pf[8];
 #pragma unroll
             for (int u = 0; u < 8; ++u) {
-                const float p = v[u] == -INFINITY ? 0.0f : __expf(v[u] - mn);
+                const float p = v[u] == -CUDART_INF_F ? 0.0f : __expf(v[u] - mn);
                 pf[u] = p;
                 psum += p;
             }
@@ -808,13 +809,13 @@ __device__ __forceinline__ void quant_block(float v, int blk, int col, int K, in
 __global__ void attn_merge_kernel(const float* __restrict__ part, int8_t* __restrict__ xq, float* __restrict__ xd) {
     const int a = blockIdx.x;                      // kvh * 32 + qi
     const int kvh = a >> 5, qi = a & 31, d = threadIdx.x;
-    float M = -INFINITY;
+    float M = -CUDART_INF_F;
     for (int c = 0; c < kDf2MaxChunks; ++c) M = fmaxf(M, part[(((size_t) c * kDf2Kv + kvh) * 32 + qi) * 130]);
     float L = 0.0f, o = 0.0f;
     for (int c = 0; c < kDf2MaxChunks; ++c) {
         const float* p = part + (((size_t) c * kDf2Kv + kvh) * 32 + qi) * 130;
         const float mc = p[0];
-        const float w = (mc == -INFINITY) ? 0.0f : __expf(mc - M);
+        const float w = (mc == -CUDART_INF_F) ? 0.0f : __expf(mc - M);
         L += p[1] * w;
         o = fmaf(p[2 + d], w, o);
     }
@@ -869,19 +870,21 @@ __global__ void __launch_bounds__(WARPS * 32) gemm8_kernel(Df2Segs segs, const i
             for (int r = 0; r < R; ++r) acc[r][0] += (float) (w[r].x ^ w[r].y ^ w[r].z ^ w[r].w) * dw[r];
             continue;
         }
-        float xs[8];
+        if constexpr (COMPUTE) {   // the !COMPUTE branch above continues: its instances never reach the GEMM
+            float xs[8];
 #pragma unroll
-        for (int c = 0; c < 8; ++c) xs[c] = xd[(size_t) c * nb + st * 16 + (lane >> 1)];
+            for (int c = 0; c < 8; ++c) xs[c] = xd[(size_t) c * nb + st * 16 + (lane >> 1)];
 #pragma unroll
-        for (int c = 0; c < 8; ++c) {
-            const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
+            for (int c = 0; c < 8; ++c) {
+                const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
 #pragma unroll
-            for (int r = 0; r < R; ++r) {
-                int isum = STRATA_DP4A(w[r].x, x.x, 0);
-                isum = STRATA_DP4A(w[r].y, x.y, isum);
-                isum = STRATA_DP4A(w[r].z, x.z, isum);
-                isum = STRATA_DP4A(w[r].w, x.w, isum);
-                acc[r][c] = fmaf(dw[r] * xs[c], (float) isum, acc[r][c]);
+                for (int r = 0; r < R; ++r) {
+                    int isum = STRATA_DP4A(w[r].x, x.x, 0);
+                    isum = STRATA_DP4A(w[r].y, x.y, isum);
+                    isum = STRATA_DP4A(w[r].z, x.z, isum);
+                    isum = STRATA_DP4A(w[r].w, x.w, isum);
+                    acc[r][c] = fmaf(dw[r] * xs[c], (float) isum, acc[r][c]);
+                }
             }
         }
     }
@@ -1511,14 +1514,13 @@ __global__ void topk_part_kernel(const float* __restrict__ logits, int n, float*
     __shared__ float vals[TK_CHUNK_MAX];
     __shared__ float wv[8];
     __shared__ int wi[8];
-    __shared__ int win;
     const int row = blockIdx.x, blk = blockIdx.y, tid = threadIdx.x;
     const int cs = (n + kDf2TopBlocks - 1) / kDf2TopBlocks;
     const int c0 = blk * cs, c1 = min(c0 + cs, n);
-    for (int i = tid; i < cs; i += 256) vals[i] = (c0 + i < c1) ? logits[(size_t) row * n + c0 + i] : -INFINITY;
+    for (int i = tid; i < cs; i += 256) vals[i] = (c0 + i < c1) ? logits[(size_t) row * n + c0 + i] : -CUDART_INF_F;
     __syncthreads();
     for (int k = 0; k < kDf2TopK; ++k) {
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = 0x7fffffff;
         for (int i = tid; i < cs; i += 256)
             if (better(vals[i], i, bv, bi)) { bv = vals[i]; bi = i; }
@@ -1536,9 +1538,8 @@ __global__ void topk_part_kernel(const float* __restrict__ logits, int n, float*
                 if (better(wv[w], wi[w], v, ix)) { v = wv[w]; ix = wi[w]; }
             const size_t o = ((size_t) row * kDf2TopBlocks + blk) * kDf2TopK + k;
             cval[o] = v;
-            cidx[o] = v == -INFINITY ? -1 : c0 + ix;
-            win = ix;
-            if (v != -INFINITY) vals[ix] = -INFINITY;
+            cidx[o] = v == -CUDART_INF_F ? -1 : c0 + ix;
+            if (v != -CUDART_INF_F) vals[ix] = -CUDART_INF_F;
         }
         __syncthreads();
     }
@@ -1555,7 +1556,7 @@ __global__ void topk_merge_kernel(const float* __restrict__ cval, const int32_t*
     for (int i = tid; i < NC; i += 256) { sv[i] = cval[(size_t) row * NC + i]; si[i] = cidx[(size_t) row * NC + i]; }
     __syncthreads();
     for (int k = 0; k < kDf2TopK; ++k) {
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = 0x7fffffff, bp = -1;
         for (int i = tid; i < NC; i += 256)
             if (si[i] >= 0 && better(sv[i], si[i], bv, bi)) { bv = sv[i]; bi = si[i]; bp = i; }

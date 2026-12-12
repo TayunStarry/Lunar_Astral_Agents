@@ -59,14 +59,12 @@ struct LoadConfig {
     // 前 n_cpu_moe 层的 MoE 专家权重固定留在 CPU；稠密权重仍按 n_gpu_layers 放置。
     // 对应 llama.cpp 的 --n-cpu-moe，用于显存只能容纳注意力/共享专家、放不下整个专家池的模型。
     int n_cpu_moe = 0;
-    // STRP 专家热缓存：expert_cache 为热 pair 槽位上限，-1 按 profile/预算自动，0 关闭。
     std::string expert_profile;
     // 拆分出去的权重文件：专家池 / Engram 大表 / MTP 块各自成文件，
     // 装载时作为额外张量来源并入同一张量表，放置与映射策略按文件决定。
     std::string experts_path;
     std::string engram_path;
     std::string mtp_path;
-    int expert_cache = 0;
     // 额外 VRAM 预算（MiB）；0 表示在 KV/工作区分配后自动使用剩余显存。
     int expert_vram_mb = 0;
     bool flash_attn = false;
@@ -79,8 +77,9 @@ struct LoadConfig {
     std::string pooling = "mean";
     bool normalize = true;
     int spec_draft_max = 0;
-    int kv_prefix_cache_mb = 0;
-    bool no_page_cache = false;
+    // 采样请求是否也走 MTP 投机（qwen36 引擎）：打开后解码更快（约 1.4 倍），
+    // 代价是每轮验收按主模型的 argmax 判定，除轮首 token 外不是忠实采样。
+    bool spec_sampled = false;
     // 模型级采样默认值（models.yaml 的 sampling 段）；请求里没写的字段用它。
     SamplingConfig sampling;
     // qwen4exp 引擎（qwen4 的唯一实现，编进本库，源码在 cpp/kernel/src 与 cpp/operator/src）：
@@ -96,11 +95,6 @@ struct LoadConfig {
     std::string prefill_mode = "auto";
     // 投机窗口宽度；0 表示不下发，沿用引擎默认。
     int spec_window = 0;
-    // KV 快照目录：按智能体标识（cache_key）每个 key 一个会话文件；空表示不落盘。
-    // 落盘只是快照的载体，保留/淘汰/删除都由 kv_snapshot_registry 统一管理。
-    std::string kv_snapshot_dir;
-    // 快照目录的总预算（MiB）：超出时按最旧优先删除；0 表示不限制。
-    int kv_snapshot_total_mb = 4096;
 };
 
 // 图像块在词表中的边界：“开始标记 + n_tokens 个占位 token + 结束标记”。
@@ -169,6 +163,33 @@ struct EmbeddingResult {
     int dim = 0;
 };
 
+// 思考与正文的文本分界标记：各模型族的模板写法不同，由通道自己声明，
+// 流式分流按声明切分；未声明的通道按通用标记兜底。
+struct ThinkingMarkers {
+    // begin 进入思考段（如 <think>、<|channel>thought）；end 结束思考段。
+    std::vector<std::string> begin;
+    std::vector<std::string> end;
+};
+
+// KV 快照能力声明。
+//
+// 策略层（kvstore 与 Go 侧的目录/预算）只读这几项，不按架构名分支：同一套预算、
+// 同一套召回门槛、同一套统计，唯一的差别是「公共前缀能不能裁到任意位置」。
+//   truncatable    KV 可按任意 token 前缀裁剪还原（纯注意力）；
+//   append_only    状态只能整段还原，提示词必须是上一轮的严格延长（混合 / 线性注意力）。
+// 两者互斥；都不是时该模型不参与跨调用复用。
+struct KvCapability {
+    bool truncatable = false;
+    bool append_only = false;
+    // 单个 token 占用的 K/V 字节（策略的价值模型用它估节省量；未知写 0）。
+    int64_t bytes_per_token = 0;
+    // 低于这个公共前缀长度不做恢复：搬运成本高于重算成本。
+    int32_t min_restore_tokens = 64;
+    int32_t max_ctx = 0;
+    // 带图请求的 token 序列无法区分图片内容，必须比对媒体指纹。
+    bool media_sensitive = false;
+};
+
 class TextChannel {
 public:
     virtual ~TextChannel() = default;
@@ -192,9 +213,16 @@ public:
     // 只对带聊天模板的对话生成生效，原始 token 补全不追加该停止条件。
     virtual int32_t eot_token() const { return -1; }
 
+    // 思考 / 正文的文本分界标记（见 ThinkingMarkers）。
+    virtual ThinkingMarkers thinking_markers() const { return {}; }
+
     // 上下文只能按「纯追加」复用：混合 / 线性注意力架构的会话状态无法回退到任意
     // 前缀，提示词必须严格延长上一轮已生成的 token 序列，调用方据此决定历史装配方式。
     virtual bool append_only_context() const { return false; }
+
+    // KV 快照能力：上下文复用与快照策略的唯一模型相关输入（见 KvCapability）。
+    // 默认不参与复用；实现了 KV 快照的通道必须覆盖。
+    virtual KvCapability kv_capability() const { return {}; }
 
     // 视觉输入：模型未装载 mmproj 时返回 false。
     virtual bool supports_vision() const { return false; }

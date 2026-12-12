@@ -2441,21 +2441,21 @@ void warm_gemm_libraries(int device) {
     if (cudaGetDevice(&prev) != cudaSuccess) { (void) cudaGetLastError(); return; }
     if (prev != device && cudaSetDevice(device) != cudaSuccess) { (void) cudaGetLastError(); return; }
     const auto t0 = std::chrono::steady_clock::now();
-    constexpr int64_t T = 64, Nn = 64, K = 320;
+    constexpr int64_t T = 64, Nn = 64, warm_K = 320;
     uint16_t *x = nullptr, *w = nullptr;
     float* y = nullptr;
     cudaStream_t st = nullptr;
-    bool ok = cudaStreamCreate(&st) == cudaSuccess && cudaMalloc((void**) &x, (size_t) T * K * 2) == cudaSuccess &&
-              cudaMalloc((void**) &w, (size_t) Nn * K * 2) == cudaSuccess && cudaMalloc((void**) &y, (size_t) T * Nn * 4) == cudaSuccess;
+    bool ok = cudaStreamCreate(&st) == cudaSuccess && cudaMalloc((void**) &x, (size_t) T * warm_K * 2) == cudaSuccess &&
+              cudaMalloc((void**) &w, (size_t) Nn * warm_K * 2) == cudaSuccess && cudaMalloc((void**) &y, (size_t) T * Nn * 4) == cudaSuccess;
     if (ok) {
         Gemm gm;
         std::string err;
-        ok = gm.init((void*) st, T * K, err);
+        ok = gm.init((void*) st, T * warm_K, err);
         if (ok) {
-            cudaMemsetAsync(x, 0, (size_t) T * K * 2, st);
-            cudaMemsetAsync(w, 0, (size_t) Nn * K * 2, st);
-            gm.bf16(x, w, y, T, Nn, K);
-            gm.f16(x, w, y, T, Nn, K);
+            cudaMemsetAsync(x, 0, (size_t) T * warm_K * 2, st);
+            cudaMemsetAsync(w, 0, (size_t) Nn * warm_K * 2, st);
+            gm.bf16(x, w, y, T, Nn, warm_K);
+            gm.f16(x, w, y, T, Nn, warm_K);
             cudaStreamSynchronize(st);
         }
     }
@@ -3641,7 +3641,7 @@ int64_t Prefill::short_read_default(int64_t base) {
 void Prefill::set_card_expert_share(int64_t resident_slots, int64_t total_pairs, double blob_mb, double link_gbps, int pool_workers) {
 #if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906)
     int dev = 0;
-    cudaDeviceProp prop;
+    cudaDeviceProp prop{};
     const bool got = cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&prop, dev) == cudaSuccess;
     g_sp_sm = got ? prop.multiProcessorCount : 0;
     g_sp_cc_major = got ? prop.major : 0;
@@ -4024,12 +4024,12 @@ struct ColdTrace {
         t0 = std::chrono::steady_clock::now();
         return true;
     }
-    void end(const char* what, const std::string& name, int64_t T, int64_t N, int64_t K) {
+    void end(const char* what, const std::string& name, int64_t T, int64_t dim_N, int64_t dim_K) {
         cudaDeviceSynchronize();
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         ++n;
         std::fprintf(stderr, "strata cold-trace: #%d %s %s T=%lld N=%lld K=%lld %.2f ms\n", n, what, name.c_str(), (long long) T,
-                     (long long) N, (long long) K, ms);
+                     (long long) dim_N, (long long) dim_K, ms);
     }
 };
 ColdTrace g_cold;
@@ -4044,7 +4044,11 @@ bool native_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y
 bool bf16_proj(Gemm& gm, const core::WeightRef* w, const uint16_t* X, float* Y, int64_t T, const std::string& name,
                std::string& err, int64_t ldy = 0, const uint16_t* X_lo = nullptr, int64_t ldx = 0,
                void* stream = nullptr, bool x_f16 = false) {
-    if (w->kind != core::WeightKind::Bf16InF32 || !w->data) { err = "prefill: " + name + " is not a resident BF16 tensor"; return false; }
+    if (w->kind != core::WeightKind::Bf16InF32 || !w->data) {
+        err = "prefill: " + name + " is not a resident BF16 tensor (kind " + std::to_string((int) w->kind) + ", " +
+              (w->data != nullptr ? "resident" : "not resident") + ")";
+        return false;
+    }
     const uint16_t* wb = (const uint16_t*) w->data;
     if (w->q8_scale != nullptr) {
         // STRATA_HC_REQ8: the GEMM takes bf16, so the int8 codes are expanded into one reused scratch on this stream
@@ -4197,7 +4201,7 @@ struct KvaTap {
     std::string path(int64_t layer) const { return dir + "/L" + std::to_string((long long) layer) + ".bin"; }
 
     /// The chunk's rows of `layer` from the device residual `R` - a capture.
-    bool write(int64_t layer, const float* R, int64_t T, int64_t p0, int64_t D, cudaStream_t cs) {
+    bool write(int64_t layer, const float* R, int64_t T, int64_t p0, int64_t row_width, cudaStream_t cs) {
         if (layer < 0 || layer >= (int64_t) f.size()) { err = "kva capture: layer out of range"; return false; }
         if (next_pos[(size_t) layer] != p0) {
             err = "kva capture: layer " + std::to_string((long long) layer) + " expects position " +
@@ -4205,8 +4209,8 @@ struct KvaTap {
                   " (a capture needs one cold, in-order read)";
             return false;
         }
-        host.resize((size_t) T * D);
-        if (cudaMemcpyAsync(host.data(), R, (size_t) T * D * 4, cudaMemcpyDeviceToHost, cs) != cudaSuccess ||
+        host.resize((size_t) T * row_width);
+        if (cudaMemcpyAsync(host.data(), R, (size_t) T * row_width * 4, cudaMemcpyDeviceToHost, cs) != cudaSuccess ||
             cudaStreamSynchronize(cs) != cudaSuccess) {
             err = "kva capture: the residual copy failed";
             return false;
@@ -4217,9 +4221,9 @@ struct KvaTap {
             if (p == nullptr) { err = "kva capture: cannot write " + path(layer); return false; }
         }
         if (fp32) {
-            std::fwrite(host.data(), 4, (size_t) T * D, p);
+            std::fwrite(host.data(), 4, (size_t) T * row_width, p);
         } else {
-            bf.resize((size_t) T * D);
+            bf.resize((size_t) T * row_width);
             for (size_t i = 0; i < bf.size(); ++i) {   // round to nearest even, as STRATA_PREFILL_DUMP_R_ALL does
                 uint32_t u;
                 std::memcpy(&u, &host[i], 4);
@@ -4234,16 +4238,16 @@ struct KvaTap {
     }
 
     /// The chunk's rows of `layer` into the device residual `R` - an oracle replay.
-    bool read(int64_t layer, float* R, int64_t T, int64_t p0, int64_t D, cudaStream_t cs) {
+    bool read(int64_t layer, float* R, int64_t T, int64_t p0, int64_t row_width, cudaStream_t cs) {
         if (layer < 0 || layer >= (int64_t) f.size()) { err = "kva oracle: layer out of range"; return false; }
         std::FILE*& p = f[(size_t) layer];
         if (p == nullptr) {
             p = std::fopen(path(layer).c_str(), "rb");
             if (p == nullptr) { err = "kva oracle: cannot read " + path(layer); return false; }
         }
-        const int64_t n = T * D;
+        const int64_t n = T * row_width;
         const int64_t esz = fp32 ? 4 : 2;
-        const long long off = (long long) ((int64_t) p0 * D * esz);
+        const long long off = (long long) ((int64_t) p0 * row_width * esz);
 #if defined(_WIN32)
         const bool seek_ok = _fseeki64(p, off, SEEK_SET) == 0;
 #else
@@ -4362,12 +4366,12 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
         return false;
     }
     const int64_t planned_C = forced > 0 ? 0 : plan_chunk(n);
-    const int64_t C = forced > 0 ? forced : planned_C > 0 ? planned_C : m.T;
-    if (planned_C > 0 && C < std::min(n, m.T)) log_plan(n, C, stage_count());
-    const bool single_chunk = hand_in_ == nullptr ? (forced > 0 ? forced_single : n <= C) : single_chunk_;
+    const int64_t chunk_C = forced > 0 ? forced : planned_C > 0 ? planned_C : m.T;
+    if (planned_C > 0 && chunk_C < std::min(n, m.T)) log_plan(n, chunk_C, stage_count());
+    const bool single_chunk = hand_in_ == nullptr ? (forced > 0 ? forced_single : n <= chunk_C) : single_chunk_;
     // a read the pipe chunked takes no CPU share: its chunks overlap on the stages by design, and which stage won the
     // pool would decide which experts the CPU computed (other bits) - timing, where the chunks are a function of n
-    const bool pipe_chunked = hand_in_ == nullptr ? (forced > 0 ? forced_planned : planned_C > 0 && C < std::min(n, m.T))
+    const bool pipe_chunked = hand_in_ == nullptr ? (forced > 0 ? forced_planned : planned_C > 0 && chunk_C < std::min(n, m.T))
                                                   : pipe_chunked_;
 #ifdef STRATA_WITH_LOOP
     const bool helped = single_chunk && cyc_vis_ == nullptr && bind_stage_helper(n);
@@ -4409,8 +4413,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                            (ss.ple.w.key_bf16 != nullptr || ss.ple.w.key_native_data != nullptr) &&
                            m.region_bytes / ((uint64_t) (3 * strata::kernels::NG_HC_DIM + N + 4) * 4 + (uint64_t) N * 2 + 4096) >= 64;
     const int32_t prev0[2] = {prev[0], prev[1]};
-    auto ple_gather = [&m, &ss, tokens, n, prev0, C](int64_t c0, int buf, std::string& e) -> bool {
-        const int64_t T = std::min(C, n - c0);
+    auto ple_gather = [&m, &ss, tokens, n, prev0, chunk_C](int64_t c0, int buf, std::string& e) -> bool {
+        const int64_t T = std::min(chunk_C, n - c0);
         auto at = [&](int64_t i) { return i < 2 ? prev0[i] : (int32_t) tokens[i - 2]; };   // prev0, then the tokens
         int32_t pv[2] = {at(c0), at(c0 + 1)};
         for (int64_t t = 0; t < T; ++t) {
@@ -4466,7 +4470,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
     }
     bool chunk_think_state = loop_cd_in_thinking_;
 #endif
-    for (int64_t c0 = 0; c0 < n; c0 += C) {
+    for (int64_t c0 = 0; c0 < n; c0 += chunk_C) {
         if (should_stop && should_stop()) { err = "cancelled"; return false; }
         // the first stage: end the run before this chunk (every chunk before it is handed on; the caller's drain
         // waits for the later stages to read them)
@@ -4483,7 +4487,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                          (long long) n, (long long) stage_lb_, (long long) stage_le_, ms);
             std::fflush(stderr);
         }
-        const int64_t T = std::min(C, n - c0), p0 = pos0 + c0;
+        const int64_t T = std::min(chunk_C, n - c0), p0 = pos0 + c0;
         // A fused layout carved with a tail (relayout's `tail`, loan_rules.hpp) holds MMQ's rows for that many tokens of a
         // chunk below the stream floor: a longer one would overrun GU / H / Xq / Hq (an illegal access, or a hang).  The
         // lend sizes the tail from the segment, so this is the clean error for anything that drifts from it.
@@ -4673,13 +4677,13 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     return false;
                 }
             }
-            if (c0 + C < n) {
+            if (c0 + chunk_C < n) {
                 // the other buffer's upload (a chunk ago) is done before the SSD thread refills it
                 if (cudaEventSynchronize(m.ple_copied[ple_buf ^ 1]) != cudaSuccess) {
                     err = std::string("prefill: the PLE rows' upload failed: ") + cudaGetErrorString(cudaGetLastError());
                     return false;
                 }
-                ple_next = std::async(std::launch::async, [&ple_gather, &ple_next_err, c1 = c0 + C, b = ple_buf ^ 1] {
+                ple_next = std::async(std::launch::async, [&ple_gather, &ple_next_err, c1 = c0 + chunk_C, b = ple_buf ^ 1] {
                     strata::aux_cpus::pin_current_thread();
                     return ple_gather(c1, b, ple_next_err);
                 });
@@ -5395,7 +5399,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     float* conv = state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
                     if (!native_proj(m.gemm, wqkv, m.mixed_h, m.qkv, T, v.name("attn_qkv.weight"), err)) return false;
 #ifdef STRATA_WITH_LOOP
-                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.qkv, (int) C, pass, l, strata::kernels::LoopTarget::kGdnQkv, (int) T, m.cs);
+                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.qkv, (int) chunk_C, pass, l, strata::kernels::LoopTarget::kGdnQkv, (int) T, m.cs);
 #endif
                     // KVA: the gate projection feeds only the output normalization, which a state-only layer skips
                     // (STRATA_KVA_GDN_NORM=1 keeps the full recurrence as the A/B control for the state-only one)
@@ -6235,9 +6239,9 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             float g_ms = 0;
                             if (cudaEventElapsedTime(&g_ms, m.cpu_ev[0], m.cpu_ev[1]) == cudaSuccess) {
                                 constexpr double a = 0.25;
-                                const double c = m.pend_cpu_ms / (double) m.pend_n_cpu, g = g_ms / (double) m.pend_n_gpu;
+                                const double c = m.pend_cpu_ms / (double) m.pend_n_cpu, gpu_time = g_ms / (double) m.pend_n_gpu;
                                 m.cpu_c_ms = m.cpu_c_ms > 0 ? m.cpu_c_ms + a * (c - m.cpu_c_ms) : c;
-                                m.cpu_g_ms = m.cpu_g_ms > 0 ? m.cpu_g_ms + a * (g - m.cpu_g_ms) : g;
+                                m.cpu_g_ms = m.cpu_g_ms > 0 ? m.cpu_g_ms + a * (gpu_time - m.cpu_g_ms) : gpu_time;
                                 m.cpu_share_now = std::clamp(m.cpu_g_ms / (m.cpu_c_ms + m.cpu_g_ms), 0.05, 0.9);
                                 stats_.cpu_share_balanced = m.cpu_share_now;
                                 ++stats_.cpu_share_readings;
@@ -6251,10 +6255,10 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     std::rotate(m.cpu_ratio, m.cpu_ratio + 1, m.cpu_ratio + Impl::CPU_RATIOS);
                                     m.cpu_ratio[Impl::CPU_RATIOS - 1] = m.pend_wall == 2 ? w / m.last_w : m.last_w / w;
                                     m.cpu_nratio = std::min(m.cpu_nratio + 1, Impl::CPU_RATIOS);
-                                    double v[Impl::CPU_RATIOS];
-                                    std::copy(m.cpu_ratio + Impl::CPU_RATIOS - m.cpu_nratio, m.cpu_ratio + Impl::CPU_RATIOS, v);
-                                    std::nth_element(v, v + m.cpu_nratio / 2, v + m.cpu_nratio);   // even: the upper one
-                                    m.cpu_gate = v[m.cpu_nratio / 2] < 1.0;
+                                    double ratios[Impl::CPU_RATIOS];
+                                    std::copy(m.cpu_ratio + Impl::CPU_RATIOS - m.cpu_nratio, m.cpu_ratio + Impl::CPU_RATIOS, ratios);
+                                    std::nth_element(ratios, ratios + m.cpu_nratio / 2, ratios + m.cpu_nratio);   // even: the upper one
+                                    m.cpu_gate = ratios[m.cpu_nratio / 2] < 1.0;
                                 }
                                 // debug: STRATA_DBG_CPU_GATE=1 prints each reading and what the next layers do
                                 if (static const bool dbg = std::getenv("STRATA_DBG_CPU_GATE") != nullptr; dbg)
@@ -6776,23 +6780,23 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             }
                             // each group's rows: absolute bounds (gate/up reads the layer's rows), relative ones (down
                             // reads the group's own quantized H)
-                            const size_t n = order.size(), ng = (n + MMQ_GROUP - 1) / MMQ_GROUP;
-                            m.bounds_host.resize(n + 1 + ng * (MMQ_GROUP + 1));
-                            for (size_t j = 0; j < n; ++j) m.bounds_host[j] = m.off[(size_t) order[j]];
-                            m.bounds_host[n] = (int32_t) rows_local;
-                            for (size_t g = 0; g < ng; ++g)
+                            const size_t n_exp = order.size(), ng = (n_exp + MMQ_GROUP - 1) / MMQ_GROUP;
+                            m.bounds_host.resize(n_exp + 1 + ng * (MMQ_GROUP + 1));
+                            for (size_t j = 0; j < n_exp; ++j) m.bounds_host[j] = m.off[(size_t) order[j]];
+                            m.bounds_host[n_exp] = (int32_t) rows_local;
+                            for (size_t grp = 0; grp < ng; ++grp)
                                 for (size_t i = 0; i <= MMQ_GROUP; ++i)
-                                    m.bounds_host[n + 1 + g * (MMQ_GROUP + 1) + i] =
-                                        m.bounds_host[std::min(n, g * MMQ_GROUP + i)] - m.bounds_host[g * MMQ_GROUP];
+                                    m.bounds_host[n_exp + 1 + grp * (MMQ_GROUP + 1) + i] =
+                                        m.bounds_host[std::min(n_exp, grp * MMQ_GROUP + i)] - m.bounds_host[grp * MMQ_GROUP];
                             // STRATA_PF_GROUP_SCRATCH: a group whose rows pass the scratch's cap runs as sub-ranges of
                             // its experts, each with its own relative bounds (appended); every expert fits alone
                             m.sub_first.assign(ng, -1);
                             m.sub.clear();
                             if (m.group_cap > 0) {
-                                for (size_t g = 0; g < ng; ++g) {
-                                    const size_t j0 = g * MMQ_GROUP, j1 = std::min(n, j0 + MMQ_GROUP);
+                                for (size_t grp = 0; grp < ng; ++grp) {
+                                    const size_t j0 = grp * MMQ_GROUP, j1 = std::min(n_exp, j0 + MMQ_GROUP);
                                     if (m.bounds_host[j1] - m.bounds_host[j0] <= m.group_cap) continue;
-                                    m.sub_first[g] = (int32_t) m.sub.size();
+                                    m.sub_first[grp] = (int32_t) m.sub.size();
                                     for (size_t a = j0; a < j1;) {
                                         size_t b = a + 1;
                                         while (b < j1 && m.bounds_host[b + 1] - m.bounds_host[a] <= m.group_cap) ++b;
@@ -6826,8 +6830,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             // (no Hadamard, NVFP4 or FP4 rows; not STRATA_DBG_NAN, which reads H in floats), and not the
                             // fused layout (its Hq holds stream_all_min() - 1 tokens' rows).
                             static const bool ws_dbg = std::getenv("STRATA_DBG_NAN") != nullptr;
-                            const double ws_u = n > 0 ? (double) rows_local / (double) n : 0.0;
-                            if (ws::mode() != 0 && m.xoff_dev != nullptr && m.ws_chunks != nullptr && n > 0 && !ws_dbg &&
+                            const double ws_u = n_exp > 0 ? (double) rows_local / (double) n_exp : 0.0;
+                            if (ws::mode() != 0 && m.xoff_dev != nullptr && m.ws_chunks != nullptr && n_exp > 0 && !ws_dbg &&
                                 lay.native && m.cache != nullptr && m.host_res != nullptr && !wmma_l &&
                                 !mmq_plan().direct[(size_t) l] && lay.fmt[(size_t) l].up_off == mmq_gub / 2 &&
                                 order_peer.empty() && rows_cpu == 0 && rows_local == T * K && !m.fused_bufs && m.group_cap == 0 &&
@@ -6840,13 +6844,13 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                 !mmq::fp4_activations(mmq_dt) && mmq::swiglu_quant_ok(mmq_dt) &&
                                 ws::supported(mmq_gt, mmq_dt) && ws::faster(mmq_gt, ws_u) && ws::faster(mmq_dt, ws_u)) {
                                 const uint8_t* ip_base = m.cache->device_slot(0);
-                                m.xoff_host.assign(n, -1);
+                                m.xoff_host.assign(n_exp, -1);
                                 bool all = true;   // every expert resident
                                 uint64_t at = 0;   // their offsets' low bits
-                                for (size_t j = 0; j < n && all; ++j) {
-                                    const int32_t s = m.host_res[(size_t) l * m.g->n_expert + order[j]];
-                                    if (s < 0) { all = false; break; }
-                                    m.xoff_host[j] = (int64_t) (m.cache->device_slot(s) - ip_base);
+                                for (size_t j = 0; j < n_exp && all; ++j) {
+                                    const int32_t resident_slot = m.host_res[(size_t) l * m.g->n_expert + order[j]];
+                                    if (resident_slot < 0) { all = false; break; }
+                                    m.xoff_host[j] = (int64_t) (m.cache->device_slot(resident_slot) - ip_base);
                                     at |= (uint64_t) m.xoff_host[j];
                                 }
                                 ws_layer = all && ((uint64_t) (uintptr_t) ip_base | at | lay.fmt[(size_t) l].down_off) % ws::kAlign == 0;
@@ -6862,24 +6866,24 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     ws::Chunk* ch = nullptr;
                                     if (grp_mapped) {
                                         int32_t* xh = m.grp_host + xo;
-                                        std::memcpy(xh, m.xoff_host.data(), n * sizeof(int64_t));
-                                        copy_i32((int32_t*) m.xoff_dev, m.grp_dev + xo, (int64_t) (2 * n), m.cs);
+                                        std::memcpy(xh, m.xoff_host.data(), n_exp * sizeof(int64_t));
+                                        copy_i32((int32_t*) m.xoff_dev, m.grp_dev + xo, (int64_t) (2 * n_exp), m.cs);
                                         ch = (ws::Chunk*) (m.grp_host + (xo + 2 * m.g->n_expert + 3) / 4 * 4);
                                     } else {
                                         m.ws_chunks_host.resize(ws::max_chunks(T * K, m.g->n_expert));
                                         ch = m.ws_chunks_host.data();
                                     }
-                                    wl.nchunks = (int64_t) ws::chunks(order.data(), n, m.cnt.data(), m.bounds_host.data(), ch);
+                                    wl.nchunks = (int64_t) ws::chunks(order.data(), n_exp, m.cnt.data(), m.bounds_host.data(), ch);
                                     if (grp_mapped) {
                                         copy_i32((int32_t*) m.ws_chunks, m.grp_dev + ((int32_t*) ch - m.grp_host), 4 * wl.nchunks, m.cs);
-                                    } else if (m.up_ring.h2d(m.xoff_dev, m.xoff_host.data(), n * sizeof(int64_t), m.cs) != cudaSuccess ||
+                                    } else if (m.up_ring.h2d(m.xoff_dev, m.xoff_host.data(), n_exp * sizeof(int64_t), m.cs) != cudaSuccess ||
                                                m.up_ring.h2d(m.ws_chunks, ch, (size_t) wl.nchunks * sizeof(ws::Chunk), m.cs) != cudaSuccess) {
                                         err = "prefill: the weight-stationary tables' upload failed";
                                         return false;
                                     }
                                     wl.gu_type = mmq_gt; wl.d_type = mmq_dt; wl.w = ip_base; wl.xoff = m.xoff_dev;
                                     wl.down_off = (int64_t) lay.fmt[(size_t) l].down_off; wl.chunks = m.ws_chunks;
-                                    wl.rows = T * K; wl.n = (int) n; wl.xq = m.Xq; wl.gu = m.GU; wl.hq = m.Hq; wl.dm = m.Dm;
+                                    wl.rows = T * K; wl.n = (int) n_exp; wl.xq = m.Xq; wl.gu = m.GU; wl.hq = m.Hq; wl.dm = m.Dm;
                                 }
                             }
                         } else if (i8_l) {
@@ -6946,7 +6950,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                 std::memcpy(P.host_src, src_h + peer_at, (size_t) rows_peer * 4);
                                 copy_i32(P.src, P.host_src, rows_peer, ps);
                             }
-                            const size_t n = order_peer.size();
+                            const size_t n_peer = order_peer.size();
                             if (P.sums) {
                                 copy_f32_wide(P.wk, P.host_w, T * K, ps);
                                 copy_i32(P.pair, P.host_pair, rows_peer, ps);
@@ -6958,20 +6962,20 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                 {
                                     size_t g0 = 0;
                                     int64_t gr = 0;
-                                    for (size_t j = 0; j < n; ++j) {
+                                    for (size_t j = 0; j < n_peer; ++j) {
                                         const int64_t c = m.cnt[(size_t) order_peer[j]];
                                         if (j > g0 && (j - g0 == (size_t) MMQ_GROUP || gr + c > P.G)) { P.groups.push_back({g0, j}); g0 = j; gr = 0; }
                                         gr += c;
                                     }
-                                    if (n > g0) P.groups.push_back({g0, n});
+                                    if (n_peer > g0) P.groups.push_back({g0, n_peer});
                                 }
                                 const size_t ng = P.groups.size();
-                                P.bounds_host.resize(n + 1 + ng * (MMQ_GROUP + 1));
-                                for (size_t j = 0; j < n; ++j) P.bounds_host[j] = m.off[(size_t) order_peer[j]] - (int32_t) peer_at;
-                                P.bounds_host[n] = (int32_t) rows_peer;
+                                P.bounds_host.resize(n_peer + 1 + ng * (MMQ_GROUP + 1));
+                                for (size_t j = 0; j < n_peer; ++j) P.bounds_host[j] = m.off[(size_t) order_peer[j]] - (int32_t) peer_at;
+                                P.bounds_host[n_peer] = (int32_t) rows_peer;
                                 for (size_t g2 = 0; g2 < ng; ++g2)
                                     for (size_t i = 0; i <= MMQ_GROUP; ++i)
-                                        P.bounds_host[n + 1 + g2 * (MMQ_GROUP + 1) + i] =
+                                        P.bounds_host[n_peer + 1 + g2 * (MMQ_GROUP + 1) + i] =
                                             P.bounds_host[std::min(P.groups[g2].second, P.groups[g2].first + i)] -
                                             P.bounds_host[P.groups[g2].first];
                                 if (!peer_i8) {
@@ -7099,7 +7103,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                         }
                                         continue;
                                     }
-                                    const int32_t* rel = P.bounds + n + 1 + g2 * (MMQ_GROUP + 1);
+                                    const int32_t* rel = P.bounds + n_peer + 1 + g2 * (MMQ_GROUP + 1);
                                     if (!pgg_now && !peer_i8) {
                                         cudaMemsetAsync(P.grp_gu + (size_t) ngx * mmq_gub, 0, MMQ_TAIL, ps);
                                         cudaMemsetAsync(P.grp_d + (size_t) ngx * mmq_db, 0, MMQ_TAIL, ps);
@@ -7194,14 +7198,14 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     P.dm_live[b] = true;
                                 }
                             } else {
-                                const size_t ng = (n + MMQ_GROUP - 1) / MMQ_GROUP;
-                                P.bounds_host.resize(n + 1 + ng * (MMQ_GROUP + 1));
-                                for (size_t j = 0; j < n; ++j) P.bounds_host[j] = m.off[(size_t) order_peer[j]] - (int32_t) peer_at;
-                                P.bounds_host[n] = (int32_t) rows_peer;
+                                const size_t ng = (n_peer + MMQ_GROUP - 1) / MMQ_GROUP;
+                                P.bounds_host.resize(n_peer + 1 + ng * (MMQ_GROUP + 1));
+                                for (size_t j = 0; j < n_peer; ++j) P.bounds_host[j] = m.off[(size_t) order_peer[j]] - (int32_t) peer_at;
+                                P.bounds_host[n_peer] = (int32_t) rows_peer;
                                 for (size_t g2 = 0; g2 < ng; ++g2)
                                     for (size_t i = 0; i <= MMQ_GROUP; ++i)
-                                        P.bounds_host[n + 1 + g2 * (MMQ_GROUP + 1) + i] =
-                                            P.bounds_host[std::min(n, g2 * MMQ_GROUP + i)] - P.bounds_host[g2 * MMQ_GROUP];
+                                        P.bounds_host[n_peer + 1 + g2 * (MMQ_GROUP + 1) + i] =
+                                            P.bounds_host[std::min(n_peer, g2 * MMQ_GROUP + i)] - P.bounds_host[g2 * MMQ_GROUP];
                                 if (!peer_i8) {
                                     if (P.p2p || P.bounds_host.size() > PeerPrefill::kHostBounds) {
                                         if (P.up_ring.h2d(P.bounds, P.bounds_host.data(), P.bounds_host.size() * 4, ps) != cudaSuccess) {   // #1996
@@ -7217,7 +7221,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                 mmq::quantize(P.mixed, P.src, P.Xq, mmq_gt, N, N, rows_peer, ps);
                                 pe.mark(kPeMoeGemm, ps);
                                 const auto& f = lay.fmt[(size_t) l];
-                                for (size_t j = 0; j < n; ++j) {
+                                for (size_t j = 0; j < n_peer; ++j) {
                                     const int32_t e = order_peer[j];
                                     const uint8_t* bd = P.peer->slot_ptr(l, e);
                                     const size_t q = j % MMQ_GROUP;
@@ -7226,7 +7230,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                                            P.grp_gu + q * mmq_gub, P.grp_d + q * mmq_db, ps);
                                     else
                                         mmq::gather_strata_q2(bd, P.grp_gu + q * mmq_gub, P.grp_d + q * mmq_db, ps);
-                                    if (q + 1 < MMQ_GROUP && j + 1 < n) continue;
+                                    if (q + 1 < MMQ_GROUP && j + 1 < n_peer) continue;
                                     const size_t j0 = j - q, g2 = j0 / MMQ_GROUP;
                                     const int ngx = (int) (q + 1);
                                     const int64_t r0 = P.bounds_host[j0], nr = P.bounds_host[j + 1] - r0;
@@ -7246,7 +7250,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     mmq::quantize(P.H + r0 * kFF, nullptr, P.Hq, mmq_dt, kFF, kFF, nr, ps);
                                     mmq::Product dn;
                                     dn.w = P.grp_d; dn.type = mmq_dt; dn.w_rows = N; dn.w_cols = kFF; dn.expert_bytes = mmq_db;
-                                    dn.n = ngx; dn.xq = P.Hq; dn.bounds = P.bounds + n + 1 + g2 * (MMQ_GROUP + 1);
+                                    dn.n = ngx; dn.xq = P.Hq; dn.bounds = P.bounds + n_peer + 1 + g2 * (MMQ_GROUP + 1);
                                     dn.ids = P.ident; dn.total_rows = nr; dn.max_rows = maxr; dn.dst = P.Dm + r0 * N;
                                     dn.ld_dst = N;
                                     P.run_ctx->run(dn, ps);
@@ -7278,7 +7282,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                             pe.mark(kPeIdle, ps);
                             cudaSetDevice(prevd);
                             ++P.layers;
-                            P.experts += (int64_t) n;
+                            P.experts += (int64_t) n_peer;
                             P.rows += rows_peer;
                         }
                         if (ps_on) {   // multi-GPU: this layer's peer-ring entries the routing did not pick give their slots back
@@ -7607,8 +7611,8 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     // down read them from 0)
                                     const MoeRange whole{(int32_t) j0, (int32_t) (j + 1), (int32_t) (n + 1 + g * (MMQ_GROUP + 1))};
                                     const int32_t s0 = m.sub_first[g];
-                                    const size_t ns = s0 < 0 ? 1 : (size_t) [&] { size_t c = 0; while (s0 + c < m.sub.size() && (size_t) m.sub[s0 + c].a < j + 1) ++c; return c; }();
-                                    for (size_t si = 0; si < ns; ++si) {
+                                    const size_t n_ranges = s0 < 0 ? 1 : (size_t) [&] { size_t c = 0; while (s0 + c < m.sub.size() && (size_t) m.sub[s0 + c].a < j + 1) ++c; return c; }();
+                                    for (size_t si = 0; si < n_ranges; ++si) {
                                         const MoeRange rg = s0 < 0 ? whole : MoeRange{m.sub[s0 + si].a, m.sub[s0 + si].b, m.sub[s0 + si].rel};
                                         const int64_t ra = m.bounds_host[rg.a], nra = m.bounds_host[rg.b] - ra;
                                         if (nra <= 0) continue;
@@ -7881,7 +7885,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                                     if (group_gather && gg_nslots == 0) give_back(consumed);
                                 }
                             }
-                            release_to(m.g->n_expert);
+                            release_to((int32_t) m.g->n_expert);
                         }
                     }
                     pt.mark(kPfCombine, cs);
@@ -8302,7 +8306,7 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
             for (float v : h) { c += !std::isfinite(v); if (std::isfinite(v)) mx = std::max(mx, (double) std::fabs(v)); }
             std::fprintf(stderr, " %lld non-finite (max |x| %.3g)", (long long) c, mx);
         };
-        const int64_t last = (n - 1) % C;
+        const int64_t last = (n - 1) % chunk_C;
         std::fprintf(stderr, "strata dbg: prompt end: last residual row");
         bad(m.R + last * D, D);
         if (ss.ple.ready()) { std::fprintf(stderr, "; PLE history"); bad(ss.ple.hist, (int64_t) strata::kernels::NG_HIST * strata::kernels::NG_HC_DIM); }
@@ -8834,7 +8838,6 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
         return (size_t) depth < sg.stage_ss.size() && sg.stage_ss[(size_t) depth] != nullptr ? sg.stage_ss[(size_t) depth] : m.ss;
     };
     core::SessionState* ssp = ss_of(0);
-    const bool multi = segs.size() > 1;
     int64_t n = 0;                       // all the prompts' tokens
     for (const Seg& sg : segs) n += sg.n;
     const int64_t pos0 = segs[0].pos0;   // (only the progress line's)
@@ -8913,7 +8916,6 @@ bool Prefill::lm_run(const std::vector<Seg>& segs, int depth, const std::vector<
     auto ple_gather = [&m, &segs, &ss_of, &prev0s, &sub_at](int64_t gi, int buf, std::string& e) -> bool {
         const LmSub& sb = sub_at(gi);
         const int64_t* tokens = segs[(size_t) sb.seg].tokens;
-        core::SessionState* ssq = ss_of((size_t) sb.seg);
         const int64_t c0 = sb.c0, T = sb.T;
         const std::array<int32_t, 2>& prev0 = prev0s[(size_t) sb.seg];
         auto at = [&](int64_t i) { return i < 2 ? prev0[(size_t) i] : (int32_t) tokens[i - 2]; };
@@ -10028,15 +10030,15 @@ bool Prefill::run_cyclic(const int64_t* tokens, int64_t n, int64_t pos0, std::st
     const int64_t forced = std::exchange(force_chunk_, 0);
     const bool forced_single = force_single_, forced_planned = force_planned_;
     const int64_t planned = forced > 0 ? 0 : plan_chunk(n);
-    int64_t C = forced > 0 ? forced : planned > 0 ? planned : impl_->T;
+    int64_t cyc_C = forced > 0 ? forced : planned > 0 ? planned : impl_->T;
     // run_impl's rule: a read the pipe chunked (here, or the engine's planned segment) takes no CPU share
     const bool plan_chunked = forced > 0 ? forced_planned : planned > 0 && planned < std::min(n, impl_->T);
     for (const Prefill* p : cy.paths) {
-        C = std::min(C, p->impl_->T);
-        if (p->impl_->hand_rows > 0) C = std::min(C, p->impl_->hand_rows);
+        cyc_C = std::min(cyc_C, p->impl_->T);
+        if (p->impl_->hand_rows > 0) cyc_C = std::min(cyc_C, p->impl_->hand_rows);
     }
-    if (C < 1) { err = "prefill: the cyclic layer split has no chunk"; return false; }
-    const int64_t nch = (n + C - 1) / C;
+    if (cyc_C < 1) { err = "prefill: the cyclic layer split has no chunk"; return false; }
+    const int64_t nch = (n + cyc_C - 1) / cyc_C;
     const size_t NV = cy.visits.size();
     {
         std::lock_guard<std::mutex> lk(cy.mu);
@@ -10062,7 +10064,7 @@ bool Prefill::run_cyclic(const int64_t* tokens, int64_t n, int64_t pos0, std::st
             if (cy.visits[h].owner == s && cy.done[h + 1] < c - 1) return false;
         return true;
     };
-    auto stage_body = [&, C, n, nch](int s) {
+    auto stage_body = [&, cyc_C, n, nch](int s) {
         Prefill& P = *cy.paths[(size_t) s];
         std::string e;
         for (int64_t c = 0;; ++c)
@@ -10082,7 +10084,7 @@ bool Prefill::run_cyclic(const int64_t* tokens, int64_t n, int64_t pos0, std::st
                     cy.cv.notify_all();
                     return;
                 }
-                const int64_t c0 = c * C, T = std::min(C, n - c0);
+                const int64_t c0 = c * cyc_C, T = std::min(cyc_C, n - c0);
                 const int pb = (int) (c & 1);
                 const Impl* prev = gv > 0 ? cy.paths[(size_t) cy.visits[gv - 1].owner]->impl_.get() : nullptr;
                 P.cyc_vis_ = &v;
@@ -10144,7 +10146,7 @@ bool Prefill::run_cyclic(const int64_t* tokens, int64_t n, int64_t pos0, std::st
         p->cyc_cd_omega_ = nullptr;
     }
     if (cy.failed) { err = cy.err; return false; }
-    if (cy.limit < nch) stopped_at_ = cy.limit * C;
+    if (cy.limit < nch) stopped_at_ = cy.limit * cyc_C;
     return true;
 }
 

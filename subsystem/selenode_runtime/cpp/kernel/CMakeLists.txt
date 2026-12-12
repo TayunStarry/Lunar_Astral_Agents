@@ -13,6 +13,8 @@ cmake_minimum_required(VERSION 3.24)
 
 project(selenode_kernel LANGUAGES C CXX)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/build_acceleration.cmake)
+
 if (NOT WIN32)
     message(FATAL_ERROR "Selenode 内核只构建 Windows x64 + CUDA")
 endif ()
@@ -37,6 +39,7 @@ add_compile_definitions(
 
 add_compile_options("$<$<COMPILE_LANGUAGE:C>:/utf-8>")
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
+add_compile_options("$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/utf-8>")
 add_compile_options("$<$<COMPILE_LANGUAGE:C>:/bigobj>")
 add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/bigobj>")
 
@@ -159,14 +162,19 @@ target_link_libraries(selenode_kernel_cuda PRIVATE
 add_dependencies(selenode_kernel selenode_kernel_cpu selenode_kernel_cuda)
 target_link_libraries(selenode_kernel PUBLIC selenode_kernel_cpu selenode_kernel_cuda)
 
-foreach (_t selenode_kernel_base selenode_kernel selenode_kernel_cpu selenode_kernel_cuda)
+option(SELENODE_STRICT_WARNINGS "Disable legacy broad MSVC warning suppressions for a diagnostic build" OFF)
+foreach (_t selenode_kernel selenode_kernel_base selenode_kernel_cpu selenode_kernel_cuda)
     set_target_properties(${_t} PROPERTIES
         POSITION_INDEPENDENT_CODE ON
         C_VISIBILITY_PRESET hidden
         CXX_VISIBILITY_PRESET hidden)
-    # MSVC 的 /wd 只能给 C/CXX；直接传给 nvcc 会被当成输入文件。
-    target_compile_options(${_t} PRIVATE
-        $<$<COMPILE_LANGUAGE:C>:/wd4005;/wd4244;/wd4267;/wd4305;/wd4566;/wd4996;/wd4702>
-        $<$<COMPILE_LANGUAGE:CXX>:/wd4005;/wd4244;/wd4267;/wd4305;/wd4566;/wd4996;/wd4702>
-        $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/wd4005,/wd4244,/wd4267,/wd4305,/wd4566,/wd4996,/wd4702>)
 endforeach()
+if(NOT SELENODE_STRICT_WARNINGS)
+    foreach (_t selenode_kernel selenode_kernel_cuda)
+        # MSVC 的 /wd 只能给 C/CXX；直接传给 nvcc 会被当成输入文件。
+        target_compile_options(${_t} PRIVATE
+            $<$<COMPILE_LANGUAGE:C>:/wd4005;/wd4244;/wd4267;/wd4305;/wd4566;/wd4996;/wd4702>
+            $<$<COMPILE_LANGUAGE:CXX>:/wd4005;/wd4244;/wd4267;/wd4305;/wd4566;/wd4996;/wd4702>
+            $<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=/wd4005,/wd4244,/wd4267,/wd4305,/wd4566,/wd4996,/wd4702>)
+    endforeach()
+endif()

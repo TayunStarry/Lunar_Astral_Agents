@@ -154,7 +154,6 @@ int main(int argc, char** argv) {
     params["n_batch"] = 2048;
     params["n_ubatch"] = 512;
     params["threads"] = 8;
-    params["kv_prefix_cache_mb"] = 1024;
 
     void* handle = nullptr;
     std::printf("装载模型...\n");

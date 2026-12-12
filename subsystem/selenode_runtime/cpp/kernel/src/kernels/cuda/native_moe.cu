@@ -32,7 +32,7 @@
 
 namespace strata::kernels {
 namespace {
-constexpr int KU = strata::core::kCompiledGeometry.n_expert_used;   // 10 for Flash-Next: the combine kernels below are written for exactly this many ranks (<= 16: the hit mask is an int)
+constexpr int KU = static_cast<int>(strata::core::kCompiledGeometry.n_expert_used);  // 1..16, checked below
 static_assert(KU >= 1 && KU <= 16, "native_moe: top-k must be 1..16");
 std::atomic<bool> enabled{false};
 // GATED (S26 STRATA_LFUSE): `shared` is the shared expert's unscaled output and sg its raw gate logit per token;

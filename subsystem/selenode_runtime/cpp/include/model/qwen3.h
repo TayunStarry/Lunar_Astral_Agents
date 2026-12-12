@@ -9,7 +9,7 @@
 #include "foundation/tensor.h"
 #include "model/bpe_tokenizer.h"
 #include "model/chat_template.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_store.h"
 
 #include <cstdint>
 #include <memory>
@@ -53,6 +53,13 @@ public:
                              channel::GenerateResult* out) override;
     channel::Status embed(const std::string& text, channel::EmbeddingResult* out) override;
     channel::Status apply_chat_template(const std::string& vars_json, std::string* out) override;
+    // Qwen 系模板：思考段由模型自己写成 <think>…</think>；旧模板会把 opening
+    // 标记预置在提示词里、只让模型吐收尾，所以 begin 里也带上模板的 assistant 头。
+    channel::ThinkingMarkers thinking_markers() const override {
+        return channel::ThinkingMarkers{
+            {"<think>", "<thinking>", "<|im_start|>assistant", "assistant\n"},
+            {"</think>", "</thinking>"}};
+    }
     channel::Status token_piece(int32_t id, std::string* out) const override;
     int32_t bos_token() const override { return tokenizer_ ? tokenizer_->config().bos : -1; }
 
@@ -68,9 +75,11 @@ public:
     const Qwen3Config& config() const { return cfg_; }
     // 实际生效的后端（cpu / cuda）；auto 在装载时已收敛为具体值。
     const std::string& backend() const { return backend_name_; }
-    size_t snapshot_entries() const { return snapshots_.entries(); }
+    size_t snapshot_entries() const { return kvstore::store().entries(fingerprint_); }
     // 已分配的 KV 缓存总字节数（按实际 dtype 计算，含全部层）。
     size_t kv_cache_bytes() const { return kv_bytes_; }
+    // KV 能力：纯注意力，KV 可按任意 token 前缀裁剪还原。
+    channel::KvCapability kv_capability() const override;
 
 private:
     struct Layer {
@@ -136,7 +145,6 @@ private:
     std::string backend_name_ = "cpu";
 
     std::string fingerprint_;
-    KvSnapshotCache snapshots_;
     std::string session_key_;
     std::vector<int32_t> session_tokens_;
     int session_priority_ = 0;

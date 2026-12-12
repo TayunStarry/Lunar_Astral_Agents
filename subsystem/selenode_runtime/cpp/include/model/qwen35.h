@@ -10,7 +10,7 @@
 #include "foundation/tensor.h"
 #include "model/bpe_tokenizer.h"
 #include "model/chat_template.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_store.h"
 #include "model/qwen3vl_vision.h"
 
 #include <atomic>
@@ -50,12 +50,6 @@ struct Qwen35Config {
     int ssm_group = 16;
     int full_attention_interval = 4;
     bool has_mtp = false;
-    // MoE（qwen35moe）
-    bool has_moe = false;
-    int n_expert = 0;
-    int n_expert_used = 0;
-    int n_ff_exp = 0;
-    int n_ff_shexp = 0;
     // Hadamard 折叠
     bool hdmd_enabled = false;
     int hdmd_block = 0;
@@ -80,6 +74,13 @@ public:
                              channel::GenerateResult* out) override;
     channel::Status embed(const std::string& text, channel::EmbeddingResult* out) override;
     channel::Status apply_chat_template(const std::string& vars_json, std::string* out) override;
+    // Qwen 系模板：思考段由模型自己写成 <think>…</think>；旧模板会把 opening
+    // 标记预置在提示词里、只让模型吐收尾，所以 begin 里也带上模板的 assistant 头。
+    channel::ThinkingMarkers thinking_markers() const override {
+        return channel::ThinkingMarkers{
+            {"<think>", "<thinking>", "<|im_start|>assistant", "assistant\n"},
+            {"</think>", "</thinking>"}};
+    }
     channel::Status token_piece(int32_t id, std::string* out) const override;
     int32_t bos_token() const override { return tokenizer_ ? tokenizer_->config().bos : -1; }
 
@@ -96,9 +97,11 @@ public:
 
     const Qwen35Config& config() const { return cfg_; }
     const std::string& backend() const { return backend_name_; }
-    size_t snapshot_entries() const { return snapshots_.entries(); }
+    size_t snapshot_entries() const { return kvstore::store().entries(fingerprint_); }
     // 全注意力层与 MTP 层的 KV 缓存总字节数（按实际 dtype 计算）。
     size_t kv_cache_bytes() const { return kv_bytes_; }
+    // KV 能力：混合注意力，卷积/SSM 递归态无法回退到任意前缀，只能整段追加。
+    channel::KvCapability kv_capability() const override;
 
 private:
     struct Layer {
@@ -126,15 +129,6 @@ private:
         Tensor ffn_gate;
         Tensor ffn_up;
         Tensor ffn_down;
-        // MoE 路由与专家（qwen35moe）
-        Tensor ffn_gate_inp;
-        Tensor ffn_gate_inp_shexp;
-        Tensor ffn_gate_exps;
-        Tensor ffn_up_exps;
-        Tensor ffn_down_exps;
-        Tensor ffn_gate_shexp;
-        Tensor ffn_up_shexp;
-        Tensor ffn_down_shexp;
         // MTP 专属
         Tensor nextn_eh_proj;
         Tensor nextn_enorm;
@@ -142,15 +136,7 @@ private:
         Tensor nextn_shared_head_norm;
     };
 
-    // MoE 的专家 GEMM 每块只读一次权重，Prompt 块越大利用率越高；
-    // 32 时 1.3k token 的 prefill 只有约 120 tok/s。hybrid 下沉时用 128，
-    // 兼顾显存与吞吐（dense 路径维持 32）。
-    int prefill_chunk() const {
-        if (backend_name_ == "cpu") {
-            return 4;
-        }
-        return cfg_.has_moe ? 128 : 32;
-    }
+    int prefill_chunk() const { return backend_name_ == "cpu" ? 4 : 32; }
     int conv_dim() const { return 2 * cfg_.ssm_group * cfg_.ssm_state + cfg_.ssm_inner; }
     int embd_width() const { return cfg_.n_embd; }
 
@@ -188,7 +174,7 @@ private:
                          const std::vector<MediaRows>* media,
                          std::vector<MediaUpload>* uploads, std::vector<Tensor>* writes,
                          int snapshots = 1, SpecSnapshots* spec = nullptr,
-                         const float* mtp_prev_h = nullptr, Tensor* pre_norm_hidden = nullptr);
+                         const Tensor& mtp_seed = Tensor(), Tensor* pre_norm_hidden = nullptr);
     Tensor build_mtp_block(Context& ctx, const Tensor& h_prev, const Tensor& tok,
                            const Tensor& pos, const Tensor& mask, const Tensor& kv_idx, int p0,
                            int T, int kv_total, std::vector<Tensor>* writes,
@@ -203,8 +189,6 @@ private:
     Tensor build_delta_layer(Context& ctx, const Layer& layer, const Tensor& x, int T, int il,
                              std::vector<Tensor>* writes, int snapshots = 1,
                              SpecSnapshots* spec = nullptr);
-    // MoE FFN：路由（softmax + top-k + 归一化）→ 专家 GEMM → 加权求和 → 共享专家。
-    Tensor build_moe_ffn(Context& ctx, const Layer& layer, const Tensor& x, int T, int il);
     Tensor build_dense_ffn(Context& ctx, const Layer& layer, const Tensor& x, int T, int il,
                            const char* prefix);
 
@@ -235,7 +219,11 @@ private:
     channel::Status restore_state(const std::vector<uint8_t>& state, int used);
     // 全新生成（非续算）前把 DeltaNet 卷积/循环状态清零。
     void reset_recurrent_state();
-    void park_snapshots();
+    // 提示词边界快照：prefill 走到「倒数第二个 token」时把状态写进全局仓库。
+    //
+    // 混合 DeltaNet 的卷积/循环状态无法回退，只能从「存下来的那条边界」精确继续，
+    // 因此快照只在这一处产生、只按 prompt 的长度召回（末 token 永远重读）。
+    void capture_boundary(const std::vector<int32_t>& prompt, int used);
     int32_t sample(const std::vector<float>& logits, const channel::SamplingConfig& sampling,
                    const std::vector<int32_t>& generated);
 
@@ -247,32 +235,24 @@ private:
     int32_t media_end_token_ = -1;
     int32_t media_placeholder_token_ = 0;
     std::unique_ptr<Context> weights_;
-    // 显存放不下时按层下沉的专家权重（qwen35moe）：与 weights_ 分开分配，
-    // 由 sn_backend_sched 的 CPU 分支执行。
-    std::unique_ptr<Context> host_weights_;
     std::unique_ptr<Context> state_ctx_;
-    // 整层下沉时的状态（KV / DeltaNet）主机侧上下文与缓冲。
-    std::unique_ptr<Context> host_state_ctx_;
     std::unique_ptr<Context> work_;
     // MTP 草稿前向的独立工作区；复用同一实例才能让图节点地址稳定、命中 CUDA 图。
     std::unique_ptr<Context> mtp_work_;
     SharedBackend gpu_;
     SharedBackend cpu_;
     Buffer weights_buf_;
-    Buffer host_weights_buf_;
     Buffer state_buf_;
-    Buffer host_state_buf_;
     std::unique_ptr<Scheduler> sched_;
     bool sched_reserved_ = false;
     std::string backend_name_ = "cpu";
 
     std::string fingerprint_;
-    KvSnapshotCache snapshots_;
-    std::string session_key_;
-    std::vector<int32_t> session_tokens_;
-    uint64_t session_media_ = 0;
-    int session_priority_ = 0;
-    bool session_valid_ = false;
+    // 本轮要不要落边界快照：非空即为智能体标识（cache_key），落完清空。
+    std::string snap_key_;
+    std::vector<int32_t> snap_tokens_;
+    uint64_t snap_media_ = 0;
+    int snap_priority_ = 0;
 
     Tensor token_embd_;
     Tensor output_norm_;
@@ -300,10 +280,7 @@ private:
     bool token_embd_folded_ = false;
 
     Qwen35Config cfg_;
-    // 元数据前缀：dense 为 qwen35，MoE 为 qwen35moe。
     std::string meta_prefix_ = "qwen35";
-    // 显存放不下时整层下沉：前 gpu_layers_ 层留在显存，其余层连同状态放到主机内存。
-    int gpu_layers_ = 0;
     DType kv_k_type_ = DType::F16;
     DType kv_v_type_ = DType::F16;
     size_t kv_bytes_ = 0;

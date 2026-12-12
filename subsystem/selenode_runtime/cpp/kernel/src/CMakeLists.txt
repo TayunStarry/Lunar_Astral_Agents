@@ -216,8 +216,14 @@ if(STRATA_BUILD_CONVERSATION_TESTS)
   target_include_directories(park_pool_policy_test PRIVATE ${INCLUDE_ROOT})
   target_compile_features(park_pool_policy_test PRIVATE cxx_std_17)
   add_test(NAME park_pool_policy_test COMMAND park_pool_policy_test)
-  # the conversation cache's SSD tier: one folder per engine process (a lock), dead ones cleaned, and its budget (header-only)
-  add_executable(conversation_spill_test ${KERNEL_SRC_ROOT}/core/conversation_spill_test.cpp ${KERNEL_SRC_ROOT}/core/conversation_file.cpp)
+  # the conversation cache's SSD tier: what the cache keeps (matching, supersede) against the port's stub store, and the same
+  # cache over the real KV repository (dedup, restart adoption, drop)
+  add_executable(conversation_spill_test ${KERNEL_SRC_ROOT}/core/conversation_spill_test.cpp ${KERNEL_SRC_ROOT}/core/conversation_file.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../../kvstore/src/kv_store.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../../kvstore/src/kv_disk.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../../kvstore/src/kv_spill_store.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../../kvstore/src/kv_stats.cpp
+                 ${CMAKE_CURRENT_SOURCE_DIR}/../../../kvstore/src/kv_policy.cpp)
   target_include_directories(conversation_spill_test PRIVATE ${INCLUDE_ROOT})
   target_compile_features(conversation_spill_test PRIVATE cxx_std_17)
   target_link_libraries(conversation_spill_test PRIVATE Threads::Threads)   # (P2 step 2c: the background writer)
@@ -272,6 +278,8 @@ target_compile_options(strata_warnings INTERFACE
   $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wall>
   $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Wextra>
   $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/W4>
+  # C4211 comes from nvcc's temporary *.cudafe1.stub.c, not project declarations.
+  $<$<AND:$<COMPILE_LANGUAGE:CUDA>,$<CXX_COMPILER_ID:MSVC>>:-Xcompiler=/wd4211>
   $<$<COMPILE_LANGUAGE:HIP>:-Wall>
   $<$<COMPILE_LANGUAGE:HIP>:-Wextra>)
 if(STRATA_WERROR)

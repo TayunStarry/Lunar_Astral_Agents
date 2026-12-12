@@ -203,8 +203,6 @@ std::string model_params(const char* model_path, bool embedding) {
     p["n_ubatch"] = 512;
     p["threads"] = 8;
     if (!embedding) {
-        // 聊天多轮要按 Agent 复用 KV 前缀，默认给快照留 1 GiB。
-        p["kv_prefix_cache_mb"] = 1024;
     }
     if (embedding) {
         p["embedding"] = true;

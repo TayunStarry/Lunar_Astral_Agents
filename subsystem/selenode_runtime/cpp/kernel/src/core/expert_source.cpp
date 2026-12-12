@@ -52,7 +52,9 @@
 #include <vector>
 
 #if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX   // std::numeric_limits<T>::max() below
 #endif
@@ -1174,7 +1176,7 @@ uint64_t FileExpertSource::cached_bytes(int64_t layer, int64_t expert, uint64_t&
     }
     return res;
 #else
-    (void) layer; (void) expert;
+    (void) layer; (void) expert; (void) exact;
     return 0;
 #endif
 }

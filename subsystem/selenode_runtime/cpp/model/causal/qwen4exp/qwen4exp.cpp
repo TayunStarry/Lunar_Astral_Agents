@@ -3,6 +3,8 @@
 #include "model/qwen4exp.h"
 
 #include "foundation/gguf_file.h"
+#include "kvstore/kv_policy.h"
+#include "kvstore/kv_stats.h"
 #include "model/bpe_tokenizer.h"
 #include "model/chat_template.h"
 #include "model/qwen3vl_vision.h"
@@ -227,7 +229,13 @@ void Qwen4ExpServeHost::stop() {
 Qwen4ExpChannel::Qwen4ExpChannel() = default;
 Qwen4ExpChannel::~Qwen4ExpChannel() { unload(); }
 
-channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& config) {
+channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& in_config) {
+    // pack 不再由配置声明：标准 GGUF 的 manifest 是派生物，缺省就落在主干分片旁边（<模型目录>/pack），
+    // 首次装载时由引擎按分片就地生成，配置里因此只留 GGUF 读取路径。
+    channel::LoadConfig config = in_config;
+    if (config.pack.empty() && !config.model_path.empty()) {
+        config.pack = (std::filesystem::path(config.model_path).parent_path() / "pack").string();
+    }
     config_ = config;
     if (config.pack.empty()) {
         return failure(channel::StatusCode::InvalidArgument, "缺少 pack（权重包路径）");
@@ -237,25 +245,11 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& config) {
     }
     max_context_ = config.n_ctx > 0 ? config.n_ctx : 32768;
 
-    // KV 上下文快照：按智能体标识保存整段会话。本通道把引擎写的会话文件登记进快照表，
-    // 保留/淘汰/删除由主库 kv_snapshot_registry 统一管理（与 gemma4/qwen35 同一套生命周期）。
+    // KV 上下文快照：按智能体标识保存整段会话。字节走 kvstore 的 SSD 层（内容寻址块），
+    // 索引与保留/淘汰/删除与其它架构同一套规则（优先级 + LRU + ssd_mib 预算）。
     fingerprint_ = hex64(fnv1a_text(config.pack + "|" + config.model_path + "|" + config.ple));
-    snapshots_.configure(config.kv_prefix_cache_mb);
-    {
-        // 每个模型一个子目录，文件名里带指纹与智能体标识：换权重或换智能体都不会串。
-        const std::filesystem::path root = config.kv_snapshot_dir.empty()
-                                               ? std::filesystem::path("local_data/engine/kv_snapshots")
-                                               : std::filesystem::u8path(config.kv_snapshot_dir);
-        const std::filesystem::path stem = std::filesystem::u8path(config.model_path).stem();
-        snapshot_dir_ = (root / stem.u8string()).lexically_normal().u8string();
-        std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::u8path(snapshot_dir_), ec);
-        prune_snapshots(snapshot_dir_, config.kv_snapshot_total_mb);
-        std::fprintf(stderr, "qwen4exp: 上下文快照 %s（目录 %s，内存预算 %d MiB，目录预算 %d MiB）\n",
-                     snapshots_.enabled() ? "开启" : "关闭", snapshot_dir_.c_str(),
-                     config.kv_prefix_cache_mb, config.kv_snapshot_total_mb);
-    }
-    if (snapshots_.enabled()) kv_snapshot_registry().take(fingerprint_, &snapshots_);
+    std::fprintf(stderr, "qwen4exp: 上下文快照 %s（块仓库目录 %s）\n",
+                 kvstore::store().enabled() ? "开启" : "关闭", kvstore::disk::dir().c_str());
 
     // 分词器与聊天模板只依赖 GGUF 元数据；读完就关掉映射，权重由引擎独占访问。
     std::string error;
@@ -336,6 +330,11 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& config) {
     args.push_back("--serve");
 
     engine_ = std::make_unique<Qwen4ExpServeHost>();
+    if (std::getenv("STRATA_ARGS_DUMP") != nullptr) {
+        std::string all;
+        for (const auto& a : args) { all += a; all += ' '; }
+        std::fprintf(stderr, "qwen4exp args: %s\n", all.c_str());
+    }
     engine_->start(args);
 
     // 等 READY：权重装载在引擎内完成，装载期间的其它输出行按诊断信息转写到 stderr。
@@ -400,96 +399,55 @@ bool Qwen4ExpChannel::engine_restore(const std::string& path, int timeout_ms) {
     }
 }
 
-std::string Qwen4ExpChannel::snapshot_path(const std::string& key) const {
-    const std::filesystem::path dir =
-        snapshot_dir_.empty() ? std::filesystem::path(".") : std::filesystem::u8path(snapshot_dir_);
-    const std::string name = "qwen4-" + fingerprint_.substr(0, 8) + "-" + hex64(fnv1a_text(key)) + ".session";
-    return (dir / name).u8string();
-}
-
-void Qwen4ExpChannel::prune_snapshots(const std::string& dir, int total_mb) {
-    if (total_mb <= 0 || dir.empty()) return;
-    std::error_code ec;
-    const std::filesystem::path root = std::filesystem::u8path(dir);
-    if (!std::filesystem::is_directory(root, ec)) return;
-    struct Item {
-        std::filesystem::path path;
-        uintmax_t bytes = 0;
-        std::filesystem::file_time_type when{};
-    };
-    std::vector<Item> items;
-    uintmax_t total = 0;
-    for (const auto& entry : std::filesystem::directory_iterator(root, ec)) {
-        if (ec) break;
-        if (!entry.is_regular_file(ec) || entry.path().extension() != ".session") continue;
-        const uintmax_t bytes = entry.file_size(ec);
-        items.push_back({entry.path(), bytes, entry.last_write_time(ec)});
-        total += bytes;
-    }
-    const uintmax_t budget = static_cast<uintmax_t>(total_mb) << 20;
-    if (total <= budget) return;
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.when < b.when; });
-    size_t removed = 0;
-    for (const Item& item : items) {
-        if (total <= budget) break;
-        std::filesystem::remove(item.path, ec);
-        if (!ec) {
-            total -= item.bytes;
-            ++removed;
-        }
+bool Qwen4ExpChannel::capture_session(kvstore::Entry* out, int64_t* written) {
+    if (out == nullptr) return false;
+    if (written != nullptr) *written = 0;
+    // 引擎只会整段写文件，所以这里先让引擎写一份临时会话，再切块进 CAS 并删掉临时文件。
+    // 第二版给引擎加 SAVE_STREAM 之后，这段的临时文件与二次拷贝可以一起去掉。
+    const std::string temp = kvstore::disk::temp_path(".session");
+    if (!engine_save(temp, 120000)) {
         std::error_code ignored;
-        std::filesystem::remove(std::filesystem::u8path(item.path.u8string() + ".meta"), ignored);
+        std::filesystem::remove(std::filesystem::u8path(temp), ignored);
+        return false;
     }
-    if (removed > 0) {
-        std::fprintf(stderr, "qwen4exp: 快照目录超出预算，删除 %zu 个最旧会话（%s）\n", removed, dir.c_str());
+    std::string error;
+    std::vector<kvstore::BlockRef> blocks;
+    int64_t bytes = 0;
+    const bool ok = kvstore::disk::chunk(temp, &blocks, &bytes, &error);
+    {
+        std::error_code ignored;
+        std::filesystem::remove(std::filesystem::u8path(temp), ignored);
     }
+    if (!ok) {
+        std::fprintf(stderr, "qwen4exp: 会话切块失败（%s）\n", error.c_str());
+        return false;
+    }
+    out->blocks = std::move(blocks);
+    if (written != nullptr) *written = bytes;
+    return true;
 }
 
-bool Qwen4ExpChannel::load_snapshot_meta(const std::string& session_path, KvSnapshot* out) {
-    if (out == nullptr || session_path.empty()) return false;
-    std::FILE* file = std::fopen((session_path + ".meta").c_str(), "rb");
-    if (file == nullptr) return false;
-    int32_t magic = 0;
-    int64_t count = 0;
-    uint64_t media = 0;
-    bool ok = std::fread(&magic, sizeof magic, 1, file) == 1 && magic == 0x4d345134 /* "Q4SM" */ &&
-              std::fread(&media, sizeof media, 1, file) == 1 &&
-              std::fread(&count, sizeof count, 1, file) == 1 && count > 0 && count <= (1 << 24);
-    if (ok) {
-        out->tokens.assign(static_cast<size_t>(count), 0);
-        ok = std::fread(out->tokens.data(), sizeof(int32_t), static_cast<size_t>(count), file) ==
-             static_cast<size_t>(count);
-        out->media_hash = media;
-        out->external_path = session_path;
+bool Qwen4ExpChannel::restore_session(const kvstore::Entry& snapshot) {
+    if (snapshot.blocks.empty()) return false;
+    const std::string temp = kvstore::disk::temp_path(".restore");
+    std::string error;
+    if (!kvstore::disk::materialize(snapshot.blocks, temp, &error)) {
+        std::fprintf(stderr, "qwen4exp: 会话还原失败（%s）\n", error.c_str());
+        return false;
     }
-    std::fclose(file);
+    const bool ok = engine_restore(temp, 120000);
+    std::error_code ignored;
+    std::filesystem::remove(std::filesystem::u8path(temp), ignored);
     return ok;
 }
 
-void Qwen4ExpChannel::write_snapshot_meta(const std::string& session_path, const KvSnapshot& snapshot) {
-    if (session_path.empty()) return;
-    std::FILE* file = std::fopen((session_path + ".meta").c_str(), "wb");
-    if (file == nullptr) return;
-    const int32_t magic = 0x4d345134; /* "Q4SM" */
-    const int64_t count = static_cast<int64_t>(snapshot.tokens.size());
-    std::fwrite(&magic, sizeof magic, 1, file);
-    std::fwrite(&snapshot.media_hash, sizeof snapshot.media_hash, 1, file);
-    std::fwrite(&count, sizeof count, 1, file);
-    if (count > 0) {
-        std::fwrite(snapshot.tokens.data(), sizeof(int32_t), static_cast<size_t>(count), file);
-    }
-    std::fclose(file);
-}
-
 void Qwen4ExpChannel::unload() {
-    // 卸载不写“整模型会话”：上下文已经按智能体标识落成快照文件，这里只把它们寄存在进程级表里，
-    // 同一模型重载时取回（与 gemma4/qwen35 同一套生命周期）。
+    // 卸载不写“整模型会话”：上下文已经按智能体标识落成快照，索引留在全局仓库里，
+    // 同一模型重载时原样可见（与 gemma4/qwen35 同一套生命周期）。
     if (engine_) {
         engine_->stop();
         engine_.reset();
     }
-    if (snapshots_.entries() > 0) kv_snapshot_registry().put(fingerprint_, std::move(snapshots_));
-    snapshots_ = KvSnapshotCache{};
     vision_.reset();
     media_begin_ = media_end_ = media_placeholder_ = -1;
     tokenizer_.reset();
@@ -581,31 +539,37 @@ channel::Status Qwen4ExpChannel::generate(const channel::GenerateRequest& reques
 
     // 按智能体标识复用整段会话：命中快照就让引擎从该状态继续，prompt 仍全量下发
     // （引擎按最长公共前缀只算新增）。媒体指纹不一致时不复用：同一段 token 无法区分图片内容。
-    const bool persist = request.cache_priority >= 1 && !request.cache_key.empty() && snapshots_.enabled();
+    const bool persist = request.cache_priority >= 1 && !request.cache_key.empty() && kvstore::store().enabled();
     if (persist) {
-        KvSnapshot snap;
-        // 先查进程内快照表；冷启动（表是空的）时读该标识在磁盘上的元数据。
-        bool have = snapshots_.get(request.cache_key, &snap);
-        if (!have) have = load_snapshot_meta(snapshot_path(request.cache_key), &snap);
+        kvstore::Entry snap;
+        // 全局仓库就是唯一索引：SSD 层的条目在进程启动时已由 manifest 重建，冷启动也能命中。
+        const bool have = kvstore::store().take(fingerprint_, request.cache_key, &snap);
+        if (!have) {
+            kvstore::stats().note(kvstore::Event::skip_missing);
+        }
         if (have) {
             // 只有「快照与 prompt 之一是另一个的前缀」才恢复：续写时快照整体是本轮 prompt 的前缀，
             // 重放时 prompt 是快照的前缀。月华这类每轮开头就变化的 prompt 公共前缀只有几个 token，
             // 恢复一个几百 MB 的旧会话既白读磁盘，又会让引擎从零重算（日志里 reused=0）。
             const size_t prompt_size = request.prompt_tokens.size();
-            const size_t prefix = kv_common_prefix(snap.tokens, request.prompt_tokens);
+            const size_t prefix = kvstore::common_prefix(snap.tokens, request.prompt_tokens);
             const bool covered = prefix > 0 && prefix == std::min(snap.tokens.size(), prompt_size);
-            const bool usable = !snap.external_path.empty() &&
-                                std::filesystem::exists(std::filesystem::u8path(snap.external_path)) &&
-                                covered && snap.media_hash == kv_media_hash(request.media);
-            if (usable && engine_restore(snap.external_path, 120000)) {
+            const bool usable = !snap.blocks.empty() && covered &&
+                                snap.media_hash == kvstore::media_hash(request.media);
+            if (usable && restore_session(snap)) {
+                kvstore::stats().note(kvstore::Event::restored, kvstore::entry_disk_bytes(snap));
                 std::fprintf(stderr, "qwen4exp: 复用智能体 %s 的会话（快照 %zu tok，公共前缀 %zu/%zu）\n",
                              request.cache_key.c_str(), snap.tokens.size(), prefix, prompt_size);
             } else if (!usable) {
+                kvstore::stats().note(kvstore::Event::skip_short);
                 std::fprintf(stderr,
                              "qwen4exp: 快照与请求前缀不匹配，跳过恢复（快照 %zu tok，公共前缀 %zu/%zu）\n",
                              snap.tokens.size(), prefix, prompt_size);
+            } else {
+                kvstore::stats().note(kvstore::Event::dropped_bad);
             }
-            snapshots_.put(request.cache_key, std::move(snap));   // 文件由下一次保存覆盖，淘汰时删除
+            // 块与 manifest 都还在；条目放回库里，下次命中仍走同一条路径。
+            kvstore::store().put(fingerprint_, request.cache_key, std::move(snap), request.cache_priority);
         }
     }
 
@@ -744,18 +708,23 @@ channel::Status Qwen4ExpChannel::generate(const channel::GenerateRequest& reques
             engine_->clear_blob();
             media_blob_.clear();
             // 把这一轮的完整会话（prompt + 生成）存成该智能体的快照：下一轮同标识的请求接着它继续。
-            if (persist && out->stop != "cancel") {
-                const std::string path = snapshot_path(request.cache_key);
-                if (engine_save(path, 120000)) {
-                    KvSnapshot snap;
-                    snap.tokens = request.prompt_tokens;
-                    snap.tokens.insert(snap.tokens.end(), out->tokens.begin(), out->tokens.end());
-                    snap.media_hash = kv_media_hash(request.media);
-                    snap.external_path = path;
-                    write_snapshot_meta(path, snap);   // 冷启动按 key 恢复要靠它
-                    snapshots_.put(request.cache_key, std::move(snap));
+            // 低于策略门槛的上下文不值得落盘：恢复一次的代价高于重算。
+            if (persist && out->stop != "cancel" &&
+                static_cast<int64_t>(request.prompt_tokens.size() + out->tokens.size()) >=
+                    kvstore::current_policy().min_capture_tokens) {
+                kvstore::Entry snap;
+                snap.tokens = request.prompt_tokens;
+                snap.tokens.insert(snap.tokens.end(), out->tokens.begin(), out->tokens.end());
+                snap.media_hash = kvstore::media_hash(request.media);
+                int64_t written = 0;
+                if (capture_session(&snap, &written)) {
+                    if (kvstore::store().put(fingerprint_, request.cache_key, std::move(snap),
+                                             request.cache_priority)) {
+                        // 记的是真正写盘的字节（去重命中的块不写），写放大因此可以直接读出来。
+                        kvstore::stats().note(kvstore::Event::saved, written);
+                    }
                 } else {
-                    std::fprintf(stderr, "qwen4exp: 快照保存失败（%s）\n", path.c_str());
+                    std::fprintf(stderr, "qwen4exp: 快照保存失败（智能体 %s）\n", request.cache_key.c_str());
                 }
             }
             if (out->stop == "cancel") {

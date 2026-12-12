@@ -140,7 +140,9 @@ static void tiled_run_micro_vnni_8x16(const tiled_tile_src0 & src0, const tiled_
         for (int t = 0; t < NUM_ROWS; t++) { acc16[t] = _mm512_setzero_si512(); }
 
 #ifdef __GNUC__
-        #pragma GCC unroll 8 // pragma unrolled justified by measuing with/without
+        #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif // pragma unrolled justified by measuing with/without
 #endif
         for (int g = 0; g < NG; g++) {
             const int kg = s * NG + g;
@@ -277,7 +279,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                         const __m256i w = _mm256_sub_epi8(q0_32, _mm256_set1_epi8((int8_t) BIAS)); // debiased weight
                         if constexpr (ACTBIAS) {
                             // activation pre-biased (+128) by repack; q1b unsigned, w signed
-                            #pragma GCC unroll 8
+                            #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1b_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
                                 acc[t] = _mm256_add_epi32(acc[t],
@@ -286,7 +290,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                         } else {
                             // iq4_xs (Wmax > 64 overflows act-bias): sign trick, both operands <= 127
                             const __m256i ax = _mm256_sign_epi8(w, w);
-                            #pragma GCC unroll 8
+                            #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
                                 acc[t] = _mm256_add_epi32(acc[t],
@@ -294,7 +300,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             }
                         }
                     } else {
-                        #pragma GCC unroll 8
+                        #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                         for (int t = 0; t < GROUP; t++) {
                             const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][s * SUBBLK]);
                             acc[t] = _mm256_add_epi32(acc[t],
@@ -317,7 +325,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                         const __m256i w = _mm256_sub_epi8(q0_32, _mm256_set1_epi8((int8_t) BIAS)); // debiased weight
                         if constexpr (ACTBIAS) {
                             // activation pre-biased (+128) by repack; q1b unsigned, w signed
-                            #pragma GCC unroll 8
+                            #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1b_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
                                 acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(
@@ -326,7 +336,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                         } else {
                             // iq4_xs (Wmax > 64 overflows act-bias): sign trick, both operands <= 127
                             const __m256i ax = _mm256_sign_epi8(w, w);
-                            #pragma GCC unroll 8
+                            #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                             for (int t = 0; t < GROUP; t++) {
                                 const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
                                 acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(
@@ -334,7 +346,9 @@ static void tiled_run_microtile_avx2(const tiled_tile_src0 & src0, const tiled_t
                             }
                         }
                     } else {
-                        #pragma GCC unroll 8
+                        #if defined(__GNUC__)
+#pragma GCC unroll 8
+#endif
                         for (int t = 0; t < GROUP; t++) {
                             const __m256i q1_32 = _mm256_load_si256((const __m256i *) &q1_ptr[t][sp * SUBBLK]);
                             acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(

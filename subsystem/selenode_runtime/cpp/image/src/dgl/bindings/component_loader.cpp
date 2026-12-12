@@ -1,5 +1,7 @@
 #include "dgl/bindings/component_loader.h"
 
+#include <chrono>
+
 #include "core/util.h"
 #include "dgl/context.h"
 #include "dgl/models/animatediff.h"
@@ -87,9 +89,17 @@ namespace sd::dgl {
 
     template <class T, class Params>
     static std::shared_ptr<T> load_model(ResourceLoadRequest& request, Params params, const std::string& path) {
+        // 组件装载动辄几十秒（读盘 + 反量化 + 上卡），此前整段没有任何输出，
+        // 卡住时和"进程死了"无法区分。按组件打点，出问题能直接看出停在哪一个。
+        LOG_INFO("装载组件 %s", path.c_str());
+        const auto started = std::chrono::steady_clock::now();
         auto model = request.context.make_model<T>(request.weights_key);
         if (!model->init(std::move(params)))
             throw std::runtime_error("cannot load component from '" + path + "'");
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - started)
+                            .count();
+        LOG_INFO("组件装载完成 %s，用时 %.1f s", path.c_str(), static_cast<double>(ms) / 1000.0);
         return model;
     }
 

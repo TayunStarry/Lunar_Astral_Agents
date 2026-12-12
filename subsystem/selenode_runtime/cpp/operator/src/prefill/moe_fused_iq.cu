@@ -3082,10 +3082,10 @@ bool kq_on() {
     return on;
 }
 // STRATA_PF_F16=1 (gfx11): the formats native_f16_kernel takes (the K-quants are moe_f16_kq.cu's)
-bool f16_gu(int t) {
+[[maybe_unused]] bool f16_gu(int t) {
     return t == T_IQ2_XXS || t == T_IQ2_XS || t == T_IQ2_S || t == T_IQ3_XXS || t == T_IQ3_S || t == T_IQ4_XS;
 }
-bool f16_d(int t) { return t == T_Q2_0 || t == T_IQ4_NL || t == T_Q8_0 || t == T_Q5_0 || (t == T_Q6_K && D_ROWS_K % 256 == 0); }
+[[maybe_unused]] bool f16_d(int t) { return t == T_Q2_0 || t == T_IQ4_NL || t == T_Q8_0 || t == T_Q5_0 || (t == T_Q6_K && D_ROWS_K % 256 == 0); }
 #if defined(__HIPCC__)
 bool tq_hip_requested();   // (STRATA_PF_FUSED_TQ on HIP: below)
 bool tq_hip_device(const DevInfo& d);   // (the trellis instances on this device: gfx12, gfx1151 by its own rule; below)
@@ -3126,7 +3126,7 @@ bool d_covered(int t) {
 // whose output differs from the int8 kernels' only for that layer; every other format keeps the bits it has.  Without it those
 // layers leave the fused path for MMQ: UD-IQ4_XS 4K / 8K prompts 1,057 / 1,128 against 1,192 / 1,257 tok/s with it (Windows
 // gfx1151, eng034 with STRATA_PF_F16=1, which also covers these layers; A/B in phaseA-tests/strix-u).  STRATA_PF_Q8D_F16=0 turns it off.
-bool q8d_f16_default(const DevInfo& d) {
+[[maybe_unused]] bool q8d_f16_default(const DevInfo& d) {
 #if defined(__HIPCC__)
     if (d.w12 || !(d.g1151 || d.g11)) return false;
     if (d.g11) {
@@ -3149,7 +3149,7 @@ bool q8d_f16_default(const DevInfo& d) {
 // against the FP16 path level with the default's, the neutral-writer forced-token gate PASS, first-8K reads PASS in 64 starts); gfx12 under Windows: opt-in
 // (not measured there).  STRATA_PF_FUSED_Q50=0 keeps the layers on gather + FP16 dequantize + hipBLASLt (the earlier route, kept two releases).
 // The switch means the same everywhere: 1 on, 0 off, unset = the platform's default.
-bool q50_on(const DevInfo& d) {
+[[maybe_unused]] bool q50_on(const DevInfo& d) {
 #if defined(__HIPCC__)
     if (!d.w12 && !d.g1151 && !d.g11) return false;
     static const int env = [] { const char* v = std::getenv("STRATA_PF_FUSED_Q50"); return v == nullptr || v[0] == '\0' ? -1 : (v[0] == '1' ? 1 : 0); }();
@@ -3630,7 +3630,10 @@ void quantize_act_native(const float* x, int64_t rows, int64_t cols, void* xa, v
 // The down rows as FP16 (opt-in per call: the prompt path asks, STRATA_PF_DM16): dm_f16_used() tells which form the last call wrote.
 // Per host thread, like g_rot_* below: on a layer split each stage reads its chunks on a thread of its own, at the same time as the
 // others (prefill.cpp run_impl hands the next stage its chunk and goes on), and asks, launches and reads back on that thread.
-static thread_local bool g_dm16_want = false, g_dm16_used = false;
+// want_dm_f16() is called on every platform, but only the HIP paths below read the flag back, so the
+// CUDA build legitimately sets it without ever reading it (#550-D).
+[[maybe_unused]] static thread_local bool g_dm16_want = false;
+static thread_local bool g_dm16_used = false;
 void want_dm_f16(bool on) { g_dm16_want = on; }
 bool dm_f16_used() { return g_dm16_used; }
 

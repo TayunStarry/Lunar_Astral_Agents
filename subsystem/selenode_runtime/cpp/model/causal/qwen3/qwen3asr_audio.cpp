@@ -74,7 +74,7 @@ float decode_sample(const uint8_t* p, int bits, uint16_t format) {
 void build_hann(std::vector<float>* hann, int n_fft) {
     hann->resize(static_cast<size_t>(n_fft));
     for (int i = 0; i < n_fft; ++i) {
-        (*hann)[static_cast<size_t>(i)] = 0.5 * (1.0 - std::cos((2.0 * kPi * i) / n_fft));
+        (*hann)[static_cast<size_t>(i)] = static_cast<float>(0.5 * (1.0 - std::cos((2.0 * kPi * i) / n_fft)));
     }
 }
 

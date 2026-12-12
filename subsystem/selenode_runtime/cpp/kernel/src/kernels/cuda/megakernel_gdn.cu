@@ -78,7 +78,7 @@ __device__ __forceinline__ int load_int_b2(const void* ptr, int i32) {
     return value;
 }
 
-__device__ __forceinline__ void quant_body(const float* __restrict__ x, Q81Block* __restrict__ y, int n_in, int vb, int vtid) {
+[[maybe_unused]] __device__ __forceinline__ void quant_body(const float* __restrict__ x, Q81Block* __restrict__ y, int n_in, int vb, int vtid) {
     const int i = vb * QUANT_THREADS + vtid;
     if (i >= n_in) return;
     const float xi = x[i];
@@ -169,7 +169,7 @@ __device__ __forceinline__ void gemv_q80_body(const Q80Block* __restrict__ w, co
     }
 }
 
-__device__ __forceinline__ void conv_body(float* part, int bx, int by, const float* hist, const float* __restrict__ qkv,
+[[maybe_unused]] __device__ __forceinline__ void conv_body(float* part, int bx, int by, const float* hist, const float* __restrict__ qkv,
                                           const float* __restrict__ w, float* __restrict__ h, int C, int qk_heads, float eps,
                                           int vtid) {
     const int t = by;
@@ -269,7 +269,7 @@ struct StepShared {
     float wsum[S / 32];
 };
 
-__device__ __forceinline__ void step_body(StepShared& sh, int head, const float* __restrict__ state,
+[[maybe_unused]] __device__ __forceinline__ void step_body(StepShared& sh, int head, const float* __restrict__ state,
                                           const float* __restrict__ hbuf, int C, const float* __restrict__ gate,
                                           const float* __restrict__ beta, const float* __restrict__ z,
                                           const float* __restrict__ gamma, float eps, float* __restrict__ y, int h_k, int h_v,

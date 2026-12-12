@@ -5,6 +5,9 @@
 #include "selenode_runtime.h"
 
 #include "foundation/backend.h"
+#include "kvstore/kv_policy.h"
+#include "kvstore/kv_stats.h"
+#include "kvstore/kv_store.h"
 #include "media/media.h"
 #include "model/model_factory.h"
 #include "model/qwen3.h"
@@ -98,7 +101,15 @@ int32_t ht_separate(separate_handle *h, const char *req_json, char **out_json);
 } // namespace separatecap
 
 struct ht_handle {
-  enum class Kind { Text, Image, QwenSpeech, OmniSpeech, Music, Align, Separate };
+  enum class Kind {
+    Text,
+    Image,
+    QwenSpeech,
+    OmniSpeech,
+    Music,
+    Align,
+    Separate
+  };
 
   std::string id;
   Kind kind = Kind::Text;
@@ -381,13 +392,14 @@ struct MediaPart {
   double end = 0.0;
 };
 
-// 从 image / image_url / video 片段读取来源地址、句柄与时间窗。
+// 从 image / image_url / input_image / video 片段读取来源地址、句柄与时间窗。
 bool read_media_part(const json &part, MediaPart *out, std::string *error) {
   const std::string type = part.value("type", "");
   out->kind = type == "video" ? PartKind::Video : PartKind::Image;
+  const bool openAIImage = type == "image_url" || type == "input_image";
   const char *key = out->kind == PartKind::Video
                         ? "video"
-                        : (type == "image_url" ? "image_url" : "image");
+                        : (openAIImage ? "image_url" : "image");
   const json *payload = nullptr;
   const auto it = part.find(key);
   if (it != part.end()) {
@@ -464,11 +476,22 @@ bool normalize_messages(const json &req, json *out,
           continue;
         }
         const std::string type = part.value("type", "");
-        if (type == "text") {
+        if (type == "text" || type == "input_text") {
           text += part.value("text", "");
           continue;
         }
-        if (type != "image" && type != "image_url" && type != "video") {
+        if (type != "image" && type != "image_url" && type != "input_image" &&
+            type != "video") {
+          // 静默跳过等于让模型对着看不见的画面编故事：疑似媒体的未知类型直接报错。
+          const bool looks_media =
+              type.find("image") != std::string::npos ||
+              type.find("video") != std::string::npos ||
+              type.find("audio") != std::string::npos ||
+              type.find("file") != std::string::npos;
+          if (looks_media) {
+            *error = "未知媒体内容片段类型: " + type;
+            return false;
+          }
           continue;
         }
         MediaPart item;
@@ -487,6 +510,35 @@ bool normalize_messages(const json &req, json *out,
     }
     if (!msg.contains("role") || !msg["role"].is_string()) {
       msg["role"] = "user";
+    }
+    // 工具调用的 arguments 在 OpenAI 线上格式里是 JSON
+    // 字符串，模板要的是结构化对象 （Qwen 系直接拿 arguments 逐个展开成
+    // <parameter=...>），这里统一解析一次；
+    // 空串给空对象，解析不了的原样留给模板。
+    const auto calls = msg.find("tool_calls");
+    if (calls != msg.end() && calls->is_array()) {
+      for (auto &call : *calls) {
+        if (!call.is_object())
+          continue;
+        auto fn = call.find("function");
+        if (fn == call.end() || !fn->is_object())
+          continue;
+        auto args = fn->find("arguments");
+        if (args == fn->end() || !args->is_string())
+          continue;
+        const std::string text = args->get<std::string>();
+        if (text.empty()) {
+          *args = json::object();
+          continue;
+        }
+        try {
+          json parsed = json::parse(text);
+          if (parsed.is_object())
+            *args = std::move(parsed);
+        } catch (const std::exception &) {
+          // 不是 JSON 对象就保持字符串。
+        }
+      }
     }
     messages.push_back(std::move(msg));
   }
@@ -755,10 +807,91 @@ bool parse_gemma_tool_call(const std::string &raw, int index, json *out) {
   return true;
 }
 
+// parse_qwen_tool_call 解析 Qwen 模板写出的声明式工具调用块：
+//   <function=名字>
+//   <parameter=键>
+//   值
+//   </parameter>
+//   </function>
+// 值本身就是该模板写出的 JSON（字符串 / 数组 / 对象 / 数字），能解析就按 JSON
+// 下发， 解析不了就按原文当字符串；同名参数出现多次时并成数组。
+bool parse_qwen_tool_call(const std::string &raw, int index, json *out) {
+  const std::string fn_open = "<function=";
+  const size_t fn = raw.find(fn_open);
+  if (fn == std::string::npos) {
+    return false;
+  }
+  const size_t name_begin = fn + fn_open.size();
+  const size_t name_end = raw.find('>', name_begin);
+  if (name_end == std::string::npos) {
+    return false;
+  }
+  const std::string name =
+      trim_ascii_ws(raw.substr(name_begin, name_end - name_begin));
+  if (name.empty()) {
+    return false;
+  }
+  json args = json::object();
+  const std::string p_open = "<parameter=";
+  const std::string p_close = "</parameter>";
+  size_t pos = name_end + 1;
+  for (;;) {
+    const size_t open = raw.find(p_open, pos);
+    if (open == std::string::npos)
+      break;
+    const size_t key_begin = open + p_open.size();
+    const size_t key_end = raw.find('>', key_begin);
+    if (key_end == std::string::npos)
+      return false;
+    const std::string key =
+        trim_ascii_ws(raw.substr(key_begin, key_end - key_begin));
+    if (key.empty())
+      return false;
+    const size_t value_end = raw.find(p_close, key_end + 1);
+    if (value_end == std::string::npos)
+      return false;
+    const std::string value =
+        trim_ascii_ws(raw.substr(key_end + 1, value_end - key_end - 1));
+    json decoded;
+    bool parsed = false;
+    if (!value.empty()) {
+      try {
+        decoded = json::parse(value);
+        parsed = true;
+      } catch (const std::exception &) {
+        // 不是 JSON（纯文本参数）：按原文交出去。
+      }
+    }
+    if (!parsed)
+      decoded = value;
+    auto it = args.find(key);
+    if (it == args.end()) {
+      args[key] = decoded;
+    } else if (it->is_array()) {
+      it->push_back(decoded);
+    } else {
+      *it = json::array({*it, decoded});
+    }
+    pos = value_end + p_close.size();
+  }
+  json call;
+  call["id"] = "call_" + std::to_string(index);
+  call["type"] = "function";
+  call["function"]["name"] = name;
+  call["function"]["arguments"] = args.dump();
+  *out = std::move(call);
+  return true;
+}
+
 bool parse_tool_call_block(const std::string &raw, int index, json *out) {
   std::string body = trim_ascii_ws(raw);
   if (body.empty()) {
     return false;
+  }
+  // Qwen 系的声明式工具调用先认掉：它不是 JSON，按 JSON 兜底会把整次调用丢掉，
+  // 上层只能拿到空正文。
+  if (parse_qwen_tool_call(body, index, out)) {
+    return true;
   }
   // 容忍 JSON 前后夹带说明文字：截取第一个 { 到最后一个 }。
   if (body.front() != '{') {
@@ -939,57 +1072,73 @@ private:
 // 这里按标记拆开：思考走 HT_CB_THINK，正文继续进工具调用过滤器。
 class ThinkFilter {
 public:
+  using Markers = selenode::channel::ThinkingMarkers;
   using Sink = std::function<void(const std::string &)>;
+
+  ThinkFilter() : markers_(fallback_markers()) {}
+  explicit ThinkFilter(Markers markers) : markers_(std::move(markers)) {
+    // 通道没声明（或只声明了一半）时用通用表，保证任何模型都有分界可依。
+    if (markers_.begin.empty() || markers_.end.empty()) {
+      markers_ = fallback_markers();
+    }
+  }
+  // starts_thinking：提示词已把模型放进思考段（模板预置了未闭合的 <think>），
+  // 此时生成内容从第一片起就是思考，直到出现收尾标记。
+  ThinkFilter(Markers markers, bool starts_thinking)
+      : markers_(std::move(markers)), thinking_(starts_thinking) {
+    if (markers_.begin.empty() || markers_.end.empty()) {
+      markers_ = fallback_markers();
+    }
+  }
 
   // flush 表示生成结束：不再等待更多增量，未闭合的思考段按思考收尾。
   void feed(const std::string &chunk, bool flush, const Sink &on_think,
             const Sink &on_content) {
-    if (decided_) {
-      if (!chunk.empty()) {
-        on_content(chunk);
-      }
-      return;
+    if (!chunk.empty()) {
+      buf_ += chunk;
     }
-    buf_ += chunk;
     decide(flush, on_think, on_content);
   }
 
 private:
-  static const std::vector<std::string> &openers() {
-    // assistant / thinking
-    // 两种词形标记必须带换行才算命中，避免把正常正文误判成思考。
-    static const std::vector<std::string> list = {
-        "<|channel>thought", "<|im_start|>assistant", "assistant\r\n",
-        "assistant\n",       "thinking\r\n",          "thinking\n",
+  // 通道没声明标记时用的通用表：覆盖 Qwen
+  // 系（<think>）、Gemma4（<|channel>thought）、
+  // DeepSeek（begin/end▁of▁thinking）、Harmony（analysis 通道）等常见写法。
+  static const Markers &fallback_markers() {
+    static const Markers list = {
+        {"<think>", "<thinking>", "<|channel>thought",
+         "<|channel|>analysis<|message|>", "<|channel|>analysis",
+         "<|im_start|>assistant", "assistant\r\n", "assistant\n",
+         "thinking\r\n", "thinking\n", "＜｜begin▁of▁thinking｜＞",
+         "<|begin_of_thinking|>"},
+        {"</think>", "</thinking>", "＜｜end▁of▁thinking｜＞", "",
+         "<|end_of_thought|>", "<|end_of_thinking|>", "<channel|>", "<|end|>"},
     };
     return list;
   }
 
-  static const std::vector<std::string> &closers() {
-    static const std::vector<std::string> list = {
-        "</think>",           "</thinking>", "\u003c｜end▁of▁thinking｜\u003e",
-        "<|end_of_thought|>", "<channel|>",
-    };
-    return list;
-  }
+  const Markers &markers() const { return markers_; }
 
-  static size_t marker_tail() {
-    static const size_t tail = [] {
-      size_t max = 0;
-      for (const std::string &m : closers()) {
-        max = std::max(max, m.size());
-      }
-      return max;
-    }();
+  // 分界标记的最大长度：增量收尾时要留够这么多字节，免得半截标记被提前发出。
+  size_t marker_tail() const {
+    size_t tail = 0;
+    for (const std::string &m : markers_.begin) {
+      tail = std::max(tail, m.size());
+    }
+    for (const std::string &m : markers_.end) {
+      tail = std::max(tail, m.size());
+    }
     return tail;
   }
 
   void decide(bool flush, const Sink &on_think, const Sink &on_content) {
-    while (!decided_) {
+    // 状态机逐片推进：思考段按收尾标记终结，正文段继续扫描起始标记——
+    // 模型可能「思考→回答→再思考→补充」，不能认定正文后就再不回头。
+    for (;;) {
       if (thinking_) {
         size_t best = std::string::npos;
         size_t best_len = 0;
-        for (const std::string &m : closers()) {
+        for (const std::string &m : markers_.end) {
           const size_t pos = buf_.find(m);
           if (pos != std::string::npos &&
               (best == std::string::npos || pos < best)) {
@@ -999,13 +1148,11 @@ private:
         }
         if (best != std::string::npos) {
           emit_think(buf_.substr(0, best), on_think);
-          std::string rest = buf_.substr(best + best_len);
-          buf_.clear();
-          trim_leading_newlines(&rest);
+          buf_.erase(0, best + best_len);
+          trim_leading_newlines(&buf_);
           thinking_ = false;
           decided_ = true;
-          emit_content(rest, on_content);
-          return;
+          continue;
         }
         if (!flush) {
           // 收尾标记可能被增量切断：只保留一个标记长度的尾巴。
@@ -1026,36 +1173,105 @@ private:
         return;
       }
 
-      bool matched = false;
-      for (const std::string &m : openers()) {
-        if (buf_.size() >= m.size() && buf_.compare(0, m.size(), m) == 0) {
-          buf_.erase(0, m.size());
-          trim_leading_newlines(&buf_);
-          thinking_ = true;
-          matched = true;
-          break;
+      const size_t begin = find_marker(markers_.begin);
+      if (begin != std::string::npos) {
+        if (begin > 0) {
+          emit_content(buf_.substr(0, begin), on_content);
+          buf_.erase(0, begin);
         }
-      }
-      if (matched) {
+        buf_.erase(0, marker_len_at(0, markers_.begin));
+        trim_leading_newlines(&buf_);
+        thinking_ = true;
         continue;
       }
-      if (!flush && opener_pending()) {
+
+      if (!decided_) {
+        // 开头只出现收尾标记（模板把 <think> 预置在提示词里、模型只吐
+        // </think>）： 它之前的内容全是思考。
+        const size_t closer = find_marker(markers_.end);
+        if (closer != std::string::npos) {
+          emit_think(buf_.substr(0, closer), on_think);
+          buf_.erase(0, closer + marker_len_at(closer, markers_.end));
+          trim_leading_newlines(&buf_);
+          decided_ = true;
+          continue;
+        }
+        if (!flush && marker_pending()) {
+          return;
+        }
+        decided_ = true;
+        continue;
+      }
+
+      if (!flush) {
+        // 正文末尾可能是半截标记：留到下一片再判断。
+        const size_t keep = pending_tail();
+        if (keep >= buf_.size()) {
+          return;
+        }
+        emit_content(buf_.substr(0, buf_.size() - keep), on_content);
+        buf_.erase(0, buf_.size() - keep);
         return;
       }
-      decided_ = true;
       emit_content(buf_, on_content);
       buf_.clear();
       return;
     }
   }
 
-  bool opener_pending() const {
-    for (const std::string &m : openers()) {
-      if (buf_.size() < m.size() && m.compare(0, buf_.size(), buf_) == 0) {
-        return true;
+  // 缓冲中最靠前的标记位置。
+  size_t find_marker(const std::vector<std::string> &list) const {
+    size_t best = std::string::npos;
+    for (const std::string &m : list) {
+      const size_t pos = buf_.find(m);
+      if (pos != std::string::npos &&
+          (best == std::string::npos || pos < best)) {
+        best = pos;
+      }
+    }
+    return best;
+  }
+
+  // 缓冲中某个位置命中的标记长度（取最长，避免短标记抢先匹配复合标记）。
+  size_t marker_len_at(size_t pos, const std::vector<std::string> &list) const {
+    size_t len = 0;
+    for (const std::string &m : list) {
+      if (buf_.compare(pos, m.size(), m) == 0) {
+        len = std::max(len, m.size());
+      }
+    }
+    return len;
+  }
+
+  // 整个缓冲仍是某个标记的前缀：等下一片再说。
+  bool marker_pending() const {
+    for (const std::vector<std::string> *list :
+         {&markers_.begin, &markers_.end}) {
+      for (const std::string &m : *list) {
+        if (buf_.size() < m.size() && m.compare(0, buf_.size(), buf_) == 0) {
+          return true;
+        }
       }
     }
     return false;
+  }
+
+  // 缓冲末尾可能是标记开头的最长长度。
+  size_t pending_tail() const {
+    size_t keep = 0;
+    for (const std::vector<std::string> *list :
+         {&markers_.begin, &markers_.end}) {
+      for (const std::string &m : *list) {
+        const size_t max = std::min(m.size() - 1, buf_.size());
+        for (size_t len = max; len > keep; --len) {
+          if (buf_.compare(buf_.size() - len, len, m, 0, len) == 0) {
+            keep = len;
+            break;
+          }
+        }
+      }
+    }
+    return keep;
   }
 
   static void emit_think(const std::string &text, const Sink &on_think) {
@@ -1102,6 +1318,7 @@ private:
     return pos;
   }
 
+  Markers markers_;
   std::string buf_;
   bool thinking_ = false;
   bool decided_ = false;
@@ -1111,8 +1328,10 @@ private:
 class ChatStreamer {
 public:
   ChatStreamer(ht_stream_cb cb, uint32_t ctx_id, void *user,
-               std::vector<std::string> stops)
-      : cb_(cb), ctx_id_(ctx_id), user_(user), stops_(std::move(stops)) {
+               std::vector<std::string> stops, ThinkFilter::Markers markers,
+               bool starts_thinking)
+      : cb_(cb), ctx_id_(ctx_id), user_(user), stops_(std::move(stops)),
+        think_(std::move(markers), starts_thinking) {
     for (const auto &stop : stops_) {
       if (stop.size() > hold_) {
         hold_ = stop.size();
@@ -1268,6 +1487,8 @@ int32_t ht_init(const char *cfg_json) {
   selenode::Backend::register_cuda();
   // 主库内嵌图像能力：把 sd 的日志接到统一回调。
   imgcap::ht_init(cfg_json);
+  // KV 仓库：按当前策略打开 SSD 层、读回 manifest（冷启动的命中靠它）、清掉孤儿块。
+  selenode::kvstore::store().initialize();
   set_error("");
   return HT_OK;
 }
@@ -1314,9 +1535,13 @@ void ht_shutdown(void) {
     delete handle;
   }
   imgcap::ht_shutdown();
-  // 进程级寄存表随引擎生命周期一起清空：Shutdown 之后重新 Init
-  // 必须从冷状态开始， 不能把上一轮寄存的 KV 快照、热点名单带进新实例。
-  selenode::model::kv_snapshot_registry().clear();
+  // 进程级快照仓库随引擎生命周期清空：Shutdown 之后重新 Init
+  // 必须从冷状态开始，不能把上一轮的 KV 快照、热点名单带进新实例。
+  selenode::kvstore::store().clear();
+  // 观测计数与水位同样清零：原生模块常驻进程，静态状态不能跨实例累积。
+  selenode::kvstore::stats().reset();
+  // 策略回到默认值：宿主在 Init 之后重新下发，不让上一轮的预算带进新实例。
+  selenode::kvstore::set_policy(selenode::kvstore::Policy{});
   {
     std::lock_guard<std::mutex> lk(g_hot_mu);
     g_hot_agents.clear();
@@ -1349,8 +1574,11 @@ int32_t ht_backend_info(char **out_json) {
     entry["name"] = dev.name;
     entry["description"] = dev.description;
     entry["type"] = dev.type;
-    entry["memory_free"] = dev.memory_free;
-    entry["memory_total"] = dev.memory_total;
+    // 显存按 ABI 契约输出 MiB：设备层给的是字节（cudaMemGetInfo），
+    // 这里换算并显式带单位后缀，避免调用方按字节/MiB 各自猜。
+    // 装载前等待显存归还的判定直接依赖这两个数（见 scheduler.waitVRAMRelease）。
+    entry["memory_free_mib"] = dev.memory_free / (1024 * 1024);
+    entry["memory_total_mib"] = dev.memory_total / (1024 * 1024);
     if (dev.name.rfind("CUDA", 0) == 0) {
       out["cuda"]["devices"].push_back(entry);
       if (!out["gpu"].get<bool>()) {
@@ -1491,7 +1719,6 @@ int32_t ht_load_model(const char *id, const char *params_json,
   cfg.n_ctx = get_int(params, "ctx", get_int(params, "n_ctx", 4096));
   cfg.n_gpu_layers = get_int(params, "ngl", get_int(params, "n_gpu_layers", 0));
   cfg.n_cpu_moe = get_int(params, "n_cpu_moe", 0);
-  cfg.expert_cache = get_int(params, "expert_cache", 0);
   cfg.expert_vram_mb = get_int(params, "expert_vram_mb", 0);
   get_string(params, "expert_profile", cfg.expert_profile);
   get_string(params, "engram_path", cfg.engram_path);
@@ -1509,8 +1736,6 @@ int32_t ht_load_model(const char *id, const char *params_json,
   get_string(params, "pooling", cfg.pooling);
   cfg.normalize = get_bool(params, "normalize", true);
   cfg.spec_draft_max = get_int(params, "spec_draft_max", 0);
-  cfg.kv_prefix_cache_mb = get_int(params, "kv_prefix_cache_mb", 0);
-  cfg.no_page_cache = get_bool(params, "no_page_cache", false);
   if (params.contains("sampling") && params["sampling"].is_object()) {
     parse_sampling(params["sampling"], cfg.sampling, &cfg.sampling);
   }
@@ -1528,7 +1753,8 @@ int32_t ht_load_model(const char *id, const char *params_json,
     set_error("ht_load_model: 不支持的后端 %s", cfg.backend.c_str());
     return HT_ERR_UNSUPPORTED;
   }
-  // qwen4exp 通道（qwen4 的唯一实现）：生成交给编进本库的引擎，这里只取它的权重产物与开关；
+  // qwen4exp 通道（qwen4
+  // 的唯一实现）：生成交给编进本库的引擎，这里只取它的权重产物与开关；
   // 提示词模板与分词仍由主干 GGUF 的元数据提供。
   get_string(params, "pack", cfg.pack);
   get_string(params, "ple", cfg.ple);
@@ -1536,9 +1762,9 @@ int32_t ht_load_model(const char *id, const char *params_json,
   cfg.engram_row_cache = get_int(params, "engram_row_cache", 0);
   get_string(params, "expert_cache_mode", cfg.expert_cache_mode);
   get_string(params, "prefill_mode", cfg.prefill_mode);
-  get_string(params, "kv_snapshot_dir", cfg.kv_snapshot_dir);
-  cfg.kv_snapshot_total_mb = get_int(params, "kv_snapshot_total_mb", 4096);
   cfg.spec_window = get_int(params, "spec_window", 0);
+  // 采样请求是否也走 MTP 投机（qwen36 引擎）：打开后解码更快，但每轮除首个 token 外按贪心接受。
+  cfg.spec_sampled = get_bool(params, "spec_sampled", false);
 
   if (find_handle(id) != nullptr) {
     set_error("ht_load_model: 模型 id 已存在: %s", id);
@@ -1659,7 +1885,8 @@ int32_t ht_cancel(ht_handle *h) {
   case ht_handle::Kind::Music:
     return musiccap::ht_cancel(static_cast<music_handle *>(h->capability));
   case ht_handle::Kind::Separate:
-    return separatecap::ht_cancel(static_cast<separatecap::separate_handle *>(h->capability));
+    return separatecap::ht_cancel(
+        static_cast<separatecap::separate_handle *>(h->capability));
   case ht_handle::Kind::QwenSpeech:
   case ht_handle::Kind::OmniSpeech:
     return HT_ERR_UNSUPPORTED;
@@ -1789,6 +2016,50 @@ int32_t ht_set_kv_hot_agents(const char *json_text) {
   return HT_OK;
 }
 
+int32_t ht_kv_stats(char **out_json) {
+  if (out_json == nullptr) {
+    set_error("ht_kv_stats: out_json 为空");
+    return HT_ERR_ARG;
+  }
+  *out_json = nullptr;
+  // tier -1：进程级汇总，不代表某一次请求的保留档位。
+  *out_json = dup_cstr(selenode::kvstore::stats().json(-1));
+  return HT_OK;
+}
+
+int32_t ht_kv_inventory(char **out_json) {
+  if (out_json == nullptr) {
+    set_error("ht_kv_inventory: out_json 为空");
+    return HT_ERR_ARG;
+  }
+  *out_json = nullptr;
+  *out_json = dup_cstr(selenode::kvstore::stats().inventory_json());
+  return HT_OK;
+}
+
+int32_t ht_kv_policy_get(char **out_json) {
+  if (out_json == nullptr) {
+    set_error("ht_kv_policy_get: out_json 为空");
+    return HT_ERR_ARG;
+  }
+  *out_json = nullptr;
+  *out_json = dup_cstr(selenode::kvstore::policy_json());
+  return HT_OK;
+}
+
+int32_t ht_kv_policy_set(const char *json_text) {
+  selenode::kvstore::Policy next;
+  std::string error;
+  if (!selenode::kvstore::parse_policy(json_text, &next, &error)) {
+    set_error("ht_kv_policy_set: %s", error.c_str());
+    return HT_ERR_ARG;
+  }
+  selenode::kvstore::set_policy(std::move(next));
+  // 立即按新策略收敛：目录/块大小变了就重建索引，预算变小就当场回收到水位以内。
+  selenode::kvstore::store().initialize();
+  return HT_OK;
+}
+
 int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
                 uint32_t ctx_id, void *user, char **out_json) {
   if (out_json == nullptr) {
@@ -1904,6 +2175,46 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     set_error("ht_chat: 聊天模板渲染结果为空");
     return HT_ERR_INTERNAL;
   }
+  // 提示词尾部以未闭合的 <think> 结束：模板已把模型放进思考段
+  // （thinking 开启时的常见渲染），生成内容从第一片起就属于思考。
+  bool prompt_in_thinking = false;
+  {
+    size_t tail = prompt.size();
+    while (tail > 0 && (prompt[tail - 1] == '\n' || prompt[tail - 1] == '\r' ||
+                        prompt[tail - 1] == ' ' || prompt[tail - 1] == '\t')) {
+      --tail;
+    }
+    static const std::string kThinkStart = "<think>";
+    prompt_in_thinking =
+        tail >= kThinkStart.size() &&
+        prompt.compare(tail - kThinkStart.size(), kThinkStart.size(), kThinkStart) == 0;
+  }
+  // 关闭思考时模板会在生成提示词尾部预置一个已闭合的空思考块
+  // （`<|im_start|>assistant\n<think>\n\n</think>\n\n`）。模型若仍继续思考，
+  // 输出里就一个标记都没有，整段思考会混进正文——引擎此时无法再分清哪段是思考。
+  // 去掉这个空块：模型要么直接作答，要么按训练习惯自己写完整的
+  // <think>…</think>，两种都能被分流器识别。
+  if (!thinking) {
+    // 尾部形如 `<think>` + 任意空白 + `</think>`（可再带缩进）就整段去掉。
+    static const std::string kOpen = "<think>";
+    static const std::string kClose = "</think>";
+    const size_t close = prompt.rfind(kClose);
+    if (close != std::string::npos && close + kClose.size() == prompt.size()) {
+      const size_t open = prompt.rfind(kOpen, close);
+      if (open != std::string::npos) {
+        bool blank = true;
+        for (size_t i = open + kOpen.size(); i < close; ++i) {
+          const char c = prompt[i];
+          if (c != '\n' && c != '\r' && c != ' ' && c != '\t') {
+            blank = false;
+            break;
+          }
+        }
+        if (blank)
+          prompt.erase(open);
+      }
+    }
+  }
 
   selenode::channel::GenerateRequest generate;
   parse_sampling(req, h->params.sampling, &generate.sampling);
@@ -1911,7 +2222,7 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   generate.cache_priority = get_int(req, "cache_priority", 0);
   // 热点名单里的智能体即使请求没带优先级，也保留跨调用快照。
   if (generate.cache_priority < 1 && !generate.cache_key.empty()) {
-    std::lock_guard<std::mutex> lk(g_hot_mu);
+    std::lock_guard<std::mutex> hot_lk(g_hot_mu);
     if (std::find(g_hot_agents.begin(), g_hot_agents.end(),
                   generate.cache_key) != g_hot_agents.end()) {
       generate.cache_priority = 1;
@@ -2093,7 +2404,8 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     }
   }
 
-  ChatStreamer streamer(cb, ctx_id, user, stops);
+  ChatStreamer streamer(cb, ctx_id, user, stops, h->model->thinking_markers(),
+                        prompt_in_thinking);
   generate.cancel = &h->cancel;
   generate.on_token = [&](int32_t id) {
     std::string piece;
@@ -2160,8 +2472,25 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   out["gen_ms"] = result.gen_ms;
   out["first_token_ms"] = result.first_token_ms;
   // 通道报告该模型的上下文复用方式：能按 token 裁剪 KV 尾部的模型可以重写历史；
-  // 混合 / 线性注意力模型只能纯追加，调用方必须让提示词严格延长上一轮已生成序列。
+  // 混合 /
+  // 线性注意力模型只能纯追加，调用方必须让提示词严格延长上一轮已生成序列。
   out["append_only"] = h->model != nullptr && h->model->append_only_context();
+  // 同一个能力声明的完整版本：能不能按前缀裁剪、单 token 的 K/V 字节、恢复门槛、
+  // 上下文上限、带图是否必须比对媒体指纹。策略层只读这里，不按模型名分支。
+  if (h->model != nullptr) {
+    const auto capability = h->model->kv_capability();
+    json cap;
+    cap["truncatable"] = capability.truncatable;
+    cap["append_only"] = capability.append_only;
+    cap["bytes_per_token"] = capability.bytes_per_token;
+    cap["min_restore_tokens"] = capability.min_restore_tokens;
+    cap["max_ctx"] = capability.max_ctx;
+    cap["media_sensitive"] = capability.media_sensitive;
+    out["kv_capability"] = std::move(cap);
+  }
+  // 进程级 KV 复用结局 + 快照表水位；没开跨调用缓存（tier 0）时也照常回，
+  // 让控制台能看见「有请求、有 KV、但没保留」这一档，而不是整段空白。
+  out["kv_cache"] = json::parse(selenode::kvstore::stats().json(generate.cache_priority));
   try {
     *out_json = dup_cstr(out.dump());
   } catch (const std::exception &e) {
@@ -2412,8 +2741,8 @@ int32_t ht_media_audio_wav(const char *source, char **out_wav_b64) {
   return HT_OK;
 }
 
-int32_t ht_media_audio_window(const char *source, int64_t start_ms, int64_t end_ms,
-                              char **out_wav_b64) {
+int32_t ht_media_audio_window(const char *source, int64_t start_ms,
+                              int64_t end_ms, char **out_wav_b64) {
   if (source == nullptr || out_wav_b64 == nullptr) {
     set_error("ht_media_audio_window: 参数为空");
     return HT_ERR_ARG;
@@ -2424,7 +2753,8 @@ int32_t ht_media_audio_window(const char *source, int64_t start_ms, int64_t end_
   request.start = static_cast<double>(start_ms) / 1000.0;
   request.end = static_cast<double>(end_ms) / 1000.0;
   selenode::media::MediaAudio audio;
-  const selenode::media::Status st = selenode::media::LoadAudioWindow(request, &audio);
+  const selenode::media::Status st =
+      selenode::media::LoadAudioWindow(request, &audio);
   if (!st.ok()) {
     set_error("ht_media_audio_window: %s", st.message.c_str());
     return HT_ERR_IO;
@@ -2506,12 +2836,20 @@ int32_t ht_speech_synthesize(ht_handle *h, const char *req_json,
     return HT_ERR_ARG;
   }
   if (h->kind == ht_handle::Kind::QwenSpeech) {
-    return qwenspeech::ht_speech_synthesize(
+    const int32_t rc = qwenspeech::ht_speech_synthesize(
         static_cast<qwen_handle *>(h->capability), req_json, out_json);
+    if (rc != HT_OK) {
+      adopt_capability_error(qwenspeech::ht_last_error);
+    }
+    return rc;
   }
   if (h->kind == ht_handle::Kind::OmniSpeech) {
-    return omnispeech::ht_speech_synthesize(
+    const int32_t rc = omnispeech::ht_speech_synthesize(
         static_cast<omni_handle *>(h->capability), req_json, out_json);
+    if (rc != HT_OK) {
+      adopt_capability_error(omnispeech::ht_last_error);
+    }
+    return rc;
   }
   set_error("ht_speech_synthesize: 句柄不是语音模型");
   return HT_ERR_NOT_LOADED;
@@ -2575,8 +2913,9 @@ int32_t ht_separate(ht_handle *h, const char *req_json, char **out_json) {
     set_error("ht_separate: 句柄不是人声分离模型");
     return HT_ERR_NOT_LOADED;
   }
-  return separatecap::ht_separate(static_cast<separatecap::separate_handle *>(h->capability),
-                                  req_json, out_json);
+  return separatecap::ht_separate(
+      static_cast<separatecap::separate_handle *>(h->capability), req_json,
+      out_json);
 }
 
 } // extern "C"

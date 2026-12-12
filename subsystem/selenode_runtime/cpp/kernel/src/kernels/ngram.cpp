@@ -33,8 +33,12 @@
 
 #if defined(_WIN32)
 // `PrefetchVirtualMemory` (memoryapi.h, Windows 8+) is the whole point of the change in `gather` below.
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 #endif
 
@@ -314,7 +318,7 @@ struct PleTable::Impl {
     }
     /// One decoded row (`out160`, from `raw`): when a value is not finite or beyond 1e5 (a real PLE value is orders smaller; the
     /// largest an IQ4_NL row can decode to is 8.3e6), say which row, where, and whether the delivered bytes are the file's.
-    void check_row(const char* where, uint32_t row, const uint8_t* raw, const float* out160) const {
+    void check_row(const char* where, uint32_t row, const uint8_t* row_raw, const float* out160) const {
         if (check_reports >= 8 || row >= n_rows) return;
         int bad = -1;
         for (int j = 0; j < PLE_HEAD_DIM; ++j)
@@ -322,13 +326,13 @@ struct PleTable::Impl {
         if (bad < 0) return;
         ++check_reports;
         const uint64_t at = table_offset + (uint64_t) row * rb;
-        std::vector<uint8_t> file(rb, 0);
+        std::vector<uint8_t> file_bytes(rb, 0);
         bool read = false;
         {
             std::ifstream f(path, std::ios::binary);
             if (f) {
                 f.seekg((std::streamoff) at);
-                f.read((char*) file.data(), (std::streamsize) rb);
+                f.read((char*) file_bytes.data(), (std::streamsize) rb);
                 read = (uint32_t) f.gcount() == rb;
             }
         }
@@ -340,15 +344,15 @@ struct PleTable::Impl {
         }
         uint32_t first = rb;
         for (uint32_t b = 0; b < rb; ++b)
-            if (raw[b] != file[b]) { first = b; break; }
+            if (row_raw[b] != file_bytes[b]) { first = b; break; }
         if (first == rb) {
             std::fprintf(stderr, "; the delivered bytes ARE the file's bytes (the table itself holds this value)\n");
         } else {
             std::fprintf(stderr, "; THE DELIVERED BYTES DIFFER FROM THE FILE from byte %u (delivered 0x%02x, file 0x%02x); first 8 delivered:", first,
-                         raw[first], file[first]);
-            for (int b = 0; b < 8 && (uint32_t) b < rb; ++b) std::fprintf(stderr, " %02x", raw[b]);
+                         row_raw[first], file_bytes[first]);
+            for (int b = 0; b < 8 && (uint32_t) b < rb; ++b) std::fprintf(stderr, " %02x", row_raw[b]);
             std::fprintf(stderr, "; first 8 of the file:");
-            for (int b = 0; b < 8 && (uint32_t) b < rb; ++b) std::fprintf(stderr, " %02x", file[b]);
+            for (int b = 0; b < 8 && (uint32_t) b < rb; ++b) std::fprintf(stderr, " %02x", file_bytes[b]);
             std::fprintf(stderr, "\n");
         }
     }

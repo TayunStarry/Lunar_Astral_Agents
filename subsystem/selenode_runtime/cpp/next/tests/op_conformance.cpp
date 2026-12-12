@@ -6,7 +6,7 @@
 #include "foundation/graph.h"
 #include "foundation/tensor.h"
 #include "operator/ops.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_store.h"
 
 #include <cmath>
 #include <cstdio>
@@ -398,12 +398,12 @@ void test_media_hash() {
     a.content_hash = 0x1111222233334444ull;
     channel::MediaEmbedding b = a;
 
-    CHECK(model::kv_media_hash(std::vector<channel::MediaEmbedding>{a}) ==
-          model::kv_media_hash(std::vector<channel::MediaEmbedding>{b}));
+    CHECK(kvstore::media_hash(std::vector<channel::MediaEmbedding>{a}) ==
+          kvstore::media_hash(std::vector<channel::MediaEmbedding>{b}));
     b.content_hash = 0x5555666677778888ull;
-    CHECK(model::kv_media_hash(std::vector<channel::MediaEmbedding>{a}) !=
-          model::kv_media_hash(std::vector<channel::MediaEmbedding>{b}));
-    CHECK(model::kv_media_hash(std::vector<channel::MediaEmbedding>{}) == 0);
+    CHECK(kvstore::media_hash(std::vector<channel::MediaEmbedding>{a}) !=
+          kvstore::media_hash(std::vector<channel::MediaEmbedding>{b}));
+    CHECK(kvstore::media_hash(std::vector<channel::MediaEmbedding>{}) == 0);
 }
 
 // ---------------------------------------------------------------- q4_0 matmul

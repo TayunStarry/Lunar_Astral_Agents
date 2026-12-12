@@ -82,7 +82,7 @@ static __global__ void soft_max_f32(
     // shared memory buffer to cache values between iterations:
     float * vals = use_shared ? buf_iw + WARP_SIZE : dst;
 
-    float max_val = sinks ? sinks[i02] : -INFINITY;
+    float max_val = sinks ? sinks[i02] : -CUDART_INF_F;
 
 #pragma unroll
     for (int col0 = 0; col0 < ncols; col0 += block_size) {
@@ -160,12 +160,12 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
 
     if constexpr (n_elem_per_thread > 0) {
         float local_vals[n_elem_per_thread];
-        float local_max = -INFINITY;
+        float local_max = -CUDART_INF_F;
 
 #pragma unroll
         for (int i = 0; i < n_elem_per_thread; i++) {
             const int idx = col_start + i * step_size;
-            local_vals[i] = idx < p.ncols ? x[idx] : -INFINITY;
+            local_vals[i] = idx < p.ncols ? x[idx] : -CUDART_INF_F;
             local_max     = fmaxf(local_max, local_vals[i]);
         }
 
@@ -180,7 +180,7 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
         if (tid < gridDim.x) {
             local_max = tmp_maxs[tid];
         } else {
-            local_max = -INFINITY;
+            local_max = -CUDART_INF_F;
         }
         local_max = block_reduce<block_reduce_method::MAX>(local_max, shared_vals_max);
 
@@ -220,15 +220,15 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
         }
     } else {
         const int n_elem = 4;
-        float local_vals[n_elem] = { -INFINITY, -INFINITY, -INFINITY, -INFINITY };
-        float local_max          = -INFINITY;
+        float local_vals[n_elem] = { -CUDART_INF_F, -CUDART_INF_F, -CUDART_INF_F, -CUDART_INF_F };
+        float local_max          = -CUDART_INF_F;
 
         // Compute thread-local max
         for (int col = col_start; col < p.ncols;) {
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {
                 const int idx = col + i * step_size;
-                local_vals[i] = idx < p.ncols ? x[idx] : -INFINITY;
+                local_vals[i] = idx < p.ncols ? x[idx] : -CUDART_INF_F;
             }
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {
@@ -251,7 +251,7 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
         if (tid < gridDim.x) {
             local_max = tmp_maxs[tid];
         } else {
-            local_max = -INFINITY;
+            local_max = -CUDART_INF_F;
         }
         local_max = block_reduce<block_reduce_method::MAX>(local_max, shared_vals_max);
 
@@ -261,7 +261,7 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {
                 const int idx = col + i * step_size;
-                local_vals[i] = idx < p.ncols ? x[idx] : -INFINITY;
+                local_vals[i] = idx < p.ncols ? x[idx] : -CUDART_INF_F;
             }
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {
@@ -297,7 +297,7 @@ static __device__ void soft_max_f32_parallelize_cols_single_row(const float * __
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {
                 const int idx = col + i * step_size;
-                local_vals[i] = idx < p.ncols ? dst[idx] : -INFINITY;
+                local_vals[i] = idx < p.ncols ? dst[idx] : -CUDART_INF_F;
             }
 #pragma unroll
             for (int i = 0; i < n_elem; i++) {

@@ -4,6 +4,7 @@
 #include "model/gemma4.h"
 #include "model/qwen3.h"
 #include "model/qwen35.h"
+#include "model/qwen36.h"
 #include "model/qwen3vl.h"
 #include "model/qwen4exp.h"
 
@@ -23,8 +24,12 @@ std::unique_ptr<channel::TextChannel> create_text_channel(const std::string& mod
     if (arch == "qwen3") {
         return std::make_unique<Qwen3Model>();
     }
-    if (arch == "qwen35" || arch == "qwen35moe") {
+    if (arch == "qwen35") {
         return std::make_unique<Qwen35Model>();
+    }
+    // Qwen3.6-35B-A3B：由 Strata 的 q36 引擎承载（cpp/operator/src/qwen35），本库只做行协议与分词。
+    if (arch == "qwen35moe") {
+        return std::make_unique<Qwen36Channel>();
     }
     if (arch == "qwen4exp") {
         return std::make_unique<Qwen4ExpChannel>();

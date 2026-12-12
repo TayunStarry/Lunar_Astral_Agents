@@ -12,7 +12,7 @@
 #include "model/bpe_tokenizer.h"
 #include "model/chat_template.h"
 #include "model/gemma4_vision.h"
-#include "model/kv_snapshot.h"
+#include "kvstore/kv_store.h"
 
 #include <cstdint>
 #include <memory>
@@ -101,6 +101,11 @@ public:
     int32_t bos_token() const override { return cfg_.bos_token; }
     int32_t eot_token() const override { return cfg_.eot_token; }
 
+    // Gemma4 模板用通道标记写思考段。
+    channel::ThinkingMarkers thinking_markers() const override {
+        return channel::ThinkingMarkers{{"<|channel>thought"}, {"<channel|>"}};
+    }
+
     bool supports_vision() const override { return vision_ != nullptr; }
     channel::Status encode_image(const channel::ImageInput& image,
                                  channel::MediaEmbedding* out) override;
@@ -120,9 +125,11 @@ public:
 
     const Gemma4Config& config() const { return cfg_; }
     const std::string& backend() const { return backend_name_; }
-    size_t snapshot_entries() const { return snapshots_.entries(); }
+    size_t snapshot_entries() const { return kvstore::store().entries(fingerprint_); }
     // 已分配的 KV 缓存总字节数（按实际 dtype 计算，含全部层）。
     size_t kv_cache_bytes() const { return kv_bytes_; }
+    // KV 能力：纯注意力可裁剪；视觉塔走 mmproj，带图请求必须比对媒体指纹。
+    channel::KvCapability kv_capability() const override;
 
 private:
     struct Layer {
@@ -268,7 +275,6 @@ private:
     std::string backend_name_ = "cpu";
 
     std::string fingerprint_;
-    KvSnapshotCache snapshots_;
     std::string session_key_;
     std::vector<int32_t> session_tokens_;
     uint64_t session_media_ = 0;

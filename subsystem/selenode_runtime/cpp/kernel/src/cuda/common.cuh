@@ -3,6 +3,7 @@
 #include "selenode_kernel.h"
 #include "impl.h"
 #include "selenode_cuda.h"
+#include <math_constants.h>
 
 #include <cstdint>
 #include <cstdlib>
@@ -689,9 +690,10 @@ template <typename T> struct block_reduce_policy<block_reduce_method::MAX, T> {
 
     static __device__ T sentinel() {
         if constexpr (std::is_same_v<T, float>) {
-            return -INFINITY;
+            return -CUDART_INF_F;
         } else if constexpr (std::is_same_v<T, half2>) {
-            return make_half2(-INFINITY, -INFINITY);
+            const half negative_inf = __float2half(-CUDART_INF_F);
+            return make_half2(negative_inf, negative_inf);
         } else {
             static_assert(sn_cuda_dependent_false_v<T>, "Unsupported type for block reduce max");
         }

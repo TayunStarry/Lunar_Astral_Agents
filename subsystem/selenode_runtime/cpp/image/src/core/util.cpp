@@ -121,7 +121,9 @@ int round_up_to(int value, int base) {
 }
 
 #ifdef _WIN32  // code for windows
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 
 bool file_exists(const std::string& filename) {

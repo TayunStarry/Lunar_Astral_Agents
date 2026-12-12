@@ -42,10 +42,10 @@ void rdna_gr_mark_bad(int dev);
 namespace strata::kernels {
 namespace {
 
-constexpr int N = strata::core::kCompiledGeometry.n_embd;         // 2560 in Flash-Next
-constexpr int HC = strata::core::kCompiledGeometry.hc;           // streams
+constexpr int N = static_cast<int>(strata::core::kCompiledGeometry.n_embd);  // 2560; geometry_checks bounds it
+constexpr int HC = static_cast<int>(strata::core::kCompiledGeometry.hc);     // streams, fixed to 4
 constexpr int D = N * HC;       // 10240
-constexpr int LR = strata::core::kCompiledGeometry.hc_lr;         // 320
+constexpr int LR = static_cast<int>(strata::core::kCompiledGeometry.hc_lr);  // 320; checked range
 // the latency-hidden norm/up (gr_norm_fast_kernel / gr_up_fast_kernel, STRATA_GR_FAST): gfx906's, built for CUDA too
 #if defined(STRATA_HIP_GFX906) || !defined(__HIPCC__)
 #define STRATA_GR_FAST_BUILD 1
@@ -665,7 +665,8 @@ __global__ void __launch_bounds__(THREADS, 4) gr_up75_kernel(GrMulti m) {
 // 143-amdk (STRATA_QFUSE_HC): gr_up_multi_kernel with 32 columns a block (512 threads, 80 blocks, the same 8 rows a warp), so a block owns a whole
 // q8_1 group of `mixed` and writes its image itself.  STRATA_QFUSE's version (16 columns a block) needs a counter, two fences and a last block
 // to finish the group; this one needs none.  Every row's math is gr_up_multi_kernel's.  Needs q8_mixed set for every token.
-constexpr int Q32_COLS = 32, Q32_THREADS = 512, Q32_WARPS = Q32_THREADS / 32, Q32_BLOCKS = N / Q32_COLS;
+constexpr int Q32_COLS = 32, Q32_THREADS = 512, Q32_WARPS = Q32_THREADS / 32;
+[[maybe_unused]] constexpr int Q32_BLOCKS = N / Q32_COLS;   // launched by the !STRATA_GR_FAST_BUILD path only
 template <int MAX_T = kFusedGrMaxT, bool EXACT_T = false>
 __global__ void __launch_bounds__(Q32_THREADS) gr_up_q32_kernel(GrMulti m) {
     __shared__ __align__(16) float lo[MAX_T][LR];
@@ -764,7 +765,7 @@ __device__ __forceinline__ uint4 ldg_v4(const uint4* p) {
     return v;
 #endif
 }
-constexpr int TQ3 = N / 8 / 32;                    // uint4 weight chunks per lane in one stream's slice (10)
+[[maybe_unused]] constexpr int TQ3 = N / 8 / 32;   // uint4 weight chunks per lane in one stream's slice (10)
 
 // PF (BW-DENSE, bitwise the PF = 0 kernel): bit 0 issues the staging's loads (R, bo, w_norm of every token) before using any
 // of them; bit 1 loads the warp's weight row into registers first. R2V == 1, S == 1 only.
@@ -940,38 +941,41 @@ __global__ void __launch_bounds__(THREADS) gr_down_v3_kernel(GrMulti m, float* _
         }
         return;
     }
+    // the register-blocked branch above returns: its instances never reach the row-at-a-time dots
+    if constexpr (!(RB && R2V > 1)) {
 #pragma unroll
-    for (int r = 0; r < R2; ++r) {
-        if (r >= nrows) break;
-        const uint4* w4 = reinterpret_cast<const uint4*>(wbase + (size_t) (row0 + r) * D + (size_t) c * N + (size_t) h * SL);
-        float acc[MAX_T];
+        for (int r = 0; r < R2; ++r) {
+            if (r >= nrows) break;
+            const uint4* w4 = reinterpret_cast<const uint4*>(wbase + (size_t) (row0 + r) * D + (size_t) c * N + (size_t) h * SL);
+            float acc[MAX_T];
 #pragma unroll
-        for (int k = 0; k < MAX_T; ++k) acc[k] = 0.0f;
+            for (int k = 0; k < MAX_T; ++k) acc[k] = 0.0f;
 #pragma unroll
-        for (int q = 0; q < TQS; ++q) {
-            const int j = lane + 32 * q;
-            Bf16x8 wvq;
-            if constexpr ((PF & 2) != 0) wvq = unpack8(wq[q]);
-            else wvq = unpack8(__ldg(w4 + j));
+            for (int q = 0; q < TQS; ++q) {
+                const int j = lane + 32 * q;
+                Bf16x8 wvq;
+                if constexpr ((PF & 2) != 0) wvq = unpack8(wq[q]);
+                else wvq = unpack8(__ldg(w4 + j));
 #pragma unroll
-            for (int k = 0; k < MAX_T; ++k)
-                if (EXACT_T || k < T) acc[k] += dot8u_ptr(wvq, xs + (size_t) k * SL + j * 8);
-        }
-        const int prow = inject_block ? LR + warp : row0 + r;
-        if constexpr (EXACT_T && MAX_T >= 5 && MAX_T <= 8) {   // warp_sum8: token k's total sits in lanes 4k..4k+3
-            float accs[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
+                for (int k = 0; k < MAX_T; ++k)
+                    if (EXACT_T || k < T) acc[k] += dot8u_ptr(wvq, xs + (size_t) k * SL + j * 8);
+            }
+            const int prow = inject_block ? LR + warp : row0 + r;
+            if constexpr (EXACT_T && MAX_T >= 5 && MAX_T <= 8) {   // warp_sum8: token k's total sits in lanes 4k..4k+3
+                float accs[8] = {0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f};
 #pragma unroll
-            for (int k = 0; k < MAX_T; ++k) accs[k] = acc[k];
-            const float d8 = warp_sum8(accs, lane);
-            const int k = (lane >> 2) & 7;
-            if ((lane & 3) == 0 && k < MAX_T) part[(((size_t) k * HC + c) * S + h) * PR + prow] = d8;
-        } else {
+                for (int k = 0; k < MAX_T; ++k) accs[k] = acc[k];
+                const float d8 = warp_sum8(accs, lane);
+                const int k = (lane >> 2) & 7;
+                if ((lane & 3) == 0 && k < MAX_T) part[(((size_t) k * HC + c) * S + h) * PR + prow] = d8;
+            } else {
 #pragma unroll
-        for (int k = 0; k < MAX_T; ++k) {
-            if (!EXACT_T && k >= T) break;
-            const float v = warp_sum(acc[k]);
-            if (lane == 0) part[(((size_t) k * HC + c) * S + h) * PR + prow] = v;
-        }
+                for (int k = 0; k < MAX_T; ++k) {
+                    if (!EXACT_T && k >= T) break;
+                    const float v = warp_sum(acc[k]);
+                    if (lane == 0) part[(((size_t) k * HC + c) * S + h) * PR + prow] = v;
+                }
+            }
         }
     }
 }
@@ -1305,7 +1309,7 @@ __device__ __forceinline__ void cp_async_wait0() {
 }
 
 // `dot8` with its 8 activations as two float4: the same eight fmaf in the same order
-__device__ __forceinline__ float dot8v(const uint4 w, const float4 x0, const float4 x1) {
+[[maybe_unused]] __device__ __forceinline__ float dot8v(const uint4 w, const float4 x0, const float4 x1) {
     float acc = 0.0f;
     acc = fmaf(__uint_as_float(w.x << 16), x0.x, acc);
     acc = fmaf(__uint_as_float(w.x & 0xffff0000u), x0.y, acc);
@@ -1552,7 +1556,7 @@ bool norm_fast_on() {
 }
 
 // STRATA_QFUSE_HC_LOCAL=0 puts the atomic-tail up kernel back under STRATA_QFUSE_HC (default: the 32-column kernel)
-bool qfuse_hc_local() {
+[[maybe_unused]] bool qfuse_hc_local() {   // read by the !STRATA_GR_FAST_BUILD path only
     const char* e = std::getenv("STRATA_QFUSE_HC_LOCAL");
     return e == nullptr || std::atoi(e) != 0;
 }
@@ -1637,7 +1641,7 @@ constexpr bool kV70Shape = LR == 320 && HC == 4 && (D / 8) % 32 == 0 && N % V70_
 #else
 #define STRATA_GR_V70_DEVICE 1
 #endif
-__device__ __forceinline__ float v70_xor8(float v) {
+[[maybe_unused]] __device__ __forceinline__ float v70_xor8(float v) {
 #pragma unroll
     for (int o = 4; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
     return v;

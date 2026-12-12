@@ -18,6 +18,7 @@
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1669,7 +1670,7 @@ __device__ __forceinline__ int32_t topk_256x8_warp(const float* __restrict__ log
         if ((expert & 31) == lane) {
 #pragma unroll
             for (int i = 0; i < 8; ++i) {
-                if (lane + i * 32 == expert) values[i] = -INFINITY;
+                if (lane + i * 32 == expert) values[i] = -CUDART_INF_F;
             }
         }
         if (rank == lane) { sel_logit = best; sel_eid = expert; }
@@ -2141,7 +2142,7 @@ __global__ void __launch_bounds__(NT) route_tail_renorm_kernel(const int32_t* __
 // The same plan in one block of 128 threads (n <= 128): thread i owns entry i. Groups are the distinct experts in
 // order of first occurrence; group g's entries are its occurrences in increasing i - exactly the loop above
 // (S26: the one-thread loop took ~44 us per call on gfx1151, 48 per window).
-__global__ void resident_plan_par_kernel(const int32_t* __restrict__ ids, int n, int k, const int32_t* __restrict__ res,
+[[maybe_unused]] __global__ void resident_plan_par_kernel(const int32_t* __restrict__ ids, int n, int k, const int32_t* __restrict__ res,
                                          int n_expert, const uint8_t* cache_base, const unsigned long long* slot_off,
                                          long long blob, int32_t* __restrict__ pl, long long capx, uint32_t* skip,
                                          uint32_t ring) {

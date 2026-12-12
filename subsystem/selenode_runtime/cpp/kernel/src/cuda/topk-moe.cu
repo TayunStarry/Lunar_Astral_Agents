@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <initializer_list>
+#include <limits>
 
 // Kernel config struct - passed by value to CUDA kernel
 struct topk_moe_config {
@@ -18,7 +19,7 @@ struct topk_moe_config {
 // Warp-local softmax used for both the pre-top-k logits and the post-top-k delayed path.
 template <int experts_per_thread, bool use_limit>
 __device__ void softmax_warp_inplace(float (&vals)[experts_per_thread], const int limit, const int lane) {
-    float max_val = -INFINITY;
+    float max_val = -CUDART_INF_F;
 
     constexpr int warp_size = sn_cuda_get_physical_warp_size();
 
@@ -69,7 +70,7 @@ __device__ void sigmoid_warp_inplace(float (&vals)[experts_per_thread], const in
     for (int i = 0; i < experts_per_thread; i++) {
         const int  idx    = lane + i * warp_size;
         const bool active = !use_limit || (idx < limit);
-        vals[i]           = active ? 1.f / (1.f + expf(-vals[i])) : -INFINITY;
+        vals[i]           = active ? 1.f / (1.f + expf(-vals[i])) : -CUDART_INF_F;
     }
 }
 
@@ -80,7 +81,7 @@ __device__ void sqrt_softplus_warp_inplace(float (&vals)[experts_per_thread], co
     for (int i = 0; i < experts_per_thread; i++) {
         const int  idx    = lane + i * warp_size;
         const bool active = !use_limit || (idx < limit);
-        vals[i]           = active ? sqrtf(vals[i] > 20.0f ? vals[i] : log1pf(expf(vals[i]))) : -INFINITY;
+        vals[i]           = active ? sqrtf(vals[i] > 20.0f ? vals[i] : log1pf(expf(vals[i]))) : -CUDART_INF_F;
     }
 }
 
@@ -91,10 +92,10 @@ __device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const
 
     constexpr int warp_size = sn_cuda_get_physical_warp_size();
 
-    float score = -INFINITY; // lane g holds the score of group g
+    float score = -CUDART_INF_F; // lane g holds the score of group g
     for (int g = 0; g < n_groups; g++) {
-        float top1 = -INFINITY;
-        float top2 = -INFINITY;
+        float top1 = -CUDART_INF_F;
+        float top2 = -CUDART_INF_F;
 #pragma unroll
         for (int i = 0; i < experts_per_thread; i++) {
             if ((i * warp_size + lane) / n_per_group == g) {
@@ -126,7 +127,7 @@ __device__ void group_mask_warp_inplace(float (&vals)[experts_per_thread], const
     for (int i = 0; i < experts_per_thread; i++) {
         const int g = (i * warp_size + lane) / n_per_group;
         if (g >= n_groups || !((keep >> g) & 1)) {
-            vals[i] = -INFINITY;
+            vals[i] = -CUDART_INF_F;
         }
     }
 }
@@ -182,17 +183,17 @@ __global__ void topk_moe_cuda(const float *         logits,
 
     float wt[experts_per_thread];
 
-    // Initialize all slots to -INFINITY
+    // Initialize all slots to -CUDART_INF_F
 #pragma unroll
     for (int i = 0; i < experts_per_thread; i++) {
-        wt[i] = -INFINITY;
+        wt[i] = -CUDART_INF_F;
     }
 
     sn_cuda_pdl_sync();
 #pragma unroll
     for (int i = 0; i < n_experts; i += warp_size) {
         const int expert  = i + threadIdx.x;
-        wt[i / warp_size] = (n_experts % warp_size == 0 || expert < n_experts) ? logits[expert] : -INFINITY;
+        wt[i / warp_size] = (n_experts % warp_size == 0 || expert < n_experts) ? logits[expert] : -CUDART_INF_F;
     }
 
     // Weights and IDs can alias logits, so wait until every row in the block reads its logits.
@@ -211,7 +212,7 @@ __global__ void topk_moe_cuda(const float *         logits,
     // Sanitize NaN to -FLT_MAX so the iterative argmax produces unique expert IDs.
     // NaN comparisons always return false, which would cause the same expert to be
     // selected repeatedly. -FLT_MAX compares normally and is still excluded by the
-    // -INFINITY sentinel used after each selection round.
+    // -CUDART_INF_F sentinel used after each selection round.
     // More relevant for the cuBLAS path.
 #pragma unroll
     for (int i = 0; i < experts_per_thread; i++) {
@@ -227,13 +228,13 @@ __global__ void topk_moe_cuda(const float *         logits,
     if constexpr (has_bias) {
 #pragma unroll
         for (int i = 0; i < experts_per_thread; i++) {
-            selection_wt[i] = -INFINITY;
+            selection_wt[i] = -CUDART_INF_F;
         }
 #pragma unroll
         for (int i = 0; i < n_experts; i += warp_size) {
             const int expert = i + threadIdx.x;
             selection_wt[i / warp_size] =
-                (n_experts % warp_size == 0 || expert < n_experts) ? wt[i / warp_size] + bias[expert] : -INFINITY;
+                (n_experts % warp_size == 0 || expert < n_experts) ? wt[i / warp_size] + bias[expert] : -CUDART_INF_F;
             if (__isnanf(selection_wt[i / warp_size])) {
                 selection_wt[i / warp_size] = -FLT_MAX;
             }
@@ -293,7 +294,7 @@ __global__ void topk_moe_cuda(const float *         logits,
             }
 
             if ((max_expert & (warp_size - 1)) == threadIdx.x) {
-                selection_wt[max_expert / warp_size] = -INFINITY;
+                selection_wt[max_expert / warp_size] = -CUDART_INF_F;
             }
         } else {
 #pragma unroll
@@ -316,7 +317,7 @@ __global__ void topk_moe_cuda(const float *         logits,
             }
 
             if ((max_expert & (warp_size - 1)) == threadIdx.x) {
-                wt[max_expert / warp_size] = -INFINITY;
+                wt[max_expert / warp_size] = -CUDART_INF_F;
             }
         }
 
@@ -462,7 +463,7 @@ void sn_cuda_op_topk_moe(sn_backend_cuda_context &     ctx,
 
     const bool with_norm = clamp != nullptr;
 
-    float clamp_val = -INFINITY;
+    float clamp_val = -std::numeric_limits<float>::infinity();
     if (clamp) {
         clamp_val = sn_get_op_params_f32(clamp, 0);
     }

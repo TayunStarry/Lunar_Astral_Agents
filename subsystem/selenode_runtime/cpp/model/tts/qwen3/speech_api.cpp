@@ -334,7 +334,10 @@ int32_t ht_speech_synthesize(qwen_handle * h, const char * req_json, char ** out
                         h->tts, reinterpret_cast<const uint8_t *>(wav.data()),
                         int32_t(wav.size()), embed.data(), kMaxEmbed);
                     if (size <= 0) {
-                        set_error("提取 speaker embedding 失败");
+                        // 必须带上引擎里的具体原因（参考音频过短、采样率无效等），
+                        // 否则前端只能看到笼统的“提取失败”。
+                        set_error("提取 speaker embedding 失败: %s",
+                                  qwen3_tts_get_error(h->tts));
                         return HT_ERR_INTERNAL;
                     }
                     embed.resize(size_t(size));

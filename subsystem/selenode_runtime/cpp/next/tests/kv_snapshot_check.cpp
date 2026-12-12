@@ -1,10 +1,12 @@
-// KV 快照验收：
+// KV 快照验收（阶段 1：全局仓库）：
 //   1) 同一智能体标识下，前缀续算结果与全量重算一致；
-//   2) 模型卸载后快照寄存进程注册表，同模型重载可命中并复现同一续写；
-//   3) kv_prefix_cache_mb 过小时快照不落盘，行为回落到全量重算。
+//   2) 模型卸载后快照留在进程级仓库里，同模型重载可命中并复现同一续写；
+//   3) 全局预算过小时快照不落库，行为回落到全量重算。
 //
 // 快照只在 cache_priority >= 1 时寄存（0 为一次性调用），因此这里必须显式带优先级，
 // 否则测试永远是全量重算，断言等于没测。
+#include "kvstore/kv_policy.h"
+#include "kvstore/kv_store.h"
 #include "model/qwen3.h"
 
 #include <cstdint>
@@ -50,7 +52,7 @@ bool generate(Qwen3Model& model, const std::vector<int32_t>& prompt, int max_tok
     return true;
 }
 
-bool load_model(Qwen3Model& model, const char* path, const char* backend, int cache_mb) {
+bool load_model(Qwen3Model& model, const char* path, const char* backend) {
     selenode::channel::LoadConfig cfg;
     cfg.model_path = path;
     cfg.backend = backend;
@@ -63,7 +65,6 @@ bool load_model(Qwen3Model& model, const char* path, const char* backend, int ca
     cfg.kv_k = kvk_env != nullptr ? kvk_env : "f16";
     cfg.kv_v = kvv_env != nullptr ? kvv_env : "f16";
     cfg.flash_attn = true;
-    cfg.kv_prefix_cache_mb = cache_mb;
     const Status st = model.load(cfg);
     if (!st.ok()) {
         std::printf("装载失败: %s\n", st.message.c_str());
@@ -82,9 +83,14 @@ void print_tokens(const char* label, const std::vector<int32_t>& tokens) {
 
 int run_case(const char* model_path, const char* backend, int cache_mb, bool expect_snapshot) {
     int failures = 0;
-
+    // 每个用例独立预算：仓库是进程级的，上一轮的条目必须先清掉，否则「预算过小」用例
+    // 会看到上一轮留下的快照而误判。
+    selenode::kvstore::store().clear();
+    selenode::kvstore::Policy policy;
+    policy.ram_mib = cache_mb;
+    selenode::kvstore::set_policy(policy);
     Qwen3Model first;
-    if (!load_model(first, model_path, backend, cache_mb)) {
+    if (!load_model(first, model_path, backend)) {
         return 1;
     }
 
@@ -172,7 +178,7 @@ int run_case(const char* model_path, const char* backend, int cache_mb, bool exp
 
     // 重载：注册表里的快照应随模型恢复。
     Qwen3Model second;
-    if (!load_model(second, model_path, backend, cache_mb)) {
+    if (!load_model(second, model_path, backend)) {
         return 1;
     }
     const size_t parked = second.snapshot_entries();

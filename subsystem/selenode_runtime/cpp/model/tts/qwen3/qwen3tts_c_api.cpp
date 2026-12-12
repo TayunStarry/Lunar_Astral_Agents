@@ -198,6 +198,10 @@ static int32_t extract_embedding_from_pcm(
         tts->last_error = "Reference audio is empty";
         return -1;
     }
+    if (ref_sample_rate <= 0) {
+        tts->last_error = "Invalid reference audio sample rate";
+        return -1;
+    }
     if (ref_sample_rate != 24000) {
         double ratio = (double)ref_sample_rate / 24000;
         int output_len = (int)((double)ref_samples.size() / ratio);
@@ -226,7 +230,12 @@ static int32_t extract_embedding_from_pcm(
     AUTORELEASE_END
 
     int32_t emb_size = (int32_t)embedding.size();
-    if (emb_size > max_size) emb_size = max_size;
+    if (emb_size > max_size) {
+        // 返回值即向量长度，调用方会按它落缓存并原样回传；截断会得到维度不符的
+        // 说话人向量（合成时按 hidden_size 读取会越界），这里宁可报错。
+        tts->last_error = "Speaker embedding does not fit output buffer";
+        return -1;
+    }
     std::memcpy(embedding_out, embedding.data(), emb_size * sizeof(float));
     return emb_size;
 }

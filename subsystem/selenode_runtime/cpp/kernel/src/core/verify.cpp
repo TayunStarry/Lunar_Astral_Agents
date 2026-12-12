@@ -1172,7 +1172,8 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
             tap_req_.erase(std::unique(tap_req_.begin(), tap_req_.end()), tap_req_.end());
             if (lb_ == 0 && !tap_req_.empty()) tap_split_path = tap_path;
             if (lb_ == 0 && tap_req_.empty())
-                std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: STRATA_TAP_LAYERS names no layer in 0..%d\n", g.n_layers - 2);
+                std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: STRATA_TAP_LAYERS names no layer in 0..%lld\n",
+                             static_cast<long long>(g.n_layers - 2));
         } else if (tap_path != nullptr && lb_ == 0) {
             std::fprintf(stderr, "strata: STRATA_TAP_FILE ignored: the drafter owns this layer split's taps\n");
         }
@@ -2750,37 +2751,37 @@ bool Verifier::record_window(int T, cudaStream_t cs, std::string& err) {
                 } else
                 for (int t = tb; t < te;) {
                     const int first = t;
-                    const QsaState& st = slot_ss(first).qsa_states[qi];   // the row's own K/V (ss's outside a batch)
+                    const QsaState& row_st = slot_ss(first).qsa_states[qi];   // the row's own K/V (ss's outside a batch)
                     // a slot's rows in one launch per pool (slot_runs), where the pool's kind has the launch
-                    t = run_end(first, te, slot_runs && !g_no_batch_kv && (st.kv_hybrid || st.kv_q4 || st.kv_int8));
+                    t = run_end(first, te, slot_runs && !g_no_batch_kv && (row_st.kv_hybrid || row_st.kv_q4 || row_st.kv_int8));
                     const int m = t - first;
                     const int32_t* step_t = step_ + first * kStepCount;
                     const float* kc = kcur_ + first * NKV * HD;
                     const float* vc = vcur_ + first * NKV * HD;
-                    if (st.kv_hybrid) {   // K8V4: the unused half's lanes folded onto the used pool (layer.cpp)
-                        const KvHostPools hk = kv_hybrid_k_half(st.host), hv = kv_hybrid_v_half(st.host);
-                        const bool mirror = st.host.present();   // streamed: the host copy too
+                    if (row_st.kv_hybrid) {   // K8V4: the unused half's lanes folded onto the used pool (layer.cpp)
+                        const KvHostPools hk = kv_hybrid_k_half(row_st.host), hv = kv_hybrid_v_half(row_st.host);
+                        const bool mirror = row_st.host.present();   // streamed: the host copy too
                         if (m > 1) {
-                            kv_append_q8_steps(st.k_q, st.k_q, st.k_scale, st.k_scale, st.page_table, step_t, kStepCount,
+                            kv_append_q8_steps(row_st.k_q, row_st.k_q, row_st.k_scale, row_st.k_scale, row_st.page_table, step_t, kStepCount,
                                                kc, kc, (int) (NKV * HD), m, s, cs, mirror ? &hk : nullptr);
-                            kv_append_q4_steps(st.v_q4, st.v_q4, st.page_table, step_t, kStepCount, m, vc, vc, s, cs,
+                            kv_append_q4_steps(row_st.v_q4, row_st.v_q4, row_st.page_table, step_t, kStepCount, m, vc, vc, s, cs,
                                                mirror ? &hv : nullptr);
                         } else {
-                            kv_append_q8_step(st.k_q, st.k_q, st.k_scale, st.k_scale, st.page_table, step_t, kc, kc, s, cs,
+                            kv_append_q8_step(row_st.k_q, row_st.k_q, row_st.k_scale, row_st.k_scale, row_st.page_table, step_t, kc, kc, s, cs,
                                               mirror ? &hk : nullptr);
-                            kv_append_q4_step(st.v_q4, st.v_q4, st.page_table, step_t, vc, vc, s, cs,
+                            kv_append_q4_step(row_st.v_q4, row_st.v_q4, row_st.page_table, step_t, vc, vc, s, cs,
                                               mirror ? &hv : nullptr);
                         }
-                    } else if (st.kv_q4) {
-                        if (m > 1) kv_append_q4_steps(st.k_q4, st.v_q4, st.page_table, step_t, kStepCount, m, kc, vc, s, cs, &st.host);
-                        else kv_append_q4_step(st.k_q4, st.v_q4, st.page_table, step_t, kc, vc, s, cs, &st.host);
-                    } else if (st.kv_int8) {
+                    } else if (row_st.kv_q4) {
+                        if (m > 1) kv_append_q4_steps(row_st.k_q4, row_st.v_q4, row_st.page_table, step_t, kStepCount, m, kc, vc, s, cs, &row_st.host);
+                        else kv_append_q4_step(row_st.k_q4, row_st.v_q4, row_st.page_table, step_t, kc, vc, s, cs, &row_st.host);
+                    } else if (row_st.kv_int8) {
                         if (m > 1)
-                            kv_append_q8_steps(st.k_q, st.v_q, st.k_scale, st.v_scale, st.page_table, step_t, kStepCount, kc,
-                                               vc, (int) (NKV * HD), m, s, cs, &st.host);
-                        else kv_append_q8_step(st.k_q, st.v_q, st.k_scale, st.v_scale, st.page_table, step_t, kc, vc, s, cs, &st.host);
+                            kv_append_q8_steps(row_st.k_q, row_st.v_q, row_st.k_scale, row_st.v_scale, row_st.page_table, step_t, kStepCount, kc,
+                                               vc, (int) (NKV * HD), m, s, cs, &row_st.host);
+                        else kv_append_q8_step(row_st.k_q, row_st.v_q, row_st.k_scale, row_st.v_scale, row_st.page_table, step_t, kc, vc, s, cs, &row_st.host);
                     } else
-                        kv_append_step(st.k_pool, st.v_pool, st.page_table, step_t, kc, vc, s, cs, &st.host);
+                        kv_append_step(row_st.k_pool, row_st.v_pool, row_st.page_table, step_t, kc, vc, s, cs, &row_st.host);
                 }
                 if (!sidem) idx_append(cs);
                 stamp(l, 9, grp);

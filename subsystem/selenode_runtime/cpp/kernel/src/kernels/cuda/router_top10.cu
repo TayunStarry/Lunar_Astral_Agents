@@ -54,6 +54,7 @@
 #include "kernel/kernels/router_top10.hpp"
 
 #include <cuda_runtime.h>
+#include <math_constants.h>
 
 #include <cmath>
 #include <cstdio>
@@ -86,14 +87,14 @@ __global__ void router_top10_kernel(const float* __restrict__ logits, int n_toke
 
     // ---- softmax over ALL experts, for stability: the max.  A tree of `fmaxf` is EXACT and order-independent,
     // so this is bit-identical to the serial scan.
-    float mx = -INFINITY;
+    float mx = -CUDART_INF_F;
     for (int e = tid; e < n_expert; e += nt) mx = fmaxf(mx, l[e]);
     for (int off = 16; off > 0; off >>= 1) mx = fmaxf(mx, __shfl_down_sync(0xffffffffu, mx, off));
     if ((tid & 31) == 0) s_red[tid >> 5] = mx;
     __syncthreads();
     if (tid < 32) {
         const int nw = (nt + 31) >> 5;
-        float v = (tid < nw) ? s_red[tid] : -INFINITY;
+        float v = (tid < nw) ? s_red[tid] : -CUDART_INF_F;
         for (int off = 16; off > 0; off >>= 1) v = fmaxf(v, __shfl_down_sync(0xffffffffu, v, off));
         if (tid == 0) s_red[0] = v;
     }
@@ -143,7 +144,7 @@ __global__ void router_top10_kernel(const float* __restrict__ logits, int n_toke
     __syncthreads();
 
     for (int i = 0; i < k; ++i) {
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = n_expert;               // a sentinel that loses to every real index
         for (int e = tid; e < n_expert; e += nt) {
             if (s_taken[e]) continue;
@@ -159,7 +160,7 @@ __global__ void router_top10_kernel(const float* __restrict__ logits, int n_toke
         __syncthreads();
         if (tid < 32) {
             const int nw = (nt + 31) >> 5;
-            float v = (tid < nw) ? s_red[tid] : -INFINITY;
+            float v = (tid < nw) ? s_red[tid] : -CUDART_INF_F;
             int ix = (tid < nw) ? s_rid[tid] : n_expert;
             for (int off = 16; off > 0; off >>= 1) {
                 const float ov = __shfl_down_sync(0xffffffffu, v, off);
@@ -205,11 +206,11 @@ __global__ void __launch_bounds__(64) router_top10_wave_kernel(const float* __re
     const int lane = threadIdx.x;
     const float* l = logits + (size_t) t * n_expert;
     float lv[RW_PER];
-    float mx = -INFINITY;
+    float mx = -CUDART_INF_F;
 #pragma unroll
     for (int j = 0; j < RW_PER; ++j) {
         const int e = lane + 64 * j;
-        lv[j] = e < n_expert ? l[e] : -INFINITY;
+        lv[j] = e < n_expert ? l[e] : -CUDART_INF_F;
         mx = fmaxf(mx, lv[j]);
     }
 #pragma unroll
@@ -231,11 +232,11 @@ __global__ void __launch_bounds__(64) router_top10_wave_kernel(const float* __re
 #pragma unroll
     for (int j = 0; j < RW_PER; ++j) {
         const int e = lane + 64 * j;
-        p[j] = e < n_expert ? (float) (s_ex[e] * inv) : -INFINITY;
+        p[j] = e < n_expert ? (float) (s_ex[e] * inv) : -CUDART_INF_F;
     }
     unsigned taken = 0;
     for (int i = 0; i < k; ++i) {
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = n_expert;
 #pragma unroll
         for (int j = 0; j < RW_PER; ++j) {
@@ -294,13 +295,13 @@ __global__ void router_top10_fast_kernel(const float* __restrict__ logits, int n
     const int nt = blockDim.x, nw = (nt + 31) >> 5;
     const float* l = logits + (size_t) t * n_expert;
     // the max: as router_top10_kernel (exact, order-independent)
-    float mx = -INFINITY;
+    float mx = -CUDART_INF_F;
     for (int e = tid; e < n_expert; e += nt) mx = fmaxf(mx, l[e]);
     for (int off = 16; off > 0; off >>= 1) mx = fmaxf(mx, __shfl_down_sync(0xffffffffu, mx, off));
     if (lane == 0) s_red[warp] = mx;
     __syncthreads();
     if (tid < 32) {
-        float v = (tid < nw) ? s_red[tid] : -INFINITY;
+        float v = (tid < nw) ? s_red[tid] : -CUDART_INF_F;
         for (int off = 16; off > 0; off >>= 1) v = fmaxf(v, __shfl_down_sync(0xffffffffu, v, off));
         if (tid == 0) s_red[0] = v;
     }
@@ -340,13 +341,13 @@ __global__ void router_top10_fast_kernel(const float* __restrict__ logits, int n
 #pragma unroll
     for (int j = 0; j < PER; ++j) {
         const int e = lane + 32 * j;
-        pv[j] = -INFINITY;
+        pv[j] = -CUDART_INF_F;
         if (e < n_expert) { pv[j] = (float) (s_ex[e] * inv); live |= 1u << j; }
     }
     float my_w = 0.0f;
     int my_id = 0, nsel = 0;
     for (int i = 0; i < k; ++i) {
-        float bv = -INFINITY;
+        float bv = -CUDART_INF_F;
         int bi = n_expert;   // a sentinel that loses to every real index
 #pragma unroll
         for (int j = 0; j < PER; ++j)
