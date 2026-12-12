@@ -9,6 +9,7 @@ import "flag"
 func RegisterFlags() {
 	// ==== 运行开关 ====
 	flag.BoolVar(&AllowBrowser, "allow-browser", AllowBrowser, "是否允许使用浏览器, 默认允许")
+	flag.BoolVar(&AIServerMode, "ai-server", AIServerMode, "以纯 AI 服务模式启动：只提供 Selenode 模型服务，不启动人格与生活系统")
 
 	// ==== 客户端显示 ====
 	flag.StringVar(&CharacterRenderer, "client-character-renderer", CharacterRenderer, "客户端角色渲染器（atlas/bedrock/live2d/gif）")

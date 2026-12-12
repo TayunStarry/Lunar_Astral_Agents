@@ -10,6 +10,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"go/ast"
@@ -20,6 +21,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 
 	"LunarSubsystem/LunarHarness/engine/endpointdocs"
 	"LunarSubsystem/LunarHarness/internal/version"
@@ -41,6 +44,22 @@ func (e *extraFlags) Set(value string) error {
 	return nil
 }
 
+// srcFiles 接收重复的 -src-more 参数（附加端点注册表源文件）。
+//
+// 推理引擎的端点在 SelenodeRuntime/endpoints 里维护，宿主注册表只引用它：
+// 文档必须同时解析两处，否则 /agent 与 /broadcaster 会从自述文档里消失。
+type srcFiles []string
+
+func (s *srcFiles) String() string { return "PATH" }
+
+func (s *srcFiles) Set(value string) error {
+	if strings.TrimSpace(value) == "" {
+		return fmt.Errorf("-src-more 需要文件路径")
+	}
+	*s = append(*s, value)
+	return nil
+}
+
 func main() {
 	var (
 		service      = flag.String("service", "", "服务标识（写入 info.x-service，必填）")
@@ -48,11 +67,14 @@ func main() {
 		buildVersion = flag.String("version", "", "项目版本号（YY.MMDD.HHmm）；缺省使用 internal/version 的构建注入值")
 		src          = flag.String("src", "", "登记端点注册表的 Go 源文件路径（必填）")
 		varName      = flag.String("var", "SystemEndpoints", "端点注册表变量名")
+		varNameMore  = flag.String("var-more", "Routes", "附加注册表的变量名（-src-more 使用）")
 		out          = flag.String("out", "", "输出 JSON 路径（必填）")
 		docsPath     = flag.String("docs-path", "", "自述文档端点自身路径（写入 externalDocs，便于消费方发现可视化页面）")
 	)
 	var extras extraFlags
 	flag.Var(&extras, "extra", "额外登记的端点（格式 METHOD|PATH|DESCRIPTION，可重复传入）")
+	var moreSources srcFiles
+	flag.Var(&moreSources, "src-more", "附加端点注册表源文件（可重复传入，变量名取 -var-more）")
 	flag.Parse()
 
 	if *service == "" || *src == "" || *out == "" {
@@ -64,6 +86,20 @@ func main() {
 	endpoints, err := extractEndpoints(*src, *varName)
 	if err != nil {
 		fail("解析端点注册表失败: %v", err)
+	}
+	sources := []string{filepath.Base(*src)}
+	for _, more := range moreSources {
+		extraEndpoints, err := extractEndpoints(more, *varNameMore)
+		if err != nil {
+			fail("解析附加端点注册表失败（%s）: %v", more, err)
+		}
+		for _, endpoint := range extraEndpoints {
+			if containsEndpoint(endpoints, endpoint.Path) {
+				fail("端点路径重复登记: %s（%s 与宿主注册表）", endpoint.Path, more)
+			}
+			endpoints = append(endpoints, endpoint)
+		}
+		sources = append(sources, filepath.Base(more))
 	}
 
 	// 追加注册表之外的端点；路径重复时跳过（以注册表为准，保证重复生成结果稳定）
@@ -86,7 +122,7 @@ func main() {
 			XService: *service,
 		},
 		Servers:  []endpointdocs.Server{{URL: "/"}},
-		XSources: []string{filepath.Base(*src)},
+		XSources: sources,
 		Paths:    endpointdocs.BuildPaths(endpoints),
 	}
 	if doc.Info.Title == "" {
@@ -213,7 +249,37 @@ func writeJSON(outPath string, doc endpointdocs.Document) error {
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(outPath, buffer.Bytes(), 0o644)
+	return writeFileRetry(outPath, buffer.Bytes(), 0o644)
+}
+
+// writeFileRetry 写出生成物，遇到 Windows 的瞬时占用重试。
+//
+// 目标 JSON 会被 IDE、杀毒软件或索引服务短暂映射/持有；此时覆盖（截断）会报
+// ERROR_USER_MAPPED_FILE、共享冲突或锁定冲突。这些冲突通常几十到几百毫秒内消失，
+// 直接失败会让整次编译因为外部进程的扫描而中断，所以按退避节奏重试几次。
+func writeFileRetry(path string, data []byte, perm os.FileMode) error {
+	const (
+		errSharingViolation = 32   // ERROR_SHARING_VIOLATION
+		errLockViolation    = 33   // ERROR_LOCK_VIOLATION
+		errUserMappedFile   = 1224 // ERROR_USER_MAPPED_FILE
+	)
+	var err error
+	for attempt := 0; attempt < 10; attempt++ {
+		if err = os.WriteFile(path, data, perm); err == nil {
+			return nil
+		}
+		var errno syscall.Errno
+		if !errors.As(err, &errno) {
+			return err
+		}
+		switch uintptr(errno) {
+		case errSharingViolation, errLockViolation, errUserMappedFile:
+		default:
+			return err
+		}
+		time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
+	}
+	return err
 }
 
 // fail 输出错误并退出（编译脚本依据退出码判定生成失败）

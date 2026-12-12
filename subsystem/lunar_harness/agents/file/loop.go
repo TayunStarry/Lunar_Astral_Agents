@@ -41,10 +41,6 @@ func Run(ctx context.Context, req Request) (summary string, err error) {
 			Messages:    messages,
 			Tools:       tools,
 		}
-		// 思考默认开启；只有纯工具执行的成员显式关闭。
-		if req.DisableThinking {
-			request.Extra = agentbase.NoThinkingExtra()
-		}
 		return request
 	}
 	result, runErr := base.RunToolLoop(ctx, agentbase.ToolLoopRequest{

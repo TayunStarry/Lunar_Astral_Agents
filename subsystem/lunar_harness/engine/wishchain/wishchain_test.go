@@ -420,11 +420,11 @@ func TestAttitudePointsAccumulateAndClamp(t *testing.T) {
 // TestAttitudeSentenceMapping 态度标签 → 单行评价的确定性映射（纯函数，不调模型）。
 func TestAttitudeSentenceMapping(t *testing.T) {
 	cases := map[string]string{
-		attitudeLabelStrongPositive: "很喜欢这个用户",
-		attitudeLabelPositive:       "喜欢这个用户",
-		attitudeLabelNeutral:        "不反感这个用户",
-		attitudeLabelNegative:       "不太喜欢这个用户",
-		attitudeLabelStrongNegative: "讨厌这个用户",
+		attitudeLabelStrongPositive: "很喜欢他/她",
+		attitudeLabelPositive:       "喜欢他/她",
+		attitudeLabelNeutral:        "不反感他/她",
+		attitudeLabelNegative:       "不太喜欢他/她",
+		attitudeLabelStrongNegative: "讨厌他/她",
 		"未知标签":                      "",
 	}
 	for label, want := range cases {

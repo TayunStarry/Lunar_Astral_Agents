@@ -4,6 +4,7 @@ package agentbase
 //
 // 所有流式、实况、循环监管、用量计量与失败上报都在 stream.go；
 // 这里只把带类型消息的调用适配到统一 Stream，避免各智能体重复实现。
+// 智能体标识由 ChatOptions.Agent 传入，Role 只作实况屏显示名。
 
 import (
 	"context"
@@ -38,6 +39,7 @@ func ChatStreamWithOptionsContext(ctx context.Context, role string, messages []M
 		ctx = context.Background()
 	}
 	reply, err := Stream(ctx, StreamRequest{
+		Agent:       opts.Agent,
 		Role:        role,
 		Messages:    messages,
 		Tools:       tools,
@@ -52,14 +54,6 @@ func ChatStreamWithOptionsContext(ctx context.Context, role string, messages []M
 	return reply.Message, nil
 }
 
-// NoThinkingExtra 返回显式关闭思考的请求参数。
-//
-// 思考是模型默认行为：需要决策与文案生成的智能体不加任何参数；
-// 只有纯工具执行（记忆整理、视觉理解等）才显式关闭，避免依赖服务端默认值。
-func NoThinkingExtra() map[string]any {
-	return map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false}}
-}
-
 // ChatWithRetry 发起一次对话并返回非空文本（失败自动重试一次）
 func ChatWithRetry(role string, messages []Message, tools []ToolDefinition, label string) (string, error) {
 	return ChatWithRetryOptions(role, messages, tools, label, ChatOptions{})
@@ -68,7 +62,7 @@ func ChatWithRetry(role string, messages []Message, tools []ToolDefinition, labe
 // ChatWithRetryOptions 带调用选项的对话重试：允许指定模型与租约状态。
 func ChatWithRetryOptions(role string, messages []Message, tools []ToolDefinition, label string, opts ChatOptions) (string, error) {
 	var lastErr error
-	for attempt := 0; attempt < 2; attempt++ {
+	for attempt := range 2 {
 		message, err := ChatStreamWithOptionsContext(context.Background(), role, messages, tools, opts)
 		if err == nil {
 			if text := strings.TrimSpace(StringOf(message.Content)); text != "" {

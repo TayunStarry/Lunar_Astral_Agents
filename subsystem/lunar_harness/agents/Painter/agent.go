@@ -87,6 +87,55 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 	return Result{Summary: summary, Handles: handles}, nil
 }
 
+// Render 按给定参数直接出图，不启动画家推理会话。
+//
+// 演绎链与音乐 MV 的画面描述已在推理阶段定稿：绘制阶段只需要把同一份描述
+// 连续交给绘图模型执行。若每一镜都再跑一轮画家推理，模型会在文本与图像之间
+// 反复切换，整批分镜的时间几乎全花在推理与模型装载上。
+func Render(ctx context.Context, params GenerateImageParams, env Env, opts Options) (Result, error) {
+	if strings.TrimSpace(params.Prompt) == "" {
+		return Result{}, fmt.Errorf("画面描述不能为空")
+	}
+	if opts.Silent {
+		if _, ok := env.(SilentEnv); !ok {
+			return Result{}, fmt.Errorf("静默产出需要支持静默推送的执行环境")
+		}
+	}
+	if !opts.Silent {
+		agentstatus.Push(agentstatus.Drawing)
+	}
+
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
+	s := &session{
+		ctx:          ctx,
+		env:          env,
+		silent:       opts.Silent,
+		outputFolder: opts.OutputFolder,
+	}
+	if opts.Silent {
+		// 静默任务与人格对话的运行时画作互不影响。
+	} else {
+		s.resultPath = state.path
+		s.artwork = state.artwork
+	}
+	summary := s.paint(params, "画面生成", "diffusion_generation")
+	if !opts.Silent {
+		state.artwork = s.artwork
+		state.path = s.resultPath
+	}
+
+	handles := append([]string{}, s.produced...)
+	if len(handles) == 0 {
+		return Result{Summary: summary}, fmt.Errorf("图像生成未产出资源句柄：%s", summary)
+	}
+	if !opts.Silent {
+		recordRun(summary, handles)
+	}
+	return Result{Summary: summary, Handles: handles}, nil
+}
+
 // pushImages 按调用选项交付图片：静默任务只登记资源，不广播、不写记忆。
 func (s *session) pushImages(images []string) []string {
 	if s.silent {

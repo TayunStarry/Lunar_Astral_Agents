@@ -33,6 +33,8 @@ const (
 	autoWatchTimeout = 5 * time.Minute
 	// autoWatchCandidates 送进选片的候选条数
 	autoWatchCandidates = 20
+	// autoWatchAttempts 选片到试播的最大轮数：某条拿不到播放地址就换下一条候选
+	autoWatchAttempts = 3
 	// selectPromptFile 选片提示词
 	selectPromptFile = "watchSelect.md"
 	// selectToolName 选片结果的唯一提交通道

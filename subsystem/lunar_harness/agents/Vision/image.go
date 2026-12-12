@@ -35,7 +35,7 @@ func describeStaticImage(res resource.Resource, abs, question string) (string, e
 	// 视觉理解是看图取事实，显式关闭思考；空正文的重试由 ChatWithRetryOptions 统一负责，
 	// 这里不再叠加多轮换提示词的重发，避免同一张图被连续判失败。
 	text, err := agentbase.ChatWithRetryOptions(roleLabel, messages, nil, res.Handle,
-		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+		agentbase.ChatOptions{Agent: agentID})
 	if err != nil {
 		return "", err
 	}

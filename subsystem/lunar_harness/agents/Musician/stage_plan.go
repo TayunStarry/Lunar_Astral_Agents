@@ -36,10 +36,7 @@ func lyricLineTarget(duration float64) int {
 	if vocal < 20 {
 		vocal = 20
 	}
-	lines := int(math.Round(vocal / lyricSecondsPerLine))
-	if lines < minLyricLines {
-		lines = minLyricLines
-	}
+	lines := max(int(math.Round(vocal/lyricSecondsPerLine)), minLyricLines)
 	if lines > maxLyricLines {
 		lines = maxLyricLines
 	}
@@ -189,10 +186,7 @@ func splitSections(sections []songSection) [][]songSection {
 	if len(sections) == 0 {
 		return [][]songSection{defaultSections(defaultDuration)}
 	}
-	parts := lyricHalfSplit
-	if parts < 2 {
-		parts = 2
-	}
+	parts := max(lyricHalfSplit, 2)
 	total := sectionsLines(sections)
 	if total <= 0 {
 		return [][]songSection{sections}
@@ -228,9 +222,8 @@ func outlineRequest(instruction string, duration float64) string {
 	builder.WriteString("创作需求：\n")
 	builder.WriteString(strings.TrimSpace(instruction))
 	builder.WriteString("\n\n硬性约束：\n")
-	builder.WriteString(fmt.Sprintf("- 整曲时长 %d 秒（乐器模型硬上限 360 秒）。\n", int(duration)))
-	builder.WriteString(fmt.Sprintf("- sections 里演唱段的 lines 合计必须接近 %d 行（正负 6 行）：一行大约唱 %0.1f 秒，行数不足整曲会在一两分钟处自然收尾。\n",
-		lyricLineTarget(duration), lyricSecondsPerLine))
+	fmt.Fprintf(&builder, "- 整曲时长 %d 秒（乐器模型硬上限 360 秒）。\n", int(duration))
+	fmt.Fprintf(&builder, "- sections 里演唱段的 lines 合计必须接近 %d 行（正负 6 行）：一行大约唱 %0.1f 秒，行数不足整曲会在一两分钟处自然收尾。\n", lyricLineTarget(duration), lyricSecondsPerLine)
 	builder.WriteString("- 器乐段（intro / instrumental / outro）的 lines 写 0，不要占演唱行数。\n")
 	builder.WriteString("- 只输出一个 JSON 对象。")
 	return builder.String()
@@ -239,29 +232,29 @@ func outlineRequest(instruction string, duration float64) string {
 // lyricRequest 歌词书写的用户消息：需求 + 全曲曲式 + 本批要写的段 + 已写好的部分。
 func lyricRequest(instruction string, outline songOutline, batch []songSection, part, parts int) string {
 	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("创作需求： %s\n\n", strings.TrimSpace(instruction)))
-	builder.WriteString(fmt.Sprintf("曲名：%s｜风格：%s｜情绪：%s｜人声：%s\n",
-		strings.TrimSpace(outline.Title), strings.TrimSpace(outline.Style),
-		strings.TrimSpace(outline.Mood), strings.TrimSpace(outline.Vocal)))
+	fmt.Fprintf(&builder, "创作需求： %s\n\n", strings.TrimSpace(instruction))
+	fmt.Fprintf(&builder, "曲名：%s｜风格：%s｜情绪：%s｜人声：%s\n", strings.TrimSpace(outline.Title), strings.TrimSpace(outline.Style), strings.TrimSpace(outline.Mood), strings.TrimSpace(outline.Vocal))
 	if strings.TrimSpace(outline.Story) != "" {
-		builder.WriteString("故事线：" + strings.TrimSpace(outline.Story) + "\n")
+		builder.WriteString("故事线：")
+		builder.WriteString(strings.TrimSpace(outline.Story))
+		builder.WriteString("\n")
 	}
 	builder.WriteString("\n全曲曲式：\n")
 	for _, section := range outline.Sections {
 		label := section.Name
 		if section.Lines > 0 {
-			builder.WriteString(fmt.Sprintf("- [%s] %d 行：%s\n", label, section.Lines, section.Brief))
+			fmt.Fprintf(&builder, "- [%s] %d 行：%s\n", label, section.Lines, section.Brief)
 		} else {
-			builder.WriteString(fmt.Sprintf("- [%s]（器乐段，不写正文）\n", label))
+			fmt.Fprintf(&builder, "- [%s]（器乐段，不写正文）\n", label)
 		}
 	}
-	builder.WriteString(fmt.Sprintf("\n本次只写第 %d/%d 批：\n", part, parts))
+	fmt.Fprintf(&builder, "\n本次只写第 %d/%d 批：\n", part, parts)
 	for _, section := range batch {
 		if sectionLead(section.Name) > 0 {
-			builder.WriteString(fmt.Sprintf("- [%s]（只写标签行，不写正文）\n", section.Name))
+			fmt.Fprintf(&builder, "- [%s]（只写标签行，不写正文）\n", section.Name)
 			continue
 		}
-		builder.WriteString(fmt.Sprintf("- [%s] %d 行：%s\n", section.Name, section.Lines, section.Brief))
+		fmt.Fprintf(&builder, "- [%s] %d 行：%s\n", section.Name, section.Lines, section.Brief)
 	}
 	if part > 1 {
 		builder.WriteString("\n上面的歌词是已经写好的部分：延续同一叙事、同一押韵与人称，不要重复已写过的意象。\n")
@@ -273,9 +266,7 @@ func lyricRequest(instruction string, outline songOutline, batch []songSection, 
 // castRequest 人设设定的用户消息：需求 + 曲名风格 + 歌词全文。
 func castRequest(instruction string, outline songOutline, lyrics string) string {
 	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("创作需求： %s\n\n曲名：%s｜风格：%s｜情绪：%s\n",
-		strings.TrimSpace(instruction), strings.TrimSpace(outline.Title),
-		strings.TrimSpace(outline.Style), strings.TrimSpace(outline.Mood)))
+	fmt.Fprintf(&builder, "创作需求： %s\n\n曲名：%s｜风格：%s｜情绪：%s\n", strings.TrimSpace(instruction), strings.TrimSpace(outline.Title), strings.TrimSpace(outline.Style), strings.TrimSpace(outline.Mood))
 	builder.WriteString("\n歌词全文：\n")
 	builder.WriteString(lyrics)
 	builder.WriteString("\n只输出一个 JSON 对象，字段 cast 为角色数组。")
@@ -285,9 +276,7 @@ func castRequest(instruction string, outline songOutline, lyrics string) string 
 // shotRequest 分镜设计的用户消息：需求 + 曲名风格 + 人设 + 歌词（带行号）。
 func shotRequest(instruction string, outline songOutline, lyrics string, cast []CastMember) string {
 	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("创作需求： %s\n\n曲名：%s｜风格：%s｜情绪：%s\n",
-		strings.TrimSpace(instruction), strings.TrimSpace(outline.Title),
-		strings.TrimSpace(outline.Style), strings.TrimSpace(outline.Mood)))
+	fmt.Fprintf(&builder, "创作需求： %s\n\n曲名：%s｜风格：%s｜情绪：%s\n", strings.TrimSpace(instruction), strings.TrimSpace(outline.Title), strings.TrimSpace(outline.Style), strings.TrimSpace(outline.Mood))
 	if len(cast) > 0 {
 		builder.WriteString("\n全片人物设定：\n")
 		for _, member := range cast {
@@ -295,15 +284,14 @@ func shotRequest(instruction string, outline songOutline, lyrics string, cast []
 			if strings.TrimSpace(look) == "" {
 				look = "内置形象"
 			}
-			builder.WriteString(fmt.Sprintf("- %s（%s）：%s\n", member.Name, member.Role, look))
+			fmt.Fprintf(&builder, "- %s（%s）：%s\n", member.Name, member.Role, look)
 		}
 	}
-	builder.WriteString(fmt.Sprintf("\n歌词正文（按行号，共 %d 幅分镜需要锚点）：\n", shotTarget(outline.Duration)))
+	fmt.Fprintf(&builder, "\n歌词正文（按行号，共 %d 幅分镜需要锚点）：\n", shotTarget(outline.Duration))
 	lines, _ := parseLyrics(lyrics)
 	for _, line := range lines {
-		builder.WriteString(fmt.Sprintf("%d. %s\n", line.Index, line.Text))
+		fmt.Fprintf(&builder, "%d. %s\n", line.Index, line.Text)
 	}
-	builder.WriteString(fmt.Sprintf("\n只输出一个 JSON 对象，字段 shots 为 %d 幅分镜；line 必须落在 1-%d 的正文行号上并严格递增。",
-		shotTarget(outline.Duration), len(lines)))
+	fmt.Fprintf(&builder, "\n只输出一个 JSON 对象，字段 shots 为 %d 幅分镜；line 必须落在 1-%d 的正文行号上并严格递增。", shotTarget(outline.Duration), len(lines))
 	return builder.String()
 }

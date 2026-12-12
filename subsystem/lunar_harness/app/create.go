@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/agents/AudioAligner"
 	"LunarSubsystem/LunarHarness/agents/AudioTranscriber"
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
@@ -15,7 +16,6 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/agents/file/FileSupport"
-	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
@@ -343,8 +343,15 @@ func paintStoryImage(ctx context.Context, req Storyboard.PaintRequest) (Storyboa
 			direct.Prompt += " 修改要求：" + change
 		}
 	}
-	result, err := Painter.Perform(ctx, Painter.BuildInstruction(paintReq), reference, env,
-		Painter.Options{Silent: req.Silent, OutputFolder: req.OutputFolder, Direct: direct})
+	options := Painter.Options{Silent: req.Silent, OutputFolder: req.OutputFolder, Direct: direct}
+	var result Painter.Result
+	if req.Silent {
+		// 演绎链与音乐 MV：画面描述已在推理阶段定稿，绘制阶段连续直出，
+		// 不为每一镜再启动一轮画家推理，避免文本模型与绘图模型反复切换。
+		result, err = Painter.Render(ctx, *direct, env, options)
+	} else {
+		result, err = Painter.Perform(ctx, Painter.BuildInstruction(paintReq), reference, env, options)
+	}
 	if err != nil {
 		return Storyboard.PaintResult{Summary: result.Summary}, err
 	}
@@ -529,6 +536,8 @@ func GracefulShutdown(reason string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		// 控制台运行时状态缓存：界面已退出，刷新协程没有存在的意义
+		stopRuntimeStatusCache()
 		// 模型调用计量：先落盘再关子系统，后续关闭即便卡住也不会丢掉累计值
 		if err := logbuf.SaveModelStats(); err != nil {
 			logger.Warn("LunarHarness", "保存模型调用计量失败: %v", err)

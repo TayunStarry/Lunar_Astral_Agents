@@ -2,9 +2,31 @@ package console
 
 import (
 	"fmt"
-	tea "github.com/charmbracelet/bubbletea"
 	"strings"
+	"sync/atomic"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
+
+// logsRebuildMinInterval 日志屏内容重建的最小间隔。
+//
+// 绘图时原生进度条与采样日志每秒几十条，逐条重建意味着每帧都要把整屏日志
+// 重新折行、重排一次；重绘把输入处理挤掉，界面就表现为「按键没反应」。
+// 限制重建频率后每帧只做一次轻量判断，尾行由补刷唤醒落到屏幕上。
+const logsRebuildMinInterval = 80 * time.Millisecond
+
+var logsRefreshPending atomic.Bool
+
+// scheduleLogsRefresh 排一次延迟唤醒，确保被节流掉的尾行最终会刷新出来。
+func scheduleLogsRefresh() {
+	if logsRefreshPending.CompareAndSwap(false, true) {
+		time.AfterFunc(logsRebuildMinInterval, func() {
+			logsRefreshPending.Store(false)
+			wakeTUI()
+		})
+	}
+}
 
 // logsState 日志视图状态（多个日志屏共用同一结构）
 //
@@ -18,6 +40,7 @@ type logsState struct {
 	lastSeq uint64 // 上次构建时的日志追加版本号（不能用条数：环形缓冲满后长度不变）
 	lastW   int    // 上次构建时的折行宽度
 	cache   []string
+	builtAt time.Time // 上次重建时间（节流用）
 	// renderLine 单行渲染器（nil=按级别/来源着色；绘图引擎屏注入专用排版）
 	renderLine func(LogLine) string
 }
@@ -35,6 +58,7 @@ func (s *logsState) reset() {
 	s.lastSeq = 0
 	s.lastW = 0
 	s.lines = 0
+	s.builtAt = time.Time{}
 }
 
 // render 单行渲染：优先使用注入的专用渲染器
@@ -53,6 +77,11 @@ func (s *logsState) content(width int) []string {
 	if s.cache != nil && version == s.lastSeq && width == s.lastW {
 		return s.cache
 	}
+	if s.cache != nil && width == s.lastW && time.Since(s.builtAt) < logsRebuildMinInterval {
+		// 高频追加：这一帧先沿用上一份内容，避免每帧整屏重排把按键处理饿死。
+		scheduleLogsRefresh()
+		return s.cache
+	}
 	if width < 8 {
 		width = 8
 	}
@@ -63,6 +92,7 @@ func (s *logsState) content(width int) []string {
 	s.cache = lines
 	s.lastSeq = version
 	s.lastW = width
+	s.builtAt = time.Now()
 	s.lines = len(lines)
 	return s.cache
 }

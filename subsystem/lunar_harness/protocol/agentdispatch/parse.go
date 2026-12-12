@@ -62,13 +62,39 @@ func Parse(args map[string]any) (Call, error) {
 		call.Handle = handles
 	}
 	if raw, exists := args[FieldDetails]; exists && raw != nil {
-		details, ok := raw.(bool)
+		details, ok := parseFlag(raw)
 		if !ok {
 			return Call{}, ErrDetailsType
 		}
 		call.Details = details
 	}
 	return call, nil
+}
+
+// parseFlag 解析布尔开关。
+//
+// 模型偶尔把 false 写成字符串 "False"：这种参数风格漂移不该让整次请求被判
+// 格式错误，否则人格会以为任务没传出去，再发起一次同样的创作。
+func parseFlag(raw any) (bool, bool) {
+	switch value := raw.(type) {
+	case bool:
+		return value, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(value)) {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		}
+	case float64:
+		if value == 0 {
+			return false, true
+		}
+		if value == 1 {
+			return true, true
+		}
+	}
+	return false, false
 }
 
 // Schema 构造统一输入的函数参数 schema。

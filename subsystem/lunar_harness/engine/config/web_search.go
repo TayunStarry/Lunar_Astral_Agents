@@ -15,8 +15,6 @@ var (
 	WebSearchMaxPages = 6
 	// WebSearchMaxResults 结果页解析的检索结果条数
 	WebSearchMaxResults = 15
-	// WebSearchSummaryMaxChars 统一摘要硬切断字符数
-	WebSearchSummaryMaxChars = 4096
 	// WebSearchMaxRunSeconds 单次检索总时长软上限（秒）
 	WebSearchMaxRunSeconds = 420
 	// WebSearchCacheEnabled 近期访问标记开关（nil=默认开启）

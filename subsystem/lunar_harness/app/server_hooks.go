@@ -16,6 +16,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
 	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/chain/persona"
+	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/persistence/httpapi"
 	"LunarSubsystem/LunarHarness/server"
@@ -189,28 +190,107 @@ var agentEnvelopeTypes = map[string]bool{
 	mediaobject.EnvelopeInputAudio:    true,
 }
 
+// agentPlainContentTypes 不承载媒体、可以直接透传给模板的内容类型。
+// 除此之外的未知类型一律报错：宁可让调用方看到 400，也不让图片在无人察觉时消失。
+var agentPlainContentTypes = map[string]bool{
+	"text":    true,
+	"refusal": true,
+}
+
 // prepareAgentMessages 把外部推理请求里的多模态内容送进统一信封链路。
 //
 // 纯文本/工具消息原样返回，避免无谓的 JSON 重编码丢失调用方字段；
 // 只有出现媒体内容项时才解析为 PostMessage 并做「校验 → 落盘 → 清洗」。
 // 结构非法时直接报错：无法判断是否含媒体就放行，等于让请求绕过信封协议。
+//
+// 第三方只会按自家习惯发图（OpenAI 的 image_url、Responses 的 input_image、
+// Anthropic 的 image.source），因此入站先做一次形态折算（见 agent_envelope_compat.go），
+// 折算结果仍由同一套信封校验把关。媒体没能进来时这里直接报错：HTTP 调用方看不到
+// TUI 日志，静默丢图只会让它对着看不见的画面继续对话。
 func prepareAgentMessages(raw json.RawMessage) (json.RawMessage, error) {
-	hasMedia, err := hasAgentEnvelopeContent(raw)
+	logger.Info("SelenodeAPI", "外部消息内容片段: %s", describeContentParts(raw))
+	normalized, err := normalizeOpenAIImageParts(raw)
+	if err != nil {
+		return nil, err
+	}
+	hasMedia, err := hasAgentEnvelopeContent(normalized)
 	if err != nil {
 		return nil, err
 	}
 	if !hasMedia {
-		return raw, nil
+		return normalized, nil
 	}
 	var messages []persona.PostMessage
-	if err := json.Unmarshal(raw, &messages); err != nil {
+	if err := json.Unmarshal(normalized, &messages); err != nil {
 		return nil, fmt.Errorf("messages 解析失败: %v", err)
 	}
-	converted, err := json.Marshal(persona.ResourcesConversionHandle(messages))
+	converted, dropped := persona.ResourcesConversionHandleWithReport(messages)
+	if len(dropped) > 0 {
+		return nil, fmt.Errorf("媒体信封未被接收: %s", strings.Join(dropped, "；"))
+	}
+	encoded, err := json.Marshal(converted)
 	if err != nil {
 		return nil, fmt.Errorf("messages 清洗失败: %v", err)
 	}
-	return converted, nil
+	return encoded, nil
+}
+
+// describeContentParts 统计每条消息的内容项类型，供接入排查确认「图到底有没有进来」。
+//
+// 只做统计不做校验：形态判定由 normalizeOpenAIImageParts 与 hasAgentEnvelopeContent 负责。
+func describeContentParts(raw json.RawMessage) string {
+	var messages []struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &messages); err != nil {
+		return "messages 不是对象数组"
+	}
+	counts := make(map[string]int)
+	seen := make(map[string]bool)
+	order := make([]string, 0, len(messages))
+	record := func(kind string) {
+		if !seen[kind] {
+			seen[kind] = true
+			order = append(order, kind)
+		}
+		counts[kind]++
+	}
+	for _, message := range messages {
+		trimmed := bytes.TrimSpace(message.Content)
+		if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+			continue
+		}
+		if trimmed[0] == '"' {
+			record("text")
+			continue
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			continue
+		}
+		for _, item := range items {
+			var part struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(item, &part); err != nil {
+				continue
+			}
+			kind := strings.TrimSpace(part.Type)
+			if kind == "" {
+				kind = "?"
+			}
+			record(kind)
+		}
+	}
+	if len(order) == 0 {
+		return "无内容片段"
+	}
+	parts := make([]string, 0, len(order))
+	for _, kind := range order {
+		parts = append(parts, fmt.Sprintf("%s×%d", kind, counts[kind]))
+	}
+	return strings.Join(parts, " ")
 }
 
 // hasAgentEnvelopeContent 判断消息数组里是否含媒体内容项。
@@ -270,6 +350,13 @@ func messageHasEnvelope(content json.RawMessage) (bool, error) {
 		if agentEnvelopeTypes[item.Type] {
 			return true, nil
 		}
+		if agentPlainContentTypes[item.Type] {
+			continue
+		}
+		if strings.TrimSpace(item.Type) == "" {
+			return false, fmt.Errorf("第 %d 项缺少 type", index+1)
+		}
+		return false, fmt.Errorf("第 %d 项 type=%q 不是可接收的内容类型（文本用 text，图片用 image_url / input_image / image，或使用媒体信封类型）", index+1, item.Type)
 	}
 	return false, nil
 }

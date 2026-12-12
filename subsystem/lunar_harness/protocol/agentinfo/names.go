@@ -49,7 +49,7 @@ const (
 	NameDialogue = "月华人格"
 	// NameCrystal 琉璃人格
 	NameCrystal = "琉璃人格"
-	// NameMemoryOrganizer 记忆整理（相似条目归类 / 超长精简与拆分）
+	// NameMemoryOrganizer 记忆整理（合并压缩 / 超长有损压缩 / 低价值条目丢弃 / 轮转摘要）
 	NameMemoryOrganizer = "记忆整理"
 	// NameDesktopOperator 桌面操作
 	NameDesktopOperator = "桌面操作"

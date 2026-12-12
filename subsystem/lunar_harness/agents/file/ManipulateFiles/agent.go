@@ -24,8 +24,6 @@ func Run(ctx context.Context, req Request) (Result, error) {
 		Tools:        tools,
 		Handler:      handler,
 		MaxRounds:    maxRounds,
-		// 纯工具执行，显式关闭思考。
-		DisableThinking: true,
 	})
 	result := Result{
 		Summary:  strings.TrimSpace(summary),

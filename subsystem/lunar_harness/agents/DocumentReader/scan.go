@@ -53,9 +53,6 @@ func scanAnswer(ctx context.Context, doc *docContext, handle, request string) (s
 
 // shouldScan 判断本次文件是否值得走轻量扫描通道
 func shouldScan(doc *docContext) bool {
-	if config.DocumentScanSwap != nil && !*config.DocumentScanSwap {
-		return false
-	}
 	if strings.TrimSpace(config.DocumentScanModel) == "" {
 		return false
 	}
@@ -131,11 +128,10 @@ func scanOne(ctx context.Context, doc *docContext, plan scanPlan, span chunkSpan
 			{Role: "system", Content: system},
 			{Role: "user", Content: user},
 		}, nil, agentbase.ChatOptions{
+			Agent:       agentID,
 			Model:       config.DocumentScanModel,
 			Temperature: &temperature,
 			HoldLease:   true,
-			// 文献扫描是阅读与提取，显式关闭思考。
-			Extra: agentbase.NoThinkingExtra(),
 		})
 	if err != nil {
 		return scanNote{}, err

@@ -18,19 +18,21 @@ func AttitudeSentence(userName string) string {
 
 // attitudeSentenceFor 把态度标签映射成一句评价。
 //
+// 真实用户统一用「他/她」，不再使用第三人称的「这个用户」；
+// 人格之间不渲染态度行，调用方无需为对方另造称谓。
 // 未知标签返回空串：宁可省略一行，也不写出与态度不符的评价。
 func attitudeSentenceFor(label string) string {
 	switch label {
 	case attitudeLabelStrongPositive:
-		return "很喜欢这个用户"
+		return "很喜欢他/她"
 	case attitudeLabelPositive:
-		return "喜欢这个用户"
+		return "喜欢他/她"
 	case attitudeLabelNeutral:
-		return "不反感这个用户"
+		return "不反感他/她"
 	case attitudeLabelNegative:
-		return "不太喜欢这个用户"
+		return "不太喜欢他/她"
 	case attitudeLabelStrongNegative:
-		return "讨厌这个用户"
+		return "讨厌他/她"
 	default:
 		return ""
 	}

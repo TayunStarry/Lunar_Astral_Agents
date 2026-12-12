@@ -8,6 +8,7 @@ package Watch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -88,37 +89,111 @@ func Run(ctx context.Context, instruction string) (Result, error) {
 		return Result{}, fmt.Errorf("打开 B 站窗口失败: %w", err)
 	}
 
-	// 2. 选片：热门候选交给轻量模型挑一条。
-	candidates, err := bilibili.Popular(autoWatchCandidates)
-	if err != nil {
-		return Result{}, fmt.Errorf("读取 B 站热门失败: %w", err)
-	}
-	choice, reason, err := selectVideo(ctx, candidates, instruction)
+	// 2. 候选：有具体条件时按条件检索，检索不可用时退回热门。
+	candidates, err := watchCandidates(instruction)
 	if err != nil {
 		return Result{}, err
 	}
 
-	// 3. 看一段：视觉理解随机看这一分钟，并把观感写回视频页 @V 的解析文本。
-	impression, segment, err := WatchSegment(ctx, choice.Bvid)
-	if err != nil {
-		return Result{}, err
-	}
-	handle, err := storeVideoSummary(choice.Bvid, choice.Title, impression)
-	if err != nil {
-		logger.Warn(Module, "登记视频页句柄失败（观感仍随工具结果返回）: %v", err)
-	}
+	// 3. 选片 + 试播：会员 / 付费 / 地区限制的片子拿不到播放地址时，
+	//    换下一条候选再选，而不是让整次观影失败。
+	tried := make(map[string]bool, autoWatchAttempts)
+	var playbackErr error
+	for attempt := 0; attempt < autoWatchAttempts; attempt++ {
+		pool := withoutVideos(candidates, tried)
+		if len(pool) == 0 {
+			break
+		}
+		choice, reason, err := selectVideo(ctx, pool, instruction)
+		if err != nil {
+			return Result{}, err
+		}
+		impression, segment, err := WatchSegment(ctx, choice.Bvid)
+		if err != nil {
+			if errors.Is(err, bilibili.ErrPlayURLUnavailable) && attempt+1 < autoWatchAttempts {
+				tried[choice.Bvid] = true
+				logger.Warn(Module, "《%s》拿不到播放地址，换下一条候选: %v", choice.Title, err)
+				continue
+			}
+			playbackErr = err
+			break
+		}
+		handle, err := storeVideoSummary(choice.Bvid, choice.Title, impression)
+		if err != nil {
+			logger.Warn(Module, "登记视频页句柄失败（观感仍随工具结果返回）: %v", err)
+		}
 
-	result := Result{
-		Title:      choice.Title,
-		Bvid:       choice.Bvid,
-		Link:       videoLink(choice.Bvid),
-		Handle:     handle,
-		Segment:    segment,
-		Impression: impression,
+		result := Result{
+			Title:      choice.Title,
+			Bvid:       choice.Bvid,
+			Link:       videoLink(choice.Bvid),
+			Handle:     handle,
+			Segment:    segment,
+			Impression: impression,
+		}
+		logger.Info(Module, "观看《%s》%s–%s（%s）", choice.Title,
+			multimodal.FormatSeconds(segment.Start), multimodal.FormatSeconds(segment.End), reason)
+		return result, nil
 	}
-	logger.Info(Module, "观看《%s》%s–%s（%s）", choice.Title,
-		multimodal.FormatSeconds(segment.Start), multimodal.FormatSeconds(segment.End), reason)
-	return result, nil
+	if playbackErr != nil {
+		return Result{}, playbackErr
+	}
+	return Result{}, fmt.Errorf("候选视频都拿不到播放地址")
+}
+
+// watchCandidates 按观影条件准备候选：条件能提炼出检索词时先检索，
+// 检索失败或没有结果时退回热门列表。
+func watchCandidates(instruction string) ([]bilibili.VideoBrief, error) {
+	keyword := watchSearchKeyword(instruction)
+	if keyword != "" {
+		items, err := bilibili.SearchVideos(keyword, autoWatchCandidates)
+		if err == nil && len(items) > 0 {
+			logger.Info(Module, "按「%s」检索到 %d 条候选", keyword, len(items))
+			return items, nil
+		}
+		if err != nil {
+			logger.Warn(Module, "按「%s」检索失败，退回热门候选: %v", keyword, err)
+		}
+	}
+	return bilibili.Popular(autoWatchCandidates)
+}
+
+// watchSearchKeyword 从观影条件里提炼检索词：
+// 取第一个分句，去掉「找一段 / 想看 / 帮我」这类指令性前缀。
+func watchSearchKeyword(instruction string) string {
+	text := strings.TrimSpace(instruction)
+	if text == "" {
+		return ""
+	}
+	if i := strings.IndexAny(text, "，,。；;！!？?\n"); i >= 0 {
+		text = text[:i]
+	}
+	// 长前缀排在短前缀前面，避免「找」先把「找一段」吃掉。
+	prefixes := []string{
+		"帮我", "给我", "麻烦",
+		"想看看", "想看", "要看看", "要看",
+		"找一段", "找一个", "找一部", "找点", "找",
+		"看一段", "看看", "来一段", "来点",
+	}
+	for _, prefix := range prefixes {
+		text = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(text), prefix))
+	}
+	switch text {
+	case "随便", "都行", "随便看看", "随便看看都行":
+		return ""
+	}
+	return text
+}
+
+// withoutVideos 返回还没有试过的候选。
+func withoutVideos(candidates []bilibili.VideoBrief, skip map[string]bool) []bilibili.VideoBrief {
+	out := make([]bilibili.VideoBrief, 0, len(candidates))
+	for _, item := range candidates {
+		if !skip[item.Bvid] {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // videoLink 视频固定地址。

@@ -358,9 +358,11 @@ func advancePlanning(ctx context.Context, taskID string) {
 	commitSnapshotLocked(state)
 }
 
-// advancePainting 逐镜合成：同一镜先合成画面，再合成语音，各占一个原子步骤。
+// advancePainting 分镜合成：先把全部画面画完，再统一配音。
 //
-// 画面完成前不进入配音；画面已就绪而配音未完成时只补配音，不重画。
+// 画面与语音是两类模型：逐镜交替绘制与配音会让引擎在绘图模型和语音模型之间
+// 反复装载。这里按模型分两段执行——全部画面连续画完，再连续配音，
+// 每次只切换一次模型。已完成的步骤直接跳过，失败镜不阻塞其余镜头。
 func advancePainting(ctx context.Context, taskID string) {
 	taskMu.Lock()
 	state, ok := tasks[taskID]
@@ -369,26 +371,41 @@ func advancePainting(ctx context.Context, taskID string) {
 		return
 	}
 	total := len(state.plan.Shots)
-	if state.nextShot >= total {
-		state.stage = stageWriting
-		applyEventLocked(state, ProgressEvent{
-			Status:   statusWriting,
-			Stage:    "正在把分镜与配音拼接成幻灯片",
-			Progress: 90,
-			Event:    eventWriting,
-			Shots:    cloneShots(state.shots),
-		})
-		commitLocked(state)
-		return
+	if len(state.shots) < total {
+		total = len(state.shots)
 	}
-	index := state.nextShot
-	needPaint := index >= len(state.shots) || state.shots[index].Status != shotPainted
-	taskMu.Unlock()
-	if needPaint {
+	// 第一段：所有镜头依次出图。
+	for index := 0; index < total; index++ {
+		status := state.shots[index].Status
+		if status == shotPainted || status == shotFailed {
+			continue
+		}
+		state.nextShot = index
+		taskMu.Unlock()
 		advancePaintShot(ctx, taskID)
 		return
 	}
-	advanceVoiceShot(ctx, taskID)
+	// 第二段：画面全部就绪后统一配音。
+	for index := 0; index < total; index++ {
+		status := state.shots[index].VoiceStatus
+		if status == voiceReady || status == voiceFailed {
+			continue
+		}
+		state.nextShot = index
+		taskMu.Unlock()
+		advanceVoiceShot(ctx, taskID)
+		return
+	}
+	state.nextShot = total
+	state.stage = stageWriting
+	applyEventLocked(state, ProgressEvent{
+		Status:   statusWriting,
+		Stage:    "正在把分镜与配音拼接成幻灯片",
+		Progress: 90,
+		Event:    eventWriting,
+		Shots:    cloneShots(state.shots),
+	})
+	commitLocked(state)
 }
 
 // advancePaintShot 绘制当前镜的画面；成功后由下一步为它配音。

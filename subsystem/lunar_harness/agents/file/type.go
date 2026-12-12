@@ -47,7 +47,4 @@ type Request struct {
 	MaxRounds int
 	// Timeout 单次模型调用超时；<=0 时使用默认值。
 	Timeout time.Duration
-	// DisableThinking 是否显式关闭思考：文件操作、文件操纵、归档操纵、
-	// 代码执行、内容回滚等纯工具执行为 true；故事编写等文案任务保持默认（不关闭）。
-	DisableThinking bool
 }

@@ -101,16 +101,18 @@ func Shutdown(srv *http.Server) {
 	}
 }
 
-// corsMiddleware CORS 中间件（跨源预检直接放行，其余请求在响应后补齐头）
+// corsMiddleware CORS 中间件（跨源预检直接放行）。
+//
+// 头必须在调用处理器之前写好：/agent/chat/completions 的流式响应一旦开始写
+// body，响应头就固定了，事后再 Set 不会出现在客户端（跨源前端会直接拒收 SSE）。
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeCORSHeaders(w)
 		if r.Method == http.MethodOptions {
-			writeCORSHeaders(w)
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 		next.ServeHTTP(w, r)
-		writeCORSHeaders(w)
 	})
 }
 

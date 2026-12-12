@@ -86,13 +86,10 @@ func (s *session) stream(ctx context.Context, messages []baseMessage, tools []ag
 		timeout = 5 * time.Minute
 	}
 	return agentbase.StreamWithRetry(ctx, agentbase.StreamRequest{
-		Agent:    agentID,
-		Role:     roleLabel,
-		Messages: messages,
-		Tools:    tools,
-		Extra: map[string]any{
-			"chat_template_kwargs": map[string]any{"reasoning_strength": "low"},
-		},
+		Agent:       agentID,
+		Role:        roleLabel,
+		Messages:    messages,
+		Tools:       tools,
 		Headers:     map[string]string{"X-Lunar-Role": roleLabel},
 		InsecureTLS: true,
 		Timeout:     timeout,

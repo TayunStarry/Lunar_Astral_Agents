@@ -92,7 +92,7 @@ func watchSlice(system string, res resource.Resource, label string, slice multim
 	}
 	return agentbase.ChatWithRetryOptions(roleLabel, messages, nil, fmt.Sprintf("%s 第 %d/%d 片", label, index, total),
 		// 视觉理解是看画面取事实，显式关闭思考。
-		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+		agentbase.ChatOptions{Agent: agentID})
 }
 
 // dropEmptyTextParts 丢掉内容为空的文本片段（例如没抽到语音的切片），
@@ -120,7 +120,7 @@ func watchQuestion(system string, res resource.Resource, question string) (strin
 	}
 	return agentbase.ChatWithRetryOptions(roleLabel, messages, nil, "影像定向提问",
 		// 视觉理解是看画面取事实，显式关闭思考。
-		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+		agentbase.ChatOptions{Agent: agentID})
 }
 
 // mergeImpressions 把多片观看感受合成为一段整体感受
@@ -132,7 +132,7 @@ func mergeImpressions(system string, total int, concatenated string) (string, er
 		{Role: "user", Content: task},
 	}, nil, "整体感受",
 		// 视觉理解是看画面取事实，显式关闭思考。
-		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+		agentbase.ChatOptions{Agent: agentID})
 	if err != nil {
 		return "", err
 	}

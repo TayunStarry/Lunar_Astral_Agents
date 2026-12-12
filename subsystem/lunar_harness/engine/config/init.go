@@ -52,29 +52,22 @@ type ModelConfig struct {
 	// 仅由搜索能力（agents/Search → 网页抓取执行体 executors/WebCrawler）消费，与其余配置节统一在此解析，
 	// 智能体侧只读取解析后的全局值，不再自行读取 config/general.yaml。
 	WebSearch struct {
-		MaxPages        int   `json:"max_pages"`               // 页面条目总数：首页恒占 1 条，其余为同时打开的详情页
-		MaxResults      int   `json:"max_results"`             // 结果页解析的检索结果条数
-		SummaryMaxChars int   `json:"summary_max_chars"`       // 统一摘要硬切断字符数
-		MaxRunSeconds   int   `json:"max_run_seconds"`         // 单次检索总时长软上限（秒）
-		CacheEnabled    *bool `json:"cache_enabled,omitempty"` // 近期访问标记开关（未配置默认开启）
-		CacheTTLDays    int   `json:"cache_ttl_days"`          // 近期访问标记的有效期（天）
-		TextTotalChars  int   `json:"text_total_chars"`        // 全部页面正文的总提取硬上限（由所有页面均分）
-		ScrollSettleMS  int   `json:"scroll_settle_ms"`        // 每次滚动后的等待毫秒数
-		ScrollMaxSteps  int   `json:"scroll_max_steps"`        // 单页滚动步数上限
+		MaxPages       int   `json:"max_pages"`               // 页面条目总数：首页恒占 1 条，其余为同时打开的详情页
+		MaxResults     int   `json:"max_results"`             // 结果页解析的检索结果条数
+		MaxRunSeconds  int   `json:"max_run_seconds"`         // 单次检索总时长软上限（秒）
+		CacheEnabled   *bool `json:"cache_enabled,omitempty"` // 近期访问标记开关（未配置默认开启）
+		CacheTTLDays   int   `json:"cache_ttl_days"`          // 近期访问标记的有效期（天）
+		TextTotalChars int   `json:"text_total_chars"`        // 全部页面正文的总提取硬上限（由所有页面均分）
+		ScrollSettleMS int   `json:"scroll_settle_ms"`        // 每次滚动后的等待毫秒数
+		ScrollMaxSteps int   `json:"scroll_max_steps"`        // 单页滚动步数上限
 	} `json:"web_search"`
 	// 文献解析智能体（document_reader）：大文件轻量扫描通道。
 	// 主模型只产出扫描计划，轻量模型逐片做定向/通用摘要，主模型再归并并按需回读原文。
 	DocumentReader struct {
-		SwapModel      *bool `json:"swap_model,omitempty"` // 是否卸载主模型、加载轻量模型（未配置默认开启）
-		ScanThreshold  int   `json:"scan_threshold"`       // 启用轻量扫描的字符阈值
-		ScanMaxChunks  int   `json:"scan_max_chunks"`      // 单次扫描最多处理的片数
-		ScanChunkRunes int   `json:"scan_chunk_runes"`     // 扫描单片字符上限
+		ScanThreshold  int `json:"scan_threshold"`   // 启用轻量扫描的字符阈值
+		ScanMaxChunks  int `json:"scan_max_chunks"`  // 单次扫描最多处理的片数
+		ScanChunkRunes int `json:"scan_chunk_runes"` // 扫描单片字符上限
 	} `json:"document_reader"`
-	// 记忆库不再有独立的模型路由：嵌入与多模态模型统一复用 agent 分组
-	// 月华语音合成的引擎、模型路径与效果默认值都在 models.yaml 的
-	// speech_generation 用途条目里，这里不再保留全局 TTS 配置。
-	// Gitee Release 发布通道不出现在 general.yaml，也不由主程序读取：
-	// 更新器读 local_data/config/updater.yaml，发布器读 publisher.yaml（含令牌，已 gitignore）。
 }
 
 // init 加载配置文件
@@ -175,9 +168,6 @@ func applyConfig(parameter *ModelConfig) {
 	if parameter.WebSearch.MaxResults > 0 {
 		WebSearchMaxResults = parameter.WebSearch.MaxResults
 	}
-	if parameter.WebSearch.SummaryMaxChars > 0 {
-		WebSearchSummaryMaxChars = parameter.WebSearch.SummaryMaxChars
-	}
 	if parameter.WebSearch.MaxRunSeconds > 0 {
 		WebSearchMaxRunSeconds = parameter.WebSearch.MaxRunSeconds
 	}
@@ -194,11 +184,7 @@ func applyConfig(parameter *ModelConfig) {
 		WebSearchScrollMaxSteps = parameter.WebSearch.ScrollMaxSteps
 	}
 	// ==== 文献解析智能体（document_reader） ====
-	// 轻量扫描模型固定为 light_reasoning，不开放配置。
-	if v := parameter.DocumentReader.SwapModel; v != nil {
-		b := *v
-		DocumentScanSwap = &b
-	}
+	// 轻量扫描模型固定为 light_reasoning，不开放配置；模型切换由统一引擎的同槽位轮换自动完成。
 	if parameter.DocumentReader.ScanThreshold > 0 {
 		DocumentScanThreshold = parameter.DocumentReader.ScanThreshold
 	}

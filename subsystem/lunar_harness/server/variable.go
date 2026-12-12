@@ -8,9 +8,8 @@ import (
 	media "LunarSubsystem/LunarHarness/engine/media/httpapi"
 	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
 	file "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
-	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
-	selenodeapi "LunarSubsystem/SelenodeRuntime/httpapi"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
+	"LunarSubsystem/SelenodeRuntime/endpoints"
 )
 
 // LibraryChannel 资源库前端接入的 WebSocket 频道名（与 app 层 libraryTerminalChannel 一致）。
@@ -34,8 +33,11 @@ var OpenDesktopWindowFunc func(id string) error
 // CloseDesktopWindowFunc 关闭前端桌面窗口的注入钩子。
 var CloseDesktopWindowFunc func(id string) error
 
-// SystemEndpoints 统一路由注册表
-var SystemEndpoints = []SystemEndpoint{
+// systemEndpoints 宿主自有端点（自述 / 窗口 / 消息 / 资源 / 数据库 / 截图 / 代理 / 工具包）。
+//
+// 推理引擎的端点不在这里：它们由 SelenodeRuntime 的 endpoints.Routes 提供，
+// 宿主只引用、不实现。本字面量仍由端点自述文档生成器解析（-var systemEndpoints）。
+var systemEndpoints = []SystemEndpoint{
 	// ==================== 宿主平台（自述 / 窗口） ====================
 	{Path: "/api-docs", Handler: docsHandler, Method: "GET", Description: "服务自述文档"},
 	{Path: "/window/open", Handler: WindowOpenHandler, Method: "POST", Description: "打开前端窗口（id: chat/crystal/library/memory/database/float）"},
@@ -46,17 +48,16 @@ var SystemEndpoints = []SystemEndpoint{
 
 	// ==================== 消息队列 ====================
 	{Path: "/write/message", Handler: messageBatchHandler, Method: "POST", Description: "消息写入队列（文本/六类内容信封数组）"},
-	{Path: "/chat/history", Handler: file.ChatHistoryHandler, Method: "GET", Description: "聊天历史增量拉取（since 为客户端本地最新时间戳，只返回不早于它的记录，最多 limit 条）"},
+	{Path: "/chat/history", Handler: file.ChatHistoryHandler, Method: "GET", Description: "聊天历史游标拉取（since 为客户端本地最新时间戳，只返回不早于它的记录；before 为向上翻页游标，只返回严格早于它的记录；两者互斥，最多 limit 条）"},
 	{Path: "/media/video-platform-hosts", Handler: mediaPlatformHostsHandler, Method: "GET", Description: "共享视频平台域名表（前端抽取 webpage 信封时声明 web_video 的唯一来源）"},
 
 	// ==================== 应用与资源 ====================
-	// 文档生成器只解析字面量路径，此处与 AssetsIconPrefix 保持一致
 	{Path: "/assets/icon/", Handler: AssetIconHandler, Method: "GET", Description: "内嵌图标资源（群成员默认头像，与窗口图标同源）"},
 	{Path: "/favicon.ico", Handler: FaviconHandler, Method: "GET", Description: "站点默认图标（月华；兜住浏览器对根路径的自动请求）"},
 	{Path: "/avatar/defaults", Handler: image.AvatarDefaultsHandler, Method: "GET", Description: "头像绘制默认正/负面提示词（读取 prompts/avatarPortrait.md）"},
 	{Path: "/avatar/users", Handler: file.UserAvatarsHandler, Method: "ANY", Description: "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）"},
 	{Path: "/user/profile", Handler: file.UserProfileHandler, Method: "ANY", Description: "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）"},
-	{Path: "/background", Handler: file.RandomBackgroundHandler, Method: "GET", Description: "随机背景图片（内嵌 assets/background 图库）"},
+	{Path: "/background", Handler: file.RandomBackgroundHandler, Method: "GET", Description: "随机背景图片（内嵌 frontend/background 图库）"},
 	{Path: "/load/application", Handler: ltpxhost.LoadApplicationHandler, Method: "POST", Description: "加载应用"},
 
 	// ==================== 文件操作 ====================
@@ -121,29 +122,8 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/convert/list", Handler: media.ListImagesHandler, Method: "POST", Description: "列出文件夹中的图片文件"},
 	{Path: "/gguf/metadata", Handler: media.GGUFMetadataHandler, Method: "POST", Description: "GGUF模型元数据解析"},
 
-	// ==================== 模型服务 ====================
-	{Path: "/agent/chat/completions", Handler: selenodeapi.ChatHandler, Method: "POST", Description: "外部多模态推理（非流式；模型名固定 primary_reasoning；直驱引擎，不排队、不受 Tick 约束）"},
-	{Path: "/agent/embeddings", Handler: selenodeapi.EmbeddingHandler, Method: "POST", Description: "外部文本嵌入（非流式；模型名固定 text_embedding）"},
-	{Path: "/agent/models", Handler: selenodeapi.ModelsHandler, Method: "GET", Description: "统一推理引擎模型清单与槽位状态"},
-	{Path: "/agent/models/load", Handler: selenodeapi.ModelActionHandler, Method: "POST", Description: "显式加载模型（body: model）"},
-	{Path: "/agent/models/unload", Handler: selenodeapi.ModelActionHandler, Method: "POST", Description: "显式卸载模型（body: model）"},
-	{Path: "/agent/status", Handler: selenodeapi.StatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
-	{Path: "/agent/audio/transcriptions", Handler: selenodeapi.TranscriptionsHandler, Method: "POST", Description: "语音转写（JSON：audio_b64/format/model）"},
-	{Path: "/agent/audio/alignments", Handler: selenodeapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
-	{Path: "/agent/audio/separations", Handler: selenodeapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
-	{Path: "/agent/images/generations", Handler: selenodeapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
-	{Path: "/agent/music/generations", Handler: selenodeapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）"},
-
 	// ==================== 代理请求 ====================
 	{Path: "/proxy", Handler: proxyHandler, Method: "POST", Description: "代理访问服务"},
-
-	// ==================== 语音播报（Broadcaster 统一链路） ====================
-	{Path: "/broadcaster/synthesize", Handler: broadcaster.SynthesizeHandler, Method: "POST", Description: "语音合成统一入口（engine 参数选引擎 Qwen/QwenDesign/OmniVoice；参考音频可用 ref_audio_data 内联 base64 直接注入引擎，相同内容按哈希缓存）"},
-	{Path: "/broadcaster/status", Handler: broadcaster.StatusHandler, Method: "GET", Description: "播报引擎槽位观测（在位引擎/状态机/切换次数；零副作用）"},
-	{Path: "/broadcaster/activate", Handler: broadcaster.ActivateHandler, Method: "POST", Description: "显式激活播报引擎（预加载/切换槽位，body: engine）"},
-	{Path: "/broadcaster/release", Handler: broadcaster.ReleaseHandler, Method: "POST", Description: "显式卸载在位播报引擎（幂等）"},
-	{Path: "/broadcaster/capabilities", Handler: broadcaster.CapabilitiesHandler, Method: "GET", Description: "播报引擎能力矩阵（各引擎参数支持范围与专属端点声明）"},
-	{Path: "/broadcaster/omnivoice/languages", Handler: broadcaster.OmniVoiceLanguagesHandler, Method: "GET", Description: "OmniVoice 支持的语言列表（自动激活 OmniVoice 槽位）"},
 
 	// ==================== LTPX 工具包调度 ====================
 	{Path: "/ltpx/tools", Handler: ltpxhost.LTPRemoteToolsHandler, Method: "GET", Description: "拉取工具链（动态扫描包 AtoA 能力）"},
@@ -152,6 +132,27 @@ var SystemEndpoints = []SystemEndpoint{
 	{Path: "/mini-ltp-agent.js", Handler: ltpxhost.MiniLTPAgentHandler, Method: "GET", Description: "通用页面操作智能体脚本（Mini-LTP）"},
 	{Path: "/shared-input.js", Handler: ltpxhost.SharedInputHandler, Method: "GET", Description: "统一键鼠操作共享模块"},
 	{Path: "/self-ltp-agent.js", Handler: ltpxhost.SelfLTPAgentHandler, Method: "GET", Description: "自主页面操作智能体脚本（Self-LTP）"},
+}
+
+// SystemEndpoints 统一路由注册表 = 宿主自有端点 + 推理引擎端点。
+//
+// 推理端点的路径、处理器与说明全部来自 SelenodeRuntime/endpoints：宿主这里只做
+// 引用与装配，因此「以宿主为主体编译」与「引擎独立编译」对外暴露的推理面完全一致。
+var SystemEndpoints = append(systemEndpoints, selenodeEndpoints()...)
+
+// selenodeEndpoints 把运行时模块的端点清单映射成宿主路由表元素。
+func selenodeEndpoints() []SystemEndpoint {
+	routes := endpoints.Routes
+	out := make([]SystemEndpoint, 0, len(routes))
+	for _, route := range routes {
+		out = append(out, SystemEndpoint{
+			Path:        route.Path,
+			Handler:     route.Handler,
+			Method:      route.Method,
+			Description: route.Description,
+		})
+	}
+	return out
 }
 
 // ==== 跨层能力注入（app 装配时接线；server 不反向依赖 chain / agents） ====

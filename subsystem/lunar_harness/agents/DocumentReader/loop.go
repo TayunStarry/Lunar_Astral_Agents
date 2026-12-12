@@ -20,7 +20,7 @@ import (
 func runToolLoop(ctx context.Context, doc *docContext, messages []agentbase.Message, tools []agentbase.ToolDefinition, maxRounds int) (string, error) {
 	last := ""
 	base := agentbase.NewAgent(agentbase.AgentConfig{
-		ID:                 "document_reader",
+		ID:                 agentID,
 		Label:              roleLabel,
 		MaxRounds:          maxRounds,
 		MaxToolResultRunes: -1, // 工具结果由 executeFileTool 自行截断
@@ -29,24 +29,20 @@ func runToolLoop(ctx context.Context, doc *docContext, messages []agentbase.Mess
 		Messages: messages,
 		Tools:    tools,
 		Stream: agentbase.StreamRequest{
-			Agent: "document_reader",
+			Agent: agentID,
 			Role:  roleLabel,
-			// 文献解析是阅读与提取，显式关闭思考。
-			Extra: agentbase.NoThinkingExtra(),
 		},
 		Call: func(ctx context.Context, round int, messages []agentbase.Message, tools []agentbase.ToolDefinition) (agentbase.Reply, error) {
 			reply, chatErr := agentbase.Stream(ctx, agentbase.StreamRequest{
-				Agent:    "document_reader",
+				Agent:    agentID,
 				Role:     roleLabel,
 				Messages: messages,
 				Tools:    tools,
-				// 文献解析是阅读与提取，显式关闭思考。
-				Extra: agentbase.NoThinkingExtra(),
 			})
 			if chatErr != nil && round == 1 {
 				logger.Warn("CrystalAstral", "文献解析：首轮失败，退化为无工具回答: %v", chatErr)
 				fallback, fallbackErr := agentbase.ChatStreamWithOptionsContext(ctx, roleLabel, firstTwoMessages(messages), nil,
-					agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+					agentbase.ChatOptions{Agent: agentID})
 				if fallbackErr != nil {
 					return agentbase.Reply{}, fallbackErr
 				}

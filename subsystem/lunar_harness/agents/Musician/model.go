@@ -32,9 +32,6 @@ func planMV(ctx context.Context, instruction string) (mvPlan, error) {
 			{Role: "system", Content: string(system)},
 			{Role: "user", Content: instruction},
 		},
-		Extra: map[string]any{
-			"chat_template_kwargs": map[string]any{"reasoning_strength": "low"},
-		},
 		Headers:     map[string]string{"X-Lunar-Role": roleLabel},
 		InsecureTLS: true,
 	}, agentbase.RetryOptions{

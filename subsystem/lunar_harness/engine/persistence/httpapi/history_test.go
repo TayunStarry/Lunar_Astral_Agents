@@ -10,7 +10,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/config"
 )
 
-// TestChatHistoryHandler 校验 since 过滤、limit 截取与 latest 返回值。
+// TestChatHistoryHandler 校验 since 过滤、before 向上翻页、limit 截取与 latest 返回值。
 func TestChatHistoryHandler(t *testing.T) {
 	oldDir := config.LocalDir
 	root := t.TempDir()
@@ -41,6 +41,9 @@ func TestChatHistoryHandler(t *testing.T) {
 		{name: "增量含同毫秒", query: "?since=300", wantIDs: []string{"m3", "m4", "m5"}},
 		{name: "limit从尾部截取", query: "?limit=2", wantIDs: []string{"m4", "m5"}},
 		{name: "增量为空", query: "?since=999", wantIDs: []string{}},
+		{name: "向前翻页排除同毫秒", query: "?before=400", wantIDs: []string{"m1", "m2", "m3"}},
+		{name: "向前翻页取最近一页", query: "?before=400&limit=2", wantIDs: []string{"m2", "m3"}},
+		{name: "翻到最早为空", query: "?before=100", wantIDs: []string{}},
 	}
 
 	for _, tc := range cases {

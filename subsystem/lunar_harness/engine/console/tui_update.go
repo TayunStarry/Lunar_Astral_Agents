@@ -10,6 +10,22 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
+// applyLiveDraw 把采样旁路快照同步到进度条。
+//
+// 界面线程自己读取，采样线程不再向事件循环投递消息——采样不该等重绘。
+func (m *appModel) applyLiveDraw() {
+	step, total, ok := liveDrawProgress()
+	if !ok || total <= 0 {
+		return
+	}
+	m.draw = drawProgress{
+		Found:   true,
+		Step:    step,
+		Total:   total,
+		Percent: clampPercent(step * 100 / total),
+	}
+}
+
 // Update 事件分发
 func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -34,6 +50,7 @@ func (m appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case notifyMsg, streamEvtMsg, taskLogMsg:
 		// 日志到达：刷新当前屏的滚动度量（View 时直接取缓存内容），仅触发重绘
+		m.applyLiveDraw()
 		m.syncViewMetrics()
 		return m, nil
 

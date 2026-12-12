@@ -157,8 +157,7 @@ func TestRealToolLoop(t *testing.T) {
 	agent := agentbase.NewAgent(agentbase.AgentConfig{Label: "工具闭环", MaxRounds: 8, MaxToolResultRunes: -1})
 	// 每轮必须给生成上限：引擎默认不截断，若模型在多轮里迟迟不产出 EOG，
 	// 单轮会一直生成到上下文上限。512 token 足够覆盖一次工具调用加简短说明。
-	extra := agentbase.NoThinkingExtra()
-	extra["max_tokens"] = 512
+	extra := map[string]any{"max_tokens": 512}
 	result, err := agent.RunToolLoop(context.Background(), agentbase.ToolLoopRequest{
 		Messages: []agentbase.Message{
 			{Role: "system", Content: "调用工具获取信息，不要凭猜测回答。"},

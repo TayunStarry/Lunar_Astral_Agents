@@ -35,8 +35,6 @@ func Run(ctx context.Context, req Request) (Result, error) {
 			Tools:        definitions(),
 			Handler:      toolHandler(ctx, collector, req),
 			MaxRounds:    maxRounds,
-			// 纯工具执行，显式关闭思考。
-			DisableThinking: true,
 		})
 		if collector.hasFailure() {
 			err = fmt.Errorf("%s", collector.failureText())

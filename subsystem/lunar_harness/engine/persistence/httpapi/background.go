@@ -2,7 +2,7 @@ package httpapi
 
 // background.go 随机背景图出口。
 //
-// 背景图库随可执行文件发布（assets/background），不再读取 local_data 下的图片目录，
+// 背景图库随可执行文件发布（assets/frontend/background），不再读取 local_data 下的图片目录，
 // 也不回退到网络图片：随机图完全来自内嵌资源。
 
 import (

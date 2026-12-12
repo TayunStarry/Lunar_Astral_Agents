@@ -32,12 +32,12 @@ var generalSectionFields = map[string]map[string]bool{
 		"append_settings", "disable_thinking",
 	),
 	"web_search": fieldSet(
-		"max_pages", "max_results", "summary_max_chars", "max_run_seconds",
+		"max_pages", "max_results", "max_run_seconds",
 		"cache_enabled", "cache_ttl_days", "text_total_chars",
 		"scroll_settle_ms", "scroll_max_steps",
 	),
 	"document_reader": fieldSet(
-		"swap_model", "scan_threshold", "scan_max_chunks", "scan_chunk_runes",
+		"scan_threshold", "scan_max_chunks", "scan_chunk_runes",
 	),
 }
 
@@ -112,7 +112,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	for name, value := range map[string]int{
 		"web_search.max_pages":           cfg.WebSearch.MaxPages,
 		"web_search.max_results":         cfg.WebSearch.MaxResults,
-		"web_search.summary_max_chars":   cfg.WebSearch.SummaryMaxChars,
 		"web_search.max_run_seconds":     cfg.WebSearch.MaxRunSeconds,
 		"web_search.cache_ttl_days":      cfg.WebSearch.CacheTTLDays,
 		"web_search.text_total_chars":    cfg.WebSearch.TextTotalChars,

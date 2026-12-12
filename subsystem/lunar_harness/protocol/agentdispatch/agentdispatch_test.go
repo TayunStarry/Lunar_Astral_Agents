@@ -42,6 +42,20 @@ func TestParseNormalizesSingleElementType(t *testing.T) {
 	}
 }
 
+func TestParseAcceptStringBooleanFlags(t *testing.T) {
+	// 模型会把 details 写成 "False" / "true"：这种写法要归一化，
+	// 不能让整次创作请求被判格式错误、再被模型重试一遍。
+	for raw, want := range map[string]bool{"False": false, "TRUE": true, " false ": false} {
+		call, err := Parse(map[string]any{"type": "painter", "details": raw})
+		if err != nil {
+			t.Fatalf("字符串布尔值应被接受: %v", err)
+		}
+		if call.Details != want {
+			t.Fatalf("details=%q 应解析为 %v", raw, want)
+		}
+	}
+}
+
 func TestParseRejectsMalformedInput(t *testing.T) {
 	cases := []struct {
 		name string
@@ -55,7 +69,7 @@ func TestParseRejectsMalformedInput(t *testing.T) {
 		{"instruction 类型错误", map[string]any{"type": "painter", "instruction": 1}, "instruction 必须是字符串"},
 		{"handle 类型错误", map[string]any{"type": "painter", "handle": "@I.003"}, "handle 必须是字符串数组"},
 		{"handle 元素类型错误", map[string]any{"type": "painter", "handle": []any{1}}, "每一项都必须是字符串"},
-		{"details 类型错误", map[string]any{"type": "painter", "details": "true"}, "details 必须是布尔值"},
+		{"details 类型错误", map[string]any{"type": "painter", "details": "maybe"}, "details 必须是布尔值"},
 		{"控制字符", map[string]any{"type": "painter", "instruction": "画图\x00"}, "控制字符"},
 	}
 	for _, tc := range cases {

@@ -3,6 +3,7 @@ package console
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -349,8 +350,59 @@ func agentGapsFor(bodyH int) (turnGap, sectionGap int) {
 }
 
 // agentLines 构建实况内容行（历史轮次 + 进行中轮次）
+//
+// 增量推理每秒会上百次追加 token。若每次增量都把全部轮次重新折行，
+// 重绘会一直占着事件循环，按键只能排在重绘后面等——绘制期间「界面卡住」
+// 就是这条路径。按内容指纹 + 最小间隔复用上次结果，尾部落屏由补刷唤醒。
+var agentLinesCache struct {
+	mu          sync.Mutex
+	lines       []string
+	width       int
+	expand      bool
+	turnGap     int
+	sectionGap  int
+	fingerprint uint64
+	builtAt     time.Time
+}
+
 func (m appModel) agentLines(width int, expand bool, turnGap, sectionGap int) []string {
-	return agentTurnLines(GetTurns(), width, expand, turnGap, sectionGap)
+	turns := GetTurns()
+	fingerprint := uint64(1469598103934665603)
+	mix := func(v int) { fingerprint = (fingerprint ^ uint64(v)) * 1099511628211 }
+	for _, t := range turns {
+		mix(len(t.Role))
+		mix(len(t.Thinking))
+		mix(len(t.Content))
+		mix(len(t.Tools))
+		mix(len(t.Phase))
+		if t.Active {
+			mix(1)
+		}
+	}
+
+	c := &agentLinesCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lines != nil && c.width == width && c.expand == expand &&
+		c.turnGap == turnGap && c.sectionGap == sectionGap {
+		if c.fingerprint == fingerprint {
+			return c.lines
+		}
+		if time.Since(c.builtAt) < logsRebuildMinInterval {
+			scheduleLogsRefresh()
+			return c.lines
+		}
+	}
+
+	lines := agentTurnLines(turns, width, expand, turnGap, sectionGap)
+	c.lines = lines
+	c.width = width
+	c.expand = expand
+	c.turnGap = turnGap
+	c.sectionGap = sectionGap
+	c.fingerprint = fingerprint
+	c.builtAt = time.Now()
+	return lines
 }
 
 // agentWelcomeLines 空闲态引导：告诉用户「去哪里发起、这里会看到什么」，

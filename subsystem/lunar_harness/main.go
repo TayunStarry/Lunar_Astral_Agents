@@ -54,14 +54,25 @@ func main() {
 				"  请检查占用端口的程序，或用 -basic-port 指定不同端口。")
 		}
 	}
-	// 预绑定监听器交由 HTTP 服务复用（避免预检与正式绑定之间的竞态窗口）
-	server.SetPreboundListener(ln)
-
 	// 日志管线安装必须最早期：接管 stdout/stderr，启动期日志不逃逸到终端
 	console.Install()
 
 	// 构建版本号注入控制台：运行实况屏显示本次编译产物的版本。
 	console.SetBuildVersion(version.Tag())
+
+	// 纯 AI 服务模式：同一个可执行文件，只装载统一推理引擎与模型服务端点。
+	// 人格层、生活系统、分镜与前端一律不装配——这是「把 Selenode 当 AI 服务器用」
+	// 的唯一形态，不再单独编译第二个 exe。
+	if config.AIServerMode {
+		if err := app.RunAIServer(ln); err != nil {
+			logger.Error("LunarHarness", "纯 AI 服务模式异常退出: %v", err)
+		}
+		instance.ReleaseConsole()
+		os.Exit(0)
+	}
+
+	// 预绑定监听器交由 HTTP 服务复用（避免预检与正式绑定之间的竞态窗口）
+	server.SetPreboundListener(ln)
 
 	// 版本信标：启动时把本次构建版本写到 local_data/config/version.json。
 	// 这是主程序唯一与更新相关的动作——更新器只读该文件判断当前版本，

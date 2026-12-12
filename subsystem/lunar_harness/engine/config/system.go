@@ -9,6 +9,9 @@ var SyncFetchTimeout = 300
 // AllowLAN 是否允许局域网访问引擎 HTTP/WS 服务。
 var AllowLAN = false
 
+// AIServerMode 纯 AI 服务模式：只提供统一推理引擎的模型服务，不启动人格与生活系统。
+var AIServerMode = false
+
 // InsecureTLS 插件沙箱网络是否跳过 TLS 证书校验。
 var InsecureTLS = false
 

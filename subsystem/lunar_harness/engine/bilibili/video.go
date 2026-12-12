@@ -3,10 +3,15 @@ package bilibili
 // video.go 视频信息、标签与播放地址接口。
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 )
+
+// ErrPlayURLUnavailable 表示这条视频拿不到可直接下载的播放地址
+// （会员 / 付费 / 地区限制等）：调用方可以换一条候选，而不是整次任务失败。
+var ErrPlayURLUnavailable = errors.New("播放地址不可用")
 
 // FetchVideo 读取视频基础信息与热度指标。
 func FetchVideo(bvid string) (Video, error) {
@@ -106,10 +111,10 @@ func PlayURL(bvid string, cid int64, qn int) (string, error) {
 		return "", err
 	}
 	if resp.Code != 0 {
-		return "", fmt.Errorf("playurl code=%d %s", resp.Code, resp.Msg)
+		return "", fmt.Errorf("%w: code=%d %s", ErrPlayURLUnavailable, resp.Code, resp.Msg)
 	}
 	if len(resp.Data.Durl) == 0 || resp.Data.Durl[0].URL == "" {
-		return "", fmt.Errorf("playurl 没有 durl")
+		return "", fmt.Errorf("%w: 没有 durl", ErrPlayURLUnavailable)
 	}
 	return resp.Data.Durl[0].URL, nil
 }

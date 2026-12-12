@@ -35,8 +35,6 @@ func chat(ctx context.Context, messages []desktop.ChatMessage) (string, error) {
 		Role:        modelRole,
 		Messages:    messages,
 		ReportTools: true,
-		// 桌面感知是读 UIA 树做提取，显式关闭思考。
-		Extra: agentbase.NoThinkingExtra(),
 	}, agentbase.RetryOptions{
 		MaxAttempts: autoLoopMaxRetries + 1,
 		RetryLoop:   true,

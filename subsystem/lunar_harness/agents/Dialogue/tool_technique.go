@@ -25,8 +25,12 @@ func dispatchPainter(instruction string, handles []string) agentdispatch.Result 
 	}
 	var reference *Painter.Reference
 	usedHandles := make([]string, 0, 2)
-	if len(handles) > 0 {
-		tag := strings.TrimSpace(handles[0])
+	for _, raw := range handles {
+		tag := strings.TrimSpace(raw)
+		// 空句柄与占位符在纯文生图里很常见，跳过即可，不该让整次创作失败。
+		if tag == "" || strings.EqualFold(tag, "null") || strings.EqualFold(tag, "none") {
+			continue
+		}
 		if ResolveImageRef == nil {
 			return agentdispatch.Failure("绘画任务调度失败：图片句柄解析未接入", nil)
 		}
@@ -43,6 +47,7 @@ func dispatchPainter(instruction string, handles []string) agentdispatch.Result 
 		}
 		reference = &Painter.Reference{Handle: handle, Source: source, Desc: desc}
 		usedHandles = append(usedHandles, handle)
+		break
 	}
 	result, err := Painter.Perform(context.Background(), instruction, reference, painterEnv{}, Painter.Options{})
 	// 绘制结束（无论成败），人格回到推理。

@@ -229,5 +229,6 @@ func executeSingleBranch(
 	if call.Instruction == "" {
 		return toolJSON(agentdispatch.Failure("instruction 不能为空，请用自然语言说明要做什么", call.Handle))
 	}
-	return toolJSON(run(call.Instruction, call.Handle))
+	result := run(call.Instruction, call.Handle)
+	return toolJSON(result)
 }

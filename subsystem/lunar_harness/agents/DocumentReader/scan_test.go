@@ -11,20 +11,17 @@ import (
 )
 
 // withScanConfig 临时改写扫描配置，测试结束自动还原
-func withScanConfig(t *testing.T, model string, swap *bool, threshold, maxChunks int) {
+func withScanConfig(t *testing.T, model string, threshold, maxChunks int) {
 	t.Helper()
 	oldModel := config.DocumentScanModel
-	oldSwap := config.DocumentScanSwap
 	oldThreshold := config.DocumentScanThreshold
 	oldMaxChunks := config.DocumentScanMaxChunks
 	t.Cleanup(func() {
 		config.DocumentScanModel = oldModel
-		config.DocumentScanSwap = oldSwap
 		config.DocumentScanThreshold = oldThreshold
 		config.DocumentScanMaxChunks = oldMaxChunks
 	})
 	config.DocumentScanModel = model
-	config.DocumentScanSwap = swap
 	config.DocumentScanThreshold = threshold
 	config.DocumentScanMaxChunks = maxChunks
 }
@@ -38,12 +35,9 @@ func fakeChunks(count int) []chunkSpan {
 	return spans
 }
 
-// TestShouldScan 只有大文件、片数足够且配置开启时才切换模型。
+// TestShouldScan 只有大文件、片数足够且自动换入轻量模型时才启用扫描。
 func TestShouldScan(t *testing.T) {
-	enabled := true
-	disabled := false
-
-	withScanConfig(t, "light_reasoning", &enabled, 50000, 40)
+	withScanConfig(t, "light_reasoning", 50000, 40)
 	big := &docContext{Profile: formatProfile{Runes: 60000}, Chunks: fakeChunks(6)}
 	if !shouldScan(big) {
 		t.Fatal("大文件 + 片数充足时应启用扫描")
@@ -63,12 +57,7 @@ func TestShouldScan(t *testing.T) {
 		}
 	}
 
-	withScanConfig(t, "light_reasoning", &disabled, 50000, 40)
-	if shouldScan(big) {
-		t.Fatal("配置关闭模型切换时不应启用扫描")
-	}
-
-	withScanConfig(t, "  ", &enabled, 50000, 40)
+	withScanConfig(t, "  ", 50000, 40)
 	if shouldScan(big) {
 		t.Fatal("扫描模型为空时不应启用扫描")
 	}

@@ -24,6 +24,17 @@ func startSelenode() error {
 		return err
 	}
 	selenodebridge.Install()
+	// KV 目录是旁路能力：启动失败不影响推理，但要说清楚，否则控制台的 KV 段会莫名空着。
+	if err := selenode.KVCatalogError(); err != nil {
+		logger.Warn("Selenode", "KV 快照目录未启用（推理不受影响）: %v", err)
+	} else if catalog := selenode.KVCatalog(); catalog != nil {
+		if stats, ok := catalog.LastStats(); ok {
+			logger.Info("Selenode", "KV 快照目录已就绪: 驻留 %d 份 / %.1f MiB，命中 %d 次",
+				stats.Entries, stats.ResidentMB, stats.LiveHits)
+		} else {
+			logger.Info("Selenode", "KV 快照目录已就绪")
+		}
+	}
 	modellease.SetUnloader(func(id string) (bool, error) {
 		s := selenode.Scheduler()
 		if s == nil {

@@ -243,10 +243,7 @@ func callStage(ctx context.Context, stage *agentbase.Agent, label string, system
 	full = append(full, chatMessage{Role: "system", Content: string(system)})
 	full = append(full, messages...)
 	reply, err := stage.StreamWithRetry(ctx, agentbase.StreamRequest{
-		Messages: full,
-		Extra: map[string]any{
-			"chat_template_kwargs": map[string]any{"reasoning_strength": "low"},
-		},
+		Messages:    full,
 		Headers:     map[string]string{"X-Lunar-Role": label},
 		InsecureTLS: true,
 	}, agentbase.RetryOptions{

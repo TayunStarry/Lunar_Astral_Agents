@@ -42,7 +42,6 @@ func selectVideo(ctx context.Context, candidates []bilibili.VideoBrief, instruct
 		Tools:       []agentbase.ToolDefinition{selectTool},
 		ToolChoice:  "required",
 		ReportTools: true,
-		Extra:       agentbase.NoThinkingExtra(),
 	}, agentbase.RetryOptions{
 		MaxAttempts:  selectAttempts,
 		RetryLoop:    true,

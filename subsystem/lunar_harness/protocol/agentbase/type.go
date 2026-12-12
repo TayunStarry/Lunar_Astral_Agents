@@ -94,6 +94,10 @@ type ToolFunctionDef struct {
 
 // ChatOptions 单次模型调用的可选项
 type ChatOptions struct {
+	// Agent 智能体标识：同时决定 KV 快照的 cache_key 与计量统计的桶名。
+	// 空时回落到 Role（显示名），中文就会混进计量表与热点名单；
+	// 按次执行的智能体（视觉理解、文献解析）必须显式填写自己的 ID。
+	Agent string
 	// Model 覆盖模型名（空 = 主多模态模型）
 	Model string
 	// Temperature 采样温度（nil = 沿用服务端默认）

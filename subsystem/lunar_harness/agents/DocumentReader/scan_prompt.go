@@ -35,7 +35,7 @@ func planScan(doc *docContext, handle, request string) scanPlan {
 			{Role: "user", Content: user},
 		}, nil, "扫描计划",
 		// 文献解析是阅读与提取，显式关闭思考。
-		agentbase.ChatOptions{Extra: agentbase.NoThinkingExtra()})
+		agentbase.ChatOptions{Agent: agentID})
 	if err != nil {
 		logger.Warn("CrystalAstral", "文献解析：扫描计划生成失败，回退原始需求: %v", err)
 		return scanPlan{Mode: scanModeTargeted, Goal: request}

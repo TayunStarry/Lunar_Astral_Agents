@@ -8,13 +8,12 @@ import (
 
 // Config 网络搜索配置（engine/config 统一解析 web_search 节后的运行期快照）
 type Config struct {
-	SearchModel     string // 检索词提炼与统一摘要使用的模型名（固定 light_reasoning，由 engine/config 常量给出）
-	MaxPages        int    // 页面条目总数：首页（浏览器引擎页）恒占 1 条，其余为同时打开的详情页
-	MaxResults      int    // 结果页元素提取条数上限
-	SummaryMaxChars int    // 统一摘要的硬切断字符数（≤4096）
-	MaxRunSeconds   int    // 单次运行的总时长软上限（秒），超时后以已采集信息收尾
-	CacheEnabled    *bool  // 是否启用「近期已访问」缓存（统一句柄库 url_master）
-	CacheTTLDays    int    // 近期访问判定窗口（天），窗口内的页面跳过不重复访问
+	SearchModel   string // 检索词提炼与统一摘要使用的模型名（固定 light_reasoning，由 engine/config 常量给出）
+	MaxPages      int    // 页面条目总数：首页（浏览器引擎页）恒占 1 条，其余为同时打开的详情页
+	MaxResults    int    // 结果页元素提取条数上限
+	MaxRunSeconds int    // 单次运行的总时长软上限（秒），超时后以已采集信息收尾
+	CacheEnabled  *bool  // 是否启用「近期已访问」缓存（统一句柄库 url_master）
+	CacheTTLDays  int    // 近期访问判定窗口（天），窗口内的页面跳过不重复访问
 
 	TextTotalChars int // 全部页面正文的总提取硬上限（由所有页面均分，默认 30000）
 	ScrollSettleMS int // 滚动走查中每步之间的等待毫秒数（默认 120，中途只滚动不提取）

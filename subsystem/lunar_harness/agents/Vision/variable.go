@@ -7,6 +7,9 @@ import (
 )
 
 const (
+	// agentID 智能体标识：KV 快照的 cache_key、计量桶与工具目录共用这一个 ID，
+	// 显示名只进实况屏，不进缓存与统计。
+	agentID = "vision"
 	// roleLabel TUI 实况屏显示的角色标签
 	roleLabel = agentinfo.NameVision
 	// summaryStoreChars 写回资源目录的摘要最大字符数

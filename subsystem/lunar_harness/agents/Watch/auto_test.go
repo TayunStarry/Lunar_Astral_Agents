@@ -12,6 +12,22 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
+// TestWatchSearchKeyword 观影条件要能提炼出检索词：取第一分句并去掉指令性前缀。
+func TestWatchSearchKeyword(t *testing.T) {
+	cases := map[string]string{
+		"找一段深海纪录片，看看深海生物或者海底景观的片段，想和爸爸一起看": "深海纪录片",
+		"看看城市夜景": "城市夜景",
+		"帮我找一个治愈的纪录片，随便看看": "治愈的纪录片",
+		"随便看看": "",
+		"":     "",
+	}
+	for instruction, want := range cases {
+		if got := watchSearchKeyword(instruction); got != want {
+			t.Fatalf("watchSearchKeyword(%q) = %q, want %q", instruction, got, want)
+		}
+	}
+}
+
 // selectionReply 构造一条只带选片工具调用的模型回复。
 func selectionReply(name, args string) agentbase.Reply {
 	return agentbase.Reply{

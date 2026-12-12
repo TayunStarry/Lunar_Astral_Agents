@@ -40,8 +40,6 @@ func chat(ctx context.Context, messages []desktop.ChatMessage, tools []desktop.T
 		Messages:    messages,
 		Tools:       tools,
 		ReportTools: true,
-		// 桌面执行是纯工具动作编排，显式关闭思考。
-		Extra: agentbase.NoThinkingExtra(),
 	}, agentbase.RetryOptions{
 		MaxAttempts: autoLoopMaxRetries + 1,
 		RetryLoop:   true,

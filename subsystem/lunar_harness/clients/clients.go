@@ -10,6 +10,9 @@
 //	memory    记忆库内容管理（挂载于 /memory-ui/，由前端群聊入口手动打开）
 //	database  数据库管理（挂载于 /database-ui/，由前端群聊入口手动打开）
 //
+// 安卓客户端的 Web 前端不在这里：它随 APK 打包，由安卓进程内的专用
+// HTTP 容器提供页面并代理后端接口，不占用后端的静态路由。
+//
 // 前端公共资源（桌面端与移动端共用的 ES Module、第三方前端依赖与渲染引擎）
 // 在 assets_embed 的 frontend/ 域，由 assets_embed.FrontendFS 统一挂载于 /assets/。
 package clients
