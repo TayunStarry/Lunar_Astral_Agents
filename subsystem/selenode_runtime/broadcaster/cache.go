@@ -8,6 +8,7 @@ package broadcaster
 
 import (
 	"container/list"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -173,10 +174,14 @@ func (call *synthInflightCall) Complete(audio string, err error) {
 	close(call.done)
 }
 
-// Wait 等待单飞调用完成
-func (call *synthInflightCall) Wait() (string, error) {
-	<-call.done
-	return call.result, call.err
+// Wait 等待单飞调用完成；等待方取消不影响实际执行合成的请求。
+func (call *synthInflightCall) Wait(ctx context.Context) (string, error) {
+	select {
+	case <-call.done:
+		return call.result, call.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 // Stats 缓存统计

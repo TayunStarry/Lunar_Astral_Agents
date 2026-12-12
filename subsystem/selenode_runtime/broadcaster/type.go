@@ -29,6 +29,10 @@ type TTSRequest struct {
 	RefAudioData string `json:"ref_audio_data,omitempty"`
 	// RefAudioBytes 进程内调用使用的参考音频原始字节（JSON 不传输）。
 	RefAudioBytes []byte `json:"-"`
+	// resolvedRefAudio 是长文本任务开始时一次性解析出的参考音频，仅内部复用。
+	resolvedRefAudio []byte
+	// emotionTagsPrepared 表示长文本入口已在完整文本上剥离过情感控制标记。
+	emotionTagsPrepared bool
 	// RefText 参考音频的转写文本（OmniVoice 声音克隆必填；Qwen 忽略）
 	RefText string `json:"ref_text,omitempty"`
 	// RefLang 参考音频语言（保留字段；当前 Qwen / OmniVoice 不使用）
@@ -97,7 +101,7 @@ type SlotSnapshot struct {
 	Engine string `json:"engine"`
 	// State 槽位状态机取值
 	State SlotState `json:"state"`
-	// DefaultEngine 默认引擎（models.yaml 的 speech_generation 用途）
+	// DefaultEngine 默认引擎（models.yaml 的 voice_cloning 用途）
 	DefaultEngine string `json:"default_engine"`
 	// SwitchCount 进程内槽位切换累计次数（含空槽 → 首次加载）
 	SwitchCount int64 `json:"switch_count"`

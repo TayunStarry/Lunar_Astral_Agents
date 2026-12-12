@@ -1,9 +1,10 @@
 package broadcaster
 
 import (
-	"sync"
 	"sync/atomic"
 	"time"
+
+	hconfig "LunarSubsystem/SelenodeRuntime/config"
 )
 
 // ==== 引擎名（对外请求参数） ====
@@ -31,6 +32,13 @@ const (
 	errMaintenanceMessage = "TTS 引擎维护中，暂不支持合成"
 )
 
+// ==== 长文本切片 ====
+
+const (
+	defaultSplitThreshold = hconfig.DefaultTTSSplitThresholdRunes
+	defaultMaxChunkRunes  = hconfig.DefaultTTSMaxChunkRunes
+)
+
 // ==== 合成缓存（标准内置能力） ====
 
 const (
@@ -46,8 +54,9 @@ var synthCache = newSynthCache(synthCacheCapacity)
 // ==== 槽位核心状态 ====
 
 var (
-	// slotMu 槽位操作互斥锁：全程串行化「加载 / 卸载 / 切换 / 合成」四类槽位操作。
-	slotMu sync.Mutex
+	// slotLockCh 是容量为 1 的槽位信号量：全程串行化「加载 / 卸载 / 切换 / 合成」。
+	// 使用通道而非 sync.Mutex，让合成请求排队时可以响应 context 取消与超时。
+	slotLockCh = make(chan struct{}, 1)
 
 	// slotStateVal 槽位状态机（原子：/broadcaster/status 零锁观测）
 	slotStateVal atomic.Int32
@@ -55,7 +64,7 @@ var (
 	// slotPaused 维护态：合成请求一律拒绝，槽位不再加载任何引擎
 	slotPaused atomic.Bool
 
-	// slotEngineName 当前在位引擎名（原子："" = 空槽；slotMu 写、任意读）
+	// slotEngineName 当前在位引擎名（原子："" = 空槽；slotLockCh 写、任意读）
 	slotEngineName atomic.Value // string
 
 	// switchCount 槽位切换累计次数（含空槽 → 首次加载）

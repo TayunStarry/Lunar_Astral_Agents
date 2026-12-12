@@ -16,7 +16,7 @@ import (
 //
 // Synthesize 是播报链路的唯一合成入口（HTTP 端点与进程内调用共用）：
 //   1. cacheLookup     先查统一合成缓存；命中直接返回，不触碰引擎槽位；
-//   2. resolveEngine   解析本次调用的引擎（请求覆写 → models.yaml 的 speech_generation 用途）；
+//   2. resolveEngine   解析本次调用的引擎（请求覆写 → models.yaml 的 voice_cloning 用途）；
 //   3. ensureSlot      槽位对齐——目标引擎未在位时执行「卸载在位 → 加载目标」热切换；
 //   4. synthSpeech     经本模块 speech 的统一语音 ABI 执行合成；
 //   5. cacheStore      成功结果回写缓存，并向同一请求的等待者广播（单飞防击穿）。
@@ -34,6 +34,41 @@ func SynthesizeContext(ctx context.Context, req TTSRequest) (map[string]any, int
 		return errPayload(errMaintenanceMessage), http.StatusServiceUnavailable
 	}
 
+	threshold, maxChunk, chunkTimeout := resolveSplitPolicy()
+	chunks := prepareTTSChunks(req.Text, threshold, maxChunk)
+	if len(chunks) <= 1 {
+		// 空文本、短文本及未超过段长上限的文本原样进入原有直接合成路径。
+		return synthesizeSingleFunc(ctx, req)
+	}
+
+	engine := resolveEngine(req.Engine)
+	if engine == EngineQwen || engine == EngineQwenDesign {
+		// 必须在完整文本上剥离，避免情感标记恰好被切片边界拆开。
+		preparedText := StripEmotionTags(req.Text)
+		chunks = prepareTTSChunks(preparedText, threshold, maxChunk)
+		if len(chunks) == 1 {
+			// 剥离控制标记后已无需切片；仍把原始请求交给旧路径处理。
+			return synthesizeSingleFunc(ctx, req)
+		}
+		req.Text = preparedText
+		req.emotionTagsPrepared = true
+	}
+
+	logLongTextChunks(chunks, threshold)
+	if engine != EngineQwenDesign {
+		refAudio, err := resolveReferenceAudio(req, assets.VoiceLunarTemplate)
+		if err != nil {
+			return errPayload(err.Error()), http.StatusBadRequest
+		}
+		req.resolvedRefAudio = refAudio
+	}
+	payload, status := synthesizeLongText(ctx, req, chunks, chunkTimeout)
+	payload["engine"] = engine
+	return payload, status
+}
+
+// synthesizeSingleContext 执行一次单段文本合成，保留原有缓存与单飞语义。
+func synthesizeSingleContext(ctx context.Context, req TTSRequest) (map[string]any, int) {
 	engine := resolveEngine(req.Engine)
 	cacheKey := buildSynthCacheKey(engine, req)
 
@@ -47,9 +82,15 @@ func SynthesizeContext(ctx context.Context, req TTSRequest) (map[string]any, int
 	// 单飞：同一请求的并发调用共享一次合成，避免缓存击穿
 	inflight, exists := synthCache.GetOrCreateInflight(cacheKey)
 	if exists {
-		audio, err := inflight.Wait()
+		audio, err := inflight.Wait(ctx)
 		if err != nil {
-			return errPayload(err.Error()), http.StatusInternalServerError
+			status := http.StatusInternalServerError
+			if errors.Is(err, context.Canceled) {
+				status = http.StatusRequestTimeout
+			} else if errors.Is(err, context.DeadlineExceeded) {
+				status = http.StatusGatewayTimeout
+			}
+			return errPayload(err.Error()), status
 		}
 		return synthPayload(engine, audio, 0, false), http.StatusOK
 	}
@@ -76,8 +117,21 @@ func SynthesizeContext(ctx context.Context, req TTSRequest) (map[string]any, int
 
 // synthesizeOnce 槽位对齐并执行一次实际合成（缓存未命中路径）
 func synthesizeOnce(ctx context.Context, engine string, req TTSRequest) (map[string]any, int, int64) {
-	slotMu.Lock()
-	defer slotMu.Unlock()
+	if err := lockSlotContext(ctx); err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, context.Canceled) {
+			status = http.StatusRequestTimeout
+		} else if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		return errPayload(err.Error()), status, 0
+	}
+	defer unlockSlot()
+
+	// 排队等待期间若已经取消/超时，不再加载模型或进入原生合成。
+	if err := ctx.Err(); err != nil {
+		return errPayload(err.Error()), http.StatusGatewayTimeout, 0
+	}
 
 	// 维护态可能在「入口检查 → 拿到槽位锁」之间置位：拿锁后二次确认。
 	if Paused() {
@@ -90,6 +144,12 @@ func synthesizeOnce(ctx context.Context, engine string, req TTSRequest) (map[str
 	}
 
 	setSlot(engine, int32(stateSynthesizing))
+	defer func() {
+		// panic 沿调用栈继续交给长文本执行点捕获，但不能让状态永久停在合成中。
+		if slotStateVal.Load() == int32(stateSynthesizing) {
+			setSlot(engine, int32(stateReady))
+		}
+	}()
 	start := time.Now()
 	payload, status := synthesizeWithEngine(ctx, engine, req)
 	setSlot(engine, int32(stateReady))
@@ -121,7 +181,7 @@ func SynthesizeBase64(req TTSRequest) (string, error) {
 	return audio, nil
 }
 
-// synthesizeWithEngine 引擎分发（槽位已对齐、slotMu 持有中调用）
+// synthesizeWithEngine 引擎分发（槽位已对齐、slotLockCh 持有中调用）
 func synthesizeWithEngine(ctx context.Context, engine string, req TTSRequest) (map[string]any, int) {
 	return synthSpeech(ctx, engine, req)
 }
@@ -141,12 +201,13 @@ func ptrOr[T any](req *T, def T) T {
 
 // synthSpeech 统一语音层适配：统一参数 → speech.Request → WAV。
 //
-// 效果默认值跟着模型条目走（models.yaml 的 speech_generation 用途解析出的模型）：语言、音色关键词、
+// 效果默认值跟着模型条目走（本次引擎对应的语音用途解析出的模型：voice_cloning / voice_design /
+// voice_fallback）：语言、音色关键词、
 // 参考音频转写、种子与后处理开关都按本次引擎解析到的模型取值，请求里显式给出的优先。
 func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string]any, int) {
 	// QwenDesign 不使用参考音频；其余引擎缺省使用内嵌模板音色。
-	var refAudio []byte
-	if engine != EngineQwenDesign {
+	refAudio := req.resolvedRefAudio
+	if engine != EngineQwenDesign && len(refAudio) == 0 {
 		var err error
 		refAudio, err = resolveReferenceAudio(req, assets.VoiceLunarTemplate)
 		if err != nil {
@@ -169,7 +230,7 @@ func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string
 	}
 
 	text := req.Text
-	if engine == EngineQwen || engine == EngineQwenDesign {
+	if !req.emotionTagsPrepared && (engine == EngineQwen || engine == EngineQwenDesign) {
 		// 克隆/设计引擎不识别内联情感标签，剥离后再朗读。
 		text = StripEmotionTags(text)
 	}

@@ -1,6 +1,7 @@
 package broadcaster
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -14,13 +15,13 @@ import (
 // 槽位语义：
 //   - 单载：任一时刻至多一个 TTS 模型处于加载状态——即「被本次调用选中的模型」；
 //     目标引擎与在位引擎不同时，先卸载在位模型再加载目标模型；
-//   - 切换序列：等待在位合成完毕（slotMu 串行化天然保证）→ 卸载在位模型 →
+//   - 切换序列：等待在位合成完毕（slotLockCh 串行化天然保证）→ 卸载在位模型 →
 //     加载目标模型 → 执行本次调用；
 //   - 实际装载与闲置卸载由统一推理引擎的 scheduler（slot: tts）负责；
 //   - 观测：槽位状态经原子变量暴露给 /broadcaster/status，观测零锁且无副作用。
 
 // resolveEngine 解析本次调用使用的引擎：请求 engine 覆写值优先，
-// 空或非法取值回退 models.yaml 的 speech_generation 用途。
+// 空或非法取值回退 models.yaml 的 voice_cloning 用途。
 func resolveEngine(override string) string {
 	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "qwen", "clone", "qwenclone":
@@ -41,7 +42,7 @@ func currentEngine() string {
 	return ""
 }
 
-// setSlot 在 slotMu 保护内写入槽位可见状态（引擎名 + 状态机）
+// setSlot 在 slotLockCh 保护内写入槽位可见状态（引擎名 + 状态机）
 func setSlot(engine string, state int32) {
 	slotEngineName.Store(engine)
 	slotStateVal.Store(state)
@@ -50,20 +51,43 @@ func setSlot(engine string, state int32) {
 // Activate 显式激活引擎：把槽位切换到指定引擎并等待加载完成（预加载）。
 // 已在位时幂等；其它引擎在位时执行卸载→加载切换。
 func Activate(engine string) error {
-	slotMu.Lock()
-	defer slotMu.Unlock()
+	lockSlot()
+	defer unlockSlot()
 	return ensureSlot(engine)
 }
 
 // Release 显式卸载在位引擎（幂等：空槽为空操作）
 func Release() error {
-	slotMu.Lock()
-	defer slotMu.Unlock()
+	lockSlot()
+	defer unlockSlot()
 	return unloadSlot()
 }
 
+func lockSlot() {
+	slotLockCh <- struct{}{}
+}
+
+func unlockSlot() {
+	<-slotLockCh
+}
+
+// lockSlotContext 等待槽位；ctx 取消时不再排队。获取与取消同时发生时优先
+// 检查 ctx，若已经取得信号量则立即释放，避免把可用槽位留在占用状态。
+func lockSlotContext(ctx context.Context) error {
+	select {
+	case slotLockCh <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			unlockSlot()
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // ensureSlot 槽位对齐：目标引擎已在位直接返回；否则卸载在位引擎并加载目标引擎。
-// 须持有 slotMu。
+// 须持有 slotLockCh。
 func ensureSlot(engine string) error {
 	// 维护态：不加载任何引擎（合成入口与专属能力端点共用此守卫）
 	if Paused() {
@@ -90,7 +114,7 @@ func ensureSlot(engine string) error {
 	return nil
 }
 
-// unloadSlot 卸载在位引擎并清空槽位（幂等）。须持有 slotMu。
+// unloadSlot 卸载在位引擎并清空槽位（幂等）。须持有 slotLockCh。
 func unloadSlot() error {
 	engine := currentEngine()
 	if engine == "" {
