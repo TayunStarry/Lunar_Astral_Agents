@@ -70,9 +70,9 @@ func TestMusicChain(t *testing.T) {
 		SampleRate int `json:"sample_rate"`
 		Channels   int `json:"channels"`
 		Tracks     []struct {
-			Path      string `json:"path"`
-			NSamples  int    `json:"n_samples"`
-			SampleRate int   `json:"sample_rate"`
+			Path       string `json:"path"`
+			NSamples   int    `json:"n_samples"`
+			SampleRate int    `json:"sample_rate"`
 		} `json:"tracks"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {

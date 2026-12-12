@@ -71,11 +71,82 @@ const (
 	BackendCPU  = "cpu"
 )
 
-// DefaultKVPrefixCacheMB 按智能体保存的完整上下文快照默认内存上限（MiB）。
-const DefaultKVPrefixCacheMB = 1024
+// BackendForSlot 返回槽位隐含的执行后端：CPU 槽位固定 CPU，其余交给引擎按
+// ht_init 时的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
+func BackendForSlot(slot string) string {
+	switch slot {
+	case SlotCPUEmbed, SlotCPUASR, SlotCPUAlign, SlotCPUSeparate:
+		return BackendCPU
+	}
+	return BackendAuto
+}
 
 // DefaultKVCacheHotAgentsTopK 自动维护热点白名单的默认名额。
 const DefaultKVCacheHotAgentsTopK = 5
+
+// TTS 长文本切片的默认策略。长度按 Unicode 字符（rune）计算，不按 UTF-8 字节。
+const (
+	// DefaultTTSSplitThresholdRunes 达到该长度时进入切片流程。
+	DefaultTTSSplitThresholdRunes = 200
+	// DefaultTTSMaxChunkRunes 单个合成片段的字符上限；无可用标点时按此长度硬切。
+	DefaultTTSMaxChunkRunes = 200
+	// DefaultTTSChunkTimeoutSeconds 等待单个片段合成结果的最长时间。
+	DefaultTTSChunkTimeoutSeconds = 180
+)
+
+// TTSPolicy 是 models.yaml 顶层 tts 节的长文本合成策略。
+// 运行时只热重读这一组参数，不替换已加载的模型与调度表。
+type TTSPolicy struct {
+	SplitThresholdRunes int `yaml:"split_threshold_runes"`
+	MaxChunkRunes       int `yaml:"max_chunk_runes"`
+	ChunkTimeoutSeconds int `yaml:"chunk_timeout_seconds"`
+}
+
+// DefaultTTSPolicy 返回全部使用默认值的切片策略。
+func DefaultTTSPolicy() TTSPolicy {
+	return TTSPolicy{
+		SplitThresholdRunes: DefaultTTSSplitThresholdRunes,
+		MaxChunkRunes:       DefaultTTSMaxChunkRunes,
+		ChunkTimeoutSeconds: DefaultTTSChunkTimeoutSeconds,
+	}
+}
+
+// NormalizeTTSPolicy 补零默认值并拒绝负数。
+func NormalizeTTSPolicy(p TTSPolicy) (TTSPolicy, error) {
+	if p.SplitThresholdRunes < 0 || p.MaxChunkRunes < 0 || p.ChunkTimeoutSeconds < 0 {
+		return TTSPolicy{}, fmt.Errorf("tts 切片参数不能为负: %+v", p)
+	}
+	if p.SplitThresholdRunes == 0 {
+		p.SplitThresholdRunes = DefaultTTSSplitThresholdRunes
+	}
+	if p.MaxChunkRunes == 0 {
+		p.MaxChunkRunes = DefaultTTSMaxChunkRunes
+	}
+	if p.ChunkTimeoutSeconds == 0 {
+		p.ChunkTimeoutSeconds = DefaultTTSChunkTimeoutSeconds
+	}
+	return p, nil
+}
+
+// LoadTTSPolicy 只读取 models.yaml 顶层 tts 节，供运行期轻量热刷新。
+// 模型条目与用途表仍只在启动时加载，避免把热重读误当成模型热切换。
+func LoadTTSPolicy(path string) (TTSPolicy, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return TTSPolicy{}, err
+	}
+	var doc struct {
+		TTS TTSPolicy `yaml:"tts"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return TTSPolicy{}, fmt.Errorf("解析 tts 配置失败: %w", err)
+	}
+	policy, err := NormalizeTTSPolicy(doc.TTS)
+	if err != nil {
+		return TTSPolicy{}, err
+	}
+	return policy, nil
+}
 
 // 热点智能体白名单的运行时覆盖。
 //
@@ -170,14 +241,15 @@ type VRAM struct {
 
 // Model 单个模型定义。
 type Model struct {
-	ID      string `yaml:"id"`
-	Kind    string `yaml:"kind"`
-	Slot    string `yaml:"slot"`
-	Backend string `yaml:"backend"`
+	ID   string `yaml:"id"`
+	Kind string `yaml:"kind"`
+	// Slot 由 kind 推导（见 applyDefaults），不是配置项：槽位表达的是资源互斥关系，
+	// 与能力类型一一对应，写进配置只会产生第二份事实。
+	Slot string `yaml:"-"`
 
-	Model     string `yaml:"model"`
-	MMProj    string `yaml:"mmproj"`
-	Draft     string `yaml:"draft"`
+	Model  string `yaml:"model"`
+	MMProj string `yaml:"mmproj"`
+	Draft  string `yaml:"draft"`
 
 	Ctx int `yaml:"ctx"`
 	NGL int `yaml:"ngl"`
@@ -186,22 +258,15 @@ type Model struct {
 	// ExpertProfile 是 STRP v1 外部热度排名；为空时使用顺序排名。
 	ExpertProfile string `yaml:"expert_profile"`
 	// Engram / 专家池 / MTP 拆分文件：各自只提供张量，装载时并入同一张量表。
-	EngramPath  string `yaml:"engram"`
-	ExpertsPath string `yaml:"experts"`
-	MTPPath     string `yaml:"mtp"`
-	// ExpertCache 是热专家 pair 槽位上限；-1 按排名与 VRAM 预算自动，0 关闭。
-	ExpertCache  int  `yaml:"expert_cache"`
-	ExpertVRAMMB int  `yaml:"expert_vram_mb"`
-	FlashAttn    bool `yaml:"flash_attn"`
+	EngramPath   string `yaml:"engram"`
+	ExpertsPath  string `yaml:"experts"`
+	MTPPath      string `yaml:"mtp"`
+	ExpertVRAMMB int    `yaml:"expert_vram_mb"`
+	FlashAttn    bool   `yaml:"flash_attn"`
 
 	KVCache KVCache `yaml:"kv_cache"`
 	Batch   Batch   `yaml:"batch"`
 	Threads int     `yaml:"threads"`
-
-	// KVPrefixCacheMB 按智能体标识保存完整上下文 KV 快照的内存上限（MiB）。
-	// 快照包含提示词与已生成 token，并在模型卸载后寄存，供跨模型切换恢复。
-	// 缺省取 DefaultKVPrefixCacheMB，显式写 0 表示关闭上下文缓存。
-	KVPrefixCacheMB *int `yaml:"kv_prefix_cache_mb"`
 
 	// KVCacheHotAgents 跨调用保留 KV 快照的子智能体白名单。
 	// 这些智能体的系统提示词与工具 Schema 每次相同，快照起点稳定；
@@ -215,17 +280,11 @@ type Model struct {
 	// SpecDraftMax 每步最多草拟的 token 数；草拟越长单步开销越大，需结合接受率权衡。
 	// Qwen3.5/Qwen4Exp：0 关闭，正数为上限。Gemma4：0 沿用原生默认 2，负数关闭。
 	// 因此需要明确关闭 Gemma4 投机时应配置负值，不能把 Qwen 系列的 0 语义套用到它。
-	SpecDraftMax int      `yaml:"spec_draft_max"`
-	Sampling     Sampling `yaml:"sampling"`
-
-	// NoPageCache 普通权重按无缓冲读装载：不建整模型映射，读完的字节不主动留在
-	// 系统页缓存里。Engram/PLE 等按行随机访问的大表仍单独映射并批量预取，
-	// 不复制进权重池；映射不可用时回退为按行读文件。
-	NoPageCache bool `yaml:"no_page_cache"`
-
-	// OpOffload 是否允许把 CPU 权重的算子提升到 GPU：nil/-1 自动，0 关闭，1 开启。
-	// Qwen4Exp 混合 CPU/GPU 放置时自动关闭，防止 prefill 反复复制主机权重。
-	OpOffload *int `yaml:"op_offload"`
+	SpecDraftMax int `yaml:"spec_draft_max"`
+	// SpecSampled 让采样请求也走 MTP 投机（qwen36 引擎 / qwen35moe 模型）：解码快约 1.4 倍，
+	// 代价是每轮验收按主模型 argmax 判定，除轮首 token 外不是忠实采样。默认关闭。
+	SpecSampled bool     `yaml:"spec_sampled"`
+	Sampling    Sampling `yaml:"sampling"`
 
 	Embedding bool   `yaml:"embedding"`
 	Pooling   string `yaml:"pooling"`
@@ -262,7 +321,6 @@ type Model struct {
 
 	// TTS 专属
 	Engine      string `yaml:"engine"`
-	ModelDir    string `yaml:"model_dir"`
 	Codec       string `yaml:"codec"`
 	VoiceDesign bool   `yaml:"voice_design"`
 	UseFA       bool   `yaml:"use_fa"`
@@ -284,11 +342,6 @@ type Model struct {
 	PrefillMode string `yaml:"prefill_mode"`
 	// SpecWindow 投机窗口宽度；0 表示沿用引擎默认。
 	SpecWindow int `yaml:"spec_window"`
-	// KvSnapshotDir 按智能体标识保存会话快照的目录（每个 cache_key 一个文件）；
-	// 空表示用 local_data/engine/kv_snapshots。快照的保留/淘汰由主库快照表统一管理。
-	KvSnapshotDir string `yaml:"kv_snapshot_dir"`
-	// KvSnapshotTotalMB 快照目录的总预算（MiB）：超出时按最旧优先删除；0 表示不限制。
-	KvSnapshotTotalMB int `yaml:"kv_snapshot_total_mb"`
 	// TTS 效果默认值：请求未显式给出时按本条模型配置取值，效果参数跟着模型走。
 	// RefText 参考音频转写文本（克隆引擎留空时由 ASR 自动转写）
 	RefText string `yaml:"ref_text"`
@@ -317,19 +370,10 @@ type Model struct {
 //	  light_reasoning: qwen-3-0.6b
 //	  primary_reasoning:
 //	    model: gemma-4-12b
-//	    kv_prefix_cache_mb: 4096
-//
-// 语音只占一个用途键（speech_generation）：model 是系统默认 TTS，
-// 同一用途的其它引擎用字段声明，不再各占一个用途名。
+//	    kv_cache_hot_agents: [dialogue_bridging]
 type Role struct {
 	Model string `yaml:"model"`
 
-	// VoiceDesignModel 音色设计引擎使用的模型（tts，voice_design: true）。
-	VoiceDesignModel string `yaml:"voice_design_model"`
-	// OmniVoiceModel OmniVoice 克隆引擎使用的模型（tts，engine: omnivoice）。
-	OmniVoiceModel string `yaml:"omnivoice_model"`
-
-	KVPrefixCacheMB      *int     `yaml:"kv_prefix_cache_mb"`
 	KVCacheHotAgents     []string `yaml:"kv_cache_hot_agents"`
 	KVCacheHotAgentsTopK *int     `yaml:"kv_cache_hot_agents_top_k"`
 	IdleUnloadSeconds    *int     `yaml:"idle_unload_seconds"`
@@ -339,42 +383,47 @@ type Role struct {
 type File struct {
 	Models  []Model
 	Mapping map[string]Role
+	TTS     TTSPolicy
 
 	// order mapping 的书写顺序（ActiveModels 按它排序，日志稳定）。
 	order []string
 }
 
-// SpeechRole 语音合成的唯一用途键：系统默认 TTS 用的就是它绑定的 model，
-// 音色设计与 OmniVoice 作为该条目的字段存在。
-const SpeechRole = "speech_generation"
+// 语音合成占用三个用途键：克隆（默认）、音色设计、备用克隆引擎。
+const (
+	RoleVoiceCloning  = "voice_cloning"
+	RoleVoiceDesign   = "voice_design"
+	RoleVoiceFallback = "voice_fallback"
+)
+
+// IsSpeechRole 报告用途名是否为语音合成的三个用途键之一。
+func IsSpeechRole(name string) bool {
+	switch name {
+	case RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback:
+		return true
+	}
+	return false
+}
 
 // SpeechModel 返回某语音引擎应使用的模型。
 //
-// 语义只有一条：speech_generation 绑定系统默认 TTS（声音克隆），同一用途的
-// 其它引擎由字段指向各自的物理模型：
-//   - voiceDesign 为真时取 voice_design_model；
-//   - engine 为 omnivoice 时取 omnivoice_model；
-//   - 其余取 model。
+// 语义只有一条：三个用途键各绑定一个物理模型——
+//   - voice_cloning 是系统默认 TTS（声音克隆）；
+//   - voice_design 是音色设计引擎（voice_design: true）；
+//   - voice_fallback 是备用克隆引擎（engine: omnivoice）。
 //
-// 字段留空或配置里没有该用途时，按引擎特征在 tts 模型里找同类，兼容只声明
-// 模型、没写全字段的配置；仍找不到即视为未配置。
+// 用途未配置时，按引擎特征在 tts 模型里找同类，兼容只声明模型、没写用途的配置；
+// 仍找不到即视为未配置。
 func (f *File) SpeechModel(engine string, voiceDesign bool) (Model, bool) {
-	role, hasRole := f.Mapping[SpeechRole]
-	if hasRole {
-		switch {
-		case voiceDesign && role.VoiceDesignModel != "":
-			if m, ok := f.Resolve(role.VoiceDesignModel); ok {
-				return m, true
-			}
-		case !voiceDesign && engine == EngineOmniVoice && role.OmniVoiceModel != "":
-			if m, ok := f.Resolve(role.OmniVoiceModel); ok {
-				return m, true
-			}
-		case !voiceDesign && engine != EngineOmniVoice:
-			if m, ok := f.Resolve(SpeechRole); ok && m.Kind == KindTTS {
-				return m, true
-			}
-		}
+	role := RoleVoiceCloning
+	switch {
+	case voiceDesign:
+		role = RoleVoiceDesign
+	case engine == EngineOmniVoice:
+		role = RoleVoiceFallback
+	}
+	if m, ok := f.Resolve(role); ok && m.Kind == KindTTS {
+		return m, true
 	}
 	for _, m := range f.Models {
 		if m.Kind != KindTTS || m.VoiceDesign != voiceDesign {
@@ -387,10 +436,10 @@ func (f *File) SpeechModel(engine string, voiceDesign bool) (Model, bool) {
 	return Model{}, false
 }
 
-// DefaultTTSModel 返回默认语音合成模型：取 speech_generation 用途；
+// DefaultTTSModel 返回默认语音合成模型：取 voice_cloning 用途；
 // 未绑定时退回第一条 kind=tts 的模型。
 func (f *File) DefaultTTSModel() (Model, bool) {
-	if m, ok := f.Resolve(SpeechRole); ok && m.Kind == KindTTS {
+	if m, ok := f.Resolve(RoleVoiceCloning); ok && m.Kind == KindTTS {
 		return m, true
 	}
 	for _, m := range f.ActiveModels() {
@@ -468,10 +517,6 @@ func (f *File) RoleNames() []string {
 
 // applyRoleOverrides 把用途级策略覆盖到模型上。
 func applyRoleOverrides(m *Model, role Role) {
-	if role.KVPrefixCacheMB != nil {
-		v := *role.KVPrefixCacheMB
-		m.KVPrefixCacheMB = &v
-	}
 	if role.KVCacheHotAgents != nil {
 		m.KVCacheHotAgents = role.KVCacheHotAgents
 	}
@@ -559,6 +604,7 @@ func parse(raw []byte, path string) (*File, error) {
 	var doc struct {
 		Models  []yaml.Node `yaml:"models"`
 		Mapping yaml.Node   `yaml:"mapping"`
+		TTS     TTSPolicy   `yaml:"tts"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("解析模型配置失败: %w", err)
@@ -567,7 +613,15 @@ func parse(raw []byte, path string) (*File, error) {
 		return nil, fmt.Errorf("模型配置为空: %s", path)
 	}
 
-	f := &File{Models: make([]Model, 0, len(doc.Models)), Mapping: make(map[string]Role)}
+	ttsPolicy, err := NormalizeTTSPolicy(doc.TTS)
+	if err != nil {
+		return nil, fmt.Errorf("models.yaml 的 tts 配置无效: %w", err)
+	}
+	f := &File{
+		Models:  make([]Model, 0, len(doc.Models)),
+		Mapping: make(map[string]Role),
+		TTS:     ttsPolicy,
+	}
 	seen := make(map[string]bool, len(doc.Models))
 	for i := range doc.Models {
 		node := &doc.Models[i]
@@ -658,7 +712,7 @@ func (f *File) parseMapping(node *yaml.Node) error {
 		if err := validateRoleKind(name, m.Kind); err != nil {
 			return err
 		}
-		if err := f.validateRoleTargets(name, role); err != nil {
+		if err := validateSpeechRoleTarget(name, m); err != nil {
 			return err
 		}
 		f.Mapping[name] = role
@@ -667,48 +721,22 @@ func (f *File) parseMapping(node *yaml.Node) error {
 	return nil
 }
 
-// validateRoleTargets 校验用途条目上以字段形式引用的附加模型。
-//
-// 目前只有语音用字段：speech_generation 的 voice_design_model / omnivoice_model
-// 必须指向 tts 模型，且引擎形态与字段名一致；别的用途写这两个字段属于配置错误，
-// 否则会被静默忽略、排查时看不到任何提示。
-func (f *File) validateRoleTargets(name string, role Role) error {
-	if name != SpeechRole {
-		if role.VoiceDesignModel != "" || role.OmniVoiceModel != "" {
-			return fmt.Errorf("mapping.%s 不是语音用途，不能写 voice_design_model / omnivoice_model", name)
+// validateSpeechRoleTarget 校验语音用途与模型形态一致：
+// voice_design 必须指向音色设计模型，voice_fallback 必须指向 OmniVoice 模型，
+// voice_cloning 不能指向音色设计模型。绑错形态会让合成在运行期才失败。
+func validateSpeechRoleTarget(name string, m Model) error {
+	switch name {
+	case RoleVoiceDesign:
+		if !m.VoiceDesign {
+			return fmt.Errorf("mapping.%s 指向 %s，但该模型没有 voice_design: true", name, m.ID)
 		}
-		return nil
-	}
-	for _, field := range []struct {
-		key   string
-		id    string
-		check func(Model) error
-	}{
-		{"voice_design_model", role.VoiceDesignModel, func(m Model) error {
-			if !m.VoiceDesign {
-				return fmt.Errorf("mapping.%s.voice_design_model 指向 %s，但该模型没有 voice_design: true", name, m.ID)
-			}
-			return nil
-		}},
-		{"omnivoice_model", role.OmniVoiceModel, func(m Model) error {
-			if m.Engine != EngineOmniVoice {
-				return fmt.Errorf("mapping.%s.omnivoice_model 指向 %s，但该模型的 engine 不是 %s", name, m.ID, EngineOmniVoice)
-			}
-			return nil
-		}},
-	} {
-		if field.id == "" {
-			continue
+	case RoleVoiceFallback:
+		if m.Engine != EngineOmniVoice {
+			return fmt.Errorf("mapping.%s 指向 %s，但该模型的 engine 不是 %s", name, m.ID, EngineOmniVoice)
 		}
-		m, ok := f.byID(field.id)
-		if !ok {
-			return fmt.Errorf("mapping.%s.%s 指向的模型不存在: %s", name, field.key, field.id)
-		}
-		if m.Kind != KindTTS {
-			return fmt.Errorf("mapping.%s.%s 需要 tts 模型，实际是 %s", name, field.key, m.Kind)
-		}
-		if err := field.check(m); err != nil {
-			return err
+	case RoleVoiceCloning:
+		if m.VoiceDesign {
+			return fmt.Errorf("mapping.%s 指向 %s，但该模型是音色设计模型", name, m.ID)
 		}
 	}
 	return nil
@@ -750,9 +778,7 @@ func validateRoleKind(name, kind string) error {
 		if kind != KindSeparate {
 			return fmt.Errorf("mapping.%s 需要 separate 模型，实际是 %s", name, kind)
 		}
-	case strings.HasPrefix(name, "speech_generation_"):
-		return fmt.Errorf("mapping.%s 已废弃：语音只占 %s 一个用途，其它引擎写在 voice_design_model / omnivoice_model 字段", name, SpeechRole)
-	case name == SpeechRole:
+	case IsSpeechRole(name):
 		if kind != KindTTS {
 			return fmt.Errorf("mapping.%s 需要 tts 模型，实际是 %s", name, kind)
 		}
@@ -790,9 +816,6 @@ func applyDefaults(m *Model) {
 			m.Slot = SlotCPUSeparate
 		}
 	}
-	if m.Backend == "" {
-		m.Backend = BackendAuto
-	}
 	if m.Ctx <= 0 {
 		m.Ctx = 4096
 	}
@@ -803,10 +826,6 @@ func applyDefaults(m *Model) {
 		} else if m.Kind != KindImage && m.Kind != KindTTS {
 			m.NGL = 99
 		}
-	}
-	if m.OpOffload == nil {
-		autoOffload := -1
-		m.OpOffload = &autoOffload
 	}
 	if m.Batch.NBatch <= 0 {
 		m.Batch.NBatch = 2048
@@ -819,10 +838,6 @@ func applyDefaults(m *Model) {
 	}
 	if m.KVCache.V == "" {
 		m.KVCache.V = "f16"
-	}
-	if m.KVPrefixCacheMB == nil {
-		def := DefaultKVPrefixCacheMB
-		m.KVPrefixCacheMB = &def
 	}
 	if m.KVCacheHotAgentsTopK <= 0 {
 		m.KVCacheHotAgentsTopK = DefaultKVCacheHotAgentsTopK
@@ -899,24 +914,13 @@ func validate(m *Model) error {
 	default:
 		return fmt.Errorf("未知 slot: %s", m.Slot)
 	}
-	switch m.Backend {
-	case BackendAuto, BackendCUDA, BackendCPU:
-	default:
-		return fmt.Errorf("未知 backend: %s", m.Backend)
-	}
 	if m.Kind != KindTTS && m.Model == "" {
 		return fmt.Errorf("缺少 model 路径")
-	}
-	if m.KVPrefixCacheMB != nil && *m.KVPrefixCacheMB < 0 {
-		return fmt.Errorf("kv_prefix_cache_mb 不能为负")
 	}
 	if m.KVCacheHotAgentsTopK < 0 {
 		return fmt.Errorf("kv_cache_hot_agents_top_k 不能为负")
 	}
 	if m.Kind == KindTTS {
-		if m.ModelDir == "" {
-			return fmt.Errorf("缺少 model_dir")
-		}
 		if m.Model == "" {
 			return fmt.Errorf("缺少模型权重")
 		}
@@ -928,14 +932,16 @@ func validate(m *Model) error {
 		if m.Engine == "omnivoice" && m.Codec == "" {
 			return fmt.Errorf("OmniVoice 缺少 codec")
 		}
+		// 语音权重与附属文件（tokenizer / vocoder / codec）必须同目录：
+		// 原生层只从 model 的目录名解析附属文件。
+		if m.Codec != "" && filepath.Dir(m.Codec) != filepath.Dir(m.Model) {
+			return fmt.Errorf("codec 必须与 model 同目录: %s", m.Codec)
+		}
 		if m.Threads <= 0 {
 			m.Threads = 8
 		}
 	}
 	if m.Kind == KindMusic && m.Engine == EngineMiniMaxMusic {
-		if m.ModelDir == "" {
-			return fmt.Errorf("缺少 model_dir")
-		}
 		// 五件 GGUF：主干 + RVQ 深度解码 + 条件编码 + flow DiT + flow VAE。
 		required := []struct {
 			name  string
@@ -950,6 +956,12 @@ func validate(m *Model) error {
 		for _, r := range required {
 			if r.value == "" {
 				return fmt.Errorf("MiniMax Music 3 缺少 %s 权重", r.name)
+			}
+		}
+		// 组件与主干同目录，配置里只写文件名，目录由 model 派生。
+		for _, name := range []string{m.Depth, m.Cond, m.Dit, m.Vocoder} {
+			if filepath.Dir(name) != "." {
+				return fmt.Errorf("音乐组件只写文件名（与 model 同目录）: %s", name)
 			}
 		}
 		if m.Steps < 1 || m.Steps > 200 {
@@ -975,12 +987,6 @@ func validate(m *Model) error {
 		if m.EngramRowCache < 0 {
 			return fmt.Errorf("engram_row_cache 不能为负: %d", m.EngramRowCache)
 		}
-		if m.KvSnapshotTotalMB < 0 {
-			return fmt.Errorf("kv_snapshot_total_mb 不能为负: %d", m.KvSnapshotTotalMB)
-		}
-		if m.KvSnapshotTotalMB == 0 {
-			m.KvSnapshotTotalMB = 4096
-		}
 		if m.ExpertCacheMode == "" {
 			m.ExpertCacheMode = "auto"
 		}
@@ -1003,9 +1009,6 @@ func validate(m *Model) error {
 	if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR ||
 		m.Slot == SlotCPUAlign || m.Slot == SlotCPUSeparate {
 		m.NGL = 0
-		if m.Backend == BackendAuto {
-			m.Backend = BackendCPU
-		}
 	}
 	return nil
 }

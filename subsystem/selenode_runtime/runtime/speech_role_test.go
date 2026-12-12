@@ -2,8 +2,8 @@ package runtime
 
 // speech_role_test.go 语音用途绑定必须在真实配置上成立。
 //
-// 只读配置、不装载权重：语音只占 speech_generation 一个用途键，默认取 model，
-// 音色设计与 OmniVoice 取该条目的字段；两个附加模型按物理 id 可装载。
+// 只读配置、不装载权重：语音占 voice_cloning / voice_design / voice_fallback
+// 三个用途键，各绑定一个物理模型；解析按引擎名落到对应用途，三个条目都可装载。
 // 配置写错时这里会先失败，而不是等到第一次合成才发现找不到模型。
 
 import (
@@ -24,30 +24,30 @@ func TestSpeechRoleBindingOnRealConfig(t *testing.T) {
 	if !ok {
 		t.Fatal("未解析出默认语音模型")
 	}
-	if defaultModel.ID != hconfig.SpeechRole {
-		t.Fatalf("默认语音应取 %s 用途条目，实际 %s", hconfig.SpeechRole, defaultModel.ID)
+	if defaultModel.ID != hconfig.RoleVoiceCloning {
+		t.Fatalf("默认语音应取 %s 用途条目，实际 %s", hconfig.RoleVoiceCloning, defaultModel.ID)
 	}
 	if defaultModel.Kind != hconfig.KindTTS || defaultModel.Engine != hconfig.EngineQwenTTS {
 		t.Fatalf("默认语音模型形态不对: %+v", defaultModel)
 	}
 
 	design, ok := file.SpeechModel(hconfig.EngineQwenTTS, true)
-	if !ok || !design.VoiceDesign {
-		t.Fatalf("音色设计模型未按字段解析: %+v ok=%v", design, ok)
+	if !ok || !design.VoiceDesign || design.ID != hconfig.RoleVoiceDesign {
+		t.Fatalf("音色设计模型未按用途解析: %+v ok=%v", design, ok)
 	}
 	omni, ok := file.SpeechModel(hconfig.EngineOmniVoice, false)
-	if !ok || omni.Engine != hconfig.EngineOmniVoice {
-		t.Fatalf("OmniVoice 模型未按字段解析: %+v ok=%v", omni, ok)
+	if !ok || omni.Engine != hconfig.EngineOmniVoice || omni.ID != hconfig.RoleVoiceFallback {
+		t.Fatalf("OmniVoice 模型未按用途解析: %+v ok=%v", omni, ok)
 	}
 
 	loadable := map[string]bool{}
 	for _, m := range file.ActiveModels() {
 		loadable[m.ID] = true
 	}
-	for _, id := range []string{hconfig.SpeechRole, design.ID, omni.ID} {
+	for _, id := range []string{hconfig.RoleVoiceCloning, hconfig.RoleVoiceDesign, hconfig.RoleVoiceFallback} {
 		if !loadable[id] {
 			t.Fatalf("%s 不在可装载名单里: %v", id, loadable)
 		}
 	}
-	t.Logf("默认=%s 设计=%s OmniVoice=%s", defaultModel.ID, design.ID, omni.ID)
+	t.Logf("克隆=%s 设计=%s 备用=%s", defaultModel.ID, design.ID, omni.ID)
 }

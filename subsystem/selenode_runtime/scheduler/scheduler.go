@@ -5,14 +5,33 @@
 //   - cpu_embed：嵌入模型常驻（仅 CPU）
 //   - cpu_asr：ASR 模型（仅 CPU），空闲按 idle_unload_seconds 回收
 //   - tts：语音合成模型
+//
+// 并发契约（改这里之前先读这一段）：
+//
+//	槽位内部有两类互不相干的同步原语，职责必须严格分开：
+//	  1. gate（执行令牌，容量 1）——串行化「一次推理的全程独占」与「装载 / 卸载 / 换出」。
+//	     推理期间它一直被持有，可能持续几分钟。
+//	  2. stateMu（状态快照锁）——只保护「谁在位、句柄、时间戳」，临界区是几条赋值。
+//
+//	观测（Status / Peek / Snapshot）只允许碰 stateMu，绝不允许等 gate：
+//	它们被 TUI 每帧渲染与 HTTP 状态端点调用，一旦等推理结束，整个控制台与接口面
+//	都会在一次生成期间失去响应（历史缺陷：View 每帧读槽位状态，推理期间界面卡死）。
+//
+//	控制指令（加载 / 卸载模型）分两种语义：
+//	  - Acquire / Unload / UnloadSlot：阻塞到拿到 gate，供链内必须完成的流程使用；
+//	  - TryAcquire / TryUnload / TryUnloadSlot：限时等待，超时返回 ErrSlotBusy，
+//	    供 HTTP / TUI 这类必须立刻给出回执的控制面使用。
+//
+//	不同槽位之间没有任何共享锁：在 A 槽推理时，B 槽的装载 / 卸载 / 推理照常进行。
 package scheduler
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
@@ -29,7 +48,13 @@ const (
 	vramStableMiB = 32
 	// vramWaitStep / vramWaitMax 等待显存归还的轮询间隔与上限。
 	vramWaitStep = 100 * time.Millisecond
-	vramWaitMax  = 3 * time.Second
+	// 卸载大模型后驱动回收要花时间（十几 GiB 的专家缓存是逐块归还的），
+	// 3 秒往往还没腾空：这时装载新模型，放不下的层会被搬到共享内存，
+	// 甚至卡死在驱动调用里，整个进程跟着失去响应。
+	vramWaitMax = 30 * time.Second
+	// loadTimeout 单次原生装载的上限。原生侧若卡在显存分配或驱动调用里，
+	// 句柄永远回不来；不设上限会把调度线程一起吸进去，整条对话链失去响应。
+	loadTimeout = 3 * time.Minute
 )
 
 // state 单个槽位的装载状态
@@ -40,14 +65,100 @@ type state struct {
 	lastUsed time.Time
 }
 
+// slot 一个槽位的执行通道与状态快照。
+//
+// 两把锁的职责见包注释：gate 管「谁在跑」，stateMu 管「谁能被看到」。
+// 加锁顺序只能是 gate → stateMu；任何只读路径都不允许反向，也不允许在观测里等 gate。
 type slot struct {
-	mu    sync.Mutex
-	state state
+	// gate 执行令牌（容量 1）：持有者要么在推理，要么在装载 / 卸载。
+	gate chan struct{}
+	// stateMu 只保护 state 与 blocked 的短临界区。
+	stateMu sync.RWMutex
+	state   state
+	// blocked 上一次装载超时未返回时的原因。原生线程还卡在里面，
+	// 再发装载只会在同一台卡上叠加第二份分配，必须拒绝并让用户重启。
+	blocked string
+}
+
+// newSlot 创建空槽位。
+func newSlot() *slot { return &slot{gate: make(chan struct{}, 1)} }
+
+// acquireGate 取执行令牌。wait < 0 表示一直等；wait == 0 表示只试一次；
+// 其余为限时等待，超时返回 false。
+func (sl *slot) acquireGate(wait time.Duration) bool {
+	if wait < 0 {
+		sl.gate <- struct{}{}
+		return true
+	}
+	if wait == 0 {
+		select {
+		case sl.gate <- struct{}{}:
+			return true
+		default:
+			return false
+		}
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case sl.gate <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// releaseGate 归还执行令牌（只允许持有者调用）。
+func (sl *slot) releaseGate() { <-sl.gate }
+
+// snapshot 读状态快照（只碰 stateMu，永不等待推理）。
+func (sl *slot) snapshot() (state, string) {
+	sl.stateMu.RLock()
+	defer sl.stateMu.RUnlock()
+	return sl.state, sl.blocked
+}
+
+// setState 写入状态快照（不碰 blocked：封锁只能由显式卸载或新一次装载结果改变）。
+func (sl *slot) setState(st state) {
+	sl.stateMu.Lock()
+	sl.state = st
+	sl.stateMu.Unlock()
+}
+
+// clearState 清空状态快照。
+func (sl *slot) clearState() {
+	sl.stateMu.Lock()
+	sl.state = state{}
+	sl.stateMu.Unlock()
+}
+
+// setBlocked 记录「装载超时、原生层卡住」的封锁原因；空串表示解除封锁。
+func (sl *slot) setBlocked(reason string) {
+	sl.stateMu.Lock()
+	sl.blocked = reason
+	sl.stateMu.Unlock()
+}
+
+// touch 刷新最近使用时间。
+func (sl *slot) touch() {
+	sl.stateMu.Lock()
+	sl.state.lastUsed = time.Now()
+	sl.stateMu.Unlock()
+}
+
+// Library 调度器需要的最小原生库能力面（*native.Library 直接满足）。
+//
+// 抽成接口是为了让「推理进行中，状态查询 / 其它槽位装载卸载不被阻塞」这条契约
+// 能用可控的替身在测试里验证，不必依赖真实 DLL 与权重。
+type Library interface {
+	LoadModel(id, paramsJSON string) (native.Handle, error)
+	UnloadModel(h native.Handle) error
+	BackendInfo() (string, error)
 }
 
 // Scheduler 原生多模型调度器。
 type Scheduler struct {
-	lib    *native.Library
+	lib    Library
 	models map[string]hconfig.Model
 
 	slotsMu sync.Mutex
@@ -55,11 +166,15 @@ type Scheduler struct {
 	// idleDone 在空闲卸载协程退出后关闭；Shutdown 先关 stop 再等它，
 	// 避免释放原生库后协程还在调用 UnloadModel。
 	idleDone chan struct{}
+	// snapshot 槽位状态快照（后台刷新，观测方只读，永不等待推理）。
+	snapshot atomic.Pointer[[]SlotStatus]
+	// snapshotDone 在快照刷新协程退出后关闭。
+	snapshotDone chan struct{}
 }
 
 // New 创建调度器（lib 可为 nil，此时所有装载会返回明确错误）。
 // 全部推理能力（文本 / 图像 / 语音 / 音乐 / 对齐 / 人声分离）都在 lib。
-func New(f *hconfig.File, lib *native.Library) (*Scheduler, error) {
+func New(f *hconfig.File, lib Library) (*Scheduler, error) {
 	if f == nil {
 		return nil, fmt.Errorf("模型配置为空")
 	}
@@ -70,11 +185,14 @@ func New(f *hconfig.File, lib *native.Library) (*Scheduler, error) {
 	for _, m := range active {
 		models[m.ID] = m
 	}
-	return &Scheduler{
+	s := &Scheduler{
 		lib:    lib,
 		models: models,
 		slots:  make(map[string]*slot),
-	}, nil
+	}
+	// 先落一份初始快照：控制台首帧就要看到真实的在位情况，不能等第一次刷新。
+	s.refreshSnapshot()
+	return s, nil
 }
 
 // Models 返回全部模型配置。
@@ -91,71 +209,142 @@ func (s *Scheduler) slotFor(name string) *slot {
 	defer s.slotsMu.Unlock()
 	sl, ok := s.slots[name]
 	if !ok {
-		sl = &slot{}
+		sl = newSlot()
 		s.slots[name] = sl
 	}
 	return sl
 }
 
+// ErrSlotBusy 槽位正被一次推理或装载占用，限时等待内没拿到执行令牌。
+//
+// 控制面（HTTP / TUI）遇到它应当立刻回执「稍后重试」，而不是把调用方挂在推理上。
+var ErrSlotBusy = errors.New("槽位正在执行推理")
+
+// slotBusyError 组装一个可判断（errors.Is）的槽位忙错误。
+func slotBusyError(slotName, modelID string) error {
+	if modelID == "" {
+		return fmt.Errorf("%w：槽位 %s", ErrSlotBusy, slotName)
+	}
+	return fmt.Errorf("%w：槽位 %s（%s）", ErrSlotBusy, slotName, modelID)
+}
+
 // Acquire 获取指定模型的独占使用句柄；必要时加载或切换。
 // 返回的 release 必须在推理结束后调用。
 func (s *Scheduler) Acquire(modelID string) (native.Handle, func(), error) {
+	return s.acquire(modelID, -1)
+}
+
+// TryAcquire 在 wait 内获取独占句柄；槽位正忙时返回 ErrSlotBusy 而不是一直等。
+//
+// 供 HTTP / TUI 这类必须立刻给出回执的控制面使用：推理可能持续几分钟，
+// 让控制指令一直挂在 gate 上，就等于把接口面绑死在推理时长上。
+func (s *Scheduler) TryAcquire(modelID string, wait time.Duration) (native.Handle, func(), error) {
+	return s.acquire(modelID, wait)
+}
+
+// acquire 取执行令牌并保证目标模型在位（wait < 0 表示一直等）。
+func (s *Scheduler) acquire(modelID string, wait time.Duration) (native.Handle, func(), error) {
 	m, ok := s.models[modelID]
 	if !ok {
 		return 0, nil, fmt.Errorf("模型未在 models.yaml 中定义: %s", modelID)
 	}
 	sl := s.slotFor(m.Slot)
-	sl.mu.Lock()
+	if !sl.acquireGate(wait) {
+		return 0, nil, slotBusyError(m.Slot, modelID)
+	}
+	st, blocked := sl.snapshot()
+	if blocked != "" {
+		sl.releaseGate()
+		return 0, nil, fmt.Errorf("模型槽 %s 不可用：%s", m.Slot, blocked)
+	}
 
 	lib := s.lib
-	if sl.state.modelID != modelID || sl.state.handle == 0 {
-		if sl.state.handle != 0 {
+	if st.modelID != modelID || st.handle == 0 {
+		if st.handle != 0 {
 			if lib != nil {
-				if err := lib.UnloadModel(sl.state.handle); err != nil {
-					sl.mu.Unlock()
-					return 0, nil, fmt.Errorf("卸载模型 %s 失败: %w", sl.state.modelID, err)
+				if err := lib.UnloadModel(st.handle); err != nil {
+					sl.releaseGate()
+					return 0, nil, fmt.Errorf("卸载模型 %s 失败: %w", st.modelID, err)
 				}
 			}
-			sl.state = state{}
+			sl.clearState()
+			st = state{}
 		}
 		// 切换模型前把显存真正腾空：语音槽（TTS）走独立槽位，不随
 		// gpu_generate 切换自动释放，留着会白占显存；卸完再等显存归还驱动。
 		// 显存没还回来就装载，放不下的层会被 WDDM 搬到共享内存，推理速度掉数倍。
-		if m.Slot == hconfig.SlotGPUGenerate && strings.TrimSpace(m.Backend) != "cpu" {
+		if m.Slot == hconfig.SlotGPUGenerate {
 			s.unloadTTSSlotBestEffort()
-			s.waitVRAMRelease("装载 " + modelID)
+			// 按模型自己的显存预算等待腾空：图像模型是 10 GiB 级别的整块装载，
+			// 上一轮文本模型的专家缓存不还回来，它就只能挤进共享内存或卡死。
+			if err := s.waitVRAMRelease("装载 "+modelID, m.VRAM.MaxGiB*1024); err != nil {
+				sl.releaseGate()
+				return 0, nil, err
+			}
 		}
 		if lib == nil {
-			sl.mu.Unlock()
+			sl.releaseGate()
 			return 0, nil, fmt.Errorf("原生推理库未加载，无法加载模型 %s", modelID)
 		}
 		params, err := ParamsJSON(m)
 		if err != nil {
-			sl.mu.Unlock()
+			sl.releaseGate()
 			return 0, nil, err
 		}
-		h, err := lib.LoadModel(modelID, params)
+		h, err := s.loadWithTimeout(modelID, params)
 		if err != nil {
-			sl.mu.Unlock()
+			if errors.Is(err, errLoadTimeout) {
+				reason := fmt.Sprintf("装载 %s 超时（%s），原生层卡在初始化，需重启月枢", modelID, loadTimeout)
+				sl.setBlocked(reason)
+				host.Error(schedulerModule, "%s", reason)
+			}
+			sl.releaseGate()
 			return 0, nil, fmt.Errorf("加载模型 %s 失败: %w", modelID, err)
 		}
-		sl.state = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now()}
-		if m.Slot == hconfig.SlotGPUGenerate && strings.TrimSpace(m.Backend) != "cpu" {
+		st = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now()}
+		sl.setState(st)
+		if m.Slot == hconfig.SlotGPUGenerate {
 			s.reportVRAM(modelID)
 		}
 	} else {
-		sl.state.lastUsed = time.Now()
+		sl.touch()
 	}
 
-	h := sl.state.handle
+	h := st.handle
 	var once sync.Once
 	release := func() {
 		once.Do(func() {
-			sl.state.lastUsed = time.Now()
-			sl.mu.Unlock()
+			sl.touch()
+			sl.releaseGate()
 		})
 	}
 	return h, release, nil
+}
+
+// errLoadTimeout 原生装载超过 loadTimeout 未返回。
+var errLoadTimeout = errors.New("原生装载超时")
+
+// loadWithTimeout 在独立协程里执行原生装载，超时即放弃等待。
+//
+// 原生装载是同步 C 调用：卡在显存分配里时既不返回也不报错，
+// 调用它的调度线程会一直挂着，TUI 随即失去响应。放到协程里跑，
+// 至少让调度侧能拿到错误、把槽位标记为不可用并继续服务其它链路。
+func (s *Scheduler) loadWithTimeout(modelID, params string) (native.Handle, error) {
+	type result struct {
+		h   native.Handle
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		h, err := s.lib.LoadModel(modelID, params)
+		done <- result{h: h, err: err}
+	}()
+	select {
+	case r := <-done:
+		return r.h, r.err
+	case <-time.After(loadTimeout):
+		return 0, fmt.Errorf("%w：%s 超过 %s 未完成", errLoadTimeout, modelID, loadTimeout)
+	}
 }
 
 // gpuFreeMiB 读取当前 GPU 设备的空闲/总显存（MiB）；查询不可用时返回 -1。
@@ -196,23 +385,46 @@ func (s *Scheduler) gpuFreeMiB() (int, int) {
 
 // waitVRAMRelease 等上一位模型的显存真正归还驱动后再装载。
 //
-// 卸载本身是同步释放，但驱动回收与 DLL 侧收尾可能滞后；显存没还回来就装载，
-// 放不下的层会被搬到共享内存，推理速度掉数倍，比多等这一会儿贵得多。
-func (s *Scheduler) waitVRAMRelease(reason string) {
+// 判定只建立在实测数字上（cudaMemGetInfo 的当场值），拿不到数字就什么都不做：
+//
+//   - 有显存预算（模型声明了 vram.max_gib）：等到空闲显存 ≥ 预算再装。
+//     塞不进去的层会被 WDDM 搬到共享内存，解码速度掉数倍，宁可让这次装载明确失败。
+//   - 没有预算（文本模型的常规情况）：按「增长停滞」判释放完成。
+//     卸载是同步归还，实测卸载后 0ms 空闲显存即回到基线，这一支基本在一次采样内放行；
+//     空闲停在 0 不算完成——那是上一位模型还没交还显存，必须继续等。
+func (s *Scheduler) waitVRAMRelease(reason string, needMiB int) error {
 	prev := -1
-	deadline := time.Now().Add(vramWaitMax)
+	started := time.Now()
+	deadline := started.Add(vramWaitMax)
 	for {
 		free, total := s.gpuFreeMiB()
 		if free < 0 {
-			return // 查询不可用（CPU 后端或旧原生库）：不做额外等待
+			// 没有可用的观测值：不做任何判定，直接继续装载。
+			return nil
 		}
-		if prev >= 0 && free <= prev+vramStableMiB {
-			host.Info(schedulerModule, "显存已释放，空闲 %d/%d MiB（%s）", free, total, reason)
-			return
+		ready := needMiB > 0 && free >= needMiB
+		if !ready && needMiB <= 0 && prev >= 0 && free > 0 && free <= prev+vramStableMiB {
+			ready = true
+		}
+		if ready {
+			// 只把「超过一个采样步」的等待说出来：单步停顿是采样节奏本身，
+			// 冷装载（没有上一位模型要等）不该在日志里被描述成一次等待。
+			if waited := time.Since(started); waited >= 2*vramWaitStep {
+				host.Info(schedulerModule, "显存已就绪：空闲 %d/%d MiB（%s），等待 %s",
+					free, total, reason, waited.Round(10*time.Millisecond))
+			} else {
+				host.Info(schedulerModule, "显存已就绪：空闲 %d/%d MiB（%s）", free, total, reason)
+			}
+			return nil
 		}
 		if time.Now().After(deadline) {
 			host.Warn(schedulerModule, "等待显存释放超时，空闲 %d/%d MiB（%s）", free, total, reason)
-			return
+			if needMiB > 0 && free < needMiB {
+				// 空间不够就不要再往显卡里塞：装载会卡在驱动里，
+				// 把整条对话链一起拖死。返回错误让任务失败，进程仍可用。
+				return fmt.Errorf("显存不足：空闲 %d MiB，装载 %s 需要 %d MiB", free, reason, needMiB)
+			}
+			return nil
 		}
 		prev = free
 		time.Sleep(vramWaitStep)
@@ -231,83 +443,105 @@ func (s *Scheduler) reportVRAM(modelID string) {
 // Peek 返回已加载模型的句柄；未加载时返回 false，不会触发装载。
 //
 // 供状态查询这类零副作用的观测使用：查询在位模型不能把闲置卸载的模型
-// 重新拉回显存（否则状态轮询会让闲置卸载形同虚设）。
+// 重新拉回显存（否则状态轮询会让闲置卸载形同虚设），也不能等推理结束。
 func (s *Scheduler) Peek(modelID string) (native.Handle, bool) {
 	m, ok := s.models[modelID]
 	if !ok {
 		return 0, false
 	}
 	sl := s.slotFor(m.Slot)
-	sl.mu.Lock()
-	defer sl.mu.Unlock()
-	if sl.state.modelID != modelID || sl.state.handle == 0 {
+	st, _ := sl.snapshot()
+	if st.modelID != modelID || st.handle == 0 {
 		return 0, false
 	}
-	return sl.state.handle, true
+	return st.handle, true
 }
 
-// Unload 卸载指定模型（若已装载）。
+// Unload 卸载指定模型（若已装载）。槽位正在推理时等待其结束。
 func (s *Scheduler) Unload(modelID string) (bool, error) {
+	return s.unload(modelID, -1)
+}
+
+// TryUnload 限时卸载指定模型；槽位正忙时返回 ErrSlotBusy。
+func (s *Scheduler) TryUnload(modelID string, wait time.Duration) (bool, error) {
+	return s.unload(modelID, wait)
+}
+
+func (s *Scheduler) unload(modelID string, wait time.Duration) (bool, error) {
 	m, ok := s.models[modelID]
 	if !ok {
 		return false, fmt.Errorf("模型未定义: %s", modelID)
 	}
 	sl := s.slotFor(m.Slot)
-	sl.mu.Lock()
-	defer sl.mu.Unlock()
-	if sl.state.modelID != modelID || sl.state.handle == 0 {
+	if !sl.acquireGate(wait) {
+		return false, slotBusyError(m.Slot, modelID)
+	}
+	defer sl.releaseGate()
+	st, _ := sl.snapshot()
+	if st.modelID != modelID || st.handle == 0 {
 		return false, nil
 	}
 	if lib := s.lib; lib != nil {
-		if err := lib.UnloadModel(sl.state.handle); err != nil {
+		if err := lib.UnloadModel(st.handle); err != nil {
 			return false, err
 		}
 	}
-	sl.state = state{}
+	sl.clearState()
 	return true, nil
 }
 
-// UnloadSlot 卸载指定槽位当前模型。
+// UnloadSlot 卸载指定槽位当前模型。槽位正在推理时等待其结束。
 func (s *Scheduler) UnloadSlot(slotName string) (string, error) {
+	return s.unloadSlot(slotName, -1)
+}
+
+// TryUnloadSlot 限时卸载指定槽位当前模型；槽位正忙时返回 ErrSlotBusy。
+func (s *Scheduler) TryUnloadSlot(slotName string, wait time.Duration) (string, error) {
+	return s.unloadSlot(slotName, wait)
+}
+
+func (s *Scheduler) unloadSlot(slotName string, wait time.Duration) (string, error) {
 	sl := s.slotFor(slotName)
-	sl.mu.Lock()
-	defer sl.mu.Unlock()
-	if sl.state.handle == 0 {
+	if !sl.acquireGate(wait) {
+		return "", slotBusyError(slotName, "")
+	}
+	defer sl.releaseGate()
+	// 显式卸载视为重置该槽位：清掉装载超时留下的封锁，允许下一次重新装载。
+	sl.setBlocked("")
+	st, _ := sl.snapshot()
+	if st.handle == 0 {
 		return "", nil
 	}
-	id := sl.state.modelID
-	lib := s.lib
-	if lib != nil {
-		if err := lib.UnloadModel(sl.state.handle); err != nil {
-			return id, err
+	if lib := s.lib; lib != nil {
+		if err := lib.UnloadModel(st.handle); err != nil {
+			return st.modelID, err
 		}
 	}
-	sl.state = state{}
-	return id, nil
+	sl.clearState()
+	return st.modelID, nil
 }
 
 // unloadTTSSlotBestEffort 在装载绘图 / 音乐模型前顺手清空语音槽。
 //
-// 用 TryLock 而不是 Lock：语音正在合成时不强行打断（也无法安全卸载），
+// 用非阻塞取令牌而不是无限等待：语音正在合成时不强行打断（也无法安全卸载），
 // 让这次切换先继续，下一次再释放。返回被卸载的模型 id，未卸载时为空。
 func (s *Scheduler) unloadTTSSlotBestEffort() string {
 	sl := s.slotFor(hconfig.SlotTTS)
-	if !sl.mu.TryLock() {
+	if !sl.acquireGate(0) {
 		return ""
 	}
-	defer sl.mu.Unlock()
-	if sl.state.handle == 0 {
+	defer sl.releaseGate()
+	st, _ := sl.snapshot()
+	if st.handle == 0 {
 		return ""
 	}
-	id := sl.state.modelID
-	lib := s.lib
-	if lib != nil {
-		if err := lib.UnloadModel(sl.state.handle); err != nil {
+	if lib := s.lib; lib != nil {
+		if err := lib.UnloadModel(st.handle); err != nil {
 			return ""
 		}
 	}
-	sl.state = state{}
-	return id
+	sl.clearState()
+	return st.modelID
 }
 
 // EnsureFreeVRAM 释放 GPU 生成槽（供画图等场景使用）。
@@ -325,24 +559,77 @@ type SlotStatus struct {
 }
 
 // Status 返回全部槽位状态。
+//
+// 只读状态快照（stateMu），绝不等推理结束：这个函数被控制台每帧渲染与
+// HTTP 状态端点调用，一旦等推理，整个控制台与接口面都会在一次生成期间失去响应。
 func (s *Scheduler) Status() []SlotStatus {
 	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUEmbed, hconfig.SlotCPUASR,
 		hconfig.SlotTTS, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate}
 	out := make([]SlotStatus, 0, len(names))
 	for _, name := range names {
 		sl := s.slotFor(name)
-		sl.mu.Lock()
-		st := SlotStatus{Slot: name, Model: sl.state.modelID, Loaded: sl.state.handle != 0}
-		if !sl.state.loadedAt.IsZero() {
-			st.LoadedAt = sl.state.loadedAt.Format(time.RFC3339)
+		st, _ := sl.snapshot()
+		item := SlotStatus{Slot: name, Model: st.modelID, Loaded: st.handle != 0}
+		if !st.loadedAt.IsZero() {
+			item.LoadedAt = st.loadedAt.Format(time.RFC3339)
 		}
-		if !sl.state.lastUsed.IsZero() {
-			st.LastUsed = sl.state.lastUsed.Format(time.RFC3339)
+		if !st.lastUsed.IsZero() {
+			item.LastUsed = st.lastUsed.Format(time.RFC3339)
 		}
-		sl.mu.Unlock()
-		out = append(out, st)
+		out = append(out, item)
 	}
 	return out
+}
+
+// snapshotInterval 槽位状态快照的刷新节拍。
+//
+// 200ms 与控制台 Tick 同量级：既够界面「实时」，又不至于把观测压力传导给推理线程。
+const snapshotInterval = 200 * time.Millisecond
+
+// Snapshot 返回最近一次刷新的槽位状态快照（只读切片，永不等待推理）。
+//
+// 控制台渲染与 HTTP 状态端点都走这里：读的是一份已经组装好的不可变切片，
+// 即便将来 Status 内部再多做什么，渲染帧也不会被推理时长拖住。
+// 调用方不得改写返回的切片或其中元素。
+func (s *Scheduler) Snapshot() []SlotStatus {
+	if p := s.snapshot.Load(); p != nil {
+		return *p
+	}
+	return s.Status()
+}
+
+// refreshSnapshot 重建快照并发布。
+func (s *Scheduler) refreshSnapshot() {
+	status := s.Status()
+	s.snapshot.Store(&status)
+}
+
+// StartSnapshotRefresher 启动槽位状态快照的后台刷新。
+//
+// 与空闲卸载共用同一个 stop 通道：宿主关掉它，两个协程各自收尾。
+func (s *Scheduler) StartSnapshotRefresher(stop <-chan struct{}) {
+	s.snapshotDone = make(chan struct{})
+	go func() {
+		defer close(s.snapshotDone)
+		ticker := time.NewTicker(snapshotInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				s.refreshSnapshot()
+			}
+		}
+	}()
+}
+
+// StopSnapshotRefresher 等待快照刷新协程退出（调用方须先关闭 stop 通道）。
+func (s *Scheduler) StopSnapshotRefresher() {
+	if s.snapshotDone != nil {
+		<-s.snapshotDone
+		s.snapshotDone = nil
+	}
 }
 
 // StartIdleUnloader 按各模型的 idle_unload_seconds 定期卸载空闲槽位。
@@ -372,50 +659,47 @@ func (s *Scheduler) StopIdleUnloader() {
 	}
 }
 
+// unloadIdle 回收空闲超时的槽位。
+//
+// 逐个槽位非阻塞取令牌：某个槽位正在推理就跳过它，绝不为回收空闲模型
+// 去等一次生成结束（那会把维护协程拖进推理时长里）。
 func (s *Scheduler) unloadIdle() {
 	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS,
 		hconfig.SlotCPUASR, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate} {
-		sl := s.slotFor(name)
-		if !sl.mu.TryLock() {
-			continue
-		}
-		id := sl.state.modelID
-		if id == "" || sl.state.handle == 0 {
-			sl.mu.Unlock()
-			continue
-		}
-		m, ok := s.models[id]
-		if !ok || m.IdleUnloadSeconds <= 0 || time.Since(sl.state.lastUsed) < time.Duration(m.IdleUnloadSeconds)*time.Second {
-			sl.mu.Unlock()
-			continue
-		}
-		if s.lib != nil {
-			lib := s.lib
-			if _, ok := s.models[id]; ok {
-				lib = s.lib
-			}
-			if lib != nil {
-				_ = lib.UnloadModel(sl.state.handle)
-			}
-		}
-		sl.state = state{}
-		sl.mu.Unlock()
+		s.unloadIdleSlot(name)
 	}
 }
 
-// ParamsJSON 把模型配置编码为原生层加载参数。
-func ParamsJSON(m hconfig.Model) (string, error) {
-	kvPrefixMB := hconfig.DefaultKVPrefixCacheMB
-	if m.KVPrefixCacheMB != nil {
-		kvPrefixMB = *m.KVPrefixCacheMB
+// unloadIdleSlot 尝试回收单个槽位。
+func (s *Scheduler) unloadIdleSlot(name string) {
+	sl := s.slotFor(name)
+	if !sl.acquireGate(0) {
+		return
 	}
+	defer sl.releaseGate()
+	st, _ := sl.snapshot()
+	if st.modelID == "" || st.handle == 0 {
+		return
+	}
+	m, ok := s.models[st.modelID]
+	if !ok || m.IdleUnloadSeconds <= 0 || time.Since(st.lastUsed) < time.Duration(m.IdleUnloadSeconds)*time.Second {
+		return
+	}
+	if lib := s.lib; lib != nil {
+		_ = lib.UnloadModel(st.handle)
+	}
+	sl.clearState()
+}
+
+// ParamsJSON 把模型配置编码为原生层加载参数。
+//
+// 这里不再下发 KV 快照的内存预算：预算只有一份，来自 kvstore 策略（ram_mib），
+// 由 kvcache 在引擎启动时统一下发；每个模型各自带一份上限会让「这台机器一共能用
+// 多少 KV」永远算不清。
+func ParamsJSON(m hconfig.Model) (string, error) {
 	normalize := true
 	if m.Normalize != nil {
 		normalize = *m.Normalize
-	}
-	opOffload := -1
-	if m.OpOffload != nil {
-		opOffload = *m.OpOffload
 	}
 	p := map[string]any{
 		"model_path":     m.Model,
@@ -428,9 +712,8 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		"engram_path":    m.EngramPath,
 		"experts_path":   m.ExpertsPath,
 		"mtp_path":       m.MTPPath,
-		"expert_cache":   m.ExpertCache,
 		"expert_vram_mb": m.ExpertVRAMMB,
-		"backend":        m.Backend,
+		"backend":        hconfig.BackendForSlot(m.Slot),
 		"flash_attn":     m.FlashAttn,
 		"kv_k":           m.KVCache.K,
 		"kv_v":           m.KVCache.V,
@@ -452,11 +735,8 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 			"frequency_penalty": m.Sampling.FrequencyPenalty,
 		},
 
-		"spec_draft_max":     m.SpecDraftMax,
-		"kv_prefix_cache_mb": kvPrefixMB,
-		// 普通权重无页缓存装载；PLE 大表仍单独映射并预取。
-		"no_page_cache": m.NoPageCache,
-		"op_offload":    opOffload,
+		"spec_draft_max": m.SpecDraftMax,
+		"spec_sampled":   m.SpecSampled,
 		// 跨调用保留快照的子智能体白名单；空列表表示只有人格快照跨轮保留。
 		// 名单按调用频次自动维护（装配层每跨百次调用重排一次），没有运行时名单时
 		// 才回落到 yaml 里的静态名单。
@@ -496,10 +776,11 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["seed"] = m.Sampling.Seed
 	}
 
-	// 语音模型：原生层只接收 model_dir 下的文件名。
+	// 语音模型：原生层只接收 model_dir 下的文件名；目录由 model 路径派生，
+	// 不再在配置里重复声明。
 	if m.Kind == hconfig.KindTTS {
 		p["engine"] = m.Engine
-		p["model_dir"] = m.ModelDir
+		p["model_dir"] = filepath.Dir(m.Model)
 		p["model"] = filepath.Base(m.Model)
 		if m.Codec != "" {
 			p["codec"] = filepath.Base(m.Codec)
@@ -510,10 +791,10 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 	}
 
 	// 音乐模型（minimaxmusic.cpp）：五件 GGUF 各自单独给文件名，
-	// 由原生层按 model_dir 解析；装载惰性，权重在首次生成时才读入。
+	// 目录由主干 model 的路径派生。
 	if m.Kind == hconfig.KindMusic && m.Engine == hconfig.EngineMiniMaxMusic {
 		p["engine"] = m.Engine
-		p["model_dir"] = m.ModelDir
+		p["model_dir"] = filepath.Dir(m.Model)
 		p["model"] = filepath.Base(m.Model)
 		p["depth"] = filepath.Base(m.Depth)
 		p["cond"] = filepath.Base(m.Cond)
@@ -530,17 +811,30 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["keep_loaded"] = m.KeepLoaded
 	}
 	// qwen4exp 通道（qwen4 的唯一实现）：引擎编在主库里，原生侧只保留模板与分词，
-	// 权重产物路径与开关原样下发。
+	// 权重产物路径与开关原样下发。pack 缺省时也下发 PLE 与开关：manifest 由原生侧
+	// 按主干分片就地生成，配置只描述 GGUF。
 	if m.Pack != "" {
 		p["pack"] = m.Pack
+	}
+	if m.Pack != "" || m.PLE != "" {
+		// 只下发显式写过的开关：空值会覆盖原生侧的默认（"auto" 等），
+		// 而那正是 manifest 缺省与投机窗口缺省所依赖的。
 		p["ple"] = m.PLE
-		p["engram_placement"] = m.EngramPlacement
-		p["engram_row_cache"] = m.EngramRowCache
-		p["expert_cache_mode"] = m.ExpertCacheMode
-		p["prefill_mode"] = m.PrefillMode
-		p["spec_window"] = m.SpecWindow
-		p["kv_snapshot_dir"] = m.KvSnapshotDir
-		p["kv_snapshot_total_mb"] = m.KvSnapshotTotalMB
+		if m.EngramPlacement != "" {
+			p["engram_placement"] = m.EngramPlacement
+		}
+		if m.EngramRowCache > 0 {
+			p["engram_row_cache"] = m.EngramRowCache
+		}
+		if m.ExpertCacheMode != "" {
+			p["expert_cache_mode"] = m.ExpertCacheMode
+		}
+		if m.PrefillMode != "" {
+			p["prefill_mode"] = m.PrefillMode
+		}
+		if m.SpecWindow > 0 {
+			p["spec_window"] = m.SpecWindow
+		}
 	}
 
 	// 歌词对齐 / 人声分离（主库 selenode_runtime.dll）：原生按 kind 分派，

@@ -6,7 +6,7 @@
 //
 // 音乐生成（minimaxmusic）走 gpu_generate 槽位，不在语音 ABI 内。
 //
-// 模型路径与默认模型来自 models.yaml 的 speech_generation 用途（及其字段）。上层只按引擎名请求，
+// 模型路径与默认模型来自 models.yaml 的 voice_cloning / voice_design / voice_fallback 用途。上层只按引擎名请求，
 // 槽位与卸载由调度器负责。
 package speech
 

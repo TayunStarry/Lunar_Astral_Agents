@@ -10,6 +10,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
+	runtimechat "LunarSubsystem/SelenodeRuntime/chat"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
@@ -109,20 +110,21 @@ func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text
 	// 实况里已经输出的内容不会被判成「空内容」。
 	var content strings.Builder
 	// 解析器失效时会把思考当正文发出，这里按标记兜底分流后再交给实况与累计。
-	splitter := thinkStream{emit: func(kind, text string) {
+	// 分流实现归运行时模块（chat 包）：HTTP 直驱与智能体调用共用同一套标记与状态机。
+	splitter := runtimechat.NewThinkSplitter(func(kind, text string) {
 		if kind == "think" {
 			think.WriteString(text)
 		} else {
 			content.WriteString(text)
 		}
 		emit(kind, text)
-	}}
+	})
 	started := time.Now()
 	raw, err := runtime.Chat(model, string(body), func(kind, text string) bool {
-		splitter.write(kind, text)
+		splitter.Write(kind, text)
 		return ctx.Err() == nil
 	})
-	splitter.finish()
+	splitter.Finish()
 	if err != nil {
 		return agentbase.Reply{}, err
 	}

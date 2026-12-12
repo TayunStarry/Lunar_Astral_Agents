@@ -78,6 +78,10 @@ type Library struct {
 	align            uintptr
 	separate         uintptr
 	setKvHot         uintptr
+	kvStats          uintptr
+	kvInventory      uintptr
+	kvPolicyGet      uintptr
+	kvPolicySet      uintptr
 	mediaAudio       uintptr
 	mediaAudioWindow uintptr
 	mediaProbe       uintptr
@@ -198,6 +202,10 @@ func (l *Library) bind() error {
 		{"ht_align", &l.align},
 		{"ht_separate", &l.separate},
 		{"ht_set_kv_hot_agents", &l.setKvHot},
+		{"ht_kv_stats", &l.kvStats},
+		{"ht_kv_inventory", &l.kvInventory},
+		{"ht_kv_policy_get", &l.kvPolicyGet},
+		{"ht_kv_policy_set", &l.kvPolicySet},
 		{"ht_backend_info", &l.backendInfo},
 		{"ht_media_audio_wav", &l.mediaAudio},
 		{"ht_media_audio_window", &l.mediaAudioWindow},
@@ -247,6 +255,58 @@ func (l *Library) SetKVHotAgents(ids []string) error {
 
 // SupportsSeparate 报告该库是否提供人声分离能力。
 func (l *Library) SupportsSeparate() bool { return l.separate != 0 }
+
+// SupportsKVStore 报告该库是否提供并入统一快照观测与控制（kvstore）。
+func (l *Library) SupportsKVStore() bool { return l.kvStats != 0 && l.kvInventory != 0 }
+
+// KVStats 返回进程级 KV 复用结局计数与全部快照表的合计水位。
+func (l *Library) KVStats() (string, error) {
+	if l.kvStats == 0 {
+		return "", fmt.Errorf("当前原生库不支持 KV 观测")
+	}
+	rc, out := l.callOut(l.kvStats)
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// KVInventory 返回逐模型（按指纹）的快照表水位清单，供宿主启动对账。
+func (l *Library) KVInventory() (string, error) {
+	if l.kvInventory == 0 {
+		return "", fmt.Errorf("当前原生库不支持 KV 水位清单")
+	}
+	rc, out := l.callOut(l.kvInventory)
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// KVPolicy 返回当前生效的 KV 快照策略 JSON。
+func (l *Library) KVPolicy() (string, error) {
+	if l.kvPolicyGet == 0 {
+		return "", fmt.Errorf("当前原生库不支持 KV 策略读取")
+	}
+	rc, out := l.callOut(l.kvPolicyGet)
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// SetKVPolicy 下发 KV 快照策略 JSON；非法策略返回错误且不改动现策略。
+func (l *Library) SetKVPolicy(policyJSON string) error {
+	if l.kvPolicySet == 0 {
+		return fmt.Errorf("当前原生库不支持 KV 策略下发")
+	}
+	cp, err := windows.BytePtrFromString(policyJSON)
+	if err != nil {
+		return err
+	}
+	rc, _, _ := syscall.SyscallN(l.kvPolicySet, uintptr(unsafe.Pointer(cp)))
+	return l.check(rc)
+}
 
 // Init 传入引擎配置 JSON（当前为 "{}"）。
 func (l *Library) Init(cfgJSON string) error {
@@ -622,7 +682,21 @@ func (l *Library) err(rc uintptr) error {
 	if msg == "" {
 		msg = codeName(int(rc))
 	}
-	return fmt.Errorf("原生推理失败(%d): %s", rc, msg)
+	return &NativeError{Code: int(rc), Message: msg}
+}
+
+// NativeError 一次原生失败的返回码与引擎错误文本。
+//
+// 上层需要按返回码区分「请求写错了」与「服务端坏了」：上下文超限、模型不支持输入的
+// 模态都属于前者，对外必须是 4xx。只拿字符串猜是不可靠的，返回码在这里随错误一起传。
+type NativeError struct {
+	Code    int
+	Message string
+}
+
+// Error 保持既有文案（原生推理失败(<code>): <message>），日志与测试口径不变。
+func (e *NativeError) Error() string {
+	return fmt.Sprintf("原生推理失败(%d): %s", e.Code, e.Message)
 }
 
 func (l *Library) check(rc uintptr) error {

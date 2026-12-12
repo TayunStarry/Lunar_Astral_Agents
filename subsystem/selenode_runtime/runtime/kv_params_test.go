@@ -1,59 +1,61 @@
 package runtime
 
+// kv_params_test.go 守住「KV 预算只有一个来源」。
+//
+// 阶段 1 之前每个模型各带一份 kv_prefix_cache_mb：装载参数下发、原生侧各自
+// configure、谁也回答不了「这台机器一共能用多少 KV」。现在预算只在 kvstore 策略
+// 里（ram_mib），由 kvcache 在引擎启动时统一下发。这里拦下两条回退路径：
+//   1. 装载参数里重新出现按模型的内存上限；
+//   2. 策略的默认预算被改成 0（那等于全局关闭快照）。
+
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
+	"LunarSubsystem/SelenodeRuntime/kvcache"
 	"LunarSubsystem/SelenodeRuntime/scheduler"
 )
 
-// TestKVParamsReachNative 盯住「配置 → 原生加载参数」这条链路。
-//
-// 排查 KV 不命中时最容易走偏的一环就是这里：yaml 里写了 kv_prefix_cache_mb，
-// 但 ParamsJSON 没下发、或下发了 0，原生侧 snapshots_.enabled() 就是 false，
-// 于是同标识复用、跨标识切回、跨模型回归全部退化成全量重算。
-// 这条测试不装载任何模型，只校验参数契约，秒级完成。
-func TestKVParamsReachNative(t *testing.T) {
+func TestKVPolicyIsTheOnlyBudget(t *testing.T) {
 	root := repoRoot(t)
 	file, err := hconfig.Load(filepath.Join(root, "local_data/config/models.yaml"))
 	if err != nil {
 		t.Skipf("跳过：读不到模型配置（%v）", err)
 	}
-	byRole := make(map[string]hconfig.Model, len(file.Models))
 	for _, m := range file.ActiveModels() {
-		byRole[m.ID] = m
-	}
-
-	for _, id := range kvCacheAssertedModels {
-		m, ok := byRole[id]
-		if !ok {
-			t.Fatalf("%s 不在 mapping 里，但基准与联调用例断言它命中 cached", id)
-		}
 		raw, err := scheduler.ParamsJSON(m)
 		if err != nil {
-			t.Fatalf("%s: 生成加载参数失败: %v", id, err)
+			t.Fatalf("%s: 生成加载参数失败: %v", m.ID, err)
 		}
-		var params struct {
-			KVPrefixCacheMB *int     `json:"kv_prefix_cache_mb"`
-			HotAgents       []string `json:"kv_cache_hot_agents"`
-			Model           string   `json:"model_path"`
-			Backend         string   `json:"backend"`
+		if strings.Contains(raw, "kv_prefix_cache") {
+			t.Fatalf("%s: 加载参数仍带按模型的 KV 上限，预算必须只走 kvstore 策略: %s", m.ID, raw)
 		}
-		if err := json.Unmarshal([]byte(raw), &params); err != nil {
-			t.Fatalf("%s: 加载参数不是 JSON: %v", id, err)
+		if !strings.Contains(raw, "model_path") {
+			t.Fatalf("%s: 加载参数缺少 model_path（mapping 解析出错？）", m.ID)
 		}
-		if params.KVPrefixCacheMB == nil {
-			t.Fatalf("%s: 加载参数缺少 kv_prefix_cache_mb（原生侧会按 0 处理并关闭快照）", id)
+	}
+
+	policy := kvcache.DefaultPolicy()
+	if policy.RAMMiB <= 0 {
+		t.Fatalf("默认策略 ram_mib = %d，会让全局快照关闭", policy.RAMMiB)
+	}
+	// 原生侧只认这几个键；字段名漂移会让策略静默失效，这里钉住。
+	raw, err := policy.JSON()
+	if err != nil {
+		t.Fatalf("策略序列化失败: %v", err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+		t.Fatalf("策略不是合法 JSON: %v", err)
+	}
+	for _, key := range []string{"ram_mib", "vram_mib", "ssd_mib", "block_mib", "min_capture_tokens",
+		"hit_decay_seconds", "watermark_high", "watermark_hard", "persona_pin",
+		"ttl_priority2_s", "ttl_priority1_s", "ttl_priority0_s"} {
+		if _, ok := fields[key]; !ok {
+			t.Errorf("策略缺少字段 %s", key)
 		}
-		if *params.KVPrefixCacheMB <= 0 {
-			t.Fatalf("%s: kv_prefix_cache_mb = %d，快照被关闭", id, *params.KVPrefixCacheMB)
-		}
-		if params.Model == "" {
-			t.Fatalf("%s: 加载参数缺少 model_path（mapping 解析出错？）", id)
-		}
-		t.Logf("%s: kv_prefix_cache_mb=%d 热点名单=%d 条 backend=%s",
-			id, *params.KVPrefixCacheMB, len(params.HotAgents), params.Backend)
 	}
 }

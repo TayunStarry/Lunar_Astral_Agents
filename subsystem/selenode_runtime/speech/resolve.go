@@ -23,14 +23,10 @@ func normalizeEngine(name string) (string, bool) {
 	}
 }
 
-// RoleSpeech 语音合成的唯一用途键：系统默认 TTS 就是它绑定的模型，
-// 音色设计与 OmniVoice 是该条目上的字段（voice_design_model / omnivoice_model）。
-const RoleSpeech = hconfig.SpeechRole
-
 // Resolve 按上层引擎名解析本次要用的 TTS 模型。
 //
-// 解析规则全部落在配置侧（config.File.SpeechModel）：默认取 speech_generation
-// 绑定的模型，音色设计与 OmniVoice 取同一用途条目的字段；未配置时按引擎特征
+// 解析规则全部落在配置侧（config.File.SpeechModel）：克隆引擎取 voice_cloning，
+// 音色设计取 voice_design，OmniVoice 取 voice_fallback；未配置时按引擎特征
 // 回退到同类的 tts 模型。
 func Resolve(name string) (hconfig.Model, bool) {
 	engine, voiceDesign := normalizeEngine(name)

@@ -12,7 +12,8 @@
 //   - LocalBaseURL 本机服务根地址（把 /file/... 相对地址补成绝对地址）
 //   - TaskProgress 后台任务进度（宿主 TUI 的进度视图）
 //   - MediaRegistrar 媒体产物句柄登记（宿主资源库）
-//   - DirectChat   外部非流式推理直驱（宿主把引擎接到协议层后的入口）
+//   - DirectChat   外部推理直驱（非流式 / 流式）
+//   - LiveSink     推理实况接收端（宿主 TUI 的「推理实况」，智能体调用与 HTTP 调用同屏）
 package host
 
 import (
@@ -270,25 +271,46 @@ func RegisterMedia(absPath string) (canonicalRel string, handle string) {
 
 // DirectRequest 一次直驱请求：消息数组与其余参数原样透传。
 type DirectRequest struct {
+	// Model 调用方给的模型名（OpenAI 的 model 字段）：空表示按配置默认的主推理模型；
+	// 由 HTTP 面解析成运行期可装载的键（用途名或备用模型 id）后传到这里。
+	Model string
 	// Messages 完整消息数组（原样透传给模型）
 	Messages json.RawMessage
 	// Params 其余请求参数（temperature / top_p / tools 等）
 	Params map[string]json.RawMessage
 }
 
-// DirectResult 直驱结果（不含思考正文：思考只在引擎内部与宿主实况中存在）。
+// DirectResult 直驱结果。
+//
+// 思考正文（Reasoning）随结果返回：HTTP 面以 DeepSeek 风格的 reasoning_content
+// 输出思考，这是 HTTP 调用方与 TUI 实况共同需要的字段；它不进入智能体上下文，
+// 也不进入任何导出结构。
 type DirectResult struct {
 	// Content 助手正文
 	Content string
+	// Reasoning 思考正文（DeepSeek 风格 reasoning_content）
+	Reasoning string
 	// ToolCalls 模型要求的工具调用（原样 JSON，未触发时为 nil）
 	ToolCalls json.RawMessage
 	// FinishReason 结束原因（stop / tool_calls / length）
 	FinishReason string
+	// PromptTokens 本次输入 token（引擎实测；未回报时为 0）
+	PromptTokens int
+	// CompletionTokens 本次输出 token（引擎实测；未回报时为 0）
+	CompletionTokens int
+	// CachedTokens 输入里命中 KV 前缀缓存的 token（引擎实测；未回报时为 0）
+	CachedTokens int
+	// AppendOnly 该模型只能按纯追加方式复用上下文
+	AppendOnly bool
 }
 
+// DirectDeltaFunc 流式增量回调：kind 为 content / think，返回 false 表示取消。
+type DirectDeltaFunc func(kind, text string) bool
+
 var (
-	directMu   sync.RWMutex
-	directChat func(ctx context.Context, req DirectRequest) (DirectResult, error)
+	directMu     sync.RWMutex
+	directChat   func(ctx context.Context, req DirectRequest) (DirectResult, error)
+	directStream func(ctx context.Context, req DirectRequest, onDelta DirectDeltaFunc) (DirectResult, error)
 )
 
 // SetDirectChat 注入外部非流式推理直驱实现（宿主把引擎接到协议层后提供）。
@@ -296,6 +318,30 @@ func SetDirectChat(fn func(ctx context.Context, req DirectRequest) (DirectResult
 	directMu.Lock()
 	directChat = fn
 	directMu.Unlock()
+}
+
+// SetDirectStream 注入外部流式推理直驱实现。
+//
+// 未注入时由运行时模块自带的直驱实现（chat 包）承担，因此独立编译的引擎
+// 不需要宿主提供任何实现即可对外提供流式输出。
+func SetDirectStream(fn func(ctx context.Context, req DirectRequest, onDelta DirectDeltaFunc) (DirectResult, error)) {
+	directMu.Lock()
+	directStream = fn
+	directMu.Unlock()
+}
+
+// DirectChatFunc 返回已注入的非流式直驱实现（未注入时 ok=false）。
+func DirectChatFunc() (func(ctx context.Context, req DirectRequest) (DirectResult, error), bool) {
+	directMu.RLock()
+	defer directMu.RUnlock()
+	return directChat, directChat != nil
+}
+
+// DirectStreamFunc 返回已注入的流式直驱实现（未注入时 ok=false）。
+func DirectStreamFunc() (func(ctx context.Context, req DirectRequest, onDelta DirectDeltaFunc) (DirectResult, error), bool) {
+	directMu.RLock()
+	defer directMu.RUnlock()
+	return directStream, directStream != nil
 }
 
 // DirectChat 执行一次外部非流式推理；未注入时返回明确错误。
@@ -306,6 +352,11 @@ func DirectChat(ctx context.Context, req DirectRequest) (DirectResult, error) {
 	if fn == nil {
 		return DirectResult{}, fmt.Errorf("统一推理引擎未接入直驱入口")
 	}
+	return runDirect(ctx, req, fn)
+}
+
+// runDirect 做直驱请求的公共校验后调用实现。
+func runDirect(ctx context.Context, req DirectRequest, fn func(context.Context, DirectRequest) (DirectResult, error)) (DirectResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}

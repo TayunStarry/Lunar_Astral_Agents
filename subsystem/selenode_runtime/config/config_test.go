@@ -58,7 +58,7 @@ mapping:
 		t.Fatalf("用途绑定身份错误: id=%s base=%s", vlm.ID, vlm.Base)
 	}
 	emb, _ := f.Find("text_embedding")
-	if emb.Slot != SlotCPUEmbed || emb.Backend != BackendCPU || emb.NGL != 0 {
+	if emb.Slot != SlotCPUEmbed || BackendForSlot(emb.Slot) != BackendCPU || emb.NGL != 0 {
 		t.Fatalf("嵌入模型应强制 CPU: %+v", emb)
 	}
 	asr, _ := f.Find("audio_transcriber")
@@ -73,7 +73,6 @@ func TestRoleOverrides(t *testing.T) {
   - id: gemma-4-12b
     kind: vlm
     model: ./g.gguf
-    kv_prefix_cache_mb: 256
   - id: qwen-3-0.6b
     kind: llm
     model: ./l.gguf
@@ -81,7 +80,6 @@ func TestRoleOverrides(t *testing.T) {
 mapping:
   primary_reasoning:
     model: gemma-4-12b
-    kv_prefix_cache_mb: 4096
     kv_cache_hot_agents_top_k: 3
     kv_cache_hot_agents: [a, b]
     idle_unload_seconds: 600
@@ -95,26 +93,15 @@ mapping:
 	if !ok {
 		t.Fatal("未找到 primary_reasoning")
 	}
-	if primary.KVPrefixCacheMB == nil || *primary.KVPrefixCacheMB != 4096 {
-		t.Fatalf("用途级 kv_prefix_cache_mb 未生效: %v", primary.KVPrefixCacheMB)
-	}
 	if primary.KVCacheHotAgentsTopK != 3 || len(primary.KVCacheHotAgents) != 2 {
 		t.Fatalf("用途级热点名单未生效: %+v", primary.KVCacheHotAgents)
 	}
 	if primary.IdleUnloadSeconds != 600 {
 		t.Fatalf("用途级 idle_unload_seconds 未生效: %d", primary.IdleUnloadSeconds)
 	}
-	// 物理模型本身不受用途覆盖影响（按物理 id 取到的仍是自己的值）。
-	physical, ok := f.Find("gemma-4-12b")
-	if !ok {
+	// 物理模型本身不受用途覆盖影响（按物理 id 取到的仍是它自己那条）。
+	if _, ok := f.Find("gemma-4-12b"); !ok {
 		t.Fatal("物理模型应可按 id 直接取到")
-	}
-	if physical.KVPrefixCacheMB == nil || *physical.KVPrefixCacheMB != 256 {
-		t.Fatalf("物理模型的值被用途覆盖污染: %v", physical.KVPrefixCacheMB)
-	}
-	light, _ := f.Find("light_reasoning")
-	if light.KVPrefixCacheMB == nil || *light.KVPrefixCacheMB != DefaultKVPrefixCacheMB {
-		t.Fatalf("未覆盖的用途应沿用默认值: %v", light.KVPrefixCacheMB)
 	}
 }
 
@@ -124,7 +111,6 @@ func TestLoadTTSEffectDefaults(t *testing.T) {
   - id: omnivoice-base
     kind: tts
     engine: omnivoice
-    model_dir: ./local_data/models/speech_generation
     model: ./local_data/models/speech_generation/base.gguf
     codec: ./local_data/models/speech_generation/codec.gguf
     language: zh
@@ -134,7 +120,7 @@ func TestLoadTTSEffectDefaults(t *testing.T) {
     disable_postproc: true
 
 mapping:
-  speech_generation: omnivoice-base
+  voice_fallback: omnivoice-base
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -149,6 +135,56 @@ mapping:
 	}
 	if tts.Seed != 12345 || !tts.DisablePostproc {
 		t.Fatalf("种子与后处理开关解析错误: seed=%d disable_postproc=%v", tts.Seed, tts.DisablePostproc)
+	}
+}
+
+func TestTTSPolicyDefaultsAndValidation(t *testing.T) {
+	policy, err := NormalizeTTSPolicy(TTSPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if policy != DefaultTTSPolicy() {
+		t.Fatalf("空配置应补默认值: %+v", policy)
+	}
+	if _, err := NormalizeTTSPolicy(TTSPolicy{MaxChunkRunes: -1}); err == nil {
+		t.Fatal("负数段长上限应被拒绝")
+	}
+
+	path := filepath.Join(t.TempDir(), "models.yaml")
+	raw := []byte("tts:\n  split_threshold_runes: 321\n  max_chunk_runes: 123\n  chunk_timeout_seconds: 45\n")
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadTTSPolicy(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.SplitThresholdRunes != 321 || loaded.MaxChunkRunes != 123 || loaded.ChunkTimeoutSeconds != 45 {
+		t.Fatalf("TTS 策略解析错误: %+v", loaded)
+	}
+}
+
+func TestLoadModelsYAMLIncludesTTSPolicy(t *testing.T) {
+	raw := `models:
+  - id: qwen-tts-test
+    kind: tts
+    engine: qwen
+    model: ./tts.gguf
+
+tts:
+  split_threshold_runes: 180
+  max_chunk_runes: 90
+  chunk_timeout_seconds: 60
+
+mapping:
+  voice_cloning: qwen-tts-test
+`
+	f, err := writeModels(t, raw)
+	if err != nil {
+		t.Fatalf("加载失败: %v", err)
+	}
+	if f.TTS.SplitThresholdRunes != 180 || f.TTS.MaxChunkRunes != 90 || f.TTS.ChunkTimeoutSeconds != 60 {
+		t.Fatalf("File.TTS 未解析: %+v", f.TTS)
 	}
 }
 
@@ -217,103 +253,100 @@ mapping:
 	}
 }
 
-// TestSpeechRoleSingleKey 语音只占 speech_generation 一个用途键：
-// 默认取 model，音色设计与 OmniVoice 取同一用途条目的字段，且两个附加模型
-// 仍可按物理 id 装载（不占用途名，也不被 ActiveModels 吞掉）。
-func TestSpeechRoleSingleKey(t *testing.T) {
+// TestSpeechRoles 语音占三个用途键：克隆、音色设计、备用克隆引擎各绑定一个模型，
+// 解析按引擎名落到对应用途，三个用途条目都可装载。
+func TestSpeechRoles(t *testing.T) {
 	raw := `models:
   - id: qwen-tts-3-0.6b
     kind: tts
     engine: qwen
-    model_dir: ./local_data/models/speech_generation
     model: ./local_data/models/speech_generation/clone.gguf
   - id: qwen-tts-3-1.7b-voicedesign
     kind: tts
     engine: qwen
     voice_design: true
-    model_dir: ./local_data/models/speech_generation
     model: ./local_data/models/speech_generation/design.gguf
   - id: omnivoice-base
     kind: tts
     engine: omnivoice
-    model_dir: ./local_data/models/speech_generation
     model: ./local_data/models/speech_generation/base.gguf
     codec: ./local_data/models/speech_generation/codec.gguf
 
 mapping:
-  speech_generation:
-    model: qwen-tts-3-0.6b
-    voice_design_model: qwen-tts-3-1.7b-voicedesign
-    omnivoice_model: omnivoice-base
+  voice_cloning: qwen-tts-3-0.6b
+  voice_design: qwen-tts-3-1.7b-voicedesign
+  voice_fallback: omnivoice-base
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
 		t.Fatalf("加载失败: %v", err)
 	}
-	if names := f.RoleNames(); len(names) != 1 || names[0] != SpeechRole {
-		t.Fatalf("语音只应有一个用途键: %v", names)
+	names := map[string]bool{}
+	for _, name := range f.RoleNames() {
+		names[name] = true
 	}
-	if m, ok := f.SpeechModel(EngineQwenTTS, false); !ok || m.ID != SpeechRole {
-		t.Fatalf("默认语音应取 speech_generation 用途条目: %+v", m)
+	for _, name := range []string{RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback} {
+		if !names[name] {
+			t.Fatalf("缺少语音用途键 %s: %v", name, f.RoleNames())
+		}
 	}
-	if m, ok := f.SpeechModel(EngineQwenTTS, true); !ok || m.ID != "qwen-tts-3-1.7b-voicedesign" {
-		t.Fatalf("音色设计应取 voice_design_model: %+v", m)
+	if m, ok := f.SpeechModel(EngineQwenTTS, false); !ok || m.ID != RoleVoiceCloning {
+		t.Fatalf("克隆语音应取 voice_cloning 用途条目: %+v", m)
 	}
-	if m, ok := f.SpeechModel(EngineOmniVoice, false); !ok || m.ID != "omnivoice-base" {
-		t.Fatalf("OmniVoice 应取 omnivoice_model: %+v", m)
+	if m, ok := f.SpeechModel(EngineQwenTTS, true); !ok || m.ID != RoleVoiceDesign {
+		t.Fatalf("音色设计应取 voice_design 用途条目: %+v", m)
+	}
+	if m, ok := f.SpeechModel(EngineOmniVoice, false); !ok || m.ID != RoleVoiceFallback {
+		t.Fatalf("OmniVoice 应取 voice_fallback 用途条目: %+v", m)
 	}
 	active := map[string]bool{}
 	for _, m := range f.ActiveModels() {
 		active[m.ID] = true
 	}
-	for _, id := range []string{SpeechRole, "qwen-tts-3-1.7b-voicedesign", "omnivoice-base"} {
+	for _, id := range []string{RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback} {
 		if !active[id] {
 			t.Fatalf("%s 应可装载: %v", id, active)
 		}
 	}
 }
 
-// TestSpeechMappingErrors 语音字段写错必须在加载期报出来，而不是运行期静默回退。
+// TestSpeechMappingErrors 语音用途绑错模型形态必须在加载期报出来，而不是运行期静默回退。
 func TestSpeechMappingErrors(t *testing.T) {
 	models := `models:
   - id: qwen-tts-3-0.6b
     kind: tts
     engine: qwen
-    model_dir: ./m
     model: ./m/clone.gguf
   - id: qwen-tts-3-1.7b-voicedesign
     kind: tts
     engine: qwen
     voice_design: true
-    model_dir: ./m
     model: ./m/design.gguf
+  - id: omnivoice-base
+    kind: tts
+    engine: omnivoice
+    model: ./m/base.gguf
+    codec: ./m/codec.gguf
   - id: gemma-4-12b
     kind: vlm
     model: ./g.gguf
 `
 	cases := map[string]string{
-		"音色设计字段指向非设计模型": models + `
+		"音色设计用途指向非设计模型": models + `
 mapping:
-  speech_generation:
-    model: qwen-tts-3-0.6b
-    voice_design_model: qwen-tts-3-0.6b
+  voice_design: qwen-tts-3-0.6b
 `,
-		"OmniVoice 字段指向 qwen 模型": models + `
+		"备用用途指向 qwen 模型": models + `
 mapping:
-  speech_generation:
-    model: qwen-tts-3-0.6b
-    omnivoice_model: qwen-tts-3-1.7b-voicedesign
+  voice_fallback: qwen-tts-3-1.7b-voicedesign
 `,
-		"语音字段挂在别的用途上": models + `
+		"克隆用途指向音色设计模型": models + `
 mapping:
-  primary_reasoning:
-    model: gemma-4-12b
-    voice_design_model: qwen-tts-3-1.7b-voicedesign
+  voice_cloning: qwen-tts-3-1.7b-voicedesign
 `,
-		"旧的拆分用途键已废弃": models + `
+		"语音用途指向非 tts 模型": models + `
 mapping:
-  speech_generation: qwen-tts-3-0.6b
-  speech_generation_design: qwen-tts-3-1.7b-voicedesign
+  voice_cloning: gemma-4-12b
 `,
 	}
 	for name, raw := range cases {

@@ -846,7 +846,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		req := fmt.Sprintf(`{"text":"你好，这是统一语音引擎的测试。","lang":"zh","ref_wav_b64":%q}`,
 			base64.StdEncoding.EncodeToString(data))
-		raw, err := SpeechSynthesize("speech_generation", req)
+		raw, err := SpeechSynthesize("voice_cloning", req)
 		if err != nil {
 			t.Fatalf("Qwen 合成失败: %v", err)
 		}

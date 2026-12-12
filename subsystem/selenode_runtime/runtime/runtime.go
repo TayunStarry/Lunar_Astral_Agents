@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
+	"LunarSubsystem/SelenodeRuntime/kvcache"
 	"LunarSubsystem/SelenodeRuntime/native"
 	"LunarSubsystem/SelenodeRuntime/scheduler"
 )
@@ -26,23 +30,51 @@ const (
 )
 
 var (
-	mu   sync.RWMutex
-	cfg  *hconfig.File
-	lib  *native.Library
-	sched *scheduler.Scheduler
-	stopCh chan struct{}
+	mu              sync.RWMutex
+	cfg             *hconfig.File
+	modelConfigPath string
+	lib             *native.Library
+	sched           *scheduler.Scheduler
+	stopCh          chan struct{}
 	// lifecycleMu 串行化 Init / Shutdown：同进程重复 Init→Shutdown→Init 是
 	// 实际会走到的路径（DLL 重载、后端重新探测、模型重新装载）。
 	lifecycleMu sync.Mutex
-	// backendInfoJSON 启动时的后端探测结果（CUDA → CPU）。
-	backendInfoJSON string
+	// backendSummaryJSON 启动时的后端探测结果（CUDA → CPU）。选定后端在进程内固定，
+	// 这份摘要只用于界面展示；显存等实时量走 BackendInfo。
+	backendSummaryJSON string
+	// kvCatalog 统一 KV 快照的控制面（策略下发 + 目录对账 + 观测轮询）。
+	// 它是旁路能力：目录打不开只丢可观测性，不阻止推理，原因留在 kvCatalogErr。
+	kvCatalog    *kvcache.Manager
+	kvCatalogErr error
 )
 
-// BackendInfo 返回启动时的 GPU 后端探测结果 JSON；未启用或原生库过旧时为空。
+// BackendInfo 返回后端与设备的**实时**信息 JSON（含各设备空闲 / 总显存）。
+//
+// 每次调用都向原生库要一次，不回放启动快照：空闲显存随装载 / 卸载变化，
+// 缓存启动值会让状态端点永远显示同一个数字，实时测量就成了摆设。
+// 未启用时返回空串；原生库过旧（不支持探测）同样返回空串，调用方按「未知」展示。
 func BackendInfo() string {
 	mu.RLock()
+	core := lib
+	mu.RUnlock()
+	if core == nil {
+		return ""
+	}
+	raw, err := core.BackendInfo()
+	if err != nil {
+		return ""
+	}
+	return raw
+}
+
+// BackendSummary 返回启动时探测到的后端摘要 JSON。
+//
+// 选定后端（cuda / cpu）在 ht_init 里探测一次后进程内固定，所以界面展示可以长期复用
+// 这份值；它不含实时显存，也不该用来判断显存是否够用。
+func BackendSummary() string {
+	mu.RLock()
 	defer mu.RUnlock()
-	return backendInfoJSON
+	return backendSummaryJSON
 }
 
 // engineInitConfig 组装 ht_init 配置。媒体层的 ffmpeg 从 PATH 解析，无需外部注入。
@@ -88,12 +120,39 @@ func Init(modelsPath, dllPath string) error {
 	}
 	stop := make(chan struct{})
 	s.StartIdleUnloader(stop)
+	// 槽位状态快照后台刷新：控制台渲染与 HTTP 状态端点只读快照，
+	// 无论推理是否在跑都不必去碰槽位锁。与控制台 Tick 同量级（200ms）。
+	s.StartSnapshotRefresher(stop)
 
+	configAbsPath, absErr := filepath.Abs(modelsPath)
+	if absErr != nil {
+		configAbsPath = modelsPath
+	}
+	storeTTSPolicy(f.TTS)
+	resetTTSPolicyStamp()
+	// KV 目录：下发策略、对账水位并开始 200ms 观测。失败不阻止启动，
+	// 但错误要留给宿主记录一次，否则控制台的 KV 段会毫无理由地空着。
+	catalog, catalogErr := kvcache.Start(lib2, kvcache.Options{})
 	mu.Lock()
-	cfg, lib, sched, stopCh = f, lib2, s, stop
-	backendInfoJSON = backendProbe
+	cfg, modelConfigPath, lib, sched, stopCh = f, configAbsPath, lib2, s, stop
+	backendSummaryJSON = backendProbe
+	kvCatalog, kvCatalogErr = catalog, catalogErr
 	mu.Unlock()
 	return nil
+}
+
+// KVCatalog 返回统一 KV 快照目录（未启用时为 nil）。
+func KVCatalog() *kvcache.Manager {
+	mu.RLock()
+	defer mu.RUnlock()
+	return kvCatalog
+}
+
+// KVCatalogError 返回 KV 目录启动失败的原因（成功时为 nil）。
+func KVCatalogError() error {
+	mu.RLock()
+	defer mu.RUnlock()
+	return kvCatalogErr
 }
 
 // MediaAudioWav 用核心库媒体层把音视频来源转成 16kHz 单声道 WAV（base64）。
@@ -126,7 +185,7 @@ func Enabled() bool {
 	return sched != nil
 }
 
-// Shutdown 关闭引擎。可重复调用；会先停掉空闲卸载协程再释放原生库，
+// Shutdown 关闭引擎。可重复调用；会先停掉空闲卸载与状态快照两个协程，再释放原生库，
 // 避免释放后仍有协程调用 UnloadModel。
 func Shutdown() {
 	lifecycleMu.Lock()
@@ -136,16 +195,23 @@ func Shutdown() {
 	stop := stopCh
 	schedulerRef := sched
 	coreLib := lib
+	catalog := kvCatalog
 	stopCh = nil
-	cfg, lib, sched = nil, nil, nil
-	backendInfoJSON = ""
+	cfg, modelConfigPath, lib, sched = nil, "", nil, nil
+	kvCatalog, kvCatalogErr = nil, nil
+	backendSummaryJSON = ""
 	mu.Unlock()
 
 	if stop != nil {
 		close(stop)
 	}
+	// 目录轮询先停：它会调原生库取水位，必须早于 Shutdown 释放引擎状态。
+	if catalog != nil {
+		catalog.Stop()
+	}
 	if schedulerRef != nil {
 		schedulerRef.StopIdleUnloader()
+		schedulerRef.StopSnapshotRefresher()
 	}
 	if coreLib != nil {
 		coreLib.Shutdown()
@@ -157,6 +223,57 @@ func Scheduler() *scheduler.Scheduler {
 	mu.RLock()
 	defer mu.RUnlock()
 	return sched
+}
+
+// SlotSnapshot 返回槽位状态快照（后台缓存，永不等待推理）。
+//
+// 控制台渲染与 HTTP 状态端点必须走这里：直接问调度器的实时状态虽然也不会阻塞，
+// 但那要求「观测路径永远不碰执行锁」这条契约被每个调用方记住；读快照则是结构性保证。
+func SlotSnapshot() []scheduler.SlotStatus {
+	mu.RLock()
+	s := sched
+	mu.RUnlock()
+	if s == nil {
+		return nil
+	}
+	return s.Snapshot()
+}
+
+// ErrSlotBusy 槽位正被一次推理占用，控制指令在限时内没拿到执行权。
+var ErrSlotBusy = scheduler.ErrSlotBusy
+
+// TryLoad 限时把模型装载到所属槽位；槽位正忙时立刻返回 ErrSlotBusy。
+//
+// HTTP / TUI 的控制面入口用它：一次生成可能持续几分钟，控制指令不能挂在推理上。
+// 模型已经在位时直接成功——「显式加载」对已装载的模型是幂等操作，
+// 不该因为它正在推理就被判成失败。
+func TryLoad(modelID string, wait time.Duration) error {
+	mu.RLock()
+	s := sched
+	mu.RUnlock()
+	if s == nil {
+		return fmt.Errorf("统一推理引擎未初始化")
+	}
+	if _, ok := s.Peek(modelID); ok {
+		return nil
+	}
+	_, release, err := s.TryAcquire(modelID, wait)
+	if err != nil {
+		return err
+	}
+	release()
+	return nil
+}
+
+// TryUnload 限时卸载模型；槽位正忙时立刻返回 ErrSlotBusy。
+func TryUnload(modelID string, wait time.Duration) (bool, error) {
+	mu.RLock()
+	s := sched
+	mu.RUnlock()
+	if s == nil {
+		return false, fmt.Errorf("统一推理引擎未初始化")
+	}
+	return s.TryUnload(modelID, wait)
 }
 
 // Models 返回运行期可装载的全部模型（用途条目 + 未绑定的备用模型）。
@@ -184,6 +301,35 @@ func Model(id string) (hconfig.Model, bool) {
 	return cfg.Find(id)
 }
 
+// ModelKey 把调用方给的模型名解析成运行期可装载的键。
+//
+// 接受三类名字：用途名（primary_reasoning / text_embedding…，原样返回）、
+// 被某个用途引用的物理 id（返回该用途名）、没被引用的备用模型物理 id（原样返回）。
+// 调度器只认 ActiveModels 暴露的键，因此 HTTP 面必须先经这里解析再交给 Acquire。
+func ModelKey(name string) (hconfig.Model, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	if cfg == nil {
+		return hconfig.Model{}, false
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = DefaultChatModel
+	}
+	for _, m := range cfg.ActiveModels() {
+		if m.ID == name {
+			return m, true
+		}
+	}
+	// 物理 id：映射到引用它的用途（同一权重被多个用途绑定时取书写顺序的第一个）。
+	for _, m := range cfg.ActiveModels() {
+		if m.Base == name {
+			return m, true
+		}
+	}
+	return hconfig.Model{}, false
+}
+
 // DefaultTTSModel 返回默认语音合成模型。
 func DefaultTTSModel() (hconfig.Model, bool) {
 	mu.RLock()
@@ -194,8 +340,8 @@ func DefaultTTSModel() (hconfig.Model, bool) {
 	return cfg.DefaultTTSModel()
 }
 
-// SpeechModel 返回指定语音引擎应使用的模型（默认 / 音色设计 / OmniVoice
-// 三者都从 speech_generation 这一个用途条目解析）。
+// SpeechModel 返回指定语音引擎应使用的模型（voice_cloning / voice_design /
+// voice_fallback 三个用途键各绑定一个物理模型）。
 func SpeechModel(engine string, voiceDesign bool) (hconfig.Model, bool) {
 	mu.RLock()
 	defer mu.RUnlock()

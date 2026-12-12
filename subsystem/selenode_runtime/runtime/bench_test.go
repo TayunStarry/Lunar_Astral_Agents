@@ -710,16 +710,16 @@ func TestSelenodeBench(t *testing.T) {
 		}
 
 		// Qwen3-TTS 0.6B（默认音色克隆）
-		loadMs, delta := loadTimed(t, "speech_generation")
-		rec("tts", "speech_generation", "load_ms", loadMs, "ms", "0.6B Q8_0")
-		rec("tts", "speech_generation", "vram_delta", float64(delta), "MiB", "")
+		loadMs, delta := loadTimed(t, "voice_cloning")
+		rec("tts", "voice_cloning", "load_ms", loadMs, "ms", "0.6B Q8_0")
+		rec("tts", "voice_cloning", "vram_delta", float64(delta), "MiB", "")
 		for _, k := range []string{"short", "mid", "long"} {
-			runTTS("qwen_clone/"+k, "speech_generation", map[string]any{"text": texts[k], "lang": "zh", "ref_wav_b64": refB64}, texts[k])
+			runTTS("qwen_clone/"+k, "voice_cloning", map[string]any{"text": texts[k], "lang": "zh", "ref_wav_b64": refB64}, texts[k])
 		}
-		runTTS("qwen_clone/short_hot", "speech_generation", map[string]any{"text": texts["short"], "lang": "zh", "ref_wav_b64": refB64}, texts["short"])
-		unloadMs, freed := unloadTimed(t, "speech_generation")
-		rec("tts", "speech_generation", "unload_ms", unloadMs, "ms", "")
-		rec("tts", "speech_generation", "free_mib", float64(freed), "MiB", "")
+		runTTS("qwen_clone/short_hot", "voice_cloning", map[string]any{"text": texts["short"], "lang": "zh", "ref_wav_b64": refB64}, texts["short"])
+		unloadMs, freed := unloadTimed(t, "voice_cloning")
+		rec("tts", "voice_cloning", "unload_ms", unloadMs, "ms", "")
+		rec("tts", "voice_cloning", "free_mib", float64(freed), "MiB", "")
 
 		// Qwen3-TTS 1.7B voice design
 		loadMs, delta = loadTimed(t, "qwen-tts-3-voicedesign-1.7b")
@@ -751,7 +751,7 @@ func TestSelenodeBench(t *testing.T) {
 		baseline := vramUsedMiB()
 
 		// 常驻：嵌入(CPU) + ASR(CPU) + TTS(GPU) + 主模型(GPU)
-		models := []string{"text_embedding", "audio_transcriber", "speech_generation", "primary_reasoning"}
+		models := []string{"text_embedding", "audio_transcriber", "voice_cloning", "primary_reasoning"}
 		for _, id := range models {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
@@ -785,7 +785,7 @@ func TestSelenodeBench(t *testing.T) {
 			"text": "月光穿过云层落在海面上，远处的灯塔缓慢旋转。", "lang": "zh", "ref_wav_b64": refB64,
 		})
 		start := time.Now()
-		raw, err := SpeechSynthesize("speech_generation", string(b))
+		raw, err := SpeechSynthesize("voice_cloning", string(b))
 		tms := float64(time.Since(start).Microseconds()) / 1000
 		if err != nil {
 			t.Logf("联调下 TTS 失败: %v", err)
@@ -818,7 +818,7 @@ func TestSelenodeBench(t *testing.T) {
 		time.Sleep(time.Second)
 		baseline := vramUsedMiB()
 
-		for _, id := range []string{"text_embedding", "speech_generation", "primary_reasoning"} {
+		for _, id := range []string{"text_embedding", "voice_cloning", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("三模型联调装载 %s 失败: %v", id, err)
@@ -866,7 +866,7 @@ func TestSelenodeBench(t *testing.T) {
 			"text": "月光穿过云层落在海面上，远处的灯塔缓慢旋转。", "lang": "zh", "ref_wav_b64": refB64,
 		})
 		start := time.Now()
-		raw, err := SpeechSynthesize("speech_generation", string(b))
+		raw, err := SpeechSynthesize("voice_cloning", string(b))
 		tms := float64(time.Since(start).Microseconds()) / 1000
 		if err != nil {
 			t.Logf("三模型联调下 TTS 失败: %v", err)
@@ -912,7 +912,7 @@ func TestSelenodeBench(t *testing.T) {
 				"lang": "zh", "ref_wav_b64": base64.StdEncoding.EncodeToString(refWAV),
 			})
 			start := time.Now()
-			raw, err := SpeechSynthesize("speech_generation", string(b))
+			raw, err := SpeechSynthesize("voice_cloning", string(b))
 			el := float64(time.Since(start).Microseconds()) / 1000
 			if err != nil {
 				t.Fatalf("TTS 合成失败: %v", err)
@@ -925,7 +925,7 @@ func TestSelenodeBench(t *testing.T) {
 		}
 
 		// 阶段 A：三模型常驻（当前部署形态）。
-		for _, id := range []string{"text_embedding", "speech_generation", "primary_reasoning"} {
+		for _, id := range []string{"text_embedding", "voice_cloning", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("装载 %s 失败: %v", id, err)
@@ -943,7 +943,7 @@ func TestSelenodeBench(t *testing.T) {
 
 		// 阶段 B：TTS 用完即卸载，下一轮重新装载。
 		tUnload := time.Now()
-		okUnload, errUnload := Scheduler().Unload("speech_generation")
+		okUnload, errUnload := Scheduler().Unload("voice_cloning")
 		unloadMs := float64(time.Since(tUnload).Microseconds()) / 1000
 		if errUnload != nil || !okUnload {
 			t.Fatalf("卸载 TTS 失败: %v", errUnload)
@@ -952,7 +952,7 @@ func TestSelenodeBench(t *testing.T) {
 
 		rB, llmB := ask("b")
 		start := time.Now()
-		_, rel, err := Scheduler().Acquire("speech_generation")
+		_, rel, err := Scheduler().Acquire("voice_cloning")
 		if err != nil {
 			t.Fatalf("重新装载 TTS 失败: %v", err)
 		}
@@ -985,7 +985,7 @@ func TestSelenodeBench(t *testing.T) {
 	t.Run("joint_flow_reload", func(t *testing.T) {
 		unloadAll()
 		time.Sleep(time.Second)
-		for _, id := range []string{"speech_generation", "primary_reasoning"} {
+		for _, id := range []string{"voice_cloning", "primary_reasoning"} {
 			_, rel, err := Scheduler().Acquire(id)
 			if err != nil {
 				t.Fatalf("装载 %s 失败: %v", id, err)
@@ -1003,7 +1003,7 @@ func TestSelenodeBench(t *testing.T) {
 		}
 		ask("warm")
 
-		if _, err := Scheduler().Unload("speech_generation"); err != nil {
+		if _, err := Scheduler().Unload("voice_cloning"); err != nil {
 			t.Fatalf("卸载 TTS 失败: %v", err)
 		}
 		time.Sleep(700 * time.Millisecond)
@@ -1053,7 +1053,7 @@ func TestSelenodeBench(t *testing.T) {
 		rec("order", "1 仅主模型", "tps", ask("a"), "tok/s", "")
 
 		start = time.Now()
-		_, rel2, err := Scheduler().Acquire("speech_generation")
+		_, rel2, err := Scheduler().Acquire("voice_cloning")
 		if err != nil {
 			t.Fatalf("后加载 TTS 失败: %v", err)
 		}
@@ -1073,7 +1073,7 @@ func TestSelenodeBench(t *testing.T) {
 				"lang": "zh", "ref_wav_b64": refB64,
 			})
 			start := time.Now()
-			raw, err := SpeechSynthesize("speech_generation", string(req))
+			raw, err := SpeechSynthesize("voice_cloning", string(req))
 			el := float64(time.Since(start).Microseconds()) / 1000
 			if err != nil {
 				t.Fatalf("TTS 合成失败: %v", err)
@@ -1091,7 +1091,7 @@ func TestSelenodeBench(t *testing.T) {
 		el2, dur2, hit2 := synth()
 		rec("order", "2 TTS 热合成", "synth_ms", el2, "ms", fmt.Sprintf("音频 %.2fs RTF %.2f 缓存命中=%v", dur2, el2/1000/dur2, hit2))
 
-		if _, err := Scheduler().Unload("speech_generation"); err != nil {
+		if _, err := Scheduler().Unload("voice_cloning"); err != nil {
 			t.Fatalf("卸载 TTS 失败: %v", err)
 		}
 		time.Sleep(700 * time.Millisecond)

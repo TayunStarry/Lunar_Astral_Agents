@@ -3,6 +3,8 @@ package selenodebridge
 import (
 	"strings"
 	"testing"
+
+	runtimechat "LunarSubsystem/SelenodeRuntime/chat"
 )
 
 // TestSplitThink 校验解析器失效时按标记把思考拆回正文。
@@ -74,18 +76,18 @@ func TestSplitThink(t *testing.T) {
 func TestThinkStreamIncremental(t *testing.T) {
 	var kinds []string
 	var think, content strings.Builder
-	s := thinkStream{emit: func(kind, text string) {
+	s := runtimechat.NewThinkSplitter(func(kind, text string) {
 		kinds = append(kinds, kind)
 		if kind == "think" {
 			think.WriteString(text)
 		} else {
 			content.WriteString(text)
 		}
-	}}
+	})
 	for _, piece := range []string{"assis", "tant\n先", "读一下上下文", "</thi", "nk>然后回答：", "好的"} {
-		s.write("content", piece)
+		s.Write("content", piece)
 	}
-	s.finish()
+	s.Finish()
 	if think.String() != "先读一下上下文" {
 		t.Fatalf("think = %q", think.String())
 	}
@@ -102,16 +104,16 @@ func TestThinkStreamIncremental(t *testing.T) {
 // TestThinkStreamNativeThink 校验原生解析器已分流时不再干预。
 func TestThinkStreamNativeThink(t *testing.T) {
 	var think, content strings.Builder
-	s := thinkStream{emit: func(kind, text string) {
+	s := runtimechat.NewThinkSplitter(func(kind, text string) {
 		if kind == "think" {
 			think.WriteString(text)
 			return
 		}
 		content.WriteString(text)
-	}}
-	s.write("think", "思考中")
-	s.write("content", "正文")
-	s.finish()
+	})
+	s.Write("think", "思考中")
+	s.Write("content", "正文")
+	s.Finish()
 	if think.String() != "思考中" {
 		t.Fatalf("think = %q", think.String())
 	}
