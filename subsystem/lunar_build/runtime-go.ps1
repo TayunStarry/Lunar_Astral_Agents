@@ -5,12 +5,13 @@
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
 #   build  模块编译检查：go build ./...（CGO 需要 GCC）。原生库不在这里构建：
-#          内核与主库分别由同目录的 build_kernel.ps1 / build_next.ps1 产出并部署到
+#          内核与主库分别由 lunar_build/runtime-kernel.ps1 / runtime-native.ps1 产出并部署到
 #          local_data\engine，主程序的 build.ps1 会按需调用它们。
+#          纯 AI 服务模式由主程序的 -ai-server 参数提供，不再单独产出服务端 exe。
 #   test   单元测试：go test ./...（重模型的集成 / 基准用例由 HT_* 环境变量单独开启，
 #          默认只跑不装载模型的单元用例）
 #
-# 用法: .\build.ps1 [-Mode build|test] [-TargetOS windows|linux|darwin] [-TargetArch amd64|arm64]
+# 用法: .\runtime-go.ps1 [-Mode build|test] [-TargetOS windows|linux|darwin] [-TargetArch amd64|arm64]
 #
 # -TargetOS / -TargetArch 由仓库根的统一构建传入，这里只为满足调用契约：
 # 运行时含 CGO 原生装载代码，只能在宿主平台编译，交叉目标会被明确跳过编译检查。
@@ -27,15 +28,16 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptDir = $PSScriptRoot
+$BuildDir = $PSScriptRoot
 
 # 载入共享构建辅助（仓库根定位、Go 工具链定位与统一控制台编码）
-$repoRoot = $ScriptDir
+$repoRoot = $BuildDir
 while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "subsystem\build_common.ps1"))) {
     $repoRoot = Split-Path -Parent $repoRoot
 }
 if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 . (Join-Path $repoRoot "subsystem\build_common.ps1")
+$ProjectDir = Join-Path $repoRoot "subsystem\selenode_runtime"
 
 Invoke-BuildScript -Name "Selenode Runtime" -Body {
     Write-Banner -Title "Selenode Runtime" -Detail "模式: $Mode"
@@ -43,7 +45,7 @@ Invoke-BuildScript -Name "Selenode Runtime" -Body {
 
     if ($Mode -eq "test") {
         # 运行时含 CGO 原生装载代码：测试必须开启 CGO 才能在宿主平台编译。
-        Invoke-GoTests -Go $Go -ProjectDir $ScriptDir -Name "Selenode Runtime" -CGO
+        Invoke-GoTests -Go $Go -ProjectDir $ProjectDir -Name "Selenode Runtime" -CGO
         return
     }
 
@@ -54,7 +56,7 @@ Invoke-BuildScript -Name "Selenode Runtime" -Body {
     }
 
     Write-Stage "模块编译检查"
-    Push-Location $ScriptDir
+    Push-Location $ProjectDir
     try {
         $env:CGO_ENABLED = "1"
         $exitCode = Invoke-NativeCommand { & $Go build ./... }
@@ -64,5 +66,5 @@ Invoke-BuildScript -Name "Selenode Runtime" -Body {
         Pop-Location
     }
 
-    Write-Ok "月枢统一推理运行时编译通过（原生库请用 build_kernel.ps1 / build_next.ps1 单独构建）"
+    Write-Ok "月枢统一推理运行时编译通过（原生库请用 runtime-kernel.ps1 / runtime-native.ps1 单独构建）"
 }

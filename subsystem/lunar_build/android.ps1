@@ -9,7 +9,7 @@
 # 版本号：默认取构建时刻的 YY.MMDD.HHmm；可用 -Version 显式覆盖，
 # 由统一构建脚本传入时与主程序保持同一个值。
 #
-# 用法: .\build.ps1 [-Mode build|test] [-Version YY.MMDD.HHmm]
+# 用法: .\android.ps1 [-Mode build|test] [-Version YY.MMDD.HHmm]
 
 param(
     [ValidateSet("build", "test")]
@@ -27,15 +27,21 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptDir = $PSScriptRoot
+$BuildDir = $PSScriptRoot
 
 # 载入共享构建辅助（仓库根定位与统一控制台编码）
-$repoRoot = $ScriptDir
+$repoRoot = $BuildDir
 while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "subsystem\build_common.ps1"))) {
     $repoRoot = Split-Path -Parent $repoRoot
 }
 if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 . (Join-Path $repoRoot "subsystem\build_common.ps1")
+$ScriptDir = Join-Path $repoRoot "subsystem\lunar_android"
+$outRoot = Join-Path $BuildDir "out"
+$androidAppBuild = Join-Path $outRoot "android-app"
+$gradleCache = Join-Path $outRoot "gradle-cache"
+$logDir = Join-Path $outRoot "logs"
+New-Item -ItemType Directory -Force -Path $gradleCache,$logDir | Out-Null
 
 # ---------- 安卓应用图标生成 ----------
 # 安卓图标与桌面 exe 同源：直接解析 Harness 共享的 icon.ico 取面积最大的帧
@@ -199,10 +205,10 @@ function Build-AndroidIcons {
 }
 
 # ---------- 单元测试结果与覆盖率 ----------
-# Gradle 默认把结果写到 app/build/test-results/testDebugUnitTest/*.xml，
-# JaCoCo 报告写到 app/build/reports/jacoco/jacocoTestReport/jacocoTestReport.xml。
+# 构建目录重定向到 lunar_build/out/android-app：
+# test-results/testDebugUnitTest/*.xml 与 reports/jacoco/jacocoTestReport/jacocoTestReport.xml。
 function Write-AndroidTestSummary {
-    $resultDir = Join-Path $ScriptDir "app\build\test-results\testDebugUnitTest"
+    $resultDir = Join-Path $androidAppBuild "test-results\testDebugUnitTest"
     $resultFiles = @(Get-ChildItem -Path $resultDir -Filter "*.xml" -ErrorAction SilentlyContinue)
 
     $tests = 0
@@ -227,7 +233,7 @@ function Write-AndroidTestSummary {
         Write-Ok "单元测试执行结果: 用例 $tests，失败 $failures，错误 $errors，跳过 $skipped"
     }
 
-    $jacocoXml = Join-Path $ScriptDir "app\build\reports\jacoco\jacocoTestReport\jacocoTestReport.xml"
+    $jacocoXml = Join-Path $androidAppBuild "reports\jacoco\jacocoTestReport\jacocoTestReport.xml"
     if (-not (Test-Path $jacocoXml)) {
         Write-Warn "覆盖率: N/A（无测试用例，JaCoCo 未生成执行数据）"
         return
@@ -265,7 +271,7 @@ Invoke-BuildScript -Name "Lunar Android" -Body {
         Write-Stage "单元测试"
         Push-Location $ScriptDir
         try {
-            $exitCode = Invoke-NativeCommand { & $gradlew "testDebugUnitTest" "jacocoTestReport" "--console=plain" }
+            $exitCode = Invoke-NativeCommand { & $gradlew "testDebugUnitTest" "jacocoTestReport" "--console=plain" "--project-cache-dir=$gradleCache" }
             if ($exitCode -ne 0) { throw "安卓单元测试失败 (exit code: $exitCode)" }
         }
         finally {
@@ -285,14 +291,14 @@ Invoke-BuildScript -Name "Lunar Android" -Body {
     Write-Stage "编译"
     Push-Location $ScriptDir
     try {
-        $exitCode = Invoke-NativeCommand { & $gradlew "assembleDebug" "-PappVersionName=$buildVersion" "--console=plain" }
+        $exitCode = Invoke-NativeCommand { & $gradlew "assembleDebug" "-PappVersionName=$buildVersion" "--console=plain" "--project-cache-dir=$gradleCache" }
         if ($exitCode -ne 0) { throw "安卓版编译失败 (exit code: $exitCode)" }
     }
     finally {
         Pop-Location
     }
 
-    $apkPath = Join-Path $ScriptDir "app\build\outputs\apk\debug\app-debug.apk"
+    $apkPath = Join-Path $androidAppBuild "outputs\apk\debug\app-debug.apk"
     if (-not (Test-Path $apkPath)) {
         throw "未找到安卓构建产物: $apkPath"
     }

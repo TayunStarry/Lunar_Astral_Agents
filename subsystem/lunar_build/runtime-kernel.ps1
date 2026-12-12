@@ -4,8 +4,8 @@
     构建 Selenode 推理内核（VS 18 Insiders / Ninja / CUDA）。
 
 .DESCRIPTION
-    内核源码就在 cpp/kernel：core + CPU 后端 + CUDA 后端，没有额外的第三方
-    构建树，也没有图形后端。产物布局 build/kernel/dist/{bin,lib,include}，
+    内核源码就在 subsystem/selenode_runtime/cpp/kernel：core + CPU 后端 + CUDA 后端，
+    没有额外的第三方构建树，也没有图形后端。产物布局 out/kernel/dist/{bin,lib,include}，
     bin 下的 DLL 同时复制到 local_data/engine。
     所有依赖于内核的模块（next、图像引擎、测试）都从这里导入目标。
 
@@ -17,31 +17,54 @@
 
 .PARAMETER Jobs
     并行编译任务数，默认 16。
+
+.PARAMETER DisableCache
+    关闭 ccache 编译器包装；默认使用 ccache（若本机已安装）。
+
+.PARAMETER CcacheDebug
+    将单次 ccache 诊断写入 out/logs/ccache-kernel，用于排查未命中或不支持的参数。
+
+.PARAMETER StrictWarnings
+    诊断构建：移除 kernel 旧的 /wd4005、/wd4244 等全局 MSVC 抑制；默认关闭。
 #>
 [CmdletBinding()]
 param(
     [switch]$Clean,
     [switch]$SkipCopy,
+    [switch]$DisableCache,
+    [switch]$CcacheDebug,
+    [switch]$StrictWarnings,
     [int]$Jobs = 16
 )
 
 $ErrorActionPreference = 'Stop'
 
-$selenode  = $PSScriptRoot
-$buildRoot = Join-Path $selenode 'build'
-$srcDir    = Join-Path $selenode 'cpp\kernel'
-$outDir    = Join-Path $buildRoot 'kernel'
-$distDir   = Join-Path $outDir 'dist'
-$cfgLog    = Join-Path $buildRoot 'configure_kernel.log'
-$buildLog  = Join-Path $buildRoot 'build_kernel.log'
-
-$repoRoot = $selenode
+$lunarBuild = $PSScriptRoot
+$repoRoot = $lunarBuild
 while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot 'subsystem\build_common.ps1'))) {
     $repoRoot = Split-Path -Parent $repoRoot
 }
 if (-not $repoRoot) { throw '未找到仓库根目录（subsystem\build_common.ps1）' }
 . (Join-Path $repoRoot 'subsystem\build_common.ps1')
-$destDir = Join-Path $repoRoot 'local_data\engine'
+
+$selenode  = Join-Path $repoRoot 'subsystem\selenode_runtime'
+$buildRoot = Join-Path $lunarBuild 'out'
+$srcDir    = Join-Path $selenode 'cpp\kernel'
+$outDir    = Join-Path $buildRoot 'kernel'
+$distDir   = Join-Path $outDir 'dist'
+$logDir    = Join-Path $buildRoot 'logs'
+$cfgLog    = Join-Path $logDir 'configure_kernel.log'
+$buildLog  = Join-Path $logDir 'build_kernel.log'
+$destDir   = Join-Path $repoRoot 'local_data\engine'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$useCcache = if ($DisableCache) { 'OFF' } else { 'ON' }
+$strictWarningMode = if ($StrictWarnings) { 'ON' } else { 'OFF' }
+if ($CcacheDebug) {
+    $ccacheDebugDir = Join-Path $logDir 'ccache-kernel'
+    New-Item -ItemType Directory -Force -Path $ccacheDebugDir | Out-Null
+    $env:CCACHE_DEBUG = '1'
+    $env:CCACHE_DEBUGDIR = $ccacheDebugDir
+}
 
 $vsInstall = 'C:\Program Files\Microsoft Visual Studio\18\Insiders'
 $vsShell   = Join-Path $vsInstall 'Common7\Tools\Launch-VsDevShell.ps1'
@@ -62,6 +85,16 @@ function Show-Tail {
         Write-Host "----- tail $Path -----"
         Get-Content $Path -Tail $Lines | ForEach-Object { Write-Host $_ }
     }
+}
+
+function Save-CcacheStats {
+    if ($useCcache -ne 'ON') { return }
+    $ccache = Get-Command ccache.exe -ErrorAction SilentlyContinue
+    if (-not $ccache) { return }
+    $statsPath = Join-Path $logDir 'ccache-kernel-stats.txt'
+    & $ccache.Source --show-stats --verbose *> $statsPath
+    & $ccache.Source --show-config *> (Join-Path $logDir 'ccache-kernel-config.txt')
+    Write-Host "ccache 统计: $statsPath"
 }
 
 if (-not (Test-Path (Join-Path $srcDir 'CMakeLists.txt'))) {
@@ -85,37 +118,55 @@ if ($Clean -and (Test-Path $outDir)) {
     Remove-Item -Recurse -Force $outDir
 }
 
-if (-not (Test-Path (Join-Path $outDir 'CMakeCache.txt'))) {
-    Write-Host "[2/5] 配置 CMake -> $outDir"
+$configureNeeded = -not (Test-Path (Join-Path $outDir 'CMakeCache.txt'))
+if (-not $configureNeeded) {
+    $cachedCcache = Select-String -Path (Join-Path $outDir 'CMakeCache.txt') -Pattern '^SELENODE_USE_CCACHE:BOOL=(ON|OFF)$' | Select-Object -First 1
+    if (-not $cachedCcache -or $cachedCcache.Matches[0].Groups[1].Value -ne $useCcache) { $configureNeeded = $true }
+    $cachedStrict = Select-String -Path (Join-Path $outDir 'CMakeCache.txt') -Pattern '^SELENODE_STRICT_WARNINGS:BOOL=(ON|OFF)$' | Select-Object -First 1
+    if (-not $cachedStrict -or $cachedStrict.Matches[0].Groups[1].Value -ne $strictWarningMode) { $configureNeeded = $true }
+}
+if ($configureNeeded) {
+    Write-Host "[2/5] 配置 CMake -> $outDir（ccache=$useCcache）"
+    $configureSwitches = @(
+        '-S', $srcDir, '-B', $outDir, '-G', 'Ninja',
+        '-DCMAKE_BUILD_TYPE=Release',
+        "-DSELENODE_USE_CCACHE=$useCcache",
+        "-DSELENODE_STRICT_WARNINGS=$strictWarningMode",
+        "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$distDir\bin",
+        "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=$distDir\lib"
+    )
+    $configureStarted = [Diagnostics.Stopwatch]::StartNew()
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    & cmake -S $srcDir -B $outDir -G Ninja `
-        -DCMAKE_BUILD_TYPE=Release `
-        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$distDir\bin" `
-        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$distDir\lib" `
-        *> $cfgLog
+    & cmake @configureSwitches *> $cfgLog
     $code = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
+    $configureStarted.Stop()
     if ($code -ne 0) {
         Show-Tail $cfgLog 200
         throw "CMake 配置失败，退出码 $code（日志: $cfgLog）"
     }
+    Write-Host ("      配置耗时: {0:N1} s" -f $configureStarted.Elapsed.TotalSeconds)
 } else {
-    Write-Host "[2/5] 复用已有构建目录（如需重配请加 -Clean）"
+    Write-Host "[2/5] 复用已有构建目录（ccache=$useCcache；如需重配请加 -Clean）"
 }
 
-Write-Host "[3/5] 构建内核（parallel=$Jobs）"
+Write-Host "[3/5] 构建内核（parallel=$Jobs, ccache=$useCcache）"
+$buildStarted = [Diagnostics.Stopwatch]::StartNew()
 $prevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & cmake --build $outDir --parallel $Jobs *> $buildLog
 $code = $LASTEXITCODE
 $ErrorActionPreference = $prevEap
+$buildStarted.Stop()
+Write-Host ("      构建耗时: {0:N1} s（退出码 {1}）" -f $buildStarted.Elapsed.TotalSeconds, $code)
 if ($code -ne 0) {
     Show-Tail $buildLog 240
     throw "构建失败，退出码 $code（日志: $buildLog）"
 }
+Save-CcacheStats
 
-# 构建树把产物写在 <build>/kernel/{bin,lib}；dist 是给消费方的稳定布局。
+# 构建树保留 bin/lib 子目录；dist 是给消费方的稳定布局。
 $builtBin = Join-Path $outDir 'bin'
 $builtLib = Join-Path $outDir 'lib'
 $distBin  = Join-Path $distDir 'bin'

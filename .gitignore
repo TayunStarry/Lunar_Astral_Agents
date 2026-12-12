@@ -197,10 +197,10 @@ logs/
 # ──────────────────────────────────────────────
 # 十四、子系统专项
 # ──────────────────────────────────────────────
-# 月枢统一推理架构（Selenode Unified Inference Runtime）的唯一构建根：
-# ggml / 核心 / 图像 / QwenTTS / OmniVoice / GPT-SoVITS 都在这一个目录下产出。
-subsystem/selenode_runtime/build/
-# 随包分发的 LGPL FFmpeg（build_ffmpeg.ps1 生成的部署产物，不入库）
+# C++ / Android 统一构建中枢：脚本入库，输出与本地备份不入库。
+subsystem/lunar_build/out/
+subsystem/lunar_build/backup/
+# 随包分发的 LGPL FFmpeg（runtime-ffmpeg.ps1 生成的部署产物，不入库）
 local_data/engine/ffmpeg/
 # 上游推理源码（ggml / libwebp / stable-diffusion.cpp）已并入本项目自身源码树，
 # 编译它们所需的全部文件都在 cpp/ 内并被跟踪；这里不再忽略任何构建输入。

@@ -84,11 +84,12 @@ function Invoke-SubBuild {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
         [Parameter(Mandatory = $true)][string]$Name,
+        [string]$Script = "build.ps1",
         [hashtable]$ExtraArgs = @{}
     )
 
     Write-Stage "$Name"
-    $buildScript = Join-Path $Path "build.ps1"
+    $buildScript = Join-Path $Path $Script
     if (-not (Test-Path $buildScript)) {
         throw "未找到构建脚本: $buildScript"
     }
@@ -112,11 +113,11 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_publisher" -Name "Lunar Publisher"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_updater" -Name "Lunar Updater"
         # 统一推理运行时是独立模块：先跑它自己的单测，再跑依赖它的主程序
-        Invoke-SubBuild -Path "$ScriptRoot\subsystem\selenode_runtime" -Name "Selenode Runtime"
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Selenode Runtime" -Script "runtime-go.ps1"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness"
 
         if (-not $SkipAndroid) {
-            Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_android" -Name "Lunar Android"
+            Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Lunar Android" -Script "android.ps1"
         }
         else {
             Write-Info "已跳过安卓单元测试 (-SkipAndroid)"
@@ -134,7 +135,7 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\assets_embed" -Name "Lunar Assets Embed"
 
     # 统一推理运行时的模块编译检查（独立模块，先于主程序；原生库仍按需增量构建）
-    Invoke-SubBuild -Path "$ScriptRoot\subsystem\selenode_runtime" -Name "Selenode Runtime"
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Selenode Runtime" -Script "runtime-go.ps1"
 
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness" -ExtraArgs @{ Version = $buildVersion }
 
@@ -152,10 +153,10 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
 
     # 安卓子系统：与主程序共用同一版本号；-SkipAndroid 时跳过
     if (-not $SkipAndroid) {
-        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_android" -Name "Lunar Android" -ExtraArgs @{ Version = $buildVersion }
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Lunar Android" -Script "android.ps1" -ExtraArgs @{ Version = $buildVersion }
     }
     else {
-        Write-Info "已跳过安卓版 (-SkipAndroid)；可单独运行 subsystem\lunar_android\build.ps1"
+        Write-Info "已跳过安卓版 (-SkipAndroid)；可单独运行 subsystem\lunar_build\android.ps1"
     }
 
     Write-Ok "全部构建成功完成"

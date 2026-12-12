@@ -87,7 +87,7 @@ function Stop-RunningCore {
 
 # ---------- 统一推理引擎原生库构建 ----------
 # 全部分支（文本 / 图像 / 语音 / 音乐 / 对齐 / 人声分离）收敛为单主库 selenode_runtime.dll。
-# -WithEngine 一次性重建，-SkipEngine 一次性跳过；build_next.ps1 产出主库并部署内核。
+# -WithEngine 一次性重建，-SkipEngine 一次性跳过；runtime-native.ps1 产出主库并部署内核。
 function Invoke-EngineBuild {
     if ($WithEngine -and $SkipEngine) {
         throw "-WithEngine 与 -SkipEngine 不能同时使用"
@@ -100,16 +100,16 @@ function Invoke-EngineBuild {
     $jobs = $env:NUMBER_OF_PROCESSORS
     if (-not $jobs) { $jobs = 16 }
 
-    $engineDir = Join-Path $ScriptDir "..\selenode_runtime"
+    $buildDir = Join-Path $repoRoot "subsystem\lunar_build"
     $distDir = Join-Path $repoRoot "local_data\engine"
     $components = @(
-        @{ Name = "媒体后端 FFmpeg（LGPL）"; Script = "build_ffmpeg.ps1"; Output = (Join-Path $distDir "ffmpeg\ffmpeg.exe") },
-        @{ Name = "推理内核（core + CPU + CUDA）"; Script = "build_kernel.ps1"; Output = (Join-Path $engineDir "build\kernel\dist\lib\selenode_kernel.lib") },
-        @{ Name = "统一推理引擎（主库 + ORT 侧车）"; Script = "build_next.ps1"; Output = (Join-Path $distDir "selenode_runtime.dll") }
+        @{ Name = "媒体后端 FFmpeg（LGPL）"; Script = "runtime-ffmpeg.ps1"; Output = (Join-Path $distDir "ffmpeg\ffmpeg.exe") },
+        @{ Name = "推理内核（core + CPU + CUDA）"; Script = "runtime-kernel.ps1"; Output = (Join-Path $buildDir "out\kernel\dist\lib\selenode_kernel.lib") },
+        @{ Name = "统一推理引擎（主库 + ORT 侧车）"; Script = "runtime-native.ps1"; Output = (Join-Path $distDir "selenode_runtime.dll") }
     )
 
     foreach ($component in $components) {
-        $scriptPath = Join-Path $engineDir $component.Script
+        $scriptPath = Join-Path $buildDir $component.Script
         if (-not (Test-Path $scriptPath)) {
             throw "未找到 $($component.Name) 构建脚本: $scriptPath"
         }
@@ -148,6 +148,10 @@ function Invoke-EndpointDocsGenerate {
         "-display", "Lunar Harness",
         "-version", $BuildVersion,
         "-src", (Join-Path $ScriptDir "server\variable.go"),
+        "-var", "systemEndpoints",
+        # 推理端点由运行时模块自带并维护：宿主注册表只引用，文档这边同时解析两处。
+        "-src-more", (Join-Path $ScriptDir "..\selenode_runtime\endpoints\routes.go"),
+        "-var-more", "Routes",
         "-out", (Join-Path $ScriptDir "..\assets_embed\assets\server\endpoint_docs.gen.json"),
         "-docs-path", "/api-docs",
         "-extra", "GET|/|月华消息终端静态前端（内嵌 clients/lunar 资源）",

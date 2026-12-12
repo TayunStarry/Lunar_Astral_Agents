@@ -11,7 +11,7 @@
     （bash / sed / grep 等充当 configure 的 shell 环境），不使用 MSYS2、不启用 x86 汇编。
 
 .PARAMETER Clean
-    清理 build/ffmpeg 下的构建产物（保留已校验的 vendor 源码包）后重新构建。
+    清理 out/ffmpeg 下的构建产物（保留已校验的 vendor 源码包）后重新构建。
 
 .PARAMETER SkipDeploy
     只构建，不复制到 local_data/engine/ffmpeg。
@@ -39,19 +39,24 @@ $ZLIB_VERSION = '1.3.1'
 $ZLIB_URL = "https://github.com/madler/zlib/archive/refs/tags/v$ZLIB_VERSION.tar.gz"
 $ZLIB_SHA256 = '17E88863F3600672AB49182F217281B6FC4D3C762BDE361935E436A95214D05C'
 
-$selenode = $PSScriptRoot
-$buildRoot = Join-Path $selenode 'build\ffmpeg'
+$lunarBuild = $PSScriptRoot
+$repoRoot = $lunarBuild
+while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot 'subsystem\build_common.ps1'))) {
+    $repoRoot = Split-Path -Parent $repoRoot
+}
+if (-not $repoRoot) { throw '未找到仓库根目录（subsystem\build_common.ps1）' }
+. (Join-Path $repoRoot 'subsystem\build_common.ps1')
+
+$outRoot = Join-Path $lunarBuild 'out'
+$buildRoot = Join-Path $outRoot 'ffmpeg'
 $srcRoot = Join-Path $buildRoot 'src'
 $vendorDir = Join-Path $buildRoot 'vendor'
 $distDir = Join-Path $buildRoot 'dist'
 $zlibBuild = Join-Path $buildRoot 'zlib-build'
 $zlibInclude = Join-Path $buildRoot 'zlib-include'
-
-$repoRoot = $selenode
-while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot 'subsystem\build_common.ps1'))) {
-    $repoRoot = Split-Path -Parent $repoRoot
-}
-if (-not $repoRoot) { throw '未找到仓库根目录（subsystem\build_common.ps1）' }
+$logDir = Join-Path $outRoot 'logs'
+$cfgLog = Join-Path $logDir 'configure_ffmpeg.log'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $destDir = Join-Path $repoRoot 'local_data\engine\ffmpeg'
 
 function Show-Tail {
@@ -138,7 +143,7 @@ if ($Clean -and (Test-Path $buildRoot)) {
         $path = Join-Path $buildRoot $child
         if (Test-Path $path) { Remove-Item -Recurse -Force $path }
     }
-    Get-ChildItem $buildRoot -Filter '*.log' -File -ErrorAction SilentlyContinue |
+    Get-ChildItem $logDir -Filter '*ffmpeg*.log' -File -ErrorAction SilentlyContinue |
         Remove-Item -Force
 }
 New-Item -ItemType Directory -Force -Path $srcRoot, $distDir, $zlibBuild, $zlibInclude | Out-Null
@@ -217,7 +222,7 @@ if ($needBuild) {
     $scriptText = @"
 cd '$ffUnix' || exit 2
 export PATH='$($mingwBin -replace '\\','/')':"/usr/bin:`$PATH"
-./configure $($flags -join ' ') > configure.log 2>&1
+./configure $($flags -join ' ') > '$(Convert-ToUnixPath $cfgLog)' 2>&1
 exit `$?
 "@
     # bash 需要 LF；PowerShell 5 的 Set-Content 会写 CRLF。
@@ -227,16 +232,16 @@ exit `$?
     $env:PATH = "$mingwBin;$gitBin;$env:PATH"
     & $bash $configure
     if ($LASTEXITCODE -ne 0) {
-        Show-Tail (Join-Path $ffSrc 'configure.log') 120
+        Show-Tail $cfgLog 120
         throw "FFmpeg configure 失败 ($LASTEXITCODE)"
     }
-    $buildLog = Join-Path $buildRoot 'build_ffmpeg.log'
+    $buildLog = Join-Path $logDir 'build_ffmpeg.log'
     & $make -C $ffSrc -j $Jobs *> $buildLog
     if ($LASTEXITCODE -ne 0) {
         Show-Tail $buildLog 120
         throw "FFmpeg 编译失败 ($LASTEXITCODE)"
     }
-    & $make -C $ffSrc install *> (Join-Path $buildRoot 'install_ffmpeg.log')
+    & $make -C $ffSrc install *> (Join-Path $logDir 'install_ffmpeg.log')
     if ($LASTEXITCODE -ne 0) { throw "FFmpeg install 失败 ($LASTEXITCODE)" }
 } else {
     Write-Host '[4/5] FFmpeg 已构建，跳过'
@@ -266,7 +271,7 @@ TLS: Windows SChannel（--enable-schannel），仅使用系统 API，不引入 O
 
 源码: $FF_URL
 SHA256: $FF_SHA256
-构建脚本: subsystem/selenode_runtime/build_ffmpeg.ps1
+构建脚本: subsystem/lunar_build/runtime-ffmpeg.ps1
 
 本目录中的 ffmpeg.exe / ffprobe.exe 是独立程序，由星月智能通过子进程调用，
 不与 selenode_runtime.dll 链接。依据 LGPL-2.1 第 6 条，随包提供许可证文本，
