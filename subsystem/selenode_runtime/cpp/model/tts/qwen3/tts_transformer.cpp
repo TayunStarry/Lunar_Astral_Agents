@@ -477,6 +477,21 @@ bool TTSTransformer::create_tensors(const selenode::GgufFile & file) {
     auto meta_tensor = [&file](const char * name) -> const selenode::GgufFile::TensorInfo * {
         return file.find_tensor(name);
     };
+    if (const auto * fc1 = meta_tensor("talker.text_proj.fc1.weight")) {
+        if (fc1->n_dims != 2 || fc1->ne[0] != cfg.text_embd_dim || fc1->ne[1] <= 0) {
+            error_msg_ = "Unexpected talker.text_proj.fc1.weight shape";
+            return false;
+        }
+        cfg.text_proj_dim = static_cast<int32_t>(fc1->ne[1]);
+    }
+    if (const auto * fc2 = meta_tensor("talker.text_proj.fc2.weight")) {
+        if (fc2->n_dims != 2 || fc2->ne[0] != cfg.text_proj_dim ||
+            fc2->ne[1] != cfg.hidden_size) {
+            error_msg_ = "talker.text_proj dimensions do not match fc1/talker hidden size";
+            return false;
+        }
+    }
+
     if (cfg.code_pred_hidden_size <= 0) {
         const auto * t = meta_tensor("code_pred.blk.0.attn_norm.weight");
         cfg.code_pred_hidden_size = t ? (int32_t) t->ne[0] : cfg.hidden_size;
@@ -535,13 +550,13 @@ bool TTSTransformer::create_tensors(const selenode::GgufFile & file) {
             n_dims = 2;
         } else if (strstr(name, "talker.text_proj.fc1.weight")) {
             ne[0] = cfg.text_embd_dim;
-            ne[1] = cfg.text_embd_dim;
+            ne[1] = cfg.text_proj_dim;
             n_dims = 2;
         } else if (strstr(name, "talker.text_proj.fc1.bias")) {
-            ne[0] = cfg.text_embd_dim;
+            ne[0] = cfg.text_proj_dim;
             n_dims = 1;
         } else if (strstr(name, "talker.text_proj.fc2.weight")) {
-            ne[0] = cfg.text_embd_dim;
+            ne[0] = cfg.text_proj_dim;
             ne[1] = cfg.hidden_size;
             n_dims = 2;
         } else if (strstr(name, "talker.text_proj.fc2.bias")) {
@@ -1038,8 +1053,38 @@ bool TTSTransformer::lookup_single_embedding_row(struct sn_tensor * embedding, i
     return true;
 }
 
+bool TTSTransformer::validate_external_text(const ExternalTextCondition * external_text,
+                                            int32_t n_tokens) {
+    if (external_text == nullptr) {
+        return true;
+    }
+    if (external_text->values == nullptr) {
+        error_msg_ = "external_text.values is null";
+        return false;
+    }
+    if (external_text->n_tokens != n_tokens) {
+        error_msg_ = "external_text.n_tokens=" +
+                     std::to_string(external_text->n_tokens) +
+                     " does not match original text token count " + std::to_string(n_tokens) +
+                     "; truncation/padding is not allowed";
+        return false;
+    }
+    if (external_text->n_tokens <= 0) {
+        error_msg_ = "external_text.n_tokens must be positive";
+        return false;
+    }
+    if (external_text->dim != model_.config.text_embd_dim) {
+        error_msg_ = "external_text.dim=" + std::to_string(external_text->dim) +
+                     " must match text_embd_dim=" +
+                     std::to_string(model_.config.text_embd_dim);
+        return false;
+    }
+    return true;
+}
+
 bool TTSTransformer::project_text_tokens(const int32_t * text_tokens, int32_t n_tokens,
-                                         std::vector<float> & output) {
+                                         std::vector<float> & output,
+                                         const float * external_embd) {
     if (!model_.ctx) {
         error_msg_ = "Model not loaded";
         return false;
@@ -1047,6 +1092,19 @@ bool TTSTransformer::project_text_tokens(const int32_t * text_tokens, int32_t n_
     if (n_tokens <= 0) {
         output.clear();
         return true;
+    }
+    if (external_embd == nullptr && text_tokens == nullptr) {
+        error_msg_ = "text_tokens is null";
+        return false;
+    }
+    if (model_.text_proj_fc1 == nullptr || model_.text_proj_fc1_bias == nullptr ||
+        model_.text_proj_fc2 == nullptr || model_.text_proj_fc2_bias == nullptr) {
+        error_msg_ = "text_proj fc1/fc2 weights are incomplete";
+        return false;
+    }
+    if (external_embd == nullptr && model_.text_embd == nullptr) {
+        error_msg_ = "text_embd weight not found";
+        return false;
     }
 
     struct sn_init_params params = {
@@ -1058,11 +1116,17 @@ bool TTSTransformer::project_text_tokens(const int32_t * text_tokens, int32_t n_
     struct sn_context * ctx0 = sn_init(params);
     struct sn_cgraph * gf = sn_new_graph_custom(ctx0, QWEN3_TTS_MAX_NODES, false);
 
-    struct sn_tensor * inp_tokens = sn_new_tensor_1d(ctx0, SN_TYPE_I32, n_tokens);
-    sn_set_name(inp_tokens, "inp_text_tokens");
-    sn_set_input(inp_tokens);
-
-    struct sn_tensor * cur = sn_get_rows(ctx0, model_.text_embd, inp_tokens);
+    struct sn_tensor * cur = nullptr;
+    if (external_embd != nullptr) {
+        cur = sn_new_tensor_2d(ctx0, SN_TYPE_F32, model_.config.text_embd_dim, n_tokens);
+        sn_set_name(cur, "inp_external_text_embd");
+        sn_set_input(cur);
+    } else {
+        struct sn_tensor * inp_tokens = sn_new_tensor_1d(ctx0, SN_TYPE_I32, n_tokens);
+        sn_set_name(inp_tokens, "inp_text_tokens");
+        sn_set_input(inp_tokens);
+        cur = sn_get_rows(ctx0, model_.text_embd, inp_tokens);
+    }
     cur = sn_mul_mat(ctx0, model_.text_proj_fc1, cur);
     cur = sn_add(ctx0, cur, model_.text_proj_fc1_bias);
     cur = sn_silu(ctx0, cur);
@@ -1079,8 +1143,27 @@ bool TTSTransformer::project_text_tokens(const int32_t * text_tokens, int32_t n_
         return false;
     }
 
-    struct sn_tensor * inp = sn_graph_get_tensor(gf, "inp_text_tokens");
-    sn_backend_tensor_set(inp, text_tokens, 0, n_tokens * sizeof(int32_t));
+    if (external_embd != nullptr) {
+        struct sn_tensor * inp = sn_graph_get_tensor(gf, "inp_external_text_embd");
+        if (!inp) {
+            error_msg_ = "Failed to find external text embedding input";
+            sn_backend_sched_reset(state_.sched);
+            sn_free(ctx0);
+            return false;
+        }
+        sn_backend_tensor_set(inp, external_embd, 0,
+                              static_cast<size_t>(n_tokens) * model_.config.text_embd_dim *
+                                  sizeof(float));
+    } else {
+        struct sn_tensor * inp = sn_graph_get_tensor(gf, "inp_text_tokens");
+        if (!inp) {
+            error_msg_ = "Failed to find text token input";
+            sn_backend_sched_reset(state_.sched);
+            sn_free(ctx0);
+            return false;
+        }
+        sn_backend_tensor_set(inp, text_tokens, 0, n_tokens * sizeof(int32_t));
+    }
 
     if (sn_backend_sched_graph_compute(state_.sched, gf) != SN_STATUS_SUCCESS) {
         error_msg_ = "Failed to compute text projection graph";
@@ -1111,7 +1194,8 @@ bool TTSTransformer::build_prefill_graph(const int32_t * text_tokens, int32_t n_
                                          std::vector<float> & trailing_text_hidden,
                                          std::vector<float> & tts_pad_embed,
                                          const int32_t * instruct_tokens,
-                                         int32_t n_instruct) {
+                                         int32_t n_instruct,
+                                         const float * external_embd) {
     if (!text_tokens) {
         error_msg_ = "text_tokens is null";
         return false;
@@ -1143,7 +1227,9 @@ bool TTSTransformer::build_prefill_graph(const int32_t * text_tokens, int32_t n_
     memcpy(tts_pad_embed.data(), special_proj.data() + 2 * hidden_size, hidden_size * sizeof(float));
 
     std::vector<float> role_embed;
-    if (!project_text_tokens(text_tokens, 3, role_embed)) {
+    // 前 3 行是 TTS 自己的角色/格式 token，必须始终查 TTS 词表；
+    // 外部 hidden 只替换从第 4 行开始的正文内容。
+    if (!project_text_tokens(text_tokens, 3, role_embed, nullptr)) {
         return false;
     }
 
@@ -1210,7 +1296,10 @@ bool TTSTransformer::build_prefill_graph(const int32_t * text_tokens, int32_t n_
     }
 
     std::vector<float> first_text_embed;
-    if (!project_text_tokens(text_tokens + 3, 1, first_text_embed)) {
+    // 外部条件只覆盖正文（text_tokens[3 .. n_tokens-6]），行 0 即正文第一个 token。
+    const float * first_external =
+        external_embd != nullptr ? external_embd : nullptr;
+    if (!project_text_tokens(text_tokens + 3, 1, first_text_embed, first_external)) {
         return false;
     }
 
@@ -1259,7 +1348,12 @@ bool TTSTransformer::build_prefill_graph(const int32_t * text_tokens, int32_t n_
     const int32_t trailing_token_count = std::max(0, n_tokens - 9);
     std::vector<float> trailing_text_proj;
     if (trailing_token_count > 0) {
-        if (!project_text_tokens(text_tokens + 4, trailing_token_count, trailing_text_proj)) {
+        const float * trailing_external =
+            external_embd != nullptr
+                ? external_embd + static_cast<size_t>(cfg.text_embd_dim)
+                : nullptr;
+        if (!project_text_tokens(text_tokens + 4, trailing_token_count, trailing_text_proj,
+                                 trailing_external)) {
             return false;
         }
     }
@@ -2187,7 +2281,8 @@ bool TTSTransformer::forward_prefill(const float * prefill_embd, int32_t n_token
 
 bool TTSTransformer::forward_text(const int32_t * text_tokens, int32_t n_tokens,
                                   const float * speaker_embd, int32_t n_past,
-                                  std::vector<float> & output) {
+                                  std::vector<float> & output,
+                                  const ExternalTextCondition * external_text) {
     if (!text_tokens) {
         error_msg_ = "text_tokens is null";
         return false;
@@ -2196,10 +2291,34 @@ bool TTSTransformer::forward_text(const int32_t * text_tokens, int32_t n_tokens,
         error_msg_ = "n_tokens must be > 0";
         return false;
     }
+    if (!validate_external_text(external_text, n_tokens - 8)) {
+        return false;
+    }
 
     std::vector<float> projected;
-    if (!project_text_tokens(text_tokens, n_tokens, projected)) {
-        return false;
+    if (external_text == nullptr) {
+        if (!project_text_tokens(text_tokens, n_tokens, projected, nullptr)) {
+            return false;
+        }
+    } else {
+        // 外部条件只覆盖正文；role 3 行与 tail 5 行仍查 TTS 词表，正文行按
+        // 外部条件顺序一一对应，禁止截断/移位。
+        const int32_t n_body = external_text->n_tokens;
+        const int32_t hidden_size = model_.config.hidden_size;
+        std::vector<float> role_proj;
+        std::vector<float> body_proj;
+        std::vector<float> tail_proj;
+        if (!project_text_tokens(text_tokens, 3, role_proj, nullptr) ||
+            !project_text_tokens(nullptr, n_body, body_proj, external_text->values) ||
+            !project_text_tokens(text_tokens + 3 + n_body, 5, tail_proj, nullptr)) {
+            return false;
+        }
+        projected.resize(static_cast<size_t>(n_tokens) * hidden_size);
+        std::memcpy(projected.data(), role_proj.data(), role_proj.size() * sizeof(float));
+        std::memcpy(projected.data() + static_cast<size_t>(3) * hidden_size, body_proj.data(),
+                    body_proj.size() * sizeof(float));
+        std::memcpy(projected.data() + static_cast<size_t>(3 + n_body) * hidden_size,
+                    tail_proj.data(), tail_proj.size() * sizeof(float));
     }
 
     if (speaker_embd) {
@@ -2728,7 +2847,8 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
                                const int32_t * instruct_tokens,
                                int32_t n_instruct,
                                float eos_bias,
-                               int32_t target_frames) {
+                               int32_t target_frames,
+                               const ExternalTextCondition * external_text) {
 #ifdef QWEN3_TTS_TIMING
     using clk = std::chrono::high_resolution_clock;
     tts_timing timing = {};
@@ -2749,11 +2869,14 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
         error_msg_ = "Need at least 4 text tokens for generation";
         return false;
     }
+    if (!validate_external_text(external_text, n_tokens - 8)) {
+        return false;
+    }
     if (max_len <= 0) {
         output.clear();
         return true;
     }
-    
+
     const auto & cfg = model_.config;
 
     std::vector<float> prefill_embd;
@@ -2765,7 +2888,8 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
 #endif
     if (!build_prefill_graph(text_tokens, n_tokens, speaker_embd, language_id,
                              prefill_embd, trailing_text_hidden, tts_pad_embed,
-                             instruct_tokens, n_instruct)) {
+                             instruct_tokens, n_instruct,
+                             external_text != nullptr ? external_text->values : nullptr)) {
         return false;
     }
 #ifdef QWEN3_TTS_TIMING
@@ -2800,7 +2924,8 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
     
     output.clear();
     output.reserve(max_len * cfg.n_codebooks);
-    
+    last_stop_reason_.clear();
+
     int32_t n_past = prefill_len;
     // 语音设计模式的时长兜底上限：正常由 eos 偏置收尾，这里只防极端文本无限拖尾。
     // 取 3 倍目标（至少 +24 帧）：少量样本会走"拖长音"路径，eos 概率极低，
@@ -2855,6 +2980,7 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
         // 兜底：偏置仍未压住时收尾。正常情况下 eos 会在达到 cap 之前若干帧胜出，
         // 这里的 cap 只是防止极端文本跑成几十秒。
         if (target_frames > 0 && frame >= length_cap) {
+            last_stop_reason_ = "length_cap";
             break;
         }
 
@@ -2870,9 +2996,10 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
                                                       temperature, top_k, rng_);
         
         if (next_token == cfg.codec_eos_id) {
+            last_stop_reason_ = "eos";
             break;
         }
-        
+
         frame_codes[0] = next_token;
         generated_cb0_tokens.insert(next_token);
         
@@ -2901,6 +3028,7 @@ bool TTSTransformer::generate(const int32_t * text_tokens, int32_t n_tokens,
 #endif
 
         if (frame + 1 >= max_len) {
+            last_stop_reason_ = "max_tokens";
             break;
         }
 
@@ -3019,7 +3147,8 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
                                          int32_t language_id,
                                          float repetition_penalty,
                                          float temperature,
-                                         int32_t top_k) {
+                                         int32_t top_k,
+                                         const ExternalTextCondition * external_text) {
     if (!model_.ctx) {
         error_msg_ = "Model not loaded";
         return false;
@@ -3030,6 +3159,9 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
     }
     if (n_tokens < 4) {
         error_msg_ = "Need at least 4 text tokens for generation";
+        return false;
+    }
+    if (!validate_external_text(external_text, n_tokens - 8)) {
         return false;
     }
     if (max_len <= 0) {
@@ -3043,7 +3175,9 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
     std::vector<float> tts_pad_embed;
 
     if (!build_prefill_graph(text_tokens, n_tokens, speaker_embd, language_id,
-                             prefill_embd, trailing_text_hidden, tts_pad_embed)) {
+                             prefill_embd, trailing_text_hidden, tts_pad_embed,
+                             nullptr, 0,
+                             external_text != nullptr ? external_text->values : nullptr)) {
         return false;
     }
 
@@ -3065,6 +3199,7 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
         return false;
     }
 
+    last_stop_reason_.clear();
     int32_t n_past = prefill_len;
     std::vector<int32_t> frame_codes(cfg.n_codebooks);
     std::unordered_set<int32_t> generated_cb0_tokens;
@@ -3096,6 +3231,7 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
                                                       temperature, top_k, rng_);
 
         if (next_token == cfg.codec_eos_id) {
+            last_stop_reason_ = "eos";
             break;
         }
 
@@ -3116,6 +3252,7 @@ bool TTSTransformer::generate_streaming(const int32_t * text_tokens, int32_t n_t
         }
 
         if (frame + 1 >= max_len) {
+            last_stop_reason_ = "max_tokens";
             break;
         }
 

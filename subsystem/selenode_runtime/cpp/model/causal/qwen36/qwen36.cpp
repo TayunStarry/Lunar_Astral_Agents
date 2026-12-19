@@ -40,7 +40,7 @@ double ms_since(Clock::time_point start) {
 // 引擎宿主：引擎入口占一条自己的线程，请求行经回调进入引擎的那条输入线程，
 // 引擎写出的字节经回调回到这里的行队列。语义与管道版一致，只是两端都在本进程里。
 struct Qwen36ServeHost {
-    strata_serve_callbacks callbacks{};
+    snk_serve_callbacks callbacks{};
     std::thread worker;
 
     std::mutex in_mu;
@@ -132,7 +132,7 @@ void Qwen36ServeHost::run(const std::vector<std::string>& args) {
     std::vector<const char*> argv;
     argv.reserve(argv_text.size());
     for (const std::string& s : argv_text) argv.push_back(s.c_str());
-    const int rc = strata_q36_serve_run(static_cast<int>(argv.size()), argv.data(), &callbacks);
+    const int rc = snk_q36_serve_run(static_cast<int>(argv.size()), argv.data(), &callbacks);
     if (rc != 0) std::fprintf(stderr, "qwen36: 引擎退出码 %d\n", rc);
     {
         std::lock_guard<std::mutex> lk(out_mu);
@@ -304,7 +304,7 @@ channel::Status Qwen36Channel::load(const channel::LoadConfig& in_config) {
     args.push_back("--serve");
 
     engine_ = std::make_unique<Qwen36ServeHost>();
-    if (std::getenv("STRATA_ARGS_DUMP") != nullptr) {
+    if (std::getenv("SNK_ARGS_DUMP") != nullptr) {
         std::string all;
         for (const auto& a : args) { all += a; all += ' '; }
         std::fprintf(stderr, "qwen36 args: %s\n", all.c_str());
@@ -455,16 +455,26 @@ size_t Qwen36Channel::kv_restore(const channel::GenerateRequest& request, std::s
     const std::vector<int32_t>& prompt = request.prompt_tokens;
     const std::string* best = nullptr;
     size_t best_len = 0;
+    std::string probe;   // 本智能体名下已有条目各自「长度@首个不同位置」，没命中时打一行便于定位
     for (const auto& row : rows) {
         const kvstore::Entry& e = row.second;
         if (row.first != request.cache_key) continue;   // 只有本智能体自己的会话：别人的前缀不可借用
+        size_t same = 0;
+        while (same < e.tokens.size() && same < prompt.size() && e.tokens[same] == prompt[same]) ++same;
+        probe += " " + std::to_string(e.tokens.size()) + "@" + std::to_string(same);
         // 边界快照停在 prompt-1，所以它必须严格短于这次提示词；token 不同则不是它的前缀。
         if (e.tokens.empty() || e.tokens.size() >= prompt.size() || e.tokens.size() <= best_len) continue;
-        if (!std::equal(e.tokens.begin(), e.tokens.end(), prompt.begin())) continue;
+        if (same != e.tokens.size()) continue;
         best = &row.first;
         best_len = e.tokens.size();
     }
-    if (best == nullptr) return 0;
+    if (best == nullptr) {
+        if (!probe.empty()) {
+            std::fprintf(stderr, "qwen36: no prefix hit for this agent (prompt %zu tok, held len@mismatch:%s)\n",
+                         prompt.size(), probe.c_str());
+        }
+        return 0;
+    }
     *tmp = kv_temp(".session");
     if (!kvstore::store().take_file(fingerprint_, *best, *tmp)) {
         kv_forget(*tmp);
@@ -510,6 +520,14 @@ void Qwen36Channel::kv_keep(const channel::GenerateRequest& request, const std::
                                    request.cache_priority)) {
         std::fprintf(stderr, "qwen36: the KV repository refused the session file (%lld tokens)\n",
                      static_cast<long long>(live));
+    } else {
+        // 一行账：导出多大、覆盖多少 token。增长式会话每轮只该多出「最后一段 + 尾部」的字节。
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(std::filesystem::path(path), ec);
+        std::fprintf(stderr, "qwen36: session file %.1f MiB for %lld tokens (repo disk %lld MiB / %lld MiB)\n",
+                     ec ? 0.0 : static_cast<double>(size) / 1048576.0, static_cast<long long>(live),
+                     static_cast<long long>(kvstore::store().disk_used() / 1048576),
+                     static_cast<long long>(kvstore::store().disk_capacity() / 1048576));
     }
     kv_forget(path);
 }
@@ -615,8 +633,27 @@ channel::Status Qwen36Channel::generate(const channel::GenerateRequest& request,
         std::string restore_tmp;
         kv_restore(request, &restore_tmp);
         if (request.cache_priority >= 1 && prompt_tokens >= 2) {
+            // 边界退几格：正常是 1（末 token 重读，同一提示词下次从 prompt-1 续）。
+            // 但提示词末尾若是模板的生成头（`<|im_start|>assistant\n`），下一轮这段后面会紧跟正文，
+            // BPE 会在这里重新切分，停在 prompt-1 的 token 组就不再是下一轮提示词的严格前缀（实测差 3 个）。
+            // 所以退到生成头之前：那里是上一段消息的收尾，追加正文不会改变它。
+            int64_t back = 1;
+            const int32_t im_start = tokenizer_ ? tokenizer_->token_id("<|im_start|>") : -1;
+            const int32_t assistant = tokenizer_ ? tokenizer_->token_id("assistant") : -1;
+            if (im_start >= 0) {
+                const size_t n_tok = request.prompt_tokens.size();
+                for (size_t i = n_tok; i-- > 0;) {
+                    if (i + 1 >= n_tok) continue;
+                    if (request.prompt_tokens[i] != im_start) continue;
+                    const bool header = assistant < 0 || request.prompt_tokens[i + 1] == assistant;
+                    if (!header) break;   // 末尾那段不是生成头，别往更早的消息里退
+                    const int64_t b = static_cast<int64_t>(n_tok) - static_cast<int64_t>(i);
+                    if (b >= 1 && b <= 8) back = b;
+                    break;
+                }
+            }
             save_tmp = kv_temp(".session");
-            if (!engine_->write_line("SAVEAT " + save_tmp)) {
+            if (!engine_->write_line("SAVEAT " + save_tmp + " " + std::to_string(back))) {
                 kv_forget(save_tmp);
                 save_tmp.clear();
             }

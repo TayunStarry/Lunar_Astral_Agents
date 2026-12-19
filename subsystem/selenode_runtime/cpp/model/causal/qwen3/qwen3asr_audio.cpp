@@ -127,6 +127,20 @@ void build_mel_filters(std::vector<float>* filters, int n_mel, int n_fft, int sa
     }
 }
 
+// 诊断专用：仅在显式设置 QWEN3_ASR_DUMP_MEL 时写 F32 [n_mel, n_frames]。
+void dump_mel_diagnostic(const char* suffix, const std::vector<float>& values) {
+    const char* prefix = std::getenv("QWEN3_ASR_DUMP_MEL");
+    if (prefix == nullptr || *prefix == '\0') {
+        return;
+    }
+    const std::string path = std::string(prefix) + suffix;
+    FILE* file = std::fopen(path.c_str(), "wb");
+    if (file != nullptr) {
+        std::fwrite(values.data(), sizeof(float), values.size(), file);
+        std::fclose(file);
+    }
+}
+
 // 窗口已折叠进 DFT 矩阵：前 n_bins 行是实部，后 n_bins 行是虚部。
 void build_dft(std::vector<float>* dft, const std::vector<float>& hann, int n_fft, int n_bins) {
     dft->assign(static_cast<size_t>(2) * n_bins * n_fft, 0.0f);
@@ -180,12 +194,19 @@ void Qwen3ASRAudioEncoder::unload() {
 
 channel::Status Qwen3ASRAudioEncoder::load(const std::string& mmproj_path,
                                            const std::string& backend, int threads) {
-    unload();
-
     std::string open_error;
     auto file = GgufFile::open(mmproj_path, &open_error);
     if (!file) {
         return error(channel::StatusCode::InvalidArgument, open_error);
+    }
+    return load_from_file(file.get(), backend, threads);
+}
+
+channel::Status Qwen3ASRAudioEncoder::load_from_file(const GgufFile* file,
+                                                      const std::string& backend, int threads) {
+    unload();
+    if (file == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "音频投影文件视图为空");
     }
     if (file->kv_str("general.architecture") != "clip" ||
         !file->kv_bool("clip.has_audio_encoder", false)) {
@@ -620,6 +641,7 @@ channel::Status Qwen3ASRAudioEncoder::encode(const float* pcm, int n_samples,
         }
     }
 
+    dump_mel_diagnostic(".raw-log10.f32", mel);
     const int n_eff = std::max(1, std::min(n_len - 1, n_samples / kHop));
     // Whisper 式归一化：以有效帧最大值减 8 为下限，再映射到 [-1, 1]。
     float mmax = -1e20f;
@@ -632,6 +654,7 @@ channel::Status Qwen3ASRAudioEncoder::encode(const float* pcm, int n_samples,
     for (float& v : mel) {
         v = (std::max(v, mmax) + 4.0f) / 4.0f;
     }
+    dump_mel_diagnostic(".normalized-log10.f32", mel);
 
     out->clear();
     // 与参考 mtmd 前处理一致：整段 mel 归一化后按 800 帧（8 秒）切窗口，

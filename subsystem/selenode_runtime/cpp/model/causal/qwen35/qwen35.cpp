@@ -118,9 +118,17 @@ void Qwen35Model::unload() {
     chat_template_.reset();
     chat_template_error_.clear();
     vision_.reset();
+    audio_.reset();
+    audio_adapter_.reset();
+    lora_adapters_.clear();
+    active_lora_ = nullptr;
+    base_fingerprint_.clear();
     media_begin_token_ = -1;
     media_end_token_ = -1;
     media_placeholder_token_ = 0;
+    audio_begin_token_ = -1;
+    audio_end_token_ = -1;
+    audio_placeholder_token_ = -1;
     sched_.reset();
     sched_reserved_ = false;
     layers_.clear();
@@ -158,14 +166,65 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     unload();
 
     std::string open_error;
-    auto file = GgufFile::open(config.model_path, &open_error);
-    if (!file) {
+    auto opened = GgufFile::open(config.model_path, &open_error);
+    if (!opened) {
         return error(channel::StatusCode::InvalidArgument, open_error);
     }
 
+    // Priori-Routing 1 特制单文件：general.architecture=priori_routing，内部按
+    // `llm` / `vision` / `audio` / `adapter` / `lora.*` / `engram` 分区；所有子组件
+    // 通过共享同一映射的零拷贝分区视图装载。分区缺失时 fail-closed，不静默降级。
+    const bool bundle = opened->kv_str("general.architecture") == "priori_routing";
+    std::shared_ptr<GgufFile> bundle_root;
+    std::shared_ptr<GgufFile> file;
+    std::string bundle_llm_part;
+    std::string bundle_vision_part;
+    std::string bundle_audio_part;
+    std::string bundle_adapter_part;
+    std::string bundle_engram_part;
+    if (bundle) {
+        if (opened->kv_u32("priori.format_version", 0) != 1) {
+            return error(channel::StatusCode::Unsupported,
+                         "Priori-Routing 单文件格式版本不受支持（要求 format_version=1）");
+        }
+        bundle_root = std::shared_ptr<GgufFile>(std::move(opened));
+        const auto route = [&](const char* key) {
+            return bundle_root->kv_str((std::string("priori.routing.") + key).c_str());
+        };
+        bundle_llm_part = route("llm");
+        bundle_vision_part = route("vision");
+        bundle_audio_part = route("audio");
+        bundle_adapter_part = route("audio_adapter");
+        bundle_engram_part = route("engram");
+        const std::string lora_router = route("lora.router");
+        const std::string lora_search = route("lora.search");
+        const std::string lora_tool = route("lora.tool");
+        const std::string lora_asr = route("lora.asr");
+        if (bundle_llm_part.empty() || bundle_vision_part.empty() ||
+            bundle_audio_part.empty() || bundle_adapter_part.empty() ||
+            bundle_engram_part.empty() || lora_router.empty() || lora_search.empty() ||
+            lora_tool.empty() || lora_asr.empty()) {
+            return error(channel::StatusCode::Unsupported,
+                         "Priori-Routing 单文件缺少必需分区路由（要求 llm/vision/audio/"
+                         "audio_adapter/engram/lora.router/lora.search/lora.tool/lora.asr 全部分区）");
+        }
+        file = GgufFile::open_part_view(bundle_root, bundle_llm_part, &open_error);
+        if (!file) {
+            return error(channel::StatusCode::InvalidArgument, open_error);
+        }
+    } else {
+        file = std::shared_ptr<GgufFile>(std::move(opened));
+    }
+
     const std::string arch = file->kv_str("general.architecture");
-    if (arch != "qwen35") {
-        return error(channel::StatusCode::Unsupported, "只支持 qwen35 架构，实际: " + arch);
+    const bool millunar = arch == "minilunar-gram-lora";
+    if (arch != "qwen35" && !millunar) {
+        return error(channel::StatusCode::Unsupported,
+                     "只支持 qwen35 或 minilunar-gram-lora 架构，实际: " + arch);
+    }
+    if (millunar && file->kv_str("minilunar.model_id") != "minilunar-gram-lora") {
+        return error(channel::StatusCode::Unsupported,
+                     "minilunar-gram-lora 架构要求 minilunar.model_id=minilunar-gram-lora");
     }
     meta_prefix_ = arch;
     const auto meta = [&](const char* key, uint32_t def) {
@@ -288,6 +347,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         std::snprintf(buf, sizeof(buf), "%llx",
                       static_cast<unsigned long long>(std::hash<std::string>{}(key)));
         fingerprint_ = buf;
+        base_fingerprint_ = buf;
     }
 
     // 后端选择：auto 优先 CUDA，不可用时回落 CPU；cuda 为强约束。
@@ -522,10 +582,35 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         }
     }
 
-    // 视觉投影（mmproj）：Qwen3.5 与 Qwen3-VL 共用融合式视觉塔。
-    if (!config.mmproj_path.empty()) {
+    // 视觉塔与音频塔各自独立装载：独立文件模式由 mmproj_path / audio_mmproj_path /
+    // audio_adapter_path 指定；单文件模式从 priori.routing.* 指向的分区视图自动定位。
+    // 同一个句柄因此同时具备图片与语音直接投影能力。
+    const bool have_vision = bundle || !config.mmproj_path.empty();
+    if (have_vision) {
+        std::shared_ptr<GgufFile> vision_view;
+        std::string vision_open_error;
+        std::unique_ptr<GgufFile> probe;
+        if (bundle) {
+            vision_view = GgufFile::open_part_view(bundle_root, bundle_vision_part,
+                                                   &vision_open_error);
+        } else {
+            probe = GgufFile::open(config.mmproj_path, &vision_open_error);
+            if (!probe) {
+                return error(channel::StatusCode::InvalidArgument, vision_open_error);
+            }
+        }
+        const GgufFile* vision_file = bundle ? vision_view.get() : probe.get();
+        if (vision_file == nullptr) {
+            return error(channel::StatusCode::InvalidArgument, vision_open_error);
+        }
+        if (vision_file->kv_bool("clip.has_audio_encoder", false)) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "mmproj_path 必须是视觉 mmproj；ASR 音频塔请配置 audio_mmproj_path");
+        }
         vision_ = std::make_unique<Qwen3VLVisionEncoder>();
-        const channel::Status vst = vision_->load(config.mmproj_path, backend_name_, threads_);
+        const channel::Status vst = bundle
+                                        ? vision_->load_from_file(vision_file, backend_name_, threads_)
+                                        : vision_->load(config.mmproj_path, backend_name_, threads_);
         if (!vst.ok()) {
             vision_.reset();
             return vst;
@@ -540,6 +625,72 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         if (media_begin_token_ < 0 || media_end_token_ < 0 || media_placeholder_token_ < 0) {
             return error(channel::StatusCode::Unsupported, "词表缺少 Qwen3.5 图像标记");
         }
+    }
+    const bool have_audio = bundle || !config.audio_mmproj_path.empty();
+    if (have_audio) {
+        if (!bundle && config.audio_adapter_path.empty()) {
+            return error(channel::StatusCode::Unsupported,
+                         "Qwen3.5 音频塔已配置，但缺少重新训练的 audio_adapter_path；"
+                         "拒绝复用旧 Qwen3-ASR 文本投影或转写捷径");
+        }
+        std::shared_ptr<GgufFile> audio_view;
+        std::shared_ptr<GgufFile> adapter_view;
+        std::string audio_open_error;
+        std::unique_ptr<GgufFile> probe;
+        if (bundle) {
+            audio_view = GgufFile::open_part_view(bundle_root, bundle_audio_part,
+                                                  &audio_open_error);
+            adapter_view = GgufFile::open_part_view(bundle_root, bundle_adapter_part,
+                                                    &audio_open_error);
+        } else {
+            probe = GgufFile::open(config.audio_mmproj_path, &audio_open_error);
+            if (!probe) {
+                return error(channel::StatusCode::InvalidArgument, audio_open_error);
+            }
+        }
+        const GgufFile* audio_file = bundle ? audio_view.get() : probe.get();
+        if (audio_file == nullptr) {
+            return error(channel::StatusCode::InvalidArgument, audio_open_error);
+        }
+        if (bundle && adapter_view == nullptr) {
+            return error(channel::StatusCode::InvalidArgument,
+                         audio_open_error.empty()
+                             ? "Priori-Routing 单文件的音频适配器分区无法打开"
+                             : audio_open_error);
+        }
+        if (!audio_file->kv_bool("clip.has_audio_encoder", false)) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "audio_mmproj_path 必须包含 ASR 音频塔");
+        }
+        audio_ = std::make_unique<Qwen3ASRAudioEncoder>();
+        const channel::Status ast = bundle
+                                        ? audio_->load_from_file(audio_file, "cpu", threads_)
+                                        : audio_->load(config.audio_mmproj_path, "cpu", threads_);
+        if (!ast.ok()) {
+            audio_.reset();
+            return ast;
+        }
+        audio_adapter_ = std::make_unique<Qwen35AudioAdapter>();
+        const channel::Status pst =
+            bundle ? audio_adapter_->load_from_file(adapter_view.get(), audio_->feature_dim(),
+                                                    embd_width(), threads_)
+                   : audio_adapter_->load(config.audio_adapter_path, audio_->feature_dim(),
+                                          embd_width(), threads_);
+        if (!pst.ok()) {
+            audio_adapter_.reset();
+            return pst;
+        }
+        audio_begin_token_ = tokenizer_->token_id("<|audio_start|>");
+        audio_end_token_ = tokenizer_->token_id("<|audio_end|>");
+        audio_placeholder_token_ = tokenizer_->token_id("<|audio_pad|>");
+        if (audio_begin_token_ < 0 || audio_end_token_ < 0 ||
+            audio_placeholder_token_ < 0) {
+            return error(channel::StatusCode::Unsupported,
+                         "词表缺少 Qwen3.5 音频边界/占位 token");
+        }
+    } else if (!config.audio_adapter_path.empty()) {
+        return error(channel::StatusCode::InvalidArgument,
+                     "audio_adapter_path 需要同时提供 audio_mmproj_path");
     }
 
     // 持久状态：全注意力层 KV（F16 / Q8_0）+ DeltaNet 卷积/循环状态（F32）+ MTP KV。
@@ -683,7 +834,194 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         for (auto& v : conv_states_) clear_tensor(v);
         for (auto& v : ssm_states_) clear_tensor(v);
     }
+    auto lora_status = load_lora_adapters(config, bundle ? bundle_root : nullptr);
+    if (!lora_status.ok()) return lora_status;
+    if (bundle) {
+        std::string engram_error;
+        auto view = GgufFile::open_part_view(bundle_root, bundle_engram_part, &engram_error);
+        if (!view) return error(channel::StatusCode::InvalidArgument, engram_error);
+        if (!view->has_key("engram.bytes") ||
+            view->arr_type("engram.bytes") != GGUF_TYPE_UINT8) {
+            return error(channel::StatusCode::Unsupported,
+                         "Priori-Routing 单文件的 engram 分区缺少 UINT8 engram.bytes");
+        }
+        const size_t bytes_n = view->arr_n("engram.bytes");
+        const void* bytes = view->arr_data("engram.bytes");
+        if (bytes == nullptr || bytes_n == 0) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "Priori-Routing 单文件的 engram.bytes 为空");
+        }
+        const auto status = engram_.load_bytes(static_cast<const uint8_t*>(bytes), bytes_n,
+                                                cfg_.n_vocab, cfg_.n_embd,
+                                                tokenizer_fingerprint(*file));
+        if (!status.ok()) return status;
+    } else if (!config.engram_path.empty()) {
+        const auto status = engram_.load(config.engram_path, cfg_.n_vocab, cfg_.n_embd,
+                                         tokenizer_fingerprint(*file));
+        if (!status.ok()) return status;
+    }
     return channel::Status::success();
+}
+
+uint64_t Qwen35Model::tokenizer_fingerprint(const GgufFile& file) {
+    const size_t n = file.arr_n("tokenizer.ggml.tokens");
+    if (n == 0) return 0;
+    uint64_t hash = 1469598103934665603ull;
+    for (size_t i = 0; i < n; ++i) {
+        const char* text = file.arr_str("tokenizer.ggml.tokens", i);
+        const size_t len = text == nullptr ? 0 : std::strlen(text);
+        const uint64_t length = len;
+        for (const uint8_t byte : std::array<uint8_t, 8>{
+                 static_cast<uint8_t>(length), static_cast<uint8_t>(length >> 8),
+                 static_cast<uint8_t>(length >> 16), static_cast<uint8_t>(length >> 24),
+                 static_cast<uint8_t>(length >> 32), static_cast<uint8_t>(length >> 40),
+                 static_cast<uint8_t>(length >> 48), static_cast<uint8_t>(length >> 56)}) {
+            hash ^= byte;
+            hash *= 1099511628211ull;
+        }
+        for (size_t j = 0; j < len; ++j) {
+            hash ^= static_cast<uint8_t>(text[j]);
+            hash *= 1099511628211ull;
+        }
+    }
+    return hash;
+}
+
+void Qwen35Model::apply_engram_row(const std::vector<int32_t>& sequence, int row,
+                                   const float* hidden, float* logits,
+                                   channel::GenerateResult* out) {
+    if (!engram_requested_ || !engram_.loaded() || hidden == nullptr || logits == nullptr) return;
+    Qwen35Engram::Context context;
+    context.fill(-1);
+    const int available = std::min(Qwen35Engram::kMaxOrder, static_cast<int>(sequence.size()));
+    for (int i = 0; i < available; ++i) {
+        context[Qwen35Engram::kMaxOrder - available + i] =
+            sequence[sequence.size() - available + i];
+    }
+    (void)row;
+    engram_.apply(context, hidden, logits, cfg_.n_vocab, &engram_stats_);
+    (void)out;
+}
+
+std::vector<Qwen35LoraTarget> Qwen35Model::lora_targets() const {
+    std::vector<Qwen35LoraTarget> targets;
+    for (int i = 0; i < cfg_.n_layers; ++i) {
+        const Layer& layer = layers_[static_cast<size_t>(i)];
+        struct Item {
+            const char* suffix;
+            const Tensor* weight;
+        };
+        const Item common[] = {
+            {"ffn_gate.weight", &layer.ffn_gate},
+            {"ffn_up.weight", &layer.ffn_up},
+            {"ffn_down.weight", &layer.ffn_down},
+        };
+        for (const auto& item : common) {
+            targets.push_back({i, layer_name(i, item.suffix),
+                               static_cast<int>(item.weight->ne(0)),
+                               static_cast<int>(item.weight->ne(1))});
+        }
+        if (layer.recurrent) {
+            const Item recurrent[] = {
+                {"attn_qkv.weight", &layer.attn_qkv},
+                {"attn_gate.weight", &layer.attn_gate},
+                {"ssm_beta.weight", &layer.ssm_beta},
+                {"ssm_alpha.weight", &layer.ssm_alpha},
+                {"ssm_out.weight", &layer.ssm_out},
+            };
+            for (const auto& item : recurrent) {
+                targets.push_back({i, layer_name(i, item.suffix),
+                                   static_cast<int>(item.weight->ne(0)),
+                                   static_cast<int>(item.weight->ne(1))});
+            }
+        } else {
+            const Item attention[] = {
+                {"attn_q.weight", &layer.attn_q},
+                {"attn_k.weight", &layer.attn_k},
+                {"attn_v.weight", &layer.attn_v},
+                {"attn_output.weight", &layer.attn_output},
+            };
+            for (const auto& item : attention) {
+                targets.push_back({i, layer_name(i, item.suffix),
+                                   static_cast<int>(item.weight->ne(0)),
+                                   static_cast<int>(item.weight->ne(1))});
+            }
+        }
+    }
+    return targets;
+}
+
+channel::Status Qwen35Model::load_lora_adapters(const channel::LoadConfig& config,
+                                                std::shared_ptr<GgufFile> bundle_root) {
+    lora_adapters_.clear();
+    if (backend_name_ != "cpu") {
+        if (!config.lora_adapters.empty() || bundle_root != nullptr) {
+            return error(channel::StatusCode::Unsupported,
+                         "Qwen3.5 LoRA 第一版仅支持 CPU 开发后端；拒绝静默跳过 adapter");
+        }
+        return channel::Status::success();
+    }
+    const auto targets = lora_targets();
+    if (bundle_root != nullptr) {
+        // 单文件内 LoRA 自描述：按 priori.routing.lora.{router,search,tool,asr} 逐区装载，
+        // 不依赖配置文件重复提供权重路径；配置中的 LoRA 只负责角色名映射。
+        static const char* kRoles[] = {"router", "search", "tool", "asr"};
+        for (const char* role : kRoles) {
+            const std::string route_key = std::string("priori.routing.lora.") + role;
+            const std::string part = bundle_root->kv_str(route_key.c_str());
+            if (part.empty()) {
+                return error(channel::StatusCode::InvalidArgument,
+                             "Priori-Routing 单文件缺少 LoRA 路由: " + route_key);
+            }
+            std::string view_error;
+            auto view = GgufFile::open_part_view(bundle_root, part, &view_error);
+            if (!view) {
+                return error(channel::StatusCode::InvalidArgument, view_error);
+            }
+            auto adapter = std::make_unique<Qwen35LoraAdapter>();
+            const auto status = adapter->load_from_file(view.get(), targets, threads_);
+            if (!status.ok()) return status;
+            const std::string id = adapter->id();
+            if (id.empty()) {
+                return error(channel::StatusCode::InvalidArgument,
+                             "单文件 LoRA 分区缺少 qwen35.lora_id: " + part);
+            }
+            if (!lora_adapters_.emplace(id, std::move(adapter)).second) {
+                return error(channel::StatusCode::InvalidArgument,
+                             "单文件 LoRA id 重复: " + id);
+            }
+        }
+        for (const auto& spec : config.lora_adapters) {
+            if (spec.id.empty() || lora_adapters_.find(spec.id) == lora_adapters_.end()) {
+                return error(channel::StatusCode::InvalidArgument,
+                             "配置中的 LoRA 未在单文件中注册: " + spec.id);
+            }
+        }
+        return channel::Status::success();
+    }
+    if (config.lora_adapters.empty()) return channel::Status::success();
+    std::unordered_set<std::string> ids;
+    for (const auto& spec : config.lora_adapters) {
+        if (spec.id.empty() || spec.path.empty() || !ids.insert(spec.id).second) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "Qwen3.5 LoRA 注册项 ID/path 为空或 ID 重复");
+        }
+        auto adapter = std::make_unique<Qwen35LoraAdapter>();
+        const auto status = adapter->load(spec.path, targets, threads_);
+        if (!status.ok()) return status;
+        if (adapter->id() != spec.id) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "LoRA 注册 ID 与 GGUF qwen35.lora_id 不一致: " + spec.id);
+        }
+        lora_adapters_[spec.id] = std::move(adapter);
+    }
+    return channel::Status::success();
+}
+
+Tensor Qwen35Model::lora_projection(Context& ctx, int layer, const char* suffix,
+                                    const Tensor& x, Tensor base_output, int tokens) const {
+    if (active_lora_ == nullptr) return base_output;
+    return active_lora_->apply(ctx, layer_name(layer, suffix), x, base_output, tokens);
 }
 
 channel::Status Qwen35Model::tokenize(const std::string& text, std::vector<int32_t>* out) {
@@ -769,9 +1107,10 @@ Tensor Qwen35Model::build_attention_layer(Context& ctx, const Layer& layer, cons
     const int q_dim = cfg_.head_dim * cfg_.n_head;
     const int kv_dim = cfg_.head_dim * cfg_.n_head_kv;
 
-    Tensor q_full = op::matmul(
+    Tensor q_base = op::matmul(
         ctx, layer.attn_q,
         hadamard_input(ctx, x, layer.attn_q, layer_name(il, "attn_q.weight"), T), "q_full");
+    Tensor q_full = lora_projection(ctx, il, "attn_q.weight", x, q_base, T);
     // 每个头内是 [q(head_dim) | gate(head_dim)] 交错。
     const size_t head_stride = static_cast<size_t>(cfg_.head_dim) * 2 * sizeof(float);
     Tensor q = op::view_3d(ctx, q_full, cfg_.head_dim, cfg_.n_head, T, head_stride,
@@ -780,12 +1119,14 @@ Tensor Qwen35Model::build_attention_layer(Context& ctx, const Layer& layer, cons
                               q_full.nb(1), static_cast<size_t>(cfg_.head_dim) * sizeof(float),
                               "gate");
 
-    Tensor k = op::matmul(
+    Tensor k_base = op::matmul(
         ctx, layer.attn_k,
-        hadamard_input(ctx, x, layer.attn_k, layer_name(il, "attn_k.weight"), T), "k");
-    Tensor v = op::matmul(
+        hadamard_input(ctx, x, layer.attn_k, layer_name(il, "attn_k.weight"), T), "k_base");
+    Tensor k = lora_projection(ctx, il, "attn_k.weight", x, k_base, T);
+    Tensor v_base = op::matmul(
         ctx, layer.attn_v,
-        hadamard_input(ctx, x, layer.attn_v, layer_name(il, "attn_v.weight"), T), "v");
+        hadamard_input(ctx, x, layer.attn_v, layer_name(il, "attn_v.weight"), T), "v_base");
+    Tensor v = lora_projection(ctx, il, "attn_v.weight", x, v_base, T);
 
     q = op::mul(ctx, op::rms_norm(ctx, q, cfg_.eps), layer.q_norm, "q_norm");
     k = op::reshape_3d(ctx, k, cfg_.head_dim, cfg_.n_head_kv, T, "k3");
@@ -828,10 +1169,11 @@ Tensor Qwen35Model::build_attention_layer(Context& ctx, const Layer& layer, cons
     gate2d = op::reshape_2d(ctx, gate2d, q_dim, T, "gate2d");
     attn = op::mul(ctx, attn, op::sigmoid(ctx, gate2d, "gate_sigmoid"), "attn_gated");
 
-    return op::matmul(
+    Tensor output_base = op::matmul(
         ctx, layer.attn_output,
         hadamard_input(ctx, attn, layer.attn_output, layer_name(il, "attn_output.weight"), T),
-        "attn_proj");
+        "attn_proj_base");
+    return lora_projection(ctx, il, "attn_output.weight", attn, output_base, T);
 }
 
 Tensor Qwen35Model::build_delta_layer(Context& ctx, const Layer& layer, const Tensor& x, int T,
@@ -845,21 +1187,26 @@ Tensor Qwen35Model::build_delta_layer(Context& ctx, const Layer& layer, const Te
     const int key_dim = head_k * n_k;
     const int value_dim = head_v * n_v;
 
-    Tensor qkv = op::matmul(
+    Tensor qkv_base = op::matmul(
         ctx, layer.attn_qkv,
-        hadamard_input(ctx, x, layer.attn_qkv, layer_name(il, "attn_qkv.weight"), T), "qkv");
-    Tensor z = op::matmul(
+        hadamard_input(ctx, x, layer.attn_qkv, layer_name(il, "attn_qkv.weight"), T), "qkv_base");
+    Tensor qkv = lora_projection(ctx, il, "attn_qkv.weight", x, qkv_base, T);
+    Tensor z_base = op::matmul(
         ctx, layer.attn_gate,
-        hadamard_input(ctx, x, layer.attn_gate, layer_name(il, "attn_gate.weight"), T), "z");
+        hadamard_input(ctx, x, layer.attn_gate, layer_name(il, "attn_gate.weight"), T), "z_base");
+    Tensor z = lora_projection(ctx, il, "attn_gate.weight", x, z_base, T);
 
-    Tensor beta = op::matmul(
+    Tensor beta_base = op::matmul(
         ctx, layer.ssm_beta,
-        hadamard_input(ctx, x, layer.ssm_beta, layer_name(il, "ssm_beta.weight"), T), "beta");
+        hadamard_input(ctx, x, layer.ssm_beta, layer_name(il, "ssm_beta.weight"), T), "beta_base");
+    Tensor beta = lora_projection(ctx, il, "ssm_beta.weight", x, beta_base, T);
     beta = op::sigmoid(ctx, op::reshape_4d(ctx, beta, 1, n_v, T, 1, "beta4"), "beta_sig");
 
-    Tensor alpha = op::matmul(
+    Tensor alpha_base = op::matmul(
         ctx, layer.ssm_alpha,
-        hadamard_input(ctx, x, layer.ssm_alpha, layer_name(il, "ssm_alpha.weight"), T), "alpha");
+        hadamard_input(ctx, x, layer.ssm_alpha, layer_name(il, "ssm_alpha.weight"), T),
+        "alpha_base");
+    Tensor alpha = lora_projection(ctx, il, "ssm_alpha.weight", x, alpha_base, T);
     alpha = op::reshape_3d(ctx, alpha, n_v, T, 1, "alpha3");
     alpha = op::add(ctx, alpha, layer.ssm_dt, "alpha_bias");
     alpha = op::softplus(ctx, alpha, "alpha_softplus");
@@ -964,10 +1311,11 @@ Tensor Qwen35Model::build_delta_layer(Context& ctx, const Layer& layer, const Te
     Tensor gated = op::mul(ctx, normed, op::silu(ctx, z3, "z_silu"), "gdn_gated");
     Tensor final2d = op::reshape_2d(ctx, gated, value_dim, T, "gdn_out");
 
-    return op::matmul(
+    Tensor output_base = op::matmul(
         ctx, layer.ssm_out,
         hadamard_input(ctx, final2d, layer.ssm_out, layer_name(il, "ssm_out.weight"), T),
-        "delta_out");
+        "delta_out_base");
+    return lora_projection(ctx, il, "ssm_out.weight", final2d, output_base, T);
 }
 
 Tensor Qwen35Model::build_dense_ffn(Context& ctx, const Layer& layer, const Tensor& x, int T,
@@ -978,11 +1326,14 @@ Tensor Qwen35Model::build_dense_ffn(Context& ctx, const Layer& layer, const Tens
     const std::string tag = std::string(prefix) + "_";
     Tensor hd_gate = hadamard_input(ctx, x, layer.ffn_gate, gate_name, T);
     Tensor hd_up = hadamard_input(ctx, x, layer.ffn_up, up_name, T);
-    Tensor gate = op::matmul(ctx, layer.ffn_gate, hd_gate, (tag + "gate").c_str());
-    Tensor up = op::matmul(ctx, layer.ffn_up, hd_up, (tag + "up").c_str());
+    Tensor gate_base = op::matmul(ctx, layer.ffn_gate, hd_gate, (tag + "gate_base").c_str());
+    Tensor gate = lora_projection(ctx, il, "ffn_gate.weight", x, gate_base, T);
+    Tensor up_base = op::matmul(ctx, layer.ffn_up, hd_up, (tag + "up_base").c_str());
+    Tensor up = lora_projection(ctx, il, "ffn_up.weight", x, up_base, T);
     Tensor act = op::mul(ctx, op::silu(ctx, gate, (tag + "silu").c_str()), up, (tag + "act").c_str());
     Tensor hd_down = hadamard_input(ctx, act, layer.ffn_down, down_name, T);
-    return op::matmul(ctx, layer.ffn_down, hd_down, (tag + "down").c_str());
+    Tensor down_base = op::matmul(ctx, layer.ffn_down, hd_down, (tag + "down_base").c_str());
+    return lora_projection(ctx, il, "ffn_down.weight", act, down_base, T);
 }
 
 Tensor Qwen35Model::build_forward(Context& ctx, const Tensor& tok, const Tensor& pos,
@@ -1222,6 +1573,11 @@ channel::Status Qwen35Model::run(const std::vector<int32_t>& tokens, int p0, con
         const int64_t per_token = static_cast<int64_t>(cfg_.n_layers) *
                                   (6 * cfg_.n_embd + 4 * conv_dim() + 2 * ffn_width + 8 * cfg_.ssm_inner);
         work_bytes += static_cast<size_t>(T) * static_cast<size_t>(per_token) * sizeof(float);
+        if (active_lora_ != nullptr) {
+            work_bytes += static_cast<size_t>(T) *
+                          static_cast<size_t>(active_lora_->activation_width_per_token()) *
+                          sizeof(float);
+        }
         int n_delta = 0;
         for (int i = 0; i < cfg_.n_layers; ++i) {
             if (layers_[static_cast<size_t>(i)].recurrent) {
@@ -1469,7 +1825,10 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
     // MTP 投机解码在从零开始时启用。草稿按 argmax 出，验证时主模型在每个位置
     // 用请求的采样参数重新抽签，只有抽到同一个 token 才接受，因此温度 / top-k /
     // top-p 都不必退化成贪心，输出分布与逐 token 解码一致。
-    const bool mtp = mtp_active_ && start == 0 && (media == nullptr || media->empty());
+    // Engram 先只支持逐 token 主模型分布；MTP 多行验证需要独立的前缀/门控
+    // 快照测试，未完成前明确关闭投机，绝不重复或漏掉某个位置的经验先验。
+    const bool mtp = mtp_active_ && start == 0 && (media == nullptr || media->empty()) &&
+                     !engram_requested_ && !return_hidden_requested_;
     out->draft_proposed = 0;
     out->draft_accepted = 0;
 
@@ -1478,6 +1837,7 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         reset_recurrent_state();
     }
     std::vector<float> logits;
+    engram_sequence_ = prompt;
     // MTP 的跨块种子：上一分块最后一个 token 的 output_norm 隐藏状态（h_{p-1}）。
     std::vector<float> prev_h(static_cast<size_t>(cfg_.n_embd), 0.0f);
     // 生成阶段同一含义：已接受前缀最后一个 token 的 h。
@@ -1503,12 +1863,14 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         const channel::Status st =
             run(chunk, off, pos.data() + static_cast<size_t>(off) * 4, last,
                 last ? &logits : nullptr, rows.empty() ? nullptr : &rows, &uploads,
-                mtp_active_ ? &chunk_hidden : nullptr, nullptr, nullptr,
+                (mtp_active_ || engram_requested_ || return_hidden_requested_)
+                    ? &chunk_hidden : nullptr, nullptr, nullptr,
                 mtp_active_ ? prev_h.data() : nullptr);
         if (!st.ok()) {
             return st;
         }
-        if (mtp_active_) {
+        if ((mtp_active_ || ((engram_requested_ || return_hidden_requested_) && last)) &&
+            chunk_hidden.size() >= static_cast<size_t>(cfg_.n_embd)) {
             const size_t n_embd = static_cast<size_t>(cfg_.n_embd);
             const size_t last_row = chunk_hidden.size() - n_embd;
             (last ? hidden : prev_h).assign(chunk_hidden.begin() + last_row, chunk_hidden.end());
@@ -1519,6 +1881,10 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         }
     }
     out->prefill_ms = ms_since(prefill_begin);
+    if (engram_requested_ && !hidden.empty()) {
+        apply_engram_row(engram_sequence_, static_cast<int>(engram_sequence_.size()) - 1,
+                         hidden.data(), logits.data(), out);
+    }
 
     const auto gen_begin = clock::now();
     int p0 = static_cast<int>(prompt.size());
@@ -1540,6 +1906,7 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
     // 不要重新抽签（重复抽签既浪费一次前向，也会让输出分布偏离逐 token 解码）。
     bool have_pending = false;
     int32_t pending_token = -1;
+    bool need_engram = false;
     std::vector<float> verify_row;
     while (produced < budget) {
         if (cancel != nullptr && cancel->load(std::memory_order_acquire)) {
@@ -1551,9 +1918,22 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
             next = pending_token;
             have_pending = false;
         } else {
+            if (engram_requested_ && need_engram) {
+                apply_engram_row(engram_sequence_, static_cast<int>(engram_sequence_.size()) - 1,
+                                 hidden.data(), logits.data(), out);
+            }
             next = sample(logits, sampling, out->tokens);
+            need_engram = false;
         }
+        engram_sequence_.push_back(next);
         out->tokens.push_back(next);
+        if (return_hidden_requested_) {
+            if (hidden.size() != static_cast<size_t>(cfg_.n_embd)) {
+                return error(channel::StatusCode::Internal,
+                             "return_token_hidden: 本步缺少末层 hidden");
+            }
+            out->token_hidden.insert(out->token_hidden.end(), hidden.begin(), hidden.end());
+        }
         ++produced;
         if (next == cfg_.eos_token) {
             out->stop = "eos";
@@ -1631,11 +2011,20 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         }
         std::vector<MediaUpload> uploads;
         const channel::Status st =
-            run(batch, p0, gen_pos.data(), true, &logits, nullptr, &uploads, &batch_hidden,
+            run(batch, p0, gen_pos.data(), true, &logits, nullptr, &uploads,
+                (mtp_active_ || engram_requested_ || return_hidden_requested_)
+                    ? &batch_hidden : nullptr,
                 T > 1 ? &all_logits : nullptr, T > 1 ? &spec : nullptr,
                 mtp_active_ ? hidden.data() : nullptr);
         if (!st.ok()) {
             return st;
+        }
+        if (engram_requested_) {
+            if (T == 1) {
+                hidden.assign(batch_hidden.begin(), batch_hidden.end());
+            }
+            // 常规路径在本轮采样前只融合一次最后位置；MTP 的逐行验证在下方处理。
+            need_engram = T == 1;
         }
 
         int keep = 1;
@@ -1680,8 +2069,10 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
             logits.assign(all_logits.begin() + static_cast<size_t>(keep - 1) * cfg_.n_vocab,
                           all_logits.begin() + static_cast<size_t>(keep) * cfg_.n_vocab);
         }
-        hidden.assign(batch_hidden.begin() + static_cast<size_t>(keep - 1) * cfg_.n_embd,
-                      batch_hidden.begin() + static_cast<size_t>(keep) * cfg_.n_embd);
+        if (batch_hidden.size() >= static_cast<size_t>(keep) * cfg_.n_embd) {
+            hidden.assign(batch_hidden.begin() + static_cast<size_t>(keep - 1) * cfg_.n_embd,
+                          batch_hidden.begin() + static_cast<size_t>(keep) * cfg_.n_embd);
+        }
         p0 += keep;
         logical += keep;
 
@@ -1710,6 +2101,14 @@ channel::Status Qwen35Model::generate_range(const std::vector<int32_t>& prompt, 
         }
     }
     out->gen_ms = ms_since(gen_begin);
+    out->engram_hits = engram_stats_.hits;
+    out->engram_entries = engram_stats_.entries;
+    out->engram_rows = engram_stats_.rows;
+    out->engram_gate_mean = engram_stats_.hits == 0
+                                ? 0.0
+                                : engram_stats_.gate_sum /
+                                      static_cast<double>(engram_stats_.hits);
+    out->engram_top1_changed = engram_stats_.top1_changed;
     return channel::Status::success();
 }
 
@@ -1731,6 +2130,31 @@ channel::Status Qwen35Model::generate(const channel::GenerateRequest& request,
                                       channel::GenerateResult* out) {
     if (out == nullptr) {
         return error(channel::StatusCode::InvalidArgument, "结果指针为空");
+    }
+    active_lora_ = nullptr;
+    fingerprint_ = base_fingerprint_;
+    if (!request.lora_id.empty()) {
+        const auto it = lora_adapters_.find(request.lora_id);
+        if (it == lora_adapters_.end() || !it->second->loaded()) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "未知或未加载的 Qwen3.5 LoRA ID: " + request.lora_id);
+        }
+        active_lora_ = it->second.get();
+        const std::string cache_key = base_fingerprint_ + "|lora|" + active_lora_->fingerprint();
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%llx",
+                      static_cast<unsigned long long>(std::hash<std::string>{}(cache_key)));
+        fingerprint_ = buf;
+        out->lora_id = active_lora_->id();
+        out->lora_fingerprint = active_lora_->fingerprint();
+        out->lora_targets = active_lora_->applied_targets();
+    }
+    if (request.engram) {
+        if (!engram_.loaded()) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "请求启用了 Engram，但未加载 Qwen3.5 新索引");
+        }
+        fingerprint_ += "|engram|q35-v1";
     }
     // 带图请求的 token 序列无法区分图片内容，用编码结果指纹参与前缀比对。
     const bool has_media = !request.media.empty();
@@ -1770,7 +2194,21 @@ channel::Status Qwen35Model::generate(const channel::GenerateRequest& request,
         }
     }
 
+    engram_requested_ = request.engram;
+    return_hidden_requested_ = request.return_token_hidden;
+    engram_stats_ = {};
+    out->engram_hits = 0;
+    out->engram_entries = 0;
+    out->engram_rows = 0;
+    out->engram_gate_mean = 0.0;
+    out->engram_top1_changed = 0;
+    if (engram_requested_ && !engram_.loaded()) {
+        return error(channel::StatusCode::InvalidArgument,
+                     "请求启用了 Engram，但未加载 Qwen3.5 新索引");
+    }
     out->prompt_tokens = static_cast<int32_t>(request.prompt_tokens.size());
+    out->token_hidden.clear();
+    out->token_hidden_width = request.return_token_hidden ? cfg_.n_embd : 0;
     out->cached_tokens = start;
     // prefill 走到边界时由 generate_range 落快照：一次请求只产生一份，键是智能体标识。
     snap_key_ = use_cache ? request.cache_key : std::string();
@@ -1783,6 +2221,8 @@ channel::Status Qwen35Model::generate(const channel::GenerateRequest& request,
     snap_key_.clear();
     snap_media_ = 0;
     snap_priority_ = 0;
+    active_lora_ = nullptr;
+    fingerprint_ = base_fingerprint_;
     return st;
 }
 
@@ -1992,6 +2432,44 @@ channel::Status Qwen35Model::media_tokens(channel::MediaTokens* out) const {
     return channel::Status::success();
 }
 
+channel::Status Qwen35Model::encode_audio(const channel::AudioInput& audio,
+                                           channel::MediaEmbedding* out) {
+    if (audio_ == nullptr || audio_adapter_ == nullptr) {
+        return error(channel::StatusCode::Unsupported,
+                     "Qwen3.5 音频输入需要 ASR 塔和重新训练的 audio_adapter_path");
+    }
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "音频输出指针为空");
+    }
+    if (audio.pcm == nullptr || audio.n_samples <= 0 || audio.sample_rate != 16000) {
+        return error(channel::StatusCode::InvalidArgument,
+                     "音频必须是非空 16 kHz 单声道 float PCM");
+    }
+    *out = channel::MediaEmbedding{};
+    std::vector<float> source;
+    int n_tokens = 0;
+    channel::Status st = audio_->encode(audio.pcm, audio.n_samples, &source, &n_tokens);
+    if (!st.ok()) return st;
+    st = audio_adapter_->project(source.data(), n_tokens, audio_->feature_dim(), &out->values);
+    if (!st.ok()) return st;
+    out->n_tokens = n_tokens;
+    out->linear_positions = true;
+    return channel::Status::success();
+}
+
+channel::Status Qwen35Model::audio_tokens(channel::MediaTokens* out) const {
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "音频 token 输出为空");
+    }
+    if (audio_begin_token_ < 0 || audio_end_token_ < 0 || audio_placeholder_token_ < 0) {
+        return error(channel::StatusCode::Unsupported, "Qwen3.5 音频 token 未配置");
+    }
+    out->begin = audio_begin_token_;
+    out->end = audio_end_token_;
+    out->placeholder = audio_placeholder_token_;
+    return channel::Status::success();
+}
+
 channel::Status Qwen35Model::build_positions(const std::vector<int32_t>& prompt,
                                              const std::vector<channel::MediaEmbedding>* media,
                                              std::vector<int32_t>* pos, int* next_pos) const {
@@ -2003,8 +2481,24 @@ channel::Status Qwen35Model::build_positions(const std::vector<int32_t>& prompt,
     while (i < total) {
         if (media != nullptr && mi < media->size() && (*media)[mi].token_offset == i) {
             const channel::MediaEmbedding& item = (*media)[mi];
+            if (item.n_tokens <= 0 || i + item.n_tokens > total) {
+                return error(channel::StatusCode::InvalidArgument, "媒体嵌入长度或位置无效");
+            }
+            if (item.linear_positions) {
+                for (int k = 0; k < item.n_tokens; ++k) {
+                    const int position = cursor + k;
+                    (*pos)[static_cast<size_t>(i + k)] = position;
+                    (*pos)[static_cast<size_t>(total) + static_cast<size_t>(i + k)] = position;
+                    (*pos)[static_cast<size_t>(2) * total + static_cast<size_t>(i + k)] = position;
+                    (*pos)[static_cast<size_t>(3) * total + static_cast<size_t>(i + k)] = 0;
+                }
+                cursor += item.n_tokens;
+                i += item.n_tokens;
+                ++mi;
+                continue;
+            }
             if (item.grid_w <= 0 || item.grid_h <= 0 ||
-                item.grid_w * item.grid_h != item.n_tokens || i + item.n_tokens > total) {
+                item.grid_w * item.grid_h != item.n_tokens) {
                 return error(channel::StatusCode::InvalidArgument, "图像嵌入的网格信息无效");
             }
             const int base = cursor;
@@ -2056,9 +2550,66 @@ std::vector<Qwen35Model::MediaRows> Qwen35Model::slice_media(
 }
 
 channel::Status Qwen35Model::embed(const std::string& text, channel::EmbeddingResult* out) {
-    (void)text;
-    (void)out;
-    return error(channel::StatusCode::Unsupported, "Qwen3.5 通道不提供嵌入");
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "结果指针为空");
+    }
+    if (!tokenizer_ || !weights_) {
+        return error(channel::StatusCode::NotLoaded, "模型未加载");
+    }
+    out->values.clear();
+    out->dim = 0;
+    std::vector<int32_t> tokens;
+    tokenizer_->tokenize(text, true, false, &tokens);
+    if (tokens.empty()) {
+        return error(channel::StatusCode::InvalidArgument, "文本分词为空");
+    }
+    const int T = static_cast<int>(tokens.size());
+    if (T > cfg_.n_ctx) {
+        return error(channel::StatusCode::InvalidArgument, "嵌入文本超过上下文长度");
+    }
+    reset_recurrent_state();
+    std::vector<int32_t> pos(static_cast<size_t>(T) * 4, 0);
+    for (int i = 0; i < T; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            pos[static_cast<size_t>(j) * static_cast<size_t>(T) + static_cast<size_t>(i)] = i;
+        }
+    }
+    std::vector<float> hidden;
+    const channel::Status st = run(tokens, 0, pos.data(), false, nullptr, nullptr, nullptr, &hidden);
+    if (!st.ok()) {
+        return st;
+    }
+    const int d = cfg_.n_embd;
+    if (hidden.size() < static_cast<size_t>(d) * static_cast<size_t>(T)) {
+        return error(channel::StatusCode::Internal, "嵌入隐藏状态尺寸不足");
+    }
+    out->values.assign(static_cast<size_t>(d), 0.0f);
+    if (pooling_ == "last") {
+        std::memcpy(out->values.data(),
+                    hidden.data() + static_cast<size_t>(T - 1) * static_cast<size_t>(d),
+                    sizeof(float) * static_cast<size_t>(d));
+    } else if (pooling_ == "cls") {
+        std::memcpy(out->values.data(), hidden.data(), sizeof(float) * static_cast<size_t>(d));
+    } else {
+        for (int t = 0; t < T; ++t) {
+            for (int i = 0; i < d; ++i) {
+                out->values[static_cast<size_t>(i)] +=
+                    hidden[static_cast<size_t>(t) * static_cast<size_t>(d) + static_cast<size_t>(i)];
+            }
+        }
+        const float inv = 1.0f / static_cast<float>(T);
+        for (float& v : out->values) v *= inv;
+    }
+    if (normalize_) {
+        double sq = 0.0;
+        for (float v : out->values) sq += static_cast<double>(v) * static_cast<double>(v);
+        if (sq > 0.0) {
+            const float inv = static_cast<float>(1.0 / std::sqrt(sq));
+            for (float& v : out->values) v *= inv;
+        }
+    }
+    out->dim = d;
+    return channel::Status::success();
 }
 
 channel::Status Qwen35Model::apply_chat_template(const std::string& vars_json, std::string* out) {

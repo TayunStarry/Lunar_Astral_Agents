@@ -12,6 +12,10 @@
 #include "model/chat_template.h"
 #include "kvstore/kv_store.h"
 #include "model/qwen3vl_vision.h"
+#include "model/qwen3asr_audio.h"
+#include "model/qwen35_audio_adapter.h"
+#include "model/qwen35_lora.h"
+#include "model/qwen35_engram.h"
 
 #include <atomic>
 #include <cstdint>
@@ -89,6 +93,11 @@ public:
                                  channel::MediaEmbedding* out) override;
     channel::Status media_tokens(channel::MediaTokens* out) const override;
 
+    bool supports_audio() const override { return audio_ != nullptr && audio_adapter_ != nullptr; }
+    channel::Status encode_audio(const channel::AudioInput& audio,
+                                 channel::MediaEmbedding* out) override;
+    channel::Status audio_tokens(channel::MediaTokens* out) const override;
+
     channel::Status generate_tokens(const std::vector<int32_t>& prompt, int max_tokens,
                                     const channel::SamplingConfig& sampling,
                                     channel::GenerateResult* out);
@@ -96,6 +105,7 @@ public:
     channel::Status compute_logits(const std::vector<int32_t>& prompt, std::vector<float>* logits);
 
     const Qwen35Config& config() const { return cfg_; }
+    static uint64_t tokenizer_fingerprint(const GgufFile& file);
     const std::string& backend() const { return backend_name_; }
     size_t snapshot_entries() const { return kvstore::store().entries(fingerprint_); }
     // 全注意力层与 MTP 层的 KV 缓存总字节数（按实际 dtype 计算）。
@@ -191,6 +201,13 @@ private:
                              SpecSnapshots* spec = nullptr);
     Tensor build_dense_ffn(Context& ctx, const Layer& layer, const Tensor& x, int T, int il,
                            const char* prefix);
+    Tensor lora_projection(Context& ctx, int layer, const char* suffix, const Tensor& x,
+                           Tensor base_output, int tokens) const;
+    channel::Status load_lora_adapters(const channel::LoadConfig& config,
+                                       std::shared_ptr<GgufFile> bundle_root = nullptr);
+    std::vector<Qwen35LoraTarget> lora_targets() const;
+    void apply_engram_row(const std::vector<int32_t>& sequence, int row, const float* hidden,
+                          float* logits, channel::GenerateResult* out);
 
     // 按 prism.hadamard 折叠还原：先乘 signs，再做分块 Hadamard；ssm_out 额外做头重排。
     Tensor hadamard_input(Context& ctx, Tensor x, const Tensor& w, const std::string& weight_name,
@@ -231,9 +248,23 @@ private:
     std::unique_ptr<ChatTemplate> chat_template_;
     std::string chat_template_error_;
     std::unique_ptr<Qwen3VLVisionEncoder> vision_;
+    std::unique_ptr<Qwen3ASRAudioEncoder> audio_;
+    std::unique_ptr<Qwen35AudioAdapter> audio_adapter_;
+    std::map<std::string, std::unique_ptr<Qwen35LoraAdapter>> lora_adapters_;
+    const Qwen35LoraAdapter* active_lora_ = nullptr;
+    Qwen35Engram engram_;
+    bool engram_requested_ = false;
+    bool return_hidden_requested_ = false;
+    Qwen35Engram::Stats engram_stats_;
+    mutable std::vector<int32_t> engram_sequence_;
+    uint64_t token_fingerprint_ = 0;
+    std::string base_fingerprint_;
     int32_t media_begin_token_ = -1;
     int32_t media_end_token_ = -1;
     int32_t media_placeholder_token_ = 0;
+    int32_t audio_begin_token_ = -1;
+    int32_t audio_end_token_ = -1;
+    int32_t audio_placeholder_token_ = -1;
     std::unique_ptr<Context> weights_;
     std::unique_ptr<Context> state_ctx_;
     std::unique_ptr<Context> work_;

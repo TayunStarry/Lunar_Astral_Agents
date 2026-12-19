@@ -15,6 +15,10 @@
 #include <string>
 #include <vector>
 
+namespace selenode {
+class GgufFile;
+}
+
 namespace selenode::model {
 
 class Qwen3ASRAudioEncoder {
@@ -26,6 +30,8 @@ public:
     Qwen3ASRAudioEncoder& operator=(const Qwen3ASRAudioEncoder&) = delete;
 
     channel::Status load(const std::string& mmproj_path, const std::string& backend, int threads);
+    // 从 Priori-Routing 单文件的 audio 分区视图装载。
+    channel::Status load_from_file(const GgufFile* file, const std::string& backend, int threads);
     void unload();
 
     // 16 kHz 单声道 float PCM → n_tokens 行特征（每行 feature_dim 个 float）。

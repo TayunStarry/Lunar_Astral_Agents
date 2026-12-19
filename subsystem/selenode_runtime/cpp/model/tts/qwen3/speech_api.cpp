@@ -9,6 +9,7 @@
 #include "speech_util.h"
 
 #include "qwen3tts_c_api.h"
+#include "model/qwen35_tts_bridge.h"
 
 #include <chrono>
 #include <cstdarg>
@@ -163,6 +164,8 @@ int32_t write_audio(Qwen3Tts * tts, const Qwen3TtsAudio * audio, char ** out_jso
     out["samples_b64"] = htspeech::pcm_to_base64(audio->samples, size_t(audio->n_samples));
     out["n_samples"]   = audio->n_samples;
     out["sample_rate"] = audio->sample_rate;
+    out["tts_codec_frames"] = audio->n_codec_frames;
+    out["tts_stop_reason"] = audio->stop_reason != nullptr ? audio->stop_reason : "";
     out["speaker_cache_hit"] = cache_hit;
     out["embedding_ms"]      = embedding_ms;
     // 把本次使用的 speaker embedding 一并回传：Go 侧把它与解码采样写进同一个缓存文件，
@@ -287,8 +290,14 @@ int32_t ht_speech_synthesize(qwen_handle * h, const char * req_json, char ** out
     try {
         const auto req  = nlohmann::json::parse(req_json);
         const std::string text = req.value("text", std::string());
-        if (text.empty()) {
-            set_error("ht_speech_synthesize: 缺少 text");
+        const std::string hidden_b64 = req.value("token_hidden_b64", std::string());
+        const bool external_hidden = !hidden_b64.empty();
+        if (text.empty() && !external_hidden) {
+            set_error("ht_speech_synthesize: 缺少 text 或 token_hidden_b64");
+            return HT_ERR_ARG;
+        }
+        if (external_hidden && !text.empty()) {
+            set_error("外部 hidden 合成不接受同时提供 text，避免双正文条件");
             return HT_ERR_ARG;
         }
         const std::string instruct = req.value("instruct", std::string());
@@ -297,9 +306,76 @@ int32_t ht_speech_synthesize(qwen_handle * h, const char * req_json, char ** out
         const std::string instruct_copy = instruct;
 
         const std::string ref_wav = req.value("ref_wav_b64", std::string());
+        std::vector<float> external_condition;
+        std::vector<float> speaker_embedding;
         const Qwen3TtsAudio * audio = nullptr;
-        bool cache_hit = false;
         double embedding_ms = 0.0;
+        if (external_hidden) {
+            if (!instruct.empty()) {
+                set_error("外部 hidden 正文不接受 instruct 文本条件");
+                return HT_ERR_ARG;
+            }
+            const std::string bridge_path = req.value("bridge_path", std::string());
+            if (bridge_path.empty()) {
+                set_error("外部 hidden 合成需要新训练的 qwen35_tts_bridge GGUF");
+                return HT_ERR_ARG;
+            }
+            const std::string hidden_bytes = htspeech::base64_decode(hidden_b64);
+            if (hidden_bytes.empty() || hidden_bytes.size() % sizeof(float) != 0) {
+                set_error("token_hidden_b64 不是完整 float32 数组");
+                return HT_ERR_ARG;
+            }
+            const int32_t hidden_width = req.value("token_hidden_width", 0);
+            if (hidden_width <= 0) {
+                set_error("外部 hidden 合成需要正数 token_hidden_width");
+                return HT_ERR_ARG;
+            }
+            const int32_t condition_dim = qwen3_tts_text_embedding_dim(h->tts);
+            selenode::model::Qwen35TtsBridge bridge;
+            auto status = bridge.load(bridge_path, hidden_width, condition_dim, params.n_threads);
+            if (!status.ok()) {
+                set_error("加载 Qwen3.5 TTS bridge 失败: %s", status.message.c_str());
+                return HT_ERR_ARG;
+            }
+            const int n_floats = static_cast<int>(hidden_bytes.size() / sizeof(float));
+            if (n_floats % bridge.input_dim() != 0) {
+                set_error("token_hidden 行数不完整: floats=%d input=%d", n_floats,
+                          bridge.input_dim());
+                return HT_ERR_ARG;
+            }
+            const int n_body = n_floats / bridge.input_dim();
+            std::vector<float> hidden(n_floats);
+            std::memcpy(hidden.data(), hidden_bytes.data(), hidden_bytes.size());
+            status = bridge.forward(hidden.data(), n_body, &external_condition);
+            if (!status.ok()) {
+                set_error("Qwen3.5 hidden bridge 前向失败: %s", status.message.c_str());
+                return HT_ERR_INTERNAL;
+            }
+            if (!req.value("speaker_embedding_b64", std::string()).empty()) {
+                speaker_embedding = htspeech::pcm_from_base64(
+                    req.value("speaker_embedding_b64", std::string()));
+            }
+            if (!ref_wav.empty() && speaker_embedding.empty()) {
+                const std::string wav = htspeech::base64_decode(ref_wav);
+                constexpr int32_t kMaxEmbed = 4096;
+                speaker_embedding.resize(kMaxEmbed);
+                const int32_t size = qwen3_tts_extract_embedding_memory(
+                    h->tts, reinterpret_cast<const uint8_t*>(wav.data()),
+                    int32_t(wav.size()), speaker_embedding.data(), kMaxEmbed);
+                if (size <= 0) {
+                    set_error("提取 speaker embedding 失败: %s", qwen3_tts_get_error(h->tts));
+                    return HT_ERR_INTERNAL;
+                }
+                speaker_embedding.resize(size_t(size));
+            }
+            audio = qwen3_tts_synthesize_external_text(
+                h->tts, external_condition.data(), n_body,
+                speaker_embedding.empty() ? nullptr : speaker_embedding.data(),
+                int32_t(speaker_embedding.size()), &params);
+            return write_audio(h->tts, audio, out_json, false, embedding_ms,
+                               speaker_embedding.empty() ? nullptr : &speaker_embedding);
+        }
+        bool cache_hit = false;
         if (!ref_wav.empty()) {
             if (h->voice_design) {
                 set_error("当前加载的是语音设计引擎，不支持音色克隆");

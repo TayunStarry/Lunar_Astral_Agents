@@ -27,6 +27,16 @@ std::unique_ptr<channel::TextChannel> create_text_channel(const std::string& mod
     if (arch == "qwen35") {
         return std::make_unique<Qwen35Model>();
     }
+    // 部署中的 Priori-Routing 单文件其 llm 分区沿用 minilunar-gram-lora 架构标识，
+    // 元数据键同步为 minilunar-gram-lora.*，与 qwen35 共用同一文本主干实现。
+    if (arch == "minilunar-gram-lora") {
+        return std::make_unique<Qwen35Model>();
+    }
+    // Priori-Routing 1 特制单文件：内部 llm 分区仍是 Qwen3.5 文本主干，
+    // 由 Qwen35Model::load 识别单文件并从零拷贝分区视图装载全部子组件。
+    if (arch == "priori_routing") {
+        return std::make_unique<Qwen35Model>();
+    }
     // Qwen3.6-35B-A3B：由 Strata 的 q36 引擎承载（cpp/operator/src/qwen35），本库只做行协议与分词。
     if (arch == "qwen35moe") {
         return std::make_unique<Qwen36Channel>();

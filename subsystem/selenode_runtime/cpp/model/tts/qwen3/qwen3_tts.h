@@ -54,7 +54,11 @@ struct tts_result {
     
     // Success flag
     bool success = false;
-    
+
+    // Codec trajectory and its real termination: eos / max_tokens / length_cap.
+    int32_t n_codec_frames = 0;
+    std::string stop_reason;
+
     // Error message if failed
     std::string error_msg;
     
@@ -183,13 +187,24 @@ public:
     
     // Check if models are loaded
     bool is_loaded() const { return models_loaded_; }
-    
+
+    // 使用已经投影到 text_embd_dim 的外部正文条件合成。condition 为
+    // [n_body][text_embd_dim] 行主序，n_body 必须等于主干生成的正文位置数。
+    // 角色头与尾部仍由 TTS 自有 tokenizer/embedding 提供。
+    tts_result synthesize_external_text(const float* condition, int32_t n_body,
+                                        const float* speaker_embedding,
+                                        int32_t speaker_embedding_size,
+                                        const tts_params& params);
+
+    int32_t text_embedding_dim() const { return transformer_.get_config().text_embd_dim; }
+
 private:
     tts_result synthesize_internal(const std::string & text,
                                    const float * speaker_embedding,
                                    const tts_params & params,
                                    tts_result & result,
-                                   const std::string & instruct = "");
+                                   const std::string & instruct = "",
+                                   const TTSTransformer::ExternalTextCondition* external_text = nullptr);
     
     // <|im_start|>assistant\n{text}<|im_end|>\n<|im_start|>assistant\n
     std::vector<int32_t> encode_for_tts(const std::string & text) const;

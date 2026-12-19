@@ -51,6 +51,8 @@ struct LoadConfig {
     std::string model_path;
     // 视觉投影（mmproj）路径；为空表示纯文本模型。
     std::string mmproj_path;
+    // ASR 音频塔（mmproj）路径；与视觉 mmproj 独立，二者可同时装载。
+    std::string audio_mmproj_path;
     // 投机解码草稿模型（MTP）路径；为空表示不启用。
     std::string draft_path;
     std::string backend = "cpu";  // cpu / cuda / auto
@@ -65,6 +67,15 @@ struct LoadConfig {
     std::string experts_path;
     std::string engram_path;
     std::string mtp_path;
+    // Qwen3.5 新音频连接层；ASR 音频塔仍由 mmproj_path 提供。
+    std::string audio_adapter_path;
+    // Qwen3.5 每请求 LoRA 注册表：ID 与 GGUF 路径一一对应。
+    struct LoraSpec {
+        std::string id;
+        std::string path;
+    };
+    std::vector<LoraSpec> lora_adapters;
+    // Qwen3.5 新 token 经验索引；空字符串关闭。旧 151936 表会被拒绝。
     // 额外 VRAM 预算（MiB）；0 表示在 KV/工作区分配后自动使用剩余显存。
     int expert_vram_mb = 0;
     bool flash_attn = false;
@@ -113,6 +124,14 @@ struct ImageInput {
     int height = 0;
 };
 
+// 一段已解码的单声道 float PCM。sample_rate 必须显式给出，音频编码器只接受
+// 其声明的 16 kHz；调用方不得把未重采样的数据标成 16000。
+struct AudioInput {
+    const float* pcm = nullptr;
+    int n_samples = 0;
+    int sample_rate = 0;
+};
+
 struct MediaEmbedding {
     int token_offset = 0;
     int n_tokens = 0;
@@ -143,10 +162,22 @@ struct GenerateRequest {
     std::function<bool(int32_t)> on_token;
     // 跨线程取消标志；非空时每个 token 前检查。
     const std::atomic<bool>* cancel = nullptr;
+    // 已注册的 Qwen3.5 LoRA ID；空字符串关闭。未知 ID 在任何 prefill 前失败。
+    std::string lora_id;
+    bool engram = false;
+    // 仅在调用方准备驱动外部 TTS 时开启；返回每个生成 token 的采样前 hidden。
+    bool return_token_hidden = false;
 };
 
 struct GenerateResult {
     std::vector<int32_t> tokens;
+    // [generated_tokens][hidden_size]，与 tokens 一一对应，行主序。
+    // 第 i 行是采样 tokens[i] 之前、模型最后一个已处理位置的输出 hidden：
+    // 首行来自 prompt 末位置，后续行来自前一个已接受 token 的位置。
+    // 终止判定也占一行；该行包含此前完整正文的上下文，但不是终止 token
+    // 被嵌入并继续前向后的状态。传输层不得自行删除或移动任何一行。
+    std::vector<float> token_hidden;
+    int token_hidden_width = 0;
     std::string stop = "length";
     int32_t prompt_tokens = 0;
     int32_t cached_tokens = 0;  // 复用 KV 前缀而未重算的 prompt token 数
@@ -156,6 +187,15 @@ struct GenerateResult {
     double prefill_ms = 0.0;
     double gen_ms = 0.0;
     double first_token_ms = 0.0;
+    // 实际参与本次请求的 LoRA 观测；未启用时为空。
+    std::string lora_id;
+    std::string lora_fingerprint;
+    int lora_targets = 0;
+    uint64_t engram_hits = 0;
+    uint64_t engram_entries = 0;
+    uint64_t engram_rows = 0;
+    double engram_gate_mean = 0.0;
+    uint64_t engram_top1_changed = 0;
 };
 
 struct EmbeddingResult {
@@ -241,6 +281,17 @@ public:
 
     // 语音输入：模型装载的是音频 mmproj 时返回 true。
     virtual bool supports_audio() const { return false; }
+    // 将 16 kHz 单声道 PCM 直接编码为可插入对话主干的音频嵌入，不生成转写文本。
+    virtual Status encode_audio(const AudioInput& audio, MediaEmbedding* out) {
+        (void)audio;
+        (void)out;
+        return Status::error(StatusCode::Unsupported, "模型不支持音频输入");
+    }
+    // 音频块在词表中的边界 token；与图像边界分开，避免混用两种模板标记。
+    virtual Status audio_tokens(MediaTokens* out) const {
+        (void)out;
+        return Status::error(StatusCode::Unsupported, "模型不支持音频输入");
+    }
     // 语音转写：输入 WAV 字节（PCM16 / IEEE float32），输出识别文本。
     virtual Status transcribe(const uint8_t* wav, size_t size, std::string* text) {
         (void)wav;

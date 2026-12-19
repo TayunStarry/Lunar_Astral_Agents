@@ -17,6 +17,10 @@
 #include <string>
 #include <vector>
 
+namespace selenode {
+class GgufFile;
+}
+
 namespace selenode::model {
 
 class Qwen3VLVisionEncoder {
@@ -28,6 +32,8 @@ public:
     Qwen3VLVisionEncoder& operator=(const Qwen3VLVisionEncoder&) = delete;
 
     channel::Status load(const std::string& mmproj_path, const std::string& backend, int threads);
+    // 从 Priori-Routing 单文件的 vision 分区视图装载（张量与元数据已去掉分区前缀）。
+    channel::Status load_from_file(const GgufFile* file, const std::string& backend, int threads);
     void unload();
 
     // 编码一张已完成通用归一化的图片（RGB、行主序）。按 Qwen 的 smart_resize

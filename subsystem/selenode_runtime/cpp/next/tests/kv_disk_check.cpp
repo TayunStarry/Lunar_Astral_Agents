@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -187,7 +188,8 @@ int main(int argc, char** argv) {
     expect(selenode::kvstore::store().disk_entries("fp-a") <= 1, "预算收紧后回收到 1 份以内");
     expect(count_manifests() <= 1, "被淘汰的条目不留 manifest");
 
-    // 7. 孤儿块：手写一个没有 manifest 引用的块文件，initialize 后应消失。
+    // 7. 孤儿块：手写一个没有 manifest 引用的块文件，静置过宽限期后 initialize 应清掉它。
+    //    （清扫对 2 分钟内的新块留手：别的进程可能刚切完块、清单还没提交。）
     {
         const fs::path orphan_dir = fs::u8path(selenode::kvstore::disk::blocks_dir()) / "ff";
         fs::create_directories(orphan_dir, ec);
@@ -197,9 +199,21 @@ int main(int argc, char** argv) {
             std::fwrite("orphan", 1, 6, file);
             std::fclose(file);
         }
+        // 把时间往前拨 10 分钟：模拟一份早就留在盘上、没人引用的残块。
+        fs::last_write_time(fs::u8path(orphan), fs::file_time_type::clock::now() - std::chrono::minutes(10), ec);
         selenode::kvstore::store().clear();
         selenode::kvstore::store().initialize();
         expect(!fs::exists(fs::u8path(orphan), ec), "孤儿块被清掉");
+        // 新写下去的块在宽限期内不该被动。
+        const std::string fresh = (orphan_dir / "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee").u8string();
+        std::FILE* f2 = std::fopen(fresh.c_str(), "wb");
+        if (f2 != nullptr) {
+            std::fwrite("fresh", 1, 5, f2);
+            std::fclose(f2);
+        }
+        selenode::kvstore::store().initialize();
+        expect(fs::exists(fs::u8path(fresh), ec), "宽限期内的新块不被抢");
+        std::remove(fresh.c_str());
     }
 
     std::remove(path.c_str());

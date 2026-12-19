@@ -208,6 +208,78 @@ std::unique_ptr<GgufFile> GgufFile::open(const std::string& path, std::string* e
     return file;
 }
 
+std::shared_ptr<GgufFile> GgufFile::open_part(const std::string& path, const std::string& part,
+                                              std::string* error, bool no_page_cache) {
+    auto root = std::shared_ptr<GgufFile>(new GgufFile());
+    root->no_page_cache_ = no_page_cache;
+    if (!root->open_impl(path, error)) {
+        return nullptr;
+    }
+    if (part.empty()) {
+        return root;
+    }
+    return open_part_view(root, part, error);
+}
+
+std::shared_ptr<GgufFile> GgufFile::open_part_view(std::shared_ptr<GgufFile> root,
+                                                   const std::string& part,
+                                                   std::string* error) {
+    if (!root) {
+        if (error != nullptr) {
+            *error = "GGUF 根文件句柄为空";
+        }
+        return nullptr;
+    }
+    if (root->parent_) {
+        return open_part_view(root->parent_, part, error);
+    }
+    if (part.empty()) {
+        return root;
+    }
+    // 只接受根元数据 priori.parts 明确登记过的分区，避免拼错分区名时读成空视图。
+    bool listed = false;
+    const size_t n_parts = root->arr_n("priori.parts");
+    for (size_t i = 0; i < n_parts; ++i) {
+        const char* name = root->arr_str("priori.parts", i);
+        if (name != nullptr && part == name) {
+            listed = true;
+            break;
+        }
+    }
+    if (!listed) {
+        if (error != nullptr) {
+            *error = "GGUF 分区未登记: " + part;
+        }
+        return nullptr;
+    }
+    const std::string prefix = part + ".";
+    if (!root->has_key((prefix + "general.architecture").c_str())) {
+        if (error != nullptr) {
+            *error = "GGUF 分区缺少元数据: " + part;
+        }
+        return nullptr;
+    }
+    auto view = std::shared_ptr<GgufFile>(new GgufFile());
+    view->parent_ = root;
+    view->view_prefix_ = prefix;
+    view->no_page_cache_ = root->no_page_cache_;
+    view->file_size_ = root->file_size_;
+    view->data_offset_ = root->data_offset_;
+    view->tensors_.reserve(root->tensors_.size());
+    for (const TensorInfo& info : root->tensors_) {
+        if (info.name.size() <= prefix.size() ||
+            info.name.compare(0, prefix.size(), prefix) != 0) {
+            continue;
+        }
+        TensorInfo local = info;
+        local.name = info.name.substr(prefix.size());
+        if (view->index_.emplace(local.name, view->tensors_.size()).second) {
+            view->tensors_.push_back(std::move(local));
+        }
+    }
+    return view;
+}
+
 bool GgufFile::open_shard(const std::string& path, int shard_index, std::string* error) {
     Shard shard;
     if (!open_handles(path, no_page_cache_, &shard.file, &shard.nc_file, &shard.size, error)) {
@@ -302,9 +374,17 @@ bool GgufFile::attach_source(const std::string& path, std::string* error) {
     return open_shard(path, static_cast<int>(shards_.size()), error);
 }
 
-bool GgufFile::has_key(const char* key) const { return gguf_find_key(meta_, key) >= 0; }
+std::string GgufFile::scoped_key(const char* key) const {
+    return parent_ ? view_prefix_ + key : std::string(key);
+}
+
+bool GgufFile::has_key(const char* key) const {
+    if (parent_) return parent_->has_key(scoped_key(key).c_str());
+    return gguf_find_key(meta_, key) >= 0;
+}
 
 uint32_t GgufFile::kv_u32(const char* key, uint32_t fallback) const {
+    if (parent_) return parent_->kv_u32(scoped_key(key).c_str(), fallback);
     const int64_t id = gguf_find_key(meta_, key);
     if (id < 0) {
         return fallback;
@@ -324,6 +404,7 @@ uint32_t GgufFile::kv_u32(const char* key, uint32_t fallback) const {
 }
 
 bool GgufFile::kv_bool(const char* key, bool fallback) const {
+    if (parent_) return parent_->kv_bool(scoped_key(key).c_str(), fallback);
     const int64_t id = gguf_find_key(meta_, key);
     if (id < 0) {
         return fallback;
@@ -337,6 +418,7 @@ bool GgufFile::kv_bool(const char* key, bool fallback) const {
 }
 
 float GgufFile::kv_f32(const char* key, float fallback) const {
+    if (parent_) return parent_->kv_f32(scoped_key(key).c_str(), fallback);
     const int64_t id = gguf_find_key(meta_, key);
     if (id < 0) {
         return fallback;
@@ -349,6 +431,7 @@ float GgufFile::kv_f32(const char* key, float fallback) const {
 }
 
 std::string GgufFile::kv_str(const char* key, const std::string& fallback) const {
+    if (parent_) return parent_->kv_str(scoped_key(key).c_str(), fallback);
     const int64_t id = gguf_find_key(meta_, key);
     if (id < 0 || gguf_get_kv_type(meta_, id) != GGUF_TYPE_STRING) {
         return fallback;
@@ -358,26 +441,31 @@ std::string GgufFile::kv_str(const char* key, const std::string& fallback) const
 }
 
 size_t GgufFile::arr_n(const char* key) const {
+    if (parent_) return parent_->arr_n(scoped_key(key).c_str());
     const int64_t id = gguf_find_key(meta_, key);
     return id < 0 ? 0 : gguf_get_arr_n(meta_, id);
 }
 
 gguf_type GgufFile::arr_type(const char* key) const {
+    if (parent_) return parent_->arr_type(scoped_key(key).c_str());
     const int64_t id = gguf_find_key(meta_, key);
     return id < 0 ? GGUF_TYPE_COUNT : gguf_get_arr_type(meta_, id);
 }
 
 gguf_type GgufFile::kv_type(const char* key) const {
+    if (parent_) return parent_->kv_type(scoped_key(key).c_str());
     const int64_t id = gguf_find_key(meta_, key);
     return id < 0 ? GGUF_TYPE_COUNT : gguf_get_kv_type(meta_, id);
 }
 
 const void* GgufFile::arr_data(const char* key) const {
+    if (parent_) return parent_->arr_data(scoped_key(key).c_str());
     const int64_t id = gguf_find_key(meta_, key);
     return id < 0 ? nullptr : gguf_get_arr_data(meta_, id);
 }
 
 const char* GgufFile::arr_str(const char* key, size_t index) const {
+    if (parent_) return parent_->arr_str(scoped_key(key).c_str(), index);
     const int64_t id = gguf_find_key(meta_, key);
     return id < 0 ? nullptr : gguf_get_arr_str(meta_, id, index);
 }
@@ -388,6 +476,9 @@ const GgufFile::TensorInfo* GgufFile::find_tensor(const std::string& name) const
 }
 
 const void* GgufFile::tensor_data(const TensorInfo& info) const {
+    if (parent_) {
+        return parent_->tensor_data(info);
+    }
     if (no_page_cache_) {
         return nullptr;
     }
@@ -395,6 +486,9 @@ const void* GgufFile::tensor_data(const TensorInfo& info) const {
 }
 
 const void* GgufFile::mapped_tensor_data(const TensorInfo& info) const {
+    if (parent_) {
+        return parent_->mapped_tensor_data(info);
+    }
     if (info.shard < 0 || static_cast<size_t>(info.shard) >= shards_.size()) {
         return nullptr;
     }
@@ -406,6 +500,9 @@ const void* GgufFile::mapped_tensor_data(const TensorInfo& info) const {
 }
 
 const void* GgufFile::map_tensor_data(const TensorInfo& info) {
+    if (parent_) {
+        return parent_->map_tensor_data(info);
+    }
     if (info.shard < 0 || static_cast<size_t>(info.shard) >= shards_.size()) {
         return nullptr;
     }
@@ -428,6 +525,10 @@ const void* GgufFile::map_tensor_data(const TensorInfo& info) {
 
 void GgufFile::prefetch_tensor_rows(const TensorInfo& info, const int64_t* rows,
                                     size_t row_count, size_t row_bytes) const {
+    if (parent_) {
+        parent_->prefetch_tensor_rows(info, rows, row_count, row_bytes);
+        return;
+    }
     const auto* base = static_cast<const uint8_t*>(mapped_tensor_data(info));
     if (base == nullptr || rows == nullptr || row_count == 0 || row_bytes == 0) {
         return;
@@ -452,6 +553,10 @@ void GgufFile::prefetch_tensor_rows(const TensorInfo& info, const int64_t* rows,
 }
 
 void GgufFile::prefetch_tensors(const std::vector<const TensorInfo*>& tensors) const {
+    if (parent_) {
+        parent_->prefetch_tensors(tensors);
+        return;
+    }
     if (tensors.empty()) {
         return;
     }
@@ -511,6 +616,9 @@ bool GgufFile::read_span(const Shard& shard, uint64_t abs_offset, size_t size, v
 
 bool GgufFile::read_tensor_range(const TensorInfo& info, size_t offset, size_t size,
                                  void* dst) const {
+    if (parent_) {
+        return parent_->read_tensor_range(info, offset, size, dst);
+    }
     if (info.shard < 0 || static_cast<size_t>(info.shard) >= shards_.size()) {
         return false;
     }
@@ -543,6 +651,8 @@ bool GgufFile::load_tensor_data(sn_context* ctx, sn_backend_t backend,
         *error = "分配张量缓冲失败";
         return false;
     }
+    // 视图张量的 shard/offset 指向根数据区，数据访问与越界检查都按根文件算。
+    const GgufFile& source = parent_ ? *parent_ : *this;
     std::vector<uint8_t> scratch;
     for (const TensorInfo& info : tensors_) {
         sn_tensor* dst = sn_get_tensor(ctx, info.name.c_str());
@@ -550,14 +660,14 @@ bool GgufFile::load_tensor_data(sn_context* ctx, sn_backend_t backend,
             continue;
         }
         const size_t nbytes = sn_nbytes(dst);
-        const Shard& shard = shards_[static_cast<size_t>(info.shard)];
+        const Shard& shard = source.shards_[static_cast<size_t>(info.shard)];
         const size_t data_size = shard.size - shard.data_offset;
         if (info.offset > data_size || nbytes > data_size - info.offset) {
             *error = "张量数据越界: " + info.name;
             sn_backend_buffer_free(allocated);
             return false;
         }
-        if (const void* src = tensor_data(info)) {
+        if (const void* src = source.tensor_data(info)) {
             sn_backend_tensor_set(dst, src, 0, nbytes);
             continue;
         }
@@ -567,7 +677,7 @@ bool GgufFile::load_tensor_data(sn_context* ctx, sn_backend_t backend,
         }
         for (size_t off = 0; off < nbytes; off += scratch.size()) {
             const size_t n = std::min(scratch.size(), nbytes - off);
-            if (!read_tensor_range(info, off, n, scratch.data())) {
+            if (!source.read_tensor_range(info, off, n, scratch.data())) {
                 *error = "读取张量数据失败: " + info.name;
                 sn_backend_buffer_free(allocated);
                 return false;

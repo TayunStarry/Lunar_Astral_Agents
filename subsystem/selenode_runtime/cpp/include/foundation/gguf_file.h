@@ -37,6 +37,15 @@ public:
 
     static std::unique_ptr<GgufFile> open(const std::string& path, std::string* error,
                                           bool no_page_cache = false);
+    // 打开特制 Priori-Routing 单文件（general.architecture=priori_routing）中的逻辑分区。
+    // 返回的视图与根文件共享同一份内存映射：元数据键与张量名自动加/去 `<part>.` 前缀，
+    // 张量偏移仍指向根数据区，不复制任何权重。part 为空时返回根文件视图。
+    static std::shared_ptr<GgufFile> open_part(const std::string& path, const std::string& part,
+                                               std::string* error,
+                                               bool no_page_cache = false);
+    // 从已打开的根文件直接派生分区视图，多个分区共用同一份 root 内存映射与文件句柄。
+    static std::shared_ptr<GgufFile> open_part_view(std::shared_ptr<GgufFile> root,
+                                                    const std::string& part, std::string* error);
     // 追加一个只提供张量的 GGUF（拆分出去的 Engram / MTP 等）：它作为额外分片并入
     // 张量表，数据读取自动按张量所在文件路由。必须在 open 之后、绑定权重之前调用。
     bool attach_source(const std::string& path, std::string* error);
@@ -122,6 +131,12 @@ private:
     bool no_page_cache_ = false;
     mutable void* staging_ = nullptr;
     mutable size_t staging_size_ = 0;
+
+    // 非空表示这是 Priori-Routing 单文件的逻辑分区视图：元数据/数据访问转发给 parent_，
+    // 键与张量名带 view_prefix_（"<part>."）；tensors_ 保存去掉前缀后的本地视图。
+    std::shared_ptr<GgufFile> parent_;
+    std::string view_prefix_;
+    std::string scoped_key(const char* key) const;
 };
 
 } // namespace selenode

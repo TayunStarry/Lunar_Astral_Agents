@@ -277,14 +277,44 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         *err = "解析 GGUF 失败: " + gguf_path;
         return false;
     }
-    const int64_t ver_key = gguf_find_key(m.gguf, "spleeter.version");
+    // 特制 Priori-Routing 单文件：解析 priori.routing.vocal_separator 指向的分区，
+    // 其后的元数据键与张量名都带 `<part>.` 前缀，偏移仍相对根文件数据区。
+    std::string key_prefix;
+    const int64_t arch_key = gguf_find_key(m.gguf, "general.architecture");
+    if (arch_key >= 0 && gguf_get_kv_type(m.gguf, arch_key) == GGUF_TYPE_STRING) {
+        const char* arch_raw = gguf_get_val_str(m.gguf, arch_key);
+        const std::string arch = arch_raw != nullptr ? arch_raw : "";
+        if (arch == "priori_routing") {
+            const int64_t fv = gguf_find_key(m.gguf, "priori.format_version");
+            if (fv < 0 || gguf_get_val_u32(m.gguf, fv) != 1) {
+                *err = "不支持的 Priori-Routing 格式版本: " + gguf_path;
+                return false;
+            }
+            const int64_t rk = gguf_find_key(m.gguf, "priori.routing.vocal_separator");
+            if (rk < 0 || gguf_get_kv_type(m.gguf, rk) != GGUF_TYPE_STRING) {
+                *err = "Priori-Routing 单文件缺少 vocal_separator 分区路由: " + gguf_path;
+                return false;
+            }
+            const char* part_raw = gguf_get_val_str(m.gguf, rk);
+            const std::string part = part_raw != nullptr ? part_raw : "";
+            if (part.empty()) {
+                *err = "Priori-Routing vocal_separator 分区名为空: " + gguf_path;
+                return false;
+            }
+            key_prefix = part + ".";
+        }
+    }
+    const std::string version_key = key_prefix + "spleeter.version";
+    const int64_t ver_key = gguf_find_key(m.gguf, version_key.c_str());
     if (ver_key < 0 || gguf_get_val_u32(m.gguf, ver_key) != 1) {
         *err = "不是 Spleeter v1 权重: " + gguf_path;
         return false;
     }
     // 图按固定的 chunk 形状建一次，权重声明的时间轴 / 频率轴必须与之一致。
-    const int64_t bins_key   = gguf_find_key(m.gguf, "spleeter.bins");
-    const int64_t frames_key = gguf_find_key(m.gguf, "spleeter.chunk_frames");
+    const std::string bins_key_name = key_prefix + "spleeter.bins";
+    const std::string frames_key_name = key_prefix + "spleeter.chunk_frames";
+    const int64_t bins_key   = gguf_find_key(m.gguf, bins_key_name.c_str());
+    const int64_t frames_key = gguf_find_key(m.gguf, frames_key_name.c_str());
     if (bins_key < 0 || frames_key < 0 ||
         gguf_get_val_u32(m.gguf, bins_key) != (uint32_t) kSpleeterBins ||
         gguf_get_val_u32(m.gguf, frames_key) != (uint32_t) kSpleeterFrames) {
@@ -335,26 +365,27 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
     }
 
     auto load_tensor = [&](struct sn_tensor * dst, const std::string & name) -> bool {
-        const int64_t idx = gguf_find_tensor(m.gguf, name.c_str());
+        const std::string full_name = key_prefix + name;
+        const int64_t idx = gguf_find_tensor(m.gguf, full_name.c_str());
         if (idx < 0) {
-            *err = "缺少张量: " + name;
+            *err = "缺少张量: " + full_name;
             return false;
         }
-        struct sn_tensor * src = sn_get_tensor(m.meta, name.c_str());
+        struct sn_tensor * src = sn_get_tensor(m.meta, full_name.c_str());
         if (!src || sn_n_dims(src) != sn_n_dims(dst)) {
-            *err = "张量维度不一致: " + name;
+            *err = "张量维度不一致: " + full_name;
             return false;
         }
         for (int d = 0; d < sn_n_dims(dst); d++) {
             if (src->ne[d] != dst->ne[d]) {
-                *err = "张量形状不一致: " + name;
+                *err = "张量形状不一致: " + full_name;
                 return false;
             }
         }
         const size_t nbytes = sn_nbytes(dst);
         const size_t off    = gguf_get_tensor_offset(m.gguf, idx);
         if (data_offset + off + nbytes > m.map.size) {
-            *err = "权重被截断: " + name;
+            *err = "权重被截断: " + full_name;
             return false;
         }
         sn_backend_tensor_set(dst, m.map.data + data_offset + off, 0, nbytes);

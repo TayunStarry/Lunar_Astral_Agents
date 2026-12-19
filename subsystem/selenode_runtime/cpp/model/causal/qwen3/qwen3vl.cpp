@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <functional>
 #include <limits>
@@ -878,7 +879,8 @@ channel::Status Qwen3VLModel::generate_range(
     const std::vector<int32_t>& prompt, int start, int max_tokens,
     const channel::SamplingConfig& sampling, const std::vector<int32_t>& stop_tokens,
     const std::function<bool(int32_t)>* on_token, const std::atomic<bool>* cancel,
-    const std::vector<channel::MediaEmbedding>* media, channel::GenerateResult* out) {
+    const std::vector<channel::MediaEmbedding>* media, channel::GenerateResult* out,
+    const GenerateParams* params) {
     using clock = std::chrono::steady_clock;
     const auto ms_since = [](clock::time_point from) {
         return std::chrono::duration<double, std::milli>(clock::now() - from).count();
@@ -920,8 +922,40 @@ channel::Status Qwen3VLModel::generate_range(
         return pst;
     }
 
+    const bool has_hidden_sink = params != nullptr && static_cast<bool>(params->hidden_sink);
+    int64_t hidden_generation_index = 0;
+    auto emit_hidden = [&](const std::vector<float>& hidden, int row, int64_t position,
+                           int32_t token_id) -> channel::Status {
+        if (!has_hidden_sink) {
+            return channel::Status::success();
+        }
+        const int dim = cfg_.n_embd;
+        if (row < 0 || hidden.size() != static_cast<size_t>(dim) * (row + 1)) {
+            return error(channel::StatusCode::Internal, "hidden 回读尺寸与请求位置不符");
+        }
+        GenerateParams::HiddenState event;
+        event.request_id = params->request_id;
+        event.sequence = params->sequence;
+        event.generation_index = hidden_generation_index;
+        event.position = position;
+        event.token_id = token_id;
+        event.dim = dim;
+        event.values = hidden.data() + static_cast<size_t>(row) * dim;
+        try {
+            params->hidden_sink(event);
+        } catch (const std::exception& e) {
+            return error(channel::StatusCode::Internal,
+                         std::string("hidden sink 回调异常: ") + e.what());
+        } catch (...) {
+            return error(channel::StatusCode::Internal, "hidden sink 回调发生未知异常");
+        }
+        ++hidden_generation_index;
+        return channel::Status::success();
+    };
+
     const auto prefill_begin = clock::now();
     std::vector<float> logits;
+    std::vector<float> hidden;
     int off = start;
     const int chunk_limit = prefill_chunk();
     const int total = static_cast<int>(prompt.size());
@@ -934,12 +968,20 @@ channel::Status Qwen3VLModel::generate_range(
         std::vector<MediaUpload> uploads;
         const channel::Status st =
             run(chunk, off, pos.data() + static_cast<size_t>(off) * 4, last,
-                last ? &logits : nullptr, rows.empty() ? nullptr : &rows, &uploads);
+                last ? &logits : nullptr, rows.empty() ? nullptr : &rows, &uploads,
+                last && has_hidden_sink ? &hidden : nullptr);
         if (!st.ok()) {
             return st;
         }
+        if (last && has_hidden_sink) {
+            const channel::Status est = emit_hidden(hidden, n - 1, total - 1, prompt.back());
+            if (!est.ok()) {
+                return est;
+            }
+        }
         off = end;
     }
+    hidden.clear();
     out->prefill_ms = ms_since(prefill_begin);
 
     const auto gen_begin = clock::now();
@@ -982,9 +1024,16 @@ channel::Status Qwen3VLModel::generate_range(
         const int32_t gen_pos[4] = {logical, logical, logical, 0};
         std::vector<MediaUpload> uploads;
         const channel::Status st =
-            run({next}, p0, gen_pos, true, &logits, nullptr, &uploads);
+            run({next}, p0, gen_pos, true, &logits, nullptr, &uploads,
+                has_hidden_sink ? &hidden : nullptr);
         if (!st.ok()) {
             return st;
+        }
+        if (has_hidden_sink) {
+            const channel::Status est = emit_hidden(hidden, 0, p0, next);
+            if (!est.ok()) {
+                return est;
+            }
         }
         ++p0;
         ++logical;
@@ -1007,6 +1056,12 @@ channel::KvCapability Qwen3VLModel::kv_capability() const {
 
 channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
                                        channel::GenerateResult* out) {
+    return generate(request, out, GenerateParams{});
+}
+
+channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
+                                       channel::GenerateResult* out,
+                                       const GenerateParams& params) {
     if (out == nullptr) {
         return error(channel::StatusCode::InvalidArgument, "结果指针为空");
     }
@@ -1067,7 +1122,7 @@ channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
     const channel::Status st = generate_range(
         request.prompt_tokens, start, request.max_tokens, request.sampling, request.stop_tokens,
         request.on_token ? &request.on_token : nullptr, request.cancel,
-        has_media ? &request.media : nullptr, out);
+        has_media ? &request.media : nullptr, out, &params);
     if (!st.ok()) {
         return st;
     }
@@ -1084,7 +1139,7 @@ channel::Status Qwen3VLModel::generate(const channel::GenerateRequest& request,
 
 channel::Status Qwen3VLModel::compute_logits(
     const std::vector<int32_t>& prompt, std::vector<float>* logits,
-    const std::vector<channel::MediaEmbedding>* media) {
+    const std::vector<channel::MediaEmbedding>* media, std::vector<float>* hidden) {
     if (logits == nullptr || prompt.empty()) {
         return error(channel::StatusCode::InvalidArgument, "prompt 或输出为空");
     }
@@ -1106,7 +1161,8 @@ channel::Status Qwen3VLModel::compute_logits(
         std::vector<MediaUpload> uploads;
         const channel::Status st =
             run(chunk, off, pos.data() + static_cast<size_t>(off) * 4, last,
-                last ? logits : nullptr, rows.empty() ? nullptr : &rows, &uploads);
+                last ? logits : nullptr, rows.empty() ? nullptr : &rows, &uploads,
+                last ? hidden : nullptr);
         if (!st.ok()) {
             return st;
         }
@@ -1221,6 +1277,39 @@ channel::Status Qwen3VLModel::media_tokens(channel::MediaTokens* out) const {
     return channel::Status::success();
 }
 
+channel::Status Qwen3VLModel::encode_audio(const channel::AudioInput& audio,
+                                           channel::MediaEmbedding* out) {
+    if (audio_ == nullptr) {
+        return error(channel::StatusCode::Unsupported, "模型未装载音频投影（mmproj）");
+    }
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "音频输出指针为空");
+    }
+    if (audio.pcm == nullptr || audio.n_samples <= 0) {
+        return error(channel::StatusCode::InvalidArgument, "音频 PCM 为空");
+    }
+    if (audio.sample_rate != 16000) {
+        return error(channel::StatusCode::InvalidArgument,
+                     "音频必须重采样为 16000 Hz 单声道 PCM");
+    }
+    *out = channel::MediaEmbedding{};
+    out->linear_positions = true;
+    return audio_->encode(audio.pcm, audio.n_samples, &out->values, &out->n_tokens);
+}
+
+channel::Status Qwen3VLModel::audio_tokens(channel::MediaTokens* out) const {
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "音频 token 输出为空");
+    }
+    if (audio_begin_token_ < 0 || audio_end_token_ < 0 || audio_placeholder_token_ < 0) {
+        return error(channel::StatusCode::Unsupported, "词表缺少 Qwen3-ASR 音频边界 token");
+    }
+    out->begin = audio_begin_token_;
+    out->end = audio_end_token_;
+    out->placeholder = audio_placeholder_token_;
+    return channel::Status::success();
+}
+
 channel::Status Qwen3VLModel::transcribe(const uint8_t* wav, size_t size, std::string* text) {
     if (audio_ == nullptr) {
         return error(channel::StatusCode::Unsupported, "模型未装载音频投影（mmproj）");
@@ -1233,9 +1322,9 @@ channel::Status Qwen3VLModel::transcribe(const uint8_t* wav, size_t size, std::s
         return error(channel::StatusCode::InvalidArgument, "WAV 解码失败");
     }
     channel::MediaEmbedding embedding;
-    embedding.linear_positions = true;
-    const channel::Status est = audio_->encode(pcm.data(), static_cast<int>(pcm.size()),
-                                               &embedding.values, &embedding.n_tokens);
+    const channel::Status est =
+        encode_audio(channel::AudioInput{pcm.data(), static_cast<int>(pcm.size()), 16000},
+                     &embedding);
     if (!est.ok()) {
         return est;
     }

@@ -56,7 +56,7 @@ std::string hex64(uint64_t value) {
 // 引擎宿主：引擎入口占一条自己的线程，请求行经回调进入引擎的那条输入线程，
 // 引擎写出的字节经回调回到这里的行队列。语义与管道版一致，只是两端都在本进程里。
 struct Qwen4ExpServeHost {
-    strata_serve_callbacks callbacks{};
+    snk_serve_callbacks callbacks{};
     std::thread worker;
 
     std::mutex in_mu;
@@ -148,7 +148,7 @@ void Qwen4ExpServeHost::run(const std::vector<std::string>& args) {
     std::vector<const char*> argv;
     argv.reserve(argv_text.size());
     for (const std::string& s : argv_text) argv.push_back(s.c_str());
-    const int rc = strata_serve_run(static_cast<int>(argv.size()), argv.data(), &callbacks);
+    const int rc = snk_serve_run(static_cast<int>(argv.size()), argv.data(), &callbacks);
     if (rc != 0) std::fprintf(stderr, "qwen4exp: 引擎退出码 %d\n", rc);
     {
         std::lock_guard<std::mutex> lk(out_mu);
@@ -330,7 +330,7 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& in_config) {
     args.push_back("--serve");
 
     engine_ = std::make_unique<Qwen4ExpServeHost>();
-    if (std::getenv("STRATA_ARGS_DUMP") != nullptr) {
+    if (std::getenv("SNK_ARGS_DUMP") != nullptr) {
         std::string all;
         for (const auto& a : args) { all += a; all += ' '; }
         std::fprintf(stderr, "qwen4exp args: %s\n", all.c_str());

@@ -301,12 +301,19 @@ void Qwen3VLVisionEncoder::unload() {
 
 channel::Status Qwen3VLVisionEncoder::load(const std::string& mmproj_path,
                                            const std::string& backend, int threads) {
-    unload();
-
     std::string open_error;
     auto file = GgufFile::open(mmproj_path, &open_error);
     if (!file) {
         return error(channel::StatusCode::InvalidArgument, open_error);
+    }
+    return load_from_file(file.get(), backend, threads);
+}
+
+channel::Status Qwen3VLVisionEncoder::load_from_file(const GgufFile* file,
+                                                      const std::string& backend, int threads) {
+    unload();
+    if (file == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "视觉投影文件视图为空");
     }
     if (file->kv_str("general.architecture") != "clip") {
         return error(channel::StatusCode::Unsupported, "mmproj 不是 clip 架构");

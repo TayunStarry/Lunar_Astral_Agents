@@ -11,11 +11,14 @@
 #include "media/media.h"
 #include "model/model_factory.h"
 #include "model/qwen3.h"
+#include "model/qwen3asr_audio.h"
 
 #include "nlohmann/json.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -116,6 +119,9 @@ struct ht_handle {
   void *capability = nullptr; // 图像 / 语音 / 音乐 / 对齐的专用句柄
 
   std::unique_ptr<selenode::channel::TextChannel> model;
+  // 工具模型（kind=tool / priori_routing）在同一句柄内懒加载的人声分离子能力；
+  // 复用该工具模型的单文件权重与线程配置，不再需要独立 separate 模型条目。
+  separatecap::separate_handle *spleeter = nullptr;
   std::mutex mu;
   std::atomic<bool> loaded{false};
   std::atomic<bool> cancel{false};
@@ -377,12 +383,13 @@ void get_string_list(const json &j, const char *key,
   }
 }
 
-// 图文消息里的图片占位：模板渲染后按该字符串切成文本段与图像块。
+// 图文/音频消息的占位：模板渲染后按对应字符串切成文本段与媒体块。
 constexpr char kMediaMarker[] = "<__media__>";
+constexpr char kAudioMarker[] = "<__audio__>";
 
 // 单个媒体请求：来源地址 + 叠印句柄 + 视频/动图时间窗。
 // 尺寸、帧数与帧率全部由媒体层按内容自动定档，这里不接受补丁式参数。
-enum class PartKind { Image, Video };
+enum class PartKind { Image, Video, Audio };
 
 struct MediaPart {
   PartKind kind = PartKind::Image;
@@ -392,14 +399,22 @@ struct MediaPart {
   double end = 0.0;
 };
 
-// 从 image / image_url / input_image / video 片段读取来源地址、句柄与时间窗。
+// 从 image / image_url / input_image / video / audio_url / input_audio
+// 片段读取来源地址、句柄与时间窗。音频 base64 在读取阶段转成 data URI，
+// 后续复用媒体层的 data URI 落盘与 FFmpeg 解码能力。
 bool read_media_part(const json &part, MediaPart *out, std::string *error) {
   const std::string type = part.value("type", "");
-  out->kind = type == "video" ? PartKind::Video : PartKind::Image;
+  const bool audio_url = type == "audio_url";
+  const bool input_audio = type == "input_audio";
+  out->kind = type == "video" ? PartKind::Video
+                              : ((audio_url || input_audio) ? PartKind::Audio
+                                                            : PartKind::Image);
   const bool openAIImage = type == "image_url" || type == "input_image";
   const char *key = out->kind == PartKind::Video
                         ? "video"
-                        : (openAIImage ? "image_url" : "image");
+                        : (out->kind == PartKind::Audio
+                               ? (input_audio ? "input_audio" : "audio_url")
+                               : (openAIImage ? "image_url" : "image"));
   const json *payload = nullptr;
   const auto it = part.find(key);
   if (it != part.end()) {
@@ -411,10 +426,27 @@ bool read_media_part(const json &part, MediaPart *out, std::string *error) {
     }
   }
   if (payload == nullptr) {
-    *error = "媒体内容片段缺少地址";
+    *error = input_audio ? "input_audio 片段缺少 input_audio 载荷"
+                         : "媒体内容片段缺少地址";
     return false;
   }
-  if (payload->is_string()) {
+  if (input_audio) {
+    if (!payload->is_object()) {
+      *error = "input_audio 载荷必须是对象";
+      return false;
+    }
+    std::string data;
+    if (!get_string(*payload, "data", data) || data.empty()) {
+      *error = "input_audio.data 必须是非空 base64 字符串";
+      return false;
+    }
+    std::vector<uint8_t> decoded;
+    if (!base64_decode(data, &decoded)) {
+      *error = "input_audio.data base64 解码失败";
+      return false;
+    }
+    out->url = "data:application/octet-stream;base64," + data;
+  } else if (payload->is_string()) {
     out->url = payload->get<std::string>();
   } else if (payload->is_object()) {
     if (!get_string(*payload, "url", out->url) || out->url.empty()) {
@@ -435,6 +467,25 @@ bool read_media_part(const json &part, MediaPart *out, std::string *error) {
   if (out->url.empty()) {
     *error = "媒体内容片段缺少地址";
     return false;
+  }
+  if (out->kind == PartKind::Audio) {
+    std::string lower = out->url;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    const bool known_scheme =
+        lower.rfind("data:", 0) == 0 || lower.rfind("file://", 0) == 0 ||
+        lower.rfind("http://", 0) == 0 || lower.rfind("https://", 0) == 0;
+    const size_t colon = out->url.find(':');
+    const bool windows_drive =
+        colon == 1 && out->url.size() > 2 &&
+        std::isalpha(static_cast<unsigned char>(out->url[0])) != 0 &&
+        (out->url[2] == '\\' || out->url[2] == '/');
+    const bool uri_scheme =
+        colon != std::string::npos && colon > 0 && !windows_drive;
+    if (!known_scheme && (uri_scheme || out->url[0] == '@')) {
+      *error = "不支持的音频资源句柄或协议；请提供 data:audio/*、file:/// 或 HTTP(S) URL";
+      return false;
+    }
   }
   if (out->handle.empty()) {
     get_string(part, "handle", out->handle);
@@ -481,7 +532,7 @@ bool normalize_messages(const json &req, json *out,
           continue;
         }
         if (type != "image" && type != "image_url" && type != "input_image" &&
-            type != "video") {
+            type != "video" && type != "audio_url" && type != "input_audio") {
           // 静默跳过等于让模型对着看不见的画面编故事：疑似媒体的未知类型直接报错。
           const bool looks_media =
               type.find("image") != std::string::npos ||
@@ -500,8 +551,9 @@ bool normalize_messages(const json &req, json *out,
           *error = part_error;
           return false;
         }
+        const bool is_audio = item.kind == PartKind::Audio;
         media->push_back(std::move(item));
-        text += kMediaMarker;
+        text += is_audio ? kAudioMarker : kMediaMarker;
       }
       msg["content"] = text;
     } else {
@@ -1483,6 +1535,23 @@ int32_t ht_init(const char *cfg_json) {
       return HT_ERR_ARG;
     }
   }
+  // 宿主可在首次打开仓库前下发 KV 策略（例如关闭 SSD 持久化或指定数据目录）。
+  // 普通 Harness 配置不含该字段，保持默认。
+  if (cfg.contains("kv_policy")) {
+    if (!cfg["kv_policy"].is_object()) {
+      set_error("ht_init: kv_policy 必须是 JSON 对象");
+      return HT_ERR_ARG;
+    }
+    const std::string policy_json = cfg["kv_policy"].dump();
+    selenode::kvstore::Policy policy;
+    std::string policy_error;
+    if (!selenode::kvstore::parse_policy(policy_json.c_str(), &policy,
+                                         &policy_error)) {
+      set_error("ht_init: kv_policy 无效: %s", policy_error.c_str());
+      return HT_ERR_ARG;
+    }
+    selenode::kvstore::set_policy(std::move(policy));
+  }
   // 进程级 GPU 探测：CUDA 后端在此注册一次，结果供 ht_backend_info 与装载使用。
   selenode::Backend::register_cuda();
   // 主库内嵌图像能力：把 sd 的日志接到统一回调。
@@ -1507,6 +1576,10 @@ void ht_shutdown(void) {
       switch (handle->kind) {
       case ht_handle::Kind::Text: {
         std::lock_guard<std::mutex> lk(handle->mu);
+        if (handle->spleeter != nullptr) {
+          separatecap::ht_unload_model(handle->spleeter);
+          handle->spleeter = nullptr;
+        }
         handle->model.reset();
         break;
       }
@@ -1724,6 +1797,28 @@ int32_t ht_load_model(const char *id, const char *params_json,
   get_string(params, "engram_path", cfg.engram_path);
   get_string(params, "experts_path", cfg.experts_path);
   get_string(params, "mtp_path", cfg.mtp_path);
+  get_string(params, "audio_adapter_path", cfg.audio_adapter_path);
+  get_string(params, "audio_mmproj_path", cfg.audio_mmproj_path);
+  get_string(params, "engram_path", cfg.engram_path);
+  if (params.contains("lora_adapters")) {
+    if (!params["lora_adapters"].is_array()) {
+      set_error("ht_load_model: lora_adapters 必须是数组");
+      return HT_ERR_ARG;
+    }
+    for (const auto& item : params["lora_adapters"]) {
+      if (!item.is_object()) {
+        set_error("ht_load_model: lora_adapters 元素必须是对象");
+        return HT_ERR_ARG;
+      }
+      selenode::channel::LoadConfig::LoraSpec spec;
+      if (!get_string(item, "id", spec.id) || spec.id.empty() ||
+          !get_string(item, "path", spec.path) || spec.path.empty()) {
+        set_error("ht_load_model: 每个 LoRA 注册项需要非空 id 和 path");
+        return HT_ERR_ARG;
+      }
+      cfg.lora_adapters.push_back(std::move(spec));
+    }
+  }
   cfg.flash_attn = get_bool(params, "flash_attn", false);
   get_string(params, "kv_k", cfg.kv_k);
   get_string(params, "kv_v", cfg.kv_v);
@@ -1867,6 +1962,10 @@ int32_t ht_unload_model(ht_handle *h) {
   h->cancel.store(true, std::memory_order_release);
   {
     std::lock_guard<std::mutex> lk(h->mu);
+    if (h->spleeter != nullptr) {
+      separatecap::ht_unload_model(h->spleeter);
+      h->spleeter = nullptr;
+    }
     h->model.reset();
     h->loaded.store(false, std::memory_order_release);
   }
@@ -2094,6 +2193,14 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     return HT_ERR_BUSY;
   }
   h->cancel.store(false, std::memory_order_release);
+  // 取消是“本次请求”的状态，不是句柄的永久状态。包括参数/模板错误在内
+  // 的每个返回路径都要清除，否则上一轮取消会让下一轮在生成时立即退出。
+  struct ClearCancelOnReturn {
+    std::atomic<bool>& flag;
+    ~ClearCancelOnReturn() {
+      flag.store(false, std::memory_order_release);
+    }
+  } clear_cancel_on_return{h->cancel};
   if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     std::fprintf(stderr, "[chat] enter\n");
@@ -2219,6 +2326,9 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   selenode::channel::GenerateRequest generate;
   parse_sampling(req, h->params.sampling, &generate.sampling);
   get_string(req, "cache_key", generate.cache_key);
+  get_string(req, "lora_id", generate.lora_id);
+  generate.engram = get_bool(req, "engram", false);
+  generate.return_token_hidden = get_bool(req, "return_token_hidden", false);
   generate.cache_priority = get_int(req, "cache_priority", 0);
   // 热点名单里的智能体即使请求没带优先级，也保留跨调用快照。
   if (generate.cache_priority < 1 && !generate.cache_key.empty()) {
@@ -2252,6 +2362,26 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     }
   }
 
+  size_t audio_part_count = 0;
+  for (const MediaPart &part : media_parts) {
+    if (part.kind == PartKind::Audio) {
+      ++audio_part_count;
+    }
+  }
+  struct AudioChatLog {
+    size_t audio_parts = 0;
+    size_t embedding_frames = 0;
+    ~AudioChatLog() {
+      if (audio_parts > 0) {
+        std::fprintf(stderr,
+                     "[chat] audio_parts=%zu audio_embedding_frames=%zu "
+                     "asr_transcript_to_prompt=0\n",
+                     audio_parts, embedding_frames);
+      }
+    }
+  } audio_chat_log;
+  audio_chat_log.audio_parts = audio_part_count;
+
   if (media_parts.empty()) {
     const selenode::channel::Status tok = h->model->tokenize_ex(
         prompt, add_special, true, &generate.prompt_tokens);
@@ -2260,24 +2390,47 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
       return tok.ok() ? HT_ERR_INTERNAL : to_rc(tok.code);
     }
   } else {
-    if (!h->model->supports_vision()) {
-      set_error("ht_chat: 模型未装载视觉投影（mmproj），无法处理图片");
+    const bool has_audio = audio_part_count > 0;
+    const bool has_visual = audio_part_count != media_parts.size();
+    if (has_audio && !h->model->supports_audio()) {
+      set_error("ht_chat: 模型未装载音频投影（mmproj），无法处理音频");
+      return HT_ERR_UNSUPPORTED;
+    }
+    if (has_visual && !h->model->supports_vision()) {
+      set_error("ht_chat: 模型未装载视觉投影（mmproj），无法处理图片/视频");
       return HT_ERR_UNSUPPORTED;
     }
     selenode::channel::MediaTokens media_tokens;
-    const selenode::channel::Status mst = h->model->media_tokens(&media_tokens);
-    if (!mst.ok()) {
-      set_error("ht_chat: %s", mst.message.c_str());
-      return to_rc(mst.code);
+    selenode::channel::MediaTokens audio_tokens;
+    if (has_visual) {
+      const selenode::channel::Status mst = h->model->media_tokens(&media_tokens);
+      if (!mst.ok()) {
+        set_error("ht_chat: %s", mst.message.c_str());
+        return to_rc(mst.code);
+      }
     }
-    size_t marker_count = 0;
+    if (has_audio) {
+      const selenode::channel::Status ast = h->model->audio_tokens(&audio_tokens);
+      if (!ast.ok()) {
+        set_error("ht_chat: %s", ast.message.c_str());
+        return to_rc(ast.code);
+      }
+    }
+    size_t image_marker_count = 0;
+    size_t audio_marker_count = 0;
     for (size_t pos = prompt.find(kMediaMarker); pos != std::string::npos;
          pos = prompt.find(kMediaMarker, pos + std::strlen(kMediaMarker))) {
-      ++marker_count;
+      ++image_marker_count;
     }
-    if (marker_count != media_parts.size()) {
-      set_error("ht_chat: 模板中的媒体标记数(%zu)与媒体数(%zu)不一致",
-                marker_count, media_parts.size());
+    for (size_t pos = prompt.find(kAudioMarker); pos != std::string::npos;
+         pos = prompt.find(kAudioMarker, pos + std::strlen(kAudioMarker))) {
+      ++audio_marker_count;
+    }
+    if (image_marker_count != media_parts.size() - audio_part_count ||
+        audio_marker_count != audio_part_count) {
+      set_error("ht_chat: 模板中的图像标记数(%zu)/音频标记数(%zu)与媒体数(%zu/%zu)不一致",
+                image_marker_count, audio_marker_count,
+                media_parts.size() - audio_part_count, audio_part_count);
       return HT_ERR_ARG;
     }
 
@@ -2300,95 +2453,165 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     size_t cursor = 0;
     size_t index = 0;
     while (true) {
-      const size_t found = prompt.find(kMediaMarker, cursor);
+      const size_t image_found = prompt.find(kMediaMarker, cursor);
+      const size_t audio_found = prompt.find(kAudioMarker, cursor);
+      const bool have_image = image_found != std::string::npos;
+      const bool have_audio = audio_found != std::string::npos;
+      const bool choose_audio =
+          have_audio && (!have_image || audio_found < image_found);
+      const size_t found = choose_audio ? audio_found : image_found;
+      const char *marker = choose_audio ? kAudioMarker : kMediaMarker;
+      const size_t marker_len = std::strlen(marker);
       const std::string text =
           prompt.substr(cursor, found == std::string::npos ? std::string::npos
                                                            : found - cursor);
       if (!text.empty()) {
-        std::vector<int32_t> part;
+        std::vector<int32_t> text_tokens;
         const selenode::channel::Status tst =
-            h->model->tokenize_ex(text, false, true, &part);
+            h->model->tokenize_ex(text, false, true, &text_tokens);
         if (!tst.ok()) {
           set_error("ht_chat: 提示词分词失败: %s", tst.message.c_str());
           return to_rc(tst.code);
         }
         generate.prompt_tokens.insert(generate.prompt_tokens.end(),
-                                      part.begin(), part.end());
+                                      text_tokens.begin(), text_tokens.end());
       }
       if (found == std::string::npos) {
         break;
       }
+      if (index >= media_parts.size()) {
+        set_error("ht_chat: 模板媒体标记多于媒体片段");
+        return HT_ERR_ARG;
+      }
 
       const MediaPart &part = media_parts[index];
-      selenode::media::MediaRequest media_request;
-      media_request.source = part.url;
-      media_request.handle = part.handle;
-      media_request.start = part.start;
-      media_request.end = part.end;
-      selenode::media::MediaFrames media;
-      const selenode::media::Status load =
-          selenode::media::LoadFrames(media_request, &media);
-      std::vector<selenode::media::Image> &frames = media.frames;
-      if (!load.ok()) {
-        // 单个媒体读不出来不应中断整轮推理：该标记换成文本占位继续。
-        if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
-          std::fprintf(stderr, "[chat] media %zu load failed: %s\n", index,
-                       load.message.c_str());
-        }
-        const char *note = part.kind == PartKind::Video
-                               ? "（这段视频暂时无法读取，已跳过）"
-                               : "（这张图片暂时无法读取，已跳过）";
-        std::vector<int32_t> placeholder;
-        const selenode::channel::Status pst =
-            h->model->tokenize_ex(note, false, true, &placeholder);
-        if (!pst.ok()) {
-          set_error("ht_chat: 提示词分词失败: %s", pst.message.c_str());
-          return to_rc(pst.code);
-        }
-        generate.prompt_tokens.insert(generate.prompt_tokens.end(),
-                                      placeholder.begin(), placeholder.end());
-        ++index;
-        cursor = found + std::strlen(kMediaMarker);
-        continue;
+      if ((part.kind == PartKind::Audio) != choose_audio ||
+          (!choose_audio && part.kind == PartKind::Audio)) {
+        set_error("ht_chat: 媒体标记顺序与内容片段类型不一致");
+        return HT_ERR_ARG;
       }
-      if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
-        std::fprintf(stderr,
-                     "[chat] media[%zu] kind=%s handle=%s frames=%zu "
-                     "hash=%016llx url=%s\n",
-                     index, part.kind == PartKind::Video ? "video" : "image",
-                     part.handle.c_str(), frames.size(),
-                     static_cast<unsigned long long>(media.info.content_hash),
-                     part.url.c_str());
-        for (size_t fi = 0; fi < frames.size(); ++fi) {
-          std::fprintf(stderr, "[chat]   frame[%zu] %dx%d\n", fi,
-                       frames[fi].width, frames[fi].height);
+
+      if (choose_audio) {
+        selenode::media::MediaAudio audio;
+        const selenode::media::Status load =
+            selenode::media::LoadAudio(part.url, &audio);
+        if (!load.ok()) {
+          set_error("ht_chat: 第 %zu 个音频读取/解码失败: %s", index,
+                    load.message.c_str());
+          return load.code == selenode::media::StatusCode::InvalidArgument
+                     ? HT_ERR_ARG
+                     : (load.code == selenode::media::StatusCode::Unsupported
+                            ? HT_ERR_UNSUPPORTED
+                            : HT_ERR_IO);
         }
-      }
-      for (auto &image : frames) {
-        const selenode::channel::ImageInput input{image.pixels.data(),
-                                                  image.width, image.height};
+        std::vector<float> pcm;
+        if (!selenode::model::Qwen3ASRAudioEncoder::decode_wav(
+                audio.wav.data(), audio.wav.size(), &pcm)) {
+          set_error("ht_chat: 第 %zu 个音频 WAV/PCM 解码失败", index);
+          return HT_ERR_ARG;
+        }
         selenode::channel::MediaEmbedding embedding;
-        const selenode::channel::Status est =
-            h->model->encode_image(input, &embedding);
+        const selenode::channel::Status est = h->model->encode_audio(
+            selenode::channel::AudioInput{pcm.data(),
+                                           static_cast<int>(pcm.size()), 16000},
+            &embedding);
         if (!est.ok()) {
-          set_error("ht_chat: 第 %zu 个媒体帧编码失败: %s", index,
+          set_error("ht_chat: 第 %zu 个音频编码失败: %s", index,
                     est.message.c_str());
           return to_rc(est.code);
         }
-        // 内容指纹参与 KV 前缀比对：像素变了，前缀必须失效。
-        embedding.content_hash = media.info.content_hash;
-        // 占位 token 位于开始标记之后。
+        embedding.content_hash = audio.info.content_hash;
         embedding.token_offset =
             static_cast<int>(generate.prompt_tokens.size()) + 1;
-        generate.prompt_tokens.push_back(media_tokens.begin);
+        generate.prompt_tokens.push_back(audio_tokens.begin);
         generate.prompt_tokens.insert(generate.prompt_tokens.end(),
                                       embedding.n_tokens,
-                                      media_tokens.placeholder);
-        generate.prompt_tokens.push_back(media_tokens.end);
+                                      audio_tokens.placeholder);
+        generate.prompt_tokens.push_back(audio_tokens.end);
+        audio_chat_log.embedding_frames +=
+            static_cast<size_t>(embedding.n_tokens);
+        if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
+          std::fprintf(stderr, "[chat] audio[%zu] pcm_samples=%zu frames=%d "
+                               "hash=%016llx\n",
+                       index, pcm.size(), embedding.n_tokens,
+                       static_cast<unsigned long long>(audio.info.content_hash));
+        }
         generate.media.push_back(std::move(embedding));
+      } else {
+        selenode::media::MediaRequest media_request;
+        media_request.source = part.url;
+        media_request.handle = part.handle;
+        media_request.start = part.start;
+        media_request.end = part.end;
+        selenode::media::MediaFrames media;
+        const selenode::media::Status load =
+            selenode::media::LoadFrames(media_request, &media);
+        std::vector<selenode::media::Image> &frames = media.frames;
+        if (!load.ok()) {
+          // 图片/视频保留原有降级行为；音频在上面的分支直接报错，不伪装成功。
+          if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
+            std::fprintf(stderr, "[chat] media %zu load failed: %s\n", index,
+                         load.message.c_str());
+          }
+          const char *note = part.kind == PartKind::Video
+                                 ? "（这段视频暂时无法读取，已跳过）"
+                                 : "（这张图片暂时无法读取，已跳过）";
+          std::vector<int32_t> placeholder;
+          const selenode::channel::Status pst =
+              h->model->tokenize_ex(note, false, true, &placeholder);
+          if (!pst.ok()) {
+            set_error("ht_chat: 提示词分词失败: %s", pst.message.c_str());
+            return to_rc(pst.code);
+          }
+          generate.prompt_tokens.insert(generate.prompt_tokens.end(),
+                                        placeholder.begin(), placeholder.end());
+          ++index;
+          cursor = found + marker_len;
+          continue;
+        }
+        if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
+          std::fprintf(stderr,
+                       "[chat] media[%zu] kind=%s handle=%s frames=%zu "
+                       "hash=%016llx url=%s\n",
+                       index, part.kind == PartKind::Video ? "video" : "image",
+                       part.handle.c_str(), frames.size(),
+                       static_cast<unsigned long long>(media.info.content_hash),
+                       part.url.c_str());
+          for (size_t fi = 0; fi < frames.size(); ++fi) {
+            std::fprintf(stderr, "[chat]   frame[%zu] %dx%d\n", fi,
+                         frames[fi].width, frames[fi].height);
+          }
+        }
+        for (auto &image : frames) {
+          const selenode::channel::ImageInput input{image.pixels.data(),
+                                                    image.width, image.height};
+          selenode::channel::MediaEmbedding embedding;
+          const selenode::channel::Status est =
+              h->model->encode_image(input, &embedding);
+          if (!est.ok()) {
+            set_error("ht_chat: 第 %zu 个媒体帧编码失败: %s", index,
+                      est.message.c_str());
+            return to_rc(est.code);
+          }
+          // 内容指纹参与 KV 前缀比对：像素变了，前缀必须失效。
+          embedding.content_hash = media.info.content_hash;
+          // 占位 token 位于开始标记之后。
+          embedding.token_offset =
+              static_cast<int>(generate.prompt_tokens.size()) + 1;
+          generate.prompt_tokens.push_back(media_tokens.begin);
+          generate.prompt_tokens.insert(generate.prompt_tokens.end(),
+                                        embedding.n_tokens,
+                                        media_tokens.placeholder);
+          generate.prompt_tokens.push_back(media_tokens.end);
+          generate.media.push_back(std::move(embedding));
+        }
       }
       ++index;
-      cursor = found + std::strlen(kMediaMarker);
+      cursor = found + marker_len;
+    }
+    if (index != media_parts.size()) {
+      set_error("ht_chat: 并非所有媒体片段都匹配到模板标记");
+      return HT_ERR_ARG;
     }
     if (generate.prompt_tokens.empty()) {
       set_error("ht_chat: 提示词分词失败");
@@ -2471,6 +2694,30 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   out["prefill_ms"] = result.prefill_ms;
   out["gen_ms"] = result.gen_ms;
   out["first_token_ms"] = result.first_token_ms;
+  if (generate.return_token_hidden) {
+    if (result.token_hidden_width <= 0 ||
+        result.token_hidden.size() !=
+            result.tokens.size() * static_cast<size_t>(result.token_hidden_width)) {
+      set_error("ht_chat: token_hidden 与生成 token 数/宽度不一致");
+      return HT_ERR_INTERNAL;
+    }
+    out["token_hidden_width"] = result.token_hidden_width;
+    std::vector<uint8_t> bytes(result.token_hidden.size() * sizeof(float));
+    std::memcpy(bytes.data(), result.token_hidden.data(), bytes.size());
+    out["token_hidden_b64"] = base64_encode(bytes);
+  }
+  if (!result.lora_id.empty()) {
+    out["lora_id"] = result.lora_id;
+    out["lora_fingerprint"] = result.lora_fingerprint;
+    out["lora_targets"] = result.lora_targets;
+  }
+  if (generate.engram) {
+    out["engram_hits"] = result.engram_hits;
+    out["engram_entries"] = result.engram_entries;
+    out["engram_rows"] = result.engram_rows;
+    out["engram_gate_mean"] = result.engram_gate_mean;
+    out["engram_top1_changed"] = result.engram_top1_changed;
+  }
   // 通道报告该模型的上下文复用方式：能按 token 裁剪 KV 尾部的模型可以重写历史；
   // 混合 /
   // 线性注意力模型只能纯追加，调用方必须让提示词严格延长上一轮已生成序列。
@@ -2909,13 +3156,41 @@ int32_t ht_align(ht_handle *h, const char *req_json, char **out_json) {
 }
 
 int32_t ht_separate(ht_handle *h, const char *req_json, char **out_json) {
-  if (h == nullptr || h->kind != ht_handle::Kind::Separate) {
-    set_error("ht_separate: 句柄不是人声分离模型");
+  if (h == nullptr || !h->loaded.load(std::memory_order_acquire)) {
+    set_error("ht_separate: 模型未加载");
     return HT_ERR_NOT_LOADED;
   }
-  return separatecap::ht_separate(
-      static_cast<separatecap::separate_handle *>(h->capability), req_json,
-      out_json);
+  if (h->kind == ht_handle::Kind::Separate) {
+    return separatecap::ht_separate(
+        static_cast<separatecap::separate_handle *>(h->capability), req_json,
+        out_json);
+  }
+  if (h->kind != ht_handle::Kind::Text) {
+    set_error("ht_separate: 句柄不支持人声分离");
+    return HT_ERR_UNSUPPORTED;
+  }
+  // 工具模型句柄承接人声分离：首次调用时从同一单文件惰性装载 spleeter 子能力，
+  // 后续调用复用该子能力；权重路径与线程数来自本句柄的模型配置。
+  std::lock_guard<std::mutex> lk(h->mu);
+  if (h->spleeter == nullptr) {
+    if (h->params.model_path.empty()) {
+      set_error("ht_separate: 当前工具模型句柄缺少 model_path");
+      return HT_ERR_ARG;
+    }
+    const int threads = h->params.threads > 0 ? h->params.threads : 4;
+    const json params{{"kind", "separate"},
+                      {"model_path", h->params.model_path},
+                      {"threads", threads}};
+    separatecap::separate_handle *cap = nullptr;
+    const int32_t rc =
+        separatecap::ht_load_model(h->id.c_str(), params.dump().c_str(), &cap);
+    if (rc != HT_OK) {
+      adopt_capability_error(separatecap::ht_last_error);
+      return rc;
+    }
+    h->spleeter = cap;
+  }
+  return separatecap::ht_separate(h->spleeter, req_json, out_json);
 }
 
 } // extern "C"

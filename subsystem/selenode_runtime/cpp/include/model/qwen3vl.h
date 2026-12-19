@@ -24,6 +24,8 @@
 
 namespace selenode::model {
 
+struct Qwen3VLHiddenBridgeTestAccess;
+
 struct Qwen3VLConfig {
     int n_layers = 0;
     int n_embd = 0;
@@ -60,6 +62,29 @@ public:
                                 std::vector<int32_t>* out) override;
     channel::Status generate(const channel::GenerateRequest& request,
                              channel::GenerateResult* out) override;
+
+    // 可选的请求级诊断/桥接参数。hidden_sink 在每个实际产生 logits 的前向位置
+    // 成功后同步调用：prefill 最后位置为 0，其后每个 decode 位置递增。
+    struct GenerateParams {
+        struct HiddenState {
+            std::string request_id;
+            uint64_t sequence = 0;
+            int64_t generation_index = 0;
+            int64_t position = 0;  // hidden 所在输入位置的绝对下标（非 M-RoPE 逻辑位置）
+            int32_t token_id = -1; // hidden 所在位置的输入 token；输出序号由 index 对应
+            int32_t dim = 0;
+            // 仅在回调期间有效；CPU float32 单行，行主序，不拥有/不暴露 GPU 指针。
+            const float* values = nullptr;
+        };
+
+        std::string request_id;
+        uint64_t sequence = 0;
+        std::function<void(const HiddenState&)> hidden_sink;
+    };
+
+    channel::Status generate(const channel::GenerateRequest& request,
+                             channel::GenerateResult* out, const GenerateParams& params);
+
     channel::Status embed(const std::string& text, channel::EmbeddingResult* out) override;
     channel::Status apply_chat_template(const std::string& vars_json, std::string* out) override;
     // Qwen 系模板：思考段由模型自己写成 <think>…</think>；旧模板会把 opening
@@ -78,6 +103,9 @@ public:
     channel::Status media_tokens(channel::MediaTokens* out) const override;
 
     bool supports_audio() const override { return audio_ != nullptr; }
+    channel::Status encode_audio(const channel::AudioInput& audio,
+                                 channel::MediaEmbedding* out) override;
+    channel::Status audio_tokens(channel::MediaTokens* out) const override;
     channel::Status transcribe(const uint8_t* wav, size_t size, std::string* text) override;
 
     // 已分好词的入口（验收与上层批处理使用）。
@@ -88,7 +116,8 @@ public:
 
     // 验收辅助：返回整段 prompt 最后一个位置的词表 logits。
     channel::Status compute_logits(const std::vector<int32_t>& prompt, std::vector<float>* logits,
-                                   const std::vector<channel::MediaEmbedding>* media = nullptr);
+                                   const std::vector<channel::MediaEmbedding>* media = nullptr,
+                                   std::vector<float>* hidden = nullptr);
 
     const Qwen3VLConfig& config() const { return cfg_; }
     const std::string& backend() const { return backend_name_; }
@@ -152,7 +181,8 @@ private:
                                    const std::function<bool(int32_t)>* on_token,
                                    const std::atomic<bool>* cancel,
                                    const std::vector<channel::MediaEmbedding>* media,
-                                   channel::GenerateResult* out);
+                                   channel::GenerateResult* out,
+                                   const GenerateParams* params = nullptr);
 
     // 由 prompt 与图像网格生成 4*count 的 section-major 位置表，返回下一个逻辑位置。
     channel::Status build_positions(const std::vector<int32_t>& prompt,
@@ -216,6 +246,8 @@ private:
     bool embedding_ = false;
     int threads_ = 0;
     std::mt19937 rng_{0xC0FFEEu};
+
+    friend struct Qwen3VLHiddenBridgeTestAccess;
 };
 
 } // namespace selenode::model

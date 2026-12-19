@@ -22,6 +22,8 @@ class GgufFile;
 
 namespace qwen3_tts {
 
+struct TTSHiddenBridgeTestAccess;
+
 #ifdef QWEN3_TTS_TIMING
 struct tts_timing {
     // Prefill phase
@@ -65,7 +67,9 @@ struct tts_transformer_config {
     // Text embedding
     int32_t text_vocab_size = 151936;
     int32_t text_embd_dim = 2048;
-    
+    // fc1 输出/fc2 输入宽度；由 GGUF 实际形状推断（0.6B=2048，部分新导出=1024）。
+    int32_t text_proj_dim = 2048;
+
     // Talker transformer
     int32_t hidden_size = 1024;
     int32_t n_layers = 28;
@@ -135,9 +139,9 @@ struct tts_transformer_model {
     
     // Text embedding and projection
     struct sn_tensor * text_embd = nullptr;      // [text_embd_dim, text_vocab_size]
-    struct sn_tensor * text_proj_fc1 = nullptr;  // [text_embd_dim, text_embd_dim]
+    struct sn_tensor * text_proj_fc1 = nullptr;  // [text_embd_dim, text_proj_dim]
     struct sn_tensor * text_proj_fc1_bias = nullptr;
-    struct sn_tensor * text_proj_fc2 = nullptr;  // [text_embd_dim, hidden_size]
+    struct sn_tensor * text_proj_fc2 = nullptr;  // [text_proj_dim, hidden_size]
     struct sn_tensor * text_proj_fc2_bias = nullptr;
     
     // Codec embedding (for autoregressive input)
@@ -227,6 +231,21 @@ public:
     // Clear code predictor KV cache
     void clear_code_pred_kv_cache();
     
+    // 外部文本条件：位于 text_embd lookup 之后、text_proj_fc1 之前。
+    // values 由调用方拥有，调用期间同步使用且不保留；行主序
+    // [n_tokens,text_embd_dim]，dtype 固定 float32。n_tokens 必须与原文本
+    // token 数完全一致，不做截断/补齐。1024->2048 的训练桥接由调用方执行。
+    //
+    // 当前不加载/不随机初始化桥接权重。未来独立 GGUF 可采用（尚未冻结、
+    // loader 也不读取）：talker.hidden_bridge.fc1.weight [1024,bridge_dim]、
+    // fc1.bias [bridge_dim]、fc2.weight [bridge_dim,2048]、fc2.bias [2048]；
+    // 输入为对话模型最终 norm 后的 [n_tokens,1024] hidden，输出送本结构。
+    struct ExternalTextCondition {
+        const float * values = nullptr;
+        int32_t n_tokens = 0;
+        int32_t dim = 0;  // 必须等于 config.text_embd_dim（当前契约 2048）
+    };
+
     // Forward pass for text tokens (prefill phase)
     // text_tokens: input text token IDs [n_tokens]
     // speaker_embd: speaker embedding [hidden_size] (optional, can be nullptr)
@@ -234,7 +253,8 @@ public:
     // output: hidden states [n_tokens, hidden_size]
     bool forward_text(const int32_t * text_tokens, int32_t n_tokens,
                       const float * speaker_embd, int32_t n_past,
-                      std::vector<float> & output);
+                      std::vector<float> & output,
+                      const ExternalTextCondition * external_text = nullptr);
 
     bool forward_prefill(const float * prefill_embd, int32_t n_tokens,
                          int32_t n_past, std::vector<float> & output,
@@ -270,8 +290,13 @@ public:
                                        float temperature = 0.9f,
                                        int32_t top_k = 50);
     
+    // Frame callback type for streaming generation
+    // Called after each frame is generated with [n_codebooks] codes
+    // Return true to continue, false to abort
+    using frame_callback_t = std::function<bool(const int32_t* frame_codes, int32_t frame_index)>;
+
     // Generate speech codes autoregressively
-    // text_tokens: input text token IDs [n_tokens]
+    // text_tokens: input text token IDs [n_tokens]，仅用于特殊段/布局与默认文本查表
     // speaker_embd: speaker embedding [hidden_size]
     // max_len: maximum number of frames to generate
     // output: generated speech codes [n_frames, n_codebooks]
@@ -285,24 +310,26 @@ public:
                   const int32_t * instruct_tokens = nullptr,
                   int32_t n_instruct = 0,
                   float eos_bias = 0.0f,
-                  int32_t target_frames = 0);
-    
-    // Frame callback type for streaming generation
-    // Called after each frame is generated with [n_codebooks] codes
-    // Return true to continue, false to abort
-    using frame_callback_t = std::function<bool(const int32_t* frame_codes, int32_t frame_index)>;
+                  int32_t target_frames = 0,
+                  const ExternalTextCondition * external_text = nullptr);
 
-    // Generate speech codes with per-frame callback for streaming
+    // Generate speech codes with per-frame callback for streaming.
+    // external_text 为空时保持原文本查表路径；非空时校验并替换对应文本行。
     bool generate_streaming(const int32_t * text_tokens, int32_t n_tokens,
                             const float * speaker_embd, int32_t max_len,
                             frame_callback_t frame_cb,
                             int32_t language_id = 2050,
                             float repetition_penalty = 1.05f,
                             float temperature = 0.9f,
-                            int32_t top_k = 50);
+                            int32_t top_k = 50,
+                            const ExternalTextCondition * external_text = nullptr);
     
     const tts_transformer_config & get_config() const { return model_.config; }
-    
+
+    // Reset at the start of code generation; "eos" means the codec emitted
+    // its end token, while max_tokens/length_cap are bounded termination.
+    const std::string & last_stop_reason() const { return last_stop_reason_; }
+
     const std::string & get_error() const { return error_msg_; }
     
     // Legacy interface for compatibility
@@ -327,14 +354,19 @@ private:
                              std::vector<float> & trailing_text_hidden,
                              std::vector<float> & tts_pad_embed,
                              const int32_t * instruct_tokens = nullptr,
-                             int32_t n_instruct = 0);
+                             int32_t n_instruct = 0,
+                             const float * external_embd = nullptr);
 
     struct sn_cgraph * build_prefill_forward_graph(int32_t n_tokens, int32_t n_past);
 
     struct sn_cgraph * build_step_graph(int32_t n_past);
 
+    // external_embd 非空时跳过 token lookup，指向 n_tokens 行 text_embd_dim 维 f32。
     bool project_text_tokens(const int32_t * text_tokens, int32_t n_tokens,
-                             std::vector<float> & output);
+                             std::vector<float> & output,
+                             const float * external_embd = nullptr);
+    bool validate_external_text(const ExternalTextCondition * external_text,
+                                int32_t n_tokens);
 
     bool lookup_embedding_rows(struct sn_tensor * embedding, const int32_t * token_ids,
                                int32_t n_tokens, const char * input_name,
@@ -378,6 +410,7 @@ private:
     tts_transformer_model model_;
     tts_transformer_state state_;
     std::string error_msg_;
+    std::string last_stop_reason_;
     
     // Cached hidden states from last forward pass
     std::vector<float> last_hidden_;
@@ -393,6 +426,8 @@ private:
 #ifdef QWEN3_TTS_TIMING
     tts_timing * timing_ = nullptr;
 #endif
+
+    friend struct TTSHiddenBridgeTestAccess;
 };
 
 // Free model resources

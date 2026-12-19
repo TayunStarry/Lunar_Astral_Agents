@@ -118,6 +118,10 @@ add_library(selenode_core STATIC
     ../model/causal/qwen3/qwen3vl_vision.cpp
     ../model/causal/qwen3/qwen3asr_audio.cpp
     ../model/causal/qwen35/qwen35.cpp
+    ../model/causal/qwen35/qwen35_audio_adapter.cpp
+    ../model/causal/qwen35/qwen35_lora.cpp
+    ../model/causal/qwen35/qwen35_engram.cpp
+    ../model/causal/qwen35/qwen35_tts_bridge.cpp
     ../model/causal/qwen36/qwen36.cpp
     ../model/causal/qwen4exp/qwen4exp.cpp
     ../model/causal/gemma4/gemma4.cpp
@@ -154,17 +158,20 @@ find_package(CUDAToolkit REQUIRED)
 # ---------------------------------------------------------------- qwen4 引擎
 # qwen4 的唯一推理实现：内核源码在 kernel/src，算子与宿主入口在 operator/src，
 # 编成静态库直接链进 selenode_runtime.dll —— 同进程、同一个 CUDA 上下文，没有独立的引擎 DLL
-# 与独立构建树。中间目录位于 ${CMAKE_BINARY_DIR}/strata 与 ${CMAKE_BINARY_DIR}/strata_geometry。
-set(STRATA_ENABLE_CUDA ON CACHE BOOL "" FORCE)
-set(STRATA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(STRATA_GEOMETRY q4_lite CACHE STRING "" FORCE)
-set(STRATA_OWN_CPU_QUANT OFF CACHE BOOL "" FORCE)
-set(STRATA_NATIVE_EXPERTS ON CACHE BOOL "" FORCE)
+# 与独立构建树。中间目录位于 ${CMAKE_BINARY_DIR}/snk 与 ${CMAKE_BINARY_DIR}/snk_geometry。
+set(SNK_ENABLE_CUDA ON CACHE BOOL "" FORCE)
+set(SNK_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(SNK_GEOMETRY q4_lite CACHE STRING "" FORCE)
+set(SNK_OWN_CPU_QUANT OFF CACHE BOOL "" FORCE)
+set(SNK_NATIVE_EXPERTS ON CACHE BOOL "" FORCE)
 if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-    set(CMAKE_CUDA_ARCHITECTURES native CACHE STRING "CUDA 架构（qwen4 引擎）；默认取本机显卡" FORCE)
+    # 与内核（cpp/kernel/CMakeLists.txt）保持同一份架构清单：75/80 出 PTX，86/89/120a 出实码。
+    # 不能默认 native：那会把构建机自己的显卡烧进 selenode_runtime.dll（在 RTX 40 上配上就只含 sm_89，
+    # 拿到 RTX 3080 Ti 上直接报 "no kernel image is available"）。
+    set(CMAKE_CUDA_ARCHITECTURES "75-virtual;80-virtual;86-real;89-real;120a-real" CACHE STRING "CUDA 架构（qwen4 引擎）" FORCE)
 endif ()
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../kernel/src"
-                 "${CMAKE_BINARY_DIR}/strata")
+                 "${CMAKE_BINARY_DIR}/snk")
 
 # --- 扩散（DiT + VAE + Qwen3-VL 文本编码器 + euler/CFG；同一上下文内含 4x 放大） ---
 add_library(selenode_diffusion STATIC
@@ -314,11 +321,59 @@ target_link_libraries(qwen3_check PRIVATE selenode_core)
 add_executable(qwen35_check tests/qwen35_check.cpp)
 target_link_libraries(qwen35_check PRIVATE selenode_core)
 
+add_executable(qwen35_parity_probe tests/qwen35_parity_probe.cpp)
+target_link_libraries(qwen35_parity_probe PRIVATE selenode_core)
+target_include_directories(qwen35_parity_probe PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_CURRENT_SOURCE_DIR}/../nlohmann
+)
+
+add_executable(qwen35_vision_smoke tests/qwen35_vision_smoke.cpp)
+target_link_libraries(qwen35_vision_smoke PRIVATE selenode_core selenode_media)
+target_include_directories(qwen35_vision_smoke PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_vision_chat tests/qwen35_vision_chat.cpp)
+target_include_directories(qwen35_vision_chat PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_audio_adapter_check tests/qwen35_audio_adapter_check.cpp)
+target_link_libraries(qwen35_audio_adapter_check PRIVATE selenode_core)
+target_include_directories(qwen35_audio_adapter_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_audio_embedding_check tests/qwen35_audio_embedding_check.cpp)
+target_link_libraries(qwen35_audio_embedding_check PRIVATE selenode_core)
+target_include_directories(qwen35_audio_embedding_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_lora_check tests/qwen35_lora_check.cpp)
+target_link_libraries(qwen35_lora_check PRIVATE selenode_core)
+target_include_directories(qwen35_lora_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_engram_check tests/qwen35_engram_check.cpp)
+target_link_libraries(qwen35_engram_check PRIVATE selenode_core)
+target_include_directories(qwen35_engram_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_token_fingerprint tests/qwen35_token_fingerprint.cpp)
+target_link_libraries(qwen35_token_fingerprint PRIVATE selenode_core)
+target_include_directories(qwen35_token_fingerprint PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
+add_executable(qwen35_tts_bridge_check tests/qwen35_tts_bridge_check.cpp)
+target_link_libraries(qwen35_tts_bridge_check PRIVATE selenode_core)
+target_include_directories(qwen35_tts_bridge_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/..)
+
 add_executable(gemma4_check tests/gemma4_check.cpp)
 target_link_libraries(gemma4_check PRIVATE selenode_core)
 
 add_executable(qwen3vl_check tests/qwen3vl_check.cpp)
 target_link_libraries(qwen3vl_check PRIVATE selenode_core)
+
+add_executable(qwen3vl_hidden_check tests/qwen3vl_hidden_check.cpp)
+target_link_libraries(qwen3vl_hidden_check PRIVATE selenode_core)
+
+add_executable(tts_hidden_bridge_check tests/tts_hidden_bridge_check.cpp)
+target_include_directories(tts_hidden_bridge_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+    ${CMAKE_CURRENT_SOURCE_DIR}/../model/tts/qwen3
+)
+target_link_libraries(tts_hidden_bridge_check PRIVATE selenode_qwen_tts selenode_core)
 
 add_executable(logits_check tests/logits_check.cpp)
 target_link_libraries(logits_check PRIVATE selenode_core)
@@ -354,6 +409,20 @@ target_include_directories(vision_check PRIVATE
 
 add_executable(asr_check tests/asr_check.cpp)
 target_include_directories(asr_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
+)
+
+add_executable(asr_embedding_dump tests/asr_embedding_dump.cpp)
+target_link_libraries(asr_embedding_dump PRIVATE selenode_core)
+
+add_executable(qwen3vl_embedding_dump tests/qwen3vl_embedding_dump.cpp)
+target_link_libraries(qwen3vl_embedding_dump PRIVATE selenode_core)
+
+add_executable(qwen3_logits_dump tests/qwen3_logits_dump.cpp)
+target_link_libraries(qwen3_logits_dump PRIVATE selenode_core)
+
+add_executable(audio_chat_check tests/audio_chat_check.cpp)
+target_include_directories(audio_chat_check PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 

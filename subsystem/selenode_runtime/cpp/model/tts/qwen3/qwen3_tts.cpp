@@ -500,11 +500,39 @@ tts_result Qwen3TTS::synthesize_with_embedding(const std::string & text,
     return synthesize_internal(text, embedding, params, result);
 }
 
+tts_result Qwen3TTS::synthesize_external_text(const float* condition, int32_t n_body,
+                                               const float* speaker_embedding,
+                                               int32_t speaker_embedding_size,
+                                               const tts_params& params) {
+    tts_result result;
+    if (!models_loaded_) {
+        result.error_msg = "Models not loaded";
+        return result;
+    }
+    if (condition == nullptr || n_body <= 0) {
+        result.error_msg = "External text condition is empty";
+        return result;
+    }
+    const int32_t hidden_size = transformer_.get_config().hidden_size;
+    if (speaker_embedding != nullptr && speaker_embedding_size != hidden_size) {
+        result.error_msg = "Speaker embedding size mismatch: provided=" +
+                           std::to_string(speaker_embedding_size) +
+                           ", talker=" + std::to_string(hidden_size);
+        return result;
+    }
+    TTSTransformer::ExternalTextCondition external;
+    external.values = condition;
+    external.n_tokens = n_body;
+    external.dim = transformer_.get_config().text_embd_dim;
+    return synthesize_internal("", speaker_embedding, params, result, "", &external);
+}
+
 tts_result Qwen3TTS::synthesize_internal(const std::string & text,
                                           const float * speaker_embedding,
                                           const tts_params & params,
                                           tts_result & result,
-                                          const std::string & instruct) {
+                                          const std::string & instruct,
+                                          const TTSTransformer::ExternalTextCondition* external_text) {
     int64_t t_total_start = get_time_ms();
     auto sample_memory = [&](const char * stage) {
         process_memory_snapshot mem;
@@ -532,9 +560,27 @@ tts_result Qwen3TTS::synthesize_internal(const std::string & text,
     };
     sample_memory("synth/start");
     
-    // Step 2: Tokenize input text
+    // Step 2: 普通文本走 TTS 自有 tokenizer；外部 hidden 只构造格式骨架，
+    // 不对 Qwen3.5 回复 detokenize，也不把主干 token ID 送入 TTS 词表。
     int64_t t_tokenize_start = get_time_ms();
-    std::vector<int32_t> text_tokens = encode_for_tts(text);
+    std::vector<int32_t> text_tokens;
+    if (external_text != nullptr) {
+        const int32_t n_body = external_text->n_tokens;
+        if (n_body <= 0 || external_text->values == nullptr ||
+            external_text->dim != transformer_.get_config().text_embd_dim) {
+            result.error_msg = "Invalid external hidden body or width";
+            return result;
+        }
+        text_tokens.reserve(static_cast<size_t>(n_body) + 8);
+        const int32_t header[3] = {text_bos_id_, text_assistant_id_, text_newline_id_};
+        const int32_t tail[5] = {text_eos_id_, text_newline_id_,
+                                 text_bos_id_, text_assistant_id_, text_newline_id_};
+        text_tokens.insert(text_tokens.end(), header, header + 3);
+        text_tokens.insert(text_tokens.end(), static_cast<size_t>(n_body), text_eos_id_);
+        text_tokens.insert(text_tokens.end(), tail, tail + 5);
+    } else {
+        text_tokens = encode_for_tts(text);
+    }
     result.t_tokenize_ms = get_time_ms() - t_tokenize_start;
     sample_memory("synth/after-tokenize");
     
@@ -571,6 +617,10 @@ tts_result Qwen3TTS::synthesize_internal(const std::string & text,
     transformer_.clear_kv_cache();
     
     std::vector<int32_t> speech_codes;
+    if (external_text != nullptr && !instruct.empty()) {
+        result.error_msg = "External hidden body cannot be combined with text instruct";
+        return result;
+    }
     if (!instruct.empty()) {
         // 语音设计：instruct 以 user 轮次前置，说话人嵌入留空。
         // 没有参考音频可推导语速，按音节数给时长先验：
@@ -612,7 +662,8 @@ tts_result Qwen3TTS::synthesize_internal(const std::string & text,
     } else if (!transformer_.generate(text_tokens.data(), (int32_t)text_tokens.size(),
                                speaker_embedding, params.max_audio_tokens, speech_codes,
                                params.language_id, params.repetition_penalty,
-                               params.temperature, params.top_k)) {
+                               params.temperature, params.top_k,
+                               nullptr, 0, 0.0f, 0, external_text)) {
         result.error_msg = "Failed to generate speech codes: " + transformer_.get_error();
         return result;
     }
@@ -621,7 +672,9 @@ tts_result Qwen3TTS::synthesize_internal(const std::string & text,
     
     int n_codebooks = transformer_.get_config().n_codebooks;
     int n_frames = (int)speech_codes.size() / n_codebooks;
-    
+    result.n_codec_frames = n_frames;
+    result.stop_reason = transformer_.last_stop_reason();
+
     if (params.print_progress) {
         TTS_LOG( "Speech codes generated: %d frames x %d codebooks\n", n_frames, n_codebooks);
     }

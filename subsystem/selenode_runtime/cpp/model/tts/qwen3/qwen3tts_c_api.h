@@ -30,6 +30,10 @@ typedef struct Qwen3TtsAudio {
     const float* samples;  /* PCM float32 mono */
     int32_t n_samples;
     int32_t sample_rate;   /* always 24000 */
+    /* Added at the end for ABI layout: codec frames actually decoded and
+       NUL-terminated stop string owned by this audio result. */
+    int32_t n_codec_frames;
+    char* stop_reason;
 } Qwen3TtsAudio;
 
 /* Fill params with defaults */
@@ -123,6 +127,19 @@ Qwen3TtsAudio* qwen3_tts_synthesize_with_embedding(
     const float* embedding,
     int32_t embedding_size,
     const Qwen3TtsParams* params);
+
+/* Qwen3.5 hidden 经新 bridge 投影后的正文条件。condition 为
+ * [n_body][text_embd_dim=2048]，不使用主干 token ID 或 detokenized 文本。
+ * speaker_embedding 可为 NULL；非空时维度必须匹配 Talker。 */
+Qwen3TtsAudio* qwen3_tts_synthesize_external_text(
+    Qwen3Tts* tts,
+    const float* condition,
+    int32_t n_body,
+    const float* speaker_embedding,
+    int32_t speaker_embedding_size,
+    const Qwen3TtsParams* params);
+
+int32_t qwen3_tts_text_embedding_dim(const Qwen3Tts* tts);
 
 /* Streaming callback: called for each PCM chunk.
  * samples: float32 PCM mono array (normalized [-1, 1])

@@ -66,6 +66,9 @@ static Qwen3TtsAudio * to_c_audio(const qwen3_tts::tts_result & result) {
     out->samples     = buf;
     out->n_samples   = (int32_t)result.audio.size();
     out->sample_rate = result.sample_rate;
+    out->n_codec_frames = result.n_codec_frames;
+    out->stop_reason = new char[result.stop_reason.size() + 1];
+    std::memcpy(out->stop_reason, result.stop_reason.c_str(), result.stop_reason.size() + 1);
     return out;
 }
 
@@ -151,6 +154,7 @@ int32_t qwen3_tts_sample_rate(const Qwen3Tts * tts) {
 void qwen3_tts_free_audio(Qwen3TtsAudio * audio) {
     if (!audio) return;
     delete[] audio->samples;
+    delete[] audio->stop_reason;
     delete audio;
 }
 
@@ -283,6 +287,25 @@ Qwen3TtsAudio * qwen3_tts_synthesize_with_embedding(
     auto * out = to_c_audio(result);
     AUTORELEASE_END
     return out;
+}
+
+Qwen3TtsAudio * qwen3_tts_synthesize_external_text(
+        Qwen3Tts * tts, const float * condition, int32_t n_body,
+        const float * speaker_embedding, int32_t speaker_embedding_size,
+        const Qwen3TtsParams * params) {
+    if (!tts || !condition || n_body <= 0) return nullptr;
+    AUTORELEASE_BEGIN
+    auto cpp_params = to_cpp_params(params);
+    auto result = tts->engine.synthesize_external_text(
+        condition, n_body, speaker_embedding, speaker_embedding_size, cpp_params);
+    if (!result.success) tts->last_error = result.error_msg;
+    auto * out = to_c_audio(result);
+    AUTORELEASE_END
+    return out;
+}
+
+int32_t qwen3_tts_text_embedding_dim(const Qwen3Tts * tts) {
+    return tts ? tts->engine.text_embedding_dim() : 0;
 }
 
 const char * qwen3_tts_get_error(const Qwen3Tts * tts) {
