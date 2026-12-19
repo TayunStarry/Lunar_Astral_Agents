@@ -62,22 +62,13 @@ func InspectTextContext(ctx context.Context, input, request string) (string, err
 		return "", fmt.Errorf("%s 是%s（二进制，%s），请交给归档解析智能体处理", handle, doc.Profile.Label, emptyExt(doc.Profile.Ext))
 	}
 
-	// 大文件优先走轻量扫描通道：主模型规划、轻量模型逐片摘要、主模型归并
-	if answer, handled, scanErr := scanAnswer(ctx, doc, handle, request); handled {
-		if scanErr != nil {
-			logger.Warn("CrystalAstral", "文献解析：轻量扫描失败，回退直读流程: %v", scanErr)
-		} else if strings.TrimSpace(answer) != "" {
-			return answer, nil
-		}
-	}
-
 	system := agentbase.PromptText("documentFileRole.md")
 	briefing := buildBriefing(doc, handle, request)
 	messages := []agentbase.Message{
 		{Role: "system", Content: system},
 		{Role: "user", Content: briefing},
 	}
-	return runToolLoop(ctx, doc, messages, fileToolDefs(), maxToolRounds)
+	return runToolLoop(ctx, doc, messages, fileToolDefsFor(doc), maxToolRounds)
 }
 
 // ResolveHandle 把句柄或路径统一解析为文本句柄（路径支持完整 / 相对 / 纯文件名）
@@ -208,9 +199,17 @@ func buildBriefing(doc *docContext, rawHandle, request string) string {
 		truncated = "（超大文件已按上限截断）"
 	}
 	scope, contentBlock := scopedContent(doc, rawHandle)
+	sectionRule := ""
+	outlineLimit := 20
+	if forceSectionMode(doc) {
+		sectionRule = fmt.Sprintf("【大文件段落号读取（强制）】\n本文件共 %d 字，超过 %d 字阈值：禁止整篇读取，也禁止使用 read_lines / read_chunk / chunk_plan；必须先用 file_outline 取得段落号 §N，再用 read_section 按 §N 逐段读取；引用位置时写「§N（Lx-y）」。",
+			doc.Profile.Runes, config.DocumentSectionThreshold)
+		outlineLimit = 60
+	}
 	return agentbase.RenderPrompt(agentbase.PromptText("documentFileBriefing.md"),
 		"{request}", request,
 		"{scope}", scope,
+		"{section_rule}", sectionRule,
 		"{handle}", doc.Handle,
 		"{name}", doc.Resource.Name,
 		"{kind}", resourceKindLabel(doc.Resource.Kind),
@@ -221,7 +220,7 @@ func buildBriefing(doc *docContext, rawHandle, request string) string {
 		"{truncated}", truncated,
 		"{chunks}", fmt.Sprintf("%d", len(doc.Chunks)),
 		"{summary}", summary,
-		"{outline}", formatOutline(doc.Outline, 20),
+		"{outline}", formatOutline(doc.Outline, outlineLimit),
 		"{references}", formatReferences(doc.References, 15),
 		"{content_block}", contentBlock,
 	)
@@ -255,10 +254,14 @@ func scopedContent(doc *docContext, rawHandle string) (scope, block string) {
 	return scope, "【正文（仅指定范围）】\n" + body
 }
 
-// buildContentBlock 小文件内联正文，大文件只给开头并引导分批读取
+// buildContentBlock 小文件内联正文；大文件按段落号策略引导逐段读取
 func buildContentBlock(doc *docContext) string {
-	if doc.Profile.Runes <= inlineContentLimit {
+	if doc.Profile.Runes <= inlineContentLimit && !forceSectionMode(doc) {
 		return "【正文】\n" + doc.Text
+	}
+	if forceSectionMode(doc) {
+		return fmt.Sprintf("【正文】\n文件超过 %d 字，已启用资源句柄段落号读取：请先用 file_outline 取得段落号 §N，再用 read_section 按段落号逐段读取（单次 ≤ %d 字；未读完用 offset 续读）。",
+			config.DocumentSectionThreshold, maxToolReadChars)
 	}
 	return fmt.Sprintf("【正文】\n文件超过 %d 字，未整体注入。请先用 chunk_plan 取得分批区间，"+
 		"再用 read_chunk 或 read_lines 逐片读取（单次 ≤ %d 字）。\n开头片段如下：\n%s",

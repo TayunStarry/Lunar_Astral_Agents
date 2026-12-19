@@ -16,8 +16,8 @@ const (
 	roleLabel = agentinfo.NameDocumentReader
 	// summaryStoreChars 写回资源目录的摘要最大字符数
 	summaryStoreChars = 1000
-	// maxToolRounds 文件探查的最大工具轮次（超长文档需要更多分片轮次）
-	maxToolRounds = 8
+	// maxToolRounds 文件探查的最大工具轮次（段落号读取需要足够轮次）
+	maxToolRounds = 16
 	// inlineContentLimit 初始消息内联正文的最大字符数（超过即必须分批处理）
 	inlineContentLimit = 10000
 	// maxToolReadLines 单次分片读取的最大行数
@@ -62,34 +62,6 @@ const (
 	maxFolderTerms = 6
 	// folderLargeBytes 目录摘要中标记为「大文件」的字节阈值
 	folderLargeBytes = 256 << 10
-
-	// ==== 轻量扫描通道 ====
-	// scanRoleLabel 轻量扫描阶段的实况角色标签
-	scanRoleLabel = "文献解析·扫描"
-	// scanMinChunks 少于该片数时不值得切换模型，直接走原直读流程
-	scanMinChunks = 5
-	// scanMergeRounds 主模型归并笔记时允许的工具轮次（用于回读原文核对）
-	scanMergeRounds = 4
-	// scanNoteMaxChars 单片笔记在归并时的最大字符数
-	scanNoteMaxChars = 800
-	// scanMergeNotesChars 归并时注入全部笔记的总字符上限
-	scanMergeNotesChars = 20000
-	// scanFallbackChars 归并失败时直接回吐笔记的总字符上限
-	scanFallbackChars = 12000
-	// scanPlanMaxChars 扫描计划文本的最大字符数
-	scanPlanMaxChars = 800
-	// scanFocusMaxItems 扫描计划中关注词的最大数量
-	scanFocusMaxItems = 8
-)
-
-// 轻量扫描模式
-const (
-	// scanModeTargeted 按需求做定向检索与提取
-	scanModeTargeted = "targeted"
-	// scanModeGeneric 无明确目标时做通用摘要
-	scanModeGeneric = "generic"
-	// scanModeDirect 本次不值得走轻量扫描，回退原直读流程
-	scanModeDirect = "direct"
 )
 
 // 文献解析工具名
@@ -97,6 +69,7 @@ const (
 	ToolSummary    = "file_summary"
 	ToolOutline    = "file_outline"
 	ToolReadLines  = "read_lines"
+	ToolReadSection = "read_section"
 	ToolReferences = "file_references"
 	ToolProfile    = "file_profile"
 	ToolChunkPlan  = "chunk_plan"

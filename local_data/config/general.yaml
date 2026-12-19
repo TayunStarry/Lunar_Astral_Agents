@@ -5,12 +5,14 @@ agent:
   # 逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加
   append_settings: []
   # 禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）
-  disable_thinking: false 
+  disable_thinking: false
   # 视觉输入最大边长（像素）
   vision_max_side: 1024
 
-# 文献解析：大文件轻量扫描通道
+# 文献解析：大文件段落号读取阈值
 document_reader:
+  # 启用强制资源句柄段落号读取的字符阈值（低于此值按常规方式读取）
+  section_threshold: 24000
   # 扫描单片字符上限
   scan_chunk_runes: 8000
   # 单次扫描最多处理的片数

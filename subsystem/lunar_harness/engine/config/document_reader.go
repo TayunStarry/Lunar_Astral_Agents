@@ -2,16 +2,10 @@ package config
 
 // ==== 文献解析智能体（config/general.yaml 的 document_reader 节） ====
 //
-// 仅用于「大文件轻量扫描通道」：主模型产出扫描计划，轻量模型逐片摘要，
-// 主模型归并并按需回读原文。指针字段区分「未配置」与「显式关闭」。
+// 仅用于「大文件段落号读取策略」：文档字数达到阈值且存在资源句柄段落表时，
+// 强制按 §N 段落号逐段读取。
 
 var (
-	// DocumentScanModel 轻量扫描使用的模型名（默认 light_reasoning）
-	DocumentScanModel = "light_reasoning"
-	// DocumentScanThreshold 启用轻量扫描的字符阈值（低于此值仍走原直读流程）
-	DocumentScanThreshold = 50000
-	// DocumentScanMaxChunks 单次扫描最多处理的片数（超出按相关度抽样）
-	DocumentScanMaxChunks = 40
-	// DocumentScanChunkRunes 扫描单片字符上限（受轻量模型上下文约束）
-	DocumentScanChunkRunes = 10000
+	// DocumentSectionThreshold 启用强制资源句柄段落号读取的字符阈值（低于此值仍按常规方式读取）
+	DocumentSectionThreshold = 24000
 )

@@ -9,6 +9,8 @@ import "LunarSubsystem/LunarHarness/engine/resource"
 
 // outlineItem 文件结构大纲的一项（行区间 + 内容标签）
 type outlineItem struct {
+	// Section 资源句柄段落号（§n，1 基；0 表示非资源段落表推断项）
+	Section int
 	// Start 起始行（1 基）
 	Start int
 	// End 结束行（含）
@@ -69,32 +71,6 @@ type chunkSpan struct {
 	EndLine int
 	// Chars 该片字符数（估算值）
 	Chars int
-}
-
-// scanPlan 主模型给出的轻量扫描计划
-type scanPlan struct {
-	// Mode 扫描模式：targeted 定向检索 / generic 通用摘要 / direct 直接走原流程
-	Mode string
-	// Goal 交给轻量扫描模型的检索目标
-	Goal string
-	// Focus 希望重点关注的词或线索
-	Focus []string
-}
-
-// scanNote 单个分片的轻量扫描笔记
-type scanNote struct {
-	// Span 该笔记对应的行区间
-	Span chunkSpan
-	// Text 扫描模型输出的结构化笔记
-	Text string
-}
-
-// spanScore 选片时的分片相关度评分
-type spanScore struct {
-	// Span 分片
-	Span chunkSpan
-	// Score 相关度（词频 + 大纲命中）
-	Score int
 }
 
 // docContext 一次文件探查的上下文

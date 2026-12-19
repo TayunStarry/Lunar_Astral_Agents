@@ -26,7 +26,7 @@ const validGeneralJSON = `{
     "max_pages": 3
   },
   "document_reader": {
-    "scan_threshold": 20000
+    "section_threshold": 24000
   }
 }`
 

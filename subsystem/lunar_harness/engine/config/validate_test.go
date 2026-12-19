@@ -11,7 +11,7 @@ const validateGeneralFixture = `{
   "system": {"developer": false, "character_renderer": "bedrock"},
   "agent": {},
   "web_search": {"max_pages": 3},
-  "document_reader": {"scan_threshold": 20000}
+  "document_reader": {"section_threshold": 24000}
 }`
 
 func TestValidateGeneralAcceptsCurrentShape(t *testing.T) {

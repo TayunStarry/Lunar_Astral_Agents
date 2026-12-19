@@ -2,9 +2,7 @@ agent:
   append_settings: []
   disable_thinking: false
 document_reader:
-  scan_chunk_runes: 8000
-  scan_max_chunks: 60
-  scan_threshold: 24000
+  section_threshold: 24000
 system:
   allow_lan: false
   auto_https_proxy: false

@@ -91,6 +91,27 @@ func fileToolDefs() []agentbase.ToolDefinition {
 		{
 			Type: "function",
 			Function: agentbase.ToolFunctionDef{
+				Name:        ToolReadSection,
+				Description: "按资源句柄段落号读取正文，等价于 @D.xxx|§N。大文件必须用本工具逐段读取；段落号来自 file_outline 的 §N。单次最多返回 10000 字，未读完时用 offset 续读。",
+				Parameters: map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"ordinal": map[string]any{
+							"type":        "integer",
+							"description": "段落号 §N（从 1 开始，见 file_outline）",
+						},
+						"offset": map[string]any{
+							"type":        "integer",
+							"description": "字符偏移（默认 0；上一段返回“未读完”时按提示传入）",
+						},
+					},
+					"required": []string{"ordinal"},
+				},
+			},
+		},
+		{
+			Type: "function",
+			Function: agentbase.ToolFunctionDef{
 				Name:        ToolReferences,
 				Description: "返回该文件引用的其它文件：脚本 import / require、C 系 include、Markdown 链接、HTML src/href 等，并给出行号与解析结果。",
 				Parameters:  noArgs,
@@ -101,6 +122,12 @@ func fileToolDefs() []agentbase.ToolDefinition {
 
 // executeFileTool 执行一次文件查询工具并返回文本结果
 func executeFileTool(doc *docContext, call agentbase.ToolCall) string {
+	if forceSectionMode(doc) {
+		switch call.Function.Name {
+		case ToolChunkPlan, ToolReadChunk, ToolReadLines:
+			return fmt.Sprintf("当前文档已启用资源句柄段落号读取，禁止使用 %s；请先 file_outline 取得 §N，再用 read_section 读取。", call.Function.Name)
+		}
+	}
 	switch call.Function.Name {
 	case ToolSummary:
 		return docSummary(doc)
@@ -112,6 +139,18 @@ func executeFileTool(doc *docContext, call agentbase.ToolCall) string {
 		return formatReferences(doc.References, 0)
 	case ToolChunkPlan:
 		return chunkPlanText(doc)
+	case ToolReadSection:
+		var args struct {
+			Ordinal any `json:"ordinal"`
+			Offset  any `json:"offset"`
+		}
+		if err := json.Unmarshal([]byte(call.Function.Arguments), &args); err != nil {
+			return fmt.Sprintf("参数解析失败：%v（需要 {\"ordinal\":整数}）", err)
+		}
+		if args.Ordinal == nil {
+			return "请提供段落号 ordinal（从 1 开始，见 file_outline 的 §N）"
+		}
+		return readSection(doc, toInt(args.Ordinal), toInt(args.Offset))
 	case ToolReadChunk:
 		var args struct {
 			Index any `json:"index"`

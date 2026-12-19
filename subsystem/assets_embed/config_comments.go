@@ -54,10 +54,8 @@ var configKeyComments = map[string]map[string]string{
 		"web_search.scroll_settle_ms": "滚动走查每步之间的等待毫秒数",
 		"web_search.scroll_max_steps": "单页滚动步数上限",
 
-		"document_reader":                  "文献解析：大文件轻量扫描通道",
-		"document_reader.scan_threshold":   "启用轻量扫描的字符阈值（低于此值直读原文）",
-		"document_reader.scan_max_chunks":  "单次扫描最多处理的片数",
-		"document_reader.scan_chunk_runes": "扫描单片字符上限",
+		"document_reader":                 "文献解析：大文件段落号读取阈值",
+		"document_reader.section_threshold": "启用强制资源句柄段落号读取的字符阈值（低于此值按常规方式读取）",
 	},
 
 	"remote": {

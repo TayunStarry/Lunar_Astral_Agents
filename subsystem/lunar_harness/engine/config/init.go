@@ -61,12 +61,10 @@ type ModelConfig struct {
 		ScrollSettleMS int   `json:"scroll_settle_ms"`        // 每次滚动后的等待毫秒数
 		ScrollMaxSteps int   `json:"scroll_max_steps"`        // 单页滚动步数上限
 	} `json:"web_search"`
-	// 文献解析智能体（document_reader）：大文件轻量扫描通道。
-	// 主模型只产出扫描计划，轻量模型逐片做定向/通用摘要，主模型再归并并按需回读原文。
+	// 文献解析智能体（document_reader）：大文件段落号阈值。
+	// 文档字数达到阈值且存在资源句柄段落表时，强制按 §N 段落号逐段读取。
 	DocumentReader struct {
-		ScanThreshold  int `json:"scan_threshold"`   // 启用轻量扫描的字符阈值
-		ScanMaxChunks  int `json:"scan_max_chunks"`  // 单次扫描最多处理的片数
-		ScanChunkRunes int `json:"scan_chunk_runes"` // 扫描单片字符上限
+		SectionThreshold int `json:"section_threshold"` // 启用强制段落号读取的字符阈值
 	} `json:"document_reader"`
 }
 
@@ -156,7 +154,7 @@ func applyConfig(parameter *ModelConfig) {
 		log.Printf("[Config][WARN] -> system.character_renderer 取值非法: %q（允许 atlas/bedrock/live2d/gif），保持默认 %s", parameter.System.CharacterRenderer, CharacterRenderer)
 	}
 	// ==== 网络搜索智能体（web_search） ====
-	// 搜索模型固定为 light_reasoning、并在搜索前卸载主模型，属流程内建行为，不再走配置。
+	// 搜索规划与摘要优先走先验路由工具，失败时回落主模型，不卸载主模型。
 	// 未配置或非法（<=0）的数值字段沿用默认值；布尔字段仅在显式给出时覆盖。
 	if v := parameter.WebSearch.CacheEnabled; v != nil {
 		b := *v
@@ -184,32 +182,11 @@ func applyConfig(parameter *ModelConfig) {
 		WebSearchScrollMaxSteps = parameter.WebSearch.ScrollMaxSteps
 	}
 	// ==== 文献解析智能体（document_reader） ====
-	// 轻量扫描模型固定为 light_reasoning，不开放配置；模型切换由统一引擎的同槽位轮换自动完成。
-	if parameter.DocumentReader.ScanThreshold > 0 {
-		DocumentScanThreshold = parameter.DocumentReader.ScanThreshold
+	if parameter.DocumentReader.SectionThreshold > 0 {
+		DocumentSectionThreshold = parameter.DocumentReader.SectionThreshold
 	}
-	if parameter.DocumentReader.ScanMaxChunks > 0 {
-		DocumentScanMaxChunks = parameter.DocumentReader.ScanMaxChunks
-	}
-	if parameter.DocumentReader.ScanChunkRunes > 0 {
-		DocumentScanChunkRunes = parameter.DocumentReader.ScanChunkRunes
-	}
-	// 收敛到轻量扫描可接受的边界：片数过多会拖长单次任务，
-	// 单片过大则接近 32768 上下文上限（中文约 1 字 1 token）。
-	if DocumentScanThreshold < 10000 {
-		DocumentScanThreshold = 10000
-	}
-	if DocumentScanMaxChunks < 5 {
-		DocumentScanMaxChunks = 5
-	}
-	if DocumentScanMaxChunks > 200 {
-		DocumentScanMaxChunks = 200
-	}
-	if DocumentScanChunkRunes < 4000 {
-		DocumentScanChunkRunes = 4000
-	}
-	if DocumentScanChunkRunes > 16000 {
-		DocumentScanChunkRunes = 16000
+	if DocumentSectionThreshold < 10000 {
+		DocumentSectionThreshold = 10000
 	}
 	// ==== 服务运行与调试（system） ====
 	// 如果配置文件中 Developer 字段非空，则更新全局配置

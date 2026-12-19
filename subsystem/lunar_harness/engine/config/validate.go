@@ -37,7 +37,7 @@ var generalSectionFields = map[string]map[string]bool{
 		"scroll_settle_ms", "scroll_max_steps",
 	),
 	"document_reader": fieldSet(
-		"scan_threshold", "scan_max_chunks", "scan_chunk_runes",
+		"section_threshold",
 	),
 }
 
@@ -117,22 +117,14 @@ func validateGeneralValues(cfg *ModelConfig) error {
 		"web_search.text_total_chars":    cfg.WebSearch.TextTotalChars,
 		"web_search.scroll_settle_ms":    cfg.WebSearch.ScrollSettleMS,
 		"web_search.scroll_max_steps":    cfg.WebSearch.ScrollMaxSteps,
-		"document_reader.scan_threshold": cfg.DocumentReader.ScanThreshold,
-		"document_reader.scan_chunks":    cfg.DocumentReader.ScanMaxChunks,
-		"document_reader.chunk_runes":    cfg.DocumentReader.ScanChunkRunes,
+		"document_reader.section_threshold": cfg.DocumentReader.SectionThreshold,
 	} {
 		if value < 0 {
 			return fmt.Errorf("%s 不能为负数，当前 %d", name, value)
 		}
 	}
-	if cfg.DocumentReader.ScanThreshold > 0 && cfg.DocumentReader.ScanThreshold < 10000 {
-		return fmt.Errorf("document_reader.scan_threshold 不能小于 10000，当前 %d", cfg.DocumentReader.ScanThreshold)
-	}
-	if cfg.DocumentReader.ScanMaxChunks > 200 {
-		return fmt.Errorf("document_reader.scan_max_chunks 不能大于 200，当前 %d", cfg.DocumentReader.ScanMaxChunks)
-	}
-	if cfg.DocumentReader.ScanChunkRunes > 16000 {
-		return fmt.Errorf("document_reader.scan_chunk_runes 不能大于 16000，当前 %d", cfg.DocumentReader.ScanChunkRunes)
+	if cfg.DocumentReader.SectionThreshold > 0 && cfg.DocumentReader.SectionThreshold < 10000 {
+		return fmt.Errorf("document_reader.section_threshold 不能小于 10000，当前 %d", cfg.DocumentReader.SectionThreshold)
 	}
 	return nil
 }

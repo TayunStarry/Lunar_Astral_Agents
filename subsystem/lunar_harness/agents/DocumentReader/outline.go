@@ -29,10 +29,11 @@ func buildOutline(doc *docContext) []outlineItem {
 					end = section.LineStart
 				}
 				items = append(items, outlineItem{
-					Start: section.LineStart,
-					End:   end,
-					Level: section.Level,
-					Label: label,
+					Section: section.Ordinal,
+					Start:   section.LineStart,
+					End:     end,
+					Level:   section.Level,
+					Label:   label,
 				})
 				if len(items) >= maxOutlineItems {
 					break
@@ -157,16 +158,24 @@ func formatOutline(items []outlineItem, limit int) string {
 	if len(items) == 0 {
 		return "（未识别到可用的结构大纲）"
 	}
+	total := len(items)
 	if limit > 0 && len(items) > limit {
 		items = items[:limit]
 	}
 	var builder strings.Builder
 	for _, item := range items {
+		pos := fmt.Sprintf("L%d-%d", item.Start, item.End)
+		if item.Section > 0 {
+			pos = fmt.Sprintf("§%d %s", item.Section, pos)
+		}
 		if item.Level > 0 {
-			fmt.Fprintf(&builder, "L%d-%d [%d] %s\n", item.Start, item.End, item.Level, item.Label)
+			fmt.Fprintf(&builder, "%s [%d] %s\n", pos, item.Level, item.Label)
 			continue
 		}
-		fmt.Fprintf(&builder, "L%d-%d %s\n", item.Start, item.End, item.Label)
+		fmt.Fprintf(&builder, "%s %s\n", pos, item.Label)
+	}
+	if limit > 0 && total > len(items) {
+		fmt.Fprintf(&builder, "（共 %d 节，以上为前 %d 节；完整列表请用 file_outline）", total, len(items))
 	}
 	return strings.TrimRight(builder.String(), "\n")
 }
