@@ -30,6 +30,10 @@ func loadWAVMono24k(data []byte) ([]float32, error) {
 		}
 		switch id {
 		case "fmt ":
+			// fmt 块头部固定 16 字节；块被截断时直接拒绝，避免从越界切片读出垃圾数据。
+			if size < 16 {
+				return nil, fmt.Errorf("fmt 块长度不足: %d", size)
+			}
 			audioFormat = binary.LittleEndian.Uint16(data[body:])
 			channels = binary.LittleEndian.Uint16(data[body+2:])
 			sampleRate = binary.LittleEndian.Uint32(data[body+4:])

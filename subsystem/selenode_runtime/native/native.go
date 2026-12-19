@@ -421,6 +421,9 @@ func (l *Library) MusicGenerate(h Handle, reqJSON string, onEvent EventFunc) (st
 
 // Embedding 计算文本嵌入。
 func (l *Library) Embedding(h Handle, reqJSON string) (string, error) {
+	if l.embedding == 0 {
+		return "", fmt.Errorf("当前原生库不支持文本嵌入")
+	}
 	cj, err := windows.BytePtrFromString(reqJSON)
 	if err != nil {
 		return "", err
@@ -435,6 +438,9 @@ func (l *Library) Embedding(h Handle, reqJSON string) (string, error) {
 
 // Transcribe 语音转写。
 func (l *Library) Transcribe(h Handle, reqJSON string) (string, error) {
+	if l.transcribe == 0 {
+		return "", fmt.Errorf("当前原生库不支持语音转写")
+	}
 	cj, err := windows.BytePtrFromString(reqJSON)
 	if err != nil {
 		return "", err

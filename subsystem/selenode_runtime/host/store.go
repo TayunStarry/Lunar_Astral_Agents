@@ -13,16 +13,25 @@ import (
 	"strings"
 )
 
-// WriteFileAtomic 把 data 原子写入本地数据根目录下的 relPath。
-func WriteFileAtomic(relPath string, data []byte) error {
+// resolveLocalPath 把本地数据根下的 relPath 规整为绝对路径，拒绝绝对路径与越界片段。
+func resolveLocalPath(relPath string) (string, error) {
 	rel := filepath.ToSlash(strings.TrimSpace(relPath))
 	if rel == "" || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
-		return fmt.Errorf("无效的文件名: %q", relPath)
+		return "", fmt.Errorf("无效的文件名: %q", relPath)
 	}
 	localDir := filepath.Clean(LocalDir())
 	fullPath := filepath.Clean(filepath.Join(localDir, filepath.FromSlash(rel)))
 	if fullPath != localDir && !strings.HasPrefix(fullPath, localDir+string(os.PathSeparator)) {
-		return fmt.Errorf("访问被拒绝: %s", relPath)
+		return "", fmt.Errorf("访问被拒绝: %s", relPath)
+	}
+	return fullPath, nil
+}
+
+// WriteFileAtomic 把 data 原子写入本地数据根目录下的 relPath。
+func WriteFileAtomic(relPath string, data []byte) error {
+	fullPath, err := resolveLocalPath(relPath)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
 		return fmt.Errorf("创建目录失败: %w", err)
@@ -42,13 +51,12 @@ func WriteFileAtomic(relPath string, data []byte) error {
 	return nil
 }
 
-// ReadFileBytes 读取本地数据根目录下的状态文件；不存在时返回 (nil, false)。
+// ReadFileBytes 读取本地数据根目录下的状态文件；路径非法或不存在时返回 (nil, false)。
 func ReadFileBytes(relPath string) ([]byte, bool) {
-	rel := filepath.ToSlash(strings.TrimSpace(relPath))
-	if rel == "" {
+	fullPath, err := resolveLocalPath(relPath)
+	if err != nil {
 		return nil, false
 	}
-	fullPath := filepath.Join(LocalDir(), filepath.FromSlash(rel))
 	raw, err := os.ReadFile(fullPath)
 	if err != nil {
 		return nil, false
