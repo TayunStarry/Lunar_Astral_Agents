@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"LunarSubsystem/SelenodeRuntime/host"
 	"LunarSubsystem/SelenodeRuntime/speech"
@@ -153,6 +152,3 @@ var stateNames = map[int32]SlotState{
 	stateSynthesizing: SlotSynthesizing,
 	stateUnloading:    SlotUnloading,
 }
-
-// nowUnix 当前 unix 秒
-func nowUnix() int64 { return time.Now().Unix() }

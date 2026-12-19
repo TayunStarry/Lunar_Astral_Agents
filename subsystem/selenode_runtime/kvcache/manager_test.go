@@ -5,24 +5,29 @@ package kvcache
 import (
 	"encoding/json"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // fakeObserver 用可控的 JSON 模拟原生库，不依赖 DLL。
 type fakeObserver struct {
-	stats     Stats
-	models    []modelWatermark
-	policy    string
-	policyErr error
+	stats      Stats
+	models     []modelWatermark
+	policy     string
+	policyErr  error
+	statsCalls atomic.Int64
+	invCalls   atomic.Int64
 }
 
 func (f *fakeObserver) KVStats() (string, error) {
+	f.statsCalls.Add(1)
 	raw, err := json.Marshal(f.stats)
 	return string(raw), err
 }
 
 func (f *fakeObserver) KVInventory() (string, error) {
+	f.invCalls.Add(1)
 	inv := inventory{Models: append([]modelWatermark(nil), f.models...)}
 	raw, err := json.Marshal(inv)
 	return string(raw), err
@@ -177,6 +182,33 @@ func TestCatalogSurvivesRestart(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Owner != "fp-old" || rows[0].Present {
 		t.Fatalf("重启后对账应把旧行标为已消失: %+v", rows)
+	}
+}
+
+// TestReconcileRunsAtLowerCadence 汇总计数按 Interval 采集，全量水位清单按更低的
+// ReconcileInterval 对账，避免每 200ms 解析一次全量清单。
+func TestReconcileRunsAtLowerCadence(t *testing.T) {
+	obs := &fakeObserver{}
+	path := filepath.Join(t.TempDir(), "kv_catalog.db")
+	m, err := Start(obs, Options{
+		Path:              path,
+		Interval:          10 * time.Millisecond,
+		ReconcileInterval: 300 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("启动失败: %v", err)
+	}
+	time.Sleep(120 * time.Millisecond)
+	m.Stop()
+
+	stats := obs.statsCalls.Load()
+	invs := obs.invCalls.Load()
+	// 启动 1 次初始对账 + Stop 收尾 1 次完整采集，期间不应触发全量对账。
+	if stats < 5 {
+		t.Fatalf("统计轮询次数过少: %d", stats)
+	}
+	if invs > 2 || invs*2 >= stats {
+		t.Fatalf("全量对账未降频: stats=%d inventory=%d", stats, invs)
 	}
 }
 

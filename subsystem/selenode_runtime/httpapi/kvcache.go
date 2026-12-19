@@ -326,15 +326,11 @@ func (s *kvStore) evictLocked() {
 
 // normalizeMessages 校验并规范化消息数组（每条消息键序稳定，便于摘要对齐）。
 func normalizeMessages(messages json.RawMessage) json.RawMessage {
-	var list []json.RawMessage
+	var list []any
 	if err := json.Unmarshal(messages, &list); err != nil {
 		return messages
 	}
-	out := make([]json.RawMessage, 0, len(list))
-	for _, raw := range list {
-		out = append(out, normalizeMessage(raw))
-	}
-	encoded, err := json.Marshal(out)
+	encoded, err := json.Marshal(list)
 	if err != nil {
 		return messages
 	}

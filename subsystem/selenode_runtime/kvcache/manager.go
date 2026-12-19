@@ -20,6 +20,11 @@ import (
 // DefaultInterval 观测轮询周期：与引擎槽位快照、控制台 Tick 同量级。
 const DefaultInterval = 200 * time.Millisecond
 
+// DefaultReconcileInterval 逐模型水位清单的全量对账周期。
+// 汇总计数按 DefaultInterval 增量采集；水位清单需要拉取并解析全量 JSON，
+// 不需要 200ms 粒度，降频为 2 秒既保持近实时展示，又减少后台常驻开销。
+const DefaultReconcileInterval = 2 * time.Second
+
 // DefaultCatalogPath 目录库默认位置：运行期状态一律落 local_data/database。
 const DefaultCatalogPath = "local_data/database/kv_catalog.db"
 
@@ -106,16 +111,19 @@ type Options struct {
 	Policy Policy
 	// Interval 轮询周期；0 取 DefaultInterval。
 	Interval time.Duration
+	// ReconcileInterval 全量水位对账周期；0 取 DefaultReconcileInterval。
+	ReconcileInterval time.Duration
 	// Logf 诊断日志；nil 时静默。
 	Logf func(format string, args ...any)
 }
 
 // Manager 目录与观测的持有者。
 type Manager struct {
-	obs      Observer
-	db       *sql.DB
-	interval time.Duration
-	logf     func(string, ...any)
+	obs               Observer
+	db                *sql.DB
+	interval          time.Duration
+	reconcileInterval time.Duration
+	logf              func(string, ...any)
 
 	stop     chan struct{}
 	done     chan struct{}
@@ -124,6 +132,9 @@ type Manager struct {
 	mu      sync.Mutex
 	last    Stats
 	hasLast bool
+	// invKey 是最近一次成功写入目录的水位清单快照；与本次一致时跳过一次写事务。
+	invKey   string
+	invReady bool
 }
 
 // Start 打开目录库、下发策略、完成首次对账并开始轮询。
@@ -137,6 +148,9 @@ func Start(obs Observer, opt Options) (*Manager, error) {
 	if opt.Interval <= 0 {
 		opt.Interval = DefaultInterval
 	}
+	if opt.ReconcileInterval <= 0 {
+		opt.ReconcileInterval = DefaultReconcileInterval
+	}
 	if opt.Policy.RAMMiB == 0 && opt.Policy.SSDMiB == 0 {
 		opt.Policy = DefaultPolicy()
 	}
@@ -149,12 +163,13 @@ func Start(obs Observer, opt Options) (*Manager, error) {
 		return nil, err
 	}
 	m := &Manager{
-		obs:      obs,
-		db:       db,
-		interval: opt.Interval,
-		logf:     opt.Logf,
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
+		obs:               obs,
+		db:                db,
+		interval:          opt.Interval,
+		reconcileInterval: opt.ReconcileInterval,
+		logf:              opt.Logf,
+		stop:              make(chan struct{}),
+		done:              make(chan struct{}),
 	}
 	if obs != nil {
 		if policyJSON, err := opt.Policy.JSON(); err == nil {
@@ -219,22 +234,41 @@ func (m *Manager) loop() {
 	defer close(m.done)
 	ticker := time.NewTicker(m.interval)
 	defer ticker.Stop()
+	// Start 已完成首次对账，下一次全量对账在一个对账周期后。
+	nextReconcile := time.Now().Add(m.reconcileInterval)
 	for {
 		select {
 		case <-m.stop:
-			// 收尾再记一次：把握手期间的最后一波存取写进流水。
-			_ = m.collect()
+			// 收尾再做一次完整采集：把握手期间的最后一波存取写进流水与水位。
+			if err := m.collect(); err != nil {
+				m.warnf("KV 观测收尾采集失败: %v", err)
+			}
 			return
 		case <-ticker.C:
-			if err := m.collect(); err != nil {
+			if err := m.collectStats(); err != nil {
 				m.warnf("KV 观测采集失败: %v", err)
+			}
+			if now := time.Now(); !now.Before(nextReconcile) {
+				if err := m.reconcile(); err != nil {
+					m.warnf("KV 目录对账失败: %v", err)
+				}
+				nextReconcile = now.Add(m.reconcileInterval)
 			}
 		}
 	}
 }
 
-// collect 取一次计数与水位：增量写事件、覆盖水位。
+// collect 取一次完整观测：增量写事件并覆盖水位（启动收尾与测试使用）。
 func (m *Manager) collect() error {
+	if err := m.collectStats(); err != nil {
+		return err
+	}
+	return m.reconcile()
+}
+
+// collectStats 取一次汇总计数，把累计计数折算成增量写进流水。
+// 逐模型水位清单体积更大，由 loop 按 ReconcileInterval 单独触发 reconcile。
+func (m *Manager) collectStats() error {
 	if m.obs == nil {
 		return nil
 	}
@@ -247,7 +281,7 @@ func (m *Manager) collect() error {
 			return err
 		}
 	}
-	return m.reconcile()
+	return nil
 }
 
 // baseline 建立计数基线（不产生事件）。
@@ -324,7 +358,24 @@ func (m *Manager) reconcile() error {
 			DiskBytes:   item.DiskBytes,
 		})
 	}
-	return upsertModels(m.db, rows, time.Now())
+	keyRaw, err := json.Marshal(rows)
+	if err != nil {
+		return err
+	}
+	key := string(keyRaw)
+	m.mu.Lock()
+	unchanged := m.invReady && m.invKey == key
+	m.mu.Unlock()
+	if unchanged {
+		return nil
+	}
+	if err := upsertModels(m.db, rows, time.Now()); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.invKey, m.invReady = key, true
+	m.mu.Unlock()
+	return nil
 }
 
 func (m *Manager) warnf(format string, args ...any) {

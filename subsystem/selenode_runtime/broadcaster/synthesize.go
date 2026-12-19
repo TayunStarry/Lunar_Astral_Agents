@@ -151,7 +151,7 @@ func synthesizeOnce(ctx context.Context, engine string, req TTSRequest) (map[str
 		}
 	}()
 	start := time.Now()
-	payload, status := synthesizeWithEngine(ctx, engine, req)
+	payload, status := synthSpeech(engine, req)
 	setSlot(engine, int32(stateReady))
 	return payload, status, time.Since(start).Milliseconds()
 }
@@ -181,11 +181,6 @@ func SynthesizeBase64(req TTSRequest) (string, error) {
 	return audio, nil
 }
 
-// synthesizeWithEngine 引擎分发（槽位已对齐、slotLockCh 持有中调用）
-func synthesizeWithEngine(ctx context.Context, engine string, req TTSRequest) (map[string]any, int) {
-	return synthSpeech(ctx, engine, req)
-}
-
 // errPayload 统一错误响应载荷
 func errPayload(msg string) map[string]any {
 	return map[string]any{"success": false, "error": msg}
@@ -204,7 +199,7 @@ func ptrOr[T any](req *T, def T) T {
 // 效果默认值跟着模型条目走（本次引擎对应的语音用途解析出的模型：voice_cloning / voice_design /
 // voice_fallback）：语言、音色关键词、
 // 参考音频转写、种子与后处理开关都按本次引擎解析到的模型取值，请求里显式给出的优先。
-func synthSpeech(ctx context.Context, engine string, req TTSRequest) (map[string]any, int) {
+func synthSpeech(engine string, req TTSRequest) (map[string]any, int) {
 	// QwenDesign 不使用参考音频；其余引擎缺省使用内嵌模板音色。
 	refAudio := req.resolvedRefAudio
 	if engine != EngineQwenDesign && len(refAudio) == 0 {

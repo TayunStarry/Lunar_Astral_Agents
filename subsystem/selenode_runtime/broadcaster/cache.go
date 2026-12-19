@@ -12,8 +12,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-
-	"LunarSubsystem/SelenodeRuntime/host"
 )
 
 // newSynthCache 创建合成缓存实例
@@ -81,30 +79,19 @@ func referenceFingerprint(req TTSRequest) string {
 
 // Get 查询缓存；命中时把条目移到 LRU 头部
 func (c *SynthCache) Get(key string) (string, bool) {
-	c.mu.RLock()
+	c.mu.Lock()
 	entry, exists := c.items[key]
-	c.mu.RUnlock()
 	if !exists {
+		c.mu.Unlock()
 		c.misses.Add(1)
-		host.SubInfo(logModule, logModuleCache, "未命中: key=%s", truncateCacheKey(key))
 		return "", false
 	}
-
-	c.mu.Lock()
-	// 锁升级期间条目可能已被淘汰，需要二次确认
-	entry, exists = c.items[key]
-	if exists {
-		c.lruList.MoveToFront(entry.element)
-		c.mu.Unlock()
-		c.hits.Add(1)
-		host.SubInfo(logModule, logModuleCache, "命中: key=%s", truncateCacheKey(key))
-		return entry.audio, true
-	}
+	c.lruList.MoveToFront(entry.element)
+	audio := entry.audio
 	c.mu.Unlock()
 
-	c.misses.Add(1)
-	host.SubInfo(logModule, logModuleCache, "未命中(竞争淘汰): key=%s", truncateCacheKey(key))
-	return "", false
+	c.hits.Add(1)
+	return audio, true
 }
 
 // Set 写入缓存；按键已存在则更新并移到头部，容量满时淘汰最久未用条目
@@ -115,7 +102,6 @@ func (c *SynthCache) Set(key, audio string) {
 	if entry, exists := c.items[key]; exists {
 		entry.audio = audio
 		c.lruList.MoveToFront(entry.element)
-		host.SubInfo(logModule, logModuleCache, "更新: key=%s, 条目数=%d", truncateCacheKey(key), c.lruList.Len())
 		return
 	}
 	for c.lruList.Len() >= c.capacity {
@@ -124,7 +110,6 @@ func (c *SynthCache) Set(key, audio string) {
 	entry := &synthCacheEntry{key: key, audio: audio}
 	entry.element = c.lruList.PushFront(entry)
 	c.items[key] = entry
-	host.SubInfo(logModule, logModuleCache, "写入: key=%s, 条目数=%d", truncateCacheKey(key), c.lruList.Len())
 }
 
 // evictLRU 淘汰链表尾部条目（调用前需持有写锁）
@@ -139,7 +124,6 @@ func (c *SynthCache) evictLRU() {
 	}
 	c.lruList.Remove(element)
 	c.evictions.Add(1)
-	host.SubInfo(logModule, logModuleCache, "LRU 淘汰: key=%s, 条目数=%d", truncateCacheKey(entry.key), c.lruList.Len())
 }
 
 // GetOrCreateInflight 获取或创建单飞调用；返回 (调用, 是否已存在)
@@ -194,12 +178,4 @@ func (c *SynthCache) Stats() map[string]int64 {
 		"evictions": c.evictions.Load(),
 		"size":      int64(c.lruList.Len()),
 	}
-}
-
-// truncateCacheKey 截断缓存键用于日志展示
-func truncateCacheKey(key string) string {
-	if len(key) > 16 {
-		return key[:16]
-	}
-	return key
 }

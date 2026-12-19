@@ -39,21 +39,30 @@ func EmotionInstructForMood(mood string) string {
 }
 
 // StripEmotionTags 移除文本中的内联情感标签标记。
+// 单遍扫描并直接用 Builder 拼接，避免每删一个标签就整段重新转小写。
 func StripEmotionTags(text string) string {
 	if text == "" || !strings.Contains(text, "[") {
 		return text
 	}
-	lower := strings.ToLower(text)
-	for _, tag := range emotionTags {
-		marker := "[" + tag + "]"
-		for {
-			idx := strings.Index(lower, marker)
-			if idx < 0 {
-				break
+	var b strings.Builder
+	b.Grow(len(text))
+	for i := 0; i < len(text); {
+		if text[i] == '[' {
+			matched := 0
+			for _, tag := range emotionTags {
+				n := len(tag) + 2
+				if i+n <= len(text) && text[i+n-1] == ']' && strings.EqualFold(text[i+1:i+n-1], tag) {
+					matched = n
+					break
+				}
 			}
-			text = text[:idx] + text[idx+len(marker):]
-			lower = strings.ToLower(text)
+			if matched > 0 {
+				i += matched
+				continue
+			}
 		}
+		b.WriteByte(text[i])
+		i++
 	}
-	return strings.TrimSpace(text)
+	return strings.TrimSpace(b.String())
 }
