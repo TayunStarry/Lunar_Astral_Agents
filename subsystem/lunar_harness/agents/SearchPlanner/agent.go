@@ -5,6 +5,7 @@ package SearchPlanner
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -15,11 +16,19 @@ import (
 
 // Plan 调用规划模型产出结构化决策；调用或工具参数失败时返回检索管线兜底决策。
 // 返回值中的 error 表示模型/工具失败（调用方据此记日志），决策本身仍可用。
-func Plan(ctx context.Context, instruction, model string) (decision Decision, err error) {
+func Plan(ctx context.Context, instruction string) (decision Decision, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	fallback := Decision{Pipeline: PipelineSearch, Query: instruction}
+
+	// 先验路由工具优先：规则/轻量模型完成天气与网页检索判定，无需卸载主模型。
+	if agentbase.NativePriorInvokeEnabled() {
+		if decision, ok := priorPlan(ctx, instruction); ok {
+			recordLastPlan(instruction, decision)
+			return decision, nil
+		}
+	}
 
 	system := loadPrompt(promptName)
 	if system == "" {
@@ -29,7 +38,7 @@ func Plan(ctx context.Context, instruction, model string) (decision Decision, er
 	reply, callErr := chat(ctx, []chatMessage{
 		{Role: "system", Content: system},
 		{Role: "user", Content: instruction},
-	}, model)
+	})
 	if callErr != nil {
 		return fallback, fmt.Errorf("路由模型调用失败，按检索管线处理: %w", callErr)
 	}
@@ -49,25 +58,76 @@ func Plan(ctx context.Context, instruction, model string) (decision Decision, er
 	return decision, nil
 }
 
-// chat 规划模型的单次工具调用：已在链路侧持有模型切换租约，故以 HoldLease 调用。
-func chat(ctx context.Context, messages []chatMessage, model string) (agentbase.Reply, error) {
+// priorPlan 通过先验路由工具判定搜索管线；输出不可用/非法时返回 false 交由模型规划兜底。
+func priorPlan(ctx context.Context, instruction string) (Decision, bool) {
+	payload, err := json.Marshal(map[string]any{
+		"task":  "search_route",
+		"input": map[string]any{"text": instruction},
+		"params": map[string]any{
+			"instruction": instruction,
+			// 规则高置信度直接返回；弱关键词再让 model 复核。
+			"use_model": true,
+		},
+	})
+	if err != nil {
+		return Decision{}, false
+	}
+	raw, err := agentbase.PriorInvoke(ctx, string(payload))
+	if err != nil {
+		logger.SubWarn("CrystalAstral", "SearchPlanner", "先验路由工具判定失败，回落模型规划: %v", err)
+		return Decision{}, false
+	}
+	var out struct {
+		Result struct {
+			Pipeline   string  `json:"pipeline"`
+			Query      string  `json:"query"`
+			City       string  `json:"city"`
+			Confidence float64 `json:"confidence"`
+			Source     string  `json:"source"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		logger.SubWarn("CrystalAstral", "SearchPlanner", "先验路由响应解析失败，回落模型规划: %v", err)
+		return Decision{}, false
+	}
+	pipeline := strings.ToLower(strings.TrimSpace(out.Result.Pipeline))
+	if !knownPipeline(pipeline) {
+		return Decision{}, false
+	}
+	// 把握不足时与模型规划保持同一语义：回落联网检索。
+	conf := out.Result.Confidence
+	if conf <= 0 || conf > 1 {
+		conf = 0.8
+	}
+	if conf < routeConfidenceMin {
+		pipeline = PipelineSearch
+	}
+	query := strings.TrimSpace(out.Result.Query)
+	if query == "" {
+		query = instruction
+	}
+	decision := Decision{Pipeline: pipeline, Query: query, Confidence: &conf}
+	if city := strings.TrimSpace(out.Result.City); city != "" {
+		decision.Args = map[string]any{"city": city}
+	}
+	return decision, true
+}
+
+// chat 规划模型单次工具调用：回落主模型，默认请求模型名由引擎解析。
+func chat(ctx context.Context, messages []chatMessage) (agentbase.Reply, error) {
 	req := agentbase.StreamRequest{
 		Agent:       AgentID,
 		Role:        modelRole,
 		Messages:    messages,
-		Model:       model,
 		Tools:       []agentbase.ToolDefinition{decisionTool()},
 		ToolChoice:  "required",
 		ReportTools: true,
-		HoldLease:   true,
 		Timeout:     120 * time.Second,
 	}
-	if strings.TrimSpace(model) != "" {
-		temperature, topP, repeatPenalty := 0.2, 0.9, 1.05
-		req.Temperature = &temperature
-		req.TopP = &topP
-		req.RepeatPenalty = &repeatPenalty
-	}
+	temperature, topP, repeatPenalty := 0.2, 0.9, 1.05
+	req.Temperature = &temperature
+	req.TopP = &topP
+	req.RepeatPenalty = &repeatPenalty
 	reply, err := agentbase.StreamWithRetry(ctx, req, agentbase.RetryOptions{
 		MaxAttempts: loopRetries + 1,
 		RetryLoop:   true,

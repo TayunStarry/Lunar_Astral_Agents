@@ -2,14 +2,12 @@ package Search
 
 // search.go 联网检索入口：规划 → 抓取 → 摘要 三段式调度。
 //
-//	步骤 0：卸载主多模态模型 → 加载搜索模型（本包持有模型切换租约）
-//	步骤 1：调度「搜索者-规划」产出结构化决策（模型调用 1/2）；命中天气直连则直接返回
+//	步骤 1：搜索规划优先走 CPU 先验路由工具，失败时回落常驻主模型
 //	步骤 2：调度网页抓取执行体 WebCrawler 完成引擎降级、详情页采集（不发起模型调用）
-//	步骤 3：调度「搜索者-摘要」把全部正文一次提取为针对性摘要（模型调用 2/2）
+//	步骤 3：优先用工具模型提取式摘要，失败时回落主模型生成摘要
 //	步骤 4：摘要即最终输出；仅失败时走确定性兜底
-//	步骤 5：卸载搜索模型（主模型交给 router 按需重载），返回最终输出
 //
-// 本包只做调度、上下文管理与循环控制，不内嵌任何模型调用实例。
+// 全链路不卸载主模型；工具模型占用独立 CPU 槽位。本包只做调度、上下文管理与循环控制。
 
 import (
 	"context"
@@ -42,10 +40,8 @@ func Run(instruction string) (out string, err error) {
 	defer cancel()
 	logger.Info("CrystalAstral", "Web-Search 网络搜索开始: %s", textutil.TruncateRunes(instruction, 512))
 
-	// 步骤 0 + 1：模型切换后调度规划智能体；决策失败时按其兜底决策继续（行为等价）
-	model, unloadSearchModel := prepareSearchModel(cfg)
-	defer unloadSearchModel()
-	decision, planErr := SearchPlanner.Plan(runCtx, instruction, model)
+	// 步骤 1：调度规划智能体；先验路由优先，缺失时回落常驻主模型
+	decision, planErr := SearchPlanner.Plan(runCtx, instruction)
 	if planErr != nil {
 		logger.SubWarn("CrystalAstral", "WebSearch", "%v", planErr)
 	}
@@ -78,7 +74,7 @@ func Run(instruction string) (out string, err error) {
 	logger.Info("CrystalAstral", "Web-Search 使用引擎 [%s]: %d 条结果", crawl.Engine, len(crawl.Extract.Results))
 
 	// 步骤 3：调度摘要智能体（以原始指令为准绳剔除噪音）
-	digest, digestErr := SearchSummarizer.Digest(runCtx, instruction, query, buildSources(crawl), model)
+	digest, digestErr := SearchSummarizer.Digest(runCtx, instruction, query, buildSources(crawl))
 	if digestErr != nil {
 		logger.SubWarn("CrystalAstral", "WebSearch", "摘要提取失败，输出将走确定性兜底: %v", digestErr)
 	}
@@ -98,7 +94,7 @@ func Run(instruction string) (out string, err error) {
 	report := composeReport(in)
 	recordLastSearch(query, crawl.Engine, report, len(crawl.Pages), started)
 
-	// 步骤 5：返回前由 defer 卸载搜索模型，随后把最终输出交给月华
+	// 步骤 5：返回最终输出
 	logger.Info("CrystalAstral", "Web-Search 网络搜索完成: 引擎=%s, 检索词=%s, 页面=%d/%d, 中断=%v, 耗时=%s",
 		crawl.Engine, query, len(crawl.Pages), n, crawl.Interrupted, time.Since(started).Truncate(time.Second))
 	return report, nil

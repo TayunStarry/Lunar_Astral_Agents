@@ -5,6 +5,7 @@ package SearchSummarizer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -14,12 +15,21 @@ import (
 )
 
 // Digest 统一摘要入口：instruction 是原始指令，作为噪音剔除的准绳。
-func Digest(ctx context.Context, instruction, query string, sources []Source, model string) (out string, err error) {
+func Digest(ctx context.Context, instruction, query string, sources []Source) (out string, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if len(sources) == 0 {
 		return "", fmt.Errorf("无可摘要的页面正文")
+	}
+
+	// 先验路由工具优先：人格自动发起搜索时速度优先，默认走嵌入向量提取式摘要
+	// （不卸载主模型、不调用生成长链）；工具不可用/失败才回落下面的生成式摘要。
+	if agentbase.NativePriorInvokeEnabled() {
+		if out, ok := priorDigest(ctx, instruction, query, sources); ok {
+			recordLastDigest(query, out)
+			return out, nil
+		}
 	}
 
 	system, userTemplate := loadPromptPair(promptName)
@@ -30,7 +40,7 @@ func Digest(ctx context.Context, instruction, query string, sources []Source, mo
 	text, err := chat(ctx, []chatMessage{
 		{Role: "system", Content: system},
 		{Role: "user", Content: user},
-	}, model)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -45,22 +55,80 @@ func Digest(ctx context.Context, instruction, query string, sources []Source, mo
 	return out, nil
 }
 
-// chat 摘要模型的单次调用：已在链路侧持有模型切换租约，故以 HoldLease 调用。
-func chat(ctx context.Context, messages []chatMessage, model string) (string, error) {
+// priorDigest 通过先验路由工具做搜索摘要（origin=persona → 提取式，速度优先）。
+// 返回 false 表示工具不可用或结果为空，由调用方回落原有生成式摘要。
+func priorDigest(ctx context.Context, instruction, query string, sources []Source) (string, bool) {
+	docs := make([]string, 0, len(sources))
+	for _, src := range sources {
+		var b strings.Builder
+		if title := strings.TrimSpace(src.Title); title != "" {
+			b.WriteString(title)
+			b.WriteString("\n")
+		}
+		if text := strings.TrimSpace(src.Text); text != "" {
+			b.WriteString(text)
+		}
+		if b.Len() > 0 {
+			docs = append(docs, b.String())
+		}
+	}
+	if len(docs) == 0 {
+		return "", false
+	}
+	payload, err := json.Marshal(map[string]any{
+		"task": "search_digest",
+		"input": map[string]any{
+			"texts":  docs,
+			"prompt": query,
+		},
+		"params": map[string]any{
+			"query":       query,
+			"instruction": instruction,
+			"strategy":    "auto",
+			"origin":      "persona",
+		},
+	})
+	if err != nil {
+		return "", false
+	}
+	raw, err := agentbase.PriorInvoke(ctx, string(payload))
+	if err != nil {
+		logger.SubWarn("CrystalAstral", "SearchSummarizer", "先验路由摘要失败，回落生成式摘要: %v", err)
+		return "", false
+	}
+	var out struct {
+		Result struct {
+			Strategy string `json:"strategy"`
+			Text     string `json:"text"`
+			Fallback bool   `json:"fallback"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		logger.SubWarn("CrystalAstral", "SearchSummarizer", "先验路由摘要响应解析失败，回落生成式摘要: %v", err)
+		return "", false
+	}
+	text := strings.TrimSpace(out.Result.Text)
+	if text == "" {
+		return "", false
+	}
+	if isNoRelevanceDigest(text) {
+		return pageContentDigest(sources), true
+	}
+	return text, true
+}
+
+// chat 摘要模型单次调用：回落主模型，不覆盖模型名。
+func chat(ctx context.Context, messages []chatMessage) (string, error) {
 	req := agentbase.StreamRequest{
-		Agent:     AgentID,
-		Role:      modelRole,
-		Messages:  messages,
-		Model:     model,
-		HoldLease: true,
-		Timeout:   120 * time.Second,
+		Agent:    AgentID,
+		Role:     modelRole,
+		Messages: messages,
+		Timeout:  120 * time.Second,
 	}
-	if strings.TrimSpace(model) != "" {
-		temperature, topP, repeatPenalty := 0.2, 0.9, 1.05
-		req.Temperature = &temperature
-		req.TopP = &topP
-		req.RepeatPenalty = &repeatPenalty
-	}
+	temperature, topP, repeatPenalty := 0.2, 0.9, 1.05
+	req.Temperature = &temperature
+	req.TopP = &topP
+	req.RepeatPenalty = &repeatPenalty
 	reply, err := agentbase.StreamWithRetry(ctx, req, agentbase.RetryOptions{
 		MaxAttempts: loopRetries + 1,
 		RetryLoop:   true,

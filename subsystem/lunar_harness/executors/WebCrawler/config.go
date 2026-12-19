@@ -11,7 +11,6 @@ import "LunarSubsystem/LunarHarness/engine/config"
 // LoadConfig 汇总统一解析后的 web_search 配置，并收敛到搜索流程允许的取值范围。
 func LoadConfig() Config {
 	cfg := Config{
-		SearchModel:    config.WebSearchModel,
 		MaxPages:       config.WebSearchMaxPages,
 		MaxResults:     config.WebSearchMaxResults,
 		MaxRunSeconds:  config.WebSearchMaxRunSeconds,

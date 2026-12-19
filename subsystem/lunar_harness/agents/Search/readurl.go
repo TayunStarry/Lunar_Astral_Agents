@@ -2,9 +2,8 @@ package Search
 
 // readurl.go 指定页面读取（用户直接发来、还没有缓存摘要的网页地址）
 //
-// 与联网检索共用同一套模型生命周期：先卸载主多模态模型，改用搜索模型
-// 打开页面并提炼摘要，完成后卸载搜索模型（主模型由 router 在月华下一次
-// 请求时按需重载）。
+// 与联网检索共用同一套能力：先验路由工具优先，主模型全程常驻，
+// 不做模型卸载或切换。
 //
 // 提炼结果写入统一句柄库的 URL 主表（parse_text），
 // 资源目录据此给句柄直接返回「地址 + 标题 + 解析文本」，月华下次看到同一地址不再开页面。
@@ -48,10 +47,6 @@ func ReadURL(target, instruction string) (title, summary string, err error) {
 	defer cancel()
 	logger.Info("CrystalAstral", "Web-Search 打开指定页面: %s", textutil.TruncateRunes(target, 512))
 
-	// 模型生命周期与网络搜索一致：卸主模型 → 搜索模型提炼 → 收尾卸搜索模型
-	model, unloadSearchModel := prepareSearchModel(cfg)
-	defer unloadSearchModel()
-
 	cap, fetchErr := WebCrawler.FetchPage(target, budget, cfg, deadline)
 	if fetchErr != nil {
 		return "", "", fetchErr
@@ -63,7 +58,7 @@ func ReadURL(target, instruction string) (title, summary string, err error) {
 		Title: title,
 		URL:   cap.URL,
 		Text:  cap.Text,
-	}}, model)
+	}})
 	summary = strings.TrimSpace(summary)
 	if err != nil || summary == "" {
 		if err == nil {
