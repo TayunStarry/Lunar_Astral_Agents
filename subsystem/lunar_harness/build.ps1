@@ -9,7 +9,7 @@
 # 安卓版是独立子系统（subsystem\lunar_android），不随本脚本编译。
 #
 # 用法: .\build.ps1 [-Mode build|test] [-TargetOS windows|linux|darwin] [-TargetArch amd64|arm64]
-#                   [-WithEngine] [-SkipEngine] [-Version YY.MMDD.HHmm]
+#                   [-WithEngine] [-CleanEngine] [-SkipEngine] [-Version YY.MMDD.HHmm]
 
 param(
     [ValidateSet("build", "test")]
@@ -21,8 +21,11 @@ param(
     [ValidateSet("amd64", "arm64")]
     [string]$TargetArch = "amd64",
 
-    # 强制重建统一推理引擎的全部原生库（推理内核、主库、ORT 侧车）
+    # 强制走统一推理引擎原生库构建（增量编译，不复用产物跳过判断）
     [switch]$WithEngine,
+
+    # 与 -WithEngine 合用：清空内核 / 主库 / FFmpeg 的构建目录后全量重建
+    [switch]$CleanEngine,
 
     # 跳过统一推理引擎原生库构建
     [switch]$SkipEngine,
@@ -87,10 +90,14 @@ function Stop-RunningCore {
 
 # ---------- 统一推理引擎原生库构建 ----------
 # 全部分支（文本 / 图像 / 语音 / 音乐 / 对齐 / 人声分离）收敛为单主库 selenode_runtime.dll。
-# -WithEngine 一次性重建，-SkipEngine 一次性跳过；runtime-native.ps1 产出主库并部署内核。
+# -WithEngine 强制走原生库构建（增量，不删构建树），-CleanEngine 与之一并清空构建目录全量重建；
+# -SkipEngine 一次性跳过；runtime-native.ps1 产出主库并部署内核。
 function Invoke-EngineBuild {
     if ($WithEngine -and $SkipEngine) {
         throw "-WithEngine 与 -SkipEngine 不能同时使用"
+    }
+    if ($CleanEngine -and $SkipEngine) {
+        throw "-CleanEngine 与 -SkipEngine 不能同时使用"
     }
     if ($SkipEngine) {
         Write-Info "已跳过统一推理引擎原生库构建 (-SkipEngine)"
@@ -121,7 +128,7 @@ function Invoke-EngineBuild {
         Write-Step "构建 $($component.Name)"
         # 用独立 powershell 进程执行：子脚本以 exit 返回退出码，避免污染当前脚本作用域
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '-Jobs', "$jobs")
-        if ($WithEngine) { $argList += '-Clean' }
+        if ($CleanEngine) { $argList += '-Clean' }
         & powershell.exe @argList
         if ($LASTEXITCODE -ne 0) {
             # 可选组件（如人声分离的 ORT 侧车）构建失败只让对应能力在运行期不可用，不阻断整体构建
