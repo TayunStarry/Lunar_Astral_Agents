@@ -50,7 +50,7 @@
 #include <thread>
 #include <vector>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// One expert evaluation.  `act` is SHARED and read-only across the whole batch - that sharing is the point
 /// of `s2_expert_vnni_q` and it is what saves 480 redundant activation conversions per token.
@@ -109,7 +109,7 @@ PoolPlanInput pool_plan_input(const CpuTopology& topo);
 double container_cpu_quota();
 
 /// Which core the host thread - the layer loop that spins on the GPU's flags - takes when `skip_first` reserves one
-/// (--host-core first|last|sibling, STRATA_HOST_CORE).  `First` is the layout the pool has always used.  `Last`
+/// (--host-core first|last|sibling, SNK_HOST_CORE).  `First` is the layout the pool has always used.  `Last`
 /// (eddoursul's fork, F12) puts the host on the last physical core and lets the workers have the first: Windows sends
 /// a GPU's interrupts to one logical processor, usually the first, and every copy that lands raises one (~13 us in the
 /// ISR and a DPC), which delays a spinning host there.  The placement changes no result, only where threads run.  A
@@ -121,7 +121,7 @@ enum class HostCore { First, Last, Sibling };
 void set_host_core(HostCore where);
 HostCore host_core_setting();
 
-/// `--pool-cores LIST` / STRATA_POOL_CORES / the config's "pool_cores" (experimental, off by default): pin the pool's
+/// `--pool-cores LIST` / SNK_POOL_CORES / the config's "pool_cores" (experimental, off by default): pin the pool's
 /// workers to exactly these logical processors, in this order, instead of one per physical core.  An empty list (the
 /// default) leaves the placement as it has always been.  Set before the pool is built.  Processors the process may not
 /// run on are left out with a warning; SMT siblings of one core and the host's processor are kept with a warning (a
@@ -174,12 +174,12 @@ struct ThreadAffinity {
 ThreadAffinity pin_current_thread(int core);
 void restore_thread_affinity(const ThreadAffinity& previous);
 
-/// STRATA_NUMA_SPLIT's decision for a pool (see `ExpertPool`'s NodeSync).  `1` splits on the real NUMA nodes of
+/// SNK_NUMA_SPLIT's decision for a pool (see `ExpertPool`'s NodeSync).  `1` splits on the real NUMA nodes of
 /// the pinned threads (Linux, exactly 2 nodes); `test` splits by thread index (thread j -> slice j % 2) with no real
 /// node, for the parity test.
 struct NumaSplitPlan {
     bool on = false;                  ///< split enabled
-    bool test = false;                ///< STRATA_NUMA_SPLIT=test: no real nodes, never places memory
+    bool test = false;                ///< SNK_NUMA_SPLIT=test: no real nodes, never places memory
     int nodes[2] = {-1, -1};          ///< real node id of slice 0 and 1 (ascending); -1 in test mode
     std::vector<int> cores[2];        ///< the cores the pool pinned for each slice (workers + host)
     std::string why;                  ///< reason when off ("" when on, or when the env var is unset)
@@ -225,7 +225,7 @@ public:
     std::string placement_line() const;
     int plan_cores() const { return plan_cores_; }
     int plan_logical() const { return plan_logical_; }
-    /// STRATA_NUMA_SPLIT: 2 when the native row phases are split per NUMA node, 0 when off.
+    /// SNK_NUMA_SPLIT: 2 when the native row phases are split per NUMA node, 0 when off.
     int numa_slices() const { return numa_n_; }
     /// Accumulated drain time of slice `s` over the mode-5/6 phases, ms: publish to the slice's last `done`.
     double numa_slice_ms(int s) const { return s >= 0 && s < numa_n_ ? slice_ms_[s] : 0.0; }
@@ -234,7 +234,7 @@ public:
     bool host_works() const { return host_works_; }
 
     bool is_hybrid() const { return topo_.is_hybrid; }
-    /// The CPUs worker i is pinned to, in worker order (STRATA_NUMA_SPLIT reorders them: interleave_packages).
+    /// The CPUs worker i is pinned to, in worker order (SNK_NUMA_SPLIT reorders them: interleave_packages).
     const std::vector<int>& worker_cores() const { return topo_.worker_cores; }
     int p_cores() const { return topo_.p_cores; }
     int p_threads() const { return topo_.p_threads; }
@@ -258,9 +258,9 @@ public:
     void run_split_multi_native(const NativeFmt& f, ExpertJobMulti* jobs, int n,
                                 NativeArithmetic arithmetic = NativeArithmetic::Default);
     static constexpr int kMaxSplitMulti = 96;
-    /// STRATA_L3_PF / STRATA_POOL_STATIC (opt-in): the native row phases (modes 5/6) give worker j the rows
+    /// SNK_L3_PF / SNK_POOL_STATIC (opt-in): the native row phases (modes 5/6) give worker j the rows
     /// [per*j/n, per*(j+1)/n) of every expert of the phase and the host none, so the rows a worker computes are the
-    /// rows `prefetch_next` had that same worker read.  They take the two-phase batch, not STRATA_POOL_DEP's one batch.
+    /// rows `prefetch_next` had that same worker read.  They take the two-phase batch, not SNK_POOL_DEP's one batch.
     /// Not with the NUMA split.
     void set_static_slices(bool on) { static_slices_ = on && numa_n_ == 0 && n_ > 1; }
     bool static_slices() const { return static_slices_; }
@@ -307,7 +307,7 @@ public:
     /// doing nothing" (7 of the 5700X's 16 threads).  Between requests the workers block on `sleep_cv_`.  NOT only
     /// between requests: with most experts in VRAM (a 24 GB card) many layers have no CPU work, so the workers
     /// also sleep mid-request - which the claim protocol above must survive (issue #29).
-    /// `STRATA_POOL_SPIN_US` overrides it (a test knob: a short spin makes the workers sleep constantly).
+    /// `SNK_POOL_SPIN_US` overrides it (a test knob: a short spin makes the workers sleep constantly).
     static constexpr std::chrono::milliseconds kSpinBeforeSleep{20};
     /// A pool wait that sees no completion for this long is a bug; the engine stops with a message instead of
     /// spinning forever, and the server starts it again (issue #29).
@@ -417,7 +417,7 @@ private:
     const NativeFmt* nfmt_ = nullptr;
     NativeArithmetic narithmetic_ = NativeArithmetic::Default;
     std::vector<SplitBufMulti> split_multi_;
-    // STRATA_NUMA_SPLIT=1 (opt-in, Linux, exactly 2 nodes): in the native row phases (modes 5/6) every expert's rows
+    // SNK_NUMA_SPLIT=1 (opt-in, Linux, exactly 2 nodes): in the native row phases (modes 5/6) every expert's rows
     // are cut into one slice per NUMA node (slice k = rows [per*k/2, per*(k+1)/2) of the gate/up or down matrix, the
     // part the resident complement places on node k in step B), and each node's threads claim and count on their own
     // slice's counters; in every mode they park on their own `parked`.  Off (`numa_n_ == 0`, the decision is final in
@@ -450,7 +450,7 @@ private:
     std::vector<int> slice_threads_;  // threads draining each slice (the host counted in its own)
     int64_t pub_ns_ = 0;              // the current mode-5/6 phase's publish time (host only)
     double slice_ms_[2] = {0.0, 0.0}; // accumulated per-slice drain time (host only)
-    // BW-G, BW-11 option B (STRATA_POOL_DEP, on by default since 0.1.63, =0 turns it off): a native layer call as ONE batch (mode 7) instead of two phases with a barrier between them.  The batch's tasks are the experts' gate/up row
+    // BW-G, BW-11 option B (SNK_POOL_DEP, on by default since 0.1.63, =0 turns it off): a native layer call as ONE batch (mode 7) instead of two phases with a barrier between them.  The batch's tasks are the experts' gate/up row
     // ranges (expert-major), then the experts' down row ranges.  A down task waits only for its own expert's gate/up tasks (counted in gu_left), and the first thread that gets there quantizes that
     // expert's intermediate (native_quant_h, once: quant 0 -> 1 -> 2); so the workers that finish the gate/up rows early start on the experts that are ready instead of waiting for the slowest
     // task of the phase, and the host does not quantize between the phases.  Every row is computed by the same kernel from the same bytes: the outputs are the two-phase batch's bits.
@@ -461,10 +461,10 @@ private:
         std::atomic<int32_t> quant{0};
     };
     std::unique_ptr<DepExpert[]> dep_;   // kMaxSplitMulti
-    bool dep_on_ = true;                 // STRATA_POOL_DEP, read once in the constructor
+    bool dep_on_ = true;                 // SNK_POOL_DEP, read once in the constructor
     int dep_nb_ = 0, dep_k_gu_ = 1, dep_k_dn_ = 1;   // the current batch: experts, gate/up tasks per expert, down tasks per expert
     void dep_task(int i);
-    // Diagnostic (STRATA_DIAG_POOL=1, a measuring build only): where the time of run_split_multi_native goes.
+    // Diagnostic (SNK_DIAG_POOL=1, a measuring build only): where the time of run_split_multi_native goes.
     struct alignas(64) DiagW {
         std::atomic<int64_t> busy{0}, wake{0}, tasks{0};
     };
@@ -486,7 +486,7 @@ private:
     CpuTopology topo_;
 };
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

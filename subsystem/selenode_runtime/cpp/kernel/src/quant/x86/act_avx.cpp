@@ -10,7 +10,7 @@
 #error "act_avx.cpp is the AVX-only tier: compile it without AVX2, FMA and F16C"
 #endif
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace avx {
 
 #include "x86_helpers.inc"
@@ -30,4 +30,4 @@ const ActKernel kTable[] = {
 
 ActTable avx_act_table() noexcept { return {kTable, (int) (sizeof kTable / sizeof kTable[0])}; }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

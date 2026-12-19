@@ -31,7 +31,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 __device__ __forceinline__ float norm_warp_sum(float value) {
@@ -106,4 +106,4 @@ void native_gr_rms_norm_weighted_multi(const float* input, const float* gamma, f
         throw std::runtime_error(std::string("native GR RMSNorm launch: ") + cudaGetErrorString(error));
 }
 
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

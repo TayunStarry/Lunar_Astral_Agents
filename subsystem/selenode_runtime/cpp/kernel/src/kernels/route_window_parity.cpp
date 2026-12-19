@@ -39,8 +39,8 @@ int main() {
             ck(cudaMemcpy(dw, w.data(), w.size() * 2, cudaMemcpyHostToDevice), "up w");
             ck(cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice), "up x");
             for (int t = 0; t < T; ++t)
-                strata::kernels::bf16_gemv_fp32_mmvf(dx + (size_t) t * N, dw, dy1 + (size_t) t * n_out, N, n_out, nullptr);
-            strata::kernels::bf16_gemv_fp32_mmvf_cols(dx, dw, dyn, N, n_out, T, nullptr);
+                selenode::kernel::kernels::bf16_gemv_fp32_mmvf(dx + (size_t) t * N, dw, dy1 + (size_t) t * n_out, N, n_out, nullptr);
+            selenode::kernel::kernels::bf16_gemv_fp32_mmvf_cols(dx, dw, dyn, N, n_out, T, nullptr);
             ck(cudaDeviceSynchronize(), "sync");
             std::vector<float> y1((size_t) T * n_out), yn((size_t) T * n_out);
             ck(cudaMemcpy(y1.data(), dy1, y1.size() * 4, cudaMemcpyDeviceToHost), "down 1");
@@ -53,8 +53,8 @@ int main() {
                 ck(cudaMalloc(&i1, (size_t) T * K * 4), "i1"); ck(cudaMalloc(&in_, (size_t) T * K * 4), "in");
                 ck(cudaMalloc(&w1, (size_t) T * K * 4), "w1"); ck(cudaMalloc(&wn, (size_t) T * K * 4), "wn");
                 for (int t = 0; t < T; ++t)
-                    strata::kernels::router_top10(dy1 + (size_t) t * E, 1, E, K, i1 + t * K, w1 + t * K, nullptr);
-                strata::kernels::router_top10(dy1, T, E, K, in_, wn, nullptr);
+                    selenode::kernel::kernels::router_top10(dy1 + (size_t) t * E, 1, E, K, i1 + t * K, w1 + t * K, nullptr);
+                selenode::kernel::kernels::router_top10(dy1, T, E, K, in_, wn, nullptr);
                 ck(cudaDeviceSynchronize(), "sync top");
                 std::vector<int> a((size_t) T * K), b((size_t) T * K);
                 std::vector<float> fa((size_t) T * K), fb((size_t) T * K);

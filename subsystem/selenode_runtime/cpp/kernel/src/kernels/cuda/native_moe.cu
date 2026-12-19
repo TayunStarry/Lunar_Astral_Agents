@@ -30,12 +30,12 @@
 #include <limits>
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
-constexpr int KU = static_cast<int>(strata::core::kCompiledGeometry.n_expert_used);  // 1..16, checked below
+constexpr int KU = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_expert_used);  // 1..16, checked below
 static_assert(KU >= 1 && KU <= 16, "native_moe: top-k must be 1..16");
 std::atomic<bool> enabled{false};
-// GATED (S26 STRATA_LFUSE): `shared` is the shared expert's unscaled output and sg its raw gate logit per token;
+// GATED (S26 SNK_LFUSE): `shared` is the shared expert's unscaled output and sg its raw gate logit per token;
 // the row is scaled here as shared_expert_multi did (native_scalar_sigmoid_multi_kernel's expression, then one
 // rounded multiply = scale_rows_kernel's `out *= g`), then added as before
 template<bool ZADD = false, bool GATED = false>

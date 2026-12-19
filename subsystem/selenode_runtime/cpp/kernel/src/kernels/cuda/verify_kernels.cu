@@ -9,7 +9,7 @@
 #include "kernel/core/q4_opt.hpp"
 #include "kernel/core/emulate.hpp"
 #include "kernel/core/sm120_series.hpp"
-#define STRATA_Q81_FASTMATH_DIV 1   // #3948: the q8_1 stores divide as native_mmvq.cu (--use_fast_math) does, see q8_1_finite.hpp
+#define SNK_Q81_FASTMATH_DIV 1   // #3948: the q8_1 stores divide as native_mmvq.cu (--use_fast_math) does, see q8_1_finite.hpp
 #include "kernel/kernels/q8_1_finite.hpp"   // #606: q8_1_ds
 #include "kernel/kernels/window_start.hpp"  // KVA: the draft layer's window floor
 #include "kernel/kernels/dp4a.hpp"
@@ -29,11 +29,11 @@
 #include <utility>
 #include <vector>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int S = 128;          // GDN state size
-static_assert(S == strata::core::kCompiledGeometry.ssm_state_size, "verify_kernels is compiled for core/geometry.hpp");
+static_assert(S == selenode::kernel::core::kCompiledGeometry.ssm_state_size, "verify_kernels is compiled for core/geometry.hpp");
 constexpr int RG = 4;
 constexpr int RPG = S / RG;
 
@@ -112,7 +112,7 @@ __device__ __forceinline__ void gdn_ab_body(const int bx, const float* __restric
     float acc[MAX_T];
 #pragma unroll
     for (int t = 0; t < MAX_T; ++t) acc[t] = 0.0f;
-#ifdef STRATA_Q4_OPT   // qwen4-opt: the q4_lite width (2048, eight passes), the same FMAs in the same order as the loop below
+#ifdef SNK_Q4_OPT   // qwen4-opt: the q4_lite width (2048, eight passes), the same FMAs in the same order as the loop below
     if (fast != 0 && n == 2048) {
 #pragma unroll
         for (int jj = 0; jj < 8; ++jj) {
@@ -139,7 +139,7 @@ __device__ __forceinline__ void gdn_ab_body(const int bx, const float* __restric
     } else
 #endif
     if (fast != 0 && n == 2560) {
-        // BW-DENSE (STRATA_SMALL_UNR bit 1): the same ten passes (j = lane + 32 jj, all < n / 8 = 320) with a constant trip count, so the
+        // BW-DENSE (SNK_SMALL_UNR bit 1): the same ten passes (j = lane + 32 jj, all < n / 8 = 320) with a constant trip count, so the
         // compiler can issue the weight and activation loads of several passes before the first FMA chain; the same FMAs in the same
         // order (pass ascending, token inside): bitwise the loop below.
 #pragma unroll
@@ -211,7 +211,7 @@ __global__ void __launch_bounds__(64) gdn_ab_multi_kernel(const float* __restric
     gdn_ab_body<MAX_T, EXACT_T>(blockIdx.x, x, wa, wb, dt, ssm_a, gate, beta, n, h_v, T, fast);
 }
 
-// 143-amdk (STRATA_FUSE_CONVAB): the conv + L2 norm and the a/b projections in ONE launch.  They read different inputs (the qkv
+// 143-amdk (SNK_FUSE_CONVAB): the conv + L2 norm and the a/b projections in ONE launch.  They read different inputs (the qkv
 // projection and the layer input) and write different outputs, so they only share a node: blocks [0, conv) run the conv body,
 // the following blocks (token row 0 only) the a/b body, each exactly as its own kernel.
 template <int MAX_T, bool EXACT_T>
@@ -231,7 +231,7 @@ __global__ void __launch_bounds__(S) gdn_conv_ab_kernel(int conv_blocks, float* 
 
 // State-only commit kernel: each head's 128 independent state columns are split across 4 blocks of 32 columns
 // (48 * 4 = 192 blocks of 128 threads across all SMs, vs 48 blocks of 512 threads), with no sq/o/norm/z/y work.
-// DBG (STRATA_DBG_GDN=1, #937): a window count the launch never allowed (n_keep is read from device memory; n_max is the
+// DBG (SNK_DBG_GDN=1, #937): a window count the launch never allowed (n_keep is read from device memory; n_max is the
 // rows the window holds) is reported and the commit skipped, where the fault would be a memory-aperture violation
 __device__ __forceinline__ void gdn_step_commit_body(float* __restrict__ state, const float* __restrict__ hbuf, int C,
                                                      const float* __restrict__ gate, const float* __restrict__ beta,
@@ -298,7 +298,7 @@ __device__ __forceinline__ void gdn_step_commit_body(float* __restrict__ state, 
     const int col = blockIdx.y * 32 + col_local;
     const int rg = threadIdx.y;
     const int tid = rg * 32 + col_local;    // 0 .. 127
-    const int qh = STRATA_GDN_QH(head, h_k, h_v);
+    const int qh = SNK_GDN_QH(head, h_k, h_v);
     const int qk = S * h_k;
     float s[RPG];
     float* base = state + ((size_t) (rg * RPG) * h_v + head) * S + col;
@@ -325,7 +325,7 @@ __device__ __forceinline__ void gdn_step_commit_body(float* __restrict__ state, 
     for (int r = 0; r < RPG; ++r) base[r * row_stride] = s[r];
 }
 
-// S26 (STRATA_QFUSE=1): the q8_1 image of a 32-column block, written by the warp that holds those columns with
+// S26 (SNK_QFUSE=1): the q8_1 image of a 32-column block, written by the warp that holds those columns with
 // native_quantize_q8_1_kernel's quantizer (the same XOR-tree max and sum, d = amax / 127, roundf(x / d), ds = (d, sum)).
 struct GdnQ81 { half2 ds; int8_t qs[32]; };
 __device__ __forceinline__ void gdn_q8_1_store(GdnQ81* __restrict__ xq, size_t idx, float xi) {
@@ -373,7 +373,7 @@ __global__ void __launch_bounds__(S * RG) gdn_step_norm_multi_kernel(float* __re
     const int head = blockIdx.x;
     const int col = threadIdx.x;
     const int rg = threadIdx.y;
-    const int qh = STRATA_GDN_QH(head, h_k, h_v);
+    const int qh = SNK_GDN_QH(head, h_k, h_v);
     const int qk = S * h_k;             // q at [0, qk), k at [qk, 2qk), v at [2qk, ...)
     const int value_dim = S * h_v;
     const int n = ALL_OUT ? T : (n_keep ? *n_keep : T);
@@ -444,7 +444,7 @@ __global__ void __launch_bounds__(S * RG) gdn_step_norm_multi_kernel(float* __re
     }
 }
 
-// S25 (STRATA_GDN_SPLIT=1): the same recurrence with each head's 128 state columns over 4 blocks of 32 columns
+// S25 (SNK_GDN_SPLIT=1): the same recurrence with each head's 128 state columns over 4 blocks of 32 columns
 // (128 threads: the same (column, row group) threads, each with the same 32 state rows), so 4x the blocks of
 // gdn_step_norm_multi_kernel - which ran one 512-thread block per head (32 blocks) and read the 2 MB state of a layer
 // at ~60 GB/s. Every column's arithmetic is the original's; the output norm, which needs all 128 columns of a head,
@@ -470,7 +470,7 @@ __global__ void __launch_bounds__(GS_COLS * RG) gdn_step_split_kernel(float* __r
     const int col = c0 + lc;
     const int rg = threadIdx.y;
     const int tid = rg * GS_COLS + lc;
-    const int qh = STRATA_GDN_QH(head, h_k, h_v);
+    const int qh = SNK_GDN_QH(head, h_k, h_v);
     const int qk = S * h_k;
     const int value_dim = S * h_v;
     const int n = n_keep ? *n_keep : T;
@@ -531,7 +531,7 @@ __global__ void __launch_bounds__(GS_COLS * RG) gdn_state_replay_kernel(float* _
     const int col = c0 + lc;
     const int rg = threadIdx.y;
     const int tid = rg * GS_COLS + lc;
-    const int qh = STRATA_GDN_QH(head, h_k, h_v);
+    const int qh = SNK_GDN_QH(head, h_k, h_v);
     const int qk = S * h_k;
     const int n = n_keep ? *n_keep : T;
     float gv[MAXT], bv[MAXT], vv[MAXT];
@@ -876,7 +876,7 @@ void row_top_prob(const float* logits, int n_rows, int n_vocab, const int32_t* i
     check("row_top_prob");
 }
 
-#if !defined(STRATA_HIP_GFX906)   // wave32 kernels (CUDA and RDNA HIP; wave64 gfx906 keeps the one-block kernels)
+#if !defined(SNK_HIP_GFX906)   // wave32 kernels (CUDA and RDNA HIP; wave64 gfx906 keeps the one-block kernels)
 namespace {
 
 #if defined(__HIPCC__)
@@ -1107,11 +1107,11 @@ void or_u32_rows(uint32_t* dst, const uint32_t* src, int n, void* stream) {
 }
 
 bool multi_block_head_ops() {
-#if defined(STRATA_HIP_GFX906)
+#if defined(SNK_HIP_GFX906)
     return false;
 #else
     static const int env = [] {
-        const char* v = std::getenv("STRATA_MULTI_BLOCK_ARGMAX");
+        const char* v = std::getenv("SNK_MULTI_BLOCK_ARGMAX");
         return v != nullptr ? (std::atoi(v) != 0 ? 1 : 0) : -1;
     }();
     if (env == 0) return false;
@@ -1121,7 +1121,7 @@ bool multi_block_head_ops() {
     if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return false;
     if (arch[dev] == 0) {
         cudaDeviceProp p{};
-        arch[dev] = (cudaGetDeviceProperties(&p, dev) == cudaSuccess && strata::kernels::gfx_arch_is_gfx12(p.gcnArchName)) ? 1 : 2;
+        arch[dev] = (cudaGetDeviceProperties(&p, dev) == cudaSuccess && selenode::kernel::kernels::gfx_arch_is_gfx12(p.gcnArchName)) ? 1 : 2;
     }
     return arch[dev] == 1;
 #else
@@ -1131,11 +1131,11 @@ bool multi_block_head_ops() {
 }
 
 bool argmax_rows_wanted() {
-#if defined(STRATA_HIP_GFX906)
+#if defined(SNK_HIP_GFX906)
     return false;
 #else
     static const int env = [] {
-        const char* v = std::getenv("STRATA_ARGMAX_ROWS");
+        const char* v = std::getenv("SNK_ARGMAX_ROWS");
         return v != nullptr ? (std::atoi(v) != 0 ? 1 : 0) : -1;
     }();
     if (env >= 0) return env != 0 && multi_block_head_ops();
@@ -1145,17 +1145,17 @@ bool argmax_rows_wanted() {
     if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) return false;
     if (arch[dev] == 0) {
         cudaDeviceProp p{};
-        arch[dev] = (cudaGetDeviceProperties(&p, dev) == cudaSuccess && strata::kernels::gfx_arch_is_gfx12(p.gcnArchName)) ? 1 : 2;
+        arch[dev] = (cudaGetDeviceProperties(&p, dev) == cudaSuccess && selenode::kernel::kernels::gfx_arch_is_gfx12(p.gcnArchName)) ? 1 : 2;
     }
     return arch[dev] == 1 && multi_block_head_ops();
 #else
-    // sm_80 to sm_89, and sm_7x with STRATA_ARGMAX_ROWS_SM70=1: sample_tokens' greedy pick there is the one-block kernel (sm_90+ has the cluster kernel)
+    // sm_80 to sm_89, and sm_7x with SNK_ARGMAX_ROWS_SM70=1: sample_tokens' greedy pick there is the one-block kernel (sm_90+ has the cluster kernel)
     static const bool want = [] {
         int dev = 0, major = 0;
         if (cudaGetDevice(&dev) != cudaSuccess || cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess)
             return false;
-        if (major == 7) {   // STRATA_ARGMAX_ROWS_SM70=1: opt-in on Volta (measured on sm_70 only)
-            const char* e = std::getenv("STRATA_ARGMAX_ROWS_SM70");
+        if (major == 7) {   // SNK_ARGMAX_ROWS_SM70=1: opt-in on Volta (measured on sm_70 only)
+            const char* e = std::getenv("SNK_ARGMAX_ROWS_SM70");
             return e != nullptr && std::atoi(e) != 0;
         }
         return major == 8;
@@ -1186,13 +1186,13 @@ void window_ids(int32_t* steps, int n, int window, int32_t* ids, int64_t ids_str
 
 namespace {
 // window_ids with a floor read from (mapped) memory when the kernel RUNS: the captured graph keeps the pointer, the
-// value changes between sessions.  A floor of 0 gives window_ids' selection exactly (strata::kernels::window_start).
+// value changes between sessions.  A floor of 0 gives window_ids' selection exactly (selenode::kernel::kernels::window_start).
 __global__ void window_ids_floor_kernel(int32_t* steps, int window, int32_t* ids, long long stride,
                                         const volatile int32_t* floor_cell) {
     const int q = blockIdx.y;
     int32_t* st = steps + q * 4;
     const int n_kv = st[1];
-    const int start = strata::kernels::window_start(n_kv, window, *floor_cell);
+    const int start = selenode::kernel::kernels::window_start(n_kv, window, *floor_cell);
     const int width = n_kv - start;
     for (int j = blockIdx.x * blockDim.x + threadIdx.x; j < width; j += gridDim.x * blockDim.x)
         ids[q * stride + j] = start + j;
@@ -1262,9 +1262,9 @@ bool gdn_commit_layers(float* state, int64_t state_stride, int64_t conv_off, con
                        int conv_channels, int h_k, int h_v, int n_max, int n_layers, const int32_t* n_keep, void* stream) {
     // the per-layer commit's kernel choice (gdn_step_norm_multi below): only its state-only kernel is batched here
     static const bool per_layer = [] {
-        const char* sp = std::getenv("STRATA_GDN_SPLIT");
-        const char* cs = std::getenv("STRATA_GDN_COMMIT_SPLIT");
-        const char* dbg = std::getenv("STRATA_DBG_GDN");
+        const char* sp = std::getenv("SNK_GDN_SPLIT");
+        const char* cs = std::getenv("SNK_GDN_COMMIT_SPLIT");
+        const char* dbg = std::getenv("SNK_DBG_GDN");
         return (sp && sp[0] == '1') || (cs && cs[0] == '0') || (dbg && dbg[0] == '1');
     }();
     // n_max: the window's rows (kVerifyLongT with --lookup-max-t; both kernels loop over the kept rows, no per-row arrays)
@@ -1281,10 +1281,10 @@ bool gdn_commit_layers(float* state, int64_t state_stride, int64_t conv_off, con
     return true;
 }
 
-// BW-DENSE STRATA_SMALL_UNR bit 1: see gdn_ab_body (bw_dense_defaults.hpp: on for a 12.0 card, else off; the variable wins)
+// BW-DENSE SNK_SMALL_UNR bit 1: see gdn_ab_body (bw_dense_defaults.hpp: on for a 12.0 card, else off; the variable wins)
 static int gdn_ab_fast() {
     static int per_dev[64];   // 0 unknown, else bit + 1
-    const char* e = std::getenv("STRATA_SMALL_UNR");
+    const char* e = std::getenv("SNK_SMALL_UNR");
     if (e != nullptr) return (std::atoi(e) >> 1) & 1;
 #if defined(__HIPCC__)
     return 0;
@@ -1296,7 +1296,7 @@ static int gdn_ab_fast() {
         const bool ok = cudaDeviceGetAttribute(&ma, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
                         cudaDeviceGetAttribute(&mi, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess;
         if (!ok) cudaGetLastError();
-        per_dev[dev] = 1 + (ok ? ((strata::small_unr_default(ma, mi) >> 1) & 1) : 0);
+        per_dev[dev] = 1 + (ok ? ((selenode::kernel::small_unr_default(ma, mi) >> 1) & 1) : 0);
     }
     return per_dev[dev] - 1;
 #endif
@@ -1349,10 +1349,10 @@ void gdn_step_norm_groups(const GdnGroups& groups, const float* h, int conv_chan
 void gdn_step_norm_multi(float* state, const float* h, int conv_channels, const float* gate, const float* beta,
                          const float* z, const float* gamma, float eps, float* y, int h_k, int h_v, int n_tok,
                          const int32_t* n_keep, void* stream, int t_out_begin, void* xq_out) {
-    GdnQ81* const xq = static_cast<GdnQ81*>(xq_out);   // S26: non-null = also the outputs' q8_1 (STRATA_QFUSE)
+    GdnQ81* const xq = static_cast<GdnQ81*>(xq_out);   // S26: non-null = also the outputs' q8_1 (SNK_QFUSE)
     // n_tok: up to kVerifyLongT (a long window's second token group replays the state from its first token); the
-    // default kernels loop over the tokens, the STRATA_GDN_SPLIT ones hold kVerifyMaxT per thread
-    static const bool split = [] { const char* v = std::getenv("STRATA_GDN_SPLIT"); return v && v[0] == '1'; }();
+    // default kernels loop over the tokens, the SNK_GDN_SPLIT ones hold kVerifyMaxT per thread
+    static const bool split = [] { const char* v = std::getenv("SNK_GDN_SPLIT"); return v && v[0] == '1'; }();
     if (!state || !h || !gate || !beta || !z || !gamma || !y || h_k <= 0 || h_v % h_k || n_tok < 1 ||
         n_tok > (split ? kVerifyMaxT : kVerifyLongT)) {
         std::fprintf(stderr, "gdn_step_norm_multi: invalid arguments\n");
@@ -1380,11 +1380,11 @@ void gdn_step_norm_multi(float* state, const float* h, int conv_channels, const 
         return;
     }
     static const bool commit_split = [] {
-        const char* e = std::getenv("STRATA_GDN_COMMIT_SPLIT");
+        const char* e = std::getenv("SNK_GDN_COMMIT_SPLIT");
         return !e || e[0] != '0';
     }();
     if (commit_split && n_keep != nullptr && t_out_begin >= n_tok) {
-        static const bool dbg = [] { const char* e = std::getenv("STRATA_DBG_GDN"); return e && e[0] == '1'; }();
+        static const bool dbg = [] { const char* e = std::getenv("SNK_DBG_GDN"); return e && e[0] == '1'; }();
         if (dbg) gdn_step_commit_kernel<true><<<dim3((unsigned) h_v, 4u), dim3(32, RG), 0, (cudaStream_t) stream>>>(
             state, h, conv_channels, gate, beta, h_k, h_v, n_keep, n_tok);
         else gdn_step_commit_kernel<false><<<dim3((unsigned) h_v, 4u), dim3(32, RG), 0, (cudaStream_t) stream>>>(
@@ -1411,9 +1411,9 @@ void gdn_step_norm_multi(float* state, const float* h, int conv_channels, const 
 
 namespace {
 // the GPU's clock in ns (the same sources as gpu_stamp_kernel)
-__device__ __forceinline__ unsigned long long strata_now_ns() {
+__device__ __forceinline__ unsigned long long snk_now_ns() {
     unsigned long long t;
-#if defined(STRATA_HIP_GFX906)
+#if defined(SNK_HIP_GFX906)
     t = wall_clock64() * 40ull;
 #elif defined(__HIPCC__)
     t = wall_clock64() * 10ull;
@@ -1428,14 +1428,14 @@ __global__ void wait_flag_ge_kernel(const volatile uint32_t* flag, uint32_t valu
     // Windows WDDM enforces a strict 2,000 ms TdrDelay; cap a single spin to 1,200 ms so an extreme
     // host/NVMe stall never resets the display driver.
     constexpr unsigned long long kWddmTdrEscapeNs = 1'200'000'000ull;
-    const unsigned long long t0 = strata_now_ns();
+    const unsigned long long t0 = snk_now_ns();
     uint32_t iter = 0;
     while (*flag < value) {
-        strata_spin_pause();
-        if ((++iter & 255u) == 0u && strata_now_ns() - t0 > kWddmTdrEscapeNs) break;
+        snk_spin_pause();
+        if ((++iter & 255u) == 0u && snk_now_ns() - t0 > kWddmTdrEscapeNs) break;
     }
 #else
-    while (*flag < value) strata_spin_pause();
+    while (*flag < value) snk_spin_pause();
 #endif
     __threadfence_system();
 }
@@ -1449,10 +1449,10 @@ __global__ void wait_handoff_kernel(const volatile uint32_t* flag, uint32_t valu
     constexpr unsigned long long kWddmCapNs = 1'200'000'000ull;
     if (timeout_ns == 0ull || timeout_ns > kWddmCapNs) timeout_ns = kWddmCapNs;
 #endif
-    const unsigned long long t0 = timeout_ns ? strata_now_ns() : 0ull;
+    const unsigned long long t0 = timeout_ns ? snk_now_ns() : 0ull;
     while (*flag < value) {
-        strata_spin_pause();
-        if (timeout_ns && strata_now_ns() - t0 > timeout_ns) {
+        snk_spin_pause();
+        if (timeout_ns && snk_now_ns() - t0 > timeout_ns) {
             *(volatile uint32_t*) err = 1u;
             __threadfence_system();
             return;
@@ -1475,7 +1475,7 @@ __global__ void handoff_publish_kernel(float* dst, const float* __restrict__ a, 
         if (prev == gridDim.x - 1) {   // every block's payload is out: raise the next stage's flag
             *(volatile uint32_t*) counter = 0u;
             __threadfence_system();
-            if (drop == nullptr || *drop == 0u) {   // test hook (STRATA_TEST_HANDOFF_DROP): a lost publish
+            if (drop == nullptr || *drop == 0u) {   // test hook (SNK_TEST_HANDOFF_DROP): a lost publish
                 *(volatile uint32_t*) flag = 1u;
                 __threadfence_system();
             }
@@ -1486,10 +1486,10 @@ __global__ void handoff_publish_kernel(float* dst, const float* __restrict__ a, 
 // wait_flag_ge, with the GPU's clock as it arrives (t_in) and as it leaves (t_out), either may be null
 __global__ void wait_flag_ge_stamped_kernel(const volatile uint32_t* flag, uint32_t value, volatile unsigned long long* t_in,
                                             volatile unsigned long long* t_out) {
-    if (t_in != nullptr) *t_in = strata_now_ns();
-    while (*flag < value) strata_spin_pause();
+    if (t_in != nullptr) *t_in = snk_now_ns();
+    while (*flag < value) snk_spin_pause();
     __threadfence_system();
-    if (t_out != nullptr) *t_out = strata_now_ns();
+    if (t_out != nullptr) *t_out = snk_now_ns();
 }
 }  // namespace
 
@@ -1637,7 +1637,7 @@ __global__ void __launch_bounds__(NT) resident_plan_kernel(const int32_t* __rest
     }
 }
 
-#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__)
+#if defined(SNK_Q4_OPT) && !defined(__HIPCC__)
 // ---- qwen4-opt (alesha-pro/Strata 0d42d69f1a): the 256 x 8 router fused with the all-resident expert plan.  q4_lite only; CUDA only (the match-any kernels need sm_70+).
 __device__ __forceinline__ int32_t topk_256x8_warp(const float* __restrict__ logits,
                                                     int32_t* __restrict__ ids,
@@ -1994,7 +1994,7 @@ __global__ void __launch_bounds__(32) resident_plan_warp_kernel(const int32_t* _
                                                                 uint32_t*, uint32_t,
                                                                 volatile uint32_t*) {}
 #endif
-#endif   // STRATA_Q4_OPT && !__HIPCC__
+#endif   // SNK_Q4_OPT && !__HIPCC__
 
 template <int NT>
 __global__ void __launch_bounds__(NT) resident_hits_plan_kernel(const int32_t* __restrict__ ids, int n, int k,
@@ -2206,7 +2206,7 @@ __global__ void __launch_bounds__(NT) route_tail_renorm_kernel(const int32_t* __
 }
 __global__ void wait_flag_ge_or_kernel(const volatile uint32_t* flag, uint32_t value, const volatile uint32_t* skip) {
     if (*skip == value) return;
-    while (*flag < value) strata_spin_pause();
+    while (*flag < value) snk_spin_pause();
     __threadfence_system();
 }
 __global__ void copy_i32_unless_kernel(int32_t* __restrict__ dst, const volatile int32_t* src, int n,
@@ -2240,7 +2240,7 @@ void resident_plan(const int32_t* ids, int n_entries, int k, const int32_t* res_
                                                                   blob, plan, capx, skip, ring, plan_err);
         }
     } else {
-#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__)
+#if defined(SNK_Q4_OPT) && !defined(__HIPCC__)
         if (n_entries <= 32 && route_and_plan_256x8_supported()) {   // qwen4-opt: one warp, no shared memory, no barriers (sm_70+, q4_lite)
             resident_plan_warp_kernel<<<1, 32, 0, (cudaStream_t) stream>>>(
                 ids, n_entries, k, res_layer, n_expert, cache_base, slot_off, blob, plan, capx, skip, ring, plan_err);
@@ -2261,9 +2261,9 @@ void resident_plan(const int32_t* ids, int n_entries, int k, const int32_t* res_
     }
     check("resident_plan");
 }
-#if defined(STRATA_Q4_OPT) && !defined(__HIPCC__)
+#if defined(SNK_Q4_OPT) && !defined(__HIPCC__)
 bool route_and_plan_256x8_supported() {
-    if (!strata::core::q4_opt_enabled()) return false;
+    if (!selenode::kernel::core::q4_opt_enabled()) return false;
     int dev = 0, major = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) return false;
     if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) return false;
@@ -2285,7 +2285,7 @@ void route_and_plan_256x8(const float* logits, int32_t* ids, float* weights, int
     }
     check("route_and_plan_256x8");
 }
-#elif defined(STRATA_Q4_OPT)   // HIP: the fused kernels are CUDA-only
+#elif defined(SNK_Q4_OPT)   // HIP: the fused kernels are CUDA-only
 bool route_and_plan_256x8_supported() { return false; }
 void route_and_plan_256x8(const float*, int32_t*, float*, int, const int32_t*, const uint8_t*, const unsigned long long*, long long,
                           int32_t*, long long, void*, uint32_t*) {}
@@ -2349,7 +2349,7 @@ namespace {
 __global__ void wait_copy_i32_kernel(const volatile uint32_t* flag, uint32_t value, int32_t* __restrict__ dst,
                                      const volatile int32_t* src, int n) {
     if (threadIdx.x == 0) {
-        while (*flag < value) strata_spin_pause();
+        while (*flag < value) snk_spin_pause();
         __threadfence_system();
     }
     __syncthreads();
@@ -2401,7 +2401,7 @@ void l2_prefetch_ranges(const L2PrefetchSet& set, void* stream) {
     }
     s.first_chunk[s.n] = total;
     if (total == 0) return;
-    static const int blocks_env = [] { const char* e = std::getenv("STRATA_L2_PF_BLOCKS"); return e != nullptr ? std::atoi(e) : 8; }();
+    static const int blocks_env = [] { const char* e = std::getenv("SNK_L2_PF_BLOCKS"); return e != nullptr ? std::atoi(e) : 8; }();
     const unsigned blocks = (unsigned) std::max(1, std::min(blocks_env, 64));
     l2_prefetch_kernel<<<blocks, 128, 0, (cudaStream_t) stream>>>(s, total);
     check("l2_prefetch_ranges");
@@ -2454,7 +2454,7 @@ __global__ void gpu_stamp_kernel(unsigned long long* buf, int i) {
         pdl_wait();
     }
     unsigned long long t;
-#if defined(STRATA_HIP_GFX906)
+#if defined(SNK_HIP_GFX906)
     t = wall_clock64() * 40ull;   // gfx906: the wall clock runs at 25 MHz (hipDeviceAttributeWallClockRate) -> ns
 #elif defined(__HIPCC__)
     t = wall_clock64() * 10ull;   // gfx10.3 / gfx11 / gfx12: a constant 100 MHz counter, in ns
@@ -2508,24 +2508,24 @@ bool pdl_supported() {
 #if defined(__HIPCC__) || !defined(CUDART_VERSION) || CUDART_VERSION < 12030
     return false;   // HIP; or a CUDA runtime without the capture-dependency query pdl_launch_ok needs
 #else
-    // per device (a layer split runs on several): 1 = runs, 2 = does not.  sm_90+ (the card's, or STRATA_EMULATE_CC's),
+    // per device (a layer split runs on several): 1 = runs, 2 = does not.  sm_90+ (the card's, or SNK_EMULATE_CC's),
     // and code built for it: on a build with only older code the driver JIT-compiles PTX without griddepcontrol.
     static std::atomic<int> state[64];
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) { cudaGetLastError(); return false; }
     int s = state[dev].load(std::memory_order_relaxed);
     if (s == 0) {
-        // STRATA_DF_PDL: 1 / 2 = on for every window graph, 0 = off; unset = on for a compute capability 12.0 card (STRATA_SM120_PERF=0 turns
+        // SNK_DF_PDL: 1 / 2 = on for every window graph, 0 = off; unset = on for a compute capability 12.0 card (SNK_SM120_PERF=0 turns
         // that off), where the verifier asks for it for the all-resident graph only (BW-MEASURE, E21: +0.3..+0.5% decode there, bit-identical;
         // -1.6% .. -4.5% in the doorbell graph of a partly resident cache)
-        static const int env_mode = [] { const char* v = std::getenv("STRATA_DF_PDL"); return v == nullptr ? -1 : (std::atoi(v) != 0 ? 1 : 0); }();
+        static const int env_mode = [] { const char* v = std::getenv("SNK_DF_PDL"); return v == nullptr ? -1 : (std::atoi(v) != 0 ? 1 : 0); }();
         int major = 0, minor = 0;
         cudaFuncAttributes fa{};
         const bool on_attr = cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
                              cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess;
-        const bool env_on = env_mode == 1 || (env_mode < 0 && on_attr && strata::sm12x_default(major, minor, strata::kGb10DfPdl));
+        const bool env_on = env_mode == 1 || (env_mode < 0 && on_attr && selenode::kernel::sm12x_default(major, minor, selenode::kernel::kGb10DfPdl));
         const bool on = env_on && on_attr &&
-                        strata::cc_major_of(major) >= 9 &&
+                        selenode::kernel::cc_major_of(major) >= 9 &&
                         cudaFuncGetAttributes(&fa, gpu_stamp_kernel<true>) == cudaSuccess && fa.ptxVersion >= 90 &&
                         fa.binaryVersion >= 90;
         cudaGetLastError();
@@ -2562,8 +2562,8 @@ bool pdl_launch_ok(const void* kernel, cudaStream_t stream) {
     }
     // every node the next captured node will depend on is a kernel (CUDA allows a programmatic edge only between two
     // kernel nodes): never after a memcpy, memset, host or event node.  A join of branches gives several kernels, a
-    // programmatic edge from each; STRATA_DF_PDL=2 allows a single predecessor only.
-    static const int mode = [] { const char* v = std::getenv("STRATA_DF_PDL"); return v ? std::atoi(v) : 1; }();
+    // programmatic edge from each; SNK_DF_PDL=2 allows a single predecessor only.
+    static const int mode = [] { const char* v = std::getenv("SNK_DF_PDL"); return v ? std::atoi(v) : 1; }();
     cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     const cudaGraphNode_t* deps = nullptr;
     const cudaGraphEdgeData* edges = nullptr;
@@ -2589,4 +2589,4 @@ bool pdl_launch_ok(const void* kernel, cudaStream_t stream) {
 }
 #endif
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

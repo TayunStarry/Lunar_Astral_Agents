@@ -15,7 +15,7 @@
 #include <mutex>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Combine post-attention residual `x_post_attn` with optional shared-expert output `shared_out`
 /// to form the higher-accuracy prediction activation for layer L+1 and L+2 router lookahead:
@@ -155,4 +155,4 @@ private:
     std::atomic<uint64_t> overwritten_{0};
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

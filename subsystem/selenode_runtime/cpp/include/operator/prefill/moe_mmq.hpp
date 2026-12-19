@@ -10,19 +10,19 @@
 
 #include "operator/prefill/mmq_ids_margin.hpp"
 
-namespace strata::prefill::mmq {
+namespace selenode::kernel::prefill::mmq {
 
 /// This build has the MMQ path (the ggml sources were available to the build).
 bool built();
 /// MMQ covers this ggml type (the i-quants and Q2_0 the packs use, Q8_0, NVFP4 unless fp16, and with
-/// STRATA_MMQ_KQUANTS the K-quants Q4_K / Q5_K / Q5_1 / Q6_K: Unsloth's UD-Q4_K_XL experts (CUDA), and the dense GGUF
-/// projections of the mixed-quant packs through Gemm::native's STRATA_DENSE_MMQ path (HIP); IQ1_M is not covered).
+/// SNK_MMQ_KQUANTS the K-quants Q4_K / Q5_K / Q5_1 / Q6_K: Unsloth's UD-Q4_K_XL experts (CUDA), and the dense GGUF
+/// projections of the mixed-quant packs through Gemm::native's SNK_DENSE_MMQ path (HIP); IQ1_M is not covered).
 bool supported(int ggml_type);
 /// #420: `supported`, and on every visible GPU llama.cpp's MMQ has a tile for this type and a weight matrix of
 /// `w_rows` rows that fits the card's shared memory - the same test its tile choice makes, which aborts the process
 /// ("J_best=0") when nothing fits.  false (said once per type) keeps that product on the non-MMQ path.
 bool fits(int ggml_type, int64_t w_rows);
-/// NVFP4 prompt precision, STRATA_PREFILL_NVFP4: w4a8 (default) - int8 tensor cores, Q8_1 activations, what decode
+/// NVFP4 prompt precision, SNK_PREFILL_NVFP4: w4a8 (default) - int8 tensor cores, Q8_1 activations, what decode
 /// runs at; w4a4 - Blackwell's FP4 x FP4 MMA, activations rounded to NVFP4 (faster, first-token KL up to 0.03 vs
 /// fp16); fp16 - the dequantize + FP16 GEMM path (the reference).
 enum class Nvfp4Mode { W4A8, W4A4, FP16 };
@@ -50,13 +50,13 @@ void scale_gu_rows(float* gu, int64_t ld, int64_t n_ff, const int32_t* bounds, i
 void scale_down_rows(float* d, int64_t ld, const int32_t* bounds, int n, const float* tails, int64_t nrows, void* stream);
 /// The rows quantize(x, src, ...) writes for tokens x k_used rows in expert order, written token by token: token t's
 /// row of x is quantized once and stored at rows slot[t * k_used + k] (`slot` the inverse of `src`) - the same bytes,
-/// a k_used-th of the quantizations (llama.cpp's quantize_scatter_mmq_q8_1_cuda).  STRATA_QUANT_GATHER=1: quantize()
+/// a k_used-th of the quantizations (llama.cpp's quantize_scatter_mmq_q8_1_cuda).  SNK_QUANT_GATHER=1: quantize()
 /// over `src`, as before.
 void quantize_scatter(const float* x, const int32_t* slot, const int32_t* src, void* xq, int ggml_type, int64_t cols,
                       int64_t ld, int64_t tokens, int k_used, void* stream);
 
 constexpr int kGatherGroupMax = 16;
-/// STRATA_MMQ_DIRECT: each expert's own weight address (gate|up or down), in place of `w + z * expert_bytes` -
+/// SNK_MMQ_DIRECT: each expert's own weight address (gate|up or down), in place of `w + z * expert_bytes` -
 /// expert z < n <= kGatherGroupMax starts at p[z].  The launch (tiles, stream-k split, fixup) is the same as
 /// with `w`: only the base address of each expert's matrix changes.
 struct WeightTab {
@@ -119,14 +119,14 @@ bool gather_native_group(const GatherGroup& g, size_t up_off, size_t gu_half_byt
                          size_t tail_off = 0, void* tail_dst = nullptr, size_t zero_bytes = 0);
 /// A Strata-pack Q2_0 expert blob (codes and fp16 scales in separate planes, gate/up rows interleaved) into GGUF
 /// Q2_0 blocks: gate/up [1280, 2560] at `gu_dst` (rows stay interleaved), down [2560, 640] at `d_dst`.  Same values.
-void gather_strata_q2(const uint8_t* blob, void* gu_dst, void* d_dst, void* stream);
+void gather_snk_q2(const uint8_t* blob, void* gu_dst, void* d_dst, void* stream);
 
 /// h[r, k] = silu(gate) * up of GU rows [2 n_ff wide]: interleaved (gate 2k, up 2k+1: the Strata pack) or split
 /// (gate k, up n_ff + k: GGUF).  FP32 out (the down product's quantizer reads floats).
 void swiglu(const float* gu, float* h, int64_t rows, int64_t n_ff, bool interleaved, void* stream);
 /// swiglu (n_ff 640), then quantize() of its rows for a down product of `ggml_type`, in one pass: H never stored,
 /// the same bytes in hq.  Only where swiglu_quant_ok (a q8_1 D4 down type; gu 16-byte aligned): CUDA, the
-/// STRATA_EXPERIMENTAL_SM60 build.
+/// SNK_EXPERIMENTAL_SM60 build.
 bool swiglu_quant_ok(int ggml_type);
 void swiglu_quant(const float* gu, void* hq, int64_t rows, bool interleaved, void* stream);
 /// swiglu of an NVFP4 group's gate/up rows (split halves) with scale_gu_rows' scales applied as they are read.
@@ -143,8 +143,8 @@ void f16_to_f32(const uint16_t* x, float* y, int64_t n, void* stream);
 /// dst = {0, rows} (the bounds of one matrix; dst on the device).
 void set_bounds(int32_t* dst, int32_t rows, void* stream);
 
-// ---- STRATA_MMQ_DIRECT: the prompt MMQ reads resident experts in place (docs/DETAILS.md, "STRATA_MMQ_DIRECT") ----
-/// This build has the pointer-table MMQ (CUDA, the build option STRATA_MMQ_TAB on - off by default - and the
+// ---- SNK_MMQ_DIRECT: the prompt MMQ reads resident experts in place (docs/DETAILS.md, "SNK_MMQ_DIRECT") ----
+/// This build has the pointer-table MMQ (CUDA, the build option SNK_MMQ_TAB on - off by default - and the
 /// llama.cpp tree matched the mirrored scheduler's fingerprint).  false under HIP, gfx906, SYCL and builds without MMQ.
 bool tab_built();
 /// `tab_built`, `fits`, rows a multiple of 128 (no fallback tiles) and a pointer-table instance for the type (the
@@ -157,15 +157,15 @@ size_t overread_bytes(int ggml_type, int64_t cols);
 constexpr size_t kSlotGuard = 256;
 /// Every launch of `n_experts` experts of [w_rows, *] `ggml_type` weights computes each output tile in one block
 /// with no stream-k K split, and every tile width has the same I/K tiles and SRAM layout, on every visible GPU - so an
-/// expert's rows get the same bits in any such launch, whatever its group-mates and max_rows (STRATA_MMQ_GROUP_SORT).
+/// expert's rows get the same bits in any such launch, whatever its group-mates and max_rows (SNK_MMQ_GROUP_SORT).
 /// 160 or 320 tiles per column tile on 82 SMs: yes; 108 or 128 SMs: no (stream-k splits the few-tile launches).
 bool whole_tiles(int ggml_type, int64_t w_rows, int n_experts);
 /// Whether `Context::run` on the current device would split a product's K across blocks with llama.cpp's stream-k
 /// decomposition (its fixup adds the partial sums in another order), for `n_experts` experts of [w_rows, *] weights of
 /// `ggml_type` and at most `max_rows` rows an expert: the tile width mul_mat_q_switch_J picks, the config's stream_k
-/// flag, and launch_mul_mat_q's tile-efficiency test.  False for a type MMQ does not cover.  (STRATA_IQ4_W4A8.)
+/// flag, and launch_mul_mat_q's tile-efficiency test.  False for a type MMQ does not cover.  (SNK_IQ4_W4A8.)
 bool launch_splits_k(int ggml_type, int64_t w_rows, int64_t max_rows, int n_experts);
-/// STRATA_MMQ_DIRECT, read once: 0 (default) today's gather; 1 the guard layout and resident experts read in
+/// SNK_MMQ_DIRECT, read once: 0 (default) today's gather; 1 the guard layout and resident experts read in
 /// place; 2 the guard layout with today's gather (the bitwise A/B reference).  0 whenever !tab_built().
 int direct_mode();
 /// kSlotGuard when direct_mode() != 0, else 0 (no CUDA call).
@@ -179,4 +179,4 @@ struct GuardTab {
 /// replaces the two tail memsets of a group in direct mode.  Nothing is launched when there is nothing to zero.
 void prep_group(const GuardTab& g, size_t guard_bytes, void* tail_gu, void* tail_d, size_t tail_bytes, void* stream);
 
-}  // namespace strata::prefill::mmq
+}  // namespace selenode::kernel::prefill::mmq

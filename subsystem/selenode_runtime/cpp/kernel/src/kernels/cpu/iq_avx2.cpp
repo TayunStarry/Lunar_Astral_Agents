@@ -13,7 +13,7 @@
 //
 // IQ3_XXS, IQ3_S and IQ2_S also have a gathered decode (Fmt32<118>, <121>, <122>): the grid indices built in a
 // register and read with one vpgather, the same words into the same lanes, so the same bits.  Where it is faster
-// depends on the core, so STRATA_IQ256_GATHER picks it per thread (expert_layout.hpp, cpu_gather_fast_here).
+// depends on the core, so SNK_IQ256_GATHER picks it per thread (expert_layout.hpp, cpu_gather_fast_here).
 //
 // Where the CPU has AVX-VNNI (cpu_avxvnni_ok: Alder Lake, Sapphire Rapids and later) the row kernels take a second
 // copy with vpdpwssd / vpdpbusd (iq_avx2_rows.inl), the same integer sums.
@@ -25,7 +25,7 @@
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
 #include <immintrin.h>
 
@@ -34,18 +34,18 @@
 #include <cstring>
 #include <vector>
 
-// STRATA_AVXVNNI (CMake: the compiler has the AVX-VNNI intrinsics): GCC and Clang compile them only inside functions
+// SNK_AVXVNNI (CMake: the compiler has the AVX-VNNI intrinsics): GCC and Clang compile them only inside functions
 // with target("avxvnni") - the VNNI copy of iq_avx2_rows.inl.
-#if !defined(STRATA_AVXVNNI)
-#define STRATA_AVXVNNI 0
+#if !defined(SNK_AVXVNNI)
+#define SNK_AVXVNNI 0
 #endif
-#if STRATA_AVXVNNI && (defined(__GNUC__) || defined(__clang__))
-#define STRATA_AVXVNNI_FN __attribute__((target("avxvnni")))
+#if SNK_AVXVNNI && (defined(__GNUC__) || defined(__clang__))
+#define SNK_AVXVNNI_FN __attribute__((target("avxvnni")))
 #else
-#define STRATA_AVXVNNI_FN
+#define SNK_AVXVNNI_FN
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 inline float h2f(uint16_t h) { return _mm_cvtss_f32(_mm_cvtph_ps(_mm_cvtsi32_si128((int) h))); }
@@ -177,13 +177,13 @@ inline float hsum8(__m256 v) {
 
 // E-2 (iq_avx512.cpp) on the AVX-2 path: the pool streams the expert rows from DRAM at ~25 GB/s (4 KB pages
 // when large pages are refused), so ask for the bytes a few blocks before the decode needs them - 2048 B is
-// two gate/up rows ahead, a row is ~1 KB.  Same switch as the AVX-512 kernels: STRATA_IQ_PREFETCH is the
+// two gate/up rows ahead, a row is ~1 KB.  Same switch as the AVX-512 kernels: SNK_IQ_PREFETCH is the
 // distance in bytes, 0 = off, default 2048.  Measured on a Zen 3 5700X3D (no AVX-512) on IQ3_S decode: -4% on
 // the gate/up phase, +1.0 GB/s over the rows, -1.3% ms/round end to end.  The non-temporal hint measured
 // worse than T0 at the same distance, so this keeps T0.
 int prefetch_distance() {
     static const int d = [] {
-        const char* v = std::getenv("STRATA_IQ_PREFETCH");
+        const char* v = std::getenv("SNK_IQ_PREFETCH");
         return v ? std::atoi(v) : 2048;
     }();
     return d;
@@ -274,7 +274,7 @@ template <> struct Fmt32<21> {   // IQ3_S: d, qs[64], qh[8], signs[32], scales[4
     }
 };
 
-// ---- the gathered decodes (STRATA_IQ256_GATHER, see the top of the file): each its format's Fmt32 bit for bit
+// ---- the gathered decodes (SNK_IQ256_GATHER, see the top of the file): each its format's Fmt32 bit for bit
 // The 32 sign bits of a half from the j's 8 sign bytes: one broadcast and one shuffle (sgn_vec: two and an insert).
 inline __m256i sgn_half(const uint8_t* m8, int half) {
     const __m256i sb = _mm256_shuffle_epi8(
@@ -369,19 +369,19 @@ template <> struct Fmt32<23> {   // IQ4_XS: d, scales_h, scales_l[4], qs[128] - 
 
 // ---- the row kernels, twice: the AVX2 forms and the AVX-VNNI ones (iq_avx2_rows.inl)
 namespace plain {
-#define STRATA_ROWS_VNNI 0
-#define STRATA_ROWS_FN
+#define SNK_ROWS_VNNI 0
+#define SNK_ROWS_FN
 #include "iq_avx2_rows.inl"
 }  // namespace plain
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
 namespace vnni {
-#define STRATA_ROWS_VNNI 1
-#define STRATA_ROWS_FN STRATA_AVXVNNI_FN
+#define SNK_ROWS_VNNI 1
+#define SNK_ROWS_FN SNK_AVXVNNI_FN
 #include "iq_avx2_rows.inl"
 }  // namespace vnni
 #endif
 
-bool vnni_on() { return STRATA_AVXVNNI && cpu_avxvnni_ok(); }
+bool vnni_on() { return SNK_AVXVNNI && cpu_avxvnni_ok(); }
 
 }  // namespace
 
@@ -457,7 +457,7 @@ void q8k_quant_avx2(const float* x, void* vy, int64_t k) {
 void iq256_gu_rows_exact_one(int type, const uint8_t* blob, size_t gu_row, size_t up_off, int n,
                              const void* act, float* ff, int r0, int r1) {
     const auto* y = (const block_q8_K*) act;
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
     if (vnni_on()) {
         if (type == 16) vnni::gu_ggml_one<16>(blob, gu_row, up_off, n, y, ff, r0, r1);
         else if (type == 17) vnni::gu_ggml_one<17>(blob, gu_row, up_off, n, y, ff, r0, r1);
@@ -489,7 +489,7 @@ void iq256_gu_rows_exact_one(int type, const uint8_t* blob, size_t gu_row, size_
 }
 
 int iq256_variant() noexcept {
-    // STRATA_IQ256_GATHER=0/1 for every core; unset, where the calling thread's core gathers faster (per thread: a
+    // SNK_IQ256_GATHER=0/1 for every core; unset, where the calling thread's core gathers faster (per thread: a
     // hybrid CPU's pool runs on P- and E-cores).  AVX-VNNI where cpu_avxvnni_ok().  The same bits either way.
     const int s = iq256_gather_setting();
     return ((s >= 0 ? s == 1 : cpu_gather_fast_here()) ? kIq256Gather : 0) | (vnni_on() ? kIq256Vnni : 0);
@@ -500,7 +500,7 @@ int iq256_variants() noexcept { return kIq256Gather | (vnni_on() ? kIq256Vnni : 
 void iq256_gu_rows_v(int variant, int type, const uint8_t* blob, size_t gu_row, size_t up_off, int n,
                      const void* const* act, int nt, float* const* ff, int r0, int r1) {
     const bool g = (variant & kIq256Gather) != 0;
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
     if (variant & kIq256Vnni) {
         if (g) vnni::gu_type<true>(type, nt, blob, gu_row, up_off, n, act, ff, r0, r1);
         else vnni::gu_type<false>(type, nt, blob, gu_row, up_off, n, act, ff, r0, r1);
@@ -514,7 +514,7 @@ void iq256_gu_rows_v(int variant, int type, const uint8_t* blob, size_t gu_row, 
 void iq256_rows_v(int variant, int type, const uint8_t* w, size_t row_bytes, int n, const void* const* act, int nt,
                   float* const* out, int r0, int r1) {
     const bool g = (variant & kIq256Gather) != 0;
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
     if (variant & kIq256Vnni) {
         if (g) vnni::dot_type<true>(type, nt, w, row_bytes, n, act, out, r0, r1);
         else vnni::dot_type<false>(type, nt, w, row_bytes, n, act, out, r0, r1);
@@ -541,7 +541,7 @@ void iq256x_rows(int type, const uint8_t* w, size_t row_bytes, int n, const void
                  int r0, int r1) {
     const int variant = iq256_variant();
     const bool g = (variant & kIq256Gather) != 0;
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
     if (variant & kIq256Vnni) {
         if (g) vnni::dot_type<true, true>(type, nt, w, row_bytes, n, act, out, r0, r1);
         else vnni::dot_type<false, true>(type, nt, w, row_bytes, n, act, out, r0, r1);
@@ -556,7 +556,7 @@ void iq4nl256_down_rows_v(int variant, const uint8_t* w, size_t row_bytes, int n
                           float* const* out, int r0, int r1) {
     const block_q8_0* y[8];
     for (int t = 0; t < nt; ++t) y[t] = (const block_q8_0*) hq[t];
-#if STRATA_AVXVNNI
+#if SNK_AVXVNNI
     if (variant & kIq256Vnni) {
         vnni::iq4nl_nt(w, row_bytes, n, y, nt, out, r0, r1);
         return;
@@ -660,4 +660,4 @@ void iq4nl_reference_rows(const uint8_t* w, size_t row_bytes, int n, const void*
     }
 }
 
-} // namespace strata::kernels::cpu
+} // namespace selenode::kernel::kernels::cpu

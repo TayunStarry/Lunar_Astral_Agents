@@ -22,7 +22,7 @@
 #include <vector>
 #endif
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 namespace {
 
@@ -264,12 +264,12 @@ bool VramGuard::init(const VramGuardConfig& in) {
     m.cfg = in;
     VramGuardConfig& c = m.cfg;
     if (c.read_env) {
-        const char* on = std::getenv("STRATA_INK_VRAM_GUARD");
-        if (on && on[0] == '0') { m.status = "off (STRATA_INK_VRAM_GUARD=0)"; return false; }
+        const char* on = std::getenv("SNK_INK_VRAM_GUARD");
+        if (on && on[0] == '0') { m.status = "off (SNK_INK_VRAM_GUARD=0)"; return false; }
         uint64_t v = 0;
         bool moved = false;
-        if (env_u64("STRATA_INK_VRAM_LOW_MIB", 64, 4096, &v)) { c.low_mib = v; moved = true; }
-        if (env_u64("STRATA_INK_VRAM_HIGH_MIB", 128, 8192, &v)) { c.high_mib = v; moved = true; }
+        if (env_u64("SNK_INK_VRAM_LOW_MIB", 64, 4096, &v)) { c.low_mib = v; moved = true; }
+        if (env_u64("SNK_INK_VRAM_HIGH_MIB", 128, 8192, &v)) { c.high_mib = v; moved = true; }
         if (moved && (c.target_mib <= c.low_mib || c.target_mib >= c.high_mib)) c.target_mib = 0;   // the policy takes the middle
     }
     VramPolicyConfig pc;
@@ -365,4 +365,4 @@ uint64_t VramGuard::low_bytes() const { return p_->policy.config().low; }
 uint64_t VramGuard::target_bytes() const { return p_->policy.config().target; }
 uint64_t VramGuard::high_bytes() const { return p_->policy.config().high; }
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform

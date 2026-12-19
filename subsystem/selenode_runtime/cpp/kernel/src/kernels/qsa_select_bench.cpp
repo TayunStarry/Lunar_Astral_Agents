@@ -18,7 +18,7 @@
 #include <random>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 namespace {
 void ck(cudaError_t e, const char* w) {
@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
     std::vector<int32_t> ia((size_t) (nq * cap)), ib(ia.size());
     ck(cudaMemcpy(a.data(), sc_old, a.size() * 4, cudaMemcpyDeviceToHost), "down");
     ck(cudaMemcpy(b.data(), sc_new, b.size() * 4, cudaMemcpyDeviceToHost), "down");
-    if (std::getenv("QSA_BENCH_HASH")) {   // the fast scorer's bytes (compare STRATA_SELECT_SIMT=1 and =2)
+    if (std::getenv("QSA_BENCH_HASH")) {   // the fast scorer's bytes (compare SNK_SELECT_SIMT=1 and =2)
         unsigned long long h = 1469598103934665603ull;
         for (int64_t i = 0; i < nq; ++i) {
             const int64_t nbid = steps[(size_t) (i * k::kStepCount + k::kStepNBid)];

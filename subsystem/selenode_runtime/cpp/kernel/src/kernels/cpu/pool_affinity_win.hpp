@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace strata::kernels::cpu::detail {
+namespace selenode::kernel::kernels::cpu::detail {
 
 // Hard affinity is only for pool-owned threads, which terminate with the pool. A caller's implicit
 // all-group affinity cannot be restored from PreviousGroupAffinity, so the host uses CPU Sets below.
@@ -60,5 +60,5 @@ inline bool cpu_set_for_core(int core, ULONG& id) {
     return false;
 }
 
-}  // namespace strata::kernels::cpu::detail
+}  // namespace selenode::kernel::kernels::cpu::detail
 #endif

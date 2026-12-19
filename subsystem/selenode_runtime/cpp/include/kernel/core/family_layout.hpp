@@ -24,20 +24,20 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Fills `g` (and `top_k`, the experts per token) from the metadata shard `meta`.  False with `err` when the
 /// architecture guard refuses the file or a key has an impossible value.
-inline bool geometry_from_gguf(const strata::GgufFile& meta, ModelGeometry& g, int64_t& top_k, std::string& err) {
-    err = strata::check_architecture(meta);
+inline bool geometry_from_gguf(const selenode::kernel::GgufFile& meta, ModelGeometry& g, int64_t& top_k, std::string& err) {
+    err = selenode::kernel::check_architecture(meta);
     if (!err.empty()) return false;
-    const strata::ModelFamily family = strata::model_family(meta);
-    const std::string p = std::string(strata::model_family_arch(family)) + ".";
+    const selenode::kernel::ModelFamily family = selenode::kernel::model_family(meta);
+    const std::string p = std::string(selenode::kernel::model_family_arch(family)) + ".";
     g = ModelGeometry{};
     g.family = family;
     // a key the file carries replaces the default; `required` keys were checked present by the guard
     auto num = [&](const char* key, int64_t& dst) {
-        if (const strata::MetaValue* v = meta.get(p + key))
+        if (const selenode::kernel::MetaValue* v = meta.get(p + key))
             if (v->is_num()) dst = (int64_t) v->u;
     };
     int64_t block_count = g.n_layers, key_length = g.head_dim, value_length = -1;
@@ -64,15 +64,15 @@ inline bool geometry_from_gguf(const strata::GgufFile& meta, ModelGeometry& g, i
     // its single MTP layer as blk.<block_count-1>, announced by the same key.  Flash-Next files do not carry the
     // key, so n_mtp_layers stays 0 there.  Only a build whose compiled shape has an in-file MTP block (q4_lite) reads
     // it for qwen4exp; every other shape keeps the code it had.
-    if (family == strata::ModelFamily::Qwen35Moe || kCompiledGeometry.n_mtp_layers > 0)
+    if (family == selenode::kernel::ModelFamily::Qwen35Moe || kCompiledGeometry.n_mtp_layers > 0)
         num("nextn_predict_layers", g.n_mtp_layers);
-    if (family == strata::ModelFamily::Qwen35Moe) {
+    if (family == selenode::kernel::ModelFamily::Qwen35Moe) {
         // Ollama/llama.cpp GGUFs may encode attention.head_count_kv (and head_count) as a per-layer array
         // (e.g. [0,0,0,2] x 10); resolve via the shared helper so we never fall back to entry 0 or defaults.
-        std::string per_err = strata::read_qwen35moe_layer_int(meta, "qwen35moe.attention.head_count", block_count,
+        std::string per_err = selenode::kernel::read_qwen35moe_layer_int(meta, "qwen35moe.attention.head_count", block_count,
                                                                g.n_mtp_layers, g.qsa_interval, g.n_head);
         if (!per_err.empty()) { err = per_err; return false; }
-        per_err = strata::read_qwen35moe_layer_int(meta, "qwen35moe.attention.head_count_kv", block_count,
+        per_err = selenode::kernel::read_qwen35moe_layer_int(meta, "qwen35moe.attention.head_count_kv", block_count,
                                                    g.n_mtp_layers, g.qsa_interval, g.n_head_kv);
         if (!per_err.empty()) { err = per_err; return false; }
         g.hc = g.hc_lr = 0;                 // a plain pre-norm residual
@@ -85,8 +85,8 @@ inline bool geometry_from_gguf(const strata::GgufFile& meta, ModelGeometry& g, i
     }
     g.n_layers = block_count - g.n_mtp_layers;
     g.ssm_conv_channels = 2 * g.ssm_state_size * g.ssm_k_heads + g.ssm_value_dim;
-    if (const strata::MetaValue* v = meta.get("tokenizer.ggml.tokens"))
-        if (v->type == strata::MetaType::ARRAY && v->count > 0) g.n_vocab = (int64_t) v->count;
+    if (const selenode::kernel::MetaValue* v = meta.get("tokenizer.ggml.tokens"))
+        if (v->type == selenode::kernel::MetaType::ARRAY && v->count > 0) g.n_vocab = (int64_t) v->count;
 
     char buf[256];
     auto bad = [&](const char* what) {
@@ -112,8 +112,8 @@ inline bool geometry_from_gguf(const strata::GgufFile& meta, ModelGeometry& g, i
 inline std::string compiled_geometry_mismatch(const ModelGeometry& g) {
     const ModelGeometry& c = kCompiledGeometry;
     if (g.family != c.family)
-        return std::string("the model is ") + strata::model_family_title(g.family) + ", this engine's kernels are built "
-               "for " + strata::model_family_title(c.family);
+        return std::string("the model is ") + selenode::kernel::model_family_title(g.family) + ", this engine's kernels are built "
+               "for " + selenode::kernel::model_family_title(c.family);
     struct F {
         const char* what;
         int64_t got, want;
@@ -265,17 +265,17 @@ inline std::vector<TensorWant> global_tensors(const ModelGeometry& g) {
 }
 
 /// Whether the family's table names every blk.* tensor its files carry (then an unnamed one is an error).
-inline bool layout_table_complete(const ModelGeometry& g) { return g.family == strata::ModelFamily::Qwen35Moe; }
+inline bool layout_table_complete(const ModelGeometry& g) { return g.family == selenode::kernel::ModelFamily::Qwen35Moe; }
 
 /// Checks the model `m` (all shards) against the layout table of `g`.  `checked` counts the tensors found.
-inline bool check_gguf_layout(const strata::GgufModel& m, const ModelGeometry& g, std::string& err,
+inline bool check_gguf_layout(const selenode::kernel::GgufModel& m, const ModelGeometry& g, std::string& err,
                               size_t* checked = nullptr) {
     std::set<std::string> named;
     size_t n = 0;
     auto check = [&](const std::string& name, const std::vector<int64_t>& shape) {
         named.insert(name);
         size_t s = 0;
-        const strata::TensorInfo* t = m.find(name, &s);
+        const selenode::kernel::TensorInfo* t = m.find(name, &s);
         if (!t) {
             err = "missing " + name;
             return false;
@@ -286,7 +286,7 @@ inline bool check_gguf_layout(const strata::GgufModel& m, const ModelGeometry& g
             std::string got, want;
             for (uint64_t d : t->shape) got += (got.empty() ? "" : ", ") + std::to_string(d);
             for (int64_t d : shape) want += (want.empty() ? "" : ", ") + std::to_string(d);
-            err = name + " is [" + got + "], the " + strata::model_family_title(g.family) + " layout wants [" + want + "]";
+            err = name + " is [" + got + "], the " + selenode::kernel::model_family_title(g.family) + " layout wants [" + want + "]";
             return false;
         }
         if (!m.in_bounds(*t, s)) {
@@ -303,9 +303,9 @@ inline bool check_gguf_layout(const strata::GgufModel& m, const ModelGeometry& g
             if (!check("blk." + std::to_string(l) + "." + w.name, w.shape)) return false;
     if (layout_table_complete(g)) {
         for (size_t s = 0; s < m.size(); ++s)
-            for (const strata::TensorInfo& t : m.shard(s).tensors())
+            for (const selenode::kernel::TensorInfo& t : m.shard(s).tensors())
                 if (!named.count(t.name)) {
-                    err = t.name + " is not in the " + std::string(strata::model_family_title(g.family)) + " layout";
+                    err = t.name + " is not in the " + std::string(selenode::kernel::model_family_title(g.family)) + " layout";
                     return false;
                 }
     }
@@ -313,4 +313,4 @@ inline bool check_gguf_layout(const strata::GgufModel& m, const ModelGeometry& g
     return true;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

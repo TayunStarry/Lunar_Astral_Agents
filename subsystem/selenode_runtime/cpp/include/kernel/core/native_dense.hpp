@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 class WeightTable;
 struct WeightRef;
 
@@ -37,7 +37,7 @@ public:
     /// PLE tensors are loaded everywhere).  Process-wide, read by the next `load`; (-1, -1) = all layers.
     static void set_layer_range(int lb, int le);
     /// Layer split: the device bytes `load` would allocate for the matrices of layers [lb, le) - the same walk and
-    /// filters, each matrix rounded up to the granule cudaMalloc backs it with (with STRATA_HC_Q8 the Q8_0
+    /// filters, each matrix rounded up to the granule cudaMalloc backs it with (with SNK_HC_Q8 the Q8_0
     /// hyper-connection rows `load` copies too) - reading the GGUF headers and `table`
     /// only, so it allocates nothing and needs no device (#1238).  `table` must hold every tensor the shards carry.
     static bool weight_bytes_for(const std::vector<std::string>& shards, WeightTable& table, bool include_ple_key,
@@ -46,12 +46,12 @@ public:
     /// the native kernel also reads, e.g. OrcaRouter's IQ3_XXS) serves the PLE from that row, so it is taken out
     /// of `skip` and `load` does not upload the GGUF key over it.  A quantized row leaves `skip` unchanged.
     static bool keep_unquantized_ple_key(const std::string& pack_dir, std::set<std::string>& skip, std::string& err);
-    /// STRATA_HC_Q8=1: the hyper-connection down / up projections of the layers live only as Q8_0 (the bf16 copy is not
+    /// SNK_HC_Q8=1: the hyper-connection down / up projections of the layers live only as Q8_0 (the bf16 copy is not
     /// loaded: `add_hc_skip` puts their rows in the arena's skip set, `load` quantizes them from the pack file).
     /// Whether the GGUF shards carry the hyper-connection down / up projections as Q8_0 (an Unsloth UD-* file; the GSQ-RCO packs keep them
-    /// BF16).  Reads the tensor directories only.  generate.cpp turns STRATA_HC_Q8 on by default on CUDA when this is true (owner yes 2026-11-07).
+    /// BF16).  Reads the tensor directories only.  generate.cpp turns SNK_HC_Q8 on by default on CUDA when this is true (owner yes 2026-11-07).
     static bool gguf_carries_q8_hc(const std::vector<std::string>& shards);
-    /// The default rule itself: when STRATA_HC_Q8 is not set at all and the shards carry the projections as Q8_0, sets it to 1 (a value the
+    /// The default rule itself: when SNK_HC_Q8 is not set at all and the shards carry the projections as Q8_0, sets it to 1 (a value the
     /// user set, also 0, is kept).  Returns whether it set it.  Must run before the first read of the switch (`hc_q8_requested`).
     static bool apply_hc_q8_default(const std::vector<std::string>& shards);
     static bool hc_q8_requested();
@@ -71,10 +71,10 @@ public:
 
 private:
     std::vector<void*> weights_;
-    std::vector<const void*> packed_keys_;   // GGUF-layout pointers registered with STRATA_Q8_PACKED=1
+    std::vector<const void*> packed_keys_;   // GGUF-layout pointers registered with SNK_Q8_PACKED=1
     void* scratch_ = nullptr;
     uint64_t bytes_ = 0;
     uint64_t allocated_ = 0;
     std::vector<uint64_t> layer_bytes_;   ///< uploaded bytes per layer
 };
-} // namespace strata::core
+} // namespace selenode::kernel::core

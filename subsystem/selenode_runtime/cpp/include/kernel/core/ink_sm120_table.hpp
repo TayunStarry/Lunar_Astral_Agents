@@ -4,18 +4,18 @@
 // and the FP8 trunk are placed, memory budgets, drafting numbers). The CUDA side (cuda/ink_sm120_cfg.cuh) only reads the answer.
 //
 // Switches (environment, read once per device):
-//   STRATA_INK_SM120=1          fast mode on (changes answers slightly: FP8 trunk, MX8 -> SF4 transcode, FP16 sums). 0 = the old path, always.
-//   STRATA_INK_SM120_EXACT=1    "exact" form: only the parts that do not change a single bit of the answer (to be proven by the gates); with
-//                               STRATA_INK_SM120 unset it is the same as =1 with the lossless set.
+//   SNK_INK_SM120=1          fast mode on (changes answers slightly: FP8 trunk, MX8 -> SF4 transcode, FP16 sums). 0 = the old path, always.
+//   SNK_INK_SM120_EXACT=1    "exact" form: only the parts that do not change a single bit of the answer (to be proven by the gates); with
+//                               SNK_INK_SM120 unset it is the same as =1 with the lossless set.
 //   unset                       the default: kSm120FastDefault below (true since 11-26): a card with a MEASURED row (RTX 5090, RTX 5060 Ti 16 GB) runs its row's fast set, every other card the old path.
-//   STRATA_INK_SM120_<PART>=0|1 one part on or off (PF_ATTN FP8_TRUNK MOE_OPT DENSE_OPT DSPARK_OPT C64_SPEC COMPACT TC_SMALLM PLD PACK PREFILL
+//   SNK_INK_SM120_<PART>=0|1 one part on or off (PF_ATTN FP8_TRUNK MOE_OPT DENSE_OPT DSPARK_OPT C64_SPEC COMPACT TC_SMALLM PLD PACK PREFILL
 //                               CORE_GRAPH L2PF TC_ATTN SPEC_ADAPT); an explicit 1 turns the part on on any sm_120 card, an explicit 0 turns it off.
-//   STRATA_INK_SM120_ROW=<id>   use the table row <id> although the card has no measured row of its own (own risk, a note is printed).
-// Old names, still accepted as aliases: STRATA_INK_RTX5090 (= STRATA_INK_SM120), STRATA_INK_RTX5090_EXACT, STRATA_INK_RTX5060TI,
-// STRATA_INK_RTX5060TI_EXACT, STRATA_INK_5060TI_<PART> / STRATA_INK_5060TI_<NUMBER>. The new name wins when both are set.
+//   SNK_INK_SM120_ROW=<id>   use the table row <id> although the card has no measured row of its own (own risk, a note is printed).
+// Old names, still accepted as aliases: SNK_INK_RTX5090 (= SNK_INK_SM120), SNK_INK_RTX5090_EXACT, SNK_INK_RTX5060TI,
+// SNK_INK_RTX5060TI_EXACT, SNK_INK_5060TI_<PART> / SNK_INK_5060TI_<NUMBER>. The new name wins when both are set.
 //
 // A switch on a card that is not sm_120 (cc 12.0) is refused cleanly: one line on stderr, the default path runs. A cc 12.0 card without a measured
-// row gets the default path (and the same one line) unless STRATA_INK_SM120_ROW names a row.
+// row gets the default path (and the same one line) unless SNK_INK_SM120_ROW names a row.
 //
 // The matching is by device name, number of SMs and VRAM, never by the chip family alone: an RTX 5070 or an RTX PRO 6000 Blackwell is also cc 12.0.
 #pragma once
@@ -26,13 +26,13 @@
 #include <cstring>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // ------------------------------------------------------------------------------------------------------------------------------------------
 // THE default. Flip this one constant when the owner decides that fast mode is the default on the measured RTX 50 cards (after FASTQ passed).
-// Only a card with a measured row ever gets it; every other card keeps the old path. STRATA_INK_SM120=0 always gives the old path.
+// Only a card with a measured row ever gets it; every other card keeps the old path. SNK_INK_SM120=0 always gives the old path.
 // ------------------------------------------------------------------------------------------------------------------------------------------
-constexpr bool kSm120FastDefault = true;   // owner 11-26 after FASTQ: fast mode is the default on the two measured rows; STRATA_INK_SM120=0 is the old path
+constexpr bool kSm120FastDefault = true;   // owner 11-26 after FASTQ: fast mode is the default on the two measured rows; SNK_INK_SM120=0 is the old path
 
 enum Sm120Part : uint32_t {
     P_PF_ATTN    = 1u << 0,   // pipelined FP16-accumulate tensor-core FlashAttention prefill (5090 kernels)
@@ -131,21 +131,21 @@ struct Sm120Row {
 // 5060 Ti row: tile 16 up to M=128, 32 up to 160, 64 up to 1536, 128 above; direct-MMA SF4 kernels, base MX8, BK=128 swizzled TR=128 SF4 (hand-over 11-26).
 // Which variant wins per range on each card is decided by the A/B runs of the INT-SM120 lane (RESULTS.md); until a row is re-measured it keeps
 // what its own hand-over used.
-#define STRATA_SM120_BIG_MOE \
+#define SNK_SM120_BIG_MOE \
     { {192, 16, Sm120Tc::Bk128, Sm120Tc::Bk128, 256}, {512, 32, Sm120Tc::Bk128, Sm120Tc::Bk128, 0}, \
       {1023, 64, Sm120Tc::Bk128, Sm120Tc::Bk128, 0}, {1 << 30, 128, Sm120Tc::Tr128, Sm120Tc::Tr128, 0} }, 4
-#define STRATA_SM120_SMALL_MOE \
+#define SNK_SM120_SMALL_MOE \
     { {128, 16, Sm120Tc::Direct, Sm120Tc::Base, 128}, {160, 32, Sm120Tc::Direct, Sm120Tc::Base, 128}, \
       {1536, 64, Sm120Tc::Direct, Sm120Tc::Base, 128}, {1 << 30, 128, Sm120Tc::Tr128Bk128, Sm120Tc::Tr128, 128} }, 4
 
 // 16 GB cards other than the 5060 Ti (RTX 5080, 5070 Ti; rows lane 11-26): the same tiles as the small rows, but Bk128 for the SF4 and MX8 experts below M = 1536: +7-9% mean steps/s on both cards.
-#define STRATA_SM120_SMALL_MOE_BK \
+#define SNK_SM120_SMALL_MOE_BK \
     { {128, 16, Sm120Tc::Bk128, Sm120Tc::Bk128, 128}, {160, 32, Sm120Tc::Bk128, Sm120Tc::Bk128, 128}, \
       {1536, 64, Sm120Tc::Bk128, Sm120Tc::Bk128, 128}, {1 << 30, 128, Sm120Tc::Tr128Bk128, Sm120Tc::Tr128, 128} }, 4
 
 constexpr uint32_t kSm120BigFast = P_PF_ATTN | P_FP8_TRUNK | P_MOE_OPT | P_DENSE_OPT | P_DSPARK_OPT | P_C64_SPEC;   // P_TC_ATTN joins this set only after the long-context A/B and the KL check (PERF-LONGCTX)
 // The 5090 row's default set: the big set plus TC_ATTN (11-26: FASTQ tools 24/26 and 24/26, code 11/11 both, math 146/150 and 148/150, needles 20/20 both with and without it, KL at the engine's noise floor,
-// 128K decode 84 -> 238 tok/s; STRATA_INK_SM120_TC_ATTN=0 takes it out). The other big rows (placeholders, DGX Spark) keep the big set until they are measured.
+// 128K decode 84 -> 238 tok/s; SNK_INK_SM120_TC_ATTN=0 takes it out). The other big rows (placeholders, DGX Spark) keep the big set until they are measured.
 constexpr uint32_t kSm120Fast5090 = kSm120BigFast | P_TC_ATTN;
 // The exact form must not change the DRAFTING POLICY against off (tree shape, window, beam, node count, spec_cost, slot cap): with DFlash 2 as the only drafter DSPARK_OPT (deep verify tree, 2-block chain, row spec numbers) does, and the Spark and the R9700 saw exact differ from off for that reason, so the 5090 exact set is EMPTY: only the bit-identical kernels that have their own switches (PDL, PFQ, the sm_120a build) differ from off.
 constexpr uint32_t kSm120BigExact = 0;
@@ -167,7 +167,7 @@ constexpr uint32_t kSm120HybridFast = P_COMPACT | P_COMPACT_XCODE | P_COMPACT_KV
 constexpr uint32_t kSm120SparkExact = 0;
 // The 5060 Ti fast set = COMPACT (MX8 -> SF4 transcode + FP8 KV + single slab, attention weights Q8_ROW) + the rest, WITHOUT any FP8 trunk. FASTQ 11-26: with the in-place FP8
 // trunk on, fast mode lost 17 of 26 tool calls; with FP8_TRUNK=0 (attention in Q8_ROW) it is at or above off on every suite (report-5060ti-fp8t0.md). The in-place FP8 trunk is
-// explicit-only (STRATA_INK_SM120_FP8_INPLACE=1); FP8_TRUNK (the 5090 cache engine) cannot start next to compact (no room), so it is not in this set either.
+// explicit-only (SNK_INK_SM120_FP8_INPLACE=1); FP8_TRUNK (the 5090 cache engine) cannot start next to compact (no room), so it is not in this set either.
 constexpr uint32_t kSm120SmallFast = P_COMPACT | P_TC_SMALLM | P_PLD | P_PACK | P_PREFILL | P_CORE_GRAPH | P_C64_SPEC | P_L2PF;
 // Exact set of the small cards, trimmed by measurement (5060 Ti, new SQ-20 hybrid load, 2026-11-26): PACK (moves experts between the CPU and the GPU lane: rounding differs)
 // and PREFILL (layer-major prefill: tokens differ from gen:9000 on) are out. Then PLD (tokens differ at gen:9000, 2 of 2 runs) and CORE_GRAPH (differ at gen:30 from token 67 when
@@ -186,7 +186,7 @@ constexpr uint32_t kAmpereSmallFast = P_COMPACT | P_COMPACT_HYBRID | P_PLD | P_C
 constexpr uint32_t kAdaSmallFast16    = kAdaSmallFast & ~P_COMPACT_HYBRID;
 constexpr uint32_t kAmpereSmallFast16 = kAmpereSmallFast & ~P_COMPACT_HYBRID;
 constexpr uint32_t kAdaExact = 0;
-#define STRATA_SM120_ADA_MOE { {1 << 30, 16, Sm120Tc::Base, Sm120Tc::Base, 0} }, 1
+#define SNK_SM120_ADA_MOE { {1 << 30, 16, Sm120Tc::Base, Sm120Tc::Base, 0} }, 1
 
 // The table. Order matters: the first row that matches wins, so the more specific names come first (" Ti" before the plain name).
 // PLACEHOLDER rows (measured = false): 5070, 5050 (their numbers come from a rental later), and every other cc 12.0 card. They are listed so
@@ -198,62 +198,62 @@ inline const Sm120Row* ink_sm120_rows(int* n) {
         //   c1_chunk_big, headroom, c1_chunk, compact_max, fp8_cache_headroom, ws_fp8, ws_dspark, experts policy,
         //   beam, max_nodes, pld_max_m, c64_k, cost, plain, pcie_share
         {"5090", "RTX 5090", 160, 192, 30, 34, true, "measured on a 32 GB RTX 5090 (hand-over 11-26)",
-         kSm120Fast5090, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120Fast5090, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, true},
         {"5060ti-16", "RTX 5060 Ti", 34, 38, 15, 17, true, "measured on a 16 GB RTX 5060 Ti (hand-over 11-26)",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 512, 768, 0, 1,   // the 5090's FP8 cache: 512 MiB headroom, 768 MiB reserved for it in the K/V sizing (PLACEHOLDER: measure on a 5060 Ti)
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f, true},
-        // ---- placeholders: not measured, the old path runs unless STRATA_INK_SM120_ROW names a row ----
-        {"5080", "RTX 5080", 80, 88, 15, 17, true, "measured (rows lane 11-26, Vast 5080 16 GB): fast = compact; +60% C1 decode, 4K prefill 2.7x; 32K prefill and decode LOSE (K/V in host memory): default off, STRATA_INK_SM120=1 turns it on",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE_BK,
+        // ---- placeholders: not measured, the old path runs unless SNK_INK_SM120_ROW names a row ----
+        {"5080", "RTX 5080", 80, 88, 15, 17, true, "measured (rows lane 11-26, Vast 5080 16 GB): fast = compact; +60% C1 decode, 4K prefill 2.7x; 32K prefill and decode LOSE (K/V in host memory): default off, SNK_INK_SM120=1 turns it on",
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE_BK,
          0, 0, 256, 20, 0, 0, 0, 1,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false},
-        {"5070ti", "RTX 5070 Ti", 66, 74, 15, 17, true, "measured (rows lane 11-26, Vast 5070 Ti 16 GB): fast = compact; C1 decode +50%, 4K prefill 2.4x; 32K prefill loses: default off, STRATA_INK_SM120=1 turns it on",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE_BK,
+        {"5070ti", "RTX 5070 Ti", 66, 74, 15, 17, true, "measured (rows lane 11-26, Vast 5070 Ti 16 GB): fast = compact; C1 decode +50%, 4K prefill 2.4x; 32K prefill loses: default off, SNK_INK_SM120=1 turns it on",
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE_BK,
          0, 0, 256, 20, 0, 0, 0, 1,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false},
         {"5070", "RTX 5070", 44, 52, 11, 13, true, "measured (rows lane 11-26, Vast 5070 12 GB, Ryzen 9 7900X, 31 GB): COMPACT_HYBRID with FP16 KV; C1 decode +30-60%, 4K prefill +37%; FASTQ within noise, KL at the engine floor",
-         kSm120HybridFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120HybridFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 0, 0, 0, 0,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f, true},
         {"5060ti-8", "RTX 5060 Ti", 34, 38, 7, 9, false, "placeholder: 8 GB variant of the 5060 Ti",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 0, 0, 0, 0,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f},
         {"5060", "RTX 5060", 28, 32, 7, 9, true, "measured (rows lane 11-26, Vast 5060 8 GB, Ryzen 5 7600X, 31 GB): COMPACT_HYBRID with FP16 KV; C1 decode 2.2x on prose / tool, 1.5x on code",
-         kSm120HybridFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120HybridFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 0, 0, 0, 0,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false},
         {"5050", "RTX 5050", 18, 22, 7, 9, false, "PLACEHOLDER: 8 GB, 20 SMs; numbers from a rental later",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 0, 0, 0, 0,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f},
         {"pro6000", "RTX PRO 6000", 180, 200, 90, 100, true, "measured (rows lane 11-26, Vast PRO 6000 WS, 500 W; the Max-Q has a lower power limit): 4K / 32K prefill 2.1x / 2.2x, C4 +60%, C8 +82%",
-         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, true},
         {"pro5000", "RTX PRO 5000", 100, 120, 40, 80, true, "measured (rows lane 11-26, 72 GB on l620 at 300 W; 48 GB on Vast): 4K / 32K prefill 2.0x / 2.5x, C4 +67%, C8 +96%",
-         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, true},
         {"pro4500", "RTX PRO 4500", 76, 90, 30, 34, true, "measured (rows lane 11-26, Vast PRO 4500 32 GB, 200 W): 4K / 32K prefill 2.1x / 2.6x, C4 +73%, C8 +102%",
-         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, true},
         {"pro4000", "RTX PRO 4000", 66, 74, 22, 26, true, "measured (rows lane 11-26, Vast PRO 4000 24 GB, 145 W): 4K / 32K prefill 1.7x / 2.2x, C4 +36%, C8 +39%; peak 23.4 GB of 24.4 (the 5090 row, not compact)",
-         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120ProFast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, true},
         // The laptop 5090 (name "NVIDIA GeForce RTX 5090 Laptop GPU", 82 SMs, 23,975 MiB). The VRAM window is wide on purpose: an Olares app sees the HAMi limit (nvidia.com/gpumem, 22-24 GiB) as the total.
-        // measured, default_on = false until the gate (FASTQ, KL, identity, --parallel 1..64) has passed on the card (OLARES-0223); STRATA_INK_SM120=1 turns it on.
+        // measured, default_on = false until the gate (FASTQ, KL, identity, --parallel 1..64) has passed on the card (OLARES-0223); SNK_INK_SM120=1 turns it on.
         {"5090m", "RTX 5090 Laptop", 78, 86, 20, 25, true, "measured on an RTX 5090 Laptop GPU 24 GB (Olares One, 11-27): C1 decode mean 241 against 201 tok/s on the old path, 4K prefill 6.8k against 4.2k",
-         kSm120Laptop5090Fast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120Laptop5090Fast, kSm120BigExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 8.0f, 1.02f, 0.28f, false},
         {"pro2000", "RTX PRO 2000", 24, 32, 15, 17, false, "placeholder: RTX PRO 2000 Blackwell (16 GB)",
-         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, STRATA_SM120_SMALL_MOE,
+         kSm120SmallFast, kSm120SmallExact, Sm120Fp8::Cache, Sm120C64::K8v4, SNK_SM120_SMALL_MOE,
          0, 0, 256, 20, 0, 0, 0, 1,
          1, 12, 24, 2, 2.0f, 1.02f, 0.28f},
         // ---- DGX Spark (NVIDIA GB10, cc 12.1, 48 SMs, 121 GB of memory shared with the CPU, about 273 GB/s) ----
@@ -265,31 +265,31 @@ inline const Sm120Row* ink_sm120_rows(int* n) {
         // The exact set is EMPTY: DSPARK_OPT in it changed the window numbers and the verify tree, so exact tokens differed from off with a drafter (json, tool); with it out, exact = off on every prompt.
         // default_on: FASTQ subset on the GB10 (fast vs off: needles 8/8 and 8/8, tools 24/26 and 24/26, agent 7/10 and 6/10, code 11/11 and 11/11) is not worse than off. KNOWN: with the IQ3_S GGUF the fast set is mixed (C32 167 vs 190 tok/s at the default 64 drafting slots, json / code C1 slower); see RESULTS.md.
         {"gb10", "GB10", 44, 52, 100, 128, true, "measured on a DGX Spark GB10 (cc 12.1, 48 SMs, 121 GB unified memory, 11-27)",
-         kSm120BigFast, kSm120SparkExact, Sm120Fp8::Cache, Sm120C64::Bspec, STRATA_SM120_BIG_MOE,
+         kSm120BigFast, kSm120SparkExact, Sm120Fp8::Cache, Sm120C64::Bspec, SNK_SM120_BIG_MOE,
          4096, 4800, 0, 0, 512, 768, 1536, 0,
          4, 12, 24, 3, 5.0f, 0.0f, 0.0f, true, 1},
-        // ---- NV-ADA-AMPERE lane: RTX 40 (cc 8.9) and RTX 30 / A-series (cc 8.6). Candidate sets until a card is measured (measured = false: old path unless STRATA_INK_SM120_ROW=<id>) ----
-#define STRATA_ADA_ROW(ID, NAME, SMLO, SMHI, GLO, GHI, NOTE, FAST, EXACT, FP8, C64, FAM)         {ID, NAME, SMLO, SMHI, GLO, GHI, false, NOTE, FAST, EXACT, FP8, C64, STRATA_SM120_ADA_MOE,          0, 0, ((FAST) & P_COMPACT) ? 256 : 0, ((FAST) & P_COMPACT) ? 20 : 0, 512, 768, 1536, 0, 1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false, (FAM) % 10, FAM}
-#define STRATA_ADA_ROW_MEAS(ID, NAME, SMLO, SMHI, GLO, GHI, NOTE, FAST, EXACT, FP8, C64, FAM)         {ID, NAME, SMLO, SMHI, GLO, GHI, true, NOTE, FAST, EXACT, FP8, C64, STRATA_SM120_ADA_MOE,          0, 0, ((FAST) & P_COMPACT) ? 256 : 0, ((FAST) & P_COMPACT) ? 20 : 0, 512, 768, 1536, 0, 1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false, (FAM) % 10, FAM}
-        STRATA_ADA_ROW("4090", "RTX 4090", 120, 136, 22, 26, "RTX 4090 24 GB", kAdaBigFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::Bspec, 89),
-        STRATA_ADA_ROW("4080", "RTX 4080", 74, 84, 15, 17, "RTX 4080 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("4070tis", "RTX 4070 Ti SUPER", 64, 68, 15, 17, "RTX 4070 Ti SUPER 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("4070ti", "RTX 4070 Ti", 58, 62, 11, 13, "RTX 4070 Ti 12 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("4070", "RTX 4070", 44, 58, 11, 13, "RTX 4070 / 4070 SUPER 12 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW_MEAS("4060ti-16", "RTX 4060 Ti", 32, 36, 15, 17, "RTX 4060 Ti 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("4060ti-8", "RTX 4060 Ti", 32, 36, 7, 9, "RTX 4060 Ti 8 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("4060", "RTX 4060", 22, 26, 7, 9, "RTX 4060 8 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
-        STRATA_ADA_ROW("3090", "RTX 3090", 80, 86, 22, 26, "RTX 3090 / 3090 Ti 24 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
-        STRATA_ADA_ROW("3080ti", "RTX 3080 Ti", 78, 82, 11, 13, "RTX 3080 Ti 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW("3080", "RTX 3080", 66, 72, 9, 13, "RTX 3080 10 / 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW("3070", "RTX 3070", 44, 50, 7, 9, "RTX 3070 / 3070 Ti 8 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW("3060ti", "RTX 3060 Ti", 36, 40, 7, 9, "RTX 3060 Ti 8 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW_MEAS("3060", "RTX 3060", 26, 30, 11, 13, "RTX 3060 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW("a4000", "RTX A4000", 44, 50, 15, 17, "RTX A4000 16 GB", kAmpereSmallFast16, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
-        STRATA_ADA_ROW("a5000", "RTX A5000", 60, 66, 23, 25, "RTX A5000 24 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
-        STRATA_ADA_ROW("a6000", "RTX A6000", 80, 86, 47, 49, "RTX A6000 48 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
-#undef STRATA_ADA_ROW
-#undef STRATA_ADA_ROW_MEAS
+        // ---- NV-ADA-AMPERE lane: RTX 40 (cc 8.9) and RTX 30 / A-series (cc 8.6). Candidate sets until a card is measured (measured = false: old path unless SNK_INK_SM120_ROW=<id>) ----
+#define SNK_ADA_ROW(ID, NAME, SMLO, SMHI, GLO, GHI, NOTE, FAST, EXACT, FP8, C64, FAM)         {ID, NAME, SMLO, SMHI, GLO, GHI, false, NOTE, FAST, EXACT, FP8, C64, SNK_SM120_ADA_MOE,          0, 0, ((FAST) & P_COMPACT) ? 256 : 0, ((FAST) & P_COMPACT) ? 20 : 0, 512, 768, 1536, 0, 1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false, (FAM) % 10, FAM}
+#define SNK_ADA_ROW_MEAS(ID, NAME, SMLO, SMHI, GLO, GHI, NOTE, FAST, EXACT, FP8, C64, FAM)         {ID, NAME, SMLO, SMHI, GLO, GHI, true, NOTE, FAST, EXACT, FP8, C64, SNK_SM120_ADA_MOE,          0, 0, ((FAST) & P_COMPACT) ? 256 : 0, ((FAST) & P_COMPACT) ? 20 : 0, 512, 768, 1536, 0, 1, 12, 24, 2, 2.0f, 1.02f, 0.28f, false, (FAM) % 10, FAM}
+        SNK_ADA_ROW("4090", "RTX 4090", 120, 136, 22, 26, "RTX 4090 24 GB", kAdaBigFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::Bspec, 89),
+        SNK_ADA_ROW("4080", "RTX 4080", 74, 84, 15, 17, "RTX 4080 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("4070tis", "RTX 4070 Ti SUPER", 64, 68, 15, 17, "RTX 4070 Ti SUPER 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("4070ti", "RTX 4070 Ti", 58, 62, 11, 13, "RTX 4070 Ti 12 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("4070", "RTX 4070", 44, 58, 11, 13, "RTX 4070 / 4070 SUPER 12 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW_MEAS("4060ti-16", "RTX 4060 Ti", 32, 36, 15, 17, "RTX 4060 Ti 16 GB", kAdaSmallFast16, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("4060ti-8", "RTX 4060 Ti", 32, 36, 7, 9, "RTX 4060 Ti 8 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("4060", "RTX 4060", 22, 26, 7, 9, "RTX 4060 8 GB", kAdaSmallFast, kAdaExact, Sm120Fp8::Cache, Sm120C64::K8v4, 89),
+        SNK_ADA_ROW("3090", "RTX 3090", 80, 86, 22, 26, "RTX 3090 / 3090 Ti 24 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
+        SNK_ADA_ROW("3080ti", "RTX 3080 Ti", 78, 82, 11, 13, "RTX 3080 Ti 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW("3080", "RTX 3080", 66, 72, 9, 13, "RTX 3080 10 / 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW("3070", "RTX 3070", 44, 50, 7, 9, "RTX 3070 / 3070 Ti 8 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW("3060ti", "RTX 3060 Ti", 36, 40, 7, 9, "RTX 3060 Ti 8 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW_MEAS("3060", "RTX 3060", 26, 30, 11, 13, "RTX 3060 12 GB", kAmpereSmallFast, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW("a4000", "RTX A4000", 44, 50, 15, 17, "RTX A4000 16 GB", kAmpereSmallFast16, kAdaExact, Sm120Fp8::None, Sm120C64::K8v4, 86),
+        SNK_ADA_ROW("a5000", "RTX A5000", 60, 66, 23, 25, "RTX A5000 24 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
+        SNK_ADA_ROW("a6000", "RTX A6000", 80, 86, 47, 49, "RTX A6000 48 GB", kAmpereBigFast, kAdaExact, Sm120Fp8::None, Sm120C64::Bspec, 86),
+#undef SNK_ADA_ROW
+#undef SNK_ADA_ROW_MEAS
     };
     if (n) *n = (int)(sizeof(rows) / sizeof(rows[0]));
     return rows;
@@ -366,11 +366,11 @@ struct Sm120Decision {
     Mode mode = Off;                  // what runs
     const Sm120Row* row = nullptr;    // the row whose numbers apply (nullptr: no sm_120 feature runs)
     uint32_t parts = 0;               // the parts that are on
-    uint32_t forced_on = 0;           // parts an explicit STRATA_INK_SM120_<PART>=1 turned on
-    uint32_t forced_off = 0;          // parts an explicit STRATA_INK_SM120_<PART>=0 turned off
+    uint32_t forced_on = 0;           // parts an explicit SNK_INK_SM120_<PART>=1 turned on
+    uint32_t forced_off = 0;          // parts an explicit SNK_INK_SM120_<PART>=0 turned off
     bool asked = false;               // something asked for sm_120 features (a switch was set, or the default is on)
     bool refused = false;             // asked on a card that cannot do it
-    bool forced_row = false;          // STRATA_INK_SM120_ROW
+    bool forced_row = false;          // SNK_INK_SM120_ROW
     bool default_on_applied = false;  // mode Fast came from kSm120FastDefault, not from a switch
     std::string note;                 // one line for stderr, empty when there is nothing to say
 };
@@ -388,24 +388,24 @@ struct Sm120PartName { Sm120Part bit; const char* name; const char* alias; };
 inline const Sm120PartName* ink_sm120_part_names(int* n) {
     static const Sm120PartName t[] = {
         {P_PF_ATTN, "PF_ATTN", nullptr},
-        {P_FP8_TRUNK, "FP8_TRUNK", "STRATA_INK_5060TI_FP8_TRUNK"},
+        {P_FP8_TRUNK, "FP8_TRUNK", "SNK_INK_5060TI_FP8_TRUNK"},
         {P_MOE_OPT, "MOE_OPT", nullptr},
         {P_DENSE_OPT, "DENSE_OPT", nullptr},
         {P_DSPARK_OPT, "DSPARK_OPT", nullptr},
-        {P_C64_SPEC, "C64_SPEC", "STRATA_INK_5060TI_C64_SPEC"},
-        {P_COMPACT, "COMPACT", "STRATA_INK_5060TI_COMPACT"},
+        {P_C64_SPEC, "C64_SPEC", "SNK_INK_5060TI_C64_SPEC"},
+        {P_COMPACT, "COMPACT", "SNK_INK_5060TI_COMPACT"},
         {P_COMPACT_XCODE, "COMPACT_XCODE", nullptr},
         {P_COMPACT_KV, "COMPACT_KV", nullptr},
         {P_FP8_INPLACE, "FP8_INPLACE", nullptr},
         {P_TC_ATTN, "TC_ATTN", nullptr},
         {P_SPEC_ADAPT, "SPEC_ADAPT", nullptr},
         {P_COMPACT_HYBRID, "COMPACT_HYBRID", nullptr},
-        {P_TC_SMALLM, "TC_SMALLM", "STRATA_INK_5060TI_TC_SMALLM"},
-        {P_PLD, "PLD", "STRATA_INK_5060TI_PLD"},
-        {P_PACK, "PACK", "STRATA_INK_5060TI_PACK"},
-        {P_PREFILL, "PREFILL", "STRATA_INK_5060TI_PREFILL"},
-        {P_CORE_GRAPH, "CORE_GRAPH", "STRATA_INK_5060TI_CORE_GRAPH"},
-        {P_L2PF, "L2PF", "STRATA_INK_5060TI_SM120_PF"},
+        {P_TC_SMALLM, "TC_SMALLM", "SNK_INK_5060TI_TC_SMALLM"},
+        {P_PLD, "PLD", "SNK_INK_5060TI_PLD"},
+        {P_PACK, "PACK", "SNK_INK_5060TI_PACK"},
+        {P_PREFILL, "PREFILL", "SNK_INK_5060TI_PREFILL"},
+        {P_CORE_GRAPH, "CORE_GRAPH", "SNK_INK_5060TI_CORE_GRAPH"},
+        {P_L2PF, "L2PF", "SNK_INK_5060TI_SM120_PF"},
     };
     if (n) *n = (int)(sizeof(t) / sizeof(t[0]));
     return t;
@@ -428,13 +428,13 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
     // master and exact, new name first, the two old names as aliases
     int master = -1, exact = -1;
     {
-        // the names are read with env_get("STRATA_...") calls so that tools/settings_register.py finds them (the register lists every setting the engine reads)
+        // the names are read with env_get("SNK_...") calls so that tools/settings_register.py finds them (the register lists every setting the engine reads)
         auto flag_of = [](const char* a, const char* b, const char* c) -> int {
             const char* v = (a && *a) ? a : ((b && *b) ? b : ((c && *c) ? c : nullptr));
             return v ? ((v[0] == '0') ? 0 : 1) : -1;
         };
-        master = flag_of(env_get("STRATA_INK_SM120"), env_get("STRATA_INK_RTX5090"), env_get("STRATA_INK_RTX5060TI"));
-        exact = flag_of(env_get("STRATA_INK_SM120_EXACT"), env_get("STRATA_INK_RTX5090_EXACT"), env_get("STRATA_INK_RTX5060TI_EXACT"));
+        master = flag_of(env_get("SNK_INK_SM120"), env_get("SNK_INK_RTX5090"), env_get("SNK_INK_RTX5060TI"));
+        exact = flag_of(env_get("SNK_INK_SM120_EXACT"), env_get("SNK_INK_RTX5090_EXACT"), env_get("SNK_INK_RTX5060TI_EXACT"));
     }
     // part switches
     uint32_t part_on = 0, part_off = 0;
@@ -442,7 +442,7 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
         int n = 0;
         const Sm120PartName* names = ink_sm120_part_names(&n);
         for (int i = 0; i < n; ++i) {
-            std::string nm = std::string("STRATA_INK_SM120_") + names[i].name;
+            std::string nm = std::string("SNK_INK_SM120_") + names[i].name;
             if (ink_sm120_flag(env_get, nm.c_str(), names[i].alias, &tri)) {
                 if (tri == 1) part_on |= names[i].bit; else part_off |= names[i].bit;
             }
@@ -452,7 +452,7 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
     if (master == 0) { out.mode = Sm120Decision::Off; return out; }   // "=0" is always the old path
     // THE DEFAULT (owner, 11-26, after FASTQ): with no switch set, a cc 12.0 card that has a MEASURED table row runs that row's fast set, silently. Every other
     // card (placeholder rows: 5080, 5070 Ti, 5070, 5060 Ti 8 GB, 5060, 5050, RTX PRO; unknown cards; every non-RTX 50 card) keeps the old path and prints nothing.
-    // A part switched OFF alone (STRATA_INK_SM120_<PART>=0) takes that part out of the default set.
+    // A part switched OFF alone (SNK_INK_SM120_<PART>=0) takes that part out of the default set.
     const Sm120Row* dflt_row = nullptr;
     if (!asked_switch && master < 0 && kSm120FastDefault && ink_sm120_family(dev) != 0) {
         dflt_row = ink_sm120_match(dev);
@@ -474,11 +474,11 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
         return out;
     }
     const Sm120Row* row = ink_sm120_match(dev);
-    const char* forced_id = env_get("STRATA_INK_SM120_ROW");
+    const char* forced_id = env_get("SNK_INK_SM120_ROW");
     if (forced_id && *forced_id) {
         const Sm120Row* fr = ink_sm120_row_by_id(forced_id);
         if (!fr) {
-            std::snprintf(buf, sizeof(buf), "[InkCUDA] STRATA_INK_SM120_ROW=%s names no table row; the default path runs", forced_id);
+            std::snprintf(buf, sizeof(buf), "[InkCUDA] SNK_INK_SM120_ROW=%s names no table row; the default path runs", forced_id);
             out.note = buf;
             out.refused = true;
             return out;
@@ -491,7 +491,7 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
         out.refused = (part_on == 0);
         std::snprintf(buf, sizeof(buf),
                       "[InkCUDA] %s switch: no measured table row for GPU %d (%s, %d SMs, %d GiB); %s. Row ids: 5090, 5060ti-16 "
-                      "(STRATA_INK_SM120_ROW=<id> uses one of them at your own risk)",
+                      "(SNK_INK_SM120_ROW=<id> uses one of them at your own risk)",
                       fl, dev.ordinal, dev.name.c_str(), dev.sm_count, ink_sm120_vram_gib(dev.vram_bytes),
                       part_on ? "only the parts you named run" : "the default path runs");
         out.note = buf;
@@ -508,14 +508,14 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
         out.refused = true;
         std::snprintf(buf, sizeof(buf),
                       "[InkCUDA] %s switch: GPU %d (%s, %d SMs, %d GiB) matches the table row '%s' but that row is a placeholder (not measured); "
-                      "the default path runs. STRATA_INK_SM120_ROW=<row id> uses a row at your own risk",
+                      "the default path runs. SNK_INK_SM120_ROW=<row id> uses a row at your own risk",
                       fl, dev.ordinal, dev.name.c_str(), dev.sm_count, ink_sm120_vram_gib(dev.vram_bytes), row->id);
         out.note = buf;
         out.row = row;
         return out;
     }
     if (out.forced_row) {
-        std::snprintf(buf, sizeof(buf), "[InkCUDA] %s switch: GPU %d (%s) runs table row '%s' (%s) because STRATA_INK_SM120_ROW is set",
+        std::snprintf(buf, sizeof(buf), "[InkCUDA] %s switch: GPU %d (%s) runs table row '%s' (%s) because SNK_INK_SM120_ROW is set",
                       fl, dev.ordinal, dev.name.c_str(), row->id, row->measured ? "measured on another card of this kind" : "placeholder, not measured");
         out.note = buf;
     }
@@ -525,7 +525,7 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
     out.default_on_applied = want_default;
     if (want_default) {
         std::snprintf(buf, sizeof(buf),
-                      "[InkCUDA] %s fast mode is the default on GPU %d (%s, table row '%s'): STRATA_INK_SM120=0 turns it off, STRATA_INK_SM120_EXACT=1 gives the bit-identical form",
+                      "[InkCUDA] %s fast mode is the default on GPU %d (%s, table row '%s'): SNK_INK_SM120=0 turns it off, SNK_INK_SM120_EXACT=1 gives the bit-identical form",
                       fl, dev.ordinal, dev.name.c_str(), row->id);
         out.note = buf;
     }
@@ -541,7 +541,7 @@ inline Sm120Decision ink_sm120_decide(const Sm120Dev& dev, Getenv&& env_get) {
     }
     out.parts &= avail;
     // DENSE_OPT, DSPARK_OPT and MOE_OPT allocate the 5090's big-card scratch; on a card of 16 GB or less next to COMPACT they die (79 MiB free: cuBLAS error 7 / "invalid argument" at ink_cuda_backend.cu:1191,
-    // RTX 4060 Ti 16 GB, 11-27). A row's set never turns them on there; only an explicit STRATA_INK_SM120_<PART>=1 does (own risk).
+    // RTX 4060 Ti 16 GB, 11-27). A row's set never turns them on there; only an explicit SNK_INK_SM120_<PART>=1 does (own risk).
     if (ink_sm120_family(dev) != 120 && ink_sm120_vram_gib(dev.vram_bytes) <= 16) out.parts &= ~((P_DENSE_OPT | P_DSPARK_OPT | P_MOE_OPT) & ~part_on);
     out.forced_on = part_on & avail;
     out.forced_off = part_off;
@@ -567,4 +567,4 @@ inline int ink_sm120_moe_range(const Sm120Row& r, int M) {
     return r.n_moe - 1;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

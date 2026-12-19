@@ -5,7 +5,7 @@
 
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int THREADS = 256;
@@ -171,4 +171,4 @@ void cvec_apply(float* R, int64_t layer, int64_t T, int64_t r_ld, const float* b
     if (cudaPeekAtLastError() != cudaSuccess) throw std::runtime_error("cvec_apply: launch failed");
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

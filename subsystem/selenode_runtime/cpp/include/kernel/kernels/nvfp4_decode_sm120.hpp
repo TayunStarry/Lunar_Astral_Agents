@@ -8,13 +8,13 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// True when compiled with sm_120a/sm_121a hardware FP4 decode support and running on a Blackwell sm_120/sm_121 GPU
-/// (STRATA_NVFP4_DEC_SM120=0 disables at runtime).
+/// (SNK_NVFP4_DEC_SM120=0 disables at runtime).
 bool nvfp4_decode_sm120_available() noexcept;
 
-/// Test/benchmark override: -1 = follow STRATA_NVFP4_DEC_SM120 env (default), 0 = disable, 1 = enable.
+/// Test/benchmark override: -1 = follow SNK_NVFP4_DEC_SM120 env (default), 0 = disable, 1 = enable.
 void nvfp4_decode_sm120_set_override(int mode) noexcept;
 
 /// Hardware Blackwell sm_120a grouped NVFP4 (type 40) MoE decode/verify (fused gate+up+SwiGLU+Q8_1 -> down).
@@ -25,4 +25,4 @@ bool nvfp4_decode_sm120_grouped(const NativeExpertLayout& L, const unsigned long
                                 const int32_t* ent_tok, int64_t cap_groups, int64_t cap_entries,
                                 const void* x_q8_1, void* hq_scratch, float* out, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

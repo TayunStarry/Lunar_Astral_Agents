@@ -1,5 +1,5 @@
 // src/prefill/mmq_absent.cpp - see include/strata/prefill/moe_mmq.hpp.  P4-SPLIT: an engine built without llama.cpp's MMQ prompt kernels
-// (-DSTRATA_MMQ=OFF) keeps Strata's own (strata_pf_own: the fused experts and moe_helpers.cu); this file answers the MMQ half of the
+// (-DSNK_MMQ=OFF) keeps Strata's own (snk_pf_own: the fused experts and moe_helpers.cu); this file answers the MMQ half of the
 // interface for it.  Every query says "no MMQ", so the prompt path never plans an MMQ product; the calls that would launch one cannot be
 // reached from there and stop the process with a plain message instead of leaving garbage in a buffer.
 #include "operator/prefill/moe_mmq.hpp"
@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::prefill::mmq {
+namespace selenode::kernel::prefill::mmq {
 namespace {
 [[noreturn]] void absent(const char* what) {
     std::fprintf(stderr, "strata: internal error: %s was called, but this engine was built without llama.cpp's MMQ prompt kernels\n", what);
@@ -44,4 +44,4 @@ int direct_mode() { return 0; }
 size_t direct_slot_guard() { return 0; }
 void prep_group(const GuardTab&, size_t, void*, void*, size_t, void*) { absent("mmq::prep_group"); }
 
-}  // namespace strata::prefill::mmq
+}  // namespace selenode::kernel::prefill::mmq

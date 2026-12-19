@@ -11,13 +11,13 @@
 #include <cstdlib>
 #include <algorithm>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 struct WindowRuleIn {
     bool use_mtp = false;        ///< the MTP layer is loaded (a fallback beside DFlash2 counts)
     bool draft_on = false;       ///< some drafter proposes (the MTP, or DFlash2 alone with no MTP loaded)
     bool df2_active = false;     ///< DFlash2 drew this round's candidates (CLI: use_df2; serve: this request's drafter)
-    bool spec_cost = false;      ///< STRATA_SPEC_COST=1: the cost-aware MTP window
+    bool spec_cost = false;      ///< SNK_SPEC_COST=1: the cost-aware MTP window
     bool first_window = false;   ///< the prompt's last token alone: the caller sets its own width afterwards
     int chain_rows = 1;          ///< the window the cost rule kept in the MTP chain just drafted (MTP only)
     int cap = 1;                 ///< S_mtp: the widest window of this source
@@ -32,7 +32,7 @@ inline bool cost_window_applies(bool use_mtp, bool spec_cost, bool df2_active, b
     return use_mtp && spec_cost && !df2_active && !first_window;
 }
 
-/// The MTP's q lists (STRATA_SPEC_PROB) are the proposal law only for candidates the MTP drew.
+/// The MTP's q lists (SNK_SPEC_PROB) are the proposal law only for candidates the MTP drew.
 inline bool mtp_q_applies(bool use_mtp, bool df2_active, bool mtp_prob, bool from_lookup, bool first_window, int mtp_rows) {
     return use_mtp && !df2_active && mtp_prob && !from_lookup && !first_window && mtp_rows > 1;
 }
@@ -45,10 +45,10 @@ inline bool skip_draft_for_lookup(bool df2_active, int min_match, int lookup_k, 
     return df2_active && min_match > 0 && lookup_k > 0 && match >= min_match;
 }
 
-/// STRATA_DF2_LOOKUP_SKIP=N (match length in tokens; 0 = off).  `build_default`: what a build without the variable uses (Metal 8, others 0 until measured).
+/// SNK_DF2_LOOKUP_SKIP=N (match length in tokens; 0 = off).  `build_default`: what a build without the variable uses (Metal 8, others 0 until measured).
 inline int df2_lookup_skip_min(int build_default) {
     static const int v = [build_default] {
-        const char* e = std::getenv("STRATA_DF2_LOOKUP_SKIP");
+        const char* e = std::getenv("SNK_DF2_LOOKUP_SKIP");
         return e != nullptr && e[0] != '\0' ? std::atoi(e) : build_default;
     }();
     return v;
@@ -70,6 +70,6 @@ inline int choose_window(const WindowRuleIn& in) {
     return T;
 }
 
-// (An opt-in calibrated DFlash2 window gate, STRATA_DF2_GATE / STRATA_DF2_ROW_MS, was removed in 0.2.13: it measured 2.7-4.9% slower.)
+// (An opt-in calibrated DFlash2 window gate, SNK_DF2_GATE / SNK_DF2_ROW_MS, was removed in 0.2.13: it measured 2.7-4.9% slower.)
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

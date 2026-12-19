@@ -31,7 +31,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 /// The round times of a learning stretch, by context bucket and window size, for a fixed cost table.  Keeps up to kKeep
 /// samples per (bucket, size) in arrival order.
@@ -55,7 +55,7 @@ public:
     static constexpr int kFallbackFactor = 3; ///< with a state effect, a stretch with this many times min_rounds timed rounds of any age ends with the fresh ones ...
     static constexpr int kFallbackShare = 5;  ///< ... when they are at least 1 / kFallbackShare of min_rounds
     /// Does a request that arrives `gap_s` seconds after the last one ended start a new busy run (its rounds are fresh again)?  The first request does, and one after a
-    /// pause of kIdleS.  `learning_stretch`: the one-start learning stretch (STRATA_DRAFT_COSTS_LEARN=1, a harness switch) starts a new busy run at EVERY request, so a
+    /// pause of kIdleS.  `learning_stretch`: the one-start learning stretch (SNK_DRAFT_COSTS_LEARN=1, a harness switch) starts a new busy run at EVERY request, so a
     /// harness that sends its requests back to back still collects fresh rounds (one long busy run keeps only its first kFreshS seconds).  No other caller passes true.
     static constexpr bool starts_busy_run(bool seen_request, double gap_s, bool learning_stretch) { return !seen_request || learning_stretch || gap_s >= kIdleS; }
     /// `busy_age_s` < 0: unknown (counts as fresh).
@@ -142,7 +142,7 @@ struct CostFile {
 bool read_cost_file(const std::string& path, const std::string& key, CostFile& out, std::string& why);
 /// Writes the file whole or not at all (a temporary file beside it, then renamed over it); makes the folder.  Never throws.
 bool write_cost_file(const std::string& path, const CostFile& f, std::string& why);
-/// A table made by the one-start learning stretch (STRATA_DRAFT_COSTS_LEARN=1): every size of it was measured by that stretch, so all of them are marked real and the
+/// A table made by the one-start learning stretch (SNK_DRAFT_COSTS_LEARN=1): every size of it was measured by that stretch, so all of them are marked real and the
 /// next start uses the table at once (DraftPolicy::start_calibration holds back only a table with sizes not yet marked real, and the file is then not rewritten).  The
 /// costs are rounded to the 3 decimals the file keeps, so the start that learned the table and the start that reads it use the same numbers.  Not used by the passive path.
 void mark_learned_real(CostFile& cf);
@@ -151,7 +151,7 @@ class DraftPolicy {
 public:
     static constexpr int kMaxT = 16;
     static constexpr int kBuckets = 4;
-    static constexpr int kCtxBuckets = 3;   // STRATA_SPEC_COST: row costs per context length (< 6K, < 24K, longer)
+    static constexpr int kCtxBuckets = 3;   // SNK_SPEC_COST: row costs per context length (< 6K, < 24K, longer)
 
     explicit DraftPolicy(int max_t, double margin = 0.03);
 
@@ -194,21 +194,21 @@ public:
     double lookup_rate(int match) const;   // current q for a match length
     double cost_ms(int t) const;           // measured or scaled round time of a window of t tokens
     /// A per-card row-cost table (round ms of the windows of 1..n rows, the draft included) counted as `weight` earlier rounds each:
-    /// the start of a process that already knows the card (STRATA_SPEC_COST_TABLE; tuning time), replaced by what it then measures.
+    /// the start of a process that already knows the card (SNK_SPEC_COST_TABLE; tuning time), replaced by what it then measures.
     void seed_costs(const double* ms, int n, double weight, int bucket = 0);
-    /// STRATA_SPEC_COST: the context position of the next round; selects the row-cost table of its length (a row of attention costs
+    /// SNK_SPEC_COST: the context position of the next round; selects the row-cost table of its length (a row of attention costs
     /// more at 16K than at 1K).  A bucket with no measurement yet starts from the nearest one that has.  A no-op without set_robust(true).
     void set_context(long long pos);
     /// The measured round cost of every window size seen: "T1:39.8(n=120) T2:..." for the log / the next process's table.
     std::string cost_table_text() const;
-    /// STRATA_SPEC_COST: a round time far above what is known for that width (the first use of a width captures its graph; a stalled
+    /// SNK_SPEC_COST: a round time far above what is known for that width (the first use of a width captures its graph; a stalled
     /// round) counts as a tenth of a sample, so one capture cannot price a width out of use.  Off: the cost EMA as it always was.
     void set_robust(bool on) { robust_ = on; }
 
     /// Fixed costs for `bucket` (round ms of the windows of 1..n rows): they replace whatever was measured, and from now on no round time
     /// changes any cost, no size is probed for its cost and no size goes stale (see the file comment).  Call once per bucket that has a table;
     /// a bucket without one takes the nearest bucket's table at set_context (as before), and that copy is fixed too.  ms == nullptr or n <= 0:
-    /// fixed at the built-in shape.  STRATA_SPEC_FIXED=1 (+ STRATA_SPEC_FIXED_TABLE="T1,T2,...", every bucket) applies it in the constructor.
+    /// fixed at the built-in shape.  SNK_SPEC_FIXED=1 (+ SNK_SPEC_FIXED_TABLE="T1,T2,...", every bucket) applies it in the constructor.
     void set_fixed_costs(const double* ms, int n, int bucket = 0);
     bool fixed() const { return fixed_; }
     /// Learning a fixed table: every timed round also goes to learner() (raw round time, in its context bucket).  Off by default.
@@ -284,7 +284,7 @@ public:
     int fit(int t) const;
     int max_t() const { return max_t_; }
     unsigned sizes() const { return sizes_; }
-    /// COST-AWARE MTP WINDOW (STRATA_SPEC_COST=1): the MTP chain is drafted one step at a time; after draft j (probability p_j)
+    /// COST-AWARE MTP WINDOW (SNK_SPEC_COST=1): the MTP chain is drafted one step at a time; after draft j (probability p_j)
     ///   E_j = 1 + q_0 + .. + q_j,  q_i = prod_{k<=i} a(p_k)   a() = the acceptance measured for MTP drafts of that probability
     /// is the expected tokens of the window of j + 2 rows, worth E_j / cost(j + 2) tokens per ms (cost() = the measured round time of
     /// that window size, which includes the draft).  The window is the best of the widths seen; the chain goes on only while one or two
@@ -353,4 +353,4 @@ private:
     std::vector<HeldCost> held_;                                          // defer_cost, oldest first
 };
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

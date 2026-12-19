@@ -1,6 +1,6 @@
 // src/quant/arm/arm_act.inc - the Neon contract's activation quantizers: Q8_0, Q8_1 (float rows -> blocks of 32) and Q8_K (blocks of 256).
 //
-// Included into namespace strata::quant::neon by arm/act_neon.cpp (which includes arm_helpers.inc first and registers the three functions below);
+// Included into namespace selenode::kernel::quant::neon by arm/act_neon.cpp (which includes arm_helpers.inc first and registers the three functions below);
 // every helper here is named an_* so nothing can collide with that file.  Written from phaseA-tests/hy4gguf/FORMAT-SPEC.md Part II section 19
 // (row Neon) and section 6; block layouts are written as byte offsets (Q8_0: d half @0, qs[32] @2; Q8_1: d half @0, s half @2, qs[32] @4;
 // Q8_K: d float @0, qs[256] @4, bsums[16] int16 @260).
@@ -53,7 +53,7 @@ static inline int an_quant32(const float32x4_t* v, float id, int8_t* q) {
     return vaddvq_s32(acc);
 }
 
-void quantize_q8_0(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_0(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     const int64_t nb = k / 32;
     for (int64_t b = 0; b < nb; ++b) {
@@ -67,7 +67,7 @@ void quantize_q8_0(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int
     }
 }
 
-void quantize_q8_1(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_1(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     const int64_t nb = k / 32;
     for (int64_t b = 0; b < nb; ++b) {
@@ -98,7 +98,7 @@ static inline int32x4_t an_q8k_code(float32x4_t xv, float iscale) {
     return vminq_s32(q, vdupq_n_s32(127));
 }
 
-void quantize_q8_K(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_K(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     const int64_t nb = k / 256;
     for (int64_t b = 0; b < nb; ++b) {
@@ -152,7 +152,7 @@ static inline uint16_t an_f2h(float f) { return fp32_to_fp16(f); }
 
 static inline int an_rne(float v) { return (int) std::nearbyintf(v); }
 
-void quantize_q8_0(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_0(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     for (int64_t b = 0; b < k / 32; ++b) {
         const float* xb = x + 32 * b;
@@ -166,7 +166,7 @@ void quantize_q8_0(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int
     }
 }
 
-void quantize_q8_1(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_1(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     for (int64_t b = 0; b < k / 32; ++b) {
         const float* xb = x + 32 * b;
@@ -186,7 +186,7 @@ void quantize_q8_1(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int
     }
 }
 
-void quantize_q8_K(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
+void quantize_q8_K(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
     uint8_t* y = (uint8_t*) vy;
     for (int64_t b = 0; b < k / 256; ++b) {
         const float* xb = x + 256 * b;

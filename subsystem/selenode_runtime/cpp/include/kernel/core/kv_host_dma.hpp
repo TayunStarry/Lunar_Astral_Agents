@@ -8,14 +8,14 @@
 //
 // (a) costs about 50 us per prompt token on an RTX 5090 (the stores run at about 0.24 GB/s, a fifth to a third of
 // the prompt time at 8K-128K); (b) moves the same bytes at the link's DMA rate. CUDA takes (b) by default; HIP keeps
-// (a) unless asked (it was added there as an opt-in for the gfx1201 prompt stalls). STRATA_KV_HOST_DMA=1 / 0 forces it
+// (a) unless asked (it was added there as an opt-in for the gfx1201 prompt stalls). SNK_KV_HOST_DMA=1 / 0 forces it
 // on / off. (b) needs the staging pool, which every streamed layer of the prompt path has (one layer's whole context,
 // allocated before any prompt is read): where there is no pool the append writes the host copy itself, as before.
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
-/// The switch: `env` is STRATA_KV_HOST_DMA (null when unset). "1..." on, "0..." off, anything else the backend's
+/// The switch: `env` is SNK_KV_HOST_DMA (null when unset). "1..." on, "0..." off, anything else the backend's
 /// default (`backend_default`: true for CUDA, false for HIP).
 inline bool kv_host_dma_on(const char* env, bool backend_default) {
     if (env != nullptr && env[0] == '1') return true;
@@ -26,4 +26,4 @@ inline bool kv_host_dma_on(const char* env, bool backend_default) {
 /// Whether one append of the prompt path goes by DMA: the switch, a streamed (staged) layer, and its staging pool.
 inline bool kv_host_dma_use(bool on, bool staged, bool stage_present) { return on && staged && stage_present; }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

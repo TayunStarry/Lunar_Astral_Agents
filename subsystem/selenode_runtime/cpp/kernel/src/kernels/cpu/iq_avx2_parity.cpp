@@ -12,10 +12,10 @@
 //         ms per expert on one thread: each variant, ggml-cpu's per-token dot, and the engine's dispatch
 //         (native_gu_rows, native_down_rows / q2_rows_any) over --mb MB of expert blobs - far more than an L3 holds, so
 //         the weights stream from DRAM as they do in decode.  --dispatch: only the kernels' own dispatch, ggml and the
-//         engine's (the env decides: STRATA_IQ256_GATHER, STRATA_NO_AVXVNNI, STRATA_IQ_MT_MIN), for A/B runs against
+//         engine's (the env decides: SNK_IQ256_GATHER, SNK_NO_AVXVNNI, SNK_IQ_MT_MIN), for A/B runs against
 //         another build.  --cpu pins the thread to that logical CPU.
 //
-// Built with -DSTRATA_IQ_PARITY_DISPATCH_ONLY=1 it calls only the kernels' public entry points, so the same program
+// Built with -DSNK_IQ_PARITY_DISPATCH_ONLY=1 it calls only the kernels' public entry points, so the same program
 // builds on an engine from before the variants (--bench --dispatch against it).
 #include "kernel/kernels/cpu/expert.hpp"
 #include "kernel/kernels/cpu/expert_layout.hpp"
@@ -52,7 +52,7 @@
 #include <string>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -61,7 +61,7 @@ constexpr int64_t kH = 2560, kFF = 640;   // the experts' geometry: n_embd, expe
 constexpr int kMaxT = 8;
 
 // ---- the variants: the public dispatch only in a DISPATCH_ONLY build
-#if defined(STRATA_IQ_PARITY_DISPATCH_ONLY)
+#if defined(SNK_IQ_PARITY_DISPATCH_ONLY)
 constexpr bool kVariants = false;
 int gu_variants() { return 0; }
 int down_variants() { return 0; }
@@ -265,10 +265,10 @@ int check_gate_up(int type) {
         }
         std::printf("  %-8s exact singleton vs ggml: %zu of %zu expert outputs differ bitwise\n",
                     type_name(type), different, (size_t) kMaxT * R);
-#if defined(STRATA_TEST_GGML_WITHOUT_AVX2)
-        // an older-CPU build (STRATA_ISA_FLOOR): ggml-cpu has no AVX2/FMA there, so its dot is not the AVX2 one these
+#if defined(SNK_TEST_GGML_WITHOUT_AVX2)
+        // an older-CPU build (SNK_ISA_FLOOR): ggml-cpu has no AVX2/FMA there, so its dot is not the AVX2 one these
         // rows follow; the tolerance check above still applies
-        std::printf("  %-8s exact singleton vs ggml: bit-equality not required (STRATA_ISA_FLOOR build: ggml-cpu "
+        std::printf("  %-8s exact singleton vs ggml: bit-equality not required (SNK_ISA_FLOOR build: ggml-cpu "
                     "without AVX2/FMA)\n", type_name(type));
 #else
         if (different) ++failures;
@@ -358,9 +358,9 @@ int check_down(int d_type) {
     return failures;
 }
 
-#if !defined(STRATA_IQ_PARITY_DISPATCH_ONLY)
+#if !defined(SNK_IQ_PARITY_DISPATCH_ONLY)
 // #152 through the engine's dispatch: where native_gu_rows gives a format the multi-token kernel from one token on
-// (native_gu_mt_min 1: IQ3_S where its grid is gathered, or every format under STRATA_IQ_MT_MIN=1), each token's
+// (native_gu_mt_min 1: IQ3_S where its grid is gathered, or every format under SNK_IQ_MT_MIN=1), each token's
 // gate/up rows must be the same alone and in any group.
 int check_engine_width(int type) {
     const int mt = cpu::native_gu_mt_min(type);
@@ -562,13 +562,13 @@ int main(int argc, char** argv) {
     auto env = [](const char* k) { const char* v = std::getenv(k); return v ? v : "-"; };
     std::printf("iq_avx2_parity: %s (avx2 %d, avx512 %d), CPU %d, core type %02Xh\n", cpu::cpu_name().c_str(),
                 (int) cpu::cpu_avx2_ok(), (int) cpu::cpu_avx512_ok(), pin, core_type());
-    std::printf("  STRATA_IQ256_GATHER %s, STRATA_NO_AVXVNNI %s, STRATA_IQ_MT_MIN %s, STRATA_IQ_PREFETCH %s\n",
-                env("STRATA_IQ256_GATHER"), env("STRATA_NO_AVXVNNI"), env("STRATA_IQ_MT_MIN"), env("STRATA_IQ_PREFETCH"));
+    std::printf("  SNK_IQ256_GATHER %s, SNK_NO_AVXVNNI %s, SNK_IQ_MT_MIN %s, SNK_IQ_PREFETCH %s\n",
+                env("SNK_IQ256_GATHER"), env("SNK_NO_AVXVNNI"), env("SNK_IQ_MT_MIN"), env("SNK_IQ_PREFETCH"));
     if (!cpu::cpu_avx2_ok()) {
         std::printf("iq_avx2_parity: no AVX2 here, nothing to check (the engine takes ggml-cpu's dot)\n");
         return 0;
     }
-#if !defined(STRATA_IQ_PARITY_DISPATCH_ONLY)
+#if !defined(SNK_IQ_PARITY_DISPATCH_ONLY)
     std::printf("  variants this CPU runs: %s; this thread's: %s\n",
                 variant_name(cpu::iq256_variants()).c_str(), variant_name(cpu::iq256_variant()).c_str());
 #endif
@@ -576,7 +576,7 @@ int main(int argc, char** argv) {
     int failures = 0;
     for (int type : {16, 17, 22, 18, 21, 23}) failures += check_gate_up(type);
     for (int type : {20, 42}) failures += check_down(type);
-#if !defined(STRATA_IQ_PARITY_DISPATCH_ONLY)
+#if !defined(SNK_IQ_PARITY_DISPATCH_ONLY)
     for (int type : {16, 17, 22, 18, 21, 23}) failures += check_engine_width(type);
 #endif
     std::printf("iq_avx2_parity: %d failures\n", failures);

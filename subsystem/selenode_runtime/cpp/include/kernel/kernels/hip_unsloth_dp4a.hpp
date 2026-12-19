@@ -30,7 +30,7 @@
 #include <cmath>
 #endif
 
-namespace strata::kernels::hip_unsloth {
+namespace selenode::kernel::kernels::hip_unsloth {
 
 /// Minimal self-contained layout descriptor matching Strata's NativeExpertLayout binary layout.
 struct HipExpertLayout {
@@ -253,4 +253,4 @@ bool hip_unsloth_down_lds(const HipExpertLayout& L, const unsigned long long* gr
                           const int32_t* ent_dst, int64_t cap_groups,
                           const void* h_q8_1, float* out, void* stream);
 
-}  // namespace strata::kernels::hip_unsloth
+}  // namespace selenode::kernel::kernels::hip_unsloth

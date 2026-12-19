@@ -6,7 +6,7 @@
 #include <thread>
 #include <utility>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // Instrumented cudaGraphLaunch may block until device work completes. A graph
 // which waits for CPU doorbells must therefore launch outside its service thread.
@@ -61,4 +61,4 @@ private:
     bool finished_ = false;
 };
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

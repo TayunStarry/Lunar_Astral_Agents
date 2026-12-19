@@ -4,7 +4,7 @@
 #include "kernel/core/conversation_file.hpp"
 #include "kernel/core/conversation_memory.hpp"
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct SessionSaveReclaimed {
     size_t checkpoints = 0, parked = 0, bytes = 0;
@@ -52,4 +52,4 @@ SessionSaveReclaimed session_save_reclaim(std::vector<ConversationCheckpoint>& c
     return out;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

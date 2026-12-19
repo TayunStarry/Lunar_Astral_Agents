@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 class DraftSource {
 public:
@@ -59,4 +59,4 @@ std::vector<std::unique_ptr<DraftSource>>& extra_draft_sources();
 int propose_from_sources(DraftSource& own, const int32_t* tail, int n_tail, int n_pending, int max_k, int min_match,
                          int32_t* out, int* match, int* source);
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

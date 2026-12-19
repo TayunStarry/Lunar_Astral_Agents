@@ -1,6 +1,6 @@
 // iq512_gather_parity: the 512-bit i-quant rows (iq_avx512.cpp) against ggml-cpu's own dot.
 //  (a) iq512x_rows, for 1..4 tokens, is ggml-cpu's single-token vec_dot bit for bit (IQ3_XXS, IQ3_S, IQ2_S), whatever the
-//      grid lookup is (scalar loads or gathers: STRATA_IQ_GATHER=0 / 1, ctest runs both);
+//      grid lookup is (scalar loads or gathers: SNK_IQ_GATHER=0 / 1, ctest runs both);
 //  (b) iq512_rows (the engine's multi-token rows) agrees with it to float rounding (another summation order).
 // Synthetic blocks (random bytes, a fixed f16 scale), so no quantizer and no imatrix are needed.  SKIP without AVX-512.
 #include "kernel/kernels/cpu/expert_layout.hpp"
@@ -14,7 +14,7 @@
 #include <cstring>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 
 static int g_fail = 0;
 #define CHECK(c)                                                              \

@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace strata::ngram {
+namespace selenode::kernel::ngram {
 
 constexpr uint32_t HY4_ENGRAM_MODULES = 4;
 constexpr uint32_t HY4_ENGRAM_HEADS_PER_MOD = 16;  // 8 bigram + 8 trigram
@@ -87,4 +87,4 @@ private:
     Hy4EngramStats stats_{};
 };
 
-}  // namespace strata::ngram
+}  // namespace selenode::kernel::ngram

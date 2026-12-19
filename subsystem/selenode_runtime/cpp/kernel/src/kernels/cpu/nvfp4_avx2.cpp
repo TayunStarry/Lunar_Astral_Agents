@@ -11,7 +11,7 @@
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
 #include <immintrin.h>
 
@@ -19,7 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 // A compile-time table, not a constructor: this file is compiled for a wide ISA, and a namespace-scope object with a
@@ -44,11 +44,11 @@ struct Ue4m3Table {   // ggml_ue4m3_to_fp32 (ggml-impl.h): halved for the double
 };
 constexpr Ue4m3Table kUe4m3;
 
-// software prefetch distance in bytes (STRATA_NVFP4_PREFETCH, 0 = off), as the AVX-512 rows
+// software prefetch distance in bytes (SNK_NVFP4_PREFETCH, 0 = off), as the AVX-512 rows
 // (read on first use, behind the CPU check: a static initialiser here would run on every CPU, see above)
 inline int prefetch_distance() {
     static const int v = [] {
-        const char* e = std::getenv("STRATA_NVFP4_PREFETCH");
+        const char* e = std::getenv("SNK_NVFP4_PREFETCH");
         return e ? std::atoi(e) : 2048;
     }();
     return v;
@@ -196,4 +196,4 @@ void nvfp4_256_rows(const uint8_t* w, size_t row_bytes, int n, const void* const
     });
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

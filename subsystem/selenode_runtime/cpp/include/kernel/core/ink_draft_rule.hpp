@@ -2,7 +2,7 @@
 //
 // 1. RESIDENCY FIRST (load time). A default drafter is not loaded when its weights and rings would move the model from full residency (every expert in VRAM) to a hybrid load, or
 //    would cut the expert tier noticeably (>= kDraftTierCutLimit of the VRAM left for experts). Measured: a 20 GB RX 7900 XT with SQ-20 fits fully; DFlash 2's 536 MiB made it hybrid:
-//    decode 65.7 -> 52.3 tok/s, prefill 1715 -> 794 tok/s, with no drafting active. One line is printed (ink_draft_veto_line); `--draft on` (or STRATA_INK_DRAFTER=dflash2) loads it anyway.
+//    decode 65.7 -> 52.3 tok/s, prefill 1715 -> 794 tok/s, with no drafting active. One line is printed (ink_draft_veto_line); `--draft on` (or SNK_INK_DRAFTER=dflash2) loads it anyway.
 // 2. PLAIN STEPS BY CONTEXT (per step). On a hybrid card (experts not all resident) a draft step costs extra expert reads for every verify row, and the K/V reads grow with the
 //    context: from kDraftPlainCtxHybrid tokens on the step is a plain step (no draft), re-checked for every step of every request. On a fully resident card the existing window governor
 //    decides alone, except on an architecture whose draft step is emulated (sm < 80, kDraftPlainCtxSlowArch). The exact form keeps its static model: this rule never turns drafting on, it only turns steps plain.
@@ -13,7 +13,7 @@
 #include <cstdio>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // a drafter that takes at least this share of the VRAM left for experts is "noticeable" (a tier cut)
 inline constexpr double kDraftTierCutLimit = 0.10;
@@ -33,7 +33,7 @@ struct InkDraftLoadIn {
     double drafter_mib = 0.0;         // what the drafter takes (weights + rings + scratch)
     bool below_sm80 = false;          // the card is below compute capability 8.0 (V100, RTX 20, GTX 10, P100): see principle 1b
     bool sm60 = false;                // compute capability 6.0 exactly (Tesla P100): the one card of principle 1b that keeps the default drafter on a hybrid load (owner, 11-27)
-    bool user_on = false;             // --draft on / STRATA_INK_DRAFTER=dflash2: the user asked for it by name
+    bool user_on = false;             // --draft on / SNK_INK_DRAFTER=dflash2: the user asked for it by name
     bool user_off = false;            // --draft off
 };
 
@@ -80,4 +80,4 @@ inline bool ink_draft_plain_step(bool hybrid, int ctx_pos, bool user_on, int sm_
     return false;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

@@ -13,10 +13,10 @@
 #include <utility>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 namespace conversation_buffer_detail {
-// Where a segment's bytes come from: the process-wide segment pool (STRATA_PARK_SEGPOOL_MIB, conversation_segment_pool.hpp)
+// Where a segment's bytes come from: the process-wide segment pool (SNK_PARK_SEGPOOL_MIB, conversation_segment_pool.hpp)
 // when one is installed and has a free run for it, else ::operator new as always.  The pool decides by pointer on the way
 // back, so allocate and deallocate always agree.
 inline void* segment_alloc(size_t bytes) {
@@ -117,7 +117,7 @@ public:
     }
     void pop_back() { resize(size_ - 1); }
     // resize() without the zero fill of what it adds (the fresh pages are not touched here): only for a caller that
-    // writes every added byte before anything reads it (STRATA_PARK_ASYNC's background copy)
+    // writes every added byte before anything reads it (SNK_PARK_ASYNC's background copy)
     void resize_for_overwrite(size_t n) { resize_impl(n, nullptr); }
 
     // Allocation ranges include the spare capacity in the final segment.
@@ -248,4 +248,4 @@ inline bool conversation_buffer_exchange(ConversationBuffer& parked, uint8_t* ac
     return true;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

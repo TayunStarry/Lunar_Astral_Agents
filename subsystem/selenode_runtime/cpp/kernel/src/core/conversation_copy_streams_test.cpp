@@ -10,7 +10,7 @@
 #include <thread>
 #include <vector>
 
-using namespace strata::core::conversation_detail;
+using namespace selenode::kernel::core::conversation_detail;
 
 namespace {
 int checks = 0;
@@ -30,7 +30,7 @@ bool one_thread(int dev, void* d, void* h, size_t bytes) {
 
 // A parked checkpoint must keep the prompt segment's chunk and loan, including later stages.
 void check_copied_plans() {
-    using strata::core::ConversationCheckpoint;
+    using selenode::kernel::core::ConversationCheckpoint;
     ConversationCheckpoint c;
     c.ids = {1, 2, 3};
     c.plan = {2048, 0, 8192, 4096, 1.5, true, true};

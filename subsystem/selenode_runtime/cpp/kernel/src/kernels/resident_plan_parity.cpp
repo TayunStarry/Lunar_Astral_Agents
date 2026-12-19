@@ -22,7 +22,7 @@
 #include <random>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 namespace {
 void ck(cudaError_t e, const char* w) {
@@ -146,7 +146,7 @@ int main() {
         }
     }
 
-    // partial-VRAM resident_hits_plan against strata::core::build_device_hits_plan across 0%, 35%, 75%, 100% residency
+    // partial-VRAM resident_hits_plan against selenode::kernel::core::build_device_hits_plan across 0%, 35%, 75%, 100% residency
     for (int pct : {0, 35, 75, 100}) {
         std::vector<int32_t> res_part(NE, -1);
         for (int e = 0; e < NE; ++e) {
@@ -159,7 +159,7 @@ int main() {
             ck(cudaMemcpy(d_ids, ids.data(), n * 4, cudaMemcpyHostToDevice), "ids_part");
             for (int use_off = 0; use_off < 2; ++use_off) {
                 std::vector<int32_t> ref_plan(plan_words, 0);
-                strata::core::build_device_hits_plan(ids.data(), n, K, res_part.data(), NE, (uintptr_t) cache_base,
+                selenode::kernel::core::build_device_hits_plan(ids.data(), n, K, res_part.data(), NE, (uintptr_t) cache_base,
                                                      use_off ? off.data() : nullptr, blob, ref_plan.data(), capx);
                 ck(cudaMemset(d_plan, 0xAB, plan_words * 4), "fill_hits");
                 k::resident_hits_plan(d_ids, n, K, d_res, NE, cache_base, use_off ? d_off : nullptr, blob, d_plan, capx, nullptr);
@@ -186,7 +186,7 @@ int main() {
     }
 
     // PR 7310: resident_plan(allow_partial = true) (the autonomous window's primary plan) and peer_plan (the second card's own plan) against
-    // the host replay of "group only the resident routed experts, first occurrence first" (strata::core::build_device_hits_plan), across
+    // the host replay of "group only the resident routed experts, first occurrence first" (selenode::kernel::core::build_device_hits_plan), across
     // 0%, 35%, 75%, 100% residency.  allow_partial still rings `skip` (the window never waits for a host plan); peer_plan writes the
     // compact arrays the peer's grouped kernel reads: dst = 0..entries-1, tok = entry / k, out_row = the entry's row in the host rows.
     {
@@ -210,7 +210,7 @@ int main() {
                 ck(cudaMemcpy(d_ids, ids.data(), n * 4, cudaMemcpyHostToDevice), "ids_ap");
                 for (int use_off = 0; use_off < 2; ++use_off) {
                     std::vector<int32_t> ref_plan(plan_words, 0);
-                    strata::core::build_device_hits_plan(ids.data(), n, K, res_part.data(), NE, (uintptr_t) cache_base,
+                    selenode::kernel::core::build_device_hits_plan(ids.data(), n, K, res_part.data(), NE, (uintptr_t) cache_base,
                                                          use_off ? off.data() : nullptr, blob, ref_plan.data(), capx);
                     const int groups = ref_plan[0];
                     const int entries = ref_plan[1];

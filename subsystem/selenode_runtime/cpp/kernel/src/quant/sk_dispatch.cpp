@@ -1,11 +1,11 @@
-// src/quant/sk_dispatch.cpp - the public strata::quant::sk codecs on x86, forwarding to the ISA tier the running CPU can execute
+// src/quant/sk_dispatch.cpp - the public selenode::kernel::quant::sk codecs on x86, forwarding to the ISA tier the running CPU can execute
 // (sk_codecs.cpp compiled as base / avx2 / avx512, see sk_tiers.hpp).  Built with the baseline flags: it runs on every CPU, so it holds no wide SIMD.
-// The tier is chosen once from strata::quant::caps() (which STRATA_FORCE_ISA=avx2|avx|sse caps for tests and older-CPU runs):
+// The tier is chosen once from selenode::kernel::quant::caps() (which SNK_FORCE_ISA=avx2|avx|sse caps for tests and older-CPU runs):
 //   AVX-512 F/DQ/BW/VL + VNNI -> avx512,  AVX2 + FMA + F16C -> avx2,  else base (plain C++).
 #include "sk_tiers.hpp"
 #include "kernel/quant/isa.hpp"
 
-namespace strata::quant::sk {
+namespace selenode::kernel::quant::sk {
 namespace {
 
 struct Table {
@@ -25,7 +25,7 @@ struct Table {
     const char* isa;
 };
 
-#define STRATA_SK_TABLE(ns, name)                                                                                                    \
+#define SNK_SK_TABLE(ns, name)                                                                                                    \
     Table {                                                                                                                          \
         &ns::quantize_q8_1_g64, &ns::fwht64_f32, &ns::dequant_sk_row, &ns::dot_sk_q8_1_row, &ns::gemm_sk_q8_1,                       \
         &ns::dequant_sf4_row, &ns::dot_sf4_f32_row, &ns::dequant_mx8_row, &ns::dot_mx8_f32_row, &ns::dot_f32, &ns::dequant_paired2_sk_rows,  \
@@ -34,10 +34,10 @@ struct Table {
 
 const Table& table() noexcept {
     static const Table t = []() {
-        const auto& c = strata::quant::caps();
-        if (c.avx512 && c.avx512_vnni) return STRATA_SK_TABLE(avx512, "avx512-vnni");
-        if (c.avx2) return STRATA_SK_TABLE(avx2, "avx2");
-        return STRATA_SK_TABLE(base, "scalar");
+        const auto& c = selenode::kernel::quant::caps();
+        if (c.avx512 && c.avx512_vnni) return SNK_SK_TABLE(avx512, "avx512-vnni");
+        if (c.avx2) return SNK_SK_TABLE(avx2, "avx2");
+        return SNK_SK_TABLE(base, "scalar");
     }();
     return t;
 }
@@ -79,4 +79,4 @@ void gemm_paired2_sk_q8_1(const uint8_t* weights, SkCode code, const BlockQ8_1_G
     table().gemm_paired2_sk_q8_1(weights, code, xs, out, nrows, ncols, m);
 }
 
-}  // namespace strata::quant::sk
+}  // namespace selenode::kernel::quant::sk

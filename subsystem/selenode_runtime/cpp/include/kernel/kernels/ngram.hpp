@@ -28,19 +28,19 @@
 #include <string>
 #include <vector>
 
-namespace strata { class GgufFile; }
+namespace selenode::kernel { class GgufFile; }
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 // ---- geometry, every value confirmed against the artifact (docs/gguf-metadata.txt) ----
-inline constexpr int NG_N_EMBD = static_cast<int>(strata::core::kCompiledGeometry.n_embd);  // n_embd; geometry_checks bounds it
+inline constexpr int NG_N_EMBD = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_embd);  // n_embd; geometry_checks bounds it
 inline constexpr int NGRAM_SIZE = 3;            // qwen4exp.ple.ngram_size
 inline constexpr int HEADS_PER_NGRAM = 8;       // qwen4exp.ple.heads_per_ngram
 inline constexpr int PLE_N_HEADS = (NGRAM_SIZE - 1) * HEADS_PER_NGRAM;   // 16
 inline constexpr int PLE_HEAD_DIM = NG_N_EMBD / PLE_N_HEADS;   // 160: qwen4exp.embedding_length_per_layer_input (16 heads make one hidden row)
 inline constexpr int PLE_CONV_KERNEL = 4;       // qwen4exp.ple.conv_kernel
 inline constexpr int32_t PLE_EOS_TOKEN_ID = 248044;
-inline constexpr int NG_HC = static_cast<int>(strata::core::kCompiledGeometry.hc);  // hyper_connection.count; fixed to 4
+inline constexpr int NG_HC = static_cast<int>(selenode::kernel::core::kCompiledGeometry.hc);  // hyper_connection.count; fixed to 4
 inline constexpr int NG_HC_DIM = NG_HC * NG_N_EMBD;                      // 10240
 inline constexpr int NG_HIST = (PLE_CONV_KERNEL - 1) * NGRAM_SIZE;       // 9
 inline constexpr int32_t TOKEN_NULL = -1;       // LLAMA_TOKEN_NULL
@@ -85,7 +85,7 @@ std::string ple_format_list();
 /// dense shard list, whose split checks refuse a file of another set): a tools/ple_fp8_pack.py table
 /// (general.architecture = strata-ple), or any file whose only tensor is per_layer_token_embd.weight (a published
 /// PLE GGUF, an Unsloth engram table, a set's table-only shard).  PleTable::open checks the table itself.
-bool ple_gguf_table_only(const strata::GgufFile& f);
+bool ple_gguf_table_only(const selenode::kernel::GgufFile& f);
 
 /// The artifact's own hash constants, transcribed from `docs/gguf-dump-shard1.txt`:
 ///
@@ -204,7 +204,7 @@ public:
     /// as ONE reader request - page dedupe and sort across the whole batch, the reader's full queue depth.  Not
     /// while a single-token `issue` is pending.  The mapped mode gathers row by row.
     bool gather_batch(const uint32_t* rows, size_t n_tokens, float* out, std::string& err);
-    /// STRATA_PLE_COMPACT: the same rows as their raw IQ4_NL bytes (n_tokens x 16 rows of PLE_ROW_BYTES; a row past the
+    /// SNK_PLE_COMPACT: the same rows as their raw IQ4_NL bytes (n_tokens x 16 rows of PLE_ROW_BYTES; a row past the
     /// table: scale 0 and code 8 everywhere, which decode to the +0.0f gather_batch writes) for ple_iq4nl_dequant on the device.  False (nothing
     /// written) unless the table is in memory (--ple-io ram / mmap) and IQ4_NL.
     bool gather_raw_iq4nl(const uint32_t* rows, size_t n_tokens, uint8_t* out) const;
@@ -278,4 +278,4 @@ bool ple_prefetch_enabled();
 // belongs in `GgufFile::open`, which this module does not own.
 // ------------------------------------------------------------------------------------------------------
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

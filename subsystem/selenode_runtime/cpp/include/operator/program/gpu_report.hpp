@@ -29,7 +29,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace strata::program::gpu_report {
+namespace selenode::kernel::program::gpu_report {
 
 struct Process {
     uint32_t pid = 0;
@@ -214,4 +214,4 @@ inline bool query_other_processes(const char* pci_bus_id, std::vector<Process>& 
     return ok;
 }
 
-}  // namespace strata::program::gpu_report
+}  // namespace selenode::kernel::program::gpu_report

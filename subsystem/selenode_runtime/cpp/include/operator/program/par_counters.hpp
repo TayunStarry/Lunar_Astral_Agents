@@ -1,4 +1,4 @@
-// include/strata/program/par_counters.hpp - STRATA_PAR_COUNTERS=1: counters-only parallelism accounting (research, opt-in).
+// include/strata/program/par_counters.hpp - SNK_PAR_COUNTERS=1: counters-only parallelism accounting (research, opt-in).
 //
 // Off (the default), every hook is one branch on a const bool and reads no clock.  On, the batch loop (one host thread)
 // adds plain integers and, at the places that already wait (a drain, an admission), two clock reads.  Nothing here
@@ -7,7 +7,7 @@
 //   drains       pipeline drains before a control line, by line kind (BGEN = an admission), groups in flight, ms waited
 //   admissions   prompts admitted into a slot: prompt tokens, ms in the prompt phase, ms of the drain before it
 //   idle         ticks with stage 0 free and no launchable group (no live slot / every group in flight)
-// Stage busy/idle with reason stays in STRATA_P4_TIMING (pipe_probe.hpp); this adds what it lacked.
+// Stage busy/idle with reason stays in SNK_P4_TIMING (pipe_probe.hpp); this adds what it lacked.
 #pragma once
 
 #include <chrono>
@@ -17,7 +17,7 @@
 #include <cstring>
 #include <string>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 /// Expert-dispatch totals (cumulative in the engine); a span's delta is printed at flush.
 struct ParEx { long long misses = 0, entries = 0, hits = 0, offload = 0, pcie = 0; double run_ms = 0, jobs_ms = 0, vwait_ms = 0, vpool_ms = 0; };
@@ -26,7 +26,7 @@ class ParCounters {
 public:
     using Ex = ParEx;
     using Clock = std::chrono::steady_clock;
-    ParCounters() { const char* e = std::getenv("STRATA_PAR_COUNTERS"); on_ = e != nullptr && e[0] == '1' && e[1] == '\0'; }
+    ParCounters() { const char* e = std::getenv("SNK_PAR_COUNTERS"); on_ = e != nullptr && e[0] == '1' && e[1] == '\0'; }
     bool on() const { return on_; }
 
     void window(int rows, int live) {
@@ -90,4 +90,4 @@ private:
     double adm_drain_ms_ = 0, other_drain_ms_ = 0, adm_ms_ = 0, adapt_ms_ = 0;
 };
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

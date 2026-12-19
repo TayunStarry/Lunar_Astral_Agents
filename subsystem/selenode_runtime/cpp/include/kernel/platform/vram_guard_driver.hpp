@@ -5,7 +5,7 @@
 // needs neither. The query sets the device, reads the memory and puts the caller's current device back, so a multi-GPU runner
 // that works on another card is not disturbed.
 //
-//   strata::platform::VramGuardConfig cfg = strata::platform::make_cuda_config(dev);    // or make_hip_config(dev)
+//   selenode::kernel::platform::VramGuardConfig cfg = selenode::kernel::platform::make_cuda_config(dev);    // or make_hip_config(dev)
 //   guard.init(cfg);
 #pragma once
 
@@ -14,7 +14,7 @@
 #include "kernel/platform/vram_guard.hpp"
 
 #if (defined(__CUDACC__) || defined(__CUDA_RUNTIME_H__) || defined(CUDART_VERSION)) && !defined(__HIP_PLATFORM_AMD__) && !defined(__HIPCC__)
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 struct VramCudaDev { int dev; };
 
@@ -45,11 +45,11 @@ inline VramGuardConfig make_cuda_config(int dev) {
     return c;
 }
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform
 #endif
 
 #if defined(__HIP_PLATFORM_AMD__) || defined(__HIPCC__) || defined(HIP_VERSION)
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 struct VramHipDev { int dev; };
 
@@ -79,5 +79,5 @@ inline VramGuardConfig make_hip_config(int dev) {
     return c;
 }
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform
 #endif

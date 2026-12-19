@@ -1,4 +1,4 @@
-// The segment pool (STRATA_PARK_SEGPOOL_MIB): the arena logic behind the OS interface, tested with a fake OS that counts its calls.
+// The segment pool (SNK_PARK_SEGPOOL_MIB): the arena logic behind the OS interface, tested with a fake OS that counts its calls.
 #include "kernel/core/conversation_segment_pool.hpp"
 #include "kernel/core/park_pool_policy.hpp"
 
@@ -14,7 +14,7 @@
 #include <malloc.h>
 #endif
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 
 namespace {
 // 2 MiB aligned memory from the C library: MSVC's C runtime has no std::aligned_alloc (its free cannot release it), so _aligned_malloc there

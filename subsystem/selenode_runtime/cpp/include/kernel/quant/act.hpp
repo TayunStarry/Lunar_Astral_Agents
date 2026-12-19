@@ -11,7 +11,7 @@
 #include "kernel/quant/isa.hpp"
 #include "kernel/quant/types.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 /// x (n floats; n a whole number of blocks: 32 for Q8_0 / Q8_1, 256 for Q8_K) -> blocks y.
 using ActQuantFn = void (*)(const float* x, void* y, int64_t n);
@@ -35,4 +35,4 @@ void quantize_q8_K_ref(const float* x, void* y, int64_t n);
 /// Q4_0 from floats, ggml's `quantize_row_q4_0_ref` (the `--mtp-q4` requantizer's output format).
 void quantize_q4_0_ref(const float* x, void* y, int64_t n);
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

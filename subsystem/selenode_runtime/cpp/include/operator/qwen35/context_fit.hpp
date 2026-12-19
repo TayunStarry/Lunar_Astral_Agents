@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <string>
 
-namespace strata::qwen35 {
+namespace selenode::kernel::qwen35 {
 
 struct OneSessionInput {
     size_t ctx;            // --max-context
@@ -75,4 +75,4 @@ inline std::string one_session_fit_line(long long ctx, const OneSessionFit& f) {
     return buf;
 }
 
-}  // namespace strata::qwen35
+}  // namespace selenode::kernel::qwen35

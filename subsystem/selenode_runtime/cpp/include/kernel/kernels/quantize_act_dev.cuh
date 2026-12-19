@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 constexpr int Q8_0_BLOCK = 32;
 constexpr int Q8_0_BLOCK_BYTES = 34;
@@ -110,4 +110,4 @@ __device__ __forceinline__ void quantize_q8_K_block(const float* __restrict__ xb
     *d = 1.0f / iscale;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

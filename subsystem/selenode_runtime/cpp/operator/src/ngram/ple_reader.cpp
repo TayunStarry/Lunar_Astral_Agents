@@ -13,7 +13,7 @@
 #include <thread>
 #include <unordered_map>
 
-namespace strata::ngram {
+namespace selenode::kernel::ngram {
 
 using platform::Completion;
 using platform::DirectFile;
@@ -235,7 +235,7 @@ struct PleReader::Impl {
             free_slots.push_back(s);
             return false;
         }
-        strata::core::progress_beat();   // #4682: a slow drive that still returns rows is not a stopped engine (--ple-io direct: random 4 KiB reads, 16 a token)
+        selenode::kernel::core::progress_beat();   // #4682: a slow drive that still returns rows is not a stopped engine (--ple-io direct: random 4 KiB reads, 16 a token)
         record_latency(now_us() - j.issued_us);
         stats.bytes += c.bytes;
         const uint8_t* buf = slot_buf(s);
@@ -375,7 +375,7 @@ bool PleReader::open(const std::string& path, uint64_t table_offset, uint64_t n_
     impl_->threaded = io_thread;
     if (io_thread) {
         try {
-            impl_->worker = std::thread([this] { strata::aux_cpus::pin_current_thread(); impl_->worker_loop(); });
+            impl_->worker = std::thread([this] { selenode::kernel::aux_cpus::pin_current_thread(); impl_->worker_loop(); });
         } catch (const std::exception& e) {
             err = std::string("PleReader: cannot create I/O worker: ") + e.what();
             close();
@@ -624,4 +624,4 @@ void PleReader::reset_stats() {
 uint64_t PleReader::cache_capacity() const { return impl_->cache.sets * WAYS; }
 uint64_t PleReader::cache_size() const { return impl_->cache.used; }
 
-}  // namespace strata::ngram
+}  // namespace selenode::kernel::ngram

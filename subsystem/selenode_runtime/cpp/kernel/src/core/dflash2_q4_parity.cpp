@@ -103,7 +103,7 @@ int main() {
             cudaMalloc((void**) &tmp, blocks[m].size());
             cudaMemcpy(tmp, blocks[m].data(), blocks[m].size(), cudaMemcpyHostToDevice);
             cudaMalloc((void**) &dev_w[m], blocks[m].size());
-            strata::kernels::df2_q4_tile(tmp, dev_w[m], dev_w[m] + (size_t) n_out * n_in / 2, n_in, (int64_t) n_out * nb, nullptr);
+            selenode::kernel::kernels::df2_q4_tile(tmp, dev_w[m], dev_w[m] + (size_t) n_out * n_in / 2, n_in, (int64_t) n_out * nb, nullptr);
             cudaDeviceSynchronize();
             cudaFree(tmp);
             cudaMalloc((void**) &dev_y[m], (size_t) 8 * n_out * 4);
@@ -117,16 +117,16 @@ int main() {
         cudaMalloc((void**) &dxq, (size_t) 8 * n_in + 4096);
         cudaMalloc((void**) &dxd, (size_t) 8 * nb * 4 + 64);
         cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice);
-        strata::kernels::df2_quant_rows(dx, n_in, 8, dxq, dxd, nullptr);
+        selenode::kernel::kernels::df2_quant_rows(dx, n_in, 8, dxq, dxd, nullptr);
         cudaDeviceSynchronize();
         std::vector<int8_t> xq((size_t) 8 * n_in);
         std::vector<float> xd((size_t) 8 * nb);
         cudaMemcpy(xq.data(), dxq, xq.size(), cudaMemcpyDeviceToHost);
         cudaMemcpy(xd.data(), dxd, xd.size() * 4, cudaMemcpyDeviceToHost);
         for (int ncols : {1, 2, 3, 5, 8}) {
-            strata::kernels::Df2Mat mats[3];
-            for (int m = 0; m < nm; ++m) mats[m] = strata::kernels::Df2Mat{dev_w[m], dev_y[m], cs.n_out[m], true};
-            strata::kernels::df2_gemm(mats, nm, dxq, dxd, n_in, ncols, nullptr);
+            selenode::kernel::kernels::Df2Mat mats[3];
+            for (int m = 0; m < nm; ++m) mats[m] = selenode::kernel::kernels::Df2Mat{dev_w[m], dev_y[m], cs.n_out[m], true};
+            selenode::kernel::kernels::df2_gemm(mats, nm, dxq, dxd, n_in, ncols, nullptr);
             cudaDeviceSynchronize();
             double worst = 0, big = 0;
             for (int m = 0; m < nm; ++m) {

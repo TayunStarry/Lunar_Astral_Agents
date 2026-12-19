@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 namespace fs = std::filesystem;
 
 namespace {

@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 // NC columns of the block-major (PM false) or position-major copy: u(b, p, o) = int p of q8_1 block b of every column,
@@ -148,4 +148,4 @@ inline Q81IlParts q8_1_il_parts(const void* x_il, int n_in, int ncols) {
 }
 
 }  // namespace
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

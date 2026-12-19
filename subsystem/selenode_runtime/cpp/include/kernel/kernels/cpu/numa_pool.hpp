@@ -3,11 +3,11 @@
 // Pure decisions, no threads and no globals, so a test can feed them a made-up machine:
 //   * numa_cpu_node_count_at(dir)  how many NUMA nodes with CPUs a sysfs node folder lists (Linux: /sys/devices/system/node;
 //                                  Windows reads GetNumaHighestNodeNumber in pool.cpp; every other system: 1)
-//   * pick_numa_pool(...)          whether the split is tried without STRATA_NUMA_SPLIT, and the line that says so
+//   * pick_numa_pool(...)          whether the split is tried without SNK_NUMA_SPLIT, and the line that says so
 //   * decide_numa_split(...)       the split's plan for a pool whose threads sit on given cores
 //
 // One node is exactly the code path before the split existed: pick_numa_pool answers `Unchanged` with no log line and the pool
-// never reads anything else from here.  STRATA_NUMA_POOL=0 is the off switch of the default; STRATA_NUMA_SPLIT=1 / test keep
+// never reads anything else from here.  SNK_NUMA_POOL=0 is the off switch of the default; SNK_NUMA_SPLIT=1 / test keep
 // their meaning from the contributor's branch (#3201).
 #pragma once
 
@@ -24,7 +24,7 @@
 #include <system_error>
 #include <vector>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// Whether text is "0", "off", "false" or "no" (any case): the spelling of every off switch of the pool.
 inline bool numa_switch_off(const char* v) {
@@ -53,8 +53,8 @@ inline int numa_cpu_node_count_at(const std::string& node_dir) {
 }
 
 enum class NumaPoolChoice {
-    Unchanged,   ///< nothing new: STRATA_NUMA_SPLIT (set or not) decides as it did before 0.2.2
-    Off,         ///< STRATA_NUMA_POOL=0 on a machine that matters: the split is off, whatever STRATA_NUMA_SPLIT says
+    Unchanged,   ///< nothing new: SNK_NUMA_SPLIT (set or not) decides as it did before 0.2.2
+    Off,         ///< SNK_NUMA_POOL=0 on a machine that matters: the split is off, whatever SNK_NUMA_SPLIT says
     Auto,        ///< two or more NUMA nodes and nothing set: try the split by itself; if it cannot run the pool stays as it was
 };
 struct NumaPoolPick {
@@ -62,18 +62,18 @@ struct NumaPoolPick {
     std::string log;   ///< the line to print ("" = print nothing)
 };
 
-/// `pool_env` is STRATA_NUMA_POOL, `split_env` STRATA_NUMA_SPLIT (nullptr or "" = unset), `nodes` the NUMA nodes with CPUs.
+/// `pool_env` is SNK_NUMA_POOL, `split_env` SNK_NUMA_SPLIT (nullptr or "" = unset), `nodes` the NUMA nodes with CPUs.
 ///   one node, nothing set                       -> Unchanged, silent (today's code path to the instruction)
-///   STRATA_NUMA_POOL=0, two or more nodes       -> Off, with a line that says so
-///   STRATA_NUMA_POOL=0, STRATA_NUMA_SPLIT set   -> Off (the off switch wins), with a line
-///   STRATA_NUMA_SPLIT set (1, test, 0, ...)     -> Unchanged: the contributor's variable keeps its old meaning
+///   SNK_NUMA_POOL=0, two or more nodes       -> Off, with a line that says so
+///   SNK_NUMA_POOL=0, SNK_NUMA_SPLIT set   -> Off (the off switch wins), with a line
+///   SNK_NUMA_SPLIT set (1, test, 0, ...)     -> Unchanged: the contributor's variable keeps its old meaning
 ///   two or more nodes, nothing set              -> Auto
 inline NumaPoolPick pick_numa_pool(const char* pool_env, const char* split_env, int nodes) {
     const bool split_set = split_env != nullptr && *split_env != '\0';
     NumaPoolPick pick;
     if (numa_switch_off(pool_env) && (nodes >= 2 || split_set)) {
         pick.choice = NumaPoolChoice::Off;
-        pick.log = "strata cpu pool: NUMA pool off (STRATA_NUMA_POOL=0): " +
+        pick.log = "strata cpu pool: NUMA pool off (SNK_NUMA_POOL=0): " +
                    (nodes >= 2 ? std::to_string(nodes) + " NUMA nodes found" : std::string("one NUMA node")) +
                    ", the pool runs as before";
         return pick;
@@ -93,7 +93,7 @@ struct NumaSplitDecision {
 
 /// The real-node split of a pool whose threads sit on `thread_core` (workers first, then the host when it drains; -1 = no core).
 /// `n_workers` tells a worker from the host in the messages; `pinned` is whether the pool pins its threads; `rotate` is
-/// STRATA_EXCHANGE_ROTATE=1 (experts move between slots, the split needs fixed ones); `node_of(core)` is the core's NUMA node or -1.
+/// SNK_EXCHANGE_ROTATE=1 (experts move between slots, the split needs fixed ones); `node_of(core)` is the core's NUMA node or -1.
 inline NumaSplitDecision decide_numa_split(const std::vector<int>& thread_core, int n_workers, bool pinned, bool rotate,
                                            const std::function<int(int)>& node_of) {
     NumaSplitDecision d;
@@ -104,7 +104,7 @@ inline NumaSplitDecision decide_numa_split(const std::vector<int>& thread_core, 
         return d;
     }
     if (rotate) {
-        d.why = "STRATA_EXCHANGE_ROTATE=1 moves experts between slots, the split needs fixed slots";
+        d.why = "SNK_EXCHANGE_ROTATE=1 moves experts between slots, the split needs fixed slots";
         return d;
     }
     if (!pinned) {
@@ -149,4 +149,4 @@ inline NumaSplitDecision decide_numa_split(const std::vector<int>& thread_core, 
     return d;
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

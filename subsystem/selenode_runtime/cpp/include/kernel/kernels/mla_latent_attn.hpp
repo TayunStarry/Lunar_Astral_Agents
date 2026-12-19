@@ -25,7 +25,7 @@
 
 #include <cuda_runtime.h>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 // kF16x2 (AMD gfx11 / gfx12 WMMA kernel only): an fp32-class cache stored as two fp16 planes per row, hi = fp16(x) and lo = fp16((x - hi) * 2048), row = [hi[R + P] | lo[R + P]] halves,
 // k_pe interleaved after c_lat, lat_stride in halves (2 * (R + P) = 1152), dense visibility only (no kv_pos / selection / paging); R = 512, P = 64.
@@ -96,7 +96,7 @@ struct MlaLatentArgs {
 
     // ---- execution
     MlaPrecision precision = MlaPrecision::kAuto;
-    bool allow_mma = true;                // false (or env STRATA_MLA_MMA=0) forces the scalar path
+    bool allow_mma = true;                // false (or env SNK_MLA_MMA=0) forces the scalar path
     bool bit_exact_per_query = false;     // chunking independent of n_tok, so one row of a batched call equals the one-token call bit for bit
     int n_split = 0;                      // 0 = automatic
     bool use_pdl = false;                 // launch with programmatic dependent launch (sm_90+, graph capturable)
@@ -130,4 +130,4 @@ cudaError_t mla_latent_attn_partials(const MlaLatentArgs& a, cudaStream_t stream
 // Only the merge of existing partials (n_split taken from the plan of `a`).
 cudaError_t mla_latent_attn_merge(const MlaLatentArgs& a, cudaStream_t stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

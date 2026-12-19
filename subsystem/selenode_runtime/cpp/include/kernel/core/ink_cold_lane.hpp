@@ -1,6 +1,6 @@
 // strata-inkling CUDA, hybrid placement: which lane computes the cold experts (the ones that are not on the card), decided by a short probe at the start.
 //
-// STRATA_INK_EXACT unset: the same few decode steps are timed with the CPU lane and with the card's own copy-in lane (the "exact" lane: the same bits as an all-resident run), the lanes
+// SNK_INK_EXACT unset: the same few decode steps are timed with the CPU lane and with the card's own copy-in lane (the "exact" lane: the same bits as an all-resident run), the lanes
 // alternating for three rounds (a noisy start gets three more), and the best round of each lane is compared. The CPU lane is kept only when it is clearly faster: its best time is
 // below kCpuClearlyFaster (0.95) of the copy-in lane's best time; a tie goes to the exact lane.
 //
@@ -11,13 +11,13 @@
 //    1 to 3 % under the 0.9 line of 0.2.25. 0.95 leaves 6 to 8 % on that side and 6 to 10 % on the 5070 side.
 //  - the best round, not the median: a noisy neighbour or a throttled start only makes a reading slower, never faster; the minimum of the rounds is the reading of the lane itself.
 //
-// STRATA_INK_LANE_PROBE_OLD=1 brings the 0.2.24 rule back (one probe per lane, the CPU lane unless the copy-in lane is 10 % faster).
+// SNK_INK_LANE_PROBE_OLD=1 brings the 0.2.24 rule back (one probe per lane, the CPU lane unless the copy-in lane is 10 % faster).
 #pragma once
 
 #include <algorithm>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The CPU lane has to be this much faster (its time below this fraction of the copy-in lane's) to be kept.
 inline constexpr double kCpuClearlyFaster = 0.95;
@@ -43,10 +43,10 @@ inline double ink_probe_spread(const std::vector<double>& v) {
 }
 
 /// true: the cold experts are copied into the card and computed by its kernels (the exact lane); false: computed on the CPU where they are.
-/// `t_cpu`, `t_card`: the probe's time per token with each lane (the best round of each). `old_rule`: STRATA_INK_LANE_PROBE_OLD=1.
+/// `t_cpu`, `t_card`: the probe's time per token with each lane (the best round of each). `old_rule`: SNK_INK_LANE_PROBE_OLD=1.
 inline bool ink_cold_lane_exact(double t_cpu, double t_card, bool old_rule) {
     if (old_rule) return t_card < 0.9 * t_cpu;
     return !(t_cpu < kCpuClearlyFaster * t_card);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

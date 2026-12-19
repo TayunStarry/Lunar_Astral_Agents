@@ -5,7 +5,7 @@
 //
 // Linux and macOS: header-only.  Windows: the function is defined in src/kernels/cpu/pool.cpp, because that file already
 // includes <windows.h> and this header must not pull it into every file that includes aux_cpus.hpp (its macros, and
-// WIN32_LEAN_AND_MEAN, change what those files see).  The callers on Windows are the ones that link strata_kernels_cpu.
+// WIN32_LEAN_AND_MEAN, change what those files see).  The callers on Windows are the ones that link snk_kernels_cpu.
 #pragma once
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -14,7 +14,7 @@
 #include <cstdio>
 #endif
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 /// Gives the calling thread a name: "strata-pool-3" for `name_this_thread("strata-pool", 3)`, "strata-host" for no index.
 /// Linux keeps 15 characters, the rest is cut.  Never fails loudly: a system that cannot name a thread leaves it unnamed.
@@ -39,4 +39,4 @@ inline void name_this_thread(const char* base, int index = -1) {
 }
 #endif
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform

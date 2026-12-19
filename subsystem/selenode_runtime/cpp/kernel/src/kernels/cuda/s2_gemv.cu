@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int QK = 64;
@@ -60,4 +60,4 @@ void s2_gemv(const uint16_t* x, const uint8_t* codes, const float* scales, float
     }
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

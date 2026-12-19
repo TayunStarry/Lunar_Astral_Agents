@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core::tap_plan {
+namespace selenode::kernel::core::tap_plan {
 
 enum class Style { Output, BlockInput };
 
@@ -70,4 +70,4 @@ inline int slot0(const std::vector<int>& requested, Style s, int lb, int n_layer
     return n;
 }
 
-}  // namespace strata::core::tap_plan
+}  // namespace selenode::kernel::core::tap_plan

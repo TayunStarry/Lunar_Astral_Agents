@@ -6,16 +6,16 @@
 // A layer split's prompt-path ring and the lend slots sized from it, kept apart from the engine so they can be tested
 // on the CPU (header-only, like pipeline_gate.hpp).
 //
-//  1. split_ring_slots: the streamed-ring override a split chooses (STRATA_SPLIT_RING, else 96 when most experts are
+//  1. split_ring_slots: the streamed-ring override a split chooses (SNK_SPLIT_RING, else 96 when most experts are
 //     resident).  The choice must be made BEFORE anything sizes the prompt path with Prefill::bytes_needed (which counts
 //     ring_slots * max_blob): the split's lend regions (the RAM copies of the experts the prompt path borrows) used to
 //     be sized first, with the default ring, so a larger ring borrowed more slots than the copy kept.
 //  2. split_lend_slots: how many tail slots of a cache `need` bytes take - the scan's own arithmetic, used for the
 //     RAM-copy region and for the borrow itself so the two cannot disagree.
-namespace strata::program {
+namespace selenode::kernel::program {
 
 /// The ring override (slots) for a layer split, 0 = none (the pinned-share rule stays).
-///   env        STRATA_SPLIT_RING as read from the environment (nullptr = unset); 0 / non-numeric = the pinned-share rule
+///   env        SNK_SPLIT_RING as read from the environment (nullptr = unset); 0 / non-numeric = the pinned-share rule
 ///   res_share  the share of (layer, expert) pairs resident in some stage cache, 0..1
 inline int split_ring_slots(const char* env, double res_share) {
     const int ring = env != nullptr ? std::atoi(env) : (res_share >= 0.75 ? 96 : 0);
@@ -35,7 +35,7 @@ inline int64_t split_lend_slots(int64_t slots, int64_t bytes, const uint64_t* of
 
 /// A figure about one participant of a layer split's prompt path (its Prefill::bytes_needed, which the lend is sized
 /// from): `fn()`, evaluated with device `dev` current (-1: CUDA0's own part, the device is left as it is).
-/// `on_device(dev)` returns a guard that makes `dev` current and puts the previous one back (strata::core::OnDevice in
+/// `on_device(dev)` returns a guard that makes `dev` current and puts the previous one back (selenode::kernel::core::OnDevice in
 /// the engine; the CPU test fakes it).  #5722: bytes_needed answers for the CURRENT device (the fused layout and its
 /// smaller MoE buffers are decided per card, prefill.cpp fused_ring), and each stage's init carves on its own device,
 /// so a stage priced while CUDA0 was current was lent CUDA0's figure: on an RTX 5080 + RTX 4090 split the 4090's loan
@@ -46,4 +46,4 @@ auto split_part_figure(OnDev&& on_device, int dev, Fn&& fn) {
     return fn();
 }
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

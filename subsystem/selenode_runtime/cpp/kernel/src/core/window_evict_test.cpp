@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using strata::core::pick_window_victim;
+using selenode::kernel::core::pick_window_victim;
 
 namespace {
 int checks = 0;

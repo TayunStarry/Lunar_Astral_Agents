@@ -10,6 +10,15 @@
 // conversions happen in the loader (weights.cpp), which keeps the arena BYTE-IDENTICAL to the packed one.  That
 // equality is the whole design: identical arena bytes mean identical kernels, identical VRAM and identical
 // tok/s, so accepting a standard file cannot cost speed.
+//
+// Two properties keep a manifest honest across sources whose splits differ:
+//  - every row's (and every routed expert tensor's) source span is bounds-checked against its shard's real size
+//    while the manifest is written, so a truncated / still-downloading shard is named here instead of surfacing
+//    as a bare "short read" during the arena load;
+//  - the index header carries a signature of the shard set (paths + byte sizes + mtimes, `# shards-sig`) that
+//    manifest_is_current() compares, so replacing a model in place rebuilds the manifest instead of reusing
+//    stale offsets.  native_experts.txt names the shard file of each layer's gate / up / down (v3, or v4 when
+//    the roles live in different shards), never the old v2 implicit "--native file" assumption.
 #include "kernel/core/shard_manifest.hpp"
 
 #include "kernel/artifact/gguf_reader.hpp"
@@ -26,7 +35,7 @@
 #include <system_error>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 namespace {
 
 constexpr int kAlign = 64;
@@ -89,9 +98,9 @@ void split_name(const std::string& name, int64_t& layer, std::string& suffix) {
     suffix = dot == std::string::npos ? std::string() : name.substr(dot + 1);
 }
 
-uint64_t tensor_bytes(const strata::TensorInfo& t) {
+uint64_t tensor_bytes(const selenode::kernel::TensorInfo& t) {
     int be = 0, bb = 0;
-    if (!strata::block_geometry(t.type, be, bb)) return 0;
+    if (!selenode::kernel::block_geometry(t.type, be, bb)) return 0;
     uint64_t elems = 1;
     for (uint64_t d : t.shape) elems *= d;
     if (t.shape.empty() || t.shape[0] % (uint64_t) be != 0) return 0;
@@ -103,16 +112,38 @@ struct Builder {
     std::vector<std::string> experts;
     uint64_t cursor = 0;
     std::string err;
+    /// Per shard (index = `file - 16`): its path (for messages) and its actual size.  Every row's source span is
+    /// checked against these BEFORE it is written, so a truncated or still-downloading shard is a message here
+    /// rather than a bare "short read" (or a wrong-byte read) much later in the arena loader.
+    std::vector<std::string> shard_paths;
+    std::vector<uint64_t> shard_sizes;
 
-    void push(Row r) {
+    bool in_bounds(const Row& r, const std::string& name) {
+        if (r.src_bytes == 0) return true;   // a shape-only row (served from the GGUF by NativeDense)
+        const size_t i = (size_t) (r.file - 16);
+        if (i >= shard_sizes.size() || i >= shard_paths.size()) {
+            err = name + ": file id " + std::to_string(r.file) + " has no shard";
+            return false;
+        }
+        const uint64_t fsz = shard_sizes[i];
+        if (r.src_off <= fsz && r.src_bytes <= fsz - r.src_off) return true;
+        err = name + ": source span [" + std::to_string(r.src_off) + ", +" + std::to_string(r.src_bytes) +
+              " B) runs past the end of " + shard_paths[i] + " (" + std::to_string(fsz) + " B) - the shard is " +
+              "truncated or still downloading";
+        return false;
+    }
+
+    bool push(Row r) {
+        if (!in_bounds(r, r.name)) return false;
         r.dst_off = cursor;
         cursor += (r.dst_bytes + kAlign - 1) / kAlign * kAlign;
         rows.push_back(std::move(r));
+        return true;
     }
 
     /// One canonical tensor from `src` (whose payload starts at `src_off`), taking `rows_take` rows of `ne0`
     /// values beginning at row `row_begin`.  `t` is the FILE tensor; the arena bytes are derived from it.
-    void emit(const std::string& name, int shard, const strata::TensorInfo& t, uint64_t src_off, int64_t ne0,
+    bool emit(const std::string& name, int shard, const selenode::kernel::TensorInfo& t, uint64_t src_off, int64_t ne0,
               int64_t ne1, int64_t row_begin, uint64_t file_bytes) {
         int64_t layer = -1;
         std::string suffix;
@@ -152,29 +183,27 @@ struct Builder {
                 r.src_bytes = (uint64_t) elems * 4;
                 r.dst_bytes = (uint64_t) elems * 4;
             }
-            push(std::move(r));
-            return;
+            return push(std::move(r));
         }
         if (form != 0) {
             // A quantized tensor the engine holds as bf16: the hyper-connection projections and the PLE value are
             // Q8_0 in a standard file.  The pack pre-dequantized them; the loader does it in place from here, with
             // the same round-to-nearest-even, so the arena matches.
             if (t.type != 8) {
-                err = name + ": a " + strata::gguf_type_name(t.type) + " tensor the FORM table wants in bf16; this "
+                err = name + ": a " + selenode::kernel::gguf_type_name(t.type) + " tensor the FORM table wants in bf16; this "
                       "manifest writer only dequantizes Q8_0 (repack with tools/iq_pack.py for this file)";
-                return;
+                return false;
             }
             r.kind = 6;
             r.src_bytes = (uint64_t) elems / 32 * 34;
             r.dst_bytes = (uint64_t) elems * 2;
-            push(std::move(r));
-            return;
+            return push(std::move(r));
         }
         // Quantized and served from the GGUF by NativeDense / NativeHead: a shape, no bytes.
         Fmt f{};
         if (!quant_fmt(t.type, f)) {
             err = name + ": unknown quantized type " + std::to_string(t.type);
-            return;
+            return false;
         }
         r.kind = 0;
         r.src_off = 0;
@@ -186,9 +215,32 @@ struct Builder {
         r.codebook = f.codebook;
         r.has_offset = f.has_offset;
         r.act_kind = f.act;
-        push(std::move(r));
+        return push(std::move(r));
     }
 };
+
+/// The identity of the shard set a manifest was synthesized from: path list, per-file byte size and mtime.  The
+/// manifest header carries it, and manifest_is_current() compares it, so replacing the files in place (or a
+/// re-download/truncation under the same names) rebuilds the manifest instead of applying stale offsets.
+std::string shard_signature(const std::vector<std::string>& shards) {
+    std::string out;
+    for (size_t i = 0; i < shards.size(); ++i) {
+        std::error_code sec;
+        const uintmax_t sz = std::filesystem::file_size(shards[i], sec);
+        if (sec) return std::string();
+        const auto mt = std::filesystem::last_write_time(shards[i], sec);
+        if (sec) return std::string();
+        if (i) out += "|";
+        out += std::to_string((uint64_t) sz) + ":" +
+               std::to_string((long long) mt.time_since_epoch().count());
+    }
+    return out;
+}
+
+std::string path_basename(const std::string& p) {
+    const size_t cut = p.find_last_of("/\\");
+    return cut == std::string::npos ? p : p.substr(cut + 1);
+}
 
 }  // namespace
 
@@ -197,9 +249,9 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (ec) { err = "cannot create " + dir + ": " + ec.message(); return false; }
-    std::vector<std::unique_ptr<strata::GgufFile>> files;
+    std::vector<std::unique_ptr<selenode::kernel::GgufFile>> files;
     try {
-        for (const auto& p : shards) files.emplace_back(new strata::GgufFile(p));
+        for (const auto& p : shards) files.emplace_back(new selenode::kernel::GgufFile(p));
     } catch (const std::exception& e) {
         err = std::string("cannot read a GGUF shard: ") + e.what();
         return false;
@@ -209,12 +261,16 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
     if (!geometry_from_gguf(*files[0], g, top_k, err)) return false;
 
     // name -> (shard, tensor).  A split model keeps every layer in one shard and global tables in another.
-    struct Src { int shard; const strata::TensorInfo* t; };
+    struct Src { int shard; const selenode::kernel::TensorInfo* t; };
     std::map<std::string, Src> by_name;
     for (size_t i = 0; i < files.size(); ++i)
         for (const auto& t : files[i]->tensors()) by_name.emplace(t.name, Src{(int) i, &t});
 
     Builder b;
+    for (size_t i = 0; i < files.size(); ++i) {
+        b.shard_paths.push_back(shards[i]);
+        b.shard_sizes.push_back(files[i]->file_size());
+    }
     auto at = [&](const Src& s) {   // the absolute file offset of a tensor's payload
         return files[(size_t) s.shard]->data_start() + s.t->offset;
     };
@@ -229,6 +285,7 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
     // Verified against the packed file: rows [0, a) are the first name, [a, a+b) the second, byte for byte.
     const int64_t N = g.n_embd, H = g.hc_dim();
     uint64_t experts_at = 0;
+    bool any_split_roles = false;
     for (int64_t l = 0; l < g.n_layers; ++l) {
         const std::string p = "blk." + std::to_string(l) + ".";
         Src s{}, up{}, down{};
@@ -237,15 +294,47 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
             err = p + "ffn_gate_exps/ffn_up_exps/ffn_down_exps: a layer is missing its routed experts";
             return false;
         }
-        // The routed experts stay in the GGUF; native_experts.txt is an index into them (v2 line: no shard column,
-        // which means "the --native file" - shard 0 here, since that is the file the engine is handed).
+        // The routed experts stay in the GGUF; native_experts.txt is an index into them.  The shard column names the
+        // file(s) beside --native that hold this layer's gate / up / down (v3 single name, v4 `gate,up,down` when a
+        // layer spans shards or the source's split differs from the usual shard-0 layout).  A v2 row's implicit
+        // "--native file" only held when every expert tensor was in the engine's --native shard; it is not written.
         {
             const uint64_t ne = (uint64_t) g.n_expert;
-            const uint64_t gb = tensor_bytes(*s.t) / ne, ub = tensor_bytes(*up.t) / ne, db = tensor_bytes(*down.t) / ne;
+            const uint64_t gbytes = tensor_bytes(*s.t), ubytes = tensor_bytes(*up.t), dbytes = tensor_bytes(*down.t);
+            if (ne == 0 || gbytes == 0 || ubytes == 0 || dbytes == 0 || gbytes % ne || ubytes % ne || dbytes % ne) {
+                err = p + "ffn_*_exps.weight: unknown block geometry or a byte count that is not a whole number of experts";
+                return false;
+            }
+            auto role_fits = [&](const Src& rs, uint64_t total, const char* role) {
+                const uint64_t fsz = files[(size_t) rs.shard]->file_size();
+                const uint64_t off = at(rs);
+                if (off <= fsz && total <= fsz - off) return true;
+                err = p + "ffn_" + role + "_exps.weight: source span [" + std::to_string(off) + ", +" +
+                      std::to_string(total) + " B) runs past the end of " + shards[(size_t) rs.shard] + " (" +
+                      std::to_string(fsz) + " B) - the shard is truncated or still downloading";
+                return false;
+            };
+            if (!role_fits(s, gbytes, "gate") || !role_fits(up, ubytes, "up") || !role_fits(down, dbytes, "down"))
+                return false;
+            const std::string fn[3] = {path_basename(shards[(size_t) s.shard]),
+                                       path_basename(shards[(size_t) up.shard]),
+                                       path_basename(shards[(size_t) down.shard])};
+            for (const std::string& n : fn)
+                if (n.find_first_of(" \t,") != std::string::npos) {
+                    err = p + "ffn_*_exps.weight: the shard file name '" + n + "' cannot be named in native_experts.txt "
+                          "(a space, tab or comma in the name breaks the shard column)";
+                    return false;
+                }
+            std::string role_col = fn[0];
+            if (!(fn[0] == fn[1] && fn[1] == fn[2])) {
+                role_col = fn[0] + "," + fn[1] + "," + fn[2];
+                any_split_roles = true;
+            }
+            const uint64_t gb = gbytes / ne, ub = ubytes / ne, db = dbytes / ne;
             b.experts.push_back(std::to_string(l) + " " + std::to_string(s.t->type) + " " +
                                 std::to_string(down.t->type) + " " + std::to_string(experts_at) + " " +
                                 std::to_string(gb + ub + db) + " " + std::to_string(at(s)) + " " +
-                                std::to_string(at(up)) + " " + std::to_string(at(down)));
+                                std::to_string(at(up)) + " " + std::to_string(at(down)) + " " + role_col);
             experts_at += (gb + ub + db) * ne;
         }
         // The tensors of this layer, by the file's own names, in the file's own order.
@@ -260,19 +349,25 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
                 const uint64_t off = files[si]->data_start() + t.offset;
                 if (suffix == "attn_qkv_gate.weight") {
                     // [N, ssm_conv_channels + ssm_value_dim]: qkv rows first, then the output gate
-                    b.emit(p + "attn_qkv.weight", (int) si, t, off, N, g.ssm_conv_channels, 0, bytes);
-                    b.emit(p + "attn_gate.weight", (int) si, t, off, N, g.ssm_value_dim, g.ssm_conv_channels, bytes);
+                    if (!b.emit(p + "attn_qkv.weight", (int) si, t, off, N, g.ssm_conv_channels, 0, bytes) ||
+                        !b.emit(p + "attn_gate.weight", (int) si, t, off, N, g.ssm_value_dim, g.ssm_conv_channels, bytes)) {
+                        err = b.err; return false;
+                    }
                 } else if (suffix == "ssm_beta_alpha.weight") {
-                    b.emit(p + "ssm_beta.weight", (int) si, t, off, N, g.ssm_v_heads, 0, bytes);
-                    b.emit(p + "ssm_alpha.weight", (int) si, t, off, N, g.ssm_v_heads, g.ssm_v_heads, bytes);
+                    if (!b.emit(p + "ssm_beta.weight", (int) si, t, off, N, g.ssm_v_heads, 0, bytes) ||
+                        !b.emit(p + "ssm_alpha.weight", (int) si, t, off, N, g.ssm_v_heads, g.ssm_v_heads, bytes)) {
+                        err = b.err; return false;
+                    }
                 } else if (suffix == "hc_attn_down_inject.weight" || suffix == "hc_ffn_down_inject.weight") {
                     const std::string base = suffix.substr(0, suffix.size() - std::string("_down_inject.weight").size());
-                    b.emit(p + base + "_down.weight", (int) si, t, off, H, g.hc_lr, 0, bytes);
-                    b.emit(p + base + "_inject.weight", (int) si, t, off, H, g.hc, g.hc_lr, bytes);
+                    if (!b.emit(p + base + "_down.weight", (int) si, t, off, H, g.hc_lr, 0, bytes) ||
+                        !b.emit(p + base + "_inject.weight", (int) si, t, off, H, g.hc, g.hc_lr, bytes)) {
+                        err = b.err; return false;
+                    }
                 } else {
                     const int64_t ne0 = (int64_t) t.shape[0];
                     const int64_t ne1 = t.shape.size() > 1 ? (int64_t) t.shape[1] : 0;
-                    b.emit(t.name, (int) si, t, off, ne0, ne1, 0, bytes);
+                    if (!b.emit(t.name, (int) si, t, off, ne0, ne1, 0, bytes)) { err = b.err; return false; }
                 }
                 if (!b.err.empty()) { err = b.err; return false; }
             }
@@ -293,11 +388,15 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
             if (!bytes) continue;
             const int64_t ne0 = (int64_t) t.shape[0];
             const int64_t ne1 = t.shape.size() > 1 ? (int64_t) t.shape[1] : 0;
-            b.emit(t.name, (int) i, t, files[i]->data_start() + t.offset, ne0, ne1, 0, bytes);
+            if (!b.emit(t.name, (int) i, t, files[i]->data_start() + t.offset, ne0, ne1, 0, bytes)) {
+                err = b.err; return false;
+            }
             if (!b.err.empty()) { err = b.err; return false; }
         }
 
     // ---- write
+    const std::string sig = shard_signature(shards);
+    if (sig.empty()) { err = "cannot stat the model shards: " + shards[0]; return false; }
     const std::string index = dir + "/index.txt";
     std::FILE* f = std::fopen(index.c_str(), "wb");
     if (!f) { err = "cannot write " + index; return false; }
@@ -306,6 +405,7 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
     std::fprintf(f, "# strata pack index v3\n");
     std::fprintf(f, "# align %d pool %llu tensors %zu\n", kAlign, (unsigned long long) b.cursor, b.rows.size());
     std::fprintf(f, "# shards %s\n", shard_col.c_str());
+    std::fprintf(f, "# shards-sig %s\n", sig.c_str());
     for (const Row& r : b.rows)
         std::fprintf(f,
                      "%s %d %d %llu %llu %llu %llu %lld %lld %d %d %d %d %d %llu %llu %llu %d %d\n",
@@ -319,8 +419,11 @@ bool manifest_from_shards(const std::vector<std::string>& shards, const std::str
     const std::string ex = dir + "/native_experts.txt";
     std::FILE* e = std::fopen(ex.c_str(), "wb");
     if (!e) { err = "cannot write " + ex; return false; }
-    std::fprintf(e, "# strata native experts v2 (n_expert %lld): the routed experts, indexed into the GGUF shards\n",
-                 (long long) g.n_expert);
+    // v3: one shard file name per layer; v4: the per-role `gate,up,down` column, used only when some layer's
+    // roles live in different shards.  Every name is relative to --native's directory (the shards' own dir).
+    const int expert_version = any_split_roles ? 4 : 3;
+    std::fprintf(e, "# strata native experts v%d (n_expert %lld): the routed experts, indexed into the GGUF shards\n",
+                 expert_version, (long long) g.n_expert);
     for (const std::string& line : b.experts) std::fprintf(e, "%s\n", line.c_str());
     std::fclose(e);
     return true;
@@ -330,20 +433,26 @@ bool manifest_is_current(const std::vector<std::string>& shards, const std::stri
     std::FILE* f = std::fopen((dir + "/index.txt").c_str(), "rb");
     if (!f) return false;
     char line[4096];
-    std::string want;
+    std::string want, want_sig;
     for (size_t i = 0; i < shards.size(); ++i) want += (i ? "|" : "") + shards[i];
-    bool ok = false;
+    want_sig = shard_signature(shards);
+    if (want_sig.empty()) { std::fclose(f); return false; }
+    bool paths_ok = false, sig_ok = false;
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] != '#') break;
+        std::string got;
         if (std::strncmp(line, "# shards ", 9) == 0) {
-            std::string got(line + 9);
+            got.assign(line + 9);
             while (!got.empty() && (got.back() == '\n' || got.back() == '\r')) got.pop_back();
-            ok = got == want;
-            break;
+            paths_ok = got == want;
+        } else if (std::strncmp(line, "# shards-sig ", 13) == 0) {
+            got.assign(line + 13);
+            while (!got.empty() && (got.back() == '\n' || got.back() == '\r')) got.pop_back();
+            sig_ok = got == want_sig;
         }
     }
     std::fclose(f);
-    return ok;
+    return paths_ok && sig_ok;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

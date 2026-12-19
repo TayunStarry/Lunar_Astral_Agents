@@ -1,9 +1,9 @@
-// src/kernels/cuda/route_prior.cu - STRATA_ROUTE_PRIOR=lambda: cache-conditioned routing (opt-in, changes the output).
+// src/kernels/cuda/route_prior.cu - SNK_ROUTE_PRIOR=lambda: cache-conditioned routing (opt-in, changes the output).
 //
 // "Mixture of Cache-Conditional Experts" (arXiv 2412.00099), without training: when a token's 10 experts are picked,
 // an expert already in VRAM gets a `lambda` bonus on its logit.  The SELECTION uses the biased logits; the WEIGHTS stay
 // the router's (softmax over the 512 unbiased logits), renormalised over the 10 picked like the native router.  Fewer
-// missed experts to copy over PCIe or compute on the CPU.  Unlike STRATA_ROUTE_RESIDENT (a missed tail expert swapped
+// missed experts to copy over PCIe or compute on the CPU.  Unlike SNK_ROUTE_RESIDENT (a missed tail expert swapped
 // for the best resident one within a logit margin), every rank can move, by an amount the logits decide.
 #include "kernel/kernels/route_prior.hpp"
 
@@ -13,7 +13,7 @@
 #include <cfloat>
 #include <cmath>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 __device__ __forceinline__ float wmax(float v) {
@@ -92,4 +92,4 @@ void route_prior_top10(const float* logits, const int32_t* res_layer, float lamb
     route_prior_k<<<n_tok, 32, 0, (cudaStream_t) stream>>>(logits, res_layer, lambda, ids, weights);
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

@@ -1,6 +1,6 @@
 #pragma once
 // The size of the park pools (the segment pool of conversation_segment_pool.hpp and the ready checkpoints of the checkpoint pool,
-// STRATA_CKPT_POOL_READY), from the conversation cache's own budget.  Both are memory held idle between parks so a park does not
+// SNK_CKPT_POOL_READY), from the conversation cache's own budget.  Both are memory held idle between parks so a park does not
 // pay the first touch of fresh pages; both count against --conversation-cache-mib and both are given back before a parked
 // conversation is evicted and before the RAM floor (--conversation-cache-min-free-mib) is reached (generate.cpp park_source,
 // ConversationCache::make_room).  A cache that is off (budget 0) gets no pool.
@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct ParkPoolPlan {
     size_t segpool_mib = 0;   ///< the arena for the K/V buffers of parked conversations (0: none)
@@ -39,4 +39,4 @@ inline ParkPoolPlan park_pool_plan(uint64_t cache_mib, uint64_t ckpt_bytes) {
 /// "a request is in flight" flag; the answer is how many of `wanted` bytes (or vectors) the upkeep may make now.
 inline size_t park_pool_permit(bool engine_busy, size_t wanted) { return engine_busy ? 0 : wanted; }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

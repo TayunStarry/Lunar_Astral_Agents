@@ -11,7 +11,7 @@
 //       mma.sync.aligned.kind::mxf4nvf4.block_scale.scale_vec::4X.m16n8k64.row.col.f32.e2m1.e2m1.f32.ue4m3,
 //     with SwiGLU + NVFP4 activation re-quantization fused directly inside the gate/up epilogue into m.H (two launches per
 //     expert batch, zero extra VRAM buffers).
-// Opt-in via STRATA_PREFILL_NVFP4=w4a4; default W4A8 path stays byte-identical when unset.
+// Opt-in via SNK_PREFILL_NVFP4=w4a4; default W4A8 path stays byte-identical when unset.
 #pragma once
 
 #include <cstddef>
@@ -19,7 +19,7 @@
 
 #include "operator/prefill/moe_fused_iq.hpp"
 
-namespace strata::prefill::fp4_tc {
+namespace selenode::kernel::prefill::fp4_tc {
 
 /// True when this binary compiled the sm_120a / sm_121a mxf4nvf4 kernels (CUDA 13.0+, arch 120 or 121).
 bool built();
@@ -27,7 +27,7 @@ bool built();
 /// True when built() and the current CUDA device is compute capability 12.0 or 12.1 with runnable mxf4nvf4 kernels.
 bool available();
 
-/// True when available() and STRATA_PREFILL_NVFP4=w4a4 was requested (and the loaded model provides `<stem>.input_scale` when required).
+/// True when available() and SNK_PREFILL_NVFP4=w4a4 was requested (and the loaded model provides `<stem>.input_scale` when required).
 bool wanted();
 
 /// Record whether the loaded NVFP4 model carries companion `<stem>.input_scale` tensors.
@@ -39,7 +39,7 @@ bool model_has_input_scale();
 void quantize_act(const float* x, int64_t rows, int64_t cols, void* xa, void* stream);
 
 /// Run gate+up (+ fused SwiGLU + NVFP4 H quantize into `ha`) and down (into `dm` [n][kMoeEmbd] FP32) for NVFP4 experts [b.e0, b.e1).
-void experts(const strata::prefill::fused::Batch& b, const strata::prefill::fused::NativeGeom& g, int n_expert,
+void experts(const selenode::kernel::prefill::fused::Batch& b, const selenode::kernel::prefill::fused::NativeGeom& g, int n_expert,
              int64_t n, const void* scratch, const void* xa, const int32_t* src, void* ha, float* dm, void* stream);
 
-}  // namespace strata::prefill::fp4_tc
+}  // namespace selenode::kernel::prefill::fp4_tc

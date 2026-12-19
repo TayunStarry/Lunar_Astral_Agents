@@ -15,7 +15,7 @@
 // what the NUMA pool's first-touch placement relies on), but the kernel stops scanning, and so stops invalidating, the
 // engine's memory.  It is set once, in main() before any thread is started (the policy is per thread: see
 // thread_count) and before anything is allocated; a policy the user set
-// (numactl --membind / --interleave, ...) is kept.  STRATA_NUMA_BALANCING=keep leaves the default policy in place.
+// (numactl --membind / --interleave, ...) is kept.  SNK_NUMA_BALANCING=keep leaves the default policy in place.
 #pragma once
 
 #include <cerrno>
@@ -30,13 +30,13 @@
 #include <unistd.h>
 #endif
 
-namespace strata::platform::numa_balancing {
+namespace selenode::kernel::platform::numa_balancing {
 
 constexpr int kMpolDefault = 0;
 constexpr int kMpolLocal = 4;
 
 /// Whether to set MPOL_LOCAL.  balancing: /proc/sys/kernel/numa_balancing (-1: unreadable); current: the process's
-/// policy mode (get_mempolicy; -1: unknown); keep: STRATA_NUMA_BALANCING=keep.
+/// policy mode (get_mempolicy; -1: unknown); keep: SNK_NUMA_BALANCING=keep.
 constexpr bool want_local(long balancing, int current, bool keep) {
     return !keep && balancing > 0 && current == kMpolDefault;
 }
@@ -72,7 +72,7 @@ inline long read_balancing() {
 /// line to log, empty when nothing was done.
 inline std::string keep_scanner_off() {
 #if defined(__linux__) && defined(SYS_set_mempolicy) && defined(SYS_get_mempolicy)
-    const char* e = std::getenv("STRATA_NUMA_BALANCING");
+    const char* e = std::getenv("SNK_NUMA_BALANCING");
     const bool keep = e != nullptr && std::strcmp(e, "keep") == 0;
     const long balancing = read_balancing();
     int mode = -1;
@@ -83,7 +83,7 @@ inline std::string keep_scanner_off() {
                std::strerror(errno) + "): GPU queues can stall while the kernel scans host memory";
     std::string line = "strata: numa: kernel.numa_balancing is on: this process uses MPOL_LOCAL (the same placement, but "
                        "the kernel no longer scans the memory the GPU reads, which stalled the GPU queues; "
-                       "STRATA_NUMA_BALANCING=keep: off)";
+                       "SNK_NUMA_BALANCING=keep: off)";
     if (const int n = thread_count(); n > 1)
         line += "\nstrata: numa: WARNING: " + std::to_string(n - 1) +
                 " thread(s) already ran before the policy was set and keep the default one: the kernel can still scan "
@@ -94,4 +94,4 @@ inline std::string keep_scanner_off() {
 #endif
 }
 
-}  // namespace strata::platform::numa_balancing
+}  // namespace selenode::kernel::platform::numa_balancing

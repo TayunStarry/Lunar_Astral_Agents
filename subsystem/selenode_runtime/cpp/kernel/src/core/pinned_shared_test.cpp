@@ -22,14 +22,14 @@ int main() {
     const uint64_t pack_hash = 0x0123456789abcdefull;
     const std::vector<uint64_t> no_bounds;
     {
-        strata::core::PinnedArena first(bytes, no_bounds, 0, path, pack_hash);
+        selenode::kernel::core::PinnedArena first(bytes, no_bounds, 0, path, pack_hash);
         if (!first.valid()) {
             std::fprintf(stderr, "first shared arena failed: %s\n", first.note.c_str());
             fail = 1;
         } else {
             first.data()[123] = 0x5a;
 
-            strata::core::PinnedArena second(bytes, no_bounds, 0, path, pack_hash);
+            selenode::kernel::core::PinnedArena second(bytes, no_bounds, 0, path, pack_hash);
             if (!second.valid()) {
                 std::fprintf(stderr, "second shared arena failed: %s\n", second.note.c_str());
                 fail = 1;
@@ -38,13 +38,13 @@ int main() {
                 fail = 1;
             }
 
-            strata::core::PinnedArena wrong_pack(bytes, no_bounds, 0, path, pack_hash + 1);
+            selenode::kernel::core::PinnedArena wrong_pack(bytes, no_bounds, 0, path, pack_hash + 1);
             if (wrong_pack.valid() || wrong_pack.note.find("pack hash") == std::string::npos) {
                 std::fprintf(stderr, "pack mismatch was not refused: %s\n", wrong_pack.note.c_str());
                 fail = 1;
             }
 
-            strata::core::PinnedArena wrong_size(bytes * 2, no_bounds, 0, path, pack_hash);
+            selenode::kernel::core::PinnedArena wrong_size(bytes * 2, no_bounds, 0, path, pack_hash);
             if (wrong_size.valid() || wrong_size.note.find("expected") == std::string::npos) {
                 std::fprintf(stderr, "size mismatch was not refused: %s\n", wrong_size.note.c_str());
                 fail = 1;

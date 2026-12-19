@@ -28,7 +28,7 @@
 #include <sys/sysctl.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 namespace fs = std::filesystem;
 
@@ -405,7 +405,7 @@ std::optional<HostMemoryReading> sample_host_memory(const MemoryProbePaths& path
             own_mapped = own_evictable_mapped_bytes(text.str(), locked_own_file_bytes());
         }
     }
-    return combine(available, total, cg, explicit_limit, mem_credit_inactive_only(std::getenv("STRATA_MEM_CREDIT_INACTIVE")), own_mapped);
+    return combine(available, total, cg, explicit_limit, mem_credit_inactive_only(std::getenv("SNK_MEM_CREDIT_INACTIVE")), own_mapped);
 }
 
 std::optional<HostMemoryReading> sample_host_memory() {
@@ -416,8 +416,8 @@ std::optional<HostMemoryReading> sample_host_memory() {
     if (!GlobalMemoryStatusEx(&status)) return {};
     // #5742: the commit with the room the page files may still grow by (a page file set to 8 GB initial and 32 GB
     // maximum read as 8 GB turned the automatic conversation cache off on a 40 GB machine)
-    const uint64_t commit = strata::platform::commit_available((uint64_t) status.ullAvailPageFile,
-                                                               strata::platform::commit_growth((uint64_t) status.ullTotalPhys));
+    const uint64_t commit = selenode::kernel::platform::commit_available((uint64_t) status.ullAvailPageFile,
+                                                               selenode::kernel::platform::commit_growth((uint64_t) status.ullTotalPhys));
     return combine(std::min<uint64_t>(status.ullAvailPhys, commit), status.ullTotalPhys, CgroupScan{}, memory_limit_bytes(), true, std::nullopt);
 #elif defined(__linux__)
     return sample_host_memory(MemoryProbePaths{}, memory_limit_bytes());
@@ -446,4 +446,4 @@ std::optional<uint64_t> available_host_bytes() {
     return reading->available;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

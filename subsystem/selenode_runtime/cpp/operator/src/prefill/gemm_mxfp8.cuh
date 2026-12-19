@@ -9,7 +9,7 @@
 //   - Shape gate (N >= 1024) skips small-N HC-down projections where X quantization exceeds GEMM savings.
 #pragma once
 
-#if !defined(__HIPCC__) && defined(STRATA_CUBLASLT_MXFP8)
+#if !defined(__HIPCC__) && defined(SNK_CUBLASLT_MXFP8)
 
 #include <cublasLt.h>
 #include <cuda_bf16.h>
@@ -24,7 +24,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace strata::prefill::mxfp8 {
+namespace selenode::kernel::prefill::mxfp8 {
 
 __device__ __forceinline__ size_t sf_swizzle_off(int r, int kb, int kb_pad) {
     const int rt = r >> 7;
@@ -286,7 +286,7 @@ struct State {
         if (!slab_tried) {
             slab_tried = true;
             int64_t budget = 3072ll << 20;   // 3 GiB default slab if card has >= 7 GiB free VRAM
-            if (const char* v = std::getenv("STRATA_PF_MXFP8_CACHE_MIB"); v != nullptr && v[0] != '\0') {
+            if (const char* v = std::getenv("SNK_PF_MXFP8_CACHE_MIB"); v != nullptr && v[0] != '\0') {
                 budget = (int64_t) std::atoll(v) * (1ll << 20);
             }
             if (budget > 0) {
@@ -438,7 +438,7 @@ struct State {
                 bool (*dequant_fn)(void*, uint16_t*), void* dequant_ctx, uint16_t* dequant_buf) {
         // Gate N >= 1024 and T >= min_t (default 4096 where MXFP8 compute beats FP16+side-dequant; warm cache hits run at T >= 512).
         static const int64_t min_t = [] {
-            const char* v = std::getenv("STRATA_PF_MXFP8_MIN_T");
+            const char* v = std::getenv("SNK_PF_MXFP8_MIN_T");
             return (v != nullptr && v[0] != '\0') ? (int64_t) std::atoll(v) : (int64_t) 4096;
         }();
         uint8_t* p_wfp8 = nullptr;
@@ -488,7 +488,7 @@ struct State {
         if (!logged) {
             logged = true;
             std::fprintf(stderr, "strata prefill: Blackwell cuBLASLt MXFP8 (VEC32_UE8M0) dense GEMM active "
-                                 "(slab %zu MiB, STRATA_PF_MXFP8=0 disables)\n",
+                                 "(slab %zu MiB, SNK_PF_MXFP8=0 disables)\n",
                          slab_cap >> 20);
         }
         return true;
@@ -497,7 +497,7 @@ struct State {
 
 inline bool enabled() {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_PF_MXFP8");
+        const char* v = std::getenv("SNK_PF_MXFP8");
         if (v == nullptr || v[0] == '\0') return 0;   // opt-in: E4M3 3-bit mantissa can perturb greedy logits on Q8_0/BF16 dense layers
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -517,6 +517,6 @@ inline bool enabled() {
     return dev_ok[dev] > 0;
 }
 
-}  // namespace strata::prefill::mxfp8
+}  // namespace selenode::kernel::prefill::mxfp8
 
 #endif

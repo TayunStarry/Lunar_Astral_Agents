@@ -5,7 +5,7 @@
 #include "kernel/core/progress.hpp"
 
 #include "kernel/kernels/qsa.hpp"
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
 #include "kernel/kernels/loop_adapter.hpp"
 #endif
 #include "kernel/kernels/elementwise.hpp"
@@ -26,9 +26,9 @@
 
 // The doorbell spin.  x86 pauses, aarch64 yields (include/strata/platform/cpu_relax.hpp).
 #include "kernel/platform/cpu_relax.hpp"
-#define STRATA_SPIN_PAUSE() strata_cpu_pause()
+#define SNK_SPIN_PAUSE() snk_cpu_pause()
 
-namespace strata::core {
+namespace selenode::kernel::core {
 namespace {
 
 constexpr uint64_t SESSION_STATE_ALIGN = 256;
@@ -48,7 +48,7 @@ uint64_t gdn_state_floats(const ModelGeometry& g) {
 /// `NG_HIST` rows of `hc_dim` floats: the PLE conv's history, which is the ONLY PLE state that lives in the
 /// session arena.  The table and the weights are model-level and the caller owns them.
 static uint64_t ple_hist_bytes() {
-    return (uint64_t) strata::kernels::NG_HIST * strata::kernels::NG_HC_DIM * sizeof(float);
+    return (uint64_t) selenode::kernel::kernels::NG_HIST * selenode::kernel::kernels::NG_HC_DIM * sizeof(float);
 }
 
 uint64_t session_bytes(const ModelGeometry& g, int64_t max_cells, int64_t k, int64_t layer_lo, int64_t layer_hi) {
@@ -57,9 +57,9 @@ uint64_t session_bytes(const ModelGeometry& g, int64_t max_cells, int64_t k, int
     // QSA layers are `l % interval == interval-1`, so exactly `bound / interval` of them live below `bound`
     const int64_t I = std::max<int64_t>(g.qsa_interval, 1);
     const int64_t q_lo = layer_lo / I, q_hi = layer_hi / I;
-#ifdef STRATA_WITH_LOOP
-    const int64_t extra_q = strata::kernels::loop_extra_qsa_slots(layer_lo, layer_hi, I);
-    const int64_t extra_g = strata::kernels::loop_extra_gdn_slots(layer_lo, layer_hi, I);
+#ifdef SNK_WITH_LOOP
+    const int64_t extra_q = selenode::kernel::kernels::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = selenode::kernel::kernels::loop_extra_gdn_slots(layer_lo, layer_hi, I);
     const int64_t q_n = std::max<int64_t>(q_hi - q_lo, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;
     const int64_t gdn_n = std::max<int64_t>((layer_hi - layer_lo) - std::max<int64_t>(q_hi - q_lo, 0), 0) + extra_g;
 #else
@@ -97,18 +97,18 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     s.layer_hi = layer_hi;
     const int64_t I = std::max<int64_t>(g.qsa_interval, 1);
     const int64_t q_n_range = layer_hi / I - layer_lo / I;
-#ifdef STRATA_WITH_LOOP
-    const int64_t extra_q = strata::kernels::loop_extra_qsa_slots(layer_lo, layer_hi, I);
-    const int64_t extra_g = strata::kernels::loop_extra_gdn_slots(layer_lo, layer_hi, I);
+#ifdef SNK_WITH_LOOP
+    const int64_t extra_q = selenode::kernel::kernels::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = selenode::kernel::kernels::loop_extra_gdn_slots(layer_lo, layer_hi, I);
 #endif
     s.qsa_ord0 = layer_lo / I;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;
 #else
     s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0);
 #endif
     s.gdn_ord0 = layer_lo - layer_lo / I;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0) + extra_g;
 #else
     s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0);
@@ -124,7 +124,7 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     // owns the RoPE table that the others - and the prefill staging identity, and the MTP drafter - borrow.
     const uint64_t first = qsa_state_bytes(g, max_cells, true), rest = qsa_state_bytes(g, max_cells, false);
     s.qsa_state_arena = take(g.n_qsa_layers() > 0 ? first + (uint64_t) (s.qsa_alloc - 1) * rest : 0);
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     const int64_t qsa_arr_n = std::max<int64_t>(g.n_qsa_layers() + extra_q, s.qsa_ord0 + s.qsa_alloc);
     s.qsa_states = new QsaState[(size_t) qsa_arr_n]();
 #else
@@ -155,24 +155,24 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
 void session_release(SessionState& s) {
     for (int64_t j = 0; s.qsa_states != nullptr && j < s.qsa_alloc; ++j)
         if (s.qsa_states[j].owns_rope) {
-            strata::kernels::rope_table_release(s.qsa_states[j].cos_tab);
+            selenode::kernel::kernels::rope_table_release(s.qsa_states[j].cos_tab);
             s.qsa_states[j].owns_rope = false;
         }
 }
 
-#if defined(STRATA_GPU_METAL)
-}  // namespace strata::core
-namespace strata::metal_engine {
-void window_reset(const strata::core::SessionState* ss);   // metal/src/engine/window.cpp: that session's running state (the main one or a batch slot's) back to a new sequence's
-}  // namespace strata::metal_engine
-namespace strata::core {
+#if defined(SNK_GPU_METAL)
+}  // namespace selenode::kernel::core
+namespace selenode::kernel::metal_engine {
+void window_reset(const selenode::kernel::core::SessionState* ss);   // metal/src/engine/window.cpp: that session's running state (the main one or a batch slot's) back to a new sequence's
+}  // namespace selenode::kernel::metal_engine
+namespace selenode::kernel::core {
 #endif
 
 void session_zero(SessionState& s, const ModelGeometry& g, const float* R_init, void* stream) {
-#if defined(STRATA_GPU_METAL)
+#if defined(SNK_GPU_METAL)
     // the running state lives in the Metal decode window; the session's own device buffers are not read there
     (void) g; (void) R_init; (void) stream;
-    strata::metal_engine::window_reset(&s);
+    selenode::kernel::metal_engine::window_reset(&s);
     s.ple_prev[0] = -1;
     s.ple_prev[1] = -1;
     s.ple_token = -1;
@@ -216,7 +216,7 @@ void gdn_point_at(const ModelGeometry& g, int64_t layer, SessionState& s) {
 /// The per-token staging every QSA layer's captured H2D reads FROM.  Must run before each replay: the graphs
 /// captured the SOURCE POINTER, not the value, and that is exactly why the buffers are pinned and fixed.
 void stage_token(const ModelGeometry& g, int64_t pos, int32_t pos_base, SessionState& s) {
-    const strata::kernels::QsaShapes sh = qsa_shapes(g);
+    const selenode::kernel::kernels::QsaShapes sh = qsa_shapes(g);
     for (int64_t j = 0; j < s.qsa_alloc; ++j) {
         QsaState& q = s.qsa_states[s.qsa_ord0 + j];
         qsa_step_fill(q.host_step, pos, sh);
@@ -564,7 +564,7 @@ bool SessionLoopScratch::init(size_t parts_bytes_in, std::string& err) {
     }
     parts_bytes = parts_bytes_in;
     // MAPPED as well as pinned: the token graph's handoff kernel reads it through its device pointer.
-    if (strata::core::host_alloc_guarded((void**) &y_miss, parts_bytes, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
+    if (selenode::kernel::core::host_alloc_guarded((void**) &y_miss, parts_bytes, cudaHostAllocMapped | cudaHostAllocPortable) != cudaSuccess) {
         err = "SessionLoopScratch: cudaHostAlloc for the pool's staging failed";
         return false;
     }
@@ -582,19 +582,19 @@ bool SessionLoopScratch::init(size_t parts_bytes_in, std::string& err) {
     // for a property that wants to hold for the whole session.
     // The host's core is the pool's reserved one: the first physical core, or the last with --host-core last (F12),
     // or the first core's SMT sibling with --host-core sibling.
-    const int host_core = strata::kernels::cpu::planned_host_core();
+    const int host_core = selenode::kernel::kernels::cpu::planned_host_core();
     if (host_core >= 0) {
-        pinned_core = strata::kernels::cpu::pin_current_thread(host_core);
+        pinned_core = selenode::kernel::kernels::cpu::pin_current_thread(host_core);
         pinned = pinned_core.valid;
     } else {
-        const std::vector<int> cores = strata::kernels::cpu::physical_cores(false);
+        const std::vector<int> cores = selenode::kernel::kernels::cpu::physical_cores(false);
         if (!cores.empty()) {
-            pinned_core = strata::kernels::cpu::pin_current_thread(cores[0]);
+            pinned_core = selenode::kernel::kernels::cpu::pin_current_thread(cores[0]);
             pinned = pinned_core.valid;
         }
     }
-    strata::platform::name_this_thread("strata-host");
-    strata::aux_cpus::note_owned_thread();   // the host: --aux-cpus leaves it where it is
+    selenode::kernel::platform::name_this_thread("strata-host");
+    selenode::kernel::aux_cpus::note_owned_thread();   // the host: --aux-cpus leaves it where it is
     return true;
 }
 
@@ -602,7 +602,7 @@ void SessionLoopScratch::free() {
     // Restores the caller's affinity on every path, including teardown: a library that silently leaves its
     // caller's thread nailed to one core is worse than one that never pinned at all.
     if (pinned) {
-        strata::kernels::cpu::restore_thread_affinity(pinned_core);
+        selenode::kernel::kernels::cpu::restore_thread_affinity(pinned_core);
         pinned = false;
         pinned_core = {};
     }
@@ -736,9 +736,9 @@ bool session_loop(const ModelGeometry& g, int64_t pos, int32_t pos_base, Session
                 return false;
             }
             if (rang) break;                             // rung, and the graph is still running: the overlap
-            STRATA_SPIN_PAUSE();
+            SNK_SPIN_PAUSE();
         }
-        strata_load_fence();   // the ring was seen: the GPU's x_f / ids / weights are read after it (a no-op on x86)
+        snk_load_fence();   // the ring was seen: the GPU's x_f / ids / weights are read after it (a no-op on x86)
         if (mid_graph) ++gr.rings_mid_graph;
         // the window, from just before the launch to the instant the ring was seen
         const auto t_ring = std::chrono::steady_clock::now();
@@ -869,9 +869,9 @@ bool session_token(const WeightTable& tables, const ModelGeometry& g, int64_t po
     return true;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 bool session_capture_token(const WeightTable& tables, const ModelGeometry& g, SessionState& s, float* parts_dev,
                            const float* y_miss_host, size_t parts_bytes, TokenGraph& tg, std::string& err,
@@ -910,18 +910,18 @@ bool session_capture_token(const WeightTable& tables, const ModelGeometry& g, Se
         if (!ok) { err = "session_capture_token: pre layer " + std::to_string(l) + ": " + err; break; }
         if (hits != nullptr) {
             // After the ring (and the shared expert): the GPU's experts run while the CPU computes the misses.
-            strata::kernels::moe_hit_select(s.moe.ids, hits->d_res + l * hits->n_expert, (int) s.k,
+            selenode::kernel::kernels::moe_hit_select(s.moe.ids, hits->d_res + l * hits->n_expert, (int) s.k,
                                             (int) hits->n_expert, hits->d_slot, hits->d_dst, hits->d_count, (void*) cs);
-            strata::kernels::quantize_q8_0_scaled(s.block.mixed, hits->x_q8, hits->x_scale, g.n_embd, (void*) cs);
-            strata::kernels::moe_hit_grouped_s2_dev(hits->cache_base, hits->d_slot, hits->d_dst, hits->d_count, s.k,
+            selenode::kernel::kernels::quantize_q8_0_scaled(s.block.mixed, hits->x_q8, hits->x_scale, g.n_embd, (void*) cs);
+            selenode::kernel::kernels::moe_hit_grouped_s2_dev(hits->cache_base, hits->d_slot, hits->d_dst, hits->d_count, s.k,
                                                     hits->blob, hits->x_q8, hits->scratch, hits->hit_out, (void*) cs,
                                                     hits->x_scale);
         }
-        strata::kernels::doorbell_wait(s.db->d_flag, s.db->d_seq, (void*) cs);
+        selenode::kernel::kernels::doorbell_wait(s.db->d_flag, s.db->d_seq, (void*) cs);
         // A kernel, not a memcpy node: a copy-engine node splits the WDDM submission (measured 67 flushes/token).
-        strata::kernels::copy_from_mapped(parts_dev, y_dev, (int64_t) (parts_bytes / sizeof(float)), (void*) cs);
+        selenode::kernel::kernels::copy_from_mapped(parts_dev, y_dev, (int64_t) (parts_bytes / sizeof(float)), (void*) cs);
         if (hits != nullptr)
-            strata::kernels::moe_hit_add(parts_dev, hits->hit_out, hits->d_dst, hits->d_count, s.k, g.n_embd, (void*) cs);
+            selenode::kernel::kernels::moe_hit_add(parts_dev, hits->hit_out, hits->d_dst, hits->d_count, s.k, g.n_embd, (void*) cs);
         ok = block_layer_post(tables, g, l, s.k, s.moe, s.block, parts_dev, (void*) cs, err);
         if (!ok) { err = "session_capture_token: post layer " + std::to_string(l) + ": " + err; break; }
         if (qsa) ++qsa_index;
@@ -959,7 +959,7 @@ bool session_run_token(const ModelGeometry& g, int64_t pos, int32_t pos_base, Se
     if (le != cudaSuccess) { err = std::string("session_run_token: launch: ") + cudaGetErrorString(le); return false; }
     (void) cudaStreamQuery(cs);                     // one flush, so WDDM submits the graph now
     static const int flush_us = [] {
-        const char* e = std::getenv("STRATA_TG_FLUSH_US");
+        const char* e = std::getenv("SNK_TG_FLUSH_US");
         return e ? std::atoi(e) : 2000;   // 24 Sep: 0 flushes run as fast as 5 us ones; this only notices faults
     }();
     volatile uint32_t* const seq = s.db->h_seq;
@@ -972,7 +972,7 @@ bool session_run_token(const ModelGeometry& g, int64_t pos, int32_t pos_base, Se
         uint32_t spins = 0;
         progress_at("token: waiting for the GPU to reach layer", l);
         while (*seq < want) {
-            STRATA_SPIN_PAUSE();
+            SNK_SPIN_PAUSE();
             if ((++spins & 1023u) != 0) continue;
             const auto now = Clock::now();
             if (now - last_flush > std::chrono::microseconds(flush_us)) {
@@ -991,12 +991,12 @@ bool session_run_token(const ModelGeometry& g, int64_t pos, int32_t pos_base, Se
                 return false;
             }
         }
-        strata_load_fence();   // as above, for the token loop's wait
+        snk_load_fence();   // as above, for the token loop's wait
         const auto t1 = Clock::now();
         progress_at("token: the CPU experts of layer", l);
         if (pool != nullptr) pool(user, s.db->h_x_f, s.db->h_ids, s.db->h_weights, g.n_embd, s.k, y_miss_host);
         std::atomic_thread_fence(std::memory_order_seq_cst);
-        strata_store_fence();
+        snk_store_fence();
         *flag = want;
         const auto t2 = Clock::now();
         tg.ms_wait += std::chrono::duration<double, std::milli>(t1 - t0).count();
@@ -1015,4 +1015,4 @@ void token_graph_free(TokenGraph& tg) {
     tg = TokenGraph{};
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

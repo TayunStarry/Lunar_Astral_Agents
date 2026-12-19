@@ -12,7 +12,7 @@
 
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 enum class InkKvKind { FP16 = 0, FP8 = 1, K8V8 = 2, K8V4 = 3 };
 
@@ -77,4 +77,4 @@ inline std::string ink_kv_choice_line(const char* backend, InkKvKind kind, bool 
     return s;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

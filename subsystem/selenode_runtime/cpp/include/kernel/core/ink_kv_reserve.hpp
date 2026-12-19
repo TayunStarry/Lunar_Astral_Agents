@@ -9,7 +9,7 @@
 
 #include <cstddef>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr size_t kInkWsReserveFewSlotsBytes  = 640ull << 20;    // under 8 slots
 constexpr size_t kInkWsReserveManySlotsBytes = 1280ull << 20;   // 8 slots and more
@@ -29,4 +29,4 @@ inline size_t ink_compact_resident_ws_reserve_bytes(int max_batch) {
     return (size_t)(max_batch > 0 ? max_batch : 1) * kInkCompactResidentWsPerRowBytes + kInkCompactResidentWsConstBytes;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

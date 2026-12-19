@@ -11,7 +11,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::kernels::cpu::kqd {
+namespace selenode::kernel::kernels::cpu::kqd {
 
 static_assert(sizeof(block_q4_K) == 144 && sizeof(block_q5_1) == 24 && sizeof(block_q8_0) == 34 && sizeof(block_q8_K) == 292 && sizeof(block_q8_1) == 36,
               "block layouts of the format spec");
@@ -150,4 +150,4 @@ void q8_0_dot_nt(const block_q8_0* x, int nb, const void* const* act, int nt, fl
     }
 }
 
-}  // namespace strata::kernels::cpu::kqd
+}  // namespace selenode::kernel::kernels::cpu::kqd

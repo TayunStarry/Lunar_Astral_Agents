@@ -17,7 +17,7 @@
 #include <windows.h>
 #endif
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 namespace {
 int checks = 0;
 void check(bool ok, const char* label) {

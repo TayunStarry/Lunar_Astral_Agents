@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 enum class LoopTarget : int {
     kGdnQkv = 0,
@@ -30,7 +30,7 @@ enum class LoopTarget : int {
     kShGate = 10,
     kShUp = 11,
     kShDown = 12,
-    kAttn = 13,   ///< strata_dual_coda_loop_v1: hidden -> r -> hidden delta on the token-mixer block's output (input: the HC-mixed block input)
+    kAttn = 13,   ///< snk_dual_coda_loop_v1: hidden -> r -> hidden delta on the token-mixer block's output (input: the HC-mixed block input)
     kMlp = 14,    ///< same, on the MoE block's output (input: the HC-mixed MoE input)
     kCount = 15,
 };
@@ -84,7 +84,7 @@ struct LoopAdapter {
     int total_lora_hooks = 0;
     std::string mode = "gated_workspace";
     std::string ckpt_path;
-    // strata_dual_coda_loop_v1 (the owner's Qwen4-35B-A3B-Loop.safetensors), trainer 03_train_dual_coda_loop.py:
+    // snk_dual_coda_loop_v1 (the owner's Qwen4-35B-A3B-Loop.safetensors), trainer 03_train_dual_coda_loop.py:
     bool dual_coda = false;        ///< true: mixer = anchor + sigmoid(gate) * up(silu(down(rms(exit - x)))), entry = the anchor,
                                    ///< LoRAs on the block outputs (scale 0.25), coda LoRA delta * (after </think> ? cd_omega[l] : 1)
     std::string coda_sel = "universal";  ///< "universal" | "compact" (coda_lora.<sel>.*)
@@ -123,7 +123,7 @@ bool loop_adapter_load(const std::string& safetensors_path, int num_passes, floa
                        int64_t n_embd, int64_t hc, std::string& summary, std::string& err, bool cd_thinking = false,
                        int32_t think_start_id = 248068, int32_t think_end_id = 248069);
 
-/// strata_dual_coda_loop_v1 files only: which coda LoRA set to use ("universal" for Ultra / Balanced / GGUF quants,
+/// snk_dual_coda_loop_v1 files only: which coda LoRA set to use ("universal" for Ultra / Balanced / GGUF quants,
 /// "compact" for the Compact tier). Call before loop_adapter_load. Default "universal".
 void loop_adapter_set_coda(const std::string& sel);
 
@@ -295,4 +295,4 @@ void loop_cd_hidden(const float* m_cur, const float* m_ref, float* R_out, float 
 void loop_cd_hidden_per_tok(const float* m_cur, const float* m_ref, float* R_out, const float* omega_per_tok,
                             int n_tok, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

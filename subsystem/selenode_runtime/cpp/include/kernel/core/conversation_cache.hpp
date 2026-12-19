@@ -22,7 +22,7 @@
 #include <malloc.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// #5697: hands the memory this process freed back to the system where the C library keeps it in its heap (glibc:
 /// malloc_trim, every arena; freed pages inside the heap are released, not only its top).  MemAvailable, which the
@@ -48,7 +48,7 @@ struct ConversationCheckpoint {
     std::vector<ConversationImageKey> imgs;
     std::vector<uint8_t> gdn, ple, tails, dead, block_pos;
     uint64_t used = 0; // upstream root-pinned/LRU checkpoint retention
-    // STRATA_CKPT_VRAM_SLOTS: the tag of the device copy of `gdn` (0: none).  Set by conversation_checkpoint_save, the
+    // SNK_CKPT_VRAM_SLOTS: the tag of the device copy of `gdn` (0: none).  Set by conversation_checkpoint_save, the
     // only writer of a checkpoint's GDN bytes besides a whole copy (which keeps them equal, so it keeps the tag).
     uint64_t dev_tag = 0;
     // A shared-prefix pin (the request key pin=N): this checkpoint is the read-only prefix many suffix queries branch
@@ -84,10 +84,10 @@ struct ConversationKv {
     int format = 0;
     int64_t cells = 0, heads = 0, head_dim = 0, page_size = 0, pooled_rows = 0, idx_dim = 0;
     ConversationBuffer k, v, k_scale, v_scale, pooled;
-    // STRATA_PARK_VRAM_MIB: the tag this layer's parts were recorded under in the park's VRAM slot (0: none).  Set by
+    // SNK_PARK_VRAM_MIB: the tag this layer's parts were recorded under in the park's VRAM slot (0: none).  Set by
     // conversation_kv_save; a restore that finds the slot copies from it instead of from the buffers above.
     uint64_t dev_tag = 0;
-    // STRATA_PARK_VRAM_MIB: set while a background copy fills the buffers above from the slot; its deleter waits for
+    // SNK_PARK_VRAM_MIB: set while a background copy fills the buffers above from the slot; its deleter waits for
     // that copy and releases the slot.  This layer's own token (not shared): the layers outlive their image when they
     // are retained for the next park (ConversationCache::retain), and go in any order.  Last member: it goes before
     // any buffer.
@@ -106,7 +106,7 @@ struct ConversationKvReuse {
     // The conversation the image was captured from (the first stage's only): a park reuses it only for the prefix it
     // shares with the conversation then in the main session (a batch slot may have replaced that session's K/V since).
     std::vector<int32_t> ids;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     // Loop execution mode compatibility key (0 when --loop-adapter is off; prevents cross-mode K/V reuse).
     uint64_t loop_key = 0;
 #endif
@@ -221,15 +221,15 @@ struct SavedConversation {
     std::vector<ConversationCheckpoint> checkpoints;
     std::vector<ConversationKv> kv; // main layers followed by the draft layer
     bool cvec = true;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     uint64_t loop_key = 0; // looped adapter execution mode key (0 = stock, 1 = T=1 bypass, >=2 = looped config hash)
 #endif
     // with a layer split, the later stages' own images, one per stage, in stage order
     std::vector<SavedConversation> stage_images;
-    // STRATA_PARK_ASYNC: set while a background copy fills this image's K/V; its deleter waits for that copy, and as
+    // SNK_PARK_ASYNC: set while a background copy fills this image's K/V; its deleter waits for that copy, and as
     // one of the last members it runs before any buffer is freed (whichever copy of the image goes last)
     std::shared_ptr<void> pending;
-    // STRATA_CKPT_ASYNC: the same for the background copy that fills `live.gdn` (the park's running state)
+    // SNK_CKPT_ASYNC: the same for the background copy that fills `live.gdn` (the park's running state)
     std::shared_ptr<void> live_pending;
 
     /// Holds a pinned shared prefix (see ConversationCheckpoint::pinned): the parked-conversation budget keeps it.
@@ -315,7 +315,7 @@ public:
     /// exactly the reuse it wanted.  0 parks every conversation, whatever its size.
     bool wants(int64_t tokens) const { return min_tokens_ <= 0 || tokens >= min_tokens_; }
     size_t bytes() const { return bytes_ + reuse_.bytes(); }
-    /// STRATA_PARK_SEGPOOL_MIB: the segment pool whose idle (resident, unused) bytes count against this cache's budget
+    /// SNK_PARK_SEGPOOL_MIB: the segment pool whose idle (resident, unused) bytes count against this cache's budget
     /// beside the images: make_room() gives them back BEFORE the budget could push an image out, so the pool never causes
     /// an eviction, a refused park or a failed RAM check that the cache would not have had without it.  Not owned; the
     /// pool outlives the cache.  bytes() stays the images' (what the logs and every caller have always meant).
@@ -341,14 +341,14 @@ public:
     // `stage_kv`: with a layer split, the later stages' restored K/V (one per stage), retained with the first's.
     // `ids`: the conversation the K/V belongs to (take_reuse_for refuses it for any other; none: never reused).
     void retain(std::vector<ConversationKv>&& kv, int64_t tokens,
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
                 std::vector<std::vector<ConversationKv>>&& stage_kv = {}, std::vector<int32_t> ids = {},
                 uint64_t loop_key = 0) {
 #else
                 std::vector<std::vector<ConversationKv>>&& stage_kv = {}, std::vector<int32_t> ids = {}) {
 #endif
         reuse_ = {};
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         ConversationKvReuse candidate{std::move(kv), tokens, tokens, {}, std::move(ids), loop_key};
         for (auto& k : stage_kv) candidate.stages.push_back(ConversationKvReuse{std::move(k), tokens, tokens, {}, {}, loop_key});
 #else
@@ -367,13 +367,13 @@ public:
     // from, and nothing when they share none.  Without this a park after a batch slot gave its conversation back to the
     // main session wrote the RESTORED conversation's K/V into the new one's image (#1503, a cross-conversation leak).
     template<class Token>
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     ConversationKvReuse take_reuse_for(const std::vector<Token>& live, uint64_t loop_key = 0) {
 #else
     ConversationKvReuse take_reuse_for(const std::vector<Token>& live) {
 #endif
         ConversationKvReuse r = std::exchange(reuse_, {});
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         if (r.loop_key != loop_key) return {};
 #endif
         const int64_t n = std::min<int64_t>((int64_t) r.ids.size(), (int64_t) live.size());
@@ -388,7 +388,7 @@ public:
     int64_t retained_tokens() const { return reuse_.kv.empty() ? 0 : reuse_.unchanged_tokens; }
     // take_reuse_for can use a positive prefix exactly when the first tokens match.
     template<class Token>
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     bool has_reuse_for(const std::vector<Token>& live, uint64_t loop_key = 0) const {
         return retained_tokens() > 0 && reuse_.loop_key == loop_key && !reuse_.ids.empty() && !live.empty() &&
 #else
@@ -403,7 +403,7 @@ public:
     }
 
     template<class Token>
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     Match best(const std::vector<Token>& prompt, const std::vector<ConversationImageKey>& images, bool cvec,
                uint64_t loop_key = 0) const {
 #else
@@ -414,7 +414,7 @@ public:
         // already-active state when that offers the same prefix length.
         for (size_t i = entries_.size(); i-- > 0;) {
             const auto& e = entries_[i];
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
             if (e.cvec != cvec || e.loop_key != loop_key) continue;
 #else
             if (e.cvec != cvec) continue;
@@ -432,14 +432,14 @@ public:
     /// A parked conversation holds this state already (its live tokens or one of its checkpoints start with `ids`,
     /// same pictures, same steering): see conversation_covers.  Read-only; no LRU effect.
     template<class Token>
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     bool holds(const std::vector<Token>& ids, const std::vector<ConversationImageKey>& images, bool cvec,
                uint64_t loop_key = 0) const {
 #else
     bool holds(const std::vector<Token>& ids, const std::vector<ConversationImageKey>& images, bool cvec) const {
 #endif
         for (const auto& e : entries_) {
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
             if (e.cvec != cvec || e.loop_key != loop_key) continue;
 #else
             if (e.cvec != cvec) continue;
@@ -602,7 +602,7 @@ public:
     }
     size_t drop_superseded(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& images,
                            const std::vector<ConversationCheckpoint>& checkpoints, bool cvec,
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
                            std::vector<size_t>* dropped_tokens = nullptr, uint64_t loop_key = 0) {
 #else
                            std::vector<size_t>* dropped_tokens = nullptr) {
@@ -619,7 +619,7 @@ public:
             const ConversationCheckpoint* deepest = nullptr;
             for (const auto& c : e.checkpoints)
                 if (!deepest || c.ids.size() > deepest->ids.size()) deepest = &c;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
             if (e.cvec == cvec && e.loop_key == loop_key && !(guarded_ != 0 && serials_[i] == guarded_) &&
 #else
             if (e.cvec == cvec && !(guarded_ != 0 && serials_[i] == guarded_) &&
@@ -643,7 +643,7 @@ public:
     // for a 5 K-token prefix).  True when drop_superseded(ids, images, checkpoints, cvec) would drop an entry that has a checkpoint the
     // given chain does not hold.  Nothing is changed.
     bool supersedes_richer(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& images,
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
                            const std::vector<ConversationCheckpoint>& checkpoints, bool cvec,
                            uint64_t loop_key = 0) const {
 #else
@@ -660,7 +660,7 @@ public:
             const ConversationCheckpoint* deepest = nullptr;
             for (const auto& c : e.checkpoints)
                 if (!deepest || c.ids.size() > deepest->ids.size()) deepest = &c;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
             if (e.cvec != cvec || e.loop_key != loop_key || !deepest || deepest->ids.empty() || !held(*deepest) ||
 #else
             if (e.cvec != cvec || !deepest || deepest->ids.empty() || !held(*deepest) ||
@@ -678,7 +678,7 @@ public:
     /// park now would only rewrite what a turn from now drops: the prefix such an entry holds is this conversation's
     /// prefix, and the conversation only appends, so the copy stays usable for the reuse it was made for.
     size_t parked_prefix_tokens(const std::vector<int32_t>& ids, const std::vector<ConversationImageKey>& images,
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
                                 const std::vector<ConversationCheckpoint>& checkpoints, bool cvec,
                                 uint64_t loop_key = 0) const {
 #else
@@ -686,7 +686,7 @@ public:
 #endif
         size_t longest = 0;
         for (const auto& e : entries_) {
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
             if (e.cvec != cvec || e.loop_key != loop_key) continue;
 #else
             if (e.cvec != cvec) continue;
@@ -706,7 +706,7 @@ public:
     bool put(SavedConversation&& image, size_t held = 0) {
         const size_t n = image.bytes();
         if (!enabled() || held > budget_ || n > budget_ - held) return false;   // make_room's refusal, first
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         drop_superseded(image.live.ids, image.live.imgs, image.checkpoints, image.cvec, nullptr, image.loop_key);
 #else
         drop_superseded(image.live.ids, image.live.imgs, image.checkpoints, image.cvec);
@@ -737,7 +737,7 @@ public:
             image = std::move(staged);
             throw;
         }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         drop_superseded(staged.live.ids, staged.live.imgs, staged.checkpoints, staged.cvec, nullptr, staged.loop_key);
 #else
         drop_superseded(staged.live.ids, staged.live.imgs, staged.checkpoints, staged.cvec);
@@ -781,8 +781,8 @@ private:
     uint64_t next_serial_ = 1, guarded_ = 0;
     bool guard_blocked_ = false;
     ConversationKvReuse reuse_;
-    SegmentPoolBudget* pool_ = nullptr;   // STRATA_PARK_SEGPOOL_MIB (not owned)
+    SegmentPoolBudget* pool_ = nullptr;   // SNK_PARK_SEGPOOL_MIB (not owned)
     std::function<void(SavedConversation&&)> sink_;   // P2: where an evicted conversation goes (set_evict_sink)
 };
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

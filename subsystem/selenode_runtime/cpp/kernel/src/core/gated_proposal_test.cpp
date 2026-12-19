@@ -14,8 +14,8 @@
 #include <string>
 
 namespace {
-namespace ap = strata::core::gated;
-namespace ac = strata::core::proposal;
+namespace ap = selenode::kernel::core::gated;
+namespace ac = selenode::kernel::core::proposal;
 constexpr int A=7, B=4097, C=8190, V=8192;
 constexpr float theta=.5f;
 using Row=std::array<int32_t,ap::kStride>;

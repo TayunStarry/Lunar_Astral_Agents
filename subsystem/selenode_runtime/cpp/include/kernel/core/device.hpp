@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct DeviceInfo {
     int ordinal = -1;
@@ -30,7 +30,7 @@ struct DeviceInfo {
 };
 
 // HIP builds: whether GPU `ordinal` can run this binary - its architecture must be one the binary was COMPILED
-// for (STRATA_HIP_ARCHS, set by cmake/hip_backend.cmake) and it must run wave32.  "" when it can (or when there
+// for (SNK_HIP_ARCHS, set by cmake/hip_backend.cmake) and it must run wave32.  "" when it can (or when there
 // is no such device: the caller's own device errors apply), else the reason in a sentence.  A binary carried to
 // another card would otherwise fail later with "invalid device function".  CUDA builds: always "".
 std::string gpu_arch_problem(int ordinal);
@@ -40,15 +40,15 @@ const char* compiled_gpu_archs();
 
 // How many devices the runtime enumerates, numbered as HIP_VISIBLE_DEVICES / CUDA_VISIBLE_DEVICES number them; 0 when
 // there is none (or no usable runtime).  `device_info` throws on a card this binary cannot run, so a caller that LISTS
-// every card - the ones it has no code for included (`strata-device --list-devices`) - counts them with this first.
+// every card - the ones it has no code for included (`snk-device --list-devices`) - counts them with this first.
 int device_count();
 
-// One line per device for `strata-device --list-devices`, without the arch check that `device_info` applies:
+// One line per device for `snk-device --list-devices`, without the arch check that `device_info` applies:
 // "arch gfx1201, 15.9 GiB" (HIP) or "compute capability 12.0, 11.9 GiB" (CUDA), plus the device's name.  false when
 // the runtime cannot describe it.
 bool device_summary(int ordinal, std::string& name, std::string& detail);
 
-// STRATA_PRIMARY_DEVICE (generate.cpp): the ordinal the engine's own session runs on; 0 = the runtime's first
+// SNK_PRIMARY_DEVICE (generate.cpp): the ordinal the engine's own session runs on; 0 = the runtime's first
 // visible device (upstream's behavior).  The Windows HIP runtime enumerates the cards in a fixed order no
 // HIP_VISIBLE_DEVICES list can change (it only filters), so a PC whose faster card comes second could not run
 // the model on it while the first card served as a helper.  The helper expert caches and the peer tier must
@@ -100,4 +100,4 @@ private:
     bool poison_ = false;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

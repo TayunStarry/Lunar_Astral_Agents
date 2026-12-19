@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 
 namespace {
 int checks = 0;

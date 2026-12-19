@@ -26,7 +26,7 @@
 #include <arm_neon.h>
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 std::atomic<bool> oracle_q8_0{false};
@@ -225,4 +225,4 @@ void q2_0_gguf_rows_multi_avx1(const uint8_t* w, size_t row_bytes, int nblocks, 
 void q8k_quant_avx1(const float* x, void* y, int64_t n) { cpu_kernel_unreachable("q8k_quant_avx1"); }
 // (the trellis rows are tq_cpu.cpp's: its scalar kernel runs here, as in the Metal build)
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

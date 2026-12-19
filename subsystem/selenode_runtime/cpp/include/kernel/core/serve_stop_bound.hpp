@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 // A committed input row must correspond to an output the caller can expose.
 // The last exposed output remains the next unconsumed token, as in the scalar loop.
 template<class Token, class IsEos>
@@ -57,7 +57,7 @@ inline bool slot_hold_reached(const SlotHold& h, int64_t produced, int64_t max_n
     return h.on && produced >= h.n && produced < max_new;
 }
 
-// #4677: the bound is on by default on every backend; STRATA_SERVE_STOP_BOUND=0 (the variable's value, passed in)
+// #4677: the bound is on by default on every backend; SNK_SERVE_STOP_BOUND=0 (the variable's value, passed in)
 // turns it off.  It only limits which accepted rows enter the cached conversation: the tokens a request emits are the
 // same either way.
 inline bool serve_stop_bound_on(const char* env_value) {
@@ -71,7 +71,7 @@ inline bool serve_stop_bound_on(const char* env_value) {
 // instead of falling back to the newest checkpoint and reading the reply again.  Dropped only when its commit can be left
 // undone: not a merged window (its rows are prompt rows), not the request's first window, and not a window whose state the
 // one-token path advanced already (Verifier::commit_deferred()).  A request that ends by its cap or EOS
-// never reaches this (the stop flag is not set).  STRATA_SERVE_STOP_SKIP=0 turns it off.
+// never reaches this (the stop flag is not set).  SNK_SERVE_STOP_SKIP=0 turns it off.
 inline bool serve_skip_stopped_window(bool enabled, bool stop_seen, bool merged, bool first_window, bool commit_deferred) {
     return enabled && stop_seen && !merged && !first_window && commit_deferred;
 }

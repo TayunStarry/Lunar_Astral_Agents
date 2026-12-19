@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::platform::cgroup_mem {
+namespace selenode::kernel::platform::cgroup_mem {
 
 inline constexpr uint64_t kGiB = 1073741824ULL;               // 2^30 bytes (never mix with 1e9!)
 inline constexpr uint64_t kUnlimited = ~uint64_t{0};
@@ -189,4 +189,4 @@ constexpr uint64_t gib_to_bytes(double gib) noexcept {
     return gib > 0.0 ? static_cast<uint64_t>(gib * static_cast<double>(kGiB)) : 0ULL;
 }
 
-}  // namespace strata::platform::cgroup_mem
+}  // namespace selenode::kernel::platform::cgroup_mem

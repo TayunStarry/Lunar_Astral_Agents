@@ -21,7 +21,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// scores [nq, max_blocks]; q_idx [nq, idx_n_head, idx_dim] (normed and rotated); steps [nq, kStepCount].
 /// Batch windows: query q's own indexer keys - pooled[q], dead[q] (q < n <= 8).
@@ -41,7 +41,7 @@ void qsa_block_scores(const float* pooled, const float* dead, const float* q_idx
 
 /// qsa_block_scores for `nq` queries of different slots, query i scoring its own slot's keys (pooled[i], dead[i]; host
 /// arrays of device pointers): one launch whose blocks each compute exactly what the single-query call computes.
-/// False (nothing launched) where that call would run another kernel (nq > 8, STRATA_SCORES_MULTI=0): loop instead.
+/// False (nothing launched) where that call would run another kernel (nq > 8, SNK_SCORES_MULTI=0): loop instead.
 bool qsa_block_scores_slots(const float* const* pooled, const float* const* dead, const float* q_idx,
                             const int32_t* steps, int64_t nq, int64_t max_blocks, const QsaShapes& s, float* scores,
                             void* stream);
@@ -63,7 +63,7 @@ bool qsa_block_scores_slot_groups(const QsaScoreGroups& groups, const float* q_i
                                   int64_t max_blocks, const QsaShapes& s, float* scores, void* stream);
 /// QSAROWS (docs/QSAROWS.md): block_scores_multi_kernel's scores for a call of up to 4 queries, bit for bit, with the
 /// queries in registers and the four heads reduce-scattered (six shuffles instead of twenty a block and query).
-/// qsa_block_scores takes it with STRATA_QSA_ROWS=1; false (nothing launched) above 4 queries or on another geometry.
+/// qsa_block_scores takes it with SNK_QSA_ROWS=1; false (nothing launched) above 4 queries or on another geometry.
 /// For qsa_rows_bench's parity and timing it is callable on its own.
 bool qsa_block_scores_rows(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps, int64_t nq,
                            int64_t max_blocks, const QsaShapes& s, float* scores, void* stream);
@@ -71,7 +71,7 @@ bool qsa_block_scores_rows(const float* pooled, const float* dead, const float* 
 /// The same scores on tensor cores (3xTF32, FP32-level accuracy but another summation order: not bitwise; the tail
 /// block n_bid is the warp kernel's arithmetic). For the prompt path; false (nothing launched) on another geometry.
 /// On AMD it is the gfx12 (RDNA4) WMMA kernel (a three-way bf16 split, six products); false on any other AMD target.
-/// On CUDA below sm_80 (no TF32 tensor cores) it is an FP32 tiled kernel, also not bitwise, and only with STRATA_SELECT_SIMT=1 (otherwise false).
+/// On CUDA below sm_80 (no TF32 tensor cores) it is an FP32 tiled kernel, also not bitwise, and only with SNK_SELECT_SIMT=1 (otherwise false).
 bool qsa_block_scores_tc(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps, int64_t nq,
                          int64_t max_blocks, const QsaShapes& s, float* scores, void* stream, int64_t active_blocks);
 
@@ -85,22 +85,22 @@ void qsa_block_topk(const float* scores, const int32_t* steps, int64_t nq, int64
                                                    ///< CUDA uses the bound only on sm_75; HIP keeps its existing policy.
                                                    ///< Omit it for captured graphs whose context can grow after capture.
 /// The same ids on a thread-block cluster of 8 CTAs per query (sm_90+, CUDA; S19). qsa_block_topk takes it for calls
-/// of up to 16 queries unless STRATA_QSA_CLUSTER=0. False (nothing launched) where it cannot run: HIP, a card or a
+/// of up to 16 queries unless SNK_QSA_CLUSTER=0. False (nothing launched) where it cannot run: HIP, a card or a
 /// build below sm_90, or a capacity whose keys do not fit one cluster's shared memory. Capturable.
 bool qsa_block_topk_cluster(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
                             const QsaShapes& s, int32_t* ids, void* stream);
 /// The original kernel (256 threads, one shared histogram, keys read from memory on every radix pass), for tests and
-/// STRATA_TOPK_OLD=1: the same ids.
+/// SNK_TOPK_OLD=1: the same ids.
 void qsa_block_topk_ref(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
                         const QsaShapes& s, int32_t* ids, void* stream);
 
-/// The long-context decode select (the verifier's STRATA_SELECT_LONG=1 windows; CUDA builds with
-/// STRATA_EXPERIMENTAL_SM60, elsewhere the plain calls).  qsa_block_topk_long: qsa_block_topk's ids; a call with
+/// The long-context decode select (the verifier's SNK_SELECT_LONG=1 windows; CUDA builds with
+/// SNK_EXPERIMENTAL_SM60, elsewhere the plain calls).  qsa_block_topk_long: qsa_block_topk's ids; a call with
 /// `multi_scratch` (qsa_topk_multi_scratch_ints(nq) device ints, one call at a time per scratch, no initial value), no
-/// active count and <= 16 queries runs several CTAs per query (block_topk_multi_*: STRATA_TOPK_MULTI=0 off, =1 on any
+/// active count and <= 16 queries runs several CTAs per query (block_topk_multi_*: SNK_TOPK_MULTI=0 off, =1 on any
 /// card, default compute capability 6.x past the register kernel's reach); otherwise it is qsa_block_topk.
 /// qsa_block_scores_long: qsa_block_scores's bits; a call of <= 8 queries with no active count runs
-/// block_scores_dx_kernel (STRATA_SCORES_DX=0 off, =1 on any card, default compute capability 6.x); otherwise it is
+/// block_scores_dx_kernel (SNK_SCORES_DX=0 off, =1 on any card, default compute capability 6.x); otherwise it is
 /// qsa_block_scores.
 void qsa_block_topk_long(const float* scores, const int32_t* steps, int64_t nq, int64_t max_blocks, int64_t cap,
                          const QsaShapes& s, int32_t* ids, void* stream, int64_t active_blocks, int32_t* multi_scratch);
@@ -110,18 +110,18 @@ void qsa_block_scores_long(const float* pooled, const float* dead, const float* 
 /// path: pass null).
 int64_t qsa_topk_multi_scratch_ints(int64_t nq);
 
-/// STRATA_SELECT_TWO_PASS=1 (the prompt path, CUDA sm_80+; the bound and the rule: qsa_two_pass.hpp).  A scores row
+/// SNK_SELECT_TWO_PASS=1 (the prompt path, CUDA sm_80+; the bound and the rule: qsa_two_pass.hpp).  A scores row
 /// that qsa_block_topk turns into exactly the ids of qsa_block_scores_tc's row: every block is scored once in
 /// single-pass TF32, the blocks whose error bound reaches the query's top-k cut-off are scored again with
 /// qsa_block_scores_tc's own 3xTF32 arithmetic (bit for bit), and a query whose bound cannot be settled has its
 /// 16-query tile scored again in full.  The kept blocks hold their single-pass score, so the row is NOT
 /// qsa_block_scores_tc's: it is for qsa_block_topk only.  `scratch` (qsa_two_pass_scratch_bytes(nq_cap, max_blocks),
 /// 16-byte aligned) holds the key norms qsa_two_pass_keys wrote for this layer and chunk.  False (nothing launched):
-/// the switch is off, HIP, a card or STRATA_QSA_WARP where qsa_block_scores_tc would not run its tensor-core kernel,
+/// the switch is off, HIP, a card or SNK_QSA_WARP where qsa_block_scores_tc would not run its tensor-core kernel,
 /// another geometry, nq > nq_cap, too little scratch.
-bool qsa_two_pass_on();             ///< STRATA_SELECT_TWO_PASS=1, read once (HIP: false; prints once where unused)
-bool qsa_two_pass_check_on();       ///< STRATA_SELECT_TWO_PASS_CHECK=1, read once (a diagnostic, see qsa_two_pass_check)
-int64_t qsa_two_pass_min_blocks();  ///< STRATA_SELECT_TWO_PASS_MIN (blocks), read once; default two_pass::kMinBlocksDefault
+bool qsa_two_pass_on();             ///< SNK_SELECT_TWO_PASS=1, read once (HIP: false; prints once where unused)
+bool qsa_two_pass_check_on();       ///< SNK_SELECT_TWO_PASS_CHECK=1, read once (a diagnostic, see qsa_two_pass_check)
+int64_t qsa_two_pass_min_blocks();  ///< SNK_SELECT_TWO_PASS_MIN (blocks), read once; default two_pass::kMinBlocksDefault
 uint64_t qsa_two_pass_scratch_bytes(int64_t nq_cap, int64_t max_blocks);
 /// Once per layer and chunk, after the indexer appends and before the calls: the norms of the pooled keys [0, n_blocks).
 bool qsa_two_pass_keys(const float* pooled, int64_t n_blocks, int64_t nq_cap, int64_t max_blocks, void* scratch,
@@ -129,7 +129,7 @@ bool qsa_two_pass_keys(const float* pooled, int64_t n_blocks, int64_t nq_cap, in
 bool qsa_block_scores_two_pass(const float* pooled, const float* dead, const float* q_idx, const int32_t* steps,
                                int64_t nq, int64_t nq_cap, int64_t max_blocks, const QsaShapes& s, float* scores,
                                void* scratch, uint64_t scratch_bytes, void* stream, int64_t active_blocks);
-/// STRATA_SELECT_TWO_PASS_CHECK: right after a two-pass call and its qsa_block_topk, against today's row and ids for
+/// SNK_SELECT_TWO_PASS_CHECK: right after a two-pass call and its qsa_block_topk, against today's row and ids for
 /// the same queries (ref_scores from qsa_block_scores_tc, ref_ids from qsa_block_topk on them): counts the queries
 /// whose ids differ, the scored-again blocks whose score is not today's bit for bit, and the kept blocks whose
 /// single-pass score lies outside the bound (two_pass::Stat).
@@ -139,4 +139,4 @@ void qsa_two_pass_check(const float* scores, const int32_t* ids, const float* re
 /// The counters (two_pass::kStatCount of them, this device), read on `stream` (synchronized); reset: zeroed after.
 bool qsa_two_pass_stats(unsigned long long* out, bool reset, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

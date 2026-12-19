@@ -17,10 +17,10 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::prefill::fused_tile {
+namespace selenode::kernel::prefill::fused_tile {
 
 struct Card {
-    bool s120 = false;   // compute capability 12.0 (sm120_series.hpp: STRATA_SM120_PERF not 0)
+    bool s120 = false;   // compute capability 12.0 (sm120_series.hpp: SNK_SM120_PERF not 0)
     bool s121 = false;   // GB10 (DGX Spark)
     int sms = 0;
     bool s86 = false;    // the sm_86 rule class, s86_class below: compute capability 8.0, 8.6 or 8.9 (appended last: the aggregate initializers {s120, s121, sms} of the callers and the test stay valid)
@@ -29,7 +29,7 @@ struct Card {
 // The compute capabilities that take the sm_86 rules (the 80+ SM default, the staged default of the 40-79 SM cards, the staged / wide tile lines, the Gyro-S default of fused_tq_default.hpp).  8.6 is the class
 // the rules were gated on (RTX A4000 and RTX A6000); 8.0 (A100 class) and 8.9 (RTX 40 / Ada class) joined on the owner's word of 11-12 ("1 Yes" to: may RTX 40 / A100 take the defaults of the cards we
 // tested, since they run the same code?).  No card of those two capabilities has run these kernels here: the evidence is the 8.6 and 12.0 rows below, and the same source compiled for sm_80 / sm_89.
-// 8.7 (Jetson Orin), 9.0, 10.x, 12.0 / 12.1 and everything below 8.0 are not in the class.  `off` is STRATA_PF_FUSED_SM86=0 (a diagnostic: the class is empty then, whatever the card).
+// 8.7 (Jetson Orin), 9.0, 10.x, 12.0 / 12.1 and everything below 8.0 are not in the class.  `off` is SNK_PF_FUSED_SM86=0 (a diagnostic: the class is empty then, whatever the card).
 constexpr bool s86_class(int major, int minor, bool off = false) { return !off && major == 8 && (minor == 0 || minor == 6 || minor == 9); }
 
 enum class Why { kBand, kS121, kS120Large, kS120Mid, kS120Small, kStaged, kS86Wide, kS86Kq, kS120Kq };
@@ -78,9 +78,9 @@ constexpr Pick pick(const Card& c, int64_t n, int n_expert, bool staged = false,
     // Qwen3.8-Flash-Next's shape (512 experts, top 10, real routing, RESULTS-P4-SM.md S0) at 8,192 / 20,000 / 32,768 tokens: Q6_K + Q8_0 64.97 -> 52.56, 142.17 -> 110.45, 241.14 -> 173.50; Q8_0 / Q8_0
     // 50.64 -> 42.02, 109.88 -> 89.91, 186.36 -> 140.29.  The class is narrow on purpose: the same cards run the 64-row tile faster above 112 rows for the unstaged IQ2_S / Q2_0 pair at 8K (33.80 against 35.05) and
     // for Q2_0 / Q2_0 (26.52 against 28.56 at 8K), so the line does not take every pair.  On the RTX A6000 (sm_86, 84 SMs; lane P4-Q36, Boston jobs boston-20261111-2158-c9cf / -1d66 / -2209-d899) Qwen3.6 UD-Q6_K_XL with every expert in VRAM, end to end,
-    // ratio to MMQ at 2K / 8K / 20K: today's tile rule 0.95 / 0.90 / 0.92 (five rounds, spread under 0.02), STRATA_PF_FUSED_TILE=128 0.95 / 0.98 / 0.99 (three rounds).  The i-quant pairs keep the rule lane OWN-4X gated on that class.
+    // ratio to MMQ at 2K / 8K / 20K: today's tile rule 0.95 / 0.90 / 0.92 (five rounds, spread under 0.02), SNK_PF_FUSED_TILE=128 0.95 / 0.98 / 0.99 (three rounds).  The i-quant pairs keep the rule lane OWN-4X gated on that class.
     // The K-quant pairs of Qwen3.6's UD-Q4_K_XL (wide_pair below: a Q4_K / Q5_K gate/up with a Q5_K / Q6_K down, both weight-staging instances at 128 rows) take this line too.  One layer of Qwen3.6's shape (256
-    // experts, top 8), MMQ ms / fused ms, 2,048 / 4,096 / 8,192 / 20,000 tokens, two repeats, output bits hash equal at every tile, STRATA_PF_FUSED_TILE=64 against 128 (the rule's own pick before this line = 64
+    // experts, top 8), MMQ ms / fused ms, 2,048 / 4,096 / 8,192 / 20,000 tokens, two repeats, output bits hash equal at every tile, SNK_PF_FUSED_TILE=64 against 128 (the rule's own pick before this line = 64
     // from 128 rows an expert, 4,096 tokens): RTX A6000 (sm_86, 84 SMs) Q4_K / Q5_K tile 64 0.91 / 0.85 / 0.71 / 0.65, tile 128 1.42 / 1.08 / 0.95 / 0.91; Q4_K / Q6_K 64: 0.82 / 0.73 / 0.61 / 0.53, 128: 1.47 / 1.17 /
     // 1.02 / 0.91; Q5_K / Q6_K 64: 0.71 / 0.63 / 0.52 / 0.46, 128: 1.37 / 1.14 / 0.98 / 0.86 (2,048 tokens = 64 rows an expert is 128 in the band already: equal).  RTX PRO 5000 (sm_120, 110 SMs; its rule above
     // already picks 128 from 56 rows an expert, so its default row equals the forced-128 row): tile 64 0.99 / 0.85 / 0.72 / 0.63, 0.92 / 0.77 / 0.66 / 0.58, 0.83 / 0.70 / 0.60 / 0.52 against 1.28 / 1.07 / 1.02 / 0.87,
@@ -131,8 +131,8 @@ constexpr int kq_flash_kind(int gu_type, int d_type) {
     return (gu_type == kTypeQ4K || gu_type == kTypeQ5K) ? (d_type == kTypeQ5_1 ? 1 : d_type == kTypeQ8_0 ? 2 : 0) : 0;
 }
 
-// Whether native_supported's default rule (STRATA_PF_FUSED unset; the IQ3_S pack's gate/up IQ2_S / IQ3_XXS / IQ3_S / IQ4_XS with an IQ4_NL / Q2_0 down) takes a launch on this card, as a pure function so the
-// rule can be tested without a GPU.  sm_86-class (s86_class: 8.0, 8.6, 8.9) and sm_120 cards with 80+ SMs: always.  sm40 (the 40-79 SM rule; ON by default since the owner's word of 11-12, STRATA_PF_FUSED_SM40=0 turns it off, see sm40_on
+// Whether native_supported's default rule (SNK_PF_FUSED unset; the IQ3_S pack's gate/up IQ2_S / IQ3_XXS / IQ3_S / IQ4_XS with an IQ4_NL / Q2_0 down) takes a launch on this card, as a pure function so the
+// rule can be tested without a GPU.  sm_86-class (s86_class: 8.0, 8.6, 8.9) and sm_120 cards with 80+ SMs: always.  sm40 (the 40-79 SM rule; ON by default since the owner's word of 11-12, SNK_PF_FUSED_SM40=0 turns it off, see sm40_on
 // below; it was a research switch, off unless set, before) adds the sm_86 / sm_120 cards with 40-79 SMs for the
 // launches whose gate/up kernel is a weight-staging instance (gate_staged: IQ3_XXS / IQ3_S / IQ4_XS, sw_on in src/prefill/moe_fused_iq.cu) with an IQ4_NL or Q2_0 down (down_ok).  Evidence: RTX A4000
 // (sm_86, 48 SMs) one layer, real routing, staged 128-row tile against MMQ at 2,048 / 8,192 / 20,000 / 32,768 tokens: IQ3_S / IQ4_NL 1.594 / 1.337 / 1.190 / 1.070, IQ3_XXS / IQ4_NL 1.645 / 1.373 / 1.223 /
@@ -146,7 +146,7 @@ constexpr bool takes_by_default(const Card& c, bool sm40, bool gate_staged, bool
     return sm40 && gate_staged && down_ok && c.sms >= 40;
 }
 
-// The gate/up formats native_supported's default rule (CUDA, STRATA_PF_FUSED unset) takes at all: IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, as ggml type ids (moe_fused_iq.cu static_asserts
+// The gate/up formats native_supported's default rule (CUDA, SNK_PF_FUSED unset) takes at all: IQ2_XXS, IQ2_XS, IQ2_S, IQ3_XXS, IQ3_S, IQ4_XS, as ggml type ids (moe_fused_iq.cu static_asserts
 // that they are GGML_TYPE_*).  IQ2_XXS / IQ2_XS joined on the owner's word of 11-12 ("2-bit fused kernels as the default on 80+ SM NVIDIA cards"): the IQ3_XXS set's 19 gate/up layers (9 IQ2_XXS,
 // 10 IQ2_XS) on an RTX A6000 (sm_86, 84 SMs): prompt time fused / default 0.874-0.976 from 300 to 8,193 tokens on the integration head, teacher-forced KL against the FP16 prompt path 0.965 [0.912,
 // 1.021] at 512, 1.062 [0.995, 1.137] at 1,000, 1.072 [1.020, 1.123] at 2,048 and 1.008 [0.939, 1.101] at 8,192 ids (RESULTS-OWN-4X.md).  The card rule is takes_by_default above and did not
@@ -157,45 +157,45 @@ constexpr bool default_gate_format(int t) {
     return t == kTypeIq2Xxs || t == kTypeIq2Xs || t == kTypeIq2S || t == kTypeIq3Xxs || t == kTypeIq3S || t == kTypeIq4Xs;
 }
 
-// native_supported's CUDA default decision for a gate/up format on a card: `env` is STRATA_PF_FUSED as native_supported reads it (-1 unset, 0 = "0", 1 = other: the opt-in, decided
-// elsewhere, never "by default"), so only an unset variable can take a layer here, and STRATA_PF_FUSED=0 turns the default off again.
+// native_supported's CUDA default decision for a gate/up format on a card: `env` is SNK_PF_FUSED as native_supported reads it (-1 unset, 0 = "0", 1 = other: the opt-in, decided
+// elsewhere, never "by default"), so only an unset variable can take a layer here, and SNK_PF_FUSED=0 turns the default off again.
 constexpr bool default_takes(int env, const Card& c, bool sm40, bool gate_staged, bool down_ok, int gu_type) {
     return env < 0 && default_gate_format(gu_type) && takes_by_default(c, sm40, gate_staged, down_ok);
 }
 
-// STRATA_PF_FUSED_SM40 as moe_fused_iq.cu reads it: -1 unset, 0 = a value starting with '0', 1 = any other value.  The 40-79 SM rule of takes_by_default is ON unless the variable is "0"
-// (the way back, a diagnostic like STRATA_PF_FUSED_SM86=0; "1" keeps working and means the same as unset).  default_takes_env is default_takes with that variable folded in, as native_supported calls it.
+// SNK_PF_FUSED_SM40 as moe_fused_iq.cu reads it: -1 unset, 0 = a value starting with '0', 1 = any other value.  The 40-79 SM rule of takes_by_default is ON unless the variable is "0"
+// (the way back, a diagnostic like SNK_PF_FUSED_SM86=0; "1" keeps working and means the same as unset).  default_takes_env is default_takes with that variable folded in, as native_supported calls it.
 constexpr bool sm40_on(int sm40_env) { return sm40_env != 0; }
 constexpr bool default_takes_env(int env, const Card& c, int sm40_env, bool gate_staged, bool down_ok, int gu_type) {
     return default_takes(env, c, sm40_on(sm40_env), gate_staged, down_ok, gu_type);
 }
 
 // ---- the Qwen3.6 engine (strata-q36, src/qwen35/q36_engine.cu; the copy of the kernels in src/prefill/moe_fused_iq_q36.cu): which layers take the fused prompt kernels.
-// STRATA_PF_FUSED as pf_env reads it: -1 unset or empty, 1 = a value starting with '1' (the opt-in: every layer whose pair the kernels cover, on any card that covers it), 0 = any other value
+// SNK_PF_FUSED as pf_env reads it: -1 unset or empty, 1 = a value starting with '1' (the opt-in: every layer whose pair the kernels cover, on any card that covers it), 0 = any other value
 // (off: every layer on MMQ).  Before 11-12 the engine took the fused kernels only with the opt-in; unset now takes them on the cards the Flash-Next engine's default rule takes
-// (takes_by_default above, reused as it is: sm_86-class and sm_120 cards with 80+ SMs, and the staged launches on 40-79 SMs unless STRATA_PF_FUSED_SM40=0), for the layers whose pair
+// (takes_by_default above, reused as it is: sm_86-class and sm_120 cards with 80+ SMs, and the staged launches on 40-79 SMs unless SNK_PF_FUSED_SM40=0), for the layers whose pair
 // the kernels cover.  gate_staged / down_ok are the launch kind of takes_by_default: the gate/up kernel is a weight-staging instance (sw_on(gu_type, true)) and the down is one the staged
 // instances were measured with (a staged down or IQ4_NL / Q2_0).  Evidence: RESULTS-E2E-BOSTON.md and RESULTS-P4-Q36.md (UD-Q4_K_XL on an RTX A6000, every expert in VRAM: prompt speed
 // fused / MMQ 1.034 at 2K, 0.964 at 4K, 0.966 at 8K, 0.970 at 20K, decode equal; forced-token KL fused / MMQ over all positions 1.047 [0.924, 1.195] at 2K and 0.836 [0.727, 0.969] at 8K).
 constexpr int pf_env(const char* v) { return v == nullptr || v[0] == '\0' ? -1 : (v[0] == '1' ? 1 : 0); }
-constexpr int sm40_env_of(const char* v) { return v == nullptr ? -1 : (v[0] == '0' ? 0 : 1); }   // STRATA_PF_FUSED_SM40 as moe_fused_iq.cu reads it
+constexpr int sm40_env_of(const char* v) { return v == nullptr ? -1 : (v[0] == '0' ? 0 : 1); }   // SNK_PF_FUSED_SM40 as moe_fused_iq.cu reads it
 constexpr bool q36_takes(int env, const Card& c, int sm40_env, bool gate_staged, bool down_ok, bool covered) {
     if (!covered || env == 0) return false;
     if (env > 0) return true;
     return takes_by_default(c, sm40_on(sm40_env), gate_staged, down_ok);
 }
-// The Qwen3.6 engine on HIP (gfx12 / RDNA4 only): a layer whose pair the kernels cover takes the fused kernels with STRATA_PF_FUSED=1, never with =0 or on another card, and unset does NOT take them:
-// a build with llama.cpp's MMQ keeps its route.  A build without MMQ has strata-q36 read an unset STRATA_PF_FUSED as 1 (q36_start_env), which is the default there; =0 is the way back (the int8
+// The Qwen3.6 engine on HIP (gfx12 / RDNA4 only): a layer whose pair the kernels cover takes the fused kernels with SNK_PF_FUSED=1, never with =0 or on another card, and unset does NOT take them:
+// a build with llama.cpp's MMQ keeps its route.  A build without MMQ has strata-q36 read an unset SNK_PF_FUSED as 1 (q36_start_env), which is the default there; =0 is the way back (the int8
 // kernels, then the grouped ones).
 constexpr bool q36_takes_gfx12(int env, bool gfx12, bool covered) { return covered && gfx12 && env > 0; }
-// The value strata-q36 works with after its start: an unset STRATA_PF_FUSED (env -1) becomes 1 in a build without MMQ, a value the user set (0 or 1) is kept, a build with MMQ keeps what it had.
+// The value strata-q36 works with after its start: an unset SNK_PF_FUSED (env -1) becomes 1 in a build without MMQ, a value the user set (0 or 1) is kept, a build with MMQ keeps what it had.
 constexpr int q36_start_env(bool mmq_built, int env) { return !mmq_built && env < 0 ? 1 : env; }
 
 // ---- Flash-Next's K-quant experts (UD-Q4_K_XL, and the other packs with a Q4_K / Q5_K gate/up and a Q5_1 or Q8_0 down: CUDA): whether the engine sets the K-quant fused kernels up on a card (dev_info in
-// src/prefill/moe_fused_iq.cu), which is what lets native_supported take those layers.  STRATA_PF_FUSED_KQ as pf_env reads it: -1 unset or empty, 1 = a value starting with '1' (on for every sm_80+
+// src/prefill/moe_fused_iq.cu), which is what lets native_supported take those layers.  SNK_PF_FUSED_KQ as pf_env reads it: -1 unset or empty, 1 = a value starting with '1' (on for every sm_80+
 // card, as the opt-in always was), 0 = any other value (off: those layers stay on MMQ).  Unset takes them on the cards the i-quant default rule takes (takes_by_default: sm_86-class and sm_120 cards
-// with 80+ SMs, and the staged launches on 40-79 SMs unless STRATA_PF_FUSED_SM40=0): the K-quant gate/up (Q4_K / Q5_K) is a weight-staging instance (sw_on) and its Q5_1 / Q8_0 down is one the staged
-// kernels were measured with, so the launch kind is (staged, down ok) for every pair this decides.  STRATA_PF_FUSED=0 still turns every fused kernel off (native_supported checks it first).
+// with 80+ SMs, and the staged launches on 40-79 SMs unless SNK_PF_FUSED_SM40=0): the K-quant gate/up (Q4_K / Q5_K) is a weight-staging instance (sw_on) and its Q5_1 / Q8_0 down is one the staged
+// kernels were measured with, so the launch kind is (staged, down ok) for every pair this decides.  SNK_PF_FUSED=0 still turns every fused kernel off (native_supported checks it first).
 // Evidence: par/RESULTS-KQ-DEFAULT.md (RTX A6000 end to end with UD-Q4_K_XL; one layer on the RTX PRO 5000 and RTX A4000).  The 40-79 SM class: one layer of Flash-Next's shape on an RTX A4000 (sm_86, 48 SMs, CUDA 12.9, 128-row tile, one
 // repetition), MMQ time / fused time 1.67 / 1.44 / 1.49 / 1.35 / 1.05 / 0.97 (Q4_K / Q5_1), 1.79 / 1.61 / 1.67 / 1.46 / 1.08 / 0.98 (Q4_K / Q8_0), 1.72 / 1.59 / 1.60 / 1.45 / 1.05 / 0.99 (Q5_K / Q8_0) at 300 / 1,000 / 2,048 / 4,096 /
 // 8,192 / 20,000 tokens: ahead up to 8,192, 1 to 3% behind at 20,000.  No end-to-end run of Flash-Next on a card of that size; the Qwen3.6 engine runs the same staged path there.
@@ -208,7 +208,7 @@ constexpr bool kq_takes(int kq_env, const Card& c, int sm40_env) {
 // ---- the weight-staging guard (check_staged_blobs's decision in src/prefill/moe_fused_iq.cu), as pure functions so the decision can be tested without a GPU.
 // The staging kernels (sw_on instances) copy the expert blobs into shared memory with cp.async and read 16-bit words at the rows' offsets: they need blobs in device (or managed)
 // memory at 2-byte aligned addresses and 2-byte aligned rows and offsets.  A launch that fails the check does NOT end the process: it takes the unstaged 64-row kernel of the same
-// formats (same output bits, the identity tables of RESULTS-P4-SM.md), whatever STRATA_PF_FUSED_TILE says.  The memory kinds are cudaMemoryType's, as the kernel's host code reads them.
+// formats (same output bits, the identity tables of RESULTS-P4-SM.md), whatever SNK_PF_FUSED_TILE says.  The memory kinds are cudaMemoryType's, as the kernel's host code reads them.
 enum class BlobMem { kDevice, kManaged, kHost, kUnregistered, kUnknown };   // kUnknown: cudaPointerGetAttributes failed (the launch's own error says so)
 
 constexpr bool staged_geometry_ok(std::size_t gu_row, std::size_t d_row, std::size_t up_off, std::size_t down_off) { return ((gu_row | d_row | up_off | down_off) & 1) == 0; }
@@ -240,4 +240,4 @@ struct StagedGuard {
 
 constexpr int kUnstagedWw = 4;   // the fallback's work item: the 64-row instances, which no weight-staging instance shares
 
-}  // namespace strata::prefill::fused_tile
+}  // namespace selenode::kernel::prefill::fused_tile

@@ -27,7 +27,7 @@
 //     n * (chunk-compute + stream(chunk) / h2d) + file_reads / ssd,   file_reads = n * f(W / page_cache) * W
 // The streaming term is ADDITIVE with the compute term: the 12 GB-card 32K Q2_0 prompt measured 791 / 878 / 973 tok/s at
 // 4096 / 6144 / 8192, which is 1,275 tok/s of compute plus ~1.9 s of streaming per chunk (a 20 GB stream at ~10 GB/s).
-namespace strata::program::prefill_plan {
+namespace selenode::kernel::program::prefill_plan {
 
 constexpr double kGiB = 1073741824.0;
 
@@ -173,4 +173,4 @@ inline std::string describe(const Pick& p, const Host& h, int64_t tokens) {
     return b;
 }
 
-}  // namespace strata::program::prefill_plan
+}  // namespace selenode::kernel::program::prefill_plan

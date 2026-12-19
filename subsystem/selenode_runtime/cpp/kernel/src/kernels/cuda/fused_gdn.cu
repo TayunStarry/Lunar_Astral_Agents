@@ -8,11 +8,11 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int S = 128;          // state size (rows = cols = 128)
-static_assert(S == strata::core::kCompiledGeometry.ssm_state_size, "fused_gdn is compiled for core/geometry.hpp");
+static_assert(S == selenode::kernel::core::kCompiledGeometry.ssm_state_size, "fused_gdn is compiled for core/geometry.hpp");
 constexpr int RG = 4;           // row groups
 constexpr int RPG = S / RG;     // 32 rows per thread
 
@@ -34,7 +34,7 @@ __global__ void __launch_bounds__(S * RG) gdn_step_norm_kernel(float* __restrict
     const int col = threadIdx.x;          // 0..127
     const int rg = threadIdx.y;           // 0..3
     const int tid = rg * S + col;
-    const int qh = STRATA_GDN_QH(head, h_k, h_v);
+    const int qh = SNK_GDN_QH(head, h_k, h_v);
     if (tid < S) { sk[tid] = k[qh * S + tid]; sq[tid] = q[qh * S + tid]; }
     float s[RPG];
     float* base = state + ((size_t) (rg * RPG) * h_v + head) * S + col;
@@ -184,4 +184,4 @@ void fused_gdn_step_norm_silu(float* state, const float* q, const float* k, cons
     step_norm<true>(state, q, k, v, gate, beta, z, gamma, eps, y, h_k, h_v, stream);
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

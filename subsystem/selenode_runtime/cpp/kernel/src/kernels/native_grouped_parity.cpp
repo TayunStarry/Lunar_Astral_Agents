@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 namespace {
 
@@ -384,14 +384,14 @@ int main(int argc, char** argv) {
         // for a strided one; the two sum in a different order, so "bitwise equal to v1" does not hold between them there (summation
         // order only: round 0214 diagnosis, RESULTS-ENGAMD.md).  Pin the CUDA layout for both runs unless the caller chose a mode.
         cudaDeviceProp prop;
-        if (std::getenv("STRATA_EXP_MODE") == nullptr && cudaGetDeviceProperties(&prop, 0) == cudaSuccess &&
+        if (std::getenv("SNK_EXP_MODE") == nullptr && cudaGetDeviceProperties(&prop, 0) == cudaSuccess &&
             std::strstr(prop.gcnArchName, "gfx1151") != nullptr) {
 #ifdef _WIN32
-            _putenv_s("STRATA_EXP_MODE", "0");
+            _putenv_s("SNK_EXP_MODE", "0");
 #else
-            setenv("STRATA_EXP_MODE", "0", 1);
+            setenv("SNK_EXP_MODE", "0", 1);
 #endif
-            std::printf("gfx1151: STRATA_EXP_MODE=0 pinned for both runs (mode 8 and the CUDA layout differ in summation order)\n");
+            std::printf("gfx1151: SNK_EXP_MODE=0 pinned for both runs (mode 8 and the CUDA layout differ in summation order)\n");
         }
     }
 #endif
@@ -400,11 +400,11 @@ int main(int argc, char** argv) {
     ck(cudaStreamCreate(&s), "stream");
     std::mt19937 rng(316);
     for (int gu : {16, 17, 18, 21, 22, 23, 29, 42, 12, 13,
-#ifdef STRATA_Q6K_EXPERTS
+#ifdef SNK_Q6K_EXPERTS
                    14,
 #endif
-                   8})        // STRATA_GU_FMTS
-        for (int dt : {20, 23, 42, 7, 8, 6, 12}) check(gu, dt, 512, 256, s, rng);   // STRATA_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic); IQ4_XS: n_ff % 256
+                   8})        // SNK_GU_FMTS
+        for (int dt : {20, 23, 42, 7, 8, 6, 12}) check(gu, dt, 512, 256, s, rng);   // SNK_D_FMTS (6 = Q5_0: UD-IQ4_XS / Q3_K_XL, 12 = Q4_K: heretic); IQ4_XS: n_ff % 256
     check(42, 42, 2560, 640, s, rng);
     check(21, 20, 2560, 640, s, rng);                                   // a model's shapes
     // round 0214: every expert type pair of the new Unsloth Qwen3.8-Flash-Next sets at the model's 2560 x 640

@@ -18,7 +18,7 @@
 #include <string>
 #include <string_view>
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 inline constexpr float kNvfp4MaxRepresentable = 6.0f * 448.0f;   // E2M1 max (6.0) * UE4M3 max (448.0) = 2688.0
 
@@ -104,4 +104,4 @@ inline Nvfp4Dispatch classify_nvfp4_tensor(int gguf_type,
     return Nvfp4Dispatch::FallbackW4A8;
 }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

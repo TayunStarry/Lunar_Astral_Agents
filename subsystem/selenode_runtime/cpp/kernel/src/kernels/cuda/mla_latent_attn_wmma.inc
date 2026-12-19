@@ -21,7 +21,7 @@ constexpr size_t mw_smem_bytes() {
     return static_cast<size_t>(2) * 16 * kMwCS * 2 + 8 * 16 * 16 * 4 + static_cast<size_t>(2) * 16 * kMwPS * 2 + (16 + 32) * 4 + 64;
 }
 
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
 #if defined(__GFX12__)
 typedef _Float16 mw_frag __attribute__((ext_vector_type(8)));
 constexpr int kMwHalves = 8;

@@ -20,7 +20,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int HD = kDf2Hd;
@@ -52,7 +52,7 @@ __device__ __forceinline__ float df2_wave_max(float v) {
 
 template <int O>
 __device__ __forceinline__ int df2_xmov_i32(int v) {
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
     if constexpr (O == 16) return __builtin_amdgcn_permlanex16(v, v, 0x76543210u, 0xfedcba98u, false, false);
     else return __builtin_amdgcn_update_dpp(0, v, 0x160 + O, 0xf, 0xf, false);
 #else
@@ -91,9 +91,9 @@ __device__ __forceinline__ void df2_reduce_store_cols(float (&acc)[R][8], int la
 
 #if defined(__HIP_PLATFORM_AMD__) && (defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || \
     defined(__gfx1103__) || defined(__gfx1150__) || defined(__gfx1151__))
-#define STRATA_DF2_WMMA_GFX11 1
+#define SNK_DF2_WMMA_GFX11 1
 #else
-#define STRATA_DF2_WMMA_GFX11 0
+#define SNK_DF2_WMMA_GFX11 0
 #endif
 
 // ---- the grouped dynamic 2-tap convolution over the block's rows
@@ -344,14 +344,14 @@ __global__ void __launch_bounds__(128) attn_part_kernel(const float* __restrict_
 }
 
 #if defined(__HIP_PLATFORM_AMD__)
-// Wave32 FP16 WMMA DFlash2 attention (gfx1100..gfx1151, STRATA_DFLASH_WMMA=1):
+// Wave32 FP16 WMMA DFlash2 attention (gfx1100..gfx1151, SNK_DFLASH_WMMA=1):
 // Stages Q[32][136] and K[32][136] / V^T[128][36] in _Float16 (~24.4 KiB LDS vs ~42 KiB FP32 -> 2x CTA occupancy).
 // All 4 Wave32s stay 100% active on S = Q * K^T (2x2 tiles of 16x16x16) and O += P * V (2x8 tiles of 16x16x16)
 // via direct __builtin_amdgcn_wmma_f32_16x16x16_f16_w32 (zero rocWMMA dependency).
 typedef _Float16 df2_h16 __attribute__((ext_vector_type(16)));
 typedef float df2_f8 __attribute__((ext_vector_type(8)));
 __device__ __forceinline__ df2_f8 df2_wmma_f16(df2_h16 a, df2_h16 b, df2_f8 c) {
-#if STRATA_DF2_WMMA_GFX11
+#if SNK_DF2_WMMA_GFX11
     return __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a, b, c);
 #else
     (void) a; (void) b;
@@ -375,7 +375,7 @@ __global__ void __launch_bounds__(128) attn_part_wmma_gfx11_kernel(
     const float* __restrict__ kblk, const float* __restrict__ vblk,
     const int32_t* __restrict__ anchor_pos, int ring_slots, int window, float* __restrict__ part,
     const int64_t* __restrict__ tag, const int32_t* __restrict__ epoch_ptr) {
-#if STRATA_DF2_WMMA_GFX11
+#if SNK_DF2_WMMA_GFX11
     __shared__ __align__(16) _Float16 Qs[32 * AS_H];
     __shared__ __align__(16) union {
         _Float16 Ks[32 * AS_H];
@@ -542,22 +542,22 @@ __global__ void __launch_bounds__(128) attn_part_wmma_gfx11_kernel(
 
 static bool df2_attn_wmma_enabled() {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_DFLASH_WMMA");
+        const char* v = std::getenv("SNK_DFLASH_WMMA");
         if (v == nullptr || v[0] == '\0') return -1;
         return v[0] != '0' ? 1 : 0;
     }();
     if (env == 0) return false;
-    static strata::core::PerDeviceFlag<> g11_dev;
+    static selenode::kernel::core::PerDeviceFlag<> g11_dev;
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) { (void) cudaGetLastError(); return false; }
     const bool g11 = g11_dev.get(dev, [](int d) {
         cudaDeviceProp p;
-        return cudaGetDeviceProperties(&p, d) == cudaSuccess && strata::kernels::gfx_arch_is_gfx11_wmma(p.gcnArchName);
+        return cudaGetDeviceProperties(&p, d) == cudaSuccess && selenode::kernel::kernels::gfx_arch_is_gfx11_wmma(p.gcnArchName);
     });
     if (!g11) return false;
     if (env > 0) return true;
-    const char* off11 = std::getenv("STRATA_GFX11_DEFAULTS");
-    const char* woff11 = std::getenv("STRATA_GFX11_WMMA_DEFAULTS");
+    const char* off11 = std::getenv("SNK_GFX11_DEFAULTS");
+    const char* woff11 = std::getenv("SNK_GFX11_WMMA_DEFAULTS");
     return !(off11 != nullptr && off11[0] == '0') && !(woff11 != nullptr && woff11[0] == '0');
 }
 #endif  // __HIP_PLATFORM_AMD__
@@ -566,12 +566,12 @@ static bool df2_attn_wmma_enabled() {
 // Uses PTX mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 for both S = Q * K^T (all 128 threads active)
 // and O = O * corr + P * V, keeping exact FP32 online softmax and full FP32 dynamic range via BF16 operands.
 #if !defined(__HIPCC__) && (!defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 800)
-#define STRATA_DF2_TC_SM80 1
+#define SNK_DF2_TC_SM80 1
 #else
-#define STRATA_DF2_TC_SM80 0
+#define SNK_DF2_TC_SM80 0
 #endif
 
-#if STRATA_DF2_TC_SM80
+#if SNK_DF2_TC_SM80
 __device__ __forceinline__ void df2_mma_bf16_m16n8k16(float (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                                       uint32_t b0, uint32_t b1) {
     asm volatile(
@@ -589,7 +589,7 @@ __global__ void __launch_bounds__(128) attn_part_tc_kernel(
     const float* __restrict__ kblk, const float* __restrict__ vblk,
     const int32_t* __restrict__ anchor_pos, int ring_slots, int window, float* __restrict__ part, int variant,
     const int64_t* __restrict__ tag, const int32_t* __restrict__ epoch_ptr) {
-#if STRATA_DF2_TC_SM80
+#if SNK_DF2_TC_SM80
     __shared__ __align__(16) uint16_t Qs[32 * AS16];        // 8,704 B
     __shared__ __align__(16) union {
         uint16_t K[32 * AS16];                              // 8,704 B: [t][d]
@@ -879,10 +879,10 @@ __global__ void __launch_bounds__(WARPS * 32) gemm8_kernel(Df2Segs segs, const i
                 const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
 #pragma unroll
                 for (int r = 0; r < R; ++r) {
-                    int isum = STRATA_DP4A(w[r].x, x.x, 0);
-                    isum = STRATA_DP4A(w[r].y, x.y, isum);
-                    isum = STRATA_DP4A(w[r].z, x.z, isum);
-                    isum = STRATA_DP4A(w[r].w, x.w, isum);
+                    int isum = SNK_DP4A(w[r].x, x.x, 0);
+                    isum = SNK_DP4A(w[r].y, x.y, isum);
+                    isum = SNK_DP4A(w[r].z, x.z, isum);
+                    isum = SNK_DP4A(w[r].w, x.w, isum);
                     acc[r][c] = fmaf(dw[r] * xs[c], (float) isum, acc[r][c]);
                 }
             }
@@ -929,10 +929,10 @@ __global__ void __launch_bounds__(WARPS * 32) gemm_rows_kernel(Df2Segs segs, con
             const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
 #pragma unroll
             for (int r = 0; r < R; ++r) {
-                int isum = STRATA_DP4A(w[r].x, x.x, 0);
-                isum = STRATA_DP4A(w[r].y, x.y, isum);
-                isum = STRATA_DP4A(w[r].z, x.z, isum);
-                isum = STRATA_DP4A(w[r].w, x.w, isum);
+                int isum = SNK_DP4A(w[r].x, x.x, 0);
+                isum = SNK_DP4A(w[r].y, x.y, isum);
+                isum = SNK_DP4A(w[r].z, x.z, isum);
+                isum = SNK_DP4A(w[r].w, x.w, isum);
                 acc[r][c] = fmaf(dw[r] * xs[c], (float) isum, acc[r][c]);
             }
         }
@@ -979,16 +979,16 @@ __global__ void __launch_bounds__(WARPS * 32) gemm4_kernel(Df2Segs segs, const i
 #pragma unroll
         for (int c = 0; c < 8; ++c) {
             const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
-            int xsum = STRATA_DP4A(0x01010101, x.x, 0);
-            xsum = STRATA_DP4A(0x01010101, x.y, xsum);
-            xsum = STRATA_DP4A(0x01010101, x.z, xsum);
-            xsum = STRATA_DP4A(0x01010101, x.w, xsum);
+            int xsum = SNK_DP4A(0x01010101, x.x, 0);
+            xsum = SNK_DP4A(0x01010101, x.y, xsum);
+            xsum = SNK_DP4A(0x01010101, x.z, xsum);
+            xsum = SNK_DP4A(0x01010101, x.w, xsum);
 #pragma unroll
             for (int r = 0; r < R; ++r) {
-                int isum = STRATA_DP4A(w[r].x, x.x, 0);
-                isum = STRATA_DP4A(w[r].y, x.y, isum);
-                isum = STRATA_DP4A(w[r].z, x.z, isum);
-                isum = STRATA_DP4A(w[r].w, x.w, isum);
+                int isum = SNK_DP4A(w[r].x, x.x, 0);
+                isum = SNK_DP4A(w[r].y, x.y, isum);
+                isum = SNK_DP4A(w[r].z, x.z, isum);
+                isum = SNK_DP4A(w[r].w, x.w, isum);
                 acc[r][c] = fmaf(dw[r] * xs[c], (float) (isum - 8 * xsum), acc[r][c]);
             }
         }
@@ -1032,16 +1032,16 @@ __global__ void __launch_bounds__(WARPS * 32) gemm4_rows_kernel(Df2Segs segs, co
 #pragma unroll
         for (int c = 0; c < 8; ++c) {
             const int4 x = xv[(size_t) c * (n_in / 16) + st * 32];
-            int xsum = STRATA_DP4A(0x01010101, x.x, 0);
-            xsum = STRATA_DP4A(0x01010101, x.y, xsum);
-            xsum = STRATA_DP4A(0x01010101, x.z, xsum);
-            xsum = STRATA_DP4A(0x01010101, x.w, xsum);
+            int xsum = SNK_DP4A(0x01010101, x.x, 0);
+            xsum = SNK_DP4A(0x01010101, x.y, xsum);
+            xsum = SNK_DP4A(0x01010101, x.z, xsum);
+            xsum = SNK_DP4A(0x01010101, x.w, xsum);
 #pragma unroll
             for (int r = 0; r < R; ++r) {
-                int isum = STRATA_DP4A(w[r].x, x.x, 0);
-                isum = STRATA_DP4A(w[r].y, x.y, isum);
-                isum = STRATA_DP4A(w[r].z, x.z, isum);
-                isum = STRATA_DP4A(w[r].w, x.w, isum);
+                int isum = SNK_DP4A(w[r].x, x.x, 0);
+                isum = SNK_DP4A(w[r].y, x.y, isum);
+                isum = SNK_DP4A(w[r].z, x.z, isum);
+                isum = SNK_DP4A(w[r].w, x.w, isum);
                 acc[r][c] = fmaf(dw[r] * xs[c], (float) (isum - 8 * xsum), acc[r][c]);
             }
         }
@@ -1054,7 +1054,7 @@ __global__ void __launch_bounds__(WARPS * 32) gemm4_rows_kernel(Df2Segs segs, co
 // each 128-thread CTA owns 16 output rows (two 8-row tiled groups), stages the 512-K activation step in smem (4.5 KB),
 // and splits the 16 K-blocks across 4 warps with 16-byte coalesced uint4 loads on Q4_0 weights (exact signed q - 8,
 // zero xsum overhead, zero weight smem, zero spills).
-#if STRATA_DF2_TC_SM80
+#if SNK_DF2_TC_SM80
 __device__ __forceinline__ void df2_mma_s8_m16n8k32(int32_t (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                                     uint32_t b0, uint32_t b1) {
     asm volatile(
@@ -1073,7 +1073,7 @@ __device__ __forceinline__ uint32_t df2_u4x4_to_s8x4(uint32_t q) {
 template <bool Q4>
 __global__ void __launch_bounds__(128) gemm_tc_kernel(Df2Segs segs, const int8_t* __restrict__ xq,
                                                       const float* __restrict__ xd, int n_in, int ncols) {
-#if STRATA_DF2_TC_SM80
+#if SNK_DF2_TC_SM80
     __shared__ alignas(16) int8_t s_xq[8][512];   // 4,096 B
     __shared__ float s_xd[8][16];                 //   512 B
     __shared__ float s_out[4][16][8];             // 2,048 B (total 6,656 B -> max occupancy)
@@ -1182,7 +1182,7 @@ __global__ void __launch_bounds__(128) gemm_tc_kernel(Df2Segs segs, const int8_t
 template <bool Q4>
 __global__ void __launch_bounds__(128) gemm_batch_tc_kernel(Df2Segs segs, const int8_t* __restrict__ xq,
                                                             const float* __restrict__ xd, int n_in, int ncols) {
-#if STRATA_DF2_TC_SM80
+#if SNK_DF2_TC_SM80
     __shared__ alignas(16) int8_t s_xq[64][128];  // 8,192 B (64 cols x 4 blocks of 32)
     __shared__ float s_xd[64][4];                 // 1,024 B
     __shared__ float s_out[4][16][8];             // 2,048 B (total 11.2 KB)
@@ -1703,7 +1703,7 @@ void df2_attention(const float* q, const float* kring, const float* vring, const
     } else
 #elif !defined(__HIPCC__)
     static const bool tc_ok = [] {
-        if (const char* e = std::getenv("STRATA_DF2_ATTN_TC"); e && e[0] == '0') return false;
+        if (const char* e = std::getenv("SNK_DF2_ATTN_TC"); e && e[0] == '0') return false;
         int dev = 0, major = 0;
         if (cudaGetDevice(&dev) != cudaSuccess ||
             cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) != cudaSuccess) {
@@ -1768,14 +1768,14 @@ void df2_attention_variant(int v) { g_attn_variant = v; }
 // (26) is 25-45% faster on every matrix of 1000 rows and more (gate+up 56 -> 44.5 us, down 39 -> 23.4, qkv 26.8 -> 21.4, o 23.6 -> 14.9, fc 61.5 -> 35.2, kv 15.2 -> 10.0), and one
 // warp a row with unroll 1 (31) is 2x faster on the 256 and 640 row matrices (akp / mkp 12.1 -> 6.3 us, selector 11.1 -> 5.2); all bitwise the same results.
 static int df2_q4_auto(int rows) {
-#if defined(STRATA_USE_HIP)
-    static strata::core::PerDeviceFlag<> rdna34_dev;   // per card (#4431): RDNA3 (gfx1100..gfx1151) + RDNA4 (gfx12) Wave32 tuning
+#if defined(SNK_USE_HIP)
+    static selenode::kernel::core::PerDeviceFlag<> rdna34_dev;   // per card (#4431): RDNA3 (gfx1100..gfx1151) + RDNA4 (gfx12) Wave32 tuning
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) (void) cudaGetLastError();
     const bool rdna34 = rdna34_dev.get(dev, [](int d) {
         cudaDeviceProp p;
         return cudaGetDeviceProperties(&p, d) == cudaSuccess &&
-               (strata::kernels::gfx_arch_is_gfx12(p.gcnArchName) || strata::kernels::gfx_arch_is_gfx11_wmma(p.gcnArchName));
+               (selenode::kernel::kernels::gfx_arch_is_gfx12(p.gcnArchName) || selenode::kernel::kernels::gfx_arch_is_gfx11_wmma(p.gcnArchName));
     });
     if (rdna34) return rows <= 640 ? 31 : 26;
 #endif
@@ -1836,7 +1836,7 @@ void df2_gemm(const Df2Mat* mats, int n, const void* xq, const float* xd, int n_
     }
 #if !defined(__HIPCC__)
     static const bool tc_gemm_ok = [] {
-        const char* e = std::getenv("STRATA_DF2_GEMM_TC");
+        const char* e = std::getenv("SNK_DF2_GEMM_TC");
         if (e == nullptr || e[0] == '\0' || e[0] == '0') return false;
         int dev = 0, major = 0;
         if (cudaGetDevice(&dev) != cudaSuccess ||
@@ -1858,7 +1858,7 @@ void df2_gemm(const Df2Mat* mats, int n, const void* xq, const float* xd, int n_
     }
 #endif
     if (mats[0].q4) {   // the Q4_0 pack: 4 warps a block when the rows allow, else 2; the rows-a-warp variants (bitwise the same results) by matrix size
-        static const int tune4 = [] { const char* e = std::getenv("STRATA_DF2_GEMM4"); return e ? std::atoi(e) : 0; }();   // 0: the table; 1: 8 rows a warp as before; 10 and up: that variant for every matrix (bench / A/B)
+        static const int tune4 = [] { const char* e = std::getenv("SNK_DF2_GEMM4"); return e ? std::atoi(e) : 0; }();   // 0: the table; 1: 8 rows a warp as before; 10 and up: that variant for every matrix (bench / A/B)
         int v4 = g_gemm_variant != 0 ? g_gemm_variant : tune4 >= 10 ? tune4 : tune4 != 0 ? 1 : DF2_Q4_AUTO(rows);
 #define DF2_ROWS4_CASE(V, W, R, U) case V: gemm4_rows_kernel<W, R, U><<<(rows / 8) * (8 / R) / W, W * 32, 0, st>>>(segs, xqp, xd, n_in, ncols); break;
         switch (v4) {
@@ -1906,7 +1906,7 @@ void df2_gemm(const Df2Mat* mats, int n, const void* xq, const float* xd, int n_
         check("gemm4");
         return;
     }
-    static const int tune = [] { const char* e = std::getenv("STRATA_DF2_GEMM"); return e ? std::atoi(e) : 1; }();   // 1 (default): rows a warp by matrix size, bitwise the same results; 0: 8 rows a warp as before
+    static const int tune = [] { const char* e = std::getenv("SNK_DF2_GEMM"); return e ? std::atoi(e) : 1; }();   // 1 (default): rows a warp by matrix size, bitwise the same results; 0: 8 rows a warp as before
     const int variant = g_gemm_variant != 0 ? g_gemm_variant
                         : tune == 0         ? (rows % 32 == 0 ? 1 : 2)
                         : rows <= 1024      ? 20
@@ -1997,4 +1997,4 @@ void df2_tap_rows(const float* R, float* out, int64_t out_stride, int64_t n_embd
     check("tap_rows");
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

@@ -6,9 +6,9 @@
 //     a run's total calls = counts of that bin x how often that graph was launched (graph_launch(), one increment per launch);
 //   * outside a capture (the draft head, the prompt path): every call, bin "eager".
 // Nothing is read back from the device and nothing runs inside a timed device region.  A call costs one mutex and one hash lookup
-// (tens of ns, against a kernel launch of microseconds); STRATA_DISPATCH_STATS=0 turns it off.
+// (tens of ns, against a kernel launch of microseconds); SNK_DISPATCH_STATS=0 turns it off.
 //
-// The report is JSON, written at exit when STRATA_DISPATCH_REPORT=<path> is set (and by the CLI's --stats to stdout as "dispatch").
+// The report is JSON, written at exit when SNK_DISPATCH_REPORT=<path> is set (and by the CLI's --stats to stdout as "dispatch").
 // Header only, standard C++17, no CUDA / HIP / SYCL / Metal types: every backend compiles it.
 #pragma once
 
@@ -22,7 +22,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace strata::dispatch {
+namespace selenode::kernel::dispatch {
 
 struct Key {
     uint16_t cat = 0, var = 0, scope = 0, t = 0, ncols = 0, pad = 0;
@@ -105,7 +105,7 @@ public:
         return o;
     }
     void write_report() {
-        const char* p = std::getenv("STRATA_DISPATCH_REPORT");
+        const char* p = std::getenv("SNK_DISPATCH_REPORT");
         if (!on_ || p == nullptr || p[0] == '\0') return;
         const std::string j = json();
         if (std::FILE* f = std::fopen(p, "wb")) { std::fwrite(j.data(), 1, j.size(), f); std::fclose(f); }
@@ -113,7 +113,7 @@ public:
 
 private:
     Stats() {
-        const char* e = std::getenv("STRATA_DISPATCH_STATS");
+        const char* e = std::getenv("SNK_DISPATCH_STATS");
         on_ = e == nullptr || e[0] != '0';
         for (auto& r : launches_) for (auto& c : r) c.store(0);
         if (on_) std::atexit([] { Stats::get().write_report(); });
@@ -151,4 +151,4 @@ inline void notef(const char* fmt, long a = 0, long b = 0, long c = 0) {
     s.note(buf);
 }
 
-}  // namespace strata::dispatch
+}  // namespace selenode::kernel::dispatch

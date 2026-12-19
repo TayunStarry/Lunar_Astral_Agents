@@ -9,7 +9,7 @@ static int fails = 0;
 static bool near(double a, double b) { return std::fabs(a - b) < 1e-9; }
 
 int main() {
-    using namespace strata;
+    using namespace selenode::kernel;
     // k: the shipped 1.85 from 30 GB/s up and whenever the rule is off; 0.8 at 12 and below; linear between
     CHECK(near(pcie_pool_k(30.0, true), 1.85));
     CHECK(near(pcie_pool_k(65.0, true), 1.85));

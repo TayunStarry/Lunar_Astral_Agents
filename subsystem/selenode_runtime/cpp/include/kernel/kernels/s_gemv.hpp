@@ -12,7 +12,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 // Which table turns a code into a number.  `Affine` is `code + bias`; `Iq4Nl` is the non-linear
 // `kvalues_iq4nl`, which no bias can express - the reason the canonical form carries a codebook at all.
@@ -147,4 +147,4 @@ bool s_gemv_pair_silu(const uint8_t* x_q8_0, const uint8_t* x_q8k, const SForm& 
                       const float* scales_u, const float* off_u, float* out, int64_t n_in, int64_t n_out,
                       int threads_per_row, int swilu_kind, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

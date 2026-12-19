@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class SpillStore {
 public:
@@ -57,4 +57,4 @@ public:
     virtual bool list(const std::string& owner, std::vector<Item>* out) = 0;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

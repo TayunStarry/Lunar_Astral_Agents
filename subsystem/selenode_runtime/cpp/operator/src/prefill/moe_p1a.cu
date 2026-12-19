@@ -1,4 +1,4 @@
-// src/prefill/moe_p1a.cu - see moe_p1a.hpp.  gfx11 device code; the engine takes it on gfx1151 only, behind STRATA_PF_P1A=1.
+// src/prefill/moe_p1a.cu - see moe_p1a.hpp.  gfx11 device code; the engine takes it on gfx1151 only, behind SNK_PF_P1A=1.
 //
 // The routed experts' prompt pass on the F16 matrix cores with F16 activations and H, the weight codes in registers
 // (gufo's RoutedPairF16Kernel / RoutedDownF16Kernel), on fused::group's tables and the native blobs:
@@ -41,7 +41,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::prefill::fused::p1a {
+namespace selenode::kernel::prefill::fused::p1a {
 namespace {
 
 #if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || defined(__gfx1150__) || defined(__gfx1151__)
@@ -55,7 +55,7 @@ using v8f = __attribute__((__vector_size__(8 * sizeof(float)))) float;
 using v8u = __attribute__((__vector_size__(32))) uint32_t;
 
 constexpr uint32_t kHalfMagic = 0x64646464U;   // the high bytes of 1024.0 as F16
-constexpr int kQ4K = (int) strata::quant::Type::Q4_K, kQ5K = (int) strata::quant::Type::Q5_K, kQ51 = (int) strata::quant::Type::Q5_1, kQ80 = (int) strata::quant::Type::Q8_0;
+constexpr int kQ4K = (int) selenode::kernel::quant::Type::Q4_K, kQ5K = (int) selenode::kernel::quant::Type::Q5_K, kQ51 = (int) selenode::kernel::quant::Type::Q5_1, kQ80 = (int) selenode::kernel::quant::Type::Q8_0;
 
 
 #if P1A_DEVICE
@@ -513,8 +513,8 @@ bool takes(int gu_type, int d_type, bool l2) {
 
 inline bool p1a_fast_flags() {
     static const int env = [] {
-        if (const char* p = std::getenv("STRATA_PF_P1A_PLAIN"); p != nullptr && p[0] == '1') return 0;
-        if (const char* f = std::getenv("STRATA_PF_P1A_FL3"); f != nullptr && f[0] != '\0') return f[0] == '1' ? 1 : 0;
+        if (const char* p = std::getenv("SNK_PF_P1A_PLAIN"); p != nullptr && p[0] == '1') return 0;
+        if (const char* f = std::getenv("SNK_PF_P1A_FL3"); f != nullptr && f[0] != '\0') return f[0] == '1' ? 1 : 0;
         return -1;
     }();
     if (env >= 0) return env == 1;
@@ -526,7 +526,7 @@ inline bool p1a_fast_flags() {
     if (arch_fl3[dev] == 0) {
         cudaDeviceProp prop{};
         arch_fl3[dev] = (cudaGetDeviceProperties(&prop, dev) == cudaSuccess &&
-                         !prop.integrated && strata::kernels::gfx_arch_is_discrete_rdna3(prop.gcnArchName)) ? 2 : 1;
+                         !prop.integrated && selenode::kernel::kernels::gfx_arch_is_discrete_rdna3(prop.gcnArchName)) ? 2 : 1;
     }
     return arch_fl3[dev] == 2;
 }
@@ -557,4 +557,4 @@ void down(const Batch& b, const NativeGeom& g, const int32_t* ts, const int2* ti
     }
 }
 
-}  // namespace strata::prefill::fused::p1a
+}  // namespace selenode::kernel::prefill::fused::p1a

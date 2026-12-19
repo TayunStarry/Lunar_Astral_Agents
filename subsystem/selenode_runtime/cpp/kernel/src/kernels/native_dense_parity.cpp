@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 namespace {
 struct T { const char* name; ggml_type type; };

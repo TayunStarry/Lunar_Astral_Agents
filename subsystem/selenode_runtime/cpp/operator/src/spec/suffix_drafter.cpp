@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 namespace {
 uint64_t mix(uint64_t x) {
@@ -95,4 +95,4 @@ int SuffixDrafter::propose_after(const int32_t* extra, int n_extra, int max_k, i
     return k;
 }
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

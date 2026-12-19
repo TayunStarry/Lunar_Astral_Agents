@@ -20,7 +20,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 /// fp16 -> fp32, written out rather than using `_cvtsh_ss`, because the F16C intrinsic's behaviour on
@@ -89,7 +89,7 @@ inline float hsum_ps(__m256 v) {
 // products built for eight blocks at a time; the weight-independent correction is one FMA per eight blocks.
 // The sum order differs from the 256-bit kernel (last-bit differences); the verify window and plain decode both
 // use this kernel, so speculative decode still reproduces plain decode exactly.
-static const bool kZmm = std::getenv("STRATA_CPU_YMM") == nullptr;
+static const bool kZmm = std::getenv("SNK_CPU_YMM") == nullptr;
 
 inline __m512i unpack64_q2_0_ms(const uint8_t* codes) {
     const __m128i packed = _mm_loadu_si128((const __m128i*) codes);          // 8 u16 = 64 codes
@@ -135,7 +135,7 @@ inline __m512i unpack64_q2_0(const uint8_t* codes) {
     return vbmi ? unpack64_q2_0_ms(codes) : unpack64_q2_0_sw(codes);
 }
 
-/// STRATA_CPU_YMM=1 keeps the 256-bit rows (whose unpack keeps the multishift): a machine with VNNI but no VBMI
+/// SNK_CPU_YMM=1 keeps the 256-bit rows (whose unpack keeps the multishift): a machine with VNNI but no VBMI
 /// takes the zmm rows (the substitute unpack above), and anything older takes the AVX-2 kernel (expert_layout.cpp's
 /// dispatch).  So one value answers "can this engine's 512-bit q2 path run at all".
 // For blocks [b0, b0+nb) (nb <= 8): p[2i+h] = d_{b0+i} * xscale[2(b0+i)+h], dd[2i+h] = d_{b0+i}.
@@ -594,4 +594,4 @@ bool q2_rows_512_ok() {
     return kZmm && cpu_vnni_ok();
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

@@ -10,7 +10,7 @@ static int g_fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++g_fails; } } while (0)
 
 int main() {
-    using namespace strata::prefill::hipblaslt;
+    using namespace selenode::kernel::prefill::hipblaslt;
 
     // parse_cwsr_enable_value
     CHECK(parse_cwsr_enable_value("0\n") == 0);
@@ -49,11 +49,11 @@ int main() {
 
     // TuningTable load & closest lookup
     {
-        const auto tmp = std::filesystem::temp_directory_path() / "strata_hipblaslt_tuning_test.txt";
+        const auto tmp = std::filesystem::temp_directory_path() / "snk_hipblaslt_tuning_test.txt";
         {
             std::ofstream out(tmp);
             out << "# test table\n"
-                << "STRATA_HIPBLASLT_TUNING_V1 gfx1103 100200\n"
+                << "SNK_HIPBLASLT_TUNING_V1 gfx1103 100200\n"
                 << "f16 2560 2560 2560 1024 42\n"
                 << "f16 2560 2560 2560 4096 99\n";
         }

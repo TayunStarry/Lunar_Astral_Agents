@@ -1,4 +1,4 @@
-// src/kernels/fused_gr_bench.cpp - fused_gr_read_multi: the AMD fast kernels (STRATA_GR_FAST) against the old
+// src/kernels/fused_gr_bench.cpp - fused_gr_read_multi: the AMD fast kernels (SNK_GR_FAST) against the old
 // ones, bit for bit on every output (lo, rs, inject, mixed, the in-place R), and each one's time.
 //
 //     build/fused_gr_bench [iters] [T min] [T max] [cold sets]
@@ -18,7 +18,7 @@
 #include <random>
 #include <vector>
 
-namespace K = strata::kernels;
+namespace K = selenode::kernel::kernels;
 
 static uint16_t bf16(float x) {
     uint32_t u;
@@ -57,9 +57,9 @@ static std::vector<uint8_t> q8_0_of_bf16(const std::vector<uint16_t>& w, size_t 
 int main(int argc, char** argv) {
     // the bench's contract is the default kernels' bitwise hashes; the split read (a default on a 12.0 card since 0.2.7) is another summation order
 #if defined(_WIN32)
-    if (std::getenv("STRATA_GR_V3") == nullptr) _putenv_s("STRATA_GR_V3", "0");
+    if (std::getenv("SNK_GR_V3") == nullptr) _putenv_s("SNK_GR_V3", "0");
 #else
-    if (std::getenv("STRATA_GR_V3") == nullptr) setenv("STRATA_GR_V3", "0", 1);
+    if (std::getenv("SNK_GR_V3") == nullptr) setenv("SNK_GR_V3", "0", 1);
 #endif
     setvbuf(stdout, nullptr, _IONBF, 0);
     const int iters = argc > 1 ? std::atoi(argv[1]) : 500;
@@ -238,10 +238,10 @@ int main(int argc, char** argv) {
             cudaMalloc((void**) &cqu[c], qu.size()); cudaMemcpy(cqu[c], qu.data(), qu.size(), cudaMemcpyHostToDevice);
             cudaMalloc((void**) &cwn[c], wn.size() * 4); cudaMemcpy(cwn[c], wn.data(), wn.size() * 4, cudaMemcpyHostToDevice);
         }
-        uint8_t* dqm; unsigned* dcnt;   // the q8_1 image of mixed (STRATA_QFUSE_HC) as the engine asks for it
+        uint8_t* dqm; unsigned* dcnt;   // the q8_1 image of mixed (SNK_QFUSE_HC) as the engine asks for it
         cudaMalloc((void**) &dqm, (size_t) TM * (N / 32) * 36); cudaMalloc((void**) &dcnt, (N / 32) * 4);
         cudaMemset(dcnt, 0, (N / 32) * 4);
-        const bool with_q = std::getenv("STRATA_BENCH_QMIXED") != nullptr;
+        const bool with_q = std::getenv("SNK_BENCH_QMIXED") != nullptr;
         unsigned long long* dst;
         cudaMalloc((void**) &dst, (size_t) iters * 4 * 8);
         std::vector<unsigned long long> hst((size_t) iters * 4);

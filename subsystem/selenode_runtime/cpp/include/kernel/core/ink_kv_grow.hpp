@@ -13,7 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // Next global-K/V capacity (positions) when `needed_pos` does not fit in `old_cap`: whole 8K steps, at least what was asked,
 // never past `max_ctx`, 64-aligned.
@@ -64,4 +64,4 @@ inline int ink_kv_reach_ctx(int alloc_ctx, size_t vfree, size_t floor_b, size_t 
     return std::min(max_ctx, std::max(alloc_ctx, r));
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

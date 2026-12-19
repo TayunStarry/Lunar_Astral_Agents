@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 int main(int argc, char** argv) {
     if (argc < 3) {

@@ -10,7 +10,7 @@
 // A PinnedRing owns a few pinned slots, each with an event.  h2d() copies the bytes into the next slot (after the copy
 // that last read that slot is done), queues the DMA from the slot and records the slot's event.  So the caller may
 // overwrite or free its source the moment the call returns, as a pageable copy allowed.  With no pinned RAM (or
-// STRATA_TEST_PAGEABLE=1) the copy is made from the caller's memory and the stream is waited for, so the source is
+// SNK_TEST_PAGEABLE=1) the copy is made from the caller's memory and the stream is waited for, so the source is
 // free on return all the same.  A ring belongs to ONE device (the one current when it is first used) and is used by one
 // thread at a time.
 #pragma once
@@ -22,7 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class PinnedRing {
 public:
@@ -114,7 +114,7 @@ public:
     }
 
     // Every slot holds at least `bytes` from here on: grown now, by a caller that must not allocate later (a pinned
-    // allocation or free takes the driver's lock and can wait for the device: STRATA_PIPED_CONCURRENT grows the rings
+    // allocation or free takes the driver's lock and can wait for the device: SNK_PIPED_CONCURRENT grows the rings
     // before a read whose windows run beside it).  On the device that is current, as acquire().  False: a slot could
     // not be had (its uploads then grow it, or go up from the caller's memory, as before).
     bool reserve(size_t bytes) {
@@ -170,7 +170,7 @@ private:
         bool pending = false;
     };
     static bool pageable_forced() {
-        static const bool v = [] { const char* e = std::getenv("STRATA_TEST_PAGEABLE"); return e != nullptr && e[0] == '1'; }();
+        static const bool v = [] { const char* e = std::getenv("SNK_TEST_PAGEABLE"); return e != nullptr && e[0] == '1'; }();
         return v;
     }
     Slot slots_[kSlots];
@@ -179,4 +179,4 @@ private:
     int dev_ = -1;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

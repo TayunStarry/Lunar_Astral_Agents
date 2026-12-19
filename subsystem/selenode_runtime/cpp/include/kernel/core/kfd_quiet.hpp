@@ -11,12 +11,12 @@
 //   XFER  GPU_PINNED_MIN_XFER_SIZE set before HIP starts (pageable copies go through the runtime's staging buffers instead of
 //         pinning our pages in place); a value the caller set wins.
 //   NOREG the expert arena is not registered with the driver (the unregistered "UMA" path of pinned.cu), and not mlock'ed; a value
-//         the user set for STRATA_ARENA_PIN_GIB (or STRATA_UMA_REGISTER=1) wins.  Only on the Radeon 780M class (gfx1103, also the
+//         the user set for SNK_ARENA_PIN_GIB (or SNK_UMA_REGISTER=1) wins.  Only on the Radeon 780M class (gfx1103, also the
 //         760M / 740M of the same chip family: nodes_in_noreg_class); gfx1150 and gfx1151 keep the registered arena.
 //   LEND  the prompt path keeps its own buffers instead of lending expert cache slots (no refill after every prompt), decided after
 //         the cache is sized and only where the buffers fit; the chunk stays.  Off by default (kNoLendDefaultOn); _LEND=1 turns it on.
-// None changes a kernel or what is computed.  STRATA_KFD_QUIET=0 turns all of them off at run time (A/B with the same binary);
-// STRATA_KFD_QUIET_LOAD / _EXIT / _XFER / _NOREG = 0 turn one off.  STRATA_TRACE prints one line per change that is active.
+// None changes a kernel or what is computed.  SNK_KFD_QUIET=0 turns all of them off at run time (A/B with the same binary);
+// SNK_KFD_QUIET_LOAD / _EXIT / _XFER / _NOREG = 0 turn one off.  SNK_TRACE prints one line per change that is active.
 //
 // Pure pieces, testable without a GPU (tests/core/kfd_quiet_test.cpp): the switch rule, the topology rule (the device class
 // from the KFD topology files, readable before HIP starts), and the teardown order with the GPU layer passed in.
@@ -33,7 +33,7 @@
 #include <cstdio>
 #endif
 
-namespace strata::core::kfd_quiet {
+namespace selenode::kernel::core::kfd_quiet {
 
 enum class Fix { Load, Exit, Xfer, NoReg, Lend };
 
@@ -44,7 +44,7 @@ inline std::atomic<bool>& class_flag() {
     return f;
 }
 
-/// The switch rule: `all` is STRATA_KFD_QUIET, `one` the fix's own variable (nullptr = unset).  A value starting with '0' turns off;
+/// The switch rule: `all` is SNK_KFD_QUIET, `one` the fix's own variable (nullptr = unset).  A value starting with '0' turns off;
 /// unset, empty or anything else leaves it on.
 inline bool switch_on(const char* all, const char* one) {
     auto off = [](const char* v) { return v != nullptr && v[0] == '0'; };
@@ -53,16 +53,16 @@ inline bool switch_on(const char* all, const char* one) {
 
 inline const char* fix_env(Fix f) {
     switch (f) {
-        case Fix::Load: return "STRATA_KFD_QUIET_LOAD";
-        case Fix::Exit: return "STRATA_KFD_QUIET_EXIT";
-        case Fix::Xfer: return "STRATA_KFD_QUIET_XFER";
-        case Fix::NoReg: return "STRATA_KFD_QUIET_NOREG";
-        case Fix::Lend: return "STRATA_KFD_QUIET_LEND";
+        case Fix::Load: return "SNK_KFD_QUIET_LOAD";
+        case Fix::Exit: return "SNK_KFD_QUIET_EXIT";
+        case Fix::Xfer: return "SNK_KFD_QUIET_XFER";
+        case Fix::NoReg: return "SNK_KFD_QUIET_NOREG";
+        case Fix::Lend: return "SNK_KFD_QUIET_LEND";
     }
-    return "STRATA_KFD_QUIET_LOAD";
+    return "SNK_KFD_QUIET_LOAD";
 }
 
-inline bool env_on(Fix f) { return switch_on(std::getenv("STRATA_KFD_QUIET"), std::getenv(fix_env(f))); }
+inline bool env_on(Fix f) { return switch_on(std::getenv("SNK_KFD_QUIET"), std::getenv(fix_env(f))); }
 
 /// Load and Exit: the device class and the switches.
 inline bool on(Fix f) { return class_flag().load(std::memory_order_relaxed) && env_on(f); }
@@ -89,7 +89,7 @@ inline LoadMoves load_moves(bool cls, const char* all, const char* one) {
 /// so the copy takes the path the lent refill's 1.3 MiB blobs take with GPU_PINNED_MIN_XFER_SIZE set (XFER).
 inline constexpr size_t kStagedWarmBytes = 2u << 20;
 inline LoadMoves load_moves() {
-    return load_moves(class_flag().load(std::memory_order_relaxed), std::getenv("STRATA_KFD_QUIET"), std::getenv(fix_env(Fix::Load)));
+    return load_moves(class_flag().load(std::memory_order_relaxed), std::getenv("SNK_KFD_QUIET"), std::getenv(fix_env(Fix::Load)));
 }
 
 // ---- NOREG: the expert arena is not registered with the GPU driver on the class ---------------------------------------------------
@@ -101,21 +101,21 @@ inline std::atomic<bool>& noreg_flag() {
     return f;
 }
 
-/// NOREG: the class, the switches, and STRATA_UMA_REGISTER=1 (the existing "register it as before") not set.  `cls` is NOREG's own
+/// NOREG: the class, the switches, and SNK_UMA_REGISTER=1 (the existing "register it as before") not set.  `cls` is NOREG's own
 /// class, nodes_in_noreg_class (the Radeon 780M class only), not class_flag().
 inline bool noreg_default(bool cls, const char* all, const char* one, const char* uma_register) {
     if (uma_register != nullptr && uma_register[0] == '1') return false;
     return cls && switch_on(all, one);
 }
 
-/// The arena's mode (pinned.cu arena_no_register): a value the user set for STRATA_ARENA_PIN_GIB wins ("none" = not registered,
+/// The arena's mode (pinned.cu arena_no_register): a value the user set for SNK_ARENA_PIN_GIB wins ("none" = not registered,
 /// anything else = registered as that value says); unset or empty, the engine's flag decides.
 inline bool arena_unregistered(const char* pin_gib, bool engine_flag) {
     if (pin_gib != nullptr && *pin_gib != '\0') return std::string(pin_gib) == "none";
     return engine_flag;
 }
 
-/// Whether the unregistered arena is locked with mlock: a STRATA_ARENA_LOCK the user set decides as before ("0" = no lock, anything
+/// Whether the unregistered arena is locked with mlock: a SNK_ARENA_LOCK the user set decides as before ("0" = no lock, anything
 /// else = lock); unset, it is locked unless NOREG chose the mode (`noreg`).
 inline bool arena_lock_wanted(bool noreg, const char* lock_env) {
     if (lock_env != nullptr) return std::string(lock_env) != "0";
@@ -132,8 +132,8 @@ inline constexpr int64_t kNoLendKeepMib = 3072;
 /// (generate.cpp uma_refuse_chunk_if_full), which can end the start; such a chunk keeps its loan.
 inline constexpr int64_t kNoLendMaxChunk = 16384;
 
-/// LEND's switch: the class; STRATA_KFD_QUIET=0 or STRATA_KFD_QUIET_LEND=0 off; STRATA_KFD_QUIET_LEND=1 on whatever the default;
-/// STRATA_PREFILL_BORROW=1 (the existing "keep the loan") off; otherwise kNoLendDefaultOn.
+/// LEND's switch: the class; SNK_KFD_QUIET=0 or SNK_KFD_QUIET_LEND=0 off; SNK_KFD_QUIET_LEND=1 on whatever the default;
+/// SNK_PREFILL_BORROW=1 (the existing "keep the loan") off; otherwise kNoLendDefaultOn.
 inline bool lend_rule_on(bool cls, const char* all, const char* one, const char* prefill_borrow, bool def = kNoLendDefaultOn) {
     if (!cls) return false;
     if (prefill_borrow != nullptr && prefill_borrow[0] == '1') return false;
@@ -249,7 +249,7 @@ inline std::vector<Node> read_topology(const std::string& topo) {
 #endif
 
 /// XFER: the value the engine sets, or nullptr when nothing is to be set.  `in_class`: the topology rule; `already`:
-/// GPU_PINNED_MIN_XFER_SIZE as the caller set it (a value the caller set wins).  1000000 is what STRATA_ARENA_MMAP=1 sets already
+/// GPU_PINNED_MIN_XFER_SIZE as the caller set it (a value the caller set wins).  1000000 is what SNK_ARENA_MMAP=1 sets already
 /// (generate.cpp): the runtime reads it in MiB, so no pageable copy of ours reaches the pin-in-place path.
 inline const char* xfer_value(bool in_class, const char* all, const char* one, const char* already) {
     if (!in_class || !switch_on(all, one) || already != nullptr) return nullptr;
@@ -294,4 +294,4 @@ TeardownResult teardown(Stop stop, Release release, Drain drain, Unregister unre
 enum class OnSignal { StartTeardown, DefaultAction };
 inline OnSignal on_signal(int signals_before) { return signals_before == 0 ? OnSignal::StartTeardown : OnSignal::DefaultAction; }
 
-}  // namespace strata::core::kfd_quiet
+}  // namespace selenode::kernel::core::kfd_quiet

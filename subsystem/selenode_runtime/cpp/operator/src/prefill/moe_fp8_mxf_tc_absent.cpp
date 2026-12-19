@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::prefill::fp8_mxf_tc {
+namespace selenode::kernel::prefill::fp8_mxf_tc {
 
 bool built() { return false; }
 bool available() { return false; }
@@ -18,10 +18,10 @@ void quantize_act(const float*, int64_t, int64_t, void*, void*) {
     std::exit(1);
 }
 
-void experts(const strata::prefill::fused::Batch&, const strata::prefill::fused::NativeGeom&, int, int64_t,
+void experts(const selenode::kernel::prefill::fused::Batch&, const selenode::kernel::prefill::fused::NativeGeom&, int, int64_t,
              const void*, const void*, const int32_t*, void*, float*, void*) {
     std::fprintf(stderr, "fp8_mxf_tc::experts: sm_120a mxf8f6f4 kernels not built\n");
     std::exit(1);
 }
 
-}  // namespace strata::prefill::fp8_mxf_tc
+}  // namespace selenode::kernel::prefill::fp8_mxf_tc

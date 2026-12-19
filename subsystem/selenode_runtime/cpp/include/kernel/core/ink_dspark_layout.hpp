@@ -14,7 +14,7 @@
 #include <set>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline bool ink_dspark_layout_check(const std::set<std::string>& plain_names, std::string* why = nullptr) {
     static const char* const kRequired[] = {
@@ -38,4 +38,4 @@ inline std::string ink_dspark_layout_message(const std::string& file, const std:
            "dspark-Inkling-2-Mini-Q8_0_Old.gguf, or the original mtp.safetensors.";
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

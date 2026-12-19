@@ -11,7 +11,7 @@
 #include <functional>
 #include <vector>
 
-using namespace strata::kernels;
+using namespace selenode::kernel::kernels;
 
 static float* dev(size_t n, float v = 0.5f) {
     float* p;

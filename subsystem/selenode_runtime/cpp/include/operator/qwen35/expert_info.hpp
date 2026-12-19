@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <string>
 
-namespace strata::qwen35 {
+namespace selenode::kernel::qwen35 {
 
 struct ExpertInfo {
     long long slots = 0;       ///< routed experts resident in VRAM (every layer's n_slots)
@@ -38,4 +38,4 @@ inline std::string expert_info_line(const ExpertInfo& e) {
     return b;
 }
 
-}  // namespace strata::qwen35
+}  // namespace selenode::kernel::qwen35

@@ -7,7 +7,7 @@ static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 
 int main() {
-    using namespace strata::core;
+    using namespace selenode::kernel::core;
     constexpr uint64_t GiB = 1ull << 30;
 
     // 1. Automatic non-vision VRAM reserve on discrete <= 12.5 GiB GPUs
@@ -33,7 +33,7 @@ int main() {
     CHECK(low_vram_adapt_swaps(12, false, 1400, kTotal) == 12);    // never raises smaller value
     CHECK(low_vram_adapt_swaps(0, false, 1400, kTotal) == 0);
 
-    // 2b. since 0.2.21 the tiny-cache rules (2 and 3) only run with STRATA_TINY_CACHE=1 (RTX 5080, 12.2% cache: -22% decode with them on)
+    // 2b. since 0.2.21 the tiny-cache rules (2 and 3) only run with SNK_TINY_CACHE=1 (RTX 5080, 12.2% cache: -22% decode with them on)
     CHECK(!tiny_cache_rules_enabled(nullptr));
     CHECK(!tiny_cache_rules_enabled(""));
     CHECK(!tiny_cache_rules_enabled("0"));
@@ -49,7 +49,7 @@ int main() {
     CHECK(low_vram_pin_slots(1400, kTotal, "0.5") == 700);         // explicit 50%
     CHECK(low_vram_pin_slots(1400, kTotal, "0.99") == 1050);       // clamped to 75%
 
-    // 4. Auto STRATA_L3_PF=1 (<= 13 GiB, > 50% host experts, >= 8 workers)
+    // 4. Auto SNK_L3_PF=1 (<= 13 GiB, > 50% host experts, >= 8 workers)
     CHECK(l3_pf_auto_default(nullptr, 12 * GiB, 2560, kTotal, 9));       // 12 GB + 9 workers: ON
     CHECK(l3_pf_auto_default(nullptr, 8 * GiB, 1400, kTotal, 8));        // 8 GB + 8 workers: ON
     CHECK(!l3_pf_auto_default(nullptr, 8 * GiB, 1400, kTotal, 5));       // 5 workers: OFF (static slice hurts)
@@ -83,7 +83,7 @@ int main() {
     CHECK(wddm_effective_reserve_mib(true, true, false, 500, 24 * GiB) == 500);    // explicit non-vision user reserve respected
     CHECK(wddm_effective_reserve_mib(true, true, true, 1500, 24 * GiB) == 1500);   // larger user reserve kept
     CHECK(wddm_effective_reserve_mib(true, false, false, 2560, 16 * GiB) == 2560); // Windows HIP 2560 floor preserved
-    CHECK(wddm_effective_reserve_mib(true, false, false, 700, 16 * GiB, "0") == 700); // STRATA_WDDM_VRAM_FLOOR=0 opt-out
+    CHECK(wddm_effective_reserve_mib(true, false, false, 700, 16 * GiB, "0") == 700); // SNK_WDDM_VRAM_FLOOR=0 opt-out
     CHECK(wddm_effective_reserve_mib(false, false, false, 700, 16 * GiB) == 700);  // Linux/TCC/UMA untouched
 
     CHECK(wddm_late_alloc_mib(true, false) == 192);

@@ -30,7 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct BitplaneHeadHandle {
     int type = 0;            // 8 = Q8_0, 14 = Q6_K
@@ -65,9 +65,9 @@ struct Q81Block {
 static_assert(sizeof(Q81Block) == 36);
 
 #if !defined(__HIPCC__) && (!defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 800)
-#define STRATA_VHEAD_SM80 1
+#define SNK_VHEAD_SM80 1
 #else
-#define STRATA_VHEAD_SM80 0
+#define SNK_VHEAD_SM80 0
 #endif
 
 __device__ __forceinline__ int32_t float_to_ordered(float f) {
@@ -99,7 +99,7 @@ __device__ __forceinline__ uint32_t unpack_s4x4(uint16_t p) {
     return v | ((v & 0x08080808u) * 0x1Eu);
 }
 
-#if STRATA_VHEAD_SM80
+#if SNK_VHEAD_SM80
 __device__ __forceinline__ void mma_s8_m16n8k32(int32_t (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                                 uint32_t b0, uint32_t b1) {
     asm volatile(
@@ -362,7 +362,7 @@ __global__ void __launch_bounds__(128) vhead_stage1_tc_kernel(
     const Q81Block* __restrict__ xq, const float* __restrict__ x_norm, const float* __restrict__ x_sum,
     int n_in, int n_out, int T,
     int32_t* __restrict__ d_max_lo, float* __restrict__ d_tile_hi) {
-#if STRATA_VHEAD_SM80
+#if SNK_VHEAD_SM80
     constexpr int WARPS = 4;
     constexpr int MAX_T = MAX_NTILES * 8;
     const int tid = (int) threadIdx.x;
@@ -552,7 +552,7 @@ __device__ __forceinline__ float exact_dot_q8_0_warp(const uint8_t* __restrict__
         for (int j = 0; j < 8; ++j) {
             const uint8_t* p = blk + 2 + j * 4;
             const int wv = (int) ((uint32_t) p[0] | ((uint32_t) p[1] << 8) | ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24));
-            dot = STRATA_DP4A(wv, x4[j], dot);
+            dot = SNK_DP4A(wv, x4[j], dot);
         }
         sum = fmaf(dw * dx, (float) dot, sum);
     }
@@ -668,10 +668,10 @@ bool vhead_bitplane_supported() {
 }
 
 bool vhead_bitplane_enabled() {
-    // Opt-in via STRATA_VHEAD_BITPLANE=1: keeps ~400 MiB VRAM available for the expert cache on partial-VRAM cards
+    // Opt-in via SNK_VHEAD_BITPLANE=1: keeps ~400 MiB VRAM available for the expert cache on partial-VRAM cards
     // and avoids Stage-2 tile-survival spikes on outlier-heavy LLM activations (especially Q6_K).
     static const bool env = [] {
-        const char* v = std::getenv("STRATA_VHEAD_BITPLANE");
+        const char* v = std::getenv("SNK_VHEAD_BITPLANE");
         return v != nullptr && std::atoi(v) != 0;
     }();
     return env && vhead_bitplane_supported();
@@ -803,4 +803,4 @@ bool vhead_bitplane_argmax(BitplaneHeadHandle* h, const void* x_q8_1, int T, int
     return cudaGetLastError() == cudaSuccess;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

@@ -1,5 +1,5 @@
 #pragma once
-// STRATA_PREFILL_ROUTED_STREAM (opt-in, off by default): the streamed prompt walk drops the ring entries no token of
+// SNK_PREFILL_ROUTED_STREAM (opt-in, off by default): the streamed prompt walk drops the ring entries no token of
 // the chunk routes to, when their layer's routing is known before the entry is issued.
 //
 // A chunk of stream_all_min() tokens or more streams every non-resident expert of every layer through the ring
@@ -25,31 +25,31 @@
 #include <memory>
 #include <vector>
 
-namespace strata::prefill::routed_stream {
+namespace selenode::kernel::prefill::routed_stream {
 
 constexpr int kDefaultDepth = 16;   // about 28 MB of 1.7 MB blobs, 2.4 ms of a PCIe 3.0 x16 link
 constexpr int kMaxDepth = 256;
 
-// STRATA_PREFILL_ROUTED_STREAM: unset, empty or 0 is off; any other number is on.
+// SNK_PREFILL_ROUTED_STREAM: unset, empty or 0 is off; any other number is on.
 inline bool enabled_from(const char* v) { return v != nullptr && v[0] != '\0' && std::atoi(v) != 0; }
 
-// STRATA_PREFILL_ROUTED_STREAM_DEPTH: the copies kept queued ahead of the link (default 16, clamped to 1..256).
+// SNK_PREFILL_ROUTED_STREAM_DEPTH: the copies kept queued ahead of the link (default 16, clamped to 1..256).
 inline int depth_from(const char* v) {
     if (v == nullptr || v[0] == '\0') return kDefaultDepth;
     return std::clamp(std::atoi(v), 1, kMaxDepth);
 }
 
 // Whether a chunk takes the routed walk.  The routed walk records a copied event for every copy it issues, but it does
-// not publish the entries a sparse consumer waits on (STRATA_PREFILL_COPY_EVENT_EVERY > 1: a_rec / rec_of) and does not
-// deduplicate release waits (STRATA_PREFILL_COPY_WAIT_DEDUPE=1).  With either set the chunk keeps the default issuer:
+// not publish the entries a sparse consumer waits on (SNK_PREFILL_COPY_EVENT_EVERY > 1: a_rec / rec_of) and does not
+// deduplicate release waits (SNK_PREFILL_COPY_WAIT_DEDUPE=1).  With either set the chunk keeps the default issuer:
 // otherwise the consumer would wait on a record that never comes, or the requested wait policy would be bypassed.
 // held_off: why a streamed chunk keeps the default walk with the switch set (null when it takes the routed walk); the
 // engine prints it once, so a set switch does not read as active where it cannot run.
 inline const char* held_off(bool issuer_on, bool peer, int copy_event_every, bool copy_wait_dedupe) {
-    if (!issuer_on) return "the inline issuer (STRATA_PREFILL_ISSUER=0) copies every expert";
+    if (!issuer_on) return "the inline issuer (SNK_PREFILL_ISSUER=0) copies every expert";
     if (peer) return "the peer prompt ring (--peer-device) keeps its own walk";
     if (copy_event_every != 1 || copy_wait_dedupe)
-        return "STRATA_PREFILL_COPY_EVENT_EVERY > 1 and STRATA_PREFILL_COPY_WAIT_DEDUPE=1 keep the default issuer, whose "
+        return "SNK_PREFILL_COPY_EVENT_EVERY > 1 and SNK_PREFILL_COPY_WAIT_DEDUPE=1 keep the default issuer, whose "
                "copy records the routed walk does not write";
     return nullptr;
 }
@@ -157,4 +157,4 @@ WalkResult issue_walk(const std::vector<Entry>& seq, size_t ring, int depth, con
     return r;
 }
 
-}  // namespace strata::prefill::routed_stream
+}  // namespace selenode::kernel::prefill::routed_stream

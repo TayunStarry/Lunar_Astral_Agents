@@ -8,7 +8,7 @@
 //
 // Pure decision first (decide_card_node, no system calls, so a test can feed it a made-up machine), then the readers of
 // sysfs and /proc, each with a root directory a test can point at a fake tree.  The caller (generate.cpp) gathers the
-// inputs, asks, and applies the answer with restrict_process_cpus().  STRATA_NUMA_CARD=0 (or off / false / no) is the
+// inputs, asks, and applies the answer with restrict_process_cpus().  SNK_NUMA_CARD=0 (or off / false / no) is the
 // way back: the engine then never restricts itself.  In every case the decision does not take, nothing changes.
 #pragma once
 
@@ -34,7 +34,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// One logical CPU the process may run on: its NUMA node, CPU package and core (-1: not known).
 struct CardNodeCpu {
@@ -57,8 +57,8 @@ inline uint64_t card_node_pinned_need(int64_t max_context) {
 }
 
 struct CardNodeInput {
-    bool switch_off = false;          ///< STRATA_NUMA_CARD=0 / off / false / no
-    std::string user_placed;          ///< non-empty: the person placed the threads (--pool-cores, STRATA_NUMA_SPLIT, an --aux-cpus list): why
+    bool switch_off = false;          ///< SNK_NUMA_CARD=0 / off / false / no
+    std::string user_placed;          ///< non-empty: the person placed the threads (--pool-cores, SNK_NUMA_SPLIT, an --aux-cpus list): why
     int nodes_with_cpus = 1;          ///< NUMA nodes of the machine that have CPUs
     std::vector<CardNodeCpu> mask;    ///< the CPUs the process may run on now
     bool mems_known = false;          ///< mems_allowed was read (/proc/self/status Mems_allowed_list)
@@ -117,7 +117,7 @@ inline PoolPlanInput card_node_plan_input(const std::vector<CardNodeCpu>& cpus, 
 ///   the rule and the pool keeps the quota's count.
 inline CardNodeDecision decide_card_node(const CardNodeInput& in) {
     CardNodeDecision d;
-    if (in.switch_off) { d.why = "STRATA_NUMA_CARD=0"; return d; }
+    if (in.switch_off) { d.why = "SNK_NUMA_CARD=0"; return d; }
     if (in.nodes_with_cpus < 2) { d.why = "one NUMA node"; return d; }
     std::set<int> mask_nodes;
     for (const CardNodeCpu& c : in.mask) {
@@ -312,7 +312,7 @@ inline bool card_node_mems_allowed(const std::string& status_text, std::vector<i
     return false;
 }
 
-/// The switch: STRATA_NUMA_CARD set to 0 / off / false / no (any case).
+/// The switch: SNK_NUMA_CARD set to 0 / off / false / no (any case).
 inline bool card_node_switch_off(const char* v) {
     if (v == nullptr) return false;
     std::string s(v);
@@ -363,4 +363,4 @@ inline std::vector<int> card_node_thread_cpus() {
 }
 #endif
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

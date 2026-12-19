@@ -2,7 +2,7 @@
 #include "kernel/kernels/qsa.hpp"
 #include "kernel/kernels/rope_scaling.hpp"
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 // Configure before session construction/capture. Disabled independently of the
 // native QSA norm/gate switch; existing captures retain their selected kernels.
@@ -66,4 +66,4 @@ void native_qsa_indexer_append_steps_layers(const float* raw0, int64_t raw_strid
                                             const QsaIndexerLayers& layers, int n_layers, const QsaShapes& shapes,
                                             int64_t max_cells, const RopeScaling& scaling, void* stream);
 
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

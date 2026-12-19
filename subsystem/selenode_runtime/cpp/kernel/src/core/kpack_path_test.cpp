@@ -21,10 +21,10 @@ static void touch(const std::string& p) {
 
 int main() {
 #if defined(_WIN32)
-    CHECK(strata::core::kpack_path::list_for("C:\\nothing").empty());
-    CHECK(strata::core::kpack_path::apply("C:\\nothing").empty());
+    CHECK(selenode::kernel::core::kpack_path::list_for("C:\\nothing").empty());
+    CHECK(selenode::kernel::core::kpack_path::apply("C:\\nothing").empty());
 #else
-    namespace kp = strata::core::kpack_path;
+    namespace kp = selenode::kernel::core::kpack_path;
     char tmpl[] = "/tmp/kpack_path_test_XXXXXX";
     const char* made = mkdtemp(tmpl);
     CHECK(made != nullptr);

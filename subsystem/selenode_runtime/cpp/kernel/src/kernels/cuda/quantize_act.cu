@@ -33,7 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int QK8_0 = 32;
@@ -351,7 +351,7 @@ void quantize_q8_0_scaled(const float* x, uint8_t* blocks, float* scales, int64_
     const long long nb = n / QK8_0;
     const int threads = 128;
     static const bool old_q80 = [] {
-        const char* e = std::getenv("STRATA_OLD_Q80_SCALED");
+        const char* e = std::getenv("SNK_OLD_Q80_SCALED");
         return e != nullptr && e[0] == '1';
     }();
     if (old_q80) {
@@ -436,4 +436,4 @@ void quantize_act_images(const float* x, int64_t n, uint8_t* q8_0_blocks, uint8_
     if (stream == nullptr) cudaDeviceSynchronize();
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

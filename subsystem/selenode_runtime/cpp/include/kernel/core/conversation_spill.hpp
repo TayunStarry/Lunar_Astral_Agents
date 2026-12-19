@@ -53,7 +53,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 namespace spill_detail {
 /// The calling thread gives way (the SSD tier's background writer, P2 step 2c): on Linux nice +10 and the lowest best-effort I/O
@@ -194,7 +194,7 @@ public:
         e.serial = serial;
         e.bytes = written;
         e.cvec = image.cvec;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         e.loop_key = image.loop_key;
 #endif
         e.live = stub(image.live);
@@ -305,7 +305,7 @@ public:
         image_live.live.ids = ids;
         image_live.live.imgs = imgs;
         image_live.cvec = cvec;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         image_live.loop_key = loop_key;
 #else
         (void) loop_key;
@@ -365,7 +365,7 @@ private:
     }
     /// `e` is a prefix (equal or shorter) of `image`'s live tokens, same steering and pictures: `image` serves every resume `e` could
     static bool same_steering(const Entry& e, const SavedConversation& image) {
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         return e.cvec == image.cvec && e.loop_key == image.loop_key;
 #else
         return e.cvec == image.cvec;
@@ -409,7 +409,7 @@ private:
         out.clear();
         out.insert(out.end(), {'S', 'P', 'M', '3'});
         put_pod(out, (uint8_t) (image.cvec ? 1 : 0));
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         put_pod(out, (uint64_t) image.loop_key);
 #else
         put_pod(out, (uint64_t) 0);
@@ -489,7 +489,7 @@ std::pair<int64_t, bool> conversation_image_prefix(const SavedConversation& s, c
                                                    const std::vector<ConversationImageKey>& images, bool cvec,
                                                    uint64_t loop_key = 0) {
     std::pair<int64_t, bool> m{0, false};
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     if (s.cvec != cvec || s.loop_key != loop_key) return m;
 #else
     (void) loop_key;
@@ -600,4 +600,4 @@ private:
     std::thread th_;   // (last: it starts once the rest exists)
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

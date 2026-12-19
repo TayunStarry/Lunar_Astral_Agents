@@ -27,7 +27,7 @@
 #include "kernel/core/flag_order.hpp"
 #include "kernel/core/layer.hpp"
 #include "kernel/core/session.hpp"
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
 #include "kernel/kernels/loop_adapter.hpp"
 #endif
 #include "kernel/kernels/sampler.hpp"
@@ -44,11 +44,11 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class PeerExperts;
 
-/// 0.1.43 (STRATA_ADAPT_OVERLAP): the adaptive tier's copies still landing while a decode window runs.  The window's
+/// 0.1.43 (SNK_ADAPT_OVERLAP): the adaptive tier's copies still landing while a decode window runs.  The window's
 /// residency tables are the baseline's (the swapped-in experts are resident from the window's first layer), but their
 /// bytes arrive layer by layer: `run` holds a layer's plan (the first thing that lets the GPU read the layer's expert
 /// slots) back until `landed >= layer` for a layer with a swap (`has[layer]`).  Set `active` only around one window.
@@ -67,7 +67,7 @@ struct AdaptGate {
         const int32_t b = *hland;
         return a > b ? a : b;
     }
-    /// The peer tier's copies (--peer-device with STRATA_ADAPT_OVERLAP=1): its own counter, raised on its refill stream
+    /// The peer tier's copies (--peer-device with SNK_ADAPT_OVERLAP=1): its own counter, raised on its refill stream
     /// in layer order the same two ways (`peer_hland`: the pinned int its D2H copies write; null: host functions); a
     /// layer with a peer swap waits for it as well.
     std::atomic<int32_t> peer_landed{-1};
@@ -114,7 +114,7 @@ public:
 
     /// The watchdog's view of the window in flight (issue #31): the layer, the GPU's sequence, the flags.
     void diag(std::FILE* f) const;
-    /// #649 (STRATA_VERIFY_TRACE=1, opt-in): the last windows' host-side handshake events and the GPU's breadcrumbs
+    /// #649 (SNK_VERIFY_TRACE=1, opt-in): the last windows' host-side handshake events and the GPU's breadcrumbs
     /// (in mapped memory, so they read while the GPU hangs).  Nothing when the trace is off.
     void trace_dump(std::FILE* f) const;
 
@@ -142,7 +142,7 @@ public:
     /// logits held a NaN or an infinity, else -1; nonfinite_pos() is that row's position.  Every window graph
     /// checks its T rows on the device beside the greedy pick (logits_nonfinite_rows into mapped flags, read after
     /// the sync the window already does: no extra sync).  On the stage with the head (a layer split asks the last
-    /// stage).  STRATA_NAN_GUARD=0: off (always -1).  STRATA_NAN_INJECT=<n>[,<n>...] (debug): the n-th window the
+    /// stage).  SNK_NAN_GUARD=0: off (always -1).  SNK_NAN_INJECT=<n>[,<n>...] (debug): the n-th window the
     /// guard checks in this process (counted from 1 over every stage-with-head verifier: prompt-tail windows, decode
     /// windows and batch windows alike) reports row 0 as non-finite, so the whole response can be tested.
     int nonfinite_row() const { return next_ != nullptr && !last_stage() ? next_->nonfinite_row() : nf_row_; }
@@ -158,7 +158,7 @@ public:
     /// The sampling the verify window's head applies (temperature / top_p / top_k / seed).  Set per
     /// request; greedy by default.  The sampling itself runs OUTSIDE the captured graph - its
     /// parameters would otherwise be baked forever - so this can change between requests freely.
-    void set_sampling(const strata::kernels::SamplerParams& sp) {
+    void set_sampling(const selenode::kernel::kernels::SamplerParams& sp) {
         sampling_ = sp;   // row t of a window at pos0 draws Philox(seed, pos0 + t): see run()
         sampling_.logit_bias = logit_bias_host_.empty() ? nullptr : logit_bias_device_;
         if (next_) next_->set_sampling(sp);
@@ -167,7 +167,7 @@ public:
     bool set_logit_bias(const std::vector<float>& bias, std::string& err);
 
     /// The penalty histories for `sampling_.penalty_last_n`: ONE ROW PER WINDOW ROW, T rows of `history_len`
-    /// int32 slots at that stride (`strata::kernels::penalty_rows` builds them), most recent token LAST, unused
+    /// int32 slots at that stride (`selenode::kernel::kernels::penalty_rows` builds them), most recent token LAST, unused
     /// front slots -1 (the kernel reads only the tail window).  Row t follows the window's drafts 1..t - staging
     /// row 0 alone (before 0.1.19) left the drafted rows with unwritten histories.  Null disables the penalties
     /// entirely - the neutral run's sampling call is byte-for-byte what it was.  The engine re-uploads the rows
@@ -177,7 +177,7 @@ public:
         hist_len_ = history_len;
         if (next_) next_->set_history(history, history_len);
     }
-    /// PROBABILISTIC DRAFT ACCEPTANCE (core/spec_prob.hpp, STRATA_SPEC_PROB=1): for the NEXT run() only, judge the
+    /// PROBABILISTIC DRAFT ACCEPTANCE (core/spec_prob.hpp, SNK_SPEC_PROB=1): for the NEXT run() only, judge the
     /// window's first `n_q` drafts against the drafter's distributions `q` (host memory, n_q rows of kSpecQStride
     /// int32: ids, -1 terminated, then probabilities as float bits) with rejection sampling instead of exact match; the
     /// drafts past `n_q` (a lookup chain's tail) are point masses.  Has no effect on a greedy request, a window of one
@@ -221,9 +221,9 @@ public:
     /// layer split: the pipelined slot groups write their rows at hbase = group * rows-per-group, one row per slot.
     void set_handoff_rows(int rows) { handoff_rows_ = rows; }
     /// Is the zero-doorbell graph the one a batch window would run now (every expert of the stage in VRAM by the host
-    /// table)?  Looks at the table, as each window does.  (STRATA_ADMIT_MERGE_FIRST's gate.)
+    /// table)?  Looks at the table, as each window does.  (SNK_ADMIT_MERGE_FIRST's gate.)
     bool ar_live() { refresh_ar(); return ar_on(); }
-    /// STRATA_SPLIT_OVERLAP=1 (opt-in; stages on DIFFERENT devices only): the hand-off carries a ready flag (one
+    /// SNK_SPLIT_OVERLAP=1 (opt-in; stages on DIFFERENT devices only): the hand-off carries a ready flag (one
     /// mapped word per hand-off buffer: host and device addresses).  The writing stage raises it from the GPU when
     /// its hand-off is out (handoff_publish); the reading stage's window graph waits on it (wait_flag_ge) - so the
     /// next stage's graph is launched while this stage is still running, and the host no longer syncs between the
@@ -236,7 +236,7 @@ public:
     void set_next(Verifier* next, void* next_user) { next_ = next; next_user_ = next_user; }
     /// floats per token in a hand-off buffer
     static int64_t handoff_floats(const ModelGeometry& g) { return (int64_t) g.hc * g.n_embd + g.n_embd + g.hc; }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     /// floats per token in a cyclic split's hand-off: the residual hand-off, then a relayed m_prev (hc x n_embd)
     static int64_t cyclic_handoff_floats(const ModelGeometry& g) { return handoff_floats(g) + (int64_t) g.hc * g.n_embd; }
 
@@ -251,7 +251,7 @@ public:
         Verifier* ver = nullptr;
         int visit = 0;
     };
-    void set_cyclic(std::vector<strata::kernels::LoopVisit> visits, std::vector<float*> hand_out, const float* hand_in,
+    void set_cyclic(std::vector<selenode::kernel::kernels::LoopVisit> visits, std::vector<float*> hand_out, const float* hand_in,
                     const std::vector<CycHop>* hops) {
         cyc_visits_ = std::move(visits);
         cyc_out_ = std::move(hand_out);
@@ -288,7 +288,7 @@ public:
     // Everything that is per row already (hyper-connections, dense projections, router, shared expert, the
     // routed experts on the GPU and the CPU, the head) runs once over the S rows, so the weights are read once
     // per window for all the sequences.  Row s's arithmetic is the single-token window's, so a slot's greedy
-    // tokens are its solo greedy tokens (modulo the multi-token CPU kernel choice: STRATA_IQ_MT_MIN=1).
+    // tokens are its solo greedy tokens (modulo the multi-token CPU kernel choice: SNK_IQ_MT_MIN=1).
     //
     // Greedy only, no drafts (MTP) in a batch window.  `init_slots` once after `init` (S <= max_t); a layer
     // split's stages each get their own sessions, and run_slots/commit_slots continue into the next stage.
@@ -323,7 +323,7 @@ public:
     /// -1 = an error (err).  Serves every layer that has rung so far.
     int batch_poll(PoolMultiFn pool, void* user, std::string& err);
     bool batch_busy() const { return b_running_.load(std::memory_order_acquire); }
-    // ---- STRATA_PIPED_MTP: the pipelined groups with --batch-mtp's drafts.  A group's window holds its slot's token
+    // ---- SNK_PIPED_MTP: the pipelined groups with --batch-mtp's drafts.  A group's window holds its slot's token
     // and its drafts, so how many rows to keep is known only once the LAST stage has picked - and by then this stage
     // runs another group's window, which reuses the scratch the commit replays from.  So right behind the window a
     // save graph copies those rows (each GDN layer's conv and recurrence inputs, each QSA layer's raw indexer keys, the
@@ -342,7 +342,7 @@ public:
                            const int64_t* pos, std::string& err);
     /// Serves the layers of this stage's window that have rung (the CPU pool and the flags), with no CUDA call: 1 once
     /// every layer is served (or the window raises no host doorbells), 0 while one is still to ring.  batch_poll
-    /// calls it, unless set_external_serve(true) moved it to a thread of its own (STRATA_PIPED_CONCURRENT: a CUDA
+    /// calls it, unless set_external_serve(true) moved it to a thread of its own (SNK_PIPED_CONCURRENT: a CUDA
     /// call can wait for the driver's lock while another thread holds it waiting for the GPU, whose window waits
     /// for its doorbell, #31); batch_poll then makes no CUDA call before every layer is served.
     int batch_serve(PoolMultiFn pool, void* user);
@@ -350,7 +350,7 @@ public:
     /// A slot's sampling (temperature / top_p / top_k / min_p / seed, and its penalty settings: the history comes from set_slot_history):
     /// its row is drawn again on the last stage with Philox(seed, position), as a solo window draws it.  Greedy by
     /// default.  Set on the first stage, it reaches the last.
-    void set_slot_sampling(int slot, const strata::kernels::SamplerParams& sp) {
+    void set_slot_sampling(int slot, const selenode::kernel::kernels::SamplerParams& sp) {
         if (slot >= 0 && slot < (int) slot_sp_.size()) {
             slot_sp_[(size_t) slot] = sp;
             slot_sp_[(size_t) slot].logit_bias = slot < (int) slot_bias_dev_.size() ? slot_bias_dev_[(size_t) slot] : nullptr;   // the slot's own bias array (set_slot_logit_bias)
@@ -370,7 +370,7 @@ public:
     /// commit() returns without waiting for its graph (a single-GPU session sets it): the next window follows it on
     /// the same stream and the drafter reads nothing it writes, so it overlaps the draft. Whoever reads or writes
     /// the session from another stream or the host afterwards (a new request, a checkpoint, a snapshot, the prompt
-    /// path, the end of a run) calls wait_commit() first.  STRATA_COMMIT_SYNC=1 keeps the wait.
+    /// path, the end of a run) calls wait_commit() first.  SNK_COMMIT_SYNC=1 keeps the wait.
     static void set_commit_async(bool on);
     /// Waits for the last commit graph when commit() did not (an event recorded after it, not the whole device);
     /// false with `err` when it failed.  Free when nothing is pending.
@@ -431,7 +431,7 @@ public:
     /// The watchdog's line for a pipelined verifier: in flight, layers served, the GPU's ring and flags, its events.
     void diag_pipelined(std::FILE* f, const char* name) const;
 
-    /// Measurement hook (STRATA_LOGPOS): after run(), write one line per row t of the last window's head -
+    /// Measurement hook (SNK_LOGPOS): after run(), write one line per row t of the last window's head -
     /// "pos target logprob top top_logprob hit extra_logprob target_logprob_without_extra" - where row t is the
     /// distribution at pos0 + t, targets[t] is the token at pos0 + t + 1, extra_logprob is the log-probability of
     /// `extra_id` in the same row, and the last column is the target's log-probability in that row renormalized
@@ -447,7 +447,7 @@ public:
     /// tap_dev() = [max_t][n_taps][n_embd] floats, valid until the next window.  `block_input`: each id names the block input of the layer
     /// after it (after the hyper-connection mix and per-stream norm, before attention: the RadixArk/Qwen4 tap) instead of the layer's own
     /// completed output (the default, the mean of the hc streams: the incoai/Flash-Next tap).  Single-stage verifiers only;
-    /// STRATA_TAP_FILE (research dump) turns the same buffer on without this call.  See core/tap_plan.hpp for the mapping.
+    /// SNK_TAP_FILE (research dump) turns the same buffer on without this call.  See core/tap_plan.hpp for the mapping.
     void set_taps(const std::vector<int>& layers, bool block_input = false) { tap_req_ = layers; tap_block_ = block_input; }
     const float* tap_dev() const { return tap_dev_; }
     bool tapping() const { return tap_on_; }
@@ -481,7 +481,7 @@ public:
     void set_pcie_mode(int mode) { sink_.pcie_mode = mode; }
     /// Called before every window this verifier launches (run, the batch and pipelined launches): the device's
     /// residency table catches up with the host's (the adaptive tier's evictions while its copies are in flight,
-    /// STRATA_ADAPT_FETCH's admissions).
+    /// SNK_ADAPT_FETCH's admissions).
     /// It gets this verifier's stream; false (with the message in `err`) fails the launch.
     void set_pre_launch(std::function<bool(cudaStream_t cs, std::string& err)> f) { pre_launch_ = std::move(f); }
     /// the pool never plans a PCIe share (--pcie-frac 0): the window skips that path.  Before the first run.
@@ -504,12 +504,12 @@ public:
 
     double ms_wait = 0, ms_pool = 0, ms_host = 0, ms_commit = 0;
     int64_t windows = 0;
-    /// STRATA_VERIFY_PROFILE=1 - GPU stage times of the windows since the last call (ms per
+    /// SNK_VERIFY_PROFILE=1 - GPU stage times of the windows since the last call (ms per
     /// window), as one line; empty when off.
     std::string profile_report();
-    /// STRATA_VERIFY_PROFILE: the same stage split, one line per window size T (bench: with STRATA_SPEC_T_CYCLE). Resets.
+    /// SNK_VERIFY_PROFILE: the same stage split, one line per window size T (bench: with SNK_SPEC_T_CYCLE). Resets.
     std::string profile_by_t_report();
-    /// STRATA_ROUTE_STATS=1: per window size, the routed experts per layer: distinct, and new per row (not in the rows before it). Resets.
+    /// SNK_ROUTE_STATS=1: per window size, the routed experts per layer: distinct, and new per row (not in the rows before it). Resets.
     std::string route_stats_report();
 
 private:
@@ -519,13 +519,13 @@ private:
     std::vector<SessionState*> slots_;
     bool batch_rec_ = false;               ///< record_window is capturing a batch window
     int row_base_ = 0;                     ///< ... its hand-off rows start here (a pipeline group's own rows)
-    int brow_[strata::kernels::kWindowMaxT] = {};                     ///< ... and row t is slot brow_[t]
+    int brow_[selenode::kernel::kernels::kWindowMaxT] = {};                     ///< ... and row t is slot brow_[t]
     bool last_batch_ = false;              ///< the last run was a batch window (set_plan_slot: one group)
     std::map<std::vector<int>, cudaGraphExec_t> exec_bm_, commit_bm_;   ///< full row layout avoids slot-ID collisions
     std::map<std::vector<int>, uint64_t> bm_used_;   ///< last use of each captured layout (LRU)
     uint64_t bm_tick_ = 0;
     size_t batch_graph_limit_ = 0;         ///< 0: keep every captured batch graph (0.1.39); N: LRU-evict beyond N layouts
-    int last_rows_[strata::kernels::kWindowMaxT] = {};                ///< the slots of the last batch window's rows
+    int last_rows_[selenode::kernel::kernels::kWindowMaxT] = {};                ///< the slots of the last batch window's rows
     std::vector<int> bkey(const int* rows, int S, int hbase) const {   // #871: the doorbell variant has its own graphs
         std::vector<int> k = batch_key(rows, S, hbase);
         k.push_back(ar_off_ ? 1 : 0);
@@ -554,21 +554,21 @@ private:
             std::chrono::steady_clock::duration(b_last_.load(std::memory_order_acquire)));
     }
     std::chrono::steady_clock::time_point ext_checked_{};   ///< batch_poll's last check with external serving
-    int32_t b_out_[strata::kernels::kWindowMaxT] = {};
-    std::vector<strata::kernels::SamplerParams> slot_sp_;
+    int32_t b_out_[selenode::kernel::kernels::kWindowMaxT] = {};
+    std::vector<selenode::kernel::kernels::SamplerParams> slot_sp_;
     std::vector<float*> slot_bias_dev_;                  ///< per slot: its logit bias on the device (null = none)
     std::vector<std::vector<int32_t>> slot_tail_;        ///< per slot: its reply tail for the penalty window (set_slot_history)
     int32_t* slot_hist_d_ = nullptr;                     ///< the penalty-history rows of the current batch window (device)
     size_t slot_hist_cap_ = 0;
     bool sample_rows(int S, std::string& err);
-    int slot_row_draw(int S, int t, strata::kernels::SamplerParams& sp, const int32_t*& hist, int& hlen, std::vector<int32_t>& hrows, std::string& err);   ///< the sampled slots' rows of the last batch window
+    int slot_row_draw(int S, int t, selenode::kernel::kernels::SamplerParams& sp, const int32_t*& hist, int& hlen, std::vector<int32_t>& hrows, std::string& err);   ///< the sampled slots' rows of the last batch window
     int32_t* h_commitb_ = nullptr; int32_t* m_commitb_ = nullptr;   // per slot [1, 0, pos, -1 ..], stride 2 + max_t
     int32_t* commitb_ = nullptr;
     float* tail_snap_b_ = nullptr;         ///< per (slot, QSA layer) indexer tail snapshot
     void* arena_b_ = nullptr;
-    int64_t last_pos_b_[strata::kernels::kWindowMaxT] = {};
+    int64_t last_pos_b_[selenode::kernel::kernels::kWindowMaxT] = {};
     bool capture_batch(const int* rows, int S, int hbase, std::string& err);
-    // STRATA_PIPED_MTP (init_deferred_commit): the saved rows, laid out as the window scratch (global layer index) with
+    // SNK_PIPED_MTP (init_deferred_commit): the saved rows, laid out as the window scratch (global layer index) with
     // dc_rows_ rows per layer instead of max_t_; the slots' accepted prefixes (mapped and device, 2 + max_t_ per slot)
     int dc_rows_ = 0;
     bool staging_deferred_ = false;   ///< stage_batch for batch_launch_rows: no capture_commit_batch
@@ -593,24 +593,24 @@ private:
     /// Free the graph of the largest window size other than `keep_t` (and the prelaunched one); `evicted`: there was one.
     bool evict_window_graph(int keep_t, bool& evicted, std::string& err);
     bool no_window_eviction_ = false;   ///< capture_all wants every size at once: it must not free one to capture another
-    // STRATA_GRAPH_PRIO (record_window / capture): the captured tails of the priority streams at their joins and the
+    // SNK_GRAPH_PRIO (record_window / capture): the captured tails of the priority streams at their joins and the
     // main stream's tails at their forks, so that a capture that dropped the stream priorities can be repaired per
     // node (apply_node_priorities walks each tail back to its fork)
-#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && !defined(STRATA_GPU_METAL)   // (the three methods are no-ops there)
+#if !defined(SNK_USE_HIP) && !defined(SNK_HIP_GFX906) && !defined(SNK_GPU_METAL)   // (the three methods are no-ops there)
     std::vector<cudaGraphNode_t> prio_forks_;
     std::vector<std::pair<cudaGraphNode_t, int>> prio_tails_;
 #endif
     void note_prio_fork(cudaStream_t from);
     void note_prio_tail(cudaStream_t on, int prio);
     void apply_node_priorities(cudaGraph_t graph, int T);
-    void collect_profile();   ///< STRATA_VERIFY_PROFILE: add the last window's stamps to prof_sum_
+    void collect_profile();   ///< SNK_VERIFY_PROFILE: add the last window's stamps to prof_sum_
     void accumulate_profile(const unsigned long long* stamps);
     void accumulate_profile_inner(const unsigned long long* stamps);   ///< one window's stamps (host copy) into prof_sum_
     // pipelined windows (pl_launch ...)
     cudaStream_t ext_stream_ = nullptr;   ///< set_stream: the stage's shared stream (not destroyed here)
     bool always_publish_ = false;
     bool adapt_gate_wait(int32_t layer, std::string& err);
-    AdaptGate* adapt_gate_ = nullptr;     ///< 0.1.43: STRATA_ADAPT_OVERLAP's gate (null: off)
+    AdaptGate* adapt_gate_ = nullptr;     ///< 0.1.43: SNK_ADAPT_OVERLAP's gate (null: off)
     void pl_stage(int T, const int32_t* tokens, int64_t pos0, const int32_t ple_prev[2]);
     cudaEvent_t ev_done_ = nullptr, ev_commit_ = nullptr;
     unsigned long long* prof_pin_ = nullptr;   ///< pinned host copy of the stamps (pipelined windows)
@@ -622,8 +622,8 @@ private:
     std::vector<uint32_t> pl_ple_rows_;   ///< the window's PLE rows (T x PLE_N_HEADS), gathered when layer 0 is served
     bool capture_commit_batch(const int* rows, int S, int hbase, std::string& err);
     bool stage_batch(const int* rows, int S, int hbase, const int32_t* tokens, const int64_t* pos, std::string& err);
-    strata::kernels::SamplerParams sampling_ = [] {
-        strata::kernels::SamplerParams s;
+    selenode::kernel::kernels::SamplerParams sampling_ = [] {
+        selenode::kernel::kernels::SamplerParams s;
         s.greedy = true;
         s.temperature = 0.0f;
         return s;
@@ -635,13 +635,13 @@ private:
     int32_t* d_spec_ = nullptr;          ///< device: kVerifyMaxT draft ids, then kVerifyMaxT q rows
     int hist_len_ = 0;
     bool head_sampling_ = true;          ///< set_head_sampling
-#if defined(STRATA_GPU_METAL)
+#if defined(SNK_GPU_METAL)
     void* metal_ = nullptr;              ///< the Metal decode window (metal/src/engine/window.cpp): init/run/commit go there
 #endif
     std::vector<float> logit_bias_host_;
     float* logit_bias_device_ = nullptr;
     int device_ = -1;                    ///< the device `init` ran on: run/commit switch to it (layer split)
-    unsigned long long* rr_stats_ = nullptr;   ///< STRATA_ROUTE_RESIDENT's counters on device_ (#1578); null: none
+    unsigned long long* rr_stats_ = nullptr;   ///< SNK_ROUTE_RESIDENT's counters on device_ (#1578); null: none
     std::atomic<bool> released_{false};  ///< #267: release_gpu_waits ran (maybe on the watchdog thread): no more windows
     bool all_resident_ = false;           ///< 100% of experts in [lb_, le_) resident in VRAM: zero-doorbell graph
     /// #871: the zero-doorbell graph plans from the device residency table alone, so it is only right while every
@@ -653,13 +653,13 @@ private:
     void refresh_ar();
     uint32_t* h_plan_err_ = nullptr; uint32_t* m_plan_err_ = nullptr;   // set by resident_plan on a -1 (all-resident graph)
     const int32_t* h_res_ = nullptr;      ///< the host residency table (VerifyHits::h_res)
-    bool device_plan_ = false;            ///< E-6: resident-only layers planned on the device (STRATA_VERIFY_DEVICE_PLAN)
-    bool device_hits_ = false;            ///< STRATA_VERIFY_DEVICE_HITS: partial-VRAM hit groups planned on the device
+    bool device_plan_ = false;            ///< E-6: resident-only layers planned on the device (SNK_VERIFY_DEVICE_PLAN)
+    bool device_hits_ = false;            ///< SNK_VERIFY_DEVICE_HITS: partial-VRAM hit groups planned on the device
     bool no_pcie_share_ = false;          ///< set_no_pcie_share: --pcie-frac 0 without dynamic PCIe staging
     bool head_bitplane_used_ = false;     ///< captured graph ran vhead_bitplane_argmax directly into m_out_ (head_logits_ lazy)
     void ensure_head_logits(int T);       ///< materialize full head_logits_ from head_mixed_ on demand when head_bitplane_used_
     uint32_t* skip_ = nullptr;            ///< E-6: per group, the ring whose plan the device built (0: the host's)
-    unsigned* qcnt_ = nullptr;             ///< S26 STRATA_QFUSE: the HC read's q8_1 group counters (n_embd / 32)
+    unsigned* qcnt_ = nullptr;             ///< S26 SNK_QFUSE: the HC read's q8_1 group counters (n_embd / 32)
     unsigned long long* slot_off_d_ = nullptr;   ///< E-6: the slot offsets on the device
     int64_t lb_ = 0, le_ = -1;           ///< set_stage: the layers this verifier runs (-1: to the last)
     int handoff_rows_ = 0;               ///< set_handoff_rows (0: kVerifyNarrowT)
@@ -672,7 +672,7 @@ private:
     uint32_t* hcount_d_ = nullptr;       ///< handoff_publish's block counter (device memory)
     uint32_t* herr_h_ = nullptr;         ///< the bounded hand-off wait gave up (mapped; the reading stage's)
     uint32_t* herr_d_ = nullptr;
-    uint32_t* hdrop_h_ = nullptr;        ///< STRATA_TEST_HANDOFF_DROP: the writing stage withholds its flag (mapped)
+    uint32_t* hdrop_h_ = nullptr;        ///< SNK_TEST_HANDOFF_DROP: the writing stage withholds its flag (mapped)
     uint32_t* hdrop_d_ = nullptr;
     bool handoff_failed(std::string& err) const;   ///< the bounded hand-off wait timed out in the last window
     int prelaunched_ = 0;                ///< prelaunch ran for a window of this size: run skips staging + launch
@@ -682,16 +682,16 @@ private:
     bool chain_overlap() const;          ///< this stage hands off through a flag to a next stage that waits on it
     Verifier* next_ = nullptr;
     void* next_user_ = nullptr;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     // set_cyclic: this stage's visits, their hand-offs, the shared itinerary, the visit being recorded / run, and
     // the window graphs of the visits not loaded into exec_ / exec_nr_ (cyc_select swaps them in)
     struct CycGraphs {
-        cudaGraphExec_t exec[2][strata::kernels::kVerifyLongT + 1] = {};
-        cudaGraphExec_t exec_nr[2][strata::kernels::kVerifyLongT + 1] = {};
-        bool launched[2][strata::kernels::kVerifyLongT + 1] = {};
-        bool launched_nr[2][strata::kernels::kVerifyLongT + 1] = {};
+        cudaGraphExec_t exec[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};
+        cudaGraphExec_t exec_nr[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};
+        bool launched[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};
+        bool launched_nr[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};
     };
-    std::vector<strata::kernels::LoopVisit> cyc_visits_;
+    std::vector<selenode::kernel::kernels::LoopVisit> cyc_visits_;
     std::vector<float*> cyc_out_;
     const float* cyc_hand_in_ = nullptr;
     const std::vector<CycHop>* cyc_hops_ = nullptr;
@@ -701,7 +701,7 @@ private:
     int cyc_hop_ = 0;         ///< its place in the itinerary (set by the hop before it)
     bool cyc_entered_ = false;   ///< run() was entered from the previous hop (not from the caller)
     void cyc_select(int visit);
-    std::vector<strata::kernels::LoopStep> cyc_owner_steps() const;   ///< every step this stage runs in a window
+    std::vector<selenode::kernel::kernels::LoopStep> cyc_owner_steps() const;   ///< every step this stage runs in a window
     // Per-request loop_passes == 1 stock single-pass bypass graph bank (lazily captured on first T=1 request)
     CycGraphs bypass_graphs_;
     cudaGraphExec_t bypass_commit_exec_ = nullptr;
@@ -721,7 +721,7 @@ private:
     bool copy_used_ = false;
     bool capture_commit(std::string& err);
     bool record_window(int T, cudaStream_t cs, std::string& err);
-    // #649: STRATA_VERIFY_TRACE=1 - a host event ring (trace_ev) and GPU breadcrumbs: the profiler's stamp points,
+    // #649: SNK_VERIFY_TRACE=1 - a host event ring (trace_ev) and GPU breadcrumbs: the profiler's stamp points,
     // per layer and token group, written to mapped memory (null when the trace is off)
     void trace_ev(const char* what, int64_t step, int64_t layer, int64_t aux) const;
     unsigned long long* trace_h_ = nullptr;
@@ -734,11 +734,11 @@ private:
     std::vector<unsigned long long> prof_h_;
     double prof_sum_[2][kProfPer] = {};   // [GDN / QSA layers][stage]
     int64_t prof_windows_ = 0;
-    double prof_t_sum_[strata::kernels::kVerifyLongT + 1][2][kProfPer] = {};   // the same per window size T (1..16), for profile_by_t_report
-    int64_t prof_t_win_[strata::kernels::kVerifyLongT + 1] = {};
-    bool rs_on_ = false;                      // STRATA_ROUTE_STATS
+    double prof_t_sum_[selenode::kernel::kernels::kVerifyLongT + 1][2][kProfPer] = {};   // the same per window size T (1..16), for profile_by_t_report
+    int64_t prof_t_win_[selenode::kernel::kernels::kVerifyLongT + 1] = {};
+    bool rs_on_ = false;                      // SNK_ROUTE_STATS
     unsigned long long* rs_dev_ = nullptr;    // [9 T][n_layers][8 rows]: experts of row r that no earlier row of the window routed to
-    int64_t rs_win_[strata::kernels::kVerifyLongT + 1] = {};
+    int64_t rs_win_[selenode::kernel::kernels::kVerifyLongT + 1] = {};
 
     const WeightTable* wt_ = nullptr;
     const ModelGeometry* g_ = nullptr;
@@ -748,33 +748,33 @@ private:
     mutable bool split_logits_materialized_ = false;
     void ensure_full_logits(int T, bool sync) const;
     int max_t_ = 0;
-    float* ple_key_ = nullptr;   ///< STRATA_PLE_BATCH: the window rows' PLE key / value projections
+    float* ple_key_ = nullptr;   ///< SNK_PLE_BATCH: the window rows' PLE key / value projections
     float* ple_val_ = nullptr;
     int last_t_ = 0;
     int64_t last_pos0_ = 0;
-    int32_t last_tokens_[strata::kernels::kVerifyLongT] = {};
+    int32_t last_tokens_[selenode::kernel::kernels::kVerifyLongT] = {};
     int64_t n_vocab_ = 0;
     cudaStream_t cs_ = nullptr;
     cudaStream_t sh_cs_ = nullptr;
     cudaEvent_t ev_fork_ = nullptr, ev_join_ = nullptr;
-    // STRATA_DF_BRANCH: a layer's mixer work that reads only the layer's input, captured as parallel graph branches
+    // SNK_DF_BRANCH: a layer's mixer work that reads only the layer's input, captured as parallel graph branches
     // on these side streams (record_window); the same kernels on the same inputs, only their order is freer
     bool df_branch_ = false;
     cudaStream_t df_side_[2] = {};
     cudaEvent_t df_fork_ = nullptr;
     cudaEvent_t df_join_[2] = {};
-    // [sel_long_][T]: 1 is the long-context QSA select (STRATA_SELECT_LONG=1: multi-CTA top-k, shuffle-free decode
+    // [sel_long_][T]: 1 is the long-context QSA select (SNK_SELECT_LONG=1: multi-CTA top-k, shuffle-free decode
     // scores; see run()); without it only [0] is ever captured
     // (per window size T = 1..kVerifyLongT: a solo window is at most 8 rows (16 with --lookup-max-t), but a merge window of a wide batch is not)
-    cudaGraphExec_t exec_[2][strata::kernels::kVerifyLongT + 1] = {};
-    cudaGraphExec_t exec_nr_[2][strata::kernels::kVerifyLongT + 1] = {};   // #871: the doorbell variant of a stage that is all-resident otherwise
-    bool launched_[2][strata::kernels::kVerifyLongT + 1] = {}, launched_nr_[2][strata::kernels::kVerifyLongT + 1] = {};   ///< this graph has been launched once (early_ple_flag: a cold first launch raises the PLE flag first)
+    cudaGraphExec_t exec_[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};
+    cudaGraphExec_t exec_nr_[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};   // #871: the doorbell variant of a stage that is all-resident otherwise
+    bool launched_[2][selenode::kernel::kernels::kVerifyLongT + 1] = {}, launched_nr_[2][selenode::kernel::kernels::kVerifyLongT + 1] = {};   ///< this graph has been launched once (early_ple_flag: a cold first launch raises the PLE flag first)
     int sel_long_ = 0;
-    // fork 34a35db (STRATA_SIDE_MIXER=1): the GDN gates and the QSA indexer on a branch of the window's graph beside the
+    // fork 34a35db (SNK_SIDE_MIXER=1): the GDN gates and the QSA indexer on a branch of the window's graph beside the
     // mixer's projections, joined before the recurrence / the attention
     cudaStream_t side_ = nullptr;
     cudaEvent_t mfork_ = nullptr, mjoin_ = nullptr;
-    // fork b063c13 (STRATA_SIDE_MIXER=2): a second branch for the GDN gate projection and the QSA queries' chain
+    // fork b063c13 (SNK_SIDE_MIXER=2): a second branch for the GDN gate projection and the QSA queries' chain
     cudaStream_t side2_ = nullptr;
     cudaEvent_t pfork_ = nullptr, pjoin_ = nullptr;
     bool capture_oom_ = false;          // the last capture's instantiate found no VRAM (prepare)
@@ -787,8 +787,8 @@ private:
     int32_t* h_commit_ = nullptr; int32_t* m_commit_ = nullptr; // [n_keep, n_keep-1, pos_0 .. pos_{T-1}]
     float* h_ple_ = nullptr;     float* m_ple_ = nullptr;       // T * n_embd
     int32_t* h_out_ = nullptr;   int32_t* m_out_ = nullptr;     // T argmax ids
-    // STRATA_TAP_FILE (off by default; nothing is allocated or captured without it): the DFlash2 experiment's hook.
-    // After each layer in STRATA_TAP_LAYERS (default 5,15,25,35,45) the window copies the layer's completed output
+    // SNK_TAP_FILE (off by default; nothing is allocated or captured without it): the DFlash2 experiment's hook.
+    // After each layer in SNK_TAP_LAYERS (default 5,15,25,35,45) the window copies the layer's completed output
     // (the residual with its pending FFN write applied, the mean of the hc streams) per row; run() appends
     // (pos, token, taps) records to the file.
     bool tap_on_ = false;
@@ -803,14 +803,14 @@ private:
     cudaEvent_t tap_ev_ = nullptr;
     float* h_tap_ = nullptr;     float* m_tap_ = nullptr;       ///< the mapped copy of tap_dev_
     std::FILE* tap_file_ = nullptr;
-    bool tap_split_ = false;                      ///< STRATA_TAP_FILE on a layer split - this (first) stage gathers the chain's taps to the host
+    bool tap_split_ = false;                      ///< SNK_TAP_FILE on a layer split - this (first) stage gathers the chain's taps to the host
     std::vector<float> tap_split_host_;           ///< [max_t][all taps][n_embd]
     void tap_write(int T, const int32_t* tokens, int64_t pos0);
     uint32_t* h_nf_ = nullptr;   uint32_t* m_nf_ = nullptr;     // #879: kVerifyMaxT * kNonfiniteBlocks flags
     int nf_row_ = -1;                     ///< nonfinite_row()
     int64_t nf_pos_ = -1;                 ///< nonfinite_pos()
     uint32_t nf_mask_ = 0;                ///< nonfinite_in(): bit t = row t
-    void note_nonfinite(int T, const int64_t* pos_b);   ///< the window's flags (+ STRATA_NAN_INJECT) -> nf_row_
+    void note_nonfinite(int T, const int64_t* pos_b);   ///< the window's flags (+ SNK_NAN_INJECT) -> nf_row_
     float* h_x_ = nullptr;       float* m_x_ = nullptr;         // doorbell payload: T * n_embd
     int32_t* h_ids_ = nullptr;   int32_t* m_ids_ = nullptr;     // T * k
     float* h_w_ = nullptr;       float* m_w_ = nullptr;         // T * k
@@ -818,7 +818,7 @@ private:
     uint32_t* h_flag_ = nullptr; uint32_t* m_flag_ = nullptr;
     uint32_t* h_flagA_ = nullptr; uint32_t* m_flagA_ = nullptr;  // the GPU plan is in place
     uint32_t* h_flagB_ = nullptr; uint32_t* m_flagB_ = nullptr;  // the PCIe share's DMA copies have landed
-    // STRATA_MEGAKERNEL=1 (RDNA3/4 persistent GDN dense chain): device counter scratch + mapped stall word
+    // SNK_MEGAKERNEL=1 (RDNA3/4 persistent GDN dense chain): device counter scratch + mapped stall word
     unsigned* mk_counters_ = nullptr;
     unsigned* h_mk_stall_ = nullptr;
     unsigned* m_mk_stall_ = nullptr;
@@ -838,8 +838,8 @@ private:
     cudaEvent_t commit_done_ = nullptr;   // recorded after an async commit (set_commit_async); see wait_commit
     bool commit_pending_ = false;
     cudaStream_t copy_ = nullptr;                                 // the copy engine's stream (DMA of missed experts)
-    using FlagSet = strata::core::FlagRaise;
-#ifdef STRATA_WITH_LOOP
+    using FlagSet = selenode::kernel::core::FlagRaise;
+#ifdef SNK_WITH_LOOP
     FlagSet flag_sets_[2 * 160 * 2] = {};                         // host-function arguments, one per (step, group)
 #else
     FlagSet flag_sets_[2 * 64 * 2] = {};                          // host-function arguments, one per (layer, group)
@@ -857,7 +857,7 @@ private:
     void set_plan_slot(int grp);
     bool split_ = false;   // opt-in (--spec-split): exact but slower, see the overlap study
     std::function<bool(cudaStream_t, std::string&)> pre_launch_;   // set_pre_launch
-    int groups_[strata::kernels::kVerifyLongT + 1] = {};
+    int groups_[selenode::kernel::kernels::kVerifyLongT + 1] = {};
     float* h_ymiss_ = nullptr;   float* m_ymiss_ = nullptr;     // T * k * n_embd
     PeerExperts* peer_ = nullptr;
     int parity_ = 0;
@@ -867,7 +867,7 @@ private:
     void* arena_ = nullptr;
     int32_t *tok_ = nullptr, *step_ = nullptr, *pos_ = nullptr, *commit_ = nullptr;
     float *ple_ = nullptr, *emb_ = nullptr, *R_ = nullptr, *mixed_ = nullptr, *bo_ = nullptr;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     float *R_anchor_ = nullptr, *R_mprev_ = nullptr, *R_m0_ = nullptr;   // Looped adapter residual checkpoints
     float *ab_alpha_ = nullptr, *ab_beta_ = nullptr;                     // Looped adapter GDN a/b LoRA scratch
     float *cd_omega_ = nullptr;                                          // Looped adapter per-token LoopCD omega [T]
@@ -882,7 +882,7 @@ private:
     float *qidx_ = nullptr, *scores_ = nullptr, *attn_ = nullptr, *attn32_ = nullptr, *attn_scratch_ = nullptr;
     float* tail_snap_ = nullptr;                              // per QSA layer
     int32_t* sel_ = nullptr;
-    int32_t* topk_scratch_ = nullptr;   // qsa_block_topk_long's multi-CTA exchange (STRATA_SELECT_LONG=1 only)
+    int32_t* topk_scratch_ = nullptr;   // qsa_block_topk_long's multi-CTA exchange (SNK_SELECT_LONG=1 only)
     float *logits_ = nullptr, *w_ = nullptr, *shared_ = nullptr, *parts_ = nullptr, *hit_out_ = nullptr;
     int32_t *ids_ = nullptr, *hit_slot_ = nullptr, *hit_dst_ = nullptr, *hit_count_ = nullptr;
     int32_t* plan_ = nullptr;                                     // device copy of the plan block
@@ -906,4 +906,4 @@ private:
     int64_t cap_ = 0, max_blocks_ = 0, attn_scratch_floats_ = 0;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

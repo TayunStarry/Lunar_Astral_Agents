@@ -19,7 +19,7 @@
 // BF16 path affects only the scalar gate: it reads the original F32 input and uses pinned CUDA MMVF plus
 // an FP32 sigmoid. Native projection overrides independently select CUDA Q8_1 MMVQ and FP32 SwiGLU.
 #include "kernel/kernels/shared_expert.hpp"
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
 #include "kernel/kernels/loop_adapter.hpp"
 #endif
 #include "kernel/kernels/fuse_decode.hpp"
@@ -43,7 +43,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int THREADS = 128;
@@ -209,7 +209,7 @@ void launch_sigmoid_scale_rows(float* out, const float* g, int n_embd, int n_tok
 
 bool fused_swiglu_q81_enabled() {
     static const bool on = [] {
-        const char* v = std::getenv("STRATA_FUSED_SWIGLU_Q81");
+        const char* v = std::getenv("SNK_FUSED_SWIGLU_Q81");
         return v == nullptr || std::atoi(v) != 0;
     }();
     return on;
@@ -218,26 +218,26 @@ bool fused_swiglu_q81_enabled() {
 
 void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, const NativeSharedWeights& nw,
                          const uint16_t* gate_inp_bf16, float* gate, float* up, float* g, float* out, int64_t n_embd,
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
                          int64_t n_ff, void* stream, const void* x_q8_1_ready, int lfuse, int loop_pass,
                          int64_t loop_layer) {
 #else
                          int64_t n_ff, void* stream, const void* x_q8_1_ready, int lfuse) {
 #endif
     const bool gate_deferred = (lfuse & 1) != 0, pair = (lfuse & 2) != 0;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     const bool has_sh_lora = loop_pass >= 0 && loop_layer >= 0 && loop_adapter().has_sh_lora(loop_pass, loop_layer);
 #endif
     if (n_tok < 1 || n_tok > kVerifyMaxT || !nw.q8_1 || !nw.gate_data || !nw.up_data || !nw.down_data || !stream)
         throw std::invalid_argument("shared_expert_multi: needs 1..8 tokens (16 in a wide build), native weights, scratch and a stream");
     cudaStream_t cs = (cudaStream_t) stream;
-    // the activation's q8_1: the caller's (STRATA_VERIFY_QDEDUP, x_q8_1_ready) or the descriptor's, else quantized here
+    // the activation's q8_1: the caller's (SNK_VERIFY_QDEDUP, x_q8_1_ready) or the descriptor's, else quantized here
     const void* x_q8_1 = x_q8_1_ready ? x_q8_1_ready : nw.x_q8_1;
     if (!x_q8_1) {
         native_quantize_q8_1(x, nw.q8_1, (int) n_embd, n_tok, stream);
         x_q8_1 = nw.q8_1;
     }
-    // S26 STRATA_LFUSE (gate_deferred): gate and up in one launch where the pair applies (bitwise the two calls).
+    // S26 SNK_LFUSE (gate_deferred): gate and up in one launch where the pair applies (bitwise the two calls).
     // When interleaved MMVQ covers gate/up (e.g. IQ4_XS / Q4_K / Q5_K / Q6_K) and q8_1_il scratch is provided,
     // use bit-exact native_mmvq_il instead of plain native_mmvq for much higher memory bandwidth.
     const bool use_gu_il = (nw.q8_1_il != nullptr) && (n_tok >= 2) &&
@@ -253,7 +253,7 @@ void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, cons
         native_mmvq(nw.gate_type, nw.gate_data, x_q8_1, gate, (int) n_embd, (int) n_ff, n_tok, stream);
         native_mmvq(nw.up_type, nw.up_data, x_q8_1, up, (int) n_embd, (int) n_ff, n_tok, stream);
     }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     if (has_sh_lora) {
         loop_lora_add(x, (int) n_embd, gate, (int) n_ff, loop_pass, loop_layer, LoopTarget::kShGate, n_tok, stream);
         loop_lora_add(x, (int) n_embd, up, (int) n_ff, loop_pass, loop_layer, LoopTarget::kShUp, n_tok, stream);
@@ -262,7 +262,7 @@ void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, cons
         has_sh_lora && loop_adapter().has_lora(loop_pass, loop_layer, LoopTarget::kShDown);
 #endif
     const int n = (int) (n_ff * n_tok);
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     if (fused_swiglu_q81_enabled() && !has_down_lora) {
 #else
     if (fused_swiglu_q81_enabled()) {
@@ -278,7 +278,7 @@ void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, cons
     } else {
         native_mmvq(nw.down_type, nw.down_data, nw.q8_1, out, (int) n_ff, (int) n_embd, n_tok, stream);
     }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     if (has_down_lora) {
         loop_lora_add(gate, (int) n_ff, out, (int) n_embd, loop_pass, loop_layer, LoopTarget::kShDown, n_tok, stream);
     }
@@ -288,7 +288,7 @@ void shared_expert_multi(int n_tok, const float* x, const uint16_t* x_bf16, cons
         if (e != cudaSuccess) throw std::runtime_error(std::string("shared_expert_multi: ") + cudaGetErrorString(e));
         return;
     }
-    static const bool batch = [] { const char* v = std::getenv("STRATA_DEC_BATCH"); return v == nullptr || std::atoi(v) != 0; }();
+    static const bool batch = [] { const char* v = std::getenv("SNK_DEC_BATCH"); return v == nullptr || std::atoi(v) != 0; }();
     if (native_bf16 && batch && n_tok > 1) {   // one gemv for all rows (outputs identical), fused sigmoid+scale
         bf16_gemv_fp32_mmvf_multi(x, n_embd, gate_inp_bf16, g, 1, n_embd, 1, n_tok, stream);
         launch_sigmoid_scale_rows(out, g, (int) n_embd, n_tok, cs);
@@ -375,8 +375,8 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const uint16_t* 
     const unsigned g_ff = (unsigned) ((n_ff + THREADS - 1) / THREADS);
     const unsigned g_embd = (unsigned) ((n_embd + THREADS - 1) / THREADS);
 
-#if defined(STRATA_EXPERIMENTAL_SM60)
-        if (strata::kernels::fuse_decode()) {
+#if defined(SNK_EXPERIMENTAL_SM60)
+        if (selenode::kernel::kernels::fuse_decode()) {
     // V100 (experimental sm_70 build): gate and up projections, then silu(gate) * up - ONE kernel when both
     // projections are S-family (`s_gemv_pair_silu`: one read of x, SwiGLU in the epilogue, `up` never
     // materialised).  The pair kernel is bit-exact vs the three-kernel sequence (shared row math, shared
@@ -552,4 +552,4 @@ void moe_combine(const float* parts, const float* weights, const float* shared, 
     }
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

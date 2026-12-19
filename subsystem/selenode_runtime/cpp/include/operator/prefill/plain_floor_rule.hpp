@@ -14,19 +14,19 @@
 // 3,000 tokens: 0.78x).  A floor of 1,024 loses 8 % at 1,200 tokens, 1,536 is level there and gains from 1,800 on.  On a DISCRETE CUDA card the plain pack therefore takes kPlainDiscreteFloor
 // (1,536, a round number above the crossover, which stays closer to the old behaviour on a card with a slower link), with or without the share; an integrated card (unified memory),
 // any card whose class is not known yet, and every other backend keep the old answer (the share's limit when armed, else the default floor).  Only that one discrete card was measured: every other
-// discrete class is unmeasured.  STRATA_PF_PLAIN_FLOOR=0 is the way back (the old answer on every class).  A build with MMQ and the native packs pass plain_pack_fused == false and are unchanged.
+// discrete class is unmeasured.  SNK_PF_PLAIN_FLOOR=0 is the way back (the old answer on every class).  A build with MMQ and the native packs pass plain_pack_fused == false and are unchanged.
 // Pure functions: no GPU, no environment read here (the caller passes getenv's answer).
 #pragma once
 
 #include <algorithm>
 #include <cstdint>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 /// The floor of the plain pack on a discrete CUDA card (tokens).  Measured on one card only (RTX 5070 on PCIe 4.0 x16); other discrete classes are unmeasured.
 inline constexpr int64_t kPlainDiscreteFloor = 1536;
 
-/// STRATA_PF_PLAIN_FLOOR asked for off: only "0".
+/// SNK_PF_PLAIN_FLOOR asked for off: only "0".
 inline bool plain_floor_off(const char* env) { return env != nullptr && env[0] == '0' && env[1] == '\0'; }
 
 /// Does the plain pack take kPlainDiscreteFloor here?  `plain_pack_fused`: a build without MMQ and a non-native pack on the fused kernels (prefill.cpp plain_pack_all_fused()).
@@ -35,11 +35,11 @@ inline bool plain_takes_discrete_floor(bool plain_pack_fused, bool discrete_cuda
     return plain_pack_fused && discrete_cuda && !plain_floor_off(env);
 }
 
-/// The floor stream_all_min() answers (no STRATA_PREFILL_STREAM_MIN): `share_limit` is the CPU share's limit when it is armed, else 0; `default_floor` the floor without it
+/// The floor stream_all_min() answers (no SNK_PREFILL_STREAM_MIN): `share_limit` is the CPU share's limit when it is armed, else 0; `default_floor` the floor without it
 /// (prefill.cpp default_stream_floor()).  The old answer: the share's limit when armed, else the default floor.
 inline int64_t floor_with_share(bool takes_discrete_floor, int64_t share_limit, int64_t default_floor) {
     if (takes_discrete_floor) return std::max(default_floor, kPlainDiscreteFloor);
     return share_limit > 0 ? share_limit : default_floor;
 }
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
-namespace pq = strata::kernels::cpu::pq;
+namespace cpu = selenode::kernel::kernels::cpu;
+namespace pq = selenode::kernel::kernels::cpu::pq;
 
 namespace {
 

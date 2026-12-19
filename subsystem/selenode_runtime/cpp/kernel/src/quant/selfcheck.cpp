@@ -9,7 +9,7 @@
 #include "internal.hpp"
 #include "registry.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace {
 
 struct Rng {
@@ -225,4 +225,4 @@ const ActKernel* checked_act_kernel(Type act, Arith a) noexcept {
     return nullptr;
 }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

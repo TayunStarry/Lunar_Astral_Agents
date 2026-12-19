@@ -15,7 +15,7 @@
 #include <random>
 #include <vector>
 
-namespace c = strata::kernels::cpu;
+namespace c = selenode::kernel::kernels::cpu;
 
 namespace {
 // the pool's path: the gate/up rows, the second activation quantization, the down rows (what the engine's expert

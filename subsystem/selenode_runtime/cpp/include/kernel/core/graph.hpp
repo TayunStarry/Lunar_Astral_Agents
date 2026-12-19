@@ -40,7 +40,7 @@
 
 #include <cuda_runtime.h>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The two attention families.  `docs/semantics.md`: 36 GDN layers and 12 QSA, at indices 3, 7, ... 47.
 enum class LayerType : int { GDN = 0, QSA = 1 };
@@ -114,4 +114,4 @@ private:
     size_t captures_ = 0;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

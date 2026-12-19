@@ -45,7 +45,7 @@
 #include <unistd.h>
 #endif
 
-namespace ng = strata::ngram;
+namespace ng = selenode::kernel::ngram;
 
 namespace {
 

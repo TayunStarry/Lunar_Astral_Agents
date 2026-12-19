@@ -28,7 +28,7 @@
 #include "kernel/kernels/cpu/native_expert.hpp"
 #include "kernel/kernels/cpu/pool_quant.hpp"
 
-namespace kc = strata::kernels::cpu;
+namespace kc = selenode::kernel::kernels::cpu;
 
 namespace {
 constexpr int kH = 2048, kFF = 512;   // whole blocks of every format (256-value super-blocks, 64-value Q2_0 / NVFP4 blocks)

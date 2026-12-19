@@ -1,21 +1,21 @@
 #pragma once
-// The resident RAM copy of the experts: how STRATA_RESIDENT_PIN is read, the mode the automatic RAM copy takes when the
+// The resident RAM copy of the experts: how SNK_RESIDENT_PIN is read, the mode the automatic RAM copy takes when the
 // expert arena does not fit, and the line printed when a RAM budget is cut to the available memory.  Header-only, no GPU.
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
-/// STRATA_RESIDENT_PIN: "0" keeps the RAM copy pageable (ordinary memory, not locked); unset or any other value keeps it
+/// SNK_RESIDENT_PIN: "0" keeps the RAM copy pageable (ordinary memory, not locked); unset or any other value keeps it
 /// page-locked, the default.  One reading for --resident-experts, --resident-budget-gib and the automatic RAM copy.
 inline bool resident_pin_from_env(const char* value) {
     return !(value != nullptr && std::strcmp(value, "0") == 0);
 }
 
 /// The automatic RAM copy (the engine's own fallback when the expert arena does not fit RAM): the --resident-experts form
-/// with a budget (the hottest experts in RAM, the rest read from the files), page-locked unless STRATA_RESIDENT_PIN=0,
+/// with a budget (the hottest experts in RAM, the rest read from the files), page-locked unless SNK_RESIDENT_PIN=0,
 /// read the same way as for the flags.  `pin_env`: the variable's value, nullptr when unset.
 struct AutoRamCopyMode { bool resident_cpu_experts; bool pin; bool soft; };
 inline AutoRamCopyMode auto_ram_copy_mode(const char* pin_env) {
@@ -62,4 +62,4 @@ inline std::string resident_clamp_line(ResidentBudgetFrom from, uint64_t budget,
     return line;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

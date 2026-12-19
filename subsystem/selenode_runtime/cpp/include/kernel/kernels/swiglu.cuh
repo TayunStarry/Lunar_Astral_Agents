@@ -21,7 +21,7 @@
 
 #include <cuda_runtime.h>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// `out = (float)((double)g / (1.0 + exp(-(double)g))) * u` - `shared_expert.cu`'s `swiglu_kernel`.
 __device__ __forceinline__ float swilu_legacy(float g, float u) {
@@ -39,4 +39,4 @@ __device__ __forceinline__ float swilu_native(float g, float u) {
     return __fdividef(g, 1.0f + __expf(-g)) * u;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

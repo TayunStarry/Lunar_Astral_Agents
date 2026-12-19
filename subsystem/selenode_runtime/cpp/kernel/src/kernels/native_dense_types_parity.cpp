@@ -28,7 +28,7 @@
 #include <string>
 #include <vector>
 
-namespace K = strata::kernels;
+namespace K = selenode::kernel::kernels;
 
 namespace {
 int g_fail = 0;

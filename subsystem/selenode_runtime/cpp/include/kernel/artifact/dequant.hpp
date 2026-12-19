@@ -6,11 +6,11 @@
 // be fused into a following add or subtract (keep the translation unit's -ffp-contract setting as it is;
 // the clang pragma below only makes that explicit where the compiler honours it).
 //
-#ifndef STRATA_ARTIFACT_DEQUANT_HPP
-#define STRATA_ARTIFACT_DEQUANT_HPP
+#ifndef SNK_ARTIFACT_DEQUANT_HPP
+#define SNK_ARTIFACT_DEQUANT_HPP
 
-#ifndef STRATA_GGUF_MAIN_DISABLED
-#define STRATA_GGUF_MAIN_DISABLED
+#ifndef SNK_GGUF_MAIN_DISABLED
+#define SNK_GGUF_MAIN_DISABLED
 #endif
 #include "kernel/artifact/gguf_reader.hpp"
 
@@ -25,7 +25,7 @@
 #pragma STDC FP_CONTRACT OFF
 #endif
 
-namespace strata {
+namespace selenode::kernel {
 
 // ---- scalar conversions ---------------------------------------------------------------------------------
 
@@ -272,6 +272,6 @@ inline void dequantize_bf16(const uint8_t* p, float* out, int n) {
     for (int i = 0; i < n; ++i) out[i] = bf16_to_fp32(read_u16(p + 2 * (size_t)i));
 }
 
-}  // namespace strata
+}  // namespace selenode::kernel
 
 #endif

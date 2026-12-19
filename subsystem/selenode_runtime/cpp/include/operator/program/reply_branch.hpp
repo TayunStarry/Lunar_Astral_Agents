@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 // --serve: is the live conversation's tail past `resume` only the reply this prompt replaces?
 //
@@ -42,4 +42,4 @@ bool live_tail_is_replaced_reply(const std::vector<LiveTok>& live, const std::ve
     return true;
 }
 
-} // namespace strata::program
+} // namespace selenode::kernel::program

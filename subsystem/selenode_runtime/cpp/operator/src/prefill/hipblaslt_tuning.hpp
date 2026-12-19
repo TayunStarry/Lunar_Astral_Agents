@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::prefill::hipblaslt {
+namespace selenode::kernel::prefill::hipblaslt {
 
 enum class InputType : uint8_t { f16, bf16 };
 
@@ -47,11 +47,11 @@ public:
                 int version = 0;
                 std::string extra;
                 if (!(row >> magic >> arch >> version) || (row >> extra) ||
-                    (magic != "STRATA_HIPBLASLT_TUNING_V1" && magic != "STRATA_HIPBLASLT_TUNING_V2")) {
+                    (magic != "SNK_HIPBLASLT_TUNING_V1" && magic != "SNK_HIPBLASLT_TUNING_V2")) {
                     err = "invalid tuning header at line " + std::to_string(line_number);
                     return false;
                 }
-                format_v = (magic == "STRATA_HIPBLASLT_TUNING_V2") ? 2 : 1;
+                format_v = (magic == "SNK_HIPBLASLT_TUNING_V2") ? 2 : 1;
                 // A table's solution IDs are scoped to its architecture FAMILY:
                 // gfx1200/gfx1201 (RDNA4), gfx1100/gfx1101/gfx1102 (RDNA3), and gfx1150..gfx1153 (RDNA3.5).
                 // V1 numeric solution IDs require an exact hipBLASLt version match; V2 carries getAlgoName()
@@ -190,4 +190,4 @@ inline bool hipblaslt_prelaunch_error(int status) {
     return status == 1 || status == 2 || status == 3 || status == 4 || status == 8 || status == 10;
 }
 
-}  // namespace strata::prefill::hipblaslt
+}  // namespace selenode::kernel::prefill::hipblaslt

@@ -17,7 +17,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 inline constexpr int KV_Q8_GROUP = 64;
 
@@ -28,7 +28,7 @@ inline uint64_t kv_q8_bytes_per_cell(const QsaShapes& s) {
 
 /// Append the cell at step[kStepPos] (graph-capturable: position and page come from device memory). With a host
 /// copy (KV streaming, `kv_stream.hpp`) the cell is written there too, and to VRAM only if its block is resident.
-/// S26 STRATA_LFUSE: n_tok kv_append_q8_step calls (token j: step + j * step_stride, kcur / vcur + j * cur_stride)
+/// S26 SNK_LFUSE: n_tok kv_append_q8_step calls (token j: step + j * step_stride, kcur / vcur + j * cur_stride)
 /// in one launch, bitwise the same stores (the tokens' cells are distinct).
 void kv_append_q8_steps(int8_t* k_q, int8_t* v_q, uint16_t* k_scale, uint16_t* v_scale, const int32_t* page_table,
                         const int32_t* step, int step_stride, const float* kcur, const float* vcur, int cur_stride,
@@ -43,4 +43,4 @@ void kv_gather_q8_step(const int8_t* k_q, const int8_t* v_q, const uint16_t* k_s
                        const int32_t* page_table, const int32_t* ids, const int32_t* step, int64_t max_ids,
                        const QsaShapes& s, uint16_t* k_scratch, uint16_t* v_scratch, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

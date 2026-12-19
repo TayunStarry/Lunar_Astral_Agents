@@ -3,13 +3,13 @@
 //
 // src/kernels/cuda/rdna_mmvq.cu - RDNA3/RDNA3.5 (gfx1100..gfx1151) Wave32 multi-column decode GEMV & T=8..16 WMMA verify:
 //   - rdna_q6k_kernel<NC>: Q6_K x q8_1 decode GEMV (one Wave32 per row, DPP reduction, NC=1..8, sliced for 9..16)
-//   - rdna_kq_kernel<FMT, NC>: Q4_K (12), Q5_K (13), IQ4_XS (23), IQ3_S (21) using strata-quant-common.h iq3s_grid
+//   - rdna_kq_kernel<FMT, NC>: Q4_K (12), Q5_K (13), IQ4_XS (23), IQ3_S (21) using snk-quant-common.h iq3s_grid
 //   - rdna_q80_wmma_t8_kernel: T=8..16 Q8_0 x q8_1 direct Wave32 INT8 WMMA (__builtin_amdgcn_wmma_i32_16x16x16_iu8_w32)
-// Enabled via STRATA_RDNA_Q6K=1 or STRATA_HIP_FAST_DEC=1 on gfx1100..gfx1151 (zero rocWMMA dependency).
+// Enabled via SNK_RDNA_Q6K=1 or SNK_HIP_FAST_DEC=1 on gfx1100..gfx1151 (zero rocWMMA dependency).
 #include "kernel/kernels/gfx_arch.hpp"
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
 #include <cuda_fp16.h>
 #include <cuda_runtime.h>
@@ -17,12 +17,12 @@
 #include <cstdio>
 #include <cstdlib>
 
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 #include "kernel/kernels/hip_unsloth_wmma.hpp"
 #include "kernel/kernels/hip_unsloth_dp4a.hpp"
 #endif
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 bool rdna_q6k_enabled();
 bool rdna_q6k_mmvq(const void* w, const void* xq, float* y, int n_in, int n_out, int ncols, void* stream);
@@ -33,7 +33,7 @@ bool rdna_kq_mmvq2(int type, const void* w, const void* xq, float* y, int n_in, 
                    const void* w2, float* y2, int n_out2);
 bool rdna_q80_wmma_mmvq(const void* w, const void* xq, float* y, int n_in, int n_out, int ncols, void* stream);
 
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 namespace {
 
 struct Q81 {
@@ -50,13 +50,13 @@ constexpr int QK = 256;
 constexpr int BB_Q6K = 210;
 
 __device__ __forceinline__ float wsum32(float v) {
-#define STRATA_DPP6(val, c) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(val), c, 0xf, 0xf, false))
-    v += STRATA_DPP6(v, 0x161);
-    v += STRATA_DPP6(v, 0x162);
-    v += STRATA_DPP6(v, 0x164);
-    v += STRATA_DPP6(v, 0x168);
+#define SNK_DPP6(val, c) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(val), c, 0xf, 0xf, false))
+    v += SNK_DPP6(v, 0x161);
+    v += SNK_DPP6(v, 0x162);
+    v += SNK_DPP6(v, 0x164);
+    v += SNK_DPP6(v, 0x168);
     v += __int_as_float(__builtin_amdgcn_permlanex16(0, __float_as_int(v), 0x76543210, 0xfedcba98, false, false));
-#undef STRATA_DPP6
+#undef SNK_DPP6
     return v;
 }
 
@@ -267,9 +267,9 @@ void kq_launch_slice(const uint8_t* wb, const Q81* x, float* y, int n_in, int n_
 // ---- T=8..16 Wave32 INT8 WMMA target-verify GEMM for Q8_0 x Q8_1 (direct __builtin_amdgcn_wmma_i32_16x16x16_iu8_w32) ----
 #if defined(__gfx1100__) || defined(__gfx1101__) || defined(__gfx1102__) || defined(__gfx1103__) || \
     defined(__gfx1150__) || defined(__gfx1151__)
-#define STRATA_RDNA_WMMA_I8 1
+#define SNK_RDNA_WMMA_I8 1
 #else
-#define STRATA_RDNA_WMMA_I8 0
+#define SNK_RDNA_WMMA_I8 0
 #endif
 
 using v4i = __attribute__((__vector_size__(4 * sizeof(int)))) int;
@@ -279,7 +279,7 @@ using v8i = __attribute__((__vector_size__(8 * sizeof(int)))) int;
 // Each K step processes one 32-element Q8_0/Q8_1 block via two 16x16x16 INT8 WMMA ops, scaling per-block in FP32.
 __global__ void __launch_bounds__(128) rdna_q80_wmma_t8_kernel(const Q80* __restrict__ w, const Q81* __restrict__ x,
                                                                float* __restrict__ y, int n_in, int n_out, int ncols) {
-#if STRATA_RDNA_WMMA_I8
+#if SNK_RDNA_WMMA_I8
     const int tid = threadIdx.x;
     const int wv = tid >> 5;
     const int lane = tid & 31;
@@ -376,8 +376,8 @@ bool arch_is_gfx11_wmma() {
 
 bool rdna_q6k_enabled() {
     static const int env = [] {
-        if (const char* v = std::getenv("STRATA_RDNA_Q6K")) return v[0] == '1' ? 1 : 0;
-        if (const char* f = std::getenv("STRATA_HIP_FAST_DEC")) return f[0] == '1' ? 2 : 0;
+        if (const char* v = std::getenv("SNK_RDNA_Q6K")) return v[0] == '1' ? 1 : 0;
+        if (const char* f = std::getenv("SNK_HIP_FAST_DEC")) return f[0] == '1' ? 2 : 0;
         return 0;
     }();
     if (env == 0) return false;
@@ -404,11 +404,11 @@ bool rdna_kq_mmvq2(int type, const void* w, const void* xq, float* y, int n_in, 
         float* y2c = y2 ? (y2 + (size_t) c0 * n_out2) : nullptr;
         switch (type) {
             case 12:
-                if (ncols < 4 && std::getenv("STRATA_RDNA_KQ_ALL") == nullptr) return false;
+                if (ncols < 4 && std::getenv("SNK_RDNA_KQ_ALL") == nullptr) return false;
                 kq_launch_slice<12>(wb, xc, yc, n_in, n_out, nc, s, w2, y2c, n_out2);
                 break;
             case 13:
-                if (ncols < 4 && std::getenv("STRATA_RDNA_KQ_ALL") == nullptr) return false;
+                if (ncols < 4 && std::getenv("SNK_RDNA_KQ_ALL") == nullptr) return false;
                 kq_launch_slice<13>(wb, xc, yc, n_in, n_out, nc, s, w2, y2c, n_out2);
                 break;
             case 23:
@@ -420,7 +420,7 @@ bool rdna_kq_mmvq2(int type, const void* w, const void* xq, float* y, int n_in, 
             case 8:
             case 18:
                 if (w2 != nullptr) return false;
-                if (!strata::kernels::hip_unsloth::hip_unsloth_dp4a_mmvq(type, wb, xc, yc, n_in, n_out, nc, 1.0f, s)) {
+                if (!selenode::kernel::kernels::hip_unsloth::hip_unsloth_dp4a_mmvq(type, wb, xc, yc, n_in, n_out, nc, 1.0f, s)) {
                     return false;
                 }
                 break;
@@ -467,13 +467,13 @@ bool rdna_q6k_mmvq2(const void* w, const void* xq, float* y, int n_in, int n_out
 bool rdna_q80_wmma_mmvq(const void* w, const void* xq, float* y, int n_in, int n_out, int ncols, void* stream) {
     if (!rdna_q6k_enabled()) return false;
     static const bool wmma_dec_off = [] {
-        const char* v = std::getenv("STRATA_RDNA_Q80_WMMA");
+        const char* v = std::getenv("SNK_RDNA_Q80_WMMA");
         return v != nullptr && v[0] == '0';
     }();
     if (wmma_dec_off) return false;
     if (ncols < 8 || ncols > 16 || (n_in % 32) != 0 || n_out < 64) return false;
     if (!arch_is_gfx11_wmma()) {
-        return strata::kernels::hip_unsloth::hip_unsloth_wmma_q80_mmvq(w, xq, y, n_in, n_out, ncols, stream);
+        return selenode::kernel::kernels::hip_unsloth::hip_unsloth_wmma_q80_mmvq(w, xq, y, n_in, n_out, ncols, stream);
     }
     const unsigned blocks = (unsigned) ((n_out + 63) / 64);
     rdna_q80_wmma_t8_kernel<<<blocks, 128, 0, (cudaStream_t) stream>>>(
@@ -492,4 +492,4 @@ bool rdna_q80_wmma_mmvq(const void*, const void*, float*, int, int, int, void*) 
 
 #endif
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

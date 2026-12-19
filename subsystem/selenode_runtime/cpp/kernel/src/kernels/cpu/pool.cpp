@@ -13,7 +13,7 @@
 #include <chrono>
 #include "kernel/platform/cpu_relax.hpp"
 #if defined(_MSC_VER)
-#include <intrin.h>   // __cpuidex, __rdtsc (STRATA_POOL_UMWAIT)
+#include <intrin.h>   // __cpuidex, __rdtsc (SNK_POOL_UMWAIT)
 #endif
 
 #include <cstdio>
@@ -42,7 +42,7 @@
 #include "pool_affinity_linux.hpp"
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 namespace {
 #if defined(__linux__) && defined(__GLIBC__)
@@ -70,23 +70,23 @@ void dump_thread_stacks(std::vector<std::thread>& threads) {
 #else
 void dump_thread_stacks(std::vector<std::thread>&) {}
 #endif
-// STRATA_POOL_UMWAIT=<TSC cycles> (experimental, x86 WAITPKG only): a parked worker waits with UMONITOR/UMWAIT on the
+// SNK_POOL_UMWAIT=<TSC cycles> (experimental, x86 WAITPKG only): a parked worker waits with UMONITOR/UMWAIT on the
 // epoch's cache line instead of spinning on _mm_pause.  It wakes when the host publishes (a write to that line) or
 // after the cycles, in the light C0.1 state; on a laptop the CPU then gives back the power the spin took, which the
-// GPU's share of the budget gets.  0 or unset (or no WAITPKG): the spin, unchanged.  STRATA_POOL_UMWAIT_C02=1: the
+// GPU's share of the budget gets.  0 or unset (or no WAITPKG): the spin, unchanged.  SNK_POOL_UMWAIT_C02=1: the
 // deeper C0.2 state (slower wake).  MSVC x64 only for now (the intrinsics need no target flag there); other builds spin.
 uint64_t umwait_cycles() {
     static const uint64_t c = [] {
-        const char* e = std::getenv("STRATA_POOL_UMWAIT");
+        const char* e = std::getenv("SNK_POOL_UMWAIT");
         if (e == nullptr || std::atoll(e) <= 0) return (uint64_t) 0;
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)   // MSVC proper: clang-cl (the Windows HIP build) has no WAITPKG intrinsics by default
         int r[4] = {0, 0, 0, 0};
         __cpuidex(r, 7, 0);
         if (((r[2] >> 5) & 1) == 0) {
-            std::fprintf(stderr, "strata: STRATA_POOL_UMWAIT: this CPU has no WAITPKG, the workers spin\n");
+            std::fprintf(stderr, "strata: SNK_POOL_UMWAIT: this CPU has no WAITPKG, the workers spin\n");
             return (uint64_t) 0;
         }
-        std::fprintf(stderr, "strata: STRATA_POOL_UMWAIT: parked workers wait with UMWAIT (%lld cycles)\n", std::atoll(e));
+        std::fprintf(stderr, "strata: SNK_POOL_UMWAIT: parked workers wait with UMWAIT (%lld cycles)\n", std::atoll(e));
         return (uint64_t) std::atoll(e);
 #else
         return (uint64_t) 0;
@@ -95,13 +95,13 @@ uint64_t umwait_cycles() {
     return c;
 }
 unsigned umwait_state() {
-    static const unsigned s = [] { const char* e = std::getenv("STRATA_POOL_UMWAIT_C02"); return e && *e == '1' ? 0u : 1u; }();
+    static const unsigned s = [] { const char* e = std::getenv("SNK_POOL_UMWAIT_C02"); return e && *e == '1' ? 0u : 1u; }();
     return s;   // 1 = C0.1 (light), 0 = C0.2
 }
-// STRATA_POOL_UMWAIT_ESC=<TSC cycles> (experimental): an escalating wait - C0.1 for the first cycles of a park, C0.2 after
+// SNK_POOL_UMWAIT_ESC=<TSC cycles> (experimental): an escalating wait - C0.1 for the first cycles of a park, C0.2 after
 // (a wait that has lasted that long is a GPU phase, a draft or a prompt read, where a slower wake costs little).
 uint64_t umwait_escalate() {
-    static const uint64_t c = [] { const char* e = std::getenv("STRATA_POOL_UMWAIT_ESC"); return e ? (uint64_t) (std::max)(0LL, std::atoll(e)) : (uint64_t) 0; }();
+    static const uint64_t c = [] { const char* e = std::getenv("SNK_POOL_UMWAIT_ESC"); return e ? (uint64_t) (std::max)(0LL, std::atoll(e)) : (uint64_t) 0; }();
     return c;
 }
 
@@ -668,10 +668,10 @@ bool pin_this_thread(int core, [[maybe_unused]] int worker = -1) {
 }
 
 #if defined(__linux__)
-// Where the NUMA topology is read from: /sys. STRATA_TEST_SYSFS_ROOT=<dir> reads <dir>/devices/system/{node,cpu} instead,
+// Where the NUMA topology is read from: /sys. SNK_TEST_SYSFS_ROOT=<dir> reads <dir>/devices/system/{node,cpu} instead,
 // so a test can give the pool a made-up two-node machine (pool_tasks_test); nobody sets it for real.
 std::string sysfs_root() {
-    const char* e = std::getenv("STRATA_TEST_SYSFS_ROOT");
+    const char* e = std::getenv("SNK_TEST_SYSFS_ROOT");
     return e != nullptr && *e != '\0' ? std::string(e) : std::string("/sys");
 }
 
@@ -702,23 +702,23 @@ int numa_node_count() {
 }
 
 // The real-node split for threads on `thread_core` (numa_pool.hpp).  On Linux it runs whenever >=2 nodes exist;
-// on Windows (#6523/#6554) it runs across processor groups when STRATA_NUMA_ARENA=1 or explicit STRATA_NUMA_SPLIT=1.
+// on Windows (#6523/#6554) it runs across processor groups when SNK_NUMA_ARENA=1 or explicit SNK_NUMA_SPLIT=1.
 NumaSplitDecision decide_real_numa_split([[maybe_unused]] const std::vector<int>& thread_core, [[maybe_unused]] int n_workers,
                                          [[maybe_unused]] bool pinned) {
 #if defined(__linux__)
     // the expert source's own reading of it (expert_source.cpp): exactly "1"
-    const char* rotate = std::getenv("STRATA_EXCHANGE_ROTATE");
+    const char* rotate = std::getenv("SNK_EXCHANGE_ROTATE");
     return decide_numa_split(thread_core, n_workers, pinned, rotate != nullptr && std::strcmp(rotate, "1") == 0, cpu_numa_node);
 #elif defined(_WIN32)
-    const char* arena = std::getenv("STRATA_NUMA_ARENA");
-    const char* split = std::getenv("STRATA_NUMA_SPLIT");
+    const char* arena = std::getenv("SNK_NUMA_ARENA");
+    const char* split = std::getenv("SNK_NUMA_SPLIT");
     const bool win_numa_opt = (arena != nullptr && arena[0] == '1') || (split != nullptr && std::strcmp(split, "1") == 0);
     if (!win_numa_opt) {
         NumaSplitDecision d;
-        d.why = "on Windows, set STRATA_NUMA_ARENA=1 (or STRATA_NUMA_SPLIT=1) to enable multi-node pool split";
+        d.why = "on Windows, set SNK_NUMA_ARENA=1 (or SNK_NUMA_SPLIT=1) to enable multi-node pool split";
         return d;
     }
-    const char* rotate = std::getenv("STRATA_EXCHANGE_ROTATE");
+    const char* rotate = std::getenv("SNK_EXCHANGE_ROTATE");
     return decide_numa_split(thread_core, n_workers, pinned, rotate != nullptr && std::strcmp(rotate, "1") == 0, cpu_numa_node_win);
 #else
     NumaSplitDecision d;
@@ -784,9 +784,9 @@ int64_t now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
 }
-// STRATA_DIAG_POOL=1: time the parts of run_split_multi_native (measuring build only)
+// SNK_DIAG_POOL=1: time the parts of run_split_multi_native (measuring build only)
 bool diag_pool_on() {
-    static const bool on = [] { const char* v = std::getenv("STRATA_DIAG_POOL"); return v != nullptr && v[0] == '1'; }();
+    static const bool on = [] { const char* v = std::getenv("SNK_DIAG_POOL"); return v != nullptr && v[0] == '1'; }();
     return on;
 }
 // CBA: one plain global, written by the constructor and destructor of the pool that owns it; fine while pools are
@@ -869,17 +869,17 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
     if (tasks < 0 || tasks > kMaxTasks) throw std::invalid_argument("expert pool tasks must be in 0..4096");
     pinned_ = pin;
     layout_ = logical_cpu_layout();   // now, before anything pins the caller (Linux reads the calling thread's allowed CPUs)
-    if (const char* e = std::getenv("STRATA_POOL_SPIN_US"))   // a test knob; see kSpinBeforeSleep
+    if (const char* e = std::getenv("SNK_POOL_SPIN_US"))   // a test knob; see kSpinBeforeSleep
         spin_before_sleep_ = std::chrono::microseconds((std::max)(0, std::atoi(e)));
-    // STRATA_NUMA_SPLIT, read here for the worker count (the split itself is decided below, once the count is known).
-    // 0.2.2: with 2 or more NUMA nodes and neither variable set the split is tried by itself, and STRATA_NUMA_POOL=0 turns that
+    // SNK_NUMA_SPLIT, read here for the worker count (the split itself is decided below, once the count is known).
+    // 0.2.2: with 2 or more NUMA nodes and neither variable set the split is tried by itself, and SNK_NUMA_POOL=0 turns that
     // off (numa_pool.hpp).  One node: pick_numa_pool says Unchanged and nothing below differs from the pool before the split.
-    const char* env = std::getenv("STRATA_NUMA_SPLIT");
+    const char* env = std::getenv("SNK_NUMA_SPLIT");
     const int numa_nodes = numa_node_count();
-    const NumaPoolPick pool_pick = pick_numa_pool(std::getenv("STRATA_NUMA_POOL"), env, numa_nodes);
+    const NumaPoolPick pool_pick = pick_numa_pool(std::getenv("SNK_NUMA_POOL"), env, numa_nodes);
     if (!pool_pick.log.empty()) std::fprintf(stderr, "%s\n", pool_pick.log.c_str());
     if (pool_pick.choice == NumaPoolChoice::Off) env = nullptr;
-    bool auto_pool = pool_pick.choice == NumaPoolChoice::Auto;   // the split without STRATA_NUMA_SPLIT: only if it can run
+    bool auto_pool = pool_pick.choice == NumaPoolChoice::Auto;   // the split without SNK_NUMA_SPLIT: only if it can run
     bool env_off = !auto_pool && (env == nullptr || *env == '\0' || std::strcmp(env, "0") == 0);
     bool env_known = auto_pool || (!env_off && (std::strcmp(env, "1") == 0 || std::strcmp(env, "test") == 0));
     const PoolPlanInput plan_in = pool_plan_input(topo_);
@@ -981,17 +981,17 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
     for (int i = 0; i < n_; ++i) wack_[(size_t) i].store(0);
     hstate_ms_.store(now_ms());
     g_diag_pool.store(this);
-    strata::core::diag_pool_fn().store(&diag_active_pool);
+    selenode::kernel::core::diag_pool_fn().store(&diag_active_pool);
     split_.resize((size_t) kMaxSplit);
     split_multi_.resize((size_t) kMaxSplitMulti);
     dep_.reset(new DepExpert[(size_t) kMaxSplitMulti]);
-    // STRATA_POOL_DEP: ON unless "0" (0.1.63: bit-exact, window -2.9%; =0 is the way back to the two-phase batch)
-    dep_on_ = [] { const char* v = std::getenv("STRATA_POOL_DEP"); return v == nullptr || v[0] != '0'; }();
-    // STRATA_NUMA_SPLIT: decided here, before any worker starts (a worker counts into its slice's `parked` from its
+    // SNK_POOL_DEP: ON unless "0" (0.1.63: bit-exact, window -2.9%; =0 is the way back to the two-phase batch)
+    dep_on_ = [] { const char* v = std::getenv("SNK_POOL_DEP"); return v == nullptr || v[0] != '0'; }();
+    // SNK_NUMA_SPLIT: decided here, before any worker starts (a worker counts into its slice's `parked` from its
     // first instruction), and never revised.  Unset: the plan stays empty and nothing below runs.
     NumaSplitPlan plan;
     if (!env_off && !env_known) {
-        plan.why = std::string("unknown STRATA_NUMA_SPLIT value '") + env + "' (use 1 or test)";
+        plan.why = std::string("unknown SNK_NUMA_SPLIT value '") + env + "' (use 1 or test)";
         std::fprintf(stderr, "strata cpu pool: NUMA split off: %s\n", plan.why.c_str());
     } else if (env_known) {
         plan.test = !auto_pool && std::strcmp(env, "test") == 0;
@@ -1032,7 +1032,7 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
             for (int k : slice) ++slice_threads_[(size_t) k];
             if (auto_pool)
                 std::fprintf(stderr, "strata cpu pool: NUMA pool on: %d NUMA nodes found, one slice of the pool per node "
-                                     "(STRATA_NUMA_POOL=0 turns it off)\n", numa_nodes);
+                                     "(SNK_NUMA_POOL=0 turns it off)\n", numa_nodes);
             if (plan.test)
                 std::fprintf(stderr, "strata cpu pool: NUMA split on (test, no real nodes): slice 0 = %d threads, "
                                      "slice 1 = %d threads\n", slice_threads_[0], slice_threads_[1]);
@@ -1045,7 +1045,7 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
     }
     if (n_workers > 0) {
         // recommend, never force: a count above what this CPU uses well runs as configured, with a plain warning
-        // (STRATA_NUMA_SPLIT on: workers on the other socket are the point, that case is not warned about)
+        // (SNK_NUMA_SPLIT on: workers on the other socket are the point, that case is not warned about)
         PoolPlanInput warn_in = plan_in;
         warn_in.span_packages = plan.on;
         static std::atomic<bool> warned{false};
@@ -1058,8 +1058,8 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
     for (int i = 0; i < n_; ++i) {
         const int core = pin ? (i < (int) topo_.worker_cores.size() ? topo_.worker_cores[(size_t) i] : -1) : -1;
         threads_.emplace_back([this, i, core] {
-            strata::platform::name_this_thread("strata-pool", i);
-            strata::aux_cpus::note_owned_thread();   // --aux-cpus never moves a worker
+            selenode::kernel::platform::name_this_thread("strata-pool", i);
+            selenode::kernel::aux_cpus::note_owned_thread();   // --aux-cpus never moves a worker
             // a failed pin only costs locality under the split: the worker keeps the slice it was given
             if (!pin_this_thread(core, i) && core >= 0 && numa_n_ > 0)
                 std::fprintf(stderr, "strata cpu pool: NUMA split: worker %d not pinned to CPU %d, its slice's rows may "
@@ -1154,7 +1154,7 @@ void ExpertPool::worker(int id) {
         while (epoch_.load(std::memory_order_acquire) == seen) {
             if (stop_.load(std::memory_order_relaxed)) return;
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)   // MSVC proper: clang-cl (the Windows HIP build) has no WAITPKG intrinsics by default
-            if (um != 0) {   // STRATA_POOL_UMWAIT: wake on the publish's write to epoch_, or after `um` cycles
+            if (um != 0) {   // SNK_POOL_UMWAIT: wake on the publish's write to epoch_, or after `um` cycles
                 _umonitor((void*) &epoch_);
                 if (epoch_.load(std::memory_order_acquire) != seen) break;
                 const uint64_t now = __rdtsc();
@@ -1164,7 +1164,7 @@ void ExpertPool::worker(int id) {
             } else
 #endif
             {
-                strata_cpu_pause();
+                snk_cpu_pause();
                 if ((++spins & 1023u) != 0) continue;
             }
             if (std::chrono::steady_clock::now() - parked_at < spin_before_sleep_) continue;
@@ -1305,7 +1305,7 @@ void ExpertPool::wait_parked(const char* what) {
     // late, and would then run the prefetch's all-workers barrier with the abort flag already cleared below (pool_tasks_test stalled 6 of 6 on a 13900K, always in prefetch_task).
     // So the host also waits until every worker has finished that batch; the abort flag keeps a late worker from doing the work of it.
     while (parked_count() != (uint32_t) n_ || (pf_inflight_ && !pf_acked())) {
-        strata_cpu_pause();
+        snk_cpu_pause();
         if ((++spins & 1023u) != 0) continue;
         const auto now = std::chrono::steady_clock::now();
         if (spins == 1024u) t0 = now;
@@ -1315,7 +1315,7 @@ void ExpertPool::wait_parked(const char* what) {
                          what, parked_count(), n_, numa_counters().c_str());
             dump_thread_stacks(threads_);   // where each pool thread is (Linux, glibc): the host thread is the one that prints this, its own place is the wait above
             diag(stderr);   // every worker's state (parked, sleeping, draining, or the job it runs), the host's, the batch counters and the mode: what a stall report needs (issue #29, #35)
-            strata::core::release_gpu_waits(stderr);   // #267: the GPU may be spinning on this layer's flag
+            selenode::kernel::core::release_gpu_waits(stderr);   // #267: the GPU may be spinning on this layer's flag
             std::fflush(stderr);
             std::abort();
         }
@@ -1334,7 +1334,7 @@ void ExpertPool::wait_done(int n) {
         else
             d = done_.load(std::memory_order_acquire);
         if (d >= (uint32_t) n) return;                                // `>=`: never a wait that an overshoot outlives
-        strata_cpu_pause();
+        snk_cpu_pause();
         if ((++spins & 1023u) != 0) continue;
         const auto now = std::chrono::steady_clock::now();
         if (spins == 1024u || d != seen) { t0 = now; seen = d; }     // progress restarts the clock
@@ -1344,7 +1344,7 @@ void ExpertPool::wait_done(int n) {
                          d, n, parked_count(), n_, numa_counters().c_str());
             dump_thread_stacks(threads_);
             diag(stderr);   // as above
-            strata::core::release_gpu_waits(stderr);   // #267
+            selenode::kernel::core::release_gpu_waits(stderr);   // #267
             std::fflush(stderr);
             std::abort();
         }
@@ -1407,7 +1407,7 @@ void ExpertPool::drain(int id, ExpertScratch& scratch, uint32_t epoch) {
     }
     const int s = numa_n_ == 0 ? 0 : id >= 0 ? wslice_[(size_t) id] : hslice_;
     for (;;) {
-        // STRATA_NUMA_SPLIT: a mode-5/6 batch lives on the slice heads, any other on `head_`; the epoch tag makes the
+        // SNK_NUMA_SPLIT: a mode-5/6 batch lives on the slice heads, any other on `head_`; the epoch tag makes the
         // other family's claim fail, so `mode_` is never read before a claim has succeeded (pool.hpp)
         int ci = numa_n_ > 0 ? claim_slice(epoch, s) : -1;
         const bool sliced = ci >= 0;
@@ -1432,7 +1432,7 @@ void ExpertPool::drain(int id, ExpertScratch& scratch, uint32_t epoch) {
         } else if (mode_ == 8) {
             range_fn_(range_ctx_, (int) i);
         } else if (mode_ == 7) {
-            dep_task((int) i);   // BW-G: the one-batch layer call (STRATA_POOL_DEP)
+            dep_task((int) i);   // BW-G: the one-batch layer call (SNK_POOL_DEP)
         } else if (mode_ >= 5) {
             // plan v0.3 P6: native layers, 5 = gate/up rows, 6 = down rows (the layer's own n_ff / n_embd: Flash-Next's
             // FF / H, or another family's smaller expert)
@@ -1513,14 +1513,14 @@ void ExpertPool::dep_task(int i) {
     const int j = i - ngu;
     const int e = j / dep_k_dn_, p = j % dep_k_dn_;
     DepExpert& d = dep_[(size_t) e];
-    while (d.gu_left.load(std::memory_order_acquire) > 0) strata_cpu_pause();   // this expert's gate/up tasks all claimed earlier: one of them is running
+    while (d.gu_left.load(std::memory_order_acquire) > 0) snk_cpu_pause();   // this expert's gate/up tasks all claimed earlier: one of them is running
     int expect = 0;
     SplitBufMulti& sb = split_multi_[(size_t) e];
     if (d.quant.compare_exchange_strong(expect, 1, std::memory_order_acquire)) {
         for (int t = 0; t < mjobs_[e].nt; ++t) native_quant_h(f, sb.ff[t], sb.hq[t]);
         d.quant.store(2, std::memory_order_release);
     } else {
-        while (d.quant.load(std::memory_order_acquire) != 2) strata_cpu_pause();
+        while (d.quant.load(std::memory_order_acquire) != 2) snk_cpu_pause();
     }
     const int h = (int) f.n_embd;
     const int r0 = (int) ((int64_t) h * p / dep_k_dn_), r1 = (int) ((int64_t) h * (p + 1) / dep_k_dn_);
@@ -1646,7 +1646,7 @@ void ExpertPool::run_split_multi_native(const NativeFmt& f, ExpertJobMulti* jobs
         nfmt_ = &f;
         narithmetic_ = arithmetic;
         if (dep_on_ && !static_slices_ && numa_n_ == 0 && n_ > 1 && !q2_native_kernels(f.gu_type) && !q2_native_kernels(f.d_type)) {
-            // BW-G (STRATA_POOL_DEP=1): the whole layer call as one batch, no barrier between the phases (DepExpert, pool.hpp)
+            // BW-G (SNK_POOL_DEP=1): the whole layer call as one batch, no barrier between the phases (DepExpert, pool.hpp)
             const int per_phase = phase_tasks((int64_t) nb * f.n_ff);
             dep_nb_ = nb;
             dep_k_gu_ = (std::max)(1, (std::min)((int) f.n_ff, (per_phase + nb - 1) / nb));
@@ -1725,7 +1725,7 @@ void ExpertPool::prefetch_task(int j) {
             const int nt = (std::min)(8, q.nt - t0);
             const uint16_t* rw = q.router + (size_t) e0 * (size_t) q.n_embd;
             const float* rx = pf_x_.data() + (size_t) t0 * (size_t) q.n_embd;
-#if defined(STRATA_NATIVE_EXPERTS)
+#if defined(SNK_NATIVE_EXPERTS)
             if (cpu_avx2_ok()) {
                 bf16_rows_dot_multi(rw, ne, q.n_embd, rx, nt, tmp.data());
             } else {
@@ -1771,7 +1771,7 @@ void ExpertPool::prefetch_task(int j) {
     pf_arrive_.fetch_add(1, std::memory_order_acq_rel);
     while (pf_arrive_.load(std::memory_order_acquire) < W) {
         if (stop()) return;
-        strata_cpu_pause();
+        snk_cpu_pause();
     }
     // 3. the same picks on every worker: votes (k - rank) of the tokens' top k, experts not in VRAM, the best `top`
     thread_local std::vector<int32_t> order;
@@ -1844,7 +1844,7 @@ void ExpertPool::run(ExpertJob* jobs, int n) {
 
     // ---- **THE HOST DRAINS TOO (R2.2), INSTEAD OF SPINNING ON `done_`.**
     //
-    // The loop below used to be `while (done_ != n) strata_cpu_pause();`.  The host is pinned to core 0 - the core
+    // The loop below used to be `while (done_ != n) snk_cpu_pause();`.  The host is pinned to core 0 - the core
     // `physical_cores(true)` deliberately keeps the five workers off - so for the whole drain that core was
     // idle while five cores did six cores' worth of work.  Measured before the change: 33.7 GB/s against
     // 5/6 x 44.14 = 36.8 for five workers and 44.14 for six.
@@ -1882,12 +1882,12 @@ void ExpertPool::run(ExpertJob* jobs, int n) {
     ms_repark_ += std::chrono::duration<double, std::milli>(t_d - t_c).count();
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu
 
 #if defined(_WIN32)
 // strata/platform/thread_name.hpp: the Windows half lives here, where <windows.h> is already included.  SetThreadDescription
 // (Windows 10 1607 and later) is looked up, not linked: older SDKs and toolchains lack the import.
-namespace strata::platform {
+namespace selenode::kernel::platform {
 void name_this_thread(const char* base, int index) {
     char name[64];
     if (index >= 0) std::snprintf(name, sizeof name, "%s-%d", base, index);
@@ -1901,5 +1901,5 @@ void name_this_thread(const char* base, int index) {
     wide[i] = L'\0';
     (void) fn(GetCurrentThread(), wide);
 }
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform
 #endif

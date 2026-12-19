@@ -10,7 +10,7 @@
 // row (kGroupMax + 1 ints, padded to 80 bytes) and the group count (one int).  The rows of the experts of one group are contiguous in the layer's row
 // order (the walk's `off` / `cnt` are laid out in id order and the group takes consecutive entries of `order`).
 //
-// Shared prompt code: no device work except the two kernel calls through strata::kernels (a Metal build links the stubs in metal/src/engine/stubs_i8.cpp).
+// Shared prompt code: no device work except the two kernel calls through selenode::kernel::kernels (a Metal build links the stubs in metal/src/engine/stubs_i8.cpp).
 #pragma once
 
 #include "kernel/kernels/iq_kernels.hpp"
@@ -20,7 +20,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace strata::prefill::i8grp {
+namespace selenode::kernel::prefill::i8grp {
 
 /// Experts per launch.  The prompt path's MMQ group has the same size (prefill.cpp checks both constants against each other).
 constexpr int kGroupMax = 16;
@@ -29,7 +29,7 @@ constexpr size_t kRecStart = 8 * (size_t) kGroupMax;   ///< the bounds, after th
 constexpr size_t kRecN = kRecStart + 80;               ///< the group count
 constexpr size_t kRecBytes = kRecN + 16;
 static_assert(4 * (size_t) (kGroupMax + 1) <= 80, "the bounds of a full group fit their 80 bytes");
-static_assert(kRecBytes <= strata::kernels::kI8PutRecordMax && kRecBytes % 4 == 0, "the record goes down as native_expert_i8_put_record's argument");
+static_assert(kRecBytes <= selenode::kernel::kernels::kI8PutRecordMax && kRecBytes % 4 == 0, "the record goes down as native_expert_i8_put_record's argument");
 
 /// The open group: experts [first, n) of the group are held and not launched yet.  `j0` is the position in the layer's `order` of the group's first
 /// expert (expert i of the group is order[j0 + i]).  A launch in the middle of a group (the walk skipped a ring entry) runs [first, n) as a group of its
@@ -59,7 +59,7 @@ struct Group {
 /// first row and row count of every expert id, `order` its experts in launch order.  `x_q8_1`: the layer's tokens as the kernels' activation image.
 /// False when the record cannot be made (no rows, a scratch too small for them, the upload failed); `rows` / `experts` report the group.
 template <class Upload>
-bool run(const strata::kernels::NativeExpertLayout& L, const Group& g, const int32_t* order, const int32_t* off, const int32_t* cnt, Upload&& upload,
+bool run(const selenode::kernel::kernels::NativeExpertLayout& L, const Group& g, const int32_t* order, const int32_t* off, const int32_t* cnt, Upload&& upload,
          uint8_t* rec_dev, const int32_t* ids_identity, const int32_t* src_dev, const void* x_q8_1, float* gu_scratch, int64_t gu_row_floats,
          float* dm, int64_t dm_row_floats, void* stream, int64_t* rows = nullptr, int* experts = nullptr, bool few = false, size_t gu_total_bytes = 0) {
     const size_t a = g.j0 + (size_t) g.first, b = g.j0 + (size_t) g.n;
@@ -82,17 +82,17 @@ bool run(const strata::kernels::NativeExpertLayout& L, const Group& g, const int
         // the few-rows route: the grouped kernels, whose scratch (gate, up, SwiGLU as FP32 and H as q8_1) is carved from the start of the layer's `gu_scratch`
         // (`gu_total_bytes` of it; the group launches one after the other on one stream, so each one has it to itself); `x_q8_1` is the q8_1 image of
         // quantize_q8_1_rows (FP16 scales), same record and same entry tables as the int8 call
-        if (nr <= 0 || strata::kernels::native_expert_scratch_bytes(nr, L.n_ff) > gu_total_bytes || !upload((const void*) rec_h, kRecBytes)) return false;
-        strata::kernels::native_expert_grouped(L, (const unsigned long long*) rec_dev, (const int32_t*) (rec_dev + kRecStart), (const int32_t*) (rec_dev + kRecN),
+        if (nr <= 0 || selenode::kernel::kernels::native_expert_scratch_bytes(nr, L.n_ff) > gu_total_bytes || !upload((const void*) rec_h, kRecBytes)) return false;
+        selenode::kernel::kernels::native_expert_grouped(L, (const unsigned long long*) rec_dev, (const int32_t*) (rec_dev + kRecStart), (const int32_t*) (rec_dev + kRecN),
                                                ids_identity, src_dev + r0, ne, nr, x_q8_1, (void*) gu_scratch, dm + r0 * dm_row_floats, stream);
         return true;
     }
-    if (nr <= 0 || strata::kernels::native_expert_i8_scratch_bytes(nr, ne, L.n_ff) > (size_t) nr * (size_t) gu_row_floats * sizeof(float) ||
+    if (nr <= 0 || selenode::kernel::kernels::native_expert_i8_scratch_bytes(nr, ne, L.n_ff) > (size_t) nr * (size_t) gu_row_floats * sizeof(float) ||
         !upload((const void*) rec_h, kRecBytes))
         return false;
-    strata::kernels::native_expert_i8(L, (const unsigned long long*) rec_dev, (const int32_t*) (rec_dev + kRecStart), (const int32_t*) (rec_dev + kRecN),
+    selenode::kernel::kernels::native_expert_i8(L, (const unsigned long long*) rec_dev, (const int32_t*) (rec_dev + kRecStart), (const int32_t*) (rec_dev + kRecN),
                                       ids_identity, src_dev + r0, ne, nr, x_q8_1, (void*) (gu_scratch + r0 * gu_row_floats), dm + r0 * dm_row_floats, stream);
     return true;
 }
 
-}  // namespace strata::prefill::i8grp
+}  // namespace selenode::kernel::prefill::i8grp

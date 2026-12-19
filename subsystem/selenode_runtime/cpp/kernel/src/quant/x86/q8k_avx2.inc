@@ -14,8 +14,8 @@ static inline int q8k_ctz32_avx2(unsigned int m) {
 #endif
 }
 
-void quantize_q8_K_avx2(const float* STRATA_RESTRICT x, void* STRATA_RESTRICT vy, int64_t k) {
-    block_q8_K* STRATA_RESTRICT y = (block_q8_K*) vy;
+void quantize_q8_K_avx2(const float* SNK_RESTRICT x, void* SNK_RESTRICT vy, int64_t k) {
+    block_q8_K* SNK_RESTRICT y = (block_q8_K*) vy;
     const int64_t nb = k / QK_K;
     const __m256 absm = _mm256_castsi256_ps(_mm256_set1_epi32(0x7fffffff));
     const __m256 magic = _mm256_set1_ps(12582912.f);

@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct QsaBatchArgs {
     bool has_stream = true;
@@ -38,4 +38,4 @@ inline std::string qsa_batch_problem(const QsaBatchArgs& a) {
     return {};
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

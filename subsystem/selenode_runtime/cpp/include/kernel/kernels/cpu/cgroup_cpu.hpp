@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 namespace cgroup_cpu_detail {
 
@@ -115,4 +115,4 @@ inline double cgroup_cpu_quota_at(const std::string& cgroup_root, const std::str
     return best;
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

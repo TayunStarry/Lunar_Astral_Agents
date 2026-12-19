@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 inline int64_t message_checkpoint_boundary(const std::vector<int64_t>& ids, int64_t resume,
         int64_t turn_at, int64_t turn_token, int64_t min_prefix = 8192, int64_t max_tail = 1024) {
@@ -17,4 +17,4 @@ inline int64_t message_checkpoint_boundary(const std::vector<int64_t>& ids, int6
     return -1;
 }
 
-} // namespace strata::program
+} // namespace selenode::kernel::program

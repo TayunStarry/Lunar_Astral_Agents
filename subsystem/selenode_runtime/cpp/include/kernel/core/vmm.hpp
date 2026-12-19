@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// A physical chunk: the driver's allocation handle (CUmemGenericAllocationHandle); 0 = none.
 using VmmChunk = unsigned long long;
@@ -75,4 +75,4 @@ template <class Take> bool VmmRange::map_range(int64_t lo, int64_t hi, Take take
     return run < 0 || commit_run(run, hi);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

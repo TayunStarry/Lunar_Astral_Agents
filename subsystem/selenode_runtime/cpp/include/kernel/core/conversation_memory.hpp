@@ -6,7 +6,7 @@
 #include <optional>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // The RAM a runtime allocation (parking a conversation, saving or restoring a session file) may still take.
 //
@@ -15,7 +15,7 @@ namespace strata::core {
 //   * the room under every memory limit of this process's cgroup and of each ancestor visible under
 //     /sys/fs/cgroup (cgroup v2: memory.max and memory.high, each minus usage; cgroup v1:
 //     memory.limit_in_bytes minus memory.usage_in_bytes);
-//   * the operator's own cap, when one is set (--memory-limit-mib / STRATA_MEMORY_LIMIT_MIB): that many MiB minus
+//   * the operator's own cap, when one is set (--memory-limit-mib / SNK_MEMORY_LIMIT_MIB): that many MiB minus
 //     what the container uses now - the top visible cgroup's memory.current, or MemTotal - MemAvailable when the
 //     cgroup files cannot be read.  For a container whose real limit sits on a parent cgroup it cannot see.
 //
@@ -23,7 +23,7 @@ namespace strata::core {
 // memory.high or the limit before it kills anything (cache_credit_from_stat below).  Under a limit below MemTotal (a
 // container) every clean page on the evictable file lists counts (active_file + inactive_file) except this process's
 // own resident file mappings (the PLE table, mapped model files, the libraries: the engine reads them, so planning their
-// RAM for something else would push them out); otherwise, and with STRATA_MEM_CREDIT_INACTIVE=1, only inactive_file
+// RAM for something else would push them out); otherwise, and with SNK_MEM_CREDIT_INACTIVE=1, only inactive_file
 // does, as before.  The lists are list state, not page types
 // (cgroup-v2 memory.stat): mlocked pages are on the unevictable list and shmem (the pinned complements, the KV pool)
 // is on the anon lists, so neither is ever credited.  A memory.stat that is missing or unparsable gives no credit (it
@@ -76,7 +76,7 @@ uint64_t zfs_arc_reclaimable_bytes(const std::string& path = "/proc/spl/kstat/zf
 struct CacheCredit { uint64_t inactive = 0; uint64_t lists = 0; };
 CacheCredit cache_credit_from_stat(const std::string& stat, uint64_t current, bool v1);
 
-/// STRATA_MEM_CREDIT_INACTIVE=1: the inactive-only credit everywhere (the way back for testing).
+/// SNK_MEM_CREDIT_INACTIVE=1: the inactive-only credit everywhere (the way back for testing).
 bool mem_credit_inactive_only(const char* env_value);
 
 /// The file bytes this process holds locked in RAM (the PLE table when its lock worked; 0 = none).  Locked pages are in
@@ -90,7 +90,7 @@ std::optional<uint64_t> own_evictable_mapped_bytes(const std::string& status_tex
 
 /// The credit a cgroup limit gets.  Under a limit below MemTotal (a container: /proc/meminfo is the host's) `lists` less
 /// this process's own evictable mappings (`own_mapped`; floor 0); when those cannot be told, `inactive`.  Otherwise
-/// (no MemTotal, a limit at or above it, or STRATA_MEM_CREDIT_INACTIVE=1) `inactive`, as before.
+/// (no MemTotal, a limit at or above it, or SNK_MEM_CREDIT_INACTIVE=1) `inactive`, as before.
 uint64_t cache_credit_for_limit(const CacheCredit& credit, uint64_t limit, std::optional<uint64_t> mem_total, bool inactive_only,
                                 std::optional<uint64_t> own_mapped);
 
@@ -99,7 +99,7 @@ uint64_t cache_credit_for_limit(const CacheCredit& credit, uint64_t limit, std::
 /// the same memory.stat arithmetic as above (`lists`: shmem and locked pages are never credited; that figure's `file`
 /// counter holds both, and an allocation up to it was OOM-killed with 3 GiB of shmem held) less that figure's own
 /// margin min(half the credit, limit / 64).  `applies` is false where the arena figure keeps its earlier rule (no
-/// MemTotal, a limit at or above it, STRATA_MEM_CREDIT_INACTIVE=1): the caller then uses
+/// MemTotal, a limit at or above it, SNK_MEM_CREDIT_INACTIVE=1): the caller then uses
 /// detail::cgroup_available_bytes as before.
 struct ArenaCgroupRoom { bool applies = false; uint64_t room = 0; uint64_t credit = 0; };
 ArenaCgroupRoom arena_cgroup_room(uint64_t limit, uint64_t current, const std::string& stat_text, std::optional<uint64_t> mem_total,
@@ -111,7 +111,7 @@ ArenaCgroupRoom arena_cgroup_room(uint64_t limit, uint64_t current, const std::s
 /// total_inactive_file + total_active_file less total_dirty and total_writeback, never more than the usage (shmem and mlocked
 /// pages are not on the file lists; v1 counts shmem under total_cache but keeps it on the anon lists), less the margin above
 /// (min(half the credit, limit / 64)).  A memory.stat without total_inactive_file gives no credit (the room is limit - usage).
-/// `inactive_only` (STRATA_MEM_CREDIT_INACTIVE=1) credits total_inactive_file alone.  `applies` is always true.
+/// `inactive_only` (SNK_MEM_CREDIT_INACTIVE=1) credits total_inactive_file alone.  `applies` is always true.
 ArenaCgroupRoom arena_cgroup_room_v1(uint64_t limit, uint64_t usage, const std::string& stat_text, bool inactive_only);
 /// The operator's cap in bytes for the container/cgroup this engine runs in (0 = none).  Set once at start.
 void set_memory_limit_bytes(uint64_t bytes);
@@ -194,4 +194,4 @@ EvictForRam evict_for_ram(Admit admit, Available available, Evict evict, size_t 
     return r;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

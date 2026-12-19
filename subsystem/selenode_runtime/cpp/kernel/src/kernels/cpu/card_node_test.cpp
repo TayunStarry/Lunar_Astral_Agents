@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -87,7 +87,7 @@ static void decisions() {
         auto in = pod();
         in.switch_off = true;
         const auto d = cpu::decide_card_node(in);
-        expect(!d.on && d.why == "STRATA_NUMA_CARD=0", "switch off: left as is");
+        expect(!d.on && d.why == "SNK_NUMA_CARD=0", "switch off: left as is");
     }
     // the card's node not known (sysfs -1 or unreadable)
     {

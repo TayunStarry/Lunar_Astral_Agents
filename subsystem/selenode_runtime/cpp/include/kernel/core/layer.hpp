@@ -49,7 +49,7 @@
 #include <cstdint>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Select pinned CUDA BF16/F32 projections for SSM gates, routing and the sparse indexer.
 /// Configure before session capture; captured graphs retain the selected implementation.
@@ -240,13 +240,13 @@ struct QsaState {
     /// The elastic K/V (qsa_set_kv_elastic): this state's pools are in a VMM range mapped only as far as the
     /// context needs - its index in layer.cpp's registry; -1: carved from the arena as before.
     int32_t kv_elastic = -1;
-    strata::kernels::KvHostPools host;
+    selenode::kernel::kernels::KvHostPools host;
     // The device aliases in `host` are not necessarily CPU addresses.  These
     // bounds identify the allocation from which those aliases were carved.
     uint8_t* host_cpu_base = nullptr;
     uint8_t* host_device_base = nullptr;
     size_t host_allocation_bytes = 0;
-    strata::kernels::KvStreamMap map;
+    selenode::kernel::kernels::KvStreamMap map;
     int64_t idx_pooled_rows = 0;     ///< rows of `idx_pooled` (a ring, which has no indexer, keeps 2)
 
     float* idx_tail = nullptr;       ///< (idx_block - 1, idx_dim): the raw tail of the block being filled
@@ -317,7 +317,7 @@ uint64_t qsa_kv_host_bytes();
 /// Plan v0.3 P7: store K/V as INT8 with FP16 scales per 64 values (half the VRAM of FP16). Set before sizing and
 /// initializing the session; default off until gate G-C accepts it.
 void qsa_set_kv_int8(bool enabled);
-/// INT8 K/V through the Hadamard rotation (off by default: STRATA_KV_ROT=1)
+/// INT8 K/V through the Hadamard rotation (off by default: SNK_KV_ROT=1)
 void qsa_set_kv_int8_rotate(bool enabled);
 bool qsa_kv_int8();
 /// PR #21: store K/V as Q4_0 after a Hadamard rotation (`--kv q4_0`): 576 B per cell, vs 1,056 in INT8.
@@ -328,13 +328,13 @@ void qsa_set_kv_hybrid(bool enabled);
 bool qsa_kv_hybrid();
 /// The state's KV format for the block-moving functions of kv_stream.hpp (kKvF16 / kKvInt8 / kKvQ4 / kKvHybrid).
 inline int qsa_kv_format(const QsaState& st) {
-    if (st.kv_hybrid) return strata::kernels::kKvHybrid;   // K8V4: its own three runs (kv_stream.cu)
-    return st.kv_q4 ? strata::kernels::kKvQ4 : st.kv_int8 ? strata::kernels::kKvInt8 : strata::kernels::kKvF16;
+    if (st.kv_hybrid) return selenode::kernel::kernels::kKvHybrid;   // K8V4: its own three runs (kv_stream.cu)
+    return st.kv_q4 ? selenode::kernel::kernels::kKvQ4 : st.kv_int8 ? selenode::kernel::kernels::kKvInt8 : selenode::kernel::kernels::kKvF16;
 }
 uint64_t qsa_state_init(const ModelGeometry& g, int64_t max_cells, void* base, QsaState& st,
                         const QsaState* share_rope = nullptr, int64_t ring_cells = 0);
 /// KV streaming: the pools a reader sees (the VRAM slots) and, when streamed, make the selection's blocks resident.
-strata::kernels::QsaAttnPools qsa_attn_pools(const QsaState& st);
+selenode::kernel::kernels::QsaAttnPools qsa_attn_pools(const QsaState& st);
 void qsa_kv_resolve(const QsaState& st, const ModelGeometry& g, const int32_t* ids, const int32_t* steps, int64_t n_q,
                     int64_t cap, void* stream);
 /// Zeroes the pools AND the indexer, so a fresh sequence matches the reference's own `zeros()`.  The KV pool
@@ -470,7 +470,7 @@ struct BlockBuffers {
     float* inject2 = nullptr;                 ///< hc
     float* gr_rs = nullptr;                   ///< hc: the fused read's per-stream 1/rms
     uint8_t* head_q8k = nullptr;              ///< `q8k_bytes(n_embd)`: the head's Q8_K activation image
-    strata::kernels::GrWorkspace gr;          ///< `gr_read`'s scratch
+    selenode::kernel::kernels::GrWorkspace gr;          ///< `gr_read`'s scratch
 
     /// THE HALF-LEVEL C1 ORACLE, and it is a HOST buffer of `(2 * n_embd + 2 * hc + n_head * head_dim)` floats
     /// PER LAYER: `[0, n_embd)` the attention half's `block_out`, `[n_embd, 2*n_embd)` the MoE half's, the two
@@ -564,8 +564,8 @@ bool lm_head_mix(const WeightTable& tables, const ModelGeometry& g, const BlockB
 struct PleRun {
     /// Null when the PLE is not wired (no table, or a pack without `blk.1.ple_*`).  Then `block_layer_pre`
     /// SKIPS the module entirely, which is what every measurement before this change did.
-    strata::kernels::PleTable* table = nullptr;
-    strata::kernels::PleWeights w;
+    selenode::kernel::kernels::PleTable* table = nullptr;
+    selenode::kernel::kernels::PleWeights w;
     /// The session's PLE state, by pointer so `block_layer_pre` needs no `SessionState`.
     const int32_t* token = nullptr;    ///< the token being decoded
     const int32_t* prev = nullptr;     ///< (2,) predecessors, OLDEST FIRST, `-1` where there is none
@@ -577,7 +577,7 @@ struct PleRun {
     /// Internal workspace plus a disjoint normalized export for the next history row.
     /// Allocate ple_run_scratch_bytes(), not merely the lower-level ple_block_scratch_bytes().
     float* scratch = nullptr;
-    strata::kernels::PleConsts consts;
+    selenode::kernel::kernels::PleConsts consts;
     bool ready() const {
         return table != nullptr && table->is_open() && hist != nullptr && emb_dev != nullptr &&
                emb_host != nullptr && scratch != nullptr && token != nullptr && prev != nullptr &&
@@ -651,4 +651,4 @@ bool block_layer_post(const WeightTable& tables, const ModelGeometry& g, int64_t
                       const MoEBuffers& mb, const BlockBuffers& bb, const float* parts, void* stream,
                       std::string& err);
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

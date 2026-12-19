@@ -8,7 +8,7 @@
 #include <cstring>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // Weight format codes as the inkling loaders use them: 101 = F32, 102 = BF16, 103 = F16.
 inline bool ink_dspark_wants_f32(const std::string& name, size_t rank, int wfmt) {
@@ -60,4 +60,4 @@ inline void ink_widen16_to_f32(const uint8_t* src, int wfmt, size_t n, uint8_t* 
     }
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

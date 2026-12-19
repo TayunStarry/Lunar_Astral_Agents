@@ -9,9 +9,9 @@
 #pragma once
 
 #define GGML_COMMON_DECL_CPP
-#include "kernel/quant/strata-quant-common.h"   // block_q4_K, block_q5_1, block_q8_0, block_q8_K, block_q8_1
+#include "kernel/quant/snk-quant-common.h"   // block_q4_K, block_q5_1, block_q8_0, block_q8_K, block_q8_1
 
-namespace strata::kernels::cpu::kqd {
+namespace selenode::kernel::kernels::cpu::kqd {
 
 /// x = one weight row of nb Q4_K blocks; act[t] (t < nt, 1 <= nt <= 8) = a row of nb Q8_K blocks; res[t] = dot of the row with token t.
 void q4k_dot(const block_q4_K* x, int nb, const void* const* act, int nt, float* res);
@@ -22,4 +22,4 @@ void q5_1_dot_nt(const block_q5_1* x, int nb, const void* const* act, int nt, fl
 /// x = one row of nb Q8_0 blocks; act[t] = a row of nb Q8_0 blocks; nt >= 1; res[0..nt).
 void q8_0_dot_nt(const block_q8_0* x, int nb, const void* const* act, int nt, float* res);
 
-}  // namespace strata::kernels::cpu::kqd
+}  // namespace selenode::kernel::kernels::cpu::kqd

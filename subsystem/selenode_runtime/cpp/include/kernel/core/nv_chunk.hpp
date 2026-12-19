@@ -16,10 +16,10 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
-/// STRATA_NV_CHUNK: unset -> 32768; "16" -> 16384; "0" -> 0 (no NVIDIA ceiling: the engine's 8192); anything else (also "1") -> 32768.
-/// `defaults026`: STRATA_DEFAULTS=026 gives back the 0.2.6 behaviour (8192).
+/// SNK_NV_CHUNK: unset -> 32768; "16" -> 16384; "0" -> 0 (no NVIDIA ceiling: the engine's 8192); anything else (also "1") -> 32768.
+/// `defaults026`: SNK_DEFAULTS=026 gives back the 0.2.6 behaviour (8192).
 inline int64_t nv_chunk_ceiling(const char* env, bool defaults026) noexcept {
     if (defaults026) return 0;
     if (env == nullptr) return 32768;
@@ -31,7 +31,7 @@ inline int64_t nv_chunk_ceiling(const char* env, bool defaults026) noexcept {
 /// #5199: VRAM-aware ceiling for bare `--prefill auto` on NVIDIA cards.
 /// On <= 16.5 GiB GPUs (8-16 GB consumer cards), raising bare auto to 16384/32768 lends ~3.5+ GB out of hot
 /// expert slots and duplicates those lent slots in host RAM, regressing decode by 12-18% and stressing 64 GB PCs.
-/// Keep bare auto at 8192 (return 0) on <= 16.5 GiB GPUs unless the operator explicitly sets STRATA_NV_CHUNK.
+/// Keep bare auto at 8192 (return 0) on <= 16.5 GiB GPUs unless the operator explicitly sets SNK_NV_CHUNK.
 inline int64_t nv_chunk_ceiling_for_vram(const char* env, bool defaults026, uint64_t min_vram_bytes) noexcept {
     if (defaults026) return 0;
     if (env == nullptr && min_vram_bytes > 0 && min_vram_bytes <= (16ull << 30) + (512ull << 20)) return 0;
@@ -45,4 +45,4 @@ inline bool nv_chunk_card_ok(int min_major, int min_minor) noexcept { return min
 /// The RAM guard steps the ceiling down when the extra loan does not fit: 32768 -> 16384 -> 8192.
 inline int64_t nv_chunk_step_down(int64_t ceiling) noexcept { return ceiling > 16384 ? 16384 : 8192; }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

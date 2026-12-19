@@ -11,7 +11,7 @@
 //           pairs are interpolated, and the pairs in between blend - plus a magnitude correction
 //           `mscale` that keeps the attention temperature where training put it
 //
-// THE MATH is the YaRN paper's (Peng et al., arXiv 2309.00071), written once in rope_yarn_math.hpp (namespace strata::kernels::yarn): the
+// THE MATH is the YaRN paper's (Peng et al., arXiv 2309.00071), written once in rope_yarn_math.hpp (namespace selenode::kernel::kernels::yarn): the
 // correction window, the ramp, the interpolation mix and the magnitude correction.  This header keeps the configuration, its validity rule and
 // the process constant, and calls those functions.  Every Strata rope kernel speaks in PAIR indices, so the ramp takes the pair index and
 // compares it against the correction window directly.
@@ -34,10 +34,10 @@
 
 #include <cmath>
 
-#include "kernel/kernels/rope_scaling_type.hpp"   // RopeScalingType, STRATA_ROPE_SCALING_HD
+#include "kernel/kernels/rope_scaling_type.hpp"   // RopeScalingType, SNK_ROPE_SCALING_HD
 #include "kernel/kernels/rope_yarn_math.hpp"
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// The float32 constants the ANALYTIC rotation kernels take (`rope_scaled_angle`'s arguments).  The defaults are
 /// the identity: freq_scale 1, no correction, magnitude 1 - with them the helper computes `cosf(theta) * 1.0f`
@@ -97,13 +97,13 @@ struct RopeScaling {
 
 /// The ramp between extrapolation (1) and interpolation (0), in float32: `1 - clamp((pair - low) / max(0.001, high - low), 0, 1)`.  The 0.001
 /// floor on the denominator is part of the contract: `corr_dims` can produce low == high.
-STRATA_ROPE_SCALING_HD inline float rope_yarn_ramp(float low, float high, int pair) { return yarn::ramp(low, high, pair); }
+SNK_ROPE_SCALING_HD inline float rope_yarn_ramp(float low, float high, int pair) { return yarn::ramp(low, high, pair); }
 
 /// The scaled angle for one pair, float32, the ANALYTIC paths' contract.
 ///
 /// Takes `theta_extrap` - the position times that pair's trained `inv_freq` - and returns cos and sin of the angle to rotate by, with the
 /// magnitude correction folded in.  `mscale_in` must be `attn_factor` (the log term is applied inside, where it is per-pair constant).
-STRATA_ROPE_SCALING_HD inline void rope_scaled_angle(float theta_extrap, float freq_scale, float corr_low, float corr_high, float ext_factor,
+SNK_ROPE_SCALING_HD inline void rope_scaled_angle(float theta_extrap, float freq_scale, float corr_low, float corr_high, float ext_factor,
                                                      float mscale_in, int pair, float& cos_out, float& sin_out) {
     yarn::scaled_angle(theta_extrap, freq_scale, corr_low, corr_high, ext_factor, mscale_in, pair, cos_out, sin_out);
 }
@@ -137,4 +137,4 @@ inline const char* rope_scaling_invalid(const RopeScaling& s) {
 void rope_scaling_set(const RopeScaling& scaling);
 const RopeScaling& rope_scaling();
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

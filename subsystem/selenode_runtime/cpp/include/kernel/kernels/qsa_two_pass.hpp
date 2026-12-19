@@ -1,4 +1,4 @@
-// include/strata/kernels/qsa_two_pass.hpp - STRATA_SELECT_TWO_PASS: the prompt path's QSA block scores in two
+// include/strata/kernels/qsa_two_pass.hpp - SNK_SELECT_TWO_PASS: the prompt path's QSA block scores in two
 // precisions with the same selection.  Header-only and host/device: the CUDA scorer (qsa_select.cu) and the GPU-free
 // test (tests/prefill/qsa_two_pass_test.cpp) read the same constants.
 //
@@ -36,12 +36,12 @@
 #include <cstring>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
-#define STRATA_TP_HD __host__ __device__
+#define SNK_TP_HD __host__ __device__
 #else
-#define STRATA_TP_HD
+#define SNK_TP_HD
 #endif
 
-namespace strata::kernels::two_pass {
+namespace selenode::kernel::kernels::two_pass {
 
 constexpr int kSteps = 16;                    ///< K = 128 in m16n8k8 steps, one chain per head
 constexpr double kUlps = 16.0;                ///< accumulation allowance per MMA, FP32 ulps of its absolute sum
@@ -58,17 +58,17 @@ constexpr int kResCap = 128;
 constexpr int kSampleStride = 32;             ///< the candidate threshold comes from every 32nd block, as the
                                               ///< prompt top-k's sample kernel does
 /// The calls (a batch of up to 256 queries) that take the two-pass path by default: the batch's last query has at
-/// least this many blocks (16,384 cells).  STRATA_SELECT_TWO_PASS_MIN=<blocks> moves it (0: every call).
+/// least this many blocks (16,384 cells).  SNK_SELECT_TWO_PASS_MIN=<blocks> moves it (0: every call).
 constexpr int64_t kMinBlocksDefault = 4096;
 
 /// The per-query coefficients of eps_b = kl_b * P + kh_b * Q (+ kAbs), from the head norm sums a and c.
-STRATA_TP_HD inline void coefficients(double a, double c, double& P, double& Q) {
+SNK_TP_HD inline void coefficients(double a, double c, double& P, double& Q) {
     P = (1.0 + kG3) * a * kSlack;
     Q = ((1.0 + kG3) * c + (kG1 + kG3) * a) * kSlack;
 }
 
 /// qsa_select.cu's order_key: the float's order as an unsigned key (NaN lowest, -0 as +0).
-STRATA_TP_HD inline uint32_t order_key_host(float s) {
+SNK_TP_HD inline uint32_t order_key_host(float s) {
     const float v = s + 0.0f;
     if (!(v == v)) return 0u;
     uint32_t b;
@@ -76,7 +76,7 @@ STRATA_TP_HD inline uint32_t order_key_host(float s) {
     return (b & 0x80000000u) ? ~b : (b | 0x80000000u);
 }
 /// The float of a key order_key produced (the inverse, for keys of non-NaN values).
-STRATA_TP_HD inline float key_float_host(uint32_t k) {
+SNK_TP_HD inline float key_float_host(uint32_t k) {
     const uint32_t b = (k & 0x80000000u) ? (k & 0x7fffffffu) : ~k;
     float f;
     std::memcpy(&f, &b, 4);
@@ -114,7 +114,7 @@ inline Layout layout(int64_t nq_cap, int64_t max_blocks) {
     return l;
 }
 
-/// The engine's counters (qsa_two_pass_stats): what the scorer did, and with STRATA_SELECT_TWO_PASS_CHECK=1 what
+/// The engine's counters (qsa_two_pass_stats): what the scorer did, and with SNK_SELECT_TWO_PASS_CHECK=1 what
 /// the comparison against today's scorer found.
 enum Stat : int {
     kStCalls = 0,       ///< two-pass calls
@@ -138,4 +138,4 @@ enum Stat : int {
     kStatCount
 };
 
-}  // namespace strata::kernels::two_pass
+}  // namespace selenode::kernel::kernels::two_pass

@@ -21,7 +21,7 @@
 #include "../registry.hpp"
 #include "kernel/quant/dot.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace neon {
 
 #include "arm_helpers.inc"
@@ -122,7 +122,7 @@ inline float32x2_t dn_sums2f(int32x4_t a, int32x4_t b) {
         acc1 = vfmaq_lane_f32(acc1, vcvtq_f32_s32(p1), d, 1);                                            \
     }
 
-void dot_q8_0_q8_0_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q8_0_q8_0_opt(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     const uint8_t* w = (const uint8_t*) vx;
     const uint8_t* a = (const uint8_t*) vy;
     const int nb = n / 32;
@@ -160,7 +160,7 @@ void dot_q8_0_q8_0_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
         isum = vmlaq_laneq_s32(isum, d_hi, SCV, LB);                                                                                    \
     }
 
-void dot_q4_K_q8_K_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q4_K_q8_K_opt(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     const uint8_t* w = (const uint8_t*) vx;
     const uint8_t* y = (const uint8_t*) vy;
     const int nb = n / 256;
@@ -205,7 +205,7 @@ void dot_q4_K_q8_K_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
         isum = vmlaq_laneq_s32(isum, d_hi, SCV, LB);                                                                                    \
     }
 
-void dot_q5_K_q8_K_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q5_K_q8_K_opt(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     const uint8_t* w = (const uint8_t*) vx;
     const uint8_t* y = (const uint8_t*) vy;
     const int nb = n / 256;
@@ -236,7 +236,7 @@ void dot_q5_K_q8_K_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
     *s = sum;
 }
 
-void dot_iq4_xs_q8_K_opt(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_iq4_xs_q8_K_opt(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     const uint8_t* w = (const uint8_t*) vx;
     const uint8_t* y = (const uint8_t*) vy;
     const int nb = n / 256;
@@ -310,4 +310,4 @@ const DotKernel kTable[] = {
 
 DotTable neon_dot_table() noexcept { return {kTable, (int) (sizeof kTable / sizeof kTable[0])}; }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

@@ -1,7 +1,7 @@
 #pragma once
 #include "kernel/kernels/ple.hpp"
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 // Fixed qwen4exp single-token geometry: embd=2560, streams=4, history=9,
 // convolution kernel=4/dilation=3. All buffers are caller-owned and capture-safe.
@@ -42,4 +42,4 @@ void native_ple_postops_batch(float* key, float* hidden, const float* value, flo
 void native_ple_postops_batch_snap(float* key, float* hidden, const float* value, float* history, const PleWeights& w,
                                    float* query_norm, float* gated, float* gate, int T, float* snap, void* stream);
 
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

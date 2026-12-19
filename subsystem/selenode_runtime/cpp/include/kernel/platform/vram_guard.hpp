@@ -32,7 +32,7 @@
 #include <cstdint>
 #include <memory>
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 // The caller's driver query: true when it filled *free_b and *total_b. It must not change the caller's current device
 // (the make_cuda_config / make_hip_config helpers in vram_guard_driver.hpp save and restore it).
@@ -58,7 +58,7 @@ struct VramGuardConfig {
     uint32_t quiet_after_pressure_ms = 5000;       // no MayReclaim this soon after the last sample below low
     VramClockFn now_ms = nullptr;
     void* clock_ctx = nullptr;
-    bool read_env = true;                          // STRATA_INK_VRAM_GUARD=0 (off), STRATA_INK_VRAM_LOW_MIB (64..4096), STRATA_INK_VRAM_HIGH_MIB (128..8192)
+    bool read_env = true;                          // SNK_INK_VRAM_GUARD=0 (off), SNK_INK_VRAM_LOW_MIB (64..4096), SNK_INK_VRAM_HIGH_MIB (128..8192)
 };
 
 struct VramSnapshot {
@@ -160,7 +160,7 @@ public:
     VramGuard(const VramGuard&) = delete;
     VramGuard& operator=(const VramGuard&) = delete;
 
-    // True when the guard is on and has at least one source. False: STRATA_INK_VRAM_GUARD=0, no driver query and no DXGI adapter, or a
+    // True when the guard is on and has at least one source. False: SNK_INK_VRAM_GUARD=0, no driver query and no DXGI adapter, or a
     // UMA adapter (an integrated GPU shares system memory: there is no VRAM to shed). Every call below is then a no-op returning None / 0.
     bool init(const VramGuardConfig& cfg);
     void shutdown();
@@ -183,4 +183,4 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform

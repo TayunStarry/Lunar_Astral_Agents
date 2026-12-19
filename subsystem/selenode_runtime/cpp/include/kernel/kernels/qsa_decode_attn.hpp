@@ -19,7 +19,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct QsaAttnPools {
     const uint16_t* k_pool = nullptr;   ///< fp16 [page][kv_head][page_size][head_dim], or null when int8
@@ -33,13 +33,13 @@ struct QsaAttnPools {
     const int32_t* page_table = nullptr;
     /// `--kv fp8` (kv_fp8.hpp): k_q / v_q hold E4M3 bytes instead of int8 codes (same layout and scales).  Takes the process-wide
     /// switch at construction, so every site that builds pools gets it; false (the default) leaves every kernel as it was.
-#if defined(STRATA_KV_FP8)
+#if defined(SNK_KV_FP8)
     bool fp8 = kv_fp8_enabled();
 #endif
 };
-/// True when the pools hold E4M3 bytes (--kv fp8); constant false in a build without STRATA_KV_FP8.
-STRATA_KVF8_HD bool qsa_pools_fp8(const QsaAttnPools& p) {
-#if defined(STRATA_KV_FP8)
+/// True when the pools hold E4M3 bytes (--kv fp8); constant false in a build without SNK_KV_FP8.
+SNK_KVF8_HD bool qsa_pools_fp8(const QsaAttnPools& p) {
+#if defined(SNK_KV_FP8)
     return p.fp8;
 #else
     (void) p;
@@ -83,8 +83,8 @@ bool qsa_decode_attn_slots(const float* q, const QsaAttnSlotPools& pools, const 
                            int64_t cap, const QsaShapes& s, float* scratch, float* attn, int64_t n_q, void* stream);
 /// For src/kernels/qsa_merge_daily_parity.cpp only: qsa_decode_attn_batch's two passes apart, whatever the environment
 /// says.  `chunks_only` runs the chunk pass into `scratch` with `daily_chunk` 0: attn_chunk_kernel (upstream's default),
-/// 1: the Daily's (attn_chunk_kernel_pre75, what STRATA_ATTN_DAILY=1 picks on CUDA).  `merge_only` merges those
-/// partials with `v2` 0: attn_merge_kernel, 1: attn_merge_v2_kernel (STRATA_ATTN_MERGE_V2, on with STRATA_ATTN_DAILY).
+/// 1: the Daily's (attn_chunk_kernel_pre75, what SNK_ATTN_DAILY=1 picks on CUDA).  `merge_only` merges those
+/// partials with `v2` 0: attn_merge_kernel, 1: attn_merge_v2_kernel (SNK_ATTN_MERGE_V2, on with SNK_ATTN_DAILY).
 /// Width must not exceed an unaligned cap (the chunk pass keeps its upstream contract); for aligned caps the grid
 /// bounds widths above cap.  One input can go through every pair and the outputs be compared bit for bit.
 void qsa_decode_attn_chunks_only(const float* q, const QsaAttnPools& pools, const int32_t* ids, const int32_t* steps,
@@ -97,4 +97,4 @@ void qsa_decode_attn_merge_only(const int32_t* steps, int64_t cap, const QsaShap
 void qsa_decode_attn_batch_rows(const float* q, const QsaAttnPoolsRows& rows, const int32_t* ids, const int32_t* steps,
                                 int64_t cap, const QsaShapes& s, float* scratch, float* attn, int64_t n_q, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

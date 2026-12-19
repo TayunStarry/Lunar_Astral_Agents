@@ -49,13 +49,13 @@
 //
 // Kernels are hand-written CUDA, FP32 throughout (the q/k staging through FP16 and the m8n8k4/wmma of the
 // reference's TileLang output are a later step; nothing here depends on TileLang).  Dispatch is a runtime
-// compute-capability check in `gdn_recurrence` - sm_80 and up keep the old recurrence unless STRATA_GDN_CHUNK
+// compute-capability check in `gdn_recurrence` - sm_80 and up keep the old recurrence unless SNK_GDN_CHUNK
 // overrides it.
 #pragma once
 
 #include <cstdint>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 /// Is the chunked recurrence worth dispatching to on this device?  Volta (cc 7.0) only - that is where the
 /// token chain hurts and where this was measured; every other architecture keeps the existing recurrence.
@@ -75,4 +75,4 @@ bool gdn_chunk_available();
 void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const float* beta, float* oc,
                           int64_t T, void* stream);
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

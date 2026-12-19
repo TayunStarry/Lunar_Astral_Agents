@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// RDNA3 / RDNA3.5 (gfx1100..gfx1151) shader reference clock runs at 100 MHz (10 ns/tick).
 constexpr uint64_t kRdna3ClockHz = 100'000'000ULL;
@@ -68,4 +68,4 @@ __device__ __forceinline__ bool rdna3_spin_expired(
 }
 #endif
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

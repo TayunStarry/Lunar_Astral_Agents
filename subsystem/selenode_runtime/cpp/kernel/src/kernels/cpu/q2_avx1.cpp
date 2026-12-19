@@ -27,7 +27,7 @@
 #error "q2_avx1.cpp must be compiled without AVX2, FMA and F16C (see the per-source flags in CMakeLists.txt)"
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 // fp16 -> fp32 without F16C (the written-out conversion, subnormals included; iq_avx1.cpp's copy).
@@ -134,7 +134,7 @@ void rows(const uint8_t* w, size_t row_bytes, int nblocks, const ActQ* const* a,
     }
 }
 
-// ---- the bit-plane row kernel (STRATA_Q2_BITPLANE=1): the integer part on 128-bit lanes, one 64-value block at a
+// ---- the bit-plane row kernel (SNK_Q2_BITPLANE=1): the integer part on 128-bit lanes, one 64-value block at a
 // time; the float part of a pair's two blocks in one 256-bit register (block 0 the low half, block 1 the high half:
 // the lanes of the 128-bit form side by side, so each lane takes the same operations in the same order and the
 // bytes are the 128-bit form's - q2_avx1_parity checks it).  The integer part is exact; the float summation order is
@@ -196,7 +196,7 @@ void rows_bp(const uint8_t* w, size_t row_bytes, int npairs, const ActQ* const* 
 }
 
 const bool kBitplane = [] {
-    const char* e = std::getenv("STRATA_Q2_BITPLANE");
+    const char* e = std::getenv("SNK_Q2_BITPLANE");
     return e != nullptr && e[0] == '1';
 }();
 
@@ -311,4 +311,4 @@ void act_quant_q8_1_avx1(const float* x, int n, ActQ& a) {
     else a.bp_pairs = 0;
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

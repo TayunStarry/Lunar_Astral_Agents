@@ -3,7 +3,7 @@
 
 #include <cstddef>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// 48 GB of video memory, counted the way cards are sold (a 48 GB card reports about 47.5 GiB).  The large-Blackwell class below starts here.
 inline constexpr size_t kDflash2BigCardBytes = (size_t) 48'000'000'000ull;
@@ -34,4 +34,4 @@ inline int dflash2_auto_cap(bool uma, int cc_major, int cc_minor, size_t vram_by
 /// A 12 GB NVIDIA card (< 13 GiB, CUDA): the MTP drafter was faster in most measurements, which the engine says once.
 inline bool dflash2_small_nvidia(bool cuda, size_t total_bytes) { return cuda && total_bytes < ((size_t) 13 << 30); }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

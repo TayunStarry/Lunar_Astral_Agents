@@ -21,7 +21,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct FusedGrArgs {
     const float* R = nullptr;          ///< (hc, n_embd), read by `down`; `up` updates it in place when apply
@@ -38,26 +38,26 @@ struct FusedGrArgs {
     float* rs = nullptr;               ///< workspace, hc floats
     float* inject_out = nullptr;       ///< hc floats (when w_inject)
     float* mixed = nullptr;            ///< n_embd
-    /// S23 experiment (STRATA_HC_Q8=1): the GGUF's Q8_0 projections (null: the BF16 ones above); fused_gr_read_multi
+    /// S23 experiment (SNK_HC_Q8=1): the GGUF's Q8_0 projections (null: the BF16 ones above); fused_gr_read_multi
     /// only
     const uint8_t* q8_down = nullptr;  ///< Q8_0 [hc_lr][hc*n_embd]
     const uint8_t* q8_up = nullptr;    ///< Q8_0 [hc*n_embd][hc_lr]
     const uint8_t* q8_inject = nullptr;///< Q8_0 [hc][hc*n_embd]
-    /// S26 STRATA_QFUSE=1 (fused_gr_read_multi, the default and Q8_0 reads): also write `mixed`'s q8_1 image here (the
+    /// S26 SNK_QFUSE=1 (fused_gr_read_multi, the default and Q8_0 reads): also write `mixed`'s q8_1 image here (the
     /// bytes native_quantize_q8_1 would write); q8_cnt = n_embd / 32 zeroed counters owned by the caller (token 0's)
     uint8_t* q8_mixed = nullptr;
     unsigned* q8_cnt = nullptr;
-    /// STRATA_HC_Q8: non-null when w_down / w_up hold int8 codes (same [row][col] layout) with one fp32 scale per
+    /// SNK_HC_Q8: non-null when w_down / w_up hold int8 codes (same [row][col] layout) with one fp32 scale per
     /// 32 contiguous values here ([row][col / 32]).  w_inject stays bf16.
     const float* s_down = nullptr;
     const float* s_up = nullptr;
 };
 
 bool fused_gr_supported(int64_t n_embd, int64_t hc, int64_t hc_lr);
-/// STRATA_HC_Q8: n int8 codes with one fp32 scale per 32 -> bf16 (the prompt path's GEMMs take bf16).
+/// SNK_HC_Q8: n int8 codes with one fp32 scale per 32 -> bf16 (the prompt path's GEMMs take bf16).
 void hc_q8_to_bf16(const void* codes, const float* scales, uint16_t* out, long long n, void* stream);
 void fused_gr_read(const FusedGrArgs& a, void* stream);
-/// STRATA_HC_Q8 on a bf16 pack: `out` (n_blocks * 34 bytes) = the Q8_0 blocks (fp16 d = amax / 127, round(x / d), ggml's
+/// SNK_HC_Q8 on a bf16 pack: `out` (n_blocks * 34 bytes) = the Q8_0 blocks (fp16 d = amax / 127, round(x / d), ggml's
 /// reference rounding) of `n_blocks * 32` bf16 values on the device.
 /// The inverse for a path with no Q8 kernel: bf16 (round to nearest even) of d * q for `n_blocks` Q8_0 blocks.
 void fused_gr_dequant_q8_0(const uint8_t* q8, uint16_t* bf16, int64_t n_blocks, void* stream);
@@ -75,26 +75,26 @@ constexpr int kFusedGrWideT = kWindowMaxT;
 bool fused_gr_read_multi(const FusedGrArgs* a, int n_tok, float* xn_scratch, void* stream,
                          unsigned long long* stamp_buf = nullptr, int stamp_i0 = 0);
 
-/// The bench only: the AMD latency-hidden kernels on (1) or off (0); -1 = STRATA_GR_FAST.
+/// The bench only: the AMD latency-hidden kernels on (1) or off (0); -1 = SNK_GR_FAST.
 void fused_gr_set_fast(int on);
-/// The bench only: the v3 read's weight-prefetch kernels (STRATA_GR_V3_PF, bit 0 down / bit 1 up) for every read; -1 = the environment.
+/// The bench only: the v3 read's weight-prefetch kernels (SNK_GR_V3_PF, bit 0 down / bit 1 up) for every read; -1 = the environment.
 void fused_gr_v3_pf(int mask);
 /// The bench only: registers / spills / shared memory / resident blocks a multiprocessor of the v3 kernels (T = 4), one line each.
 void fused_gr_v3_print_resources();
-/// The multi read's variants (#315; not main's opt-in STRATA_GR_V3 read, which sums in another order), all computing
+/// The multi read's variants (#315; not main's opt-in SNK_GR_V3 read, which sums in another order), all computing
 /// every output with the plain read's operations in its order, so bitwise the plain read's and the single-token
 /// read's: plain (0.1.31's default: the norm one block per token, the down projection on 41 blocks), split (the norm
 /// one block per token and stream, then the plain down projection) and staged (split's norm, and the down
 /// projection's activations staged ahead by cp.async, two half-stream tiles in flight, bank-conflict-free).
 /// `fused_gr_check` runs all of them and the single-token read on the current card with random weights and inputs
 /// (1..8 tokens, with and without the pending write) and from then on uses there the newest one that agrees with the
-/// plain read bit for bit; STRATA_HC_SPLIT=0 keeps the plain read, =1 stops at split.  It runs once per card
+/// plain read bit for bit; SNK_HC_SPLIT=0 keeps the plain read, =1 stops at split.  It runs once per card
 /// (Verifier::init calls it) and prints which one runs.  On a card it has not checked, `fused_gr_variant` is the
-/// plain read unless STRATA_HC_SPLIT=1 or 2 names a variant.
+/// plain read unless SNK_HC_SPLIT=1 or 2 names a variant.
 void fused_gr_check();
 int fused_gr_variant();
 
-/// Opt-in STRATA_HC_PERSIST=1 (HIP): the multi read as one persistent kernel (80 resident blocks, the down projection
+/// Opt-in SNK_HC_PERSIST=1 (HIP): the multi read as one persistent kernel (80 resident blocks, the down projection
 /// split by column slices, two grid barriers).  Another summation order (not bitwise).
 /// `fused_gr_persist_init` checks residency and the result against the default read once per card (Verifier::init);
 /// `fused_gr_read_persist` returns false when it did not run (off, too many tokens, a Q8 / QFUSE read) - then the caller
@@ -102,4 +102,4 @@ int fused_gr_variant();
 void fused_gr_persist_init();
 bool fused_gr_read_persist(const FusedGrArgs* a, int n_tok, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

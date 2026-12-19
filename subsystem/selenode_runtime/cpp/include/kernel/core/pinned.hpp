@@ -20,11 +20,11 @@
 #include <utility>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 enum class PageBacking { LargePages, NormalPages, PinnedByCuda };
 
-/// #243: STRATA_ARENA_PIN_GIB, the cap on the expert arena's CUDA registration in GiB.  -1 when unset (the engine
+/// #243: SNK_ARENA_PIN_GIB, the cap on the expert arena's CUDA registration in GiB.  -1 when unset (the engine
 /// decides, as in 0.1.30), 0 = no cap (the whole arena, or as many slices as the driver takes), N > 0 = at most N GiB,
 /// -2 for "auto" (Windows: the sliced pin stays below the GPU's shared-memory budget).
 int arena_pin_cap_gib();
@@ -39,13 +39,13 @@ inline std::atomic<bool>& arena_uma_no_register_flag() {
     return f;
 }
 /// the engine sets this on an integrated gfx11 GPU under Linux (arch_defaults.hpp, igpu_arena_no_thp_default): the arena
-/// then asks for no transparent huge pages (as STRATA_NO_ARENA_THP=1), unless STRATA_NO_ARENA_THP=0 asks for them.
+/// then asks for no transparent huge pages (as SNK_NO_ARENA_THP=1), unless SNK_NO_ARENA_THP=0 asks for them.
 inline std::atomic<bool>& arena_no_thp_flag() {
     static std::atomic<bool> f{false};
     return f;
 }
-/// True when the arena is to stay unregistered: STRATA_ARENA_PIN_GIB=none always, otherwise the flag above unless the user set
-/// STRATA_ARENA_PIN_GIB to a number (STRATA_ARENA_PIN_GIB=0 registers the whole arena as before).
+/// True when the arena is to stay unregistered: SNK_ARENA_PIN_GIB=none always, otherwise the flag above unless the user set
+/// SNK_ARENA_PIN_GIB to a number (SNK_ARENA_PIN_GIB=0 registers the whole arena as before).
 bool arena_no_register();
 
 /// #3431 (Windows, HIP): the stack [lo, hi) of a thread that only waits while the arena is registered (the process's first thread
@@ -79,10 +79,10 @@ struct PinnedArena {
     /// existing allocation path.  Population/coordination and backing-file lifetime remain the caller's job.
     PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds, uint64_t max_pinned_bytes = 0,
                 const std::string& shared_file = {}, uint64_t shared_pack_hash = 0);
-    /// Pin by need (STRATA_PIN_BY_NEED=1): register only the given byte ranges (offset, length), in the given order
+    /// Pin by need (SNK_PIN_BY_NEED=1): register only the given byte ranges (offset, length), in the given order
     /// (the caller's priority: the hottest experts the GPU does not hold first), each rounded out to 4 KiB pages and
     /// trimmed against the ranges already registered; stops at the first refusal of the driver (the WDDM budget is
-    /// not raisable: we choose WHAT to pin), or when `max_pinned_bytes` (or STRATA_ARENA_PIN_GIB) would be passed.
+    /// not raisable: we choose WHAT to pin), or when `max_pinned_bytes` (or SNK_ARENA_PIN_GIB) would be passed.
     /// Everything not registered - the holes - is locked resident instead.  Registered before any page is touched,
     /// as the other constructors do.  `registered_bytes` is then the TOTAL registered, not a prefix: use
     /// `pin_ranges`.
@@ -195,7 +195,7 @@ LoadStats load_experts_direct(const std::string& path, uint8_t* dst, const std::
 /// reads says they are not in the OS file cache (a cached read takes ~10 us, the drive ~80), and the RAM left
 /// beside the arena (`arena_bytes`) could not keep them cached for the next start either - so a warm restart after
 /// an idle unload never gets slower, and only a start that reads the drive anyway skips the cache's copy.
-/// STRATA_UNBUFFERED_LOAD=1 / 0 forces it. `why` says what decided.
+/// SNK_UNBUFFERED_LOAD=1 / 0 forces it. `why` says what decided.
 /// `cache_counts` false (the file tier with a RAM budget): only whether the files could be kept decides - their mapped
 /// pages land in the process's working set, so a partly cached file would still take the RAM the budget was sized for.
 /// `read_bytes` (#577): the bytes the files are read for, when that is less than the files (the file tier reads only
@@ -230,4 +230,4 @@ struct StreamStats {
 // transfers, `iters` times.  The destination is REUSED, so this measures the bus and not allocation.
 StreamStats stream_bandwidth(const uint8_t* src, uint64_t bytes, uint64_t chunk, int iters);
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

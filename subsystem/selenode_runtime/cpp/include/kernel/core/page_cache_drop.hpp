@@ -13,7 +13,7 @@
 // into the arena, and once per model file after the load (experts.bin, the pack's dense.bin and embd.bin, the GGUF shards of --native except the
 // PLE table's, whose rows are read directly).  It is advice for clean pages: a file still mapped keeps its mapped pages, a failure is ignored, no
 // file is written or deleted, and what a later reader needs is read from the drive again.  Automatic on the device class (arch_defaults.hpp,
-// igpu_cache_drop_default); STRATA_NO_ARENA_CACHE_DROP=1 turns it off (research / A-B only).
+// igpu_cache_drop_default); SNK_NO_ARENA_CACHE_DROP=1 turns it off (research / A-B only).
 //
 // Pure pieces, so they can be tested without a GPU: drop_range (one range of an open file), drop_file (a whole file by path), enabled, the
 // meminfo reader, the draft line.
@@ -34,7 +34,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Set by the engine on the device class this is for (arch_defaults.hpp, igpu_cache_drop_default); enabled() is false while it is false.
 inline std::atomic<bool>& arena_cache_drop_flag() {
@@ -44,9 +44,9 @@ inline std::atomic<bool>& arena_cache_drop_flag() {
 
 namespace page_cache_drop {
 
-/// STRATA_NO_ARENA_CACHE_DROP: anything but empty or 0 turns the give-back off.
+/// SNK_NO_ARENA_CACHE_DROP: anything but empty or 0 turns the give-back off.
 inline bool off_by_env() {
-    const char* e = std::getenv("STRATA_NO_ARENA_CACHE_DROP");
+    const char* e = std::getenv("SNK_NO_ARENA_CACHE_DROP");
     return e != nullptr && e[0] != '\0' && e[0] != '0';
 }
 
@@ -154,10 +154,10 @@ inline std::string draft_line(const Outcome& o) {
     char buf[512];
     std::snprintf(buf, sizeof buf,
                   "the model files' cached pages were given back after the expert load: %.1f GiB asked back during the read, %.1f GiB "
-                  "by the call after it (%.0f ms); the file cache is %.1f GiB now (STRATA_NO_ARENA_CACHE_DROP=1 keeps it)",
+                  "by the call after it (%.0f ms); the file cache is %.1f GiB now (SNK_NO_ARENA_CACHE_DROP=1 keeps it)",
                   (double) o.advised_behind / gib, (double) after_call / gib, o.ms, (double) o.cached_after / gib);
     return std::string(buf);
 }
 
 }  // namespace page_cache_drop
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

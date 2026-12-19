@@ -12,7 +12,7 @@
 #include <mutex>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 enum class StreamState { finished, working, failed };
 
@@ -85,4 +85,4 @@ private:
     int slot_;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

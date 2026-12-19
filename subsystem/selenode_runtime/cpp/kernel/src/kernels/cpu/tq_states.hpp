@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::kernels::cpu::tq_detail {
+namespace selenode::kernel::kernels::cpu::tq_detail {
 
 inline constexpr uint32_t kTqStateMask = 0x7fffu;
 
@@ -79,7 +79,7 @@ inline void tq_states_tqp(const uint8_t* qs, uint32_t* st) {
 #endif
     for (int t = 0; t < 64; ++t) st[t] = tq_state_tqp<KB>(qs, t);
 }
-// All 64 states, the form of PR #5873 (STRATA_TQP_AVX2_FAST=1, AVX2 rows only): the stream copied once with its first 4 bytes
+// All 64 states, the form of PR #5873 (SNK_TQP_AVX2_FAST=1, AVX2 rows only): the stream copied once with its first 4 bytes
 // appended, so every state is one 32-bit read, a shift and a mask.  The same bits as tq_state_tqp.
 template <int KB>
 inline void tq_states_tqp_fast(const uint8_t* qs, uint32_t* st) {
@@ -121,4 +121,4 @@ inline uint16_t tq_ld16(const uint8_t* p) {
     return v;
 }
 
-}  // namespace strata::kernels::cpu::tq_detail
+}  // namespace selenode::kernel::kernels::cpu::tq_detail

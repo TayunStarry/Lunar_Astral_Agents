@@ -13,7 +13,7 @@
 
 #include <initializer_list>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr int kInkChunkDefault = 512;
 constexpr double kInkChunkBaseMiB = 1460.0;      // runner + K/V at chunk 512 (RTX 4090 SQ-20: 1460, RTX 3060 Ti SQ-10: 1440; 1 slot)
@@ -49,4 +49,4 @@ inline int ink_auto_chunk(double free_after_load_mib, int slots, double kv_grow_
     return kInkChunkDefault;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

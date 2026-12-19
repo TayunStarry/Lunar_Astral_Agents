@@ -1,4 +1,4 @@
-# STRATA_KEEP_SYMBOLS: compile the HOST code with debug information so the release scripts can keep a symbol file
+# SNK_KEEP_SYMBOLS: compile the HOST code with debug information so the release scripts can keep a symbol file
 # (PDB, .debug, dSYM) for every engine they ship.  The symbol files are never part of a package or a release asset
 # (tools/packaging/keep_symbols.py, docs/RELEASING.md); they are what turns a crash address or a minidump from a
 # user's engine back into a source line.
@@ -13,8 +13,8 @@
 #   others: -g on gcc and clang C/C++ files and on nvcc's host compiler; icpx: -Xarch_host -g1; AppleClang: -gline-tables-only; HIP-language files: nothing (a flag there changed the
 #           code).  Each is shown with a same-build-directory control (tools/packaging/keep_symbols.py check) by the release scripts' owners.
 include_guard(GLOBAL)
-option(STRATA_KEEP_SYMBOLS "compile host code with debug information so a symbol file can be kept per release build (same machine code)" OFF)
-if(STRATA_KEEP_SYMBOLS)
+option(SNK_KEEP_SYMBOLS "compile host code with debug information so a symbol file can be kept per release build (same machine code)" OFF)
+if(SNK_KEEP_SYMBOLS)
   if(MSVC)
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/Z7>" "$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler /Z7>")
     add_link_options("LINKER:/DEBUG" "LINKER:/OPT:REF" "LINKER:/OPT:ICF" "LINKER:/INCREMENTAL:NO" "LINKER:/PDBALTPATH:%_PDB%")
@@ -37,5 +37,5 @@ if(STRATA_KEEP_SYMBOLS)
     # C++ files of the engine do.
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX,OBJCXX>:-g>" "$<$<COMPILE_LANGUAGE:CUDA>:SHELL:-Xcompiler -g>")
   endif()
-  message(STATUS "STRATA_KEEP_SYMBOLS: host debug information on (the code does not change)")
+  message(STATUS "SNK_KEEP_SYMBOLS: host debug information on (the code does not change)")
 endif()

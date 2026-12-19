@@ -12,7 +12,7 @@
 // So before it prints READY the engine waits until its own KFD eviction counter (/sys/class/kfd/kfd/proc/<pid>/stats_*/evicted_ms,
 // milliseconds the process's queues spent evicted) has not moved for 2 s, at most 10 s.  Where the counter cannot be read (no such file,
 // another kernel, a container with its own pid namespace) it waits nothing and says nothing.  Automatic on the device class (below);
-// STRATA_NO_KFD_SETTLE=1 turns it off (research / A-B only).
+// SNK_NO_KFD_SETTLE=1 turns it off (research / A-B only).
 //
 // Pure pieces, so that they can be tested without a GPU: parse_evicted_ms (the text of one counter file), read_own_evicted_ms (the
 // folder of one process), settle (the wait, with the reader and the clock passed in).
@@ -31,7 +31,7 @@
 #include <cstdio>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Set by the engine on the device class this is for (arch_defaults.hpp, igpu_kfd_settle_default); settle_before_ready does nothing
 /// while it is false.
@@ -133,12 +133,12 @@ Result settle(ReadFn read_fn, NowFn now_fn, SleepFn sleep_fn, double quiet_s, do
     }
 }
 
-/// The engine's call, just before it prints READY.  Does nothing unless the device class set the flag, STRATA_NO_KFD_SETTLE is not set
+/// The engine's call, just before it prints READY.  Does nothing unless the device class set the flag, SNK_NO_KFD_SETTLE is not set
 /// (anything but empty or 0 turns it off), and the counter can be read.  Prints nothing.
 inline void settle_before_ready() {
 #if defined(__linux__)
     if (!kfd_settle_flag().load(std::memory_order_relaxed)) return;
-    if (const char* e = std::getenv("STRATA_NO_KFD_SETTLE"); e != nullptr && e[0] != '\0' && e[0] != '0') return;
+    if (const char* e = std::getenv("SNK_NO_KFD_SETTLE"); e != nullptr && e[0] != '\0' && e[0] != '0') return;
     const std::string dir = own_proc_dir();
     using clock = std::chrono::steady_clock;
     const auto base = clock::now();
@@ -150,4 +150,4 @@ inline void settle_before_ready() {
 }
 
 }  // namespace kfd_settle
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

@@ -23,7 +23,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline constexpr const char* kKfdProcRoot = "/sys/class/kfd/kfd/proc";
 
@@ -129,4 +129,4 @@ struct GpuPauseIdle {
     std::string begin(int64_t counter_now) const { return gpu_pause_between_line(from, counter_now); }
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

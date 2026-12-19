@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::program::split_rules {
+namespace selenode::kernel::program::split_rules {
 
 constexpr int64_t kMinStageLayers = 3;
 
@@ -147,7 +147,7 @@ inline size_t pick_with_headroom(const std::vector<Placement>& c, double tol) {
 
 constexpr double kLinkScaleMin = 4.0;
 
-/// STRATA_SPLIT_LINK_MIN (BW-MG, opt-in): the gap (the fastest stage's link / this stage's) from which the miss term is scaled; unset, empty or anything that is not a number >= 1 keeps kLinkScaleMin.
+/// SNK_SPLIT_LINK_MIN (BW-MG, opt-in): the gap (the fastest stage's link / this stage's) from which the miss term is scaled; unset, empty or anything that is not a number >= 1 keeps kLinkScaleMin.
 /// 2x RTX 5090 on a PCIe 4.0 x8 + x2 board (14.1 and 3.6 GB/s probed, a gap of 3.92): auto K=24 reads a 4K prompt in 5,950 ms against 4,270 on the x8 card alone; with the gap read as 3 the split
 /// puts fewer layers on the x2 card (RESULTS-BW-E.md).
 inline double link_scale_min_resolve(const char* env) {
@@ -214,7 +214,7 @@ inline int64_t min_spare(const std::vector<int64_t>& cuts, int64_t n_layers, con
 
 constexpr double kFewerCardsPct = 20.0;   // This is the default threshold in percent.  No sweep supports this value (#6758).
 
-/// Returns the threshold in percent from STRATA_SPLIT_FEWER_PCT.  The engine prints the line only when the predicted
+/// Returns the threshold in percent from SNK_SPLIT_FEWER_PCT.  The engine prints the line only when the predicted
 /// time of fewer cards is at least this much less.  0 disables the line.  An unset, empty or invalid value (not a
 /// number >= 0) gives kFewerCardsPct.
 inline double fewer_cards_pct_resolve(const char* env) {
@@ -272,8 +272,8 @@ inline std::string fewer_cards_advice(const std::string& gone, const std::string
         how = "To try it, start the engine on " + kept + " only: hide the other cards (CUDA_VISIBLE_DEVICES=" + vis + ") and keep `--layer-split auto`";
     }
     how += ". In the Terminal set the card(s) named above as left out to Off in the card roles (`strata launch --gpu-roles`, docs/MULTI_GPU.md). "
-           "The CUDA numbers follow the card order of this start. STRATA_SPLIT_FEWER_PCT=0 turns this line off.";
+           "The CUDA numbers follow the card order of this start. SNK_SPLIT_FEWER_PCT=0 turns this line off.";
     return std::string(head) + how;
 }
 
-}  // namespace strata::program::split_rules
+}  // namespace selenode::kernel::program::split_rules

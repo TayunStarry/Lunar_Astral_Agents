@@ -41,7 +41,7 @@
 #include "operator/qwen35/hybrid_fit.hpp"
 #include "operator/host/io.hpp"
 #include "q36_kernels.cuh"
-#if defined(STRATA_Q36_CPU_POOL)
+#if defined(SNK_Q36_CPU_POOL)
 #include "kernel/kernels/cpu/native_expert.hpp"
 #include "kernel/kernels/cpu/pool.hpp"
 #endif
@@ -146,10 +146,10 @@ cudaError_t tracked_free_host(void* p) {
 #define cudaHostAlloc(pp, n, f) tracked_host_alloc((void**) (pp), (n), (f))
 #define cudaFreeHost(p) tracked_free_host((void*) (p))
 
-namespace K = strata::kernels;
-namespace MMQ = strata::prefill::mmq;
-namespace PF = strata::prefill::fused;          // the grouping and the int8 sizes (shape-free)
-namespace FQ = strata::prefill::fused_q36;      // the fused kernels for Qwen3.6's shape (CUDA)
+namespace K = selenode::kernel::kernels;
+namespace MMQ = selenode::kernel::prefill::mmq;
+namespace PF = selenode::kernel::prefill::fused;          // the grouping and the int8 sizes (shape-free)
+namespace FQ = selenode::kernel::prefill::fused_q36;      // the fused kernels for Qwen3.6's shape (CUDA)
 
 #define CK(x)                                                                                                          \
     do {                                                                                                               \
@@ -1351,8 +1351,8 @@ struct Layer {
 };
 
 struct Model {
-    strata::core::ModelGeometry g;
-    std::shared_ptr<strata::GgufModel> file;   // kept mapped: the experts are placed after the engine's buffers
+    selenode::kernel::core::ModelGeometry g;
+    std::shared_ptr<selenode::kernel::GgufModel> file;   // kept mapped: the experts are placed after the engine's buffers
     bool hybrid = false;                       // not every expert fits in VRAM: slots + the CPU pool
     // the packed Q8_0 decode copies (gguf weights, packed copy, bytes): given back when that lets every expert fit
     std::vector<std::tuple<const uint8_t*, uint8_t*, size_t>> packed;
@@ -1378,12 +1378,12 @@ size_t gcd_sz(size_t a, size_t b) { return b ? gcd_sz(b, a % b) : a; }
 size_t lcm_sz(size_t a, size_t b) { return a / gcd_sz(a, b) * b; }
 size_t block_bytes(int type) {
     int be = 0, bb = 0;
-    return strata::block_geometry((uint32_t) type, be, bb) ? (size_t) bb : 1;
+    return selenode::kernel::block_geometry((uint32_t) type, be, bb) ? (size_t) bb : 1;
 }   // zeroed bytes after the last expert (MMQ reads a little past a matrix)
 
 size_t row_bytes(int type, int64_t n) {
     int be = 0, bb = 0;
-    if (!strata::block_geometry((uint32_t) type, be, bb)) return 0;
+    if (!selenode::kernel::block_geometry((uint32_t) type, be, bb)) return 0;
     return (size_t) (n / be) * (size_t) bb;
 }
 
@@ -1424,7 +1424,7 @@ float f16_to_f32(uint16_t h) {
 }
 
 /// A tensor as f32 on the device (F32 as it is, BF16 / F16 widened).
-float* upload_f32(const strata::TensorInfo& t, const uint8_t* src) {
+float* upload_f32(const selenode::kernel::TensorInfo& t, const uint8_t* src) {
     std::vector<float> h((size_t) t.elements());
     if (t.type == 0) std::memcpy(h.data(), src, h.size() * 4);
     else if (t.type == 30)
@@ -1442,8 +1442,8 @@ float* upload_f32(const strata::TensorInfo& t, const uint8_t* src) {
     } else if (((t.type >= 11 && t.type <= 14) || t.type == 23) && h.size() % 256 == 0) {
         // Q3_K..Q6_K, IQ4_XS (mixed GGUFs store ssm_alpha / ssm_beta so): 256-value super-blocks
         static const struct { void (*f)(const uint8_t*, float*); size_t bytes; } kq[] = {
-            {strata::dequantize_q3_K, 110}, {strata::dequantize_q4_K, 144}, {strata::dequantize_q5_K, 176},
-            {strata::dequantize_q6_K, 210}, {strata::dequantize_iq4_xs, 136}};
+            {selenode::kernel::dequantize_q3_K, 110}, {selenode::kernel::dequantize_q4_K, 144}, {selenode::kernel::dequantize_q5_K, 176},
+            {selenode::kernel::dequantize_q6_K, 210}, {selenode::kernel::dequantize_iq4_xs, 136}};
         const auto& k = kq[t.type == 23 ? 4 : t.type - 11];
         for (size_t b = 0; b < h.size() / 256; ++b) k.f(src + b * k.bytes, h.data() + b * 256);
     } else {
@@ -1458,27 +1458,27 @@ float* upload_f32(const strata::TensorInfo& t, const uint8_t* src) {
 
 bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
     const auto t0 = Clock::now();
-    m.file = std::make_shared<strata::GgufModel>(strata::GgufModel::open(path));
-    const strata::GgufModel& gm = *m.file;
-    if (!strata::core::geometry_from_gguf(gm.meta(), m.g, m.top_k, err)) return false;
-    if (m.g.family != strata::ModelFamily::Qwen35Moe) {
+    m.file = std::make_shared<selenode::kernel::GgufModel>(selenode::kernel::GgufModel::open(path));
+    const selenode::kernel::GgufModel& gm = *m.file;
+    if (!selenode::kernel::core::geometry_from_gguf(gm.meta(), m.g, m.top_k, err)) return false;
+    if (m.g.family != selenode::kernel::ModelFamily::Qwen35Moe) {
         err = "strata-q36 runs Qwen3.6-35B-A3B (qwen35moe) files only";
         return false;
     }
     size_t checked = 0;
-    if (!strata::core::check_gguf_layout(gm, m.g, err, &checked)) return false;
+    if (!selenode::kernel::core::check_gguf_layout(gm, m.g, err, &checked)) return false;
     const auto& g = m.g;
     if (g.head_dim != 256 || g.ssm_state_size != 128 || g.ssm_d_conv != 4 || g.n_expert > 512 || m.top_k > 15) {
         err = "a geometry this driver's kernels do not take (head 256, state 128, conv 4, <= 512 experts, top-k <= 15)";
         return false;
     }
     const std::string p = "qwen35moe.";
-    if (const strata::MetaValue* v = gm.meta().get(p + "attention.layer_norm_rms_epsilon")) m.eps = (float) v->num();
-    if (const strata::MetaValue* v = gm.meta().get(p + "rope.freq_base")) m.rope_base = (float) v->num();
-    if (const strata::MetaValue* v = gm.meta().get(p + "rope.dimension_count")) m.n_rot = (int) v->u;
+    if (const selenode::kernel::MetaValue* v = gm.meta().get(p + "attention.layer_norm_rms_epsilon")) m.eps = (float) v->num();
+    if (const selenode::kernel::MetaValue* v = gm.meta().get(p + "rope.freq_base")) m.rope_base = (float) v->num();
+    if (const selenode::kernel::MetaValue* v = gm.meta().get(p + "rope.dimension_count")) m.n_rot = (int) v->u;
     uint64_t bytes = 0;
-    auto find = [&](const std::string& name, size_t& s) -> const strata::TensorInfo* {
-        const strata::TensorInfo* t = gm.find(name, &s);
+    auto find = [&](const std::string& name, size_t& s) -> const selenode::kernel::TensorInfo* {
+        const selenode::kernel::TensorInfo* t = gm.find(name, &s);
         if (!t) {
             std::fprintf(stderr, "strata-q36: missing %s\n", name.c_str());
             std::exit(1);
@@ -1487,13 +1487,13 @@ bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
     };
     auto f32 = [&](const std::string& name) -> const float* {
         size_t s = 0;
-        const strata::TensorInfo* t = find(name, s);
+        const selenode::kernel::TensorInfo* t = find(name, s);
         bytes += t->elements() * 4;
         return upload_f32(*t, gm.shard(s).tensor_data(*t));
     };
     auto mat = [&](const std::string& name) -> Mat {
         size_t s = 0;
-        const strata::TensorInfo* t = find(name, s);
+        const selenode::kernel::TensorInfo* t = find(name, s);
         Mat w;
         w.type = (int) t->type;
         w.n_in = (int) t->shape[0];
@@ -1502,13 +1502,13 @@ bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
             std::fprintf(stderr, "strata-q36: %s is %s, which the native MMVQ does not take\n", name.c_str(), t->type_name());
             std::exit(1);
         }
-        const uint64_t nb = strata::tensor_payload_bytes(*t);
+        const uint64_t nb = selenode::kernel::tensor_payload_bytes(*t);
         uint8_t* d = nullptr;
         CK(cudaMalloc(&d, nb));
         CK(cudaMemcpy(d, gm.shard(s).tensor_data(*t), nb, cudaMemcpyHostToDevice));
         bytes += nb;
         w.d = d;
-        // STRATA_Q8_PACKED (on by default here): the lossless qs / d plane copy the Q8_0 decode kernels read instead,
+        // SNK_Q8_PACKED (on by default here): the lossless qs / d plane copy the Q8_0 decode kernels read instead,
         // bitwise the same outputs
         if (w.type == 8 && K::native_q8_0_packed_enabled() && K::native_q8_0_packed_eligible(w.n_in, w.n_out)) {
             std::vector<uint8_t> packed(nb);
@@ -1531,7 +1531,7 @@ bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
     for (int64_t l = 0; l < g.n_layers + (m.has_mtp ? 1 : 0); ++l) {
         const bool is_mtp = l == g.n_layers;
         Layer& y = is_mtp ? m.mtp : m.layers[(size_t) l];
-        y.attn = is_mtp || strata::core::is_qsa_layer(g, l);
+        y.attn = is_mtp || selenode::kernel::core::is_qsa_layer(g, l);
         y.attn_norm = f32(L(l, "attn_norm.weight"));
         y.post_norm = f32(L(l, "post_attention_norm.weight"));
         if (!y.attn) {
@@ -1564,16 +1564,16 @@ bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
         bytes += (size_t) (g.n_expert + 1) * g.n_embd * 4;
         // the routed experts: [gate | up | down] per expert, the native expert layout
         size_t sg = 0, su = 0, sd = 0;
-        const strata::TensorInfo* tg = find(L(l, "ffn_gate_exps.weight"), sg);
-        const strata::TensorInfo* tu = find(L(l, "ffn_up_exps.weight"), su);
-        const strata::TensorInfo* td = find(L(l, "ffn_down_exps.weight"), sd);
+        const selenode::kernel::TensorInfo* tg = find(L(l, "ffn_gate_exps.weight"), sg);
+        const selenode::kernel::TensorInfo* tu = find(L(l, "ffn_up_exps.weight"), su);
+        const selenode::kernel::TensorInfo* td = find(L(l, "ffn_down_exps.weight"), sd);
         if (tg->type != tu->type) {
             err = L(l, "ffn_gate_exps / ffn_up_exps differ in type");
             return false;
         }
         if (!K::native_expert_supported((int) tg->type, (int) td->type, g.n_embd, g.n_ff)) {
             err = L(l, "experts are ") + tg->type_name() + "/" + td->type_name() + ", which the native expert kernels " +
-                  "do not take (build with -DSTRATA_Q6K_EXPERTS=ON for Q6_K)";
+                  "do not take (build with -DSNK_Q6K_EXPERTS=ON for Q6_K)";
             return false;
         }
         y.L = K::native_expert_layout((int) tg->type, (int) td->type, g.n_embd, g.n_ff);
@@ -1598,10 +1598,10 @@ bool load(const std::string& path, Model& m, std::string& err, bool want_mtp) {
     m.head = mat("output.weight");
     {
         size_t s = 0;
-        const strata::TensorInfo* t = find("token_embd.weight", s);
+        const selenode::kernel::TensorInfo* t = find("token_embd.weight", s);
         m.embd_type = (int) t->type;
         m.embd_row = row_bytes(m.embd_type, (int64_t) t->shape[0]);
-        const uint64_t nb = strata::tensor_payload_bytes(*t);
+        const uint64_t nb = selenode::kernel::tensor_payload_bytes(*t);
         uint8_t* d = nullptr;
         CK(cudaMalloc(&d, nb));
         CK(cudaMemcpy(d, gm.shard(s).tensor_data(*t), nb, cudaMemcpyHostToDevice));
@@ -1660,7 +1660,7 @@ struct Engine {
     int kv_mode = KV_FP32;   // --kv: the K / V caches' width (fp32 default; fp16 / int8 / fp4 buy context)
     std::string dump_profile;   // --dump-expert-profile PATH: the routing counts as an STRP profile
     // --peer-device N: the second card's expert tier.  q36 keeps its own blob layout, so this is a direct loader - one
-    // arena on the peer device and a slot table per layer - never strata::core::PeerExperts, whose ExpertSource
+    // arena on the peer device and a slot table per layer - never selenode::kernel::core::PeerExperts, whose ExpertSource
     // refuses every geometry against a layout q36 never registers.
     struct PeerTier {
         int device = -1;
@@ -1732,7 +1732,7 @@ struct Engine {
     };
     std::vector<GSet> gsets;
     GSet& gs() { return gsets[(size_t) cur]; }
-    strata::prefill::Gemm gemm;
+    selenode::kernel::prefill::Gemm gemm;
     cublasHandle_t blas = nullptr;
     float* att_s = nullptr;            // the prompt attention's scores / probabilities, kAttScoreFloats floats
     static constexpr int kSplitK = 16;
@@ -1766,18 +1766,18 @@ struct Engine {
     /// --spec-sampled: let requests that ask for sampled logits use the MTP block too.  The verify step accepts a
     /// draft against the main model's argmax, so the tokens a round accepts after its first are the greedy ones:
     /// faster (about 1.4x on the measured box), not a faithful sampler.  Off by default, also settable with
-    /// STRATA_Q36_MTP_SAMPLED=1.
+    /// SNK_Q36_MTP_SAMPLED=1.
     bool mtp_sampled = false;
 
     // ---- sessions: the conversation states.  One for a single-request engine; --batch N keeps N, each with its own
     // recurrent state and KV cache, so N requests run at once: their rows share one decode window (forward_rows).  The
     // members conv / S / kc / vc / pos / hlast above are the CURRENT session's (select() swaps them).
-    // ---- GDN checkpoints (STRATA_Q36_CKPT_N / STRATA_Q36_CKPT_EVERY).  The GDN / SSM layers hold only the recurrent
+    // ---- GDN checkpoints (SNK_Q36_CKPT_N / SNK_Q36_CKPT_EVERY).  The GDN / SSM layers hold only the recurrent
     // state at the END of the held run (Sess::conv, Sess::S), so a session could only be continued where its run ended
     // (the all-or-nothing match_len).  A ring of pinned host copies of every GDN layer's conv and S at the positions the
     // run crossed lets a request whose prompt diverges inside the held run resume at the newest checkpoint at or below
     // the divergence (Serve::resume_len), so a rewritten tail costs the tail instead of the whole conversation.
-    // STRATA_Q36_CKPT_N=0 disables the feature: nothing is allocated or copied and the old all-or-nothing path stands.
+    // SNK_Q36_CKPT_N=0 disables the feature: nothing is allocated or copied and the old all-or-nothing path stands.
     /// A pinned host buffer (cudaHostAlloc).  A copy owns its bytes: Sess is copied by value (resize, copy_session).
     struct Pin {
         float* p = nullptr;
@@ -1823,8 +1823,8 @@ struct Engine {
         int32_t rdelta = 0;
         Pin buf;
     };
-    int ckpt_n = 0;                    // STRATA_Q36_CKPT_N (ring depth; 0: the feature is off)
-    int64_t ckpt_every = 4096;         // STRATA_Q36_CKPT_EVERY (tokens between checkpoints)
+    int ckpt_n = 0;                    // SNK_Q36_CKPT_N (ring depth; 0: the feature is off)
+    int64_t ckpt_every = 4096;         // SNK_Q36_CKPT_EVERY (tokens between checkpoints)
     int ckpt_layers = 0;               // GDN layers checkpointed (the MTP block has none)
     size_t ckpt_conv_bytes = 0;        // per GDN layer: C * (dconv - 1) floats
     size_t ckpt_S_bytes = 0;           // per GDN layer: v_heads * state_size^2 floats
@@ -1878,15 +1878,15 @@ struct Engine {
         std::vector<int> slot_of, exp_in_slot;
         std::vector<double> score;   // routing counts, halved at each rebalance
         int32_t* slot_of_d = nullptr;
-#if defined(STRATA_Q36_CPU_POOL)
-        strata::kernels::cpu::NativeFmt fmt;
+#if defined(SNK_Q36_CPU_POOL)
+        selenode::kernel::kernels::cpu::NativeFmt fmt;
 #endif
     };
     std::vector<Hy> hy;
     int hybrid_t = 32;
     bool main_hybrid = false;   // some main layer is hybrid (else only the MTP block is: the decode graph stays)
     // #5012: the expert placement, for the INFO line (the Monitor's "expert cache: slots / experts"; strata/qwen35/expert_info.hpp)
-    strata::qwen35::ExpertInfo expert_info;
+    selenode::kernel::qwen35::ExpertInfo expert_info;
     bool mtp_graph = true;      // the MTP draft step may be a graph (not when its layer is hybrid)
     /// state index li's layer runs hybrid (its experts not all in VRAM)
     bool lhy(size_t li) const {
@@ -1894,9 +1894,9 @@ struct Engine {
         const Layer& L = li < m->layers.size() ? m->layers[li] : m->mtp;
         return L.n_slots < (int) m->g.n_expert;
     }
-#if defined(STRATA_Q36_CPU_POOL)
-    std::unique_ptr<strata::kernels::cpu::ExpertPool> pool;
-    std::vector<strata::kernels::cpu::ExpertJobMulti> jobs;
+#if defined(SNK_Q36_CPU_POOL)
+    std::unique_ptr<selenode::kernel::kernels::cpu::ExpertPool> pool;
+    std::vector<selenode::kernel::kernels::cpu::ExpertJobMulti> jobs;
 #endif
     float *h_h = nullptr, *cpu_out = nullptr, *ecpu = nullptr;
     int32_t *h_ids = nullptr, *h_miss = nullptr, *d_miss = nullptr, *h_cnt = nullptr;
@@ -1906,7 +1906,7 @@ struct Engine {
     uint8_t* acts = nullptr;   // per token: its quantized activation (kNativeActBytes)
     std::vector<int8_t> h_kind;   // per batch entry: 0 card 0's slot, 1 the CPU pool, 2 the second card (peer_share)
     std::vector<int> peer_ent;    // the peer's entries of the layer being launched, grouped per expert
-    float* cpu_chk = nullptr;    // STRATA_Q36_PEER_VERIFY: the CPU's own rows for the peer's entries, bit-compared
+    float* cpu_chk = nullptr;    // SNK_Q36_PEER_VERIFY: the CPU's own rows for the peer's entries, bit-compared
     long long chk_rows = 0, chk_bad = 0;
     double chk_max = 0;
     cudaEvent_t ev_route = nullptr;
@@ -2074,27 +2074,27 @@ struct Engine {
         k16 = dalloc_t<__half>((size_t) g.n_head_kv * ctx * g.head_dim);
         v16 = dalloc_t<__half>((size_t) g.n_head_kv * ctx * g.head_dim);
         q16 = dalloc_t<__half>(T * g.n_head * g.head_dim);
-        const bool mmq_avail = MMQ::built() && std::getenv("STRATA_Q36_NO_MMQ") == nullptr;
+        const bool mmq_avail = MMQ::built() && std::getenv("SNK_Q36_NO_MMQ") == nullptr;
         auto mmq_ok = [&](const Layer& L) {
             return MMQ::supported(L.L.gu_type) && MMQ::supported(L.L.d_type) && MMQ::fits(L.L.gu_type, 2 * g.n_ff) &&
                    MMQ::fits(L.L.d_type, g.n_embd);
         };
         const size_t n_state = m->layers.size() + (m->has_mtp ? 1 : 0);
         fused_on.assign(n_state, 0);
-        // (HIP: gfx12 only, STRATA_PF_FUSED=1, which this engine sets itself in a build without MMQ: fused_tile::q36_takes_gfx12)
+        // (HIP: gfx12 only, SNK_PF_FUSED=1, which this engine sets itself in a build without MMQ: fused_tile::q36_takes_gfx12)
         // Strata's fused kernels where they cover the layer's pair on this card: the default on the cards the Flash-Next engine's rule takes (sm_86-class and sm_120 cards
-        // with 80+ SMs, the staged launches on 40-79 SMs: fused_tile::q36_takes, the rule of takes_by_default), STRATA_PF_FUSED=1 on every card that covers the pair,
-        // STRATA_PF_FUSED=0 keeps every layer on MMQ; HIP builds, cards under 40 SMs and compute capability below 8 are as before (MMQ)
+        // with 80+ SMs, the staged launches on 40-79 SMs: fused_tile::q36_takes, the rule of takes_by_default), SNK_PF_FUSED=1 on every card that covers the pair,
+        // SNK_PF_FUSED=0 keeps every layer on MMQ; HIP builds, cards under 40 SMs and compute capability below 8 are as before (MMQ)
         if (g.n_embd == FQ::kQ36Embd && g.n_ff == FQ::kQ36FF)
             for (size_t i = 0; i < n_state; ++i) {
                 const Layer& L = layer_at((int) i);
                 fused_on[i] = FQ::native_layer_ext(L.L.gu_type, L.L.d_type) ? 1 : 0;
             }
-        // the route of each layer (q36_layer_route): fused > our int8 kernels (STRATA_EXPERT_I8=1) > MMQ > our int8 kernels > the grouped kernels.  A build without MMQ reads an unset
-        // STRATA_EXPERT_I8 as 1 (the standalone engine does not link prefill.cpp's start-up list, so it tells the kernel library itself).
+        // the route of each layer (q36_layer_route): fused > our int8 kernels (SNK_EXPERT_I8=1) > MMQ > our int8 kernels > the grouped kernels.  A build without MMQ reads an unset
+        // SNK_EXPERT_I8 as 1 (the standalone engine does not link prefill.cpp's start-up list, so it tells the kernel library itself).
         const bool mmq_free = !MMQ::built();
         if (mmq_free) K::native_expert_i8_set_mmq_free();
-        const int i8_raw = K::i8_switch_parse(std::getenv("STRATA_EXPERT_I8"));
+        const int i8_raw = K::i8_switch_parse(std::getenv("SNK_EXPERT_I8"));
         i8_on.assign(n_state, 0);
         i8_few = K::native_expert_i8_few_rows_limit();
         use_pf = true;
@@ -2251,13 +2251,13 @@ struct Engine {
                 if (m->has_mtp) max_layer = std::max(max_layer, m->mtp.stride * ne);
                 for (const auto& pk : m->packed) packed += std::get<2>(pk);
                 const size_t peer_headroom = peer_device >= 1 ? ((size_t) 192 << 20) : 0;
-                const strata::qwen35::OneSessionFit f = strata::qwen35::one_session_fit(
+                const selenode::kernel::qwen35::OneSessionFit f = selenode::kernel::qwen35::one_session_fit(
                     {(size_t) ctx, kv_tok, shared_tok, per - kv_tok * (size_t) ctx, fr0, total_main, packed,
                      kAttScoreFloats > ((size_t) 16 << 20) ? (kAttScoreFloats - ((size_t) 16 << 20)) * 6 : 0,
-                     strata::qwen35::one_session_staging_counted(use_mmq, n_i8 > 0, use_pf, MMQ::built())
+                     selenode::kernel::qwen35::one_session_staging_counted(use_mmq, n_i8 > 0, use_pf, MMQ::built())
                          ? 2 * (max_layer + kMmqTail) : 0, T * Kp * N * 4 + T * Kp * 4, peer_headroom});
                 if (f.refuse) {   // the old ending: the bare cudaMalloc line in alloc_session, or the hybrid buffers' text in place_experts
-                    std::fprintf(stderr, "strata-q36: %s\n", strata::qwen35::one_session_fit_line(ctx, f).c_str());
+                    std::fprintf(stderr, "strata-q36: %s\n", selenode::kernel::qwen35::one_session_fit_line(ctx, f).c_str());
                     std::exit(1);
                 }
             }
@@ -2310,8 +2310,8 @@ struct Engine {
                 const long long x = std::strtoll(v, &e, 10);
                 return e == v ? dflt : x;
             };
-            ckpt_n = (int) std::max<long long>(0, envn("STRATA_Q36_CKPT_N", 4));
-            ckpt_every = std::max<long long>(1, envn("STRATA_Q36_CKPT_EVERY", 4096));
+            ckpt_n = (int) std::max<long long>(0, envn("SNK_Q36_CKPT_N", 4));
+            ckpt_every = std::max<long long>(1, envn("SNK_Q36_CKPT_EVERY", 4096));
             if (ckpt_n > 0) {
                 ckpt_conv_bytes = (size_t) g.ssm_conv_channels * (size_t) (g.ssm_d_conv - 1) * 4;
                 ckpt_S_bytes = (size_t) g.ssm_v_heads * (size_t) g.ssm_state_size * (size_t) g.ssm_state_size * 4;
@@ -2395,7 +2395,7 @@ struct Engine {
         ss.ckpt_next = (ss.ckpt_next + 1) % ckpt_n;
         ss.ckpt_last_k = p / std::max<int64_t>(1, ckpt_every);
     }
-    /// The current session crossed a multiple of STRATA_Q36_CKPT_EVERY: take a checkpoint (once per multiple).
+    /// The current session crossed a multiple of SNK_Q36_CKPT_EVERY: take a checkpoint (once per multiple).
     void ckpt_maybe() {
         if (ckpt_n <= 0 || ckpt_bytes == 0 || warming) return;
         Sess& ss = sess[(size_t) cur];
@@ -2442,7 +2442,11 @@ struct Engine {
     // A file holds ONE boundary position and no checkpoint ring: the ring belongs to a running session, and a
     // restored session is at its boundary by construction (the caller took the file at prompt-1).
     static constexpr uint32_t kSessMagic = 0x53513633;   // "Q63S"
-    static constexpr uint32_t kSessVersion = 1;
+    static constexpr uint32_t kSessVersion = 2;
+    // 一次导出按 64 个 cell 一段写缓存：段长固定，于是「同一条会话多长几个 token」只改最后一段
+    // 与尾部，前缀字节不变（块仓库按内容去重，追加式导出因此只落一段新字节）。
+    static constexpr int64_t kSessQuantum = 64;
+    static constexpr size_t kSessTrailerBytes = 24;      // n, pos, rdelta, pad
 
     size_t sess_conv_bytes() const {
         const auto& g = m->g;
@@ -2452,8 +2456,28 @@ struct Engine {
         const auto& g = m->g;
         return (size_t) g.ssm_v_heads * (size_t) g.ssm_state_size * (size_t) g.ssm_state_size * sizeof(float);
     }
+    /// 文件头 + 图片表的字节数（缓存数据从这里开始）。
+    size_t sess_header_bytes(size_t n_imgs) const { return 56 + n_imgs * 24; }
+    /// 一段（`kSessQuantum` 个 cell）的缓存字节：每个注意力层 K 与 V 各 `n_head_kv` 个头。
+    size_t sess_quantum_bytes() const {
+        const auto& g = m->g;
+        size_t n_attn = 0;
+        for (const Layer& L : m->layers)
+            if (L.attn) ++n_attn;
+        if (m->has_mtp) ++n_attn;
+        const size_t row = kv_row_bytes((size_t) g.head_dim, kv_mode);
+        const size_t scb = kv_scale_bytes((size_t) g.head_dim, kv_mode);
+        return n_attn * 2 * (size_t) g.n_head_kv * (size_t) kSessQuantum * (row + scb);
+    }
 
     /// Session ss to `path`.  `bytes_out`: the file's size.  False: `err` says why (no half-written file is kept).
+    ///
+    /// The layout is chosen so that a later, longer export of the same session shares its byte prefix with this one:
+    /// the block repository dedups by content, so "one file per request" then costs one quantum plus the trailer
+    /// instead of the whole file.  Hence
+    ///   header (geometry, constant) | pictures | GDN layers (conv, S) | cell quanta | token ids | trailer,
+    /// where each quantum holds `kSessQuantum` cells of every attention layer, zero-padded past the last live cell,
+    /// and the mutable bookkeeping sits in a fixed 24-byte trailer at the end of the file.
     bool save_session(const Sess& ss, const std::string& path, std::string* err, int64_t* bytes_out) {
         const auto& g = m->g;
         const int64_t n = (int64_t) ss.live.size();
@@ -2463,11 +2487,13 @@ struct Engine {
         const size_t nkv = (size_t) g.n_head_kv;
         const size_t conv_b = sess_conv_bytes(), S_b = sess_S_bytes();
         const size_t h_b = (size_t) g.n_embd * sizeof(float);
-        const size_t attn_b = 2 * nkv * (size_t) n * (row + scb);
-        const size_t layer_max = std::max(std::max(attn_b, conv_b + S_b), h_b);
-        const size_t hdr = 4 * 4 + 6 * 8 + 4 + 4 + 4 + 8 + (size_t) ss.imgs.size() * 24 + (size_t) n * 4 + 8;
+        const int64_t q = kSessQuantum;
+        const int64_t n_q = (n + q - 1) / q;
+        const size_t q_b = sess_quantum_bytes();   // every attention layer, K and V, all kv heads, q cells
+        const size_t layer_max = std::max(std::max(q_b, conv_b + S_b), h_b);
         Pin stage;
         stage.ensure(layer_max / 4 + 2);
+        uint8_t* d = (uint8_t*) stage.p;
         const std::string tmp = path + ".part";
         FILE* f = std::fopen(tmp.c_str(), "wb");
         if (f == nullptr) { *err = "cannot write " + tmp; return false; }
@@ -2481,49 +2507,58 @@ struct Engine {
         auto i32 = [&](int32_t v) { return put(&v, 4); };
         auto i64 = [&](int64_t v) { return put(&v, 8); };
         auto u64 = [&](uint64_t v) { return put(&v, 8); };
-        bool ok = u32(kSessMagic) && u32(kSessVersion) && i32(kv_mode) && i32((int32_t) g.head_dim) &&
-                  i32((int32_t) nkv) && i32((int32_t) g.n_embd) && i64(ctx) && i64((int64_t) ss.conv.size()) &&
-                  i64(n) && i64(ss.pos) && i32(ss.rdelta) && i32(0) && i64((int64_t) ss.imgs.size());
+        bool ok = u32(kSessMagic) && u32(kSessVersion) && u32((uint32_t) q) && u32(0) && i32(kv_mode) &&
+                  i32((int32_t) g.head_dim) && i32((int32_t) nkv) && i32((int32_t) g.n_embd) && i64(ctx) &&
+                  i64((int64_t) ss.conv.size()) && i64((int64_t) ss.imgs.size());
         for (size_t i = 0; ok && i < ss.imgs.size(); ++i)
             ok = i64(ss.imgs[i].cell) && i64(ss.imgs[i].n) && u64(ss.imgs[i].hash);
-        for (int64_t i = 0; ok && i < n; ++i) ok = i32(ss.live[(size_t) i]);
-        ok = ok && u64((uint64_t) hdr);   // the file's expected size: a truncated one is refused on the way in
-        uint8_t* d = (uint8_t*) stage.p;
+        // the recurrent state: fixed size whatever the token count, so it never moves between exports
         for (size_t l = 0; ok && l < ss.conv.size(); ++l) {
-            if (ss.kc[l] != nullptr) {
-                size_t off = 0;
-                for (int half = 0; half < 2; ++half) {   // K then V, each head's `n` cells in one run
+            if (ss.kc[l] != nullptr) continue;
+            CK(cudaMemcpyAsync(d, ss.conv[l], conv_b, cudaMemcpyDeviceToHost, st));
+            CK(cudaMemcpyAsync(d + conv_b, ss.S[l], S_b, cudaMemcpyDeviceToHost, st));
+            CK(cudaStreamSynchronize(st));
+            ok = put(d, conv_b) && put(d + conv_b, S_b);
+        }
+        // the cache: quantum by quantum, so a longer export appends instead of shifting every layer's section
+        for (int64_t qi = 0; ok && qi < n_q; ++qi) {
+            const int64_t at = qi * q;
+            const int64_t cells = std::min<int64_t>(q, n - at);
+            std::memset(d, 0, q_b);
+            size_t off = 0;
+            for (size_t l = 0; l < ss.conv.size(); ++l) {
+                if (ss.kc[l] == nullptr) continue;
+                for (int half = 0; half < 2; ++half) {
                     const float* base = half == 0 ? ss.kc[l] : ss.vc[l];
                     for (size_t h = 0; h < nkv; ++h) {
-                        CK(cudaMemcpyAsync(d + off, (const uint8_t*) base + h * (size_t) ctx * row, (size_t) n * row,
-                                           cudaMemcpyDeviceToHost, st));
-                        off += (size_t) n * row;
+                        CK(cudaMemcpyAsync(d + off, (const uint8_t*) base + (h * (size_t) ctx + (size_t) at) * row,
+                                           (size_t) cells * row, cudaMemcpyDeviceToHost, st));
+                        off += (size_t) q * row;
                     }
                 }
                 if (scb) {
                     for (int half = 0; half < 2; ++half) {
                         const float* base = half == 0 ? ss.ksc[l] : ss.vsc[l];
                         for (size_t h = 0; h < nkv; ++h) {
-                            CK(cudaMemcpyAsync(d + off, (const uint8_t*) base + h * (size_t) ctx * scb,
-                                               (size_t) n * scb, cudaMemcpyDeviceToHost, st));
-                            off += (size_t) n * scb;
+                            CK(cudaMemcpyAsync(d + off,
+                                               (const uint8_t*) base + (h * (size_t) ctx + (size_t) at) * scb,
+                                               (size_t) cells * scb, cudaMemcpyDeviceToHost, st));
+                            off += (size_t) q * scb;
                         }
                     }
                 }
-                CK(cudaStreamSynchronize(st));
-                ok = put(d, off);
-            } else {
-                CK(cudaMemcpyAsync(d, ss.conv[l], conv_b, cudaMemcpyDeviceToHost, st));
-                CK(cudaMemcpyAsync(d + conv_b, ss.S[l], S_b, cudaMemcpyDeviceToHost, st));
-                CK(cudaStreamSynchronize(st));
-                ok = put(d, conv_b) && put(d + conv_b, S_b);
             }
+            CK(cudaStreamSynchronize(st));
+            ok = put(d, q_b);
         }
+        for (int64_t i = 0; ok && i < n; ++i) ok = i32(ss.live[(size_t) i]);
+        // the trailer: what changes every export, kept at a fixed distance from the end
         if (ok) {
             CK(cudaMemcpyAsync(d, ss.hlast, h_b, cudaMemcpyDeviceToHost, st));
             CK(cudaStreamSynchronize(st));
             ok = put(d, h_b);
         }
+        ok = ok && i64(n) && i64(ss.pos) && i32(ss.rdelta) && i32(0);
         if (std::fclose(f) != 0) ok = false;
         if (!ok) {
             std::remove(tmp.c_str());
@@ -2549,74 +2584,82 @@ struct Engine {
         const size_t nkv = (size_t) g.n_head_kv;
         const size_t conv_b = sess_conv_bytes(), S_b = sess_S_bytes();
         const size_t h_b = (size_t) g.n_embd * sizeof(float);
+        const int64_t q_b = (int64_t) sess_quantum_bytes();
         FILE* f = std::fopen(path.c_str(), "rb");
         if (f == nullptr) { *err = "cannot open " + path; return false; }
         auto get = [&](void* p, size_t b) { return b == 0 || std::fread(p, 1, b, f) == b; };
-        uint32_t magic = 0, version = 0;
-        int32_t mode = 0, hd = 0, nh = 0, ne = 0;
-        int64_t fctx = 0, nst = 0, n = 0, fpos = 0;
-        int32_t rdelta = 0, pad = 0;
-        int64_t nimg = 0;
-        uint64_t hdr = 0;
         auto bad = [&](const char* why) {
             std::fclose(f);
             *err = why;
             return false;
         };
-        if (!get(&magic, 4) || !get(&version, 4) || !get(&mode, 4) || !get(&hd, 4) || !get(&nh, 4) ||
-            !get(&ne, 4) || !get(&fctx, 8) || !get(&nst, 8) || !get(&n, 8) || !get(&fpos, 8) || !get(&rdelta, 4) ||
-            !get(&pad, 4) || !get(&nimg, 8))
+        uint32_t magic = 0, version = 0, quantum = 0, pad = 0;
+        int32_t mode = 0, hd = 0, nh = 0, ne = 0;
+        int64_t fctx = 0, nst = 0, nimg = 0;
+        if (!get(&magic, 4) || !get(&version, 4) || !get(&quantum, 4) || !get(&pad, 4) || !get(&mode, 4) ||
+            !get(&hd, 4) || !get(&nh, 4) || !get(&ne, 4) || !get(&fctx, 8) || !get(&nst, 8) || !get(&nimg, 8))
             return bad("the header is short");
         if (magic != kSessMagic) return bad("not a session file");
         if (version != kSessVersion) return bad("a session file of another version");
+        if ((int64_t) quantum != kSessQuantum) return bad("a session file of another quantum");
         if (mode != kv_mode || hd != (int32_t) g.head_dim || nh != (int32_t) nkv || ne != (int32_t) g.n_embd ||
             fctx != (int64_t) ctx || nst != (int64_t) ss.conv.size())
             return bad("a session file of another geometry (model, --kv, context or layers differ)");
-        if (n < 0 || n > (int64_t) ctx || nimg < 0 || nimg > (int64_t) ctx)
-            return bad("a session file with a bad size");
+        if (nimg < 0 || nimg > (int64_t) ctx) return bad("a session file with a bad size");
         std::vector<ImgKey> imgs((size_t) nimg);
         for (int64_t i = 0; i < nimg; ++i)
             if (!get(&imgs[(size_t) i].cell, 8) || !get(&imgs[(size_t) i].n, 8) || !get(&imgs[(size_t) i].hash, 8))
                 return bad("the picture table is short");
-        std::vector<int32_t> live((size_t) n);
-        for (int64_t i = 0; i < n; ++i)
-            if (!get(&live[(size_t) i], 4)) return bad("the token list is short");
-        if (!get(&hdr, 8)) return bad("the header is short");
+        // the trailer first: everything after the header is sized by the token count it carries
+        int64_t n = 0, fpos = 0;
+        int32_t rdelta = 0, tpad = 0;
+        if (std::fseek(f, -(long) kSessTrailerBytes, SEEK_END) != 0) return bad("the trailer is missing");
+        if (!get(&n, 8) || !get(&fpos, 8) || !get(&rdelta, 4) || !get(&tpad, 4)) return bad("the trailer is short");
+        if (n <= 0 || n > (int64_t) ctx) return bad("a session file with a bad token count");
+        const int64_t n_q = (n + kSessQuantum - 1) / kSessQuantum;
+        const long data_at = (long) (sess_header_bytes(imgs.size()));   // right after the picture table
+        if (std::fseek(f, data_at, SEEK_SET) != 0) return bad("the state is missing");
         Pin stage;
-        stage.ensure(std::max(std::max(2 * nkv * (size_t) n * (row + scb), conv_b + S_b), h_b) / 4 + 2);
+        stage.ensure((size_t) std::max<int64_t>(std::max<int64_t>(q_b, (int64_t) (conv_b + S_b)), (int64_t) h_b) / 4 + 2);
         uint8_t* d = (uint8_t*) stage.p;
         for (size_t l = 0; l < ss.conv.size(); ++l) {
-            if (ss.kc[l] != nullptr) {
-                size_t off = 2 * (size_t) n * row * nkv;
-                if (scb) off += 2 * (size_t) n * scb * nkv;
-                if (!get(d, off)) return bad("the K / V of a layer is short");
-                size_t at = 0;
+            if (ss.kc[l] != nullptr) continue;
+            if (!get(d, conv_b + S_b)) return bad("the state of a layer is short");
+            CK(cudaMemcpyAsync(ss.conv[l], d, conv_b, cudaMemcpyHostToDevice, st));
+            CK(cudaMemcpyAsync(ss.S[l], d + conv_b, S_b, cudaMemcpyHostToDevice, st));
+            CK(cudaStreamSynchronize(st));
+        }
+        for (int64_t qi = 0; qi < n_q; ++qi) {
+            const int64_t at = qi * kSessQuantum;
+            const int64_t cells = std::min<int64_t>(kSessQuantum, n - at);
+            if (!get(d, (size_t) q_b)) return bad("a quantum of the cache is short");
+            size_t off = 0;
+            for (size_t l = 0; l < ss.conv.size(); ++l) {
+                if (ss.kc[l] == nullptr) continue;
                 for (int half = 0; half < 2; ++half) {
                     const float* base = half == 0 ? ss.kc[l] : ss.vc[l];
                     for (size_t h = 0; h < nkv; ++h) {
-                        CK(cudaMemcpyAsync((uint8_t*) base + h * (size_t) ctx * row, d + at, (size_t) n * row,
-                                           cudaMemcpyHostToDevice, st));
-                        at += (size_t) n * row;
+                        CK(cudaMemcpyAsync((uint8_t*) base + (h * (size_t) ctx + (size_t) at) * row, d + off,
+                                           (size_t) cells * row, cudaMemcpyHostToDevice, st));
+                        off += (size_t) kSessQuantum * row;
                     }
                 }
                 if (scb) {
                     for (int half = 0; half < 2; ++half) {
                         const float* base = half == 0 ? ss.ksc[l] : ss.vsc[l];
                         for (size_t h = 0; h < nkv; ++h) {
-                            CK(cudaMemcpyAsync((uint8_t*) base + h * (size_t) ctx * scb, d + at, (size_t) n * scb,
-                                               cudaMemcpyHostToDevice, st));
-                            at += (size_t) n * scb;
+                            CK(cudaMemcpyAsync((uint8_t*) base + (h * (size_t) ctx + (size_t) at) * scb, d + off,
+                                               (size_t) cells * scb, cudaMemcpyHostToDevice, st));
+                            off += (size_t) kSessQuantum * scb;
                         }
                     }
                 }
-                CK(cudaStreamSynchronize(st));
-            } else {
-                if (!get(d, conv_b + S_b)) return bad("the state of a layer is short");
-                CK(cudaMemcpyAsync(ss.conv[l], d, conv_b, cudaMemcpyHostToDevice, st));
-                CK(cudaMemcpyAsync(ss.S[l], d + conv_b, S_b, cudaMemcpyHostToDevice, st));
-                CK(cudaStreamSynchronize(st));
             }
+            CK(cudaStreamSynchronize(st));
         }
+        std::vector<int32_t> live((size_t) n);
+        for (int64_t i = 0; i < n; ++i)
+            if (!get(&live[(size_t) i], 4)) return bad("the token list is short");
         if (!get(d, h_b)) return bad("hlast is short");
         CK(cudaMemcpyAsync(ss.hlast, d, h_b, cudaMemcpyHostToDevice, st));
         CK(cudaStreamSynchronize(st));
@@ -2633,7 +2676,7 @@ struct Engine {
             pos = ss.pos;
             set_delta(ss.rdelta);
         }
-        (void) hdr;
+        (void) n_q;
         if (live_out) *live_out = n;
         return true;
     }
@@ -2650,7 +2693,7 @@ struct Engine {
             k_gemv_f32<<<dim3(rows8(n_out), T), kThreads, 0, st>>>(W, xin, out, n_in, n_out);
             return;
         }
-        static const bool blas_f32 = std::getenv("STRATA_Q36_BLAS_F32") != nullptr;   // the hipBLAS / cuBLAS SGEMM (A/B)
+        static const bool blas_f32 = std::getenv("SNK_Q36_BLAS_F32") != nullptr;   // the hipBLAS / cuBLAS SGEMM (A/B)
         if (!blas_f32 && n_in % 4 == 0) {
             // K split so that about 128 blocks run (the partials summed in a fixed order: deterministic); TM = 4 rows per
             // thread for the 256-wide router, 1 for the narrow ones (alpha / beta 32, the gate 1)
@@ -2687,9 +2730,9 @@ struct Engine {
     }
     /// x [T][n] -> its q8_1 image (T contiguous columns: one vector of T * n), for every matrix that reads x.
     void quant(const float* xin, int n, int T, void* qimg) { K::native_quantize_q8_1(xin, qimg, n * T, 1, st); }
-    // ---- decode kernels of this engine (q36_kernels.cuh), each the old kernel's bits (STRATA_Q36_VERIFY=1 compares)
-    bool fast_k = std::getenv("STRATA_Q36_OLD_KERNELS") == nullptr;
-    bool verify_k = std::getenv("STRATA_Q36_VERIFY") != nullptr;
+    // ---- decode kernels of this engine (q36_kernels.cuh), each the old kernel's bits (SNK_Q36_VERIFY=1 compares)
+    bool fast_k = std::getenv("SNK_Q36_OLD_KERNELS") == nullptr;
+    bool verify_k = std::getenv("SNK_Q36_VERIFY") != nullptr;
     float* vbuf = nullptr;                       // verify scratch
     long long v_calls = 0, v_bad = 0;
     std::map<std::string, long long> v_by;   // mismatches per check
@@ -2750,7 +2793,7 @@ struct Engine {
         K::native_quantize_q8_1(hsrc, vq, N * T, 1, st);
         const long long before = v_bad;
         verify_cmp(what, (const float*) xq, (const float*) vq, qb * (size_t) T / 4, tag);
-        if (v_bad != before && std::getenv("STRATA_Q36_VDEBUG") && v_by[what] <= 2) {   // a mismatching block, on the host
+        if (v_bad != before && std::getenv("SNK_Q36_VDEBUG") && v_by[what] <= 2) {   // a mismatching block, on the host
             std::vector<uint8_t> a(qb * (size_t) T), b(qb * (size_t) T);
             std::vector<float> hv((size_t) N * T);
             CK(cudaMemcpy(a.data(), xq, a.size(), cudaMemcpyDeviceToHost));
@@ -3181,7 +3224,7 @@ struct Engine {
         const bool one = T == 1;
         // a decode batch of up to 8 rows takes the router and the shared expert's gate in one product too (rows of 257) when the fused
         // router follows; the prompt chunks and the checks keep the separate products
-        const bool ext = one || (fast_k && std::getenv("STRATA_Q36_NO_EXT") == nullptr && !verify_k && T <= kGemmT && g.n_expert == 256 && Kp == 8);
+        const bool ext = one || (fast_k && std::getenv("SNK_Q36_NO_EXT") == nullptr && !verify_k && T <= kGemmT && g.n_expert == 256 && Kp == 8);
         if (ext) f32mm(L.router_ext, h, logits_r, N, (int) g.n_expert + 1, T);
         else f32mm(L.router, h, logits_r, N, (int) g.n_expert, T);
         // the hybrid rows path: a batch of up to hybrid_t rows; when only the MTP block is hybrid, its every batch
@@ -3407,9 +3450,9 @@ struct Engine {
         const Layer& L = layer_at(stream_seq[(size_t) i]);
         CK(cudaStreamWaitEvent(cst, ev_used[b], 0));
         // the experts with a VRAM slot come from it (device to device, at VRAM speed), only the others over PCIe; runs
-        // of consecutive experts from the same source in one copy each.  STRATA_Q36_STREAM_ALL=1: the whole layer from
+        // of consecutive experts from the same source in one copy each.  SNK_Q36_STREAM_ALL=1: the whole layer from
         // host memory (the first version: PCIe-bound)
-        static const bool all = std::getenv("STRATA_Q36_STREAM_ALL") != nullptr;
+        static const bool all = std::getenv("SNK_Q36_STREAM_ALL") != nullptr;
         const int ne = (int) m->g.n_expert;
         const Hy& H = hy[(size_t) stream_seq[(size_t) i]];
         // fewer than half the experts resident (a 12 GB card): the one whole-layer copy is faster than many small ones
@@ -3492,7 +3535,7 @@ struct Engine {
         // the rotation's sign vectors and the 4-bit slot form are card 0's: those layers keep the pool for every entry
         if (L.L.had_block != 0 || L.L.gu_nib) return 0;
         const std::vector<int>& slot0 = hy[li].slot_of;
-        static const bool vs_c0 = std::getenv("STRATA_Q36_PEER_VS_C0") != nullptr;   // the check: card 0's own experts
+        static const bool vs_c0 = std::getenv("SNK_Q36_PEER_VS_C0") != nullptr;   // the check: card 0's own experts
         const auto t_launch = Clock::now();   // S7: the host's own share of a launch (grouping, copies, kernels)
         h_kind.resize((size_t) n_ent);
         std::vector<int>& ent = peer_ent;
@@ -3582,8 +3625,8 @@ struct Engine {
     /// rows uploaded and merged into the entries' rows.  The second card's entries are launched first and land in the
     /// same pinned rows, so this side is unchanged: it skips them and the upload waits on the peer's event.
     void moe_hybrid_cpu(size_t li, int T) {
-#if defined(STRATA_Q36_CPU_POOL)
-        namespace C = strata::kernels::cpu;
+#if defined(SNK_Q36_CPU_POOL)
+        namespace C = selenode::kernel::kernels::cpu;
         const auto& g = m->g;
         const int N = (int) g.n_embd, Kp = (int) m->top_k;
         const int n_ent = T * Kp;
@@ -3647,11 +3690,11 @@ struct Engine {
         CK(cudaMemcpyAsync(d_miss, h_miss, (size_t) n_ent * 4, cudaMemcpyHostToDevice, st));
         k_merge_cpu<<<n_ent, kThreads, 0, st>>>(eparts, ecpu, d_miss, N);
         if (n_peer > 0 && cpu_chk != nullptr) {
-            static const bool vs_c0 = std::getenv("STRATA_Q36_PEER_VS_C0") != nullptr;
+            static const bool vs_c0 = std::getenv("SNK_Q36_PEER_VS_C0") != nullptr;
             CK(cudaEventSynchronize(peer.ev_done));
             int bad = 0, n_cmp = n_peer;
             if (vs_c0) {
-                // STRATA_Q36_PEER_VS_C0: the rows both cards computed, the peer's against card 0's, bit for bit
+                // SNK_Q36_PEER_VS_C0: the rows both cards computed, the peer's against card 0's, bit for bit
                 CK(cudaStreamSynchronize(st));
                 CK(cudaMemcpy(cpu_chk, eparts, (size_t) n_ent * N * 4, cudaMemcpyDeviceToHost));
                 n_cmp = 0;
@@ -3728,7 +3771,7 @@ struct Engine {
     }
 
     void rebalance(int max_swaps) {
-        static const bool off = std::getenv("STRATA_Q36_FIXED_SLOTS") != nullptr;   // the slots as placed (tests)
+        static const bool off = std::getenv("SNK_Q36_FIXED_SLOTS") != nullptr;   // the slots as placed (tests)
         if (!m->hybrid || off || warming) return;
         const int64_t ne = m->g.n_expert;
         int left = max_swaps;
@@ -3787,26 +3830,26 @@ struct Engine {
     /// so a layer only ever trades with itself and its slots keep their blob size.  The copy is issued on the peer's
     /// stream, behind its own launches, and only from after_rows(): between forwards, never inside a verify window or a
     /// decode step.  Nothing on card 0 moves; `slot_of` is host state that the next peer_share() reads, and the peer has
-    /// no device slot table, so there is nothing else to publish.  STRATA_Q36_PEER_FIXED: the tier as the profile left it.
+    /// no device slot table, so there is nothing else to publish.  SNK_Q36_PEER_FIXED: the tier as the profile left it.
     void peer_rebalance(int max_swaps) {
         PeerTier& P = peer;
         if (m == nullptr || !m->hybrid) return;
         if (P.comp == nullptr || P.arena == nullptr || P.slots <= 0 || P.slot_of.size() < m->layers.size()) return;
-        static const bool fixed = std::getenv("STRATA_Q36_PEER_FIXED") != nullptr;
+        static const bool fixed = std::getenv("SNK_Q36_PEER_FIXED") != nullptr;
         if (fixed || warming || rows_deferred) return;
         static const int per_layer = [] {
-            const char* s = std::getenv("STRATA_Q36_PEER_SWAPS");   // swaps per layer, per rebalance
+            const char* s = std::getenv("SNK_Q36_PEER_SWAPS");   // swaps per layer, per rebalance
             const int v = s ? std::atoi(s) : 4;
             return v < 0 ? 0 : v;
         }();
         static const long long mib_cap = [] {
-            const char* s = std::getenv("STRATA_Q36_PEER_SWAP_MIB");   // the copies one rebalance may cost
+            const char* s = std::getenv("SNK_Q36_PEER_SWAP_MIB");   // the copies one rebalance may cost
             return (long long) (s ? std::atoi(s) : 512) << 20;
         }();
         const int per = std::min(max_swaps, per_layer);
         if (per <= 0) return;
         long long budget = mib_cap;
-        static const bool show = std::getenv("STRATA_Q36_PEER_SWAP_QUIET") == nullptr;   // one line per swap
+        static const bool show = std::getenv("SNK_Q36_PEER_SWAP_QUIET") == nullptr;   // one line per swap
         const int64_t ne = m->g.n_expert;
         int prev = 0;
         if (cudaGetDevice(&prev) != cudaSuccess) { (void) cudaGetLastError(); prev = 0; }
@@ -3904,7 +3947,7 @@ struct Engine {
             const cudaError_t ei = (ec == cudaSuccess && graph != nullptr) ? cudaGraphInstantiate(&gx, graph, 0) : ec;
             if (graph != nullptr) (void) cudaGraphDestroy(graph);
             if (ei != cudaSuccess) {
-                if (strata::core::volta_forever_active()) {
+                if (selenode::kernel::core::volta_forever_active()) {
                     (void) cudaGetLastError();
                     std::fprintf(stderr, "strata-q36: CUDA Graph instantiate returned %s under volta-forever "
                                          "(sm_70 512-thread graph limit); running stream launches\n",
@@ -4372,7 +4415,7 @@ static bool open_peer_tier(Model& m, Engine& E, int64_t keep0, std::string& err)
                      E.peer_device);
         return true;
     }
-    strata::core::set_peer_portable(true);   // the tier's rows come back through the engine's pinned buffers
+    selenode::kernel::core::set_peer_portable(true);   // the tier's rows come back through the engine's pinned buffers
     // the pairs per layer: the profile's order first, then whatever it never counted, in index order
     std::vector<std::vector<int32_t>> want((size_t) nl);
     if (!E.expert_profile.empty()) {
@@ -4551,17 +4594,17 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
                                         : (fr > reserve ? fr - reserve : 0);
     // every expert fits once the packed Q8_0 decode copies are given back (a file a few GiB larger than the card's
     // room, UD-Q6_K_XL on 32 GB): drop them - the decode reads the GGUF layout then, bitwise the same outputs, a little
-    // slower - rather than run the hybrid mode with its CPU share and streamed prompt layers.  STRATA_Q36_KEEP_PACKED=1
+    // slower - rather than run the hybrid mode with its CPU share and streamed prompt layers.  SNK_Q36_KEEP_PACKED=1
     // keeps them (and the hybrid mode).
     size_t packed_bytes = 0;
     for (const auto& pk : m.packed) packed_bytes += std::get<2>(pk);
     size_t main_need = 0;   // the main layers' experts (the MTP block's can go to the CPU, see below)
     for (Layer& L : m.layers) main_need += L.stride * (size_t) ne + kMmqTail;
     const size_t slack = ((size_t) 512 << 20) + (E.kAttScoreFloats - ((size_t) 16 << 20)) * 6;   // reserve + scores
-    const bool mtp_cpu_ok = m.has_mtp && std::getenv("STRATA_Q36_NO_MTP_CPU") == nullptr;
+    const bool mtp_cpu_ok = m.has_mtp && std::getenv("SNK_Q36_NO_MTP_CPU") == nullptr;
     if (slots <= 0 && vram_gib < 0 && total > budget && packed_bytes > 0 &&
         (total <= budget + packed_bytes || (mtp_cpu_ok && main_need <= budget + packed_bytes + slack)) &&
-        std::getenv("STRATA_Q36_KEEP_PACKED") == nullptr) {
+        std::getenv("SNK_Q36_KEEP_PACKED") == nullptr) {
         CK(cudaDeviceSynchronize());
         for (const auto& pk : m.packed) {
             K::native_q8_0_packed_unregister(std::get<0>(pk));
@@ -4571,7 +4614,7 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
         E.reset_graphs();
         CK(cudaMemGetInfo(&fr, &tot));
         std::fprintf(stderr, "strata-q36: the packed Q8_0 decode copies (%.2f GiB) given back so that every routed "
-                     "expert fits in VRAM (STRATA_Q36_KEEP_PACKED=1 keeps them and runs the hybrid mode)\n",
+                     "expert fits in VRAM (SNK_Q36_KEEP_PACKED=1 keeps them and runs the hybrid mode)\n",
                      (double) packed_bytes / (1 << 30));
     }
     size_t budget2 = vram_gib >= 0 ? budget : (fr > reserve ? fr - reserve : 0);
@@ -4579,11 +4622,11 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     // text is the all-in-VRAM text, the decode graph stays - and the MTP block's experts on slots + the CPU pool (its
     // drafts only).  When that needs it: the attention scores buffer at 64 MB instead of 256 MB (more, smaller
     // slices in a long prompt) and the reserve at 256 MiB instead of 768 (said in the log; --expert-vram sets the
-    // budget instead).  STRATA_Q36_NO_MTP_CPU=1: the plain hybrid mode for every layer.
+    // budget instead).  SNK_Q36_NO_MTP_CPU=1: the plain hybrid mode for every layer.
     size_t total_main = 0;
     for (Layer& L : m.layers) total_main += L.stride * (size_t) ne + kMmqTail;
     bool mtp_only = false;
-    if (slots <= 0 && vram_gib < 0 && m.has_mtp && total > budget2 && std::getenv("STRATA_Q36_NO_MTP_CPU") == nullptr) {
+    if (slots <= 0 && vram_gib < 0 && m.has_mtp && total > budget2 && std::getenv("SNK_Q36_NO_MTP_CPU") == nullptr) {
         const size_t att_save = (E.kAttScoreFloats - ((size_t) 16 << 20)) * 6;   // att_s (4 B) + att_p16 (2 B)
         const size_t small_reserve = (size_t) 256 << 20;
         const size_t room = fr + att_save > small_reserve ? fr + att_save - small_reserve : 0;
@@ -4619,14 +4662,14 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
                          E.peer_device);
         return true;
     }
-#if !defined(STRATA_Q36_CPU_POOL)
+#if !defined(SNK_Q36_CPU_POOL)
     (void) threads;
     (void) hybrid_t;
     err = "the routed experts (" + std::to_string(total >> 20) + " MiB) do not fit in VRAM, and this build has no CPU "
-          "expert pool (STRATA_NATIVE_EXPERTS=OFF)";
+          "expert pool (SNK_NATIVE_EXPERTS=OFF)";
     return false;
 #else
-    namespace C = strata::kernels::cpu;
+    namespace C = selenode::kernel::kernels::cpu;
     m.hybrid = true;
     E.main_hybrid = !mtp_only;
     if (E.main_hybrid) E.use_graph = false;   // the host takes part in every layer
@@ -4634,7 +4677,7 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     E.hybrid_t = std::max(1, std::min(hybrid_t, E.use_mmq ? E.tmax : E.tmax));
     if (!E.use_pf) E.hybrid_t = E.tmax;   // no streamed prompt path: every batch on slots + the pool
     // the slot count and the VRAM need (hybrid_fit.hpp); when the staging pair of the streamed prompt path does not fit the card, the plan without it (#5533)
-    strata::qwen35::HybridIn hin;
+    selenode::kernel::qwen35::HybridIn hin;
     hin.fr = fr;
     hin.budget2 = budget2;
     hin.per_slot = per_slot;
@@ -4643,7 +4686,7 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     hin.outputs = (size_t) E.tmax * (size_t) m.top_k * (size_t) g.n_embd * 4 + (size_t) E.tmax * (size_t) m.top_k * 4;
     hin.staging_full = 2 * (max_layer + kMmqTail);
     hin.streamed = E.use_pf && E.main_hybrid;
-    hin.allow_drop = std::getenv("STRATA_Q36_KEEP_STAGING") == nullptr;   // =1: the old plan, no fallback
+    hin.allow_drop = std::getenv("SNK_Q36_KEEP_STAGING") == nullptr;   // =1: the old plan, no fallback
     hin.ne = ne;
     hin.slots_forced = slots;
     hin.mtp_only = mtp_only;
@@ -4652,7 +4695,7 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     // Account for H.slot_of_d tables, streams/events, allocator granularity, and pinned-host page-table overhead on
     // card 0 (which increases when --peer-device enables portable pinned mappings, #6425).
     hin.headroom = E.peer_device >= 1 ? ((size_t) 192 << 20) : ((size_t) 96 << 20);
-    strata::qwen35::HybridPlan plan = strata::qwen35::hybrid_plan(hin);
+    selenode::kernel::qwen35::HybridPlan plan = selenode::kernel::qwen35::hybrid_plan(hin);
     if (plan.dropped_staging) {
         E.use_pf = false;                 // no streamed prompt path: every batch on slots + the pool, as for a layer set with no fast prompt route
         E.hybrid_t = E.tmax;
@@ -4671,9 +4714,9 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     }
     // --peer-device: card 0's slots are known now, so the second card takes the ranked experts card 0 does not hold.
     // The tier is a device-1 allocation; card 0's headroom above reserves room for portable pinned mappings.
-    // STRATA_Q36_PEER_VS_C0 (a check): the tier is given card 0's OWN experts instead, so both cards compute the same
+    // SNK_Q36_PEER_VS_C0 (a check): the tier is given card 0's OWN experts instead, so both cards compute the same
     // (layer, expert) and the rows can be compared bit for bit (see peer_share and moe_hybrid_cpu).
-    const bool c0_check = std::getenv("STRATA_Q36_PEER_VS_C0") != nullptr;
+    const bool c0_check = std::getenv("SNK_Q36_PEER_VS_C0") != nullptr;
     if (!open_peer_tier(m, E, mtp_only || c0_check ? 0 : (int64_t) S, err)) return false;
     // the peer's rows start when card 0 has this layer's activation image: that event lives in card 0's context
     // (an event belongs to the device that created it, and these two cards may have no peer access to wait across)
@@ -4758,7 +4801,7 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
     CK(cudaHostAlloc((void**) &E.h_ids, T * Kp * 4, cudaHostAllocDefault));
     CK(cudaHostAlloc((void**) &E.h_miss, T * Kp * 4, cudaHostAllocDefault));
     CK(cudaHostAlloc((void**) &E.h_cnt, all.size() * (size_t) ne * 4, cudaHostAllocDefault));
-    if (std::getenv("STRATA_Q36_PEER_VERIFY") != nullptr || std::getenv("STRATA_Q36_PEER_VS_C0") != nullptr)
+    if (std::getenv("SNK_Q36_PEER_VERIFY") != nullptr || std::getenv("SNK_Q36_PEER_VS_C0") != nullptr)
         CK(cudaHostAlloc((void**) &E.cpu_chk, T * Kp * N * 4, cudaHostAllocDefault));   // rows to compare bit for bit
     if (!alloc_vram((void**) &E.ecpu, T * Kp * N * 4, "expert scratch (E.ecpu)")) return false;
     if (!alloc_vram((void**) &E.d_miss, T * Kp * 4, "expert misses (E.d_miss)")) return false;
@@ -4854,10 +4897,10 @@ bool place_experts(Model& m, Engine& E, double vram_gib, int threads, int hybrid
 }
 
 // ------------------------------------------------------------------------------------------------ sampling
-using strata::qwen35::Sampling;
+using selenode::kernel::qwen35::Sampling;
 
 int sample(std::vector<float>& lg, const Sampling& s, const std::vector<int32_t>& hist, std::mt19937_64& rng) {
-    strata::qwen35::apply_penalties(lg, s, hist);
+    selenode::kernel::qwen35::apply_penalties(lg, s, hist);
     if (s.temperature <= 0.f) return (int) (std::max_element(lg.begin(), lg.end()) - lg.begin());
     const int kk = std::max(1, std::min(s.top_k > 0 ? s.top_k : 64, (int) lg.size()));
     std::vector<int> idx(lg.size());
@@ -4931,7 +4974,7 @@ std::string build_images(const std::string& path, const std::vector<int32_t>& id
     // The pictures' rows come from the host's in-memory blob when it knows this name (the Selenode runtime hands a
     // GENI request's embeddings through its own callback, with no file on disk), else from the strata-vision file.
     int blob_bytes = 0;
-    const void* blob = strata::host::fetch_embedding(path.c_str(), &blob_bytes);
+    const void* blob = selenode::kernel::host::fetch_embedding(path.c_str(), &blob_bytes);
     const char* cursor = static_cast<const char*>(blob);
     size_t left = blob != nullptr && blob_bytes > 0 ? (size_t) blob_bytes : 0;
     std::FILE* f = nullptr;
@@ -5036,15 +5079,20 @@ struct Serve {
     std::vector<Slot> slots;
     int n_active = 0;
     std::vector<float> lg;
-    // decode windows of the other slots between two chunks of a prompt read: STRATA_Q36_READ_WINDOWS (default 1; a chunk
+    // decode windows of the other slots between two chunks of a prompt read: SNK_Q36_READ_WINDOWS (default 1; a chunk
     // takes ~0.15 s at 512 tokens, a window ~0.012 s: more windows give the decoding slots more of the time a read takes)
     int read_windows = 1;
     // SAVEAT's target: the file the *next* request writes its boundary state to (the channel then stores it in the
     // KV repository), taken by that request and cleared so a later one does not overwrite it by surprise.
+    // `save_back` is how many tokens before the end of the prompt that boundary sits (default 1 = prompt-1: the last
+    // token is re-read so the next request can extend the same prompt).  A channel that appends text *after* the
+    // boundary — a chat template's `<|im_start|>assistant` header, whose tail can re-merge when the reply follows —
+    // asks for a bigger back-off, so the stored tokens stay a stable prefix of the next round's prompt.
     std::string save_path;
+    int64_t save_back = 1;
 
     explicit Serve(Engine& e) : E(e), slots((size_t) e.n_sess) {
-        if (const char* v = std::getenv("STRATA_Q36_READ_WINDOWS")) read_windows = std::max(0, std::min(64, std::atoi(v)));
+        if (const char* v = std::getenv("SNK_Q36_READ_WINDOWS")) read_windows = std::max(0, std::min(64, std::atoi(v)));
     }
 
     /// BSTOP / BYIELD lines among the queued ones: applied now (a window is a moment away at most).
@@ -5077,7 +5125,7 @@ struct Serve {
         const int S = (int) act.size();
         if (S == 0) return;
         // who verifies a proposal this window: the greedy slots in turn, as many as fit beside one row per slot
-        // (STRATA_Q36_MTP_SAMPLED=1: sampled slots can also verify proposals)
+        // (SNK_Q36_MTP_SAMPLED=1: sampled slots can also verify proposals)
         const int room = Engine::kVerify - S;
         std::vector<char> cand((size_t) S, 0);
         int nc = 0;
@@ -5141,13 +5189,13 @@ struct Serve {
             for (int j = 0; j < rows_kept; ++j) {
                 if (j == 1) y = E.rows_pick[r0 + 1];
                 ss.live.push_back(fed[j]);
-                strata::host::out("BT %d %d\n", b, y);
+                selenode::kernel::host::out("BT %d %d\n", b, y);
                 ++sl.produced;
                 sl.hist.push_back(y);
                 const char* fin = is_eos(y) ? "stop" : sl.stop ? "cancel" : sl.produced >= sl.max_new ? "length"
                                   : ss.pos + j + 2 > E.ctx ? "length" : nullptr;
                 if (fin) {
-                    strata::host::out("BDONE %d %lld %s %.1f\n", b, (long long) sl.produced, fin, ms_since(sl.t0));
+                    selenode::kernel::host::out("BDONE %d %lld %s %.1f\n", b, (long long) sl.produced, fin, ms_since(sl.t0));
                     if (sl.offered > 0)
                         std::fprintf(stderr, "strata batch: slot %d: %lld of %lld MTP proposals accepted\n", b, sl.accepted,
                                      sl.offered);
@@ -5186,7 +5234,7 @@ struct Serve {
             }
             nx_of.push_back(i);
         }
-        strata::host::flush();
+        selenode::kernel::host::flush();
         if (!nx.empty()) {
             // (more rows than the window holds: the proposals come in two calls)
             for (size_t at = 0, k = 0; at < nx.size();) {
@@ -5239,13 +5287,13 @@ struct Serve {
             } else {
                 y = E.rows_pick[r];
             }
-            strata::host::out("BT %d %d\n", b, y);
+            selenode::kernel::host::out("BT %d %d\n", b, y);
             ++sl.produced;
             sl.hist.push_back(y);
             const char* fin = is_eos(y) ? "stop" : sl.stop ? "cancel" : sl.produced >= sl.max_new ? "length"
                               : ss.pos + 1 > E.ctx ? "length" : nullptr;
             if (fin) {
-                strata::host::out("BDONE %d %lld %s %.1f\n", b, (long long) sl.produced, fin, ms_since(sl.t0));
+                selenode::kernel::host::out("BDONE %d %lld %s %.1f\n", b, (long long) sl.produced, fin, ms_since(sl.t0));
                 sl.active = false;
                 ss.active = false;
                 --n_active;
@@ -5253,7 +5301,7 @@ struct Serve {
                 sl.x = y;
             }
         }
-        strata::host::flush();
+        selenode::kernel::host::flush();
     }
 
     /// The longest common prefix of session ss's held tokens and `ids`, with the picture rule: a prefix that ends inside
@@ -5278,7 +5326,7 @@ struct Serve {
 
     /// The length a request can resume session ss at.  With GDN checkpoints on: the whole held run when it starts the
     /// prompt (its state is exactly there, as before), else the newest checkpoint at or below the longest common prefix;
-    /// 0 when no checkpoint that low (the caller then resets).  With STRATA_Q36_CKPT_N=0, the old rule: the whole held run
+    /// 0 when no checkpoint that low (the caller then resets).  With SNK_Q36_CKPT_N=0, the old rule: the whole held run
     /// and only when it is a strict prefix of the prompt.
     size_t resume_len(const Engine::Sess& ss, const std::vector<int32_t>& ids, const std::vector<ImgKey>& imgs) const {
         size_t L = match_len(ss, ids, imgs);
@@ -5312,8 +5360,8 @@ struct Serve {
         const bool adm = line[0] == 'B';
         const bool geni = line.rfind(adm ? "BGENI " : "GENI ", 0) == 0;
         if (!adm && !geni && line.rfind("GEN ", 0) != 0) {
-            strata::host::out("ERR expected: GEN <max_new> [key=value ...] <id,id,...> or GENI <max_new> [keys] <file> <id,id,...>\n");
-            strata::host::flush();
+            selenode::kernel::host::out("ERR expected: GEN <max_new> [key=value ...] <id,id,...> or GENI <max_new> [keys] <file> <id,id,...>\n");
+            selenode::kernel::host::flush();
             return;
         }
         char* p = const_cast<char*>(line.c_str()) + (adm ? (geni ? 6 : 5) : (geni ? 5 : 4));
@@ -5324,8 +5372,8 @@ struct Serve {
             p = e1;
             slot = (int) b;
             if (e1 == line.c_str() || b < 0 || b >= (long) slots.size() || slots[(size_t) b].active || E.n_sess < 2) {
-                strata::host::out("ERR BGEN: no such free slot (--batch %d) or a bad max_new\n", E.n_sess < 2 ? 0 : E.n_sess);
-                strata::host::flush();
+                selenode::kernel::host::out("ERR BGEN: no such free slot (--batch %d) or a bad max_new\n", E.n_sess < 2 ? 0 : E.n_sess);
+                selenode::kernel::host::flush();
                 return;
             }
         }
@@ -5373,31 +5421,33 @@ struct Serve {
         }
         const std::vector<int32_t> ids = parse_ids(p);
         if (max_new < 1 || ids.empty() || (geni && emb.empty())) {
-            strata::host::out("ERR bad request: max_new or the ids\n");
-            strata::host::flush();
+            selenode::kernel::host::out("ERR bad request: max_new or the ids\n");
+            selenode::kernel::host::flush();
             return;
         }
         if (geni && !E.vision) {
-            strata::host::out("ERR this engine was started without --vision\n");
-            strata::host::flush();
+            selenode::kernel::host::out("ERR this engine was started without --vision\n");
+            selenode::kernel::host::flush();
             return;
         }
         if ((int64_t) ids.size() + max_new > E.ctx) {
-            strata::host::out("ERR prompt (%zu tokens) + max_new (%lld) exceeds the context (%d)\n", ids.size(), max_new, E.ctx);
-            strata::host::flush();
+            selenode::kernel::host::out("ERR prompt (%zu tokens) + max_new (%lld) exceeds the context (%d)\n", ids.size(), max_new, E.ctx);
+            selenode::kernel::host::flush();
             return;
         }
         bool bad = false;
         for (int32_t t : ids) bad |= t < 0 || t >= (int32_t) E.m->g.n_vocab;
-        if (bad) { strata::host::out("ERR a token id is outside the vocabulary\n"); strata::host::flush(); return; }
+        if (bad) { selenode::kernel::host::out("ERR a token id is outside the vocabulary\n"); selenode::kernel::host::flush(); return; }
         ImgReq ir;
         if (geni) {
             const std::string ve = build_images(emb, ids, E.m->g.n_embd, img_keys, ir);
-            if (!ve.empty()) { strata::host::out("ERR %s\n", ve.c_str()); strata::host::flush(); return; }
+            if (!ve.empty()) { selenode::kernel::host::out("ERR %s\n", ve.c_str()); selenode::kernel::host::flush(); return; }
         }
         stop.store(false);
         const std::string save_to = save_path;   // this request's SAVEAT (one request only: the marker is spent here)
+        const int64_t save_back_now = std::max<int64_t>(1, save_back);
         save_path.clear();
+        save_back = 1;
         // ---- the session: the held state continues when the request extends it (or resumes from a GDN checkpoint)
         const int s = adm ? slot : pick_session(ids, ir.imgs);
         Engine::Sess& ss = E.sess[(size_t) s];
@@ -5425,8 +5475,8 @@ struct Serve {
             // after it dropped (the attention K / V of the prefix stays in its cells: nothing to copy there)
             int32_t rd = 0;
             if (!E.ckpt_resume(ss, (int64_t) reuse, rd)) {
-                strata::host::out("ERR the session's checkpoint at %zu is gone\n", reuse);
-                strata::host::flush();
+                selenode::kernel::host::out("ERR the session's checkpoint at %zu is gone\n", reuse);
+                selenode::kernel::host::flush();
                 return;
             }
             (void) rd;   // (ckpt_resume sets the engine's rotary offset itself)
@@ -5442,18 +5492,19 @@ struct Serve {
         const Engine::TierSnap tstart = E.tier_snap();   // S7: the tier's counters for this request alone
         const int64_t fresh = (int64_t) (ids.size() - reuse);
         bool cancelled = false;
-        // The prompt boundary: the last prompt token is read *after* a GDN checkpoint is taken at prompt-1, so a later
-        // request that repeats this prompt (or extends it) resumes exactly there — the same boundary rule the KV
-        // repository applies to every other channel (one checkpoint per request, the last token always re-read).
-        const bool boundary_ckpt = E.ckpt_n > 0 && E.ckpt_bytes != 0 && !adm && fresh > 1;
-        const int64_t head = boundary_ckpt ? fresh - 1 : fresh;
+        // The prompt boundary: `save_back_now` tokens before the end of the prompt a GDN checkpoint is taken, so a later
+        // request that repeats this prompt (or extends it at that boundary) resumes exactly there — the same boundary
+        // rule the KV repository applies to every other channel (one checkpoint per request, the tail always re-read).
+        const bool boundary_ckpt =
+            E.ckpt_n > 0 && E.ckpt_bytes != 0 && !adm && fresh > save_back_now;
+        const int64_t head = boundary_ckpt ? fresh - save_back_now : fresh;
         // `base` is where this call starts in the prompt, `of` how many tokens it was given.
         auto progress = [&](int64_t base, int64_t of) {
             return [&, base, of](int64_t done) -> bool {
                 const int64_t done_all = base + done;
-                strata::host::out("PP %lld %lld %.0f %.1f\n", (long long) done_all, (long long) fresh, ms_since(t0),
+                selenode::kernel::host::out("PP %lld %lld %.0f %.1f\n", (long long) done_all, (long long) fresh, ms_since(t0),
                             (double) done_all / std::max(1e-9, ms_since(t0) / 1000.0));
-                strata::host::flush();
+                selenode::kernel::host::flush();
                 if (n_active > 0 && done < of) {
                     poll_control();
                     // the slots decoding go on between a read's chunks (the last chunk's
@@ -5475,10 +5526,10 @@ struct Serve {
                     std::string serr;
                     int64_t sbytes = 0;
                     if (E.save_session(ss, save_to, &serr, &sbytes))
-                        strata::host::out("SAVED %lld %lld\n", (long long) ss.live.size(), (long long) sbytes);
+                        selenode::kernel::host::out("SAVED %lld %lld\n", (long long) ss.live.size(), (long long) sbytes);
                     else
-                        strata::host::out("SAVEERR %s\n", serr.c_str());
-                    strata::host::flush();
+                        selenode::kernel::host::out("SAVEERR %s\n", serr.c_str());
+                    selenode::kernel::host::flush();
                 }
                 const int64_t tail = fresh - head;
                 const int64_t more = E.process(ids.data() + reuse + head, tail, progress(head, tail));
@@ -5503,16 +5554,16 @@ struct Serve {
         E.sess[(size_t) E.cur].pos = E.pos;
         const double prompt_ms = ms_since(t0);
         if (cancelled) {
-            strata::host::out("DONE 0 %zu %.1f 0.0 cancel 0 0 %zu 0 0 0 0 0.0 %lld 0\n", ids.size(), prompt_ms, reuse, (long long) got);
-            if (adm) strata::host::out("BADM %d 0\n", slot);
-            strata::host::flush();
+            selenode::kernel::host::out("DONE 0 %zu %.1f 0.0 cancel 0 0 %zu 0 0 0 0 0.0 %lld 0\n", ids.size(), prompt_ms, reuse, (long long) got);
+            if (adm) selenode::kernel::host::out("BADM %d 0\n", slot);
+            selenode::kernel::host::flush();
             return;
         }
         std::mt19937_64 rng(smp.seed);
-        // #4590: the penalties count the reply's tokens (and the fed-back last prompt token), not the prompt; STRATA_PENALTY_PROMPT=1
+        // #4590: the penalties count the reply's tokens (and the fed-back last prompt token), not the prompt; SNK_PENALTY_PROMPT=1
         // restores the old window.  `ids` is the request's full prompt whether or not the session was resumed.
-        static const bool pen_prompt = strata::kernels::penalty_counts_prompt(std::getenv("STRATA_PENALTY_PROMPT"));
-        std::vector<int32_t> hist = strata::qwen35::penalty_history_start(ids, pen_prompt);
+        static const bool pen_prompt = selenode::kernel::kernels::penalty_counts_prompt(std::getenv("SNK_PENALTY_PROMPT"));
+        std::vector<int32_t> hist = selenode::kernel::qwen35::penalty_history_start(ids, pen_prompt);
         const auto d0 = Clock::now();
         long long produced = 0, offered = 0, accepted = 0;
         const char* finish = "length";
@@ -5529,13 +5580,13 @@ struct Serve {
                 E.host_logits(lg);
                 nx = sample(lg, smp, hist, rng);
             }
-            strata::host::out("T %d\n", nx);
+            selenode::kernel::host::out("T %d\n", nx);
             ++produced;
             hist.push_back(nx);
             const char* fin = is_eos(nx) ? "stop" : stop.load() ? "cancel" : max_new <= 1 ? "length"
                               : E.pos + 1 > E.ctx ? "length" : nullptr;
             const bool cont = fin == nullptr;
-            strata::host::out("DONE %lld %zu %.1f %.1f %s 0 0 %zu 0 0 0 0 0.0 %lld 0\n", produced, ids.size(), prompt_ms,
+            selenode::kernel::host::out("DONE %lld %zu %.1f %.1f %s 0 0 %zu 0 0 0 0 0.0 %lld 0\n", produced, ids.size(), prompt_ms,
                         ms_since(d0), cont ? "length" : fin, reuse, (long long) fresh);
             if (cont) {
                 Slot& sl = slots[(size_t) slot];
@@ -5551,8 +5602,8 @@ struct Serve {
                 ss.active = true;
                 ++n_active;
             }
-            strata::host::out("BADM %d %d\n", slot, cont ? 1 : 0);
-            strata::host::flush();
+            selenode::kernel::host::out("BADM %d %d\n", slot, cont ? 1 : 0);
+            selenode::kernel::host::flush();
             std::fprintf(stderr, "strata batch: slot %d takes a prompt of %zu tokens = %zu reused + %lld read in %.0f ms (%.1f "
                          "tok/s)%s\n", slot, ids.size(), reuse, (long long) fresh, prompt_ms,
                          prompt_ms > 0 ? 1000.0 * (double) fresh / prompt_ms : 0.0, cont ? "" : ", done at once");
@@ -5566,8 +5617,8 @@ struct Serve {
             }
             need_sample = smp.needs_logits();
             auto emit = [&](int t) {   // false: the answer ends here
-                strata::host::out("T %d\n", t);
-                strata::host::flush();
+                selenode::kernel::host::out("T %d\n", t);
+                selenode::kernel::host::flush();
                 ++produced;
                 hist.push_back(t);
                 if (is_eos(t)) { finish = "stop"; return false; }
@@ -5605,9 +5656,9 @@ struct Serve {
         }
         E.sess[(size_t) E.cur].pos = E.pos;
         const double decode_ms = ms_since(d0);
-        strata::host::out("DONE %lld %zu %.1f %.1f %s %lld %lld %zu 0 0 0 0 0.0 %lld 0\n", produced, ids.size(), prompt_ms,
+        selenode::kernel::host::out("DONE %lld %zu %.1f %.1f %s %lld %lld %zu 0 0 0 0 0.0 %lld 0\n", produced, ids.size(), prompt_ms,
                     decode_ms, finish, accepted, offered, reuse, (long long) fresh);
-        strata::host::flush();
+        selenode::kernel::host::flush();
         std::fprintf(stderr, "strata serve: session %d: prompt %zu tokens = %zu reused + %lld read in %.0f ms (%.1f tok/s), "
                      "%lld generated in %.0f ms (%.1f tok/s), drafts accepted %lld of %lld (%s), %d ckpt\n", s, ids.size(), reuse,
                      (long long) fresh, prompt_ms, prompt_ms > 0 ? 1000.0 * (double) fresh / prompt_ms : 0.0, produced,
@@ -5621,14 +5672,14 @@ struct Serve {
     }
 
     int run() {
-        if (E.n_sess > 1) strata::host::out("INFO batch_slots=%d slot_cache=1\n", E.n_sess);
-        if (E.expert_info.experts > 0) strata::host::out("%s", strata::qwen35::expert_info_line(E.expert_info).c_str());   // #5012
-        strata::host::out("READY %d stop\n", E.ctx);
-        strata::host::flush();
+        if (E.n_sess > 1) selenode::kernel::host::out("INFO batch_slots=%d slot_cache=1\n", E.n_sess);
+        if (E.expert_info.experts > 0) selenode::kernel::host::out("%s", selenode::kernel::qwen35::expert_info_line(E.expert_info).c_str());   // #5012
+        selenode::kernel::host::out("READY %d stop\n", E.ctx);
+        selenode::kernel::host::flush();
         std::thread reader([&] {
             std::string l;
             // the host's input port: the standard streams in the process form, the host's callback in-process
-            while (strata::host::read_line(&l)) {
+            while (selenode::kernel::host::read_line(&l)) {
                 if (!l.empty() && l.back() == '\r') l.pop_back();
                 if (l == "STOP") { stop.store(true); continue; }
                 std::lock_guard<std::mutex> lk(mu);
@@ -5660,18 +5711,33 @@ struct Serve {
                 const int b = std::atoi(line.c_str() + 6);
                 if (b >= 0 && b < (int) slots.size()) slots[(size_t) b].stop = true;
             } else if (line.rfind("SAVEAT ", 0) == 0) {
-                // the next request's boundary state (prompt-1) goes to this file, then the channel stores it
-                save_path = line.substr(7);
-                strata::host::out("OK SAVEAT\n");
-                strata::host::flush();
+                // the next request's boundary state goes to this file, then the channel stores it.
+                // `SAVEAT <file> [<back>]`: back = how many tokens before the prompt end the boundary sits (default 1).
+                std::string rest = line.substr(7);
+                while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r' || rest.back() == ' '))
+                    rest.pop_back();
+                save_back = 1;
+                const size_t sp = rest.find_last_of(' ');
+                if (sp != std::string::npos && sp + 1 < rest.size()) {
+                    const std::string tail = rest.substr(sp + 1);
+                    bool digits = !tail.empty();
+                    for (char c : tail) digits = digits && c >= '0' && c <= '9';
+                    if (digits) {
+                        save_back = std::max<int64_t>(1, std::atoll(tail.c_str()));
+                        rest = rest.substr(0, sp);
+                    }
+                }
+                save_path = rest;
+                selenode::kernel::host::out("OK SAVEAT %lld\n", (long long) save_back);
+                selenode::kernel::host::flush();
             } else if (line.rfind("SAVE ", 0) == 0) {
                 std::string err;
                 int64_t bytes = 0;
                 if (E.save_session(E.sess[(size_t) E.cur], line.substr(5), &err, &bytes))
-                    strata::host::out("OK SAVE %lld\n", (long long) bytes);
+                    selenode::kernel::host::out("OK SAVE %lld\n", (long long) bytes);
                 else
-                    strata::host::out("ERR SAVE %s\n", err.c_str());
-                strata::host::flush();
+                    selenode::kernel::host::out("ERR SAVE %s\n", err.c_str());
+                selenode::kernel::host::flush();
             } else if (line.rfind("RESTORE ", 0) == 0) {
                 // 装进一个不忙的会话槽：批量解码中的槽位不能动（--batch 时才有多个槽）。
                 int tgt = E.cur;
@@ -5683,20 +5749,20 @@ struct Serve {
                 std::string err;
                 int64_t live = 0;
                 if (tgt < 0) {
-                    strata::host::out("ERR RESTORE every session is decoding\n");
+                    selenode::kernel::host::out("ERR RESTORE every session is decoding\n");
                 } else if (E.load_session(E.sess[(size_t) tgt], line.substr(8), &err, &live)) {
-                    strata::host::out("OK RESTORE %lld\n", (long long) live);
+                    selenode::kernel::host::out("OK RESTORE %lld\n", (long long) live);
                 } else {
-                    strata::host::out("ERR RESTORE %s\n", err.c_str());
+                    selenode::kernel::host::out("ERR RESTORE %s\n", err.c_str());
                 }
-                strata::host::flush();
+                selenode::kernel::host::flush();
             } else if (line.rfind("BYIELD", 0) == 0) {
                 // (a read that has ended)
             } else if (line.rfind("GEN", 0) == 0 || line.rfind("BGEN", 0) == 0) {
                 request(line);
             } else {
-                strata::host::out("ERR expected: GEN <max_new> [key=value ...] <id,id,...>\n");
-                strata::host::flush();
+                selenode::kernel::host::out("ERR expected: GEN <max_new> [key=value ...] <id,id,...>\n");
+                selenode::kernel::host::flush();
             }
             if (n_active > 0) window();
         }
@@ -5710,7 +5776,7 @@ int serve(Engine& E) {
 
 }  // namespace
 
-int strata::qwen35::run(int argc, char** argv) {
+int selenode::kernel::qwen35::run(int argc, char** argv) {
     std::string model, tokens, force, dump_full, emb_file, dump_profile, expert_profile;
     int peer_device = -1, peer_slots = 0, peer_reserve = 600;
     int ctx = 32768, chunk = 0, n_gen = 64, bench_pp = 0, bench_tg = 0, mtp_d = 0, cpu_threads = 0, hybrid_rows = 128;
@@ -5793,20 +5859,20 @@ int strata::qwen35::run(int argc, char** argv) {
         }
     }
     if (model.empty()) { std::fprintf(stderr, "strata-q36: --model is required\n"); return 2; }
-    if (strata::core::apply_default_cuda_module_loading()) {
+    if (selenode::kernel::core::apply_default_cuda_module_loading()) {
         std::fprintf(stderr, "strata-q36: volta-forever detected: setting CUDA_MODULE_LOADING=LAZY\n");
     }
 #if !defined(_WIN32)
-    setenv("STRATA_Q8_PACKED", "1", 0);   // the packed Q8_0 decode copy unless STRATA_Q8_PACKED is set otherwise
-    setenv("STRATA_MMQ_KQ", "1", 0);      // the K-quant MMQ prompt kernels (every expert of this family is a K-quant)
+    setenv("SNK_Q8_PACKED", "1", 0);   // the packed Q8_0 decode copy unless SNK_Q8_PACKED is set otherwise
+    setenv("SNK_MMQ_KQ", "1", 0);      // the K-quant MMQ prompt kernels (every expert of this family is a K-quant)
 #else
-    if (std::getenv("STRATA_MMQ_KQ") == nullptr) _putenv_s("STRATA_MMQ_KQ", "1");
-    if (std::getenv("STRATA_Q8_PACKED") == nullptr) _putenv_s("STRATA_Q8_PACKED", "1");   // as on Linux (it was missing here)
+    if (std::getenv("SNK_MMQ_KQ") == nullptr) _putenv_s("SNK_MMQ_KQ", "1");
+    if (std::getenv("SNK_Q8_PACKED") == nullptr) _putenv_s("SNK_Q8_PACKED", "1");   // as on Linux (it was missing here)
 #endif
     // Strata's fused prompt kernels for this family's formats (moe_fused_iq_q36.cu): the K-quant, Q6_K and Q8_0 gate/up
     // instances are opt-in for Flash-Next's packs; this engine sets them up by default (=0 keeps a format on MMQ), and in a build without MMQ the Turing set-up too
     // (own_only_switches.hpp, q36_entry_switches: the same switches on both entries, strata --model and the standalone strata-q36)
-    for (const char* v : strata::prefill::q36_entry_switches(MMQ::built())) {
+    for (const char* v : selenode::kernel::prefill::q36_entry_switches(MMQ::built())) {
 #if !defined(_WIN32)
         setenv(v, "1", 0);
 #else
@@ -5814,17 +5880,17 @@ int strata::qwen35::run(int argc, char** argv) {
 #endif
     }
     // (HIP: gfx12 cards take the fused kernels through the same value: fused_tile::q36_takes_gfx12; other cards keep their route)
-    // A build without llama.cpp's MMQ (MMQ::built() false: strata_pf_own with mmq_absent.cpp) has no MMQ tile for any layer, so a layer takes the fused kernels or the
-    // whole prompt takes the grouped kernels.  `strata` already sets STRATA_PF_FUSED=1 before main in such a build (prefill.cpp, g_own_only_defaults), which makes every
+    // A build without llama.cpp's MMQ (MMQ::built() false: snk_pf_own with mmq_absent.cpp) has no MMQ tile for any layer, so a layer takes the fused kernels or the
+    // whole prompt takes the grouped kernels.  `strata` already sets SNK_PF_FUSED=1 before main in such a build (prefill.cpp, g_own_only_defaults), which makes every
     // sm_80+ card whose kernels cover a layer's pair take them (fused_tile::q36_takes); this standalone engine does not link that code, so it does the same here: the same
     // behaviour on both entry points.  A value you set is kept (=0 keeps every layer on the grouped kernels).  A build with MMQ is unchanged.
     {
-        const int pf_now = strata::prefill::fused_tile::pf_env(std::getenv("STRATA_PF_FUSED"));
-        if (pf_now < 0 && strata::prefill::fused_tile::q36_start_env(MMQ::built(), pf_now) == 1) {
+        const int pf_now = selenode::kernel::prefill::fused_tile::pf_env(std::getenv("SNK_PF_FUSED"));
+        if (pf_now < 0 && selenode::kernel::prefill::fused_tile::q36_start_env(MMQ::built(), pf_now) == 1) {
 #if !defined(_WIN32)
-            setenv("STRATA_PF_FUSED", "1", 1);
+            setenv("SNK_PF_FUSED", "1", 1);
 #else
-            _putenv_s("STRATA_PF_FUSED", "1");
+            _putenv_s("SNK_PF_FUSED", "1");
 #endif
         }
     }
@@ -5847,8 +5913,8 @@ int strata::qwen35::run(int argc, char** argv) {
     E.peer_reserve_mib = peer_reserve;
     E.expert_profile = expert_profile;
     E.use_graph = graph;
-    E.mtp_sampled = spec_sampled || (std::getenv("STRATA_Q36_MTP_SAMPLED") != nullptr &&
-                                     std::string(std::getenv("STRATA_Q36_MTP_SAMPLED")) != "0");
+    E.mtp_sampled = spec_sampled || (std::getenv("SNK_Q36_MTP_SAMPLED") != nullptr &&
+                                     std::string(std::getenv("SNK_Q36_MTP_SAMPLED")) != "0");
     if (chunk == 0) {
         // auto: the largest chunk (4096 .. 1024) that fits beside every expert in VRAM; 2048 when they will not all fit (a prompt chunk streams every layer's
         // experts over PCIe once, so a bigger chunk pays that once for more tokens)
@@ -5891,8 +5957,8 @@ int strata::qwen35::run(int argc, char** argv) {
             const double fr_gib = (double) fr / GiB;
             chunk = fr_gib >= 7.5 ? 2048 : fr_gib >= 5.5 ? 1024 : 512;
         }
-        if (const char* cv = std::getenv("STRATA_Q36_CHUNK")) chunk = std::max(256, std::min(4096, std::atoi(cv)));   // force a chunk (512: the old default)
-        if (std::getenv("STRATA_Q36_PLACE_DEBUG"))
+        if (const char* cv = std::getenv("SNK_Q36_CHUNK")) chunk = std::max(256, std::min(4096, std::atoi(cv)));   // force a chunk (512: the old default)
+        if (std::getenv("SNK_Q36_PLACE_DEBUG"))
             std::fprintf(stderr, "strata-q36: chunk rule: free %.2f GiB (raw %.2f, with %.2f packed), main experts %.2f GiB, chunk %d\n",
                          fr / 1073741824.0, fr_raw / 1073741824.0, packed / 1073741824.0, experts / 1073741824.0, chunk);
     }
@@ -5901,7 +5967,7 @@ int strata::qwen35::run(int argc, char** argv) {
         std::fprintf(stderr, "strata-q36: %s\n", err.c_str());
         return 1;
     }
-    E.expert_info = strata::qwen35::expert_info(m.layers, m.g.n_expert);   // #5012: what the placement left in VRAM
+    E.expert_info = selenode::kernel::qwen35::expert_info(m.layers, m.g.n_expert);   // #5012: what the placement left in VRAM
     struct Report {
         Engine& E;
         ~Report() {
@@ -5931,9 +5997,9 @@ int strata::qwen35::run(int argc, char** argv) {
     } report{E};
     E.reset();
     E.mtp_d = m.has_mtp ? mtp_d : 0;
-    if (draft_vocab < 0 && std::getenv("STRATA_Q36_DRAFT_VOCAB") != nullptr) draft_vocab = std::atoi(std::getenv("STRATA_Q36_DRAFT_VOCAB"));
+    if (draft_vocab < 0 && std::getenv("SNK_Q36_DRAFT_VOCAB") != nullptr) draft_vocab = std::atoi(std::getenv("SNK_Q36_DRAFT_VOCAB"));
     E.draft_n = std::max(0, draft_vocab);
-    E.bmtp = (batch_mtp || (std::getenv("STRATA_BATCH_MTP") != nullptr && std::string(std::getenv("STRATA_BATCH_MTP")) != "0")) && E.n_sess > 1 && E.mtp_d > 0;
+    E.bmtp = (batch_mtp || (std::getenv("SNK_BATCH_MTP") != nullptr && std::string(std::getenv("SNK_BATCH_MTP")) != "0")) && E.n_sess > 1 && E.mtp_d > 0;
     if (batch_mtp && !E.bmtp) std::fprintf(stderr, "strata-q36: --batch-mtp needs --batch N (2 or more) and --mtp N: ignored\n");
     if (warm) E.warmup();
     if (serve_mode) return serve(E);
@@ -5957,10 +6023,10 @@ int strata::qwen35::run(int argc, char** argv) {
                 nx = E.greedy();
             }
             const double tg_ms = ms_since(t1);
-            strata::host::out("bench %d: pp%d %.1f tok/s, tg%d %.1f tok/s\n", rep, (int) toks.size(),
+            selenode::kernel::host::out("bench %d: pp%d %.1f tok/s, tg%d %.1f tok/s\n", rep, (int) toks.size(),
                         (double) toks.size() / (pp_ms / 1000.0), bench_tg,
                         bench_tg > 0 ? (double) bench_tg / (tg_ms / 1000.0) : 0.0);
-            strata::host::flush();
+            selenode::kernel::host::flush();
             if (E.peer.comp != nullptr) {   // S7: hits, PCIe volume and the wait on card 1, for this rep
                 char where[32];
                 std::snprintf(where, sizeof where, " rep %d", rep);
@@ -6004,9 +6070,9 @@ int strata::qwen35::run(int argc, char** argv) {
             nx = picks[a];
         }
         gen.resize((size_t) n_gen);
-        strata::host::out("gen:");
-        for (int t : gen) strata::host::out(" %d", t);
-        strata::host::out("\n");
+        selenode::kernel::host::out("gen:");
+        for (int t : gen) selenode::kernel::host::out(" %d", t);
+        selenode::kernel::host::out("\n");
         std::fprintf(stderr, "strata-q36: prompt %zu tokens in %.1f ms, %zu generated in %.1f ms (%.1f tok/s), MTP %d drafts: "
                      "%lld of %lld accepted (%.0f%%)\n", prompt.size(), pp_ms, gen.size(), ms_since(t1),
                      gen.size() / (ms_since(t1) / 1000.0), E.mtp_d, accepted, offered,
@@ -6025,9 +6091,9 @@ int strata::qwen35::run(int argc, char** argv) {
         E.process(&nx, 1, [](int64_t) {});
     }
     if (ff) std::fclose(ff);
-    strata::host::out("gen:");
-    for (int t : gen) strata::host::out(" %d", t);
-    strata::host::out("\n");
+    selenode::kernel::host::out("gen:");
+    for (int t : gen) selenode::kernel::host::out(" %d", t);
+    selenode::kernel::host::out("\n");
     std::fprintf(stderr, "strata-q36: prompt %zu tokens in %.1f ms (%.1f tok/s), %zu generated in %.1f ms (%.1f tok/s)\n",
                  prompt.size(), pp_ms, prompt.size() / (pp_ms / 1000.0), gen.size(), ms_since(t1),
                  gen.size() / (ms_since(t1) / 1000.0));

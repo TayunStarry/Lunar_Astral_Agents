@@ -22,7 +22,7 @@
 #include <cstdint>
 #include <cstddef>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// Select the activation precision for subsequent gr_read launches (default: false/BF16).
 /// Configure before creating/capturing a session, and do not mutate concurrently with gr_read.
@@ -129,4 +129,4 @@ void gr_write(const float* R, const float* block_out, const float* inject, const
 void gr_write_multi(const float* R, const float* block_out, const float* inject, const GrShapes& s, float* R_out,
                     int n_tok, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

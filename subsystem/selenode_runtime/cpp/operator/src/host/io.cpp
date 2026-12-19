@@ -18,7 +18,7 @@
 #include <mutex>
 #include <vector>
 
-namespace strata::host {
+namespace selenode::kernel::host {
 namespace {
 
 std::mutex g_mu;
@@ -122,4 +122,4 @@ bool read_line(std::string* line) {
     }
 }
 
-}  // namespace strata::host
+}  // namespace selenode::kernel::host

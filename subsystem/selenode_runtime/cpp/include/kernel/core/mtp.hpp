@@ -34,7 +34,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class NativeHead;
 
@@ -57,8 +57,8 @@ public:
     int expert_d_type() const { return expert_layout_.d_type; }
     /// The prompt's length: prefill() skips the cells the attention window can never reach again.
     void set_prompt_len(int64_t n) { prompt_len_ = n; }
-    /// STRATA_ROUTE_RESIDENT_MTP=1 (EXPERIMENTAL, opt-in, changes the output): the draft layer's router is biased like
-    /// the verifier's STRATA_ROUTE_RESIDENT, with `res_row` (a device residency row of 512 experts: slot or -1) as the
+    /// SNK_ROUTE_RESIDENT_MTP=1 (EXPERIMENTAL, opt-in, changes the output): the draft layer's router is biased like
+    /// the verifier's SNK_ROUTE_RESIDENT, with `res_row` (a device residency row of 512 experts: slot or -1) as the
     /// table.  nullptr switches it off.
     void set_route_resident(const int32_t* res_row, float margin, int lo, int hi) {
         rr_res_ = res_row; rr_margin_ = margin; rr_lo_ = lo; rr_hi_ = hi;
@@ -83,13 +83,13 @@ public:
     /// The drafter keeps the ownership: it outlives DFlash2 (the fallback), and the rows are never written after bind.
     struct DraftHeadView { const uint8_t* rows = nullptr; const int32_t* vocab_dev = nullptr; const std::vector<int32_t>* vocab_host = nullptr; int64_t n = 0; int type = -1; };
     bool draft_head_view(const NativeHead* head, const std::string& vocab_path, DraftHeadView& out) const;
-    /// STRATA_MTP_TOP2=1 (diagnostic): draft j's runner-up token in the last draft() (-1 = unknown)
+    /// SNK_MTP_TOP2=1 (diagnostic): draft j's runner-up token in the last draft() (-1 = unknown)
     static bool top2_env();
     int32_t top2(int j) const { return j >= 0 && j < (int) top2_.size() ? top2_[(size_t) j] : -1; }
     int max_t() const { return max_t_; }
     uint64_t vram_bytes() const { return vram_; }
 
-    /// THE PROMPT ROOM (STRATA_MTP_ROOM_MIN).  The layer's 512 routed experts (708 MB) are read by the DECODE alone:
+    /// THE PROMPT ROOM (SNK_MTP_ROOM_MIN).  The layer's 512 routed experts (708 MB) are read by the DECODE alone:
     /// `record_rest` is their only reader, and every prompt pass - the capture's K/V (record_front) and the prompt
     /// path's Prefill::draft_kv - touches the dense tensors and the K/V state instead.  So a long prompt may take
     /// their bytes: the prompt path's ring is pointed AT this block (Prefill::set_ring_room_base), and every expert
@@ -107,7 +107,7 @@ public:
     bool experts_lend(std::string& err);      ///< snapshot to pinned host (the block stays in place)
     bool experts_reclaim(std::string& err);   ///< the snapshot back into the block, at the address it never left
 
-    /// The draft layer's K/V state (read-only: --serve's STRATA_STATE_HASH check hashes it)
+    /// The draft layer's K/V state (read-only: --serve's SNK_STATE_HASH check hashes it)
     const QsaState& kv_state() const { return st_; }
     /// KV streaming: refill the ring of the drafter's window from its host copy for a sequence that continues at
     /// `upto` (a conversation-cache resume). No-op unless the drafter's K/V is a ring.
@@ -128,7 +128,7 @@ public:
     /// --pipeline-windows: capture the prefill graphs and size its input records for windows of up to max_t rows now,
     /// so a later prefill(sync = false) of a window neither captures nor allocates (both wait for the device).
     bool prepare_prefill(std::string& err);
-    /// A prompt read beside running batch windows (STRATA_PIPED_CONCURRENT): the prompt pass's graphs captured and its
+    /// A prompt read beside running batch windows (SNK_PIPED_CONCURRENT): the prompt pass's graphs captured and its
     /// input records sized for chunks of up to n rows now, with nothing in flight.  On the read's thread a capture or
     /// a free waits for the device, whose windows wait for the main thread's doorbell service (#31).
     bool reserve_prefill(int64_t n, std::string& err);
@@ -152,14 +152,14 @@ public:
                     float* probs = nullptr, float min_p = 0.0f, int* n_drafts = nullptr, DraftResult* result = nullptr);
 
     /// The first round: one cell (`cell`) from `R_row` (device) and `token` -> T-1 drafts.
-    /// STRATA_SPEC_COST: called after each draft step with (index, probability) instead of the `min_p` test; false ends the chain.
+    /// SNK_SPEC_COST: called after each draft step with (index, probability) instead of the `min_p` test; false ends the chain.
     /// Also called once for the last step of a chain that reached its length (so the rule sees every draft). Empty: min_p decides.
     void set_chain_rule(std::function<bool(int, float)> f) { chain_rule_ = std::move(f); }
 
     bool draft_first(int T, const float* R_row, int32_t token, int64_t cell, int32_t* drafts, std::string& err,
                      float* probs = nullptr, float min_p = 0.0f, int* n_drafts = nullptr, DraftResult* result = nullptr);
 
-    /// STRATA_BATCH_MTP_FUSED=1 (opt-in, default off): one multi-slot batched MTP round across up to
+    /// SNK_BATCH_MTP_FUSED=1 (opt-in, default off): one multi-slot batched MTP round across up to
     /// min(max_t, kFusedGrMaxT, kQsaAttnMaxSlots) active batch slots at once (chunked if more).  Each slot's
     /// catch-up row (when keep == 2) and accepted row (keep - 1) update its OWN QsaState in chronological order,
     /// while all dense projections, shared/routed experts and the draft head read their weights once across the batch.
@@ -177,11 +177,11 @@ public:
     /// Executes one batched multi-slot draft round (1 draft per slot) on this drafter's stream and workspace.
     bool draft_slots(const BatchSlotDraft* items, int n_items, std::string& err);
 
-    /// COUPLED DRAFT SAMPLING (core/coupled_draft.hpp; STRATA_SPEC_COUPLED=1, set up by bind()): the request's
+    /// COUPLED DRAFT SAMPLING (core/coupled_draft.hpp; SNK_SPEC_COUPLED=1, set up by bind()): the request's
     /// sampling.  A sampled request (temperature > 0, not greedy) then drafts by SAMPLING with the target's chain and
     /// the target's Philox draw for the verifying row, and `probs` is the draft's probability under that chain; a
     /// greedy one keeps the argmax drafts and their graphs.  A no-op when the switch is off.
-    void set_draft_sampling(const strata::kernels::SamplerParams& sp);
+    void set_draft_sampling(const selenode::kernel::kernels::SamplerParams& sp);
     /// Coupled mode with penalties: the history the next draft() chain starts from - what the session holds after the
     /// window's commit (`tail`) and the window's pick at its last accepted row (`next`, the next window's row 0).
     void set_draft_history(const int32_t* tail, int64_t n_tail, int32_t next);
@@ -189,7 +189,7 @@ public:
     SessionState* ple_session() const { return ple_ss_ ? ple_ss_ : ss_; }
     std::function<bool(int, float)> chain_rule_;
     bool coupled() const { return coupled_active_; }
-    /// PROBABILISTIC DRAFT ACCEPTANCE (core/spec_prob.hpp, STRATA_SPEC_PROB=1): this request's drafts are SAMPLED from
+    /// PROBABILISTIC DRAFT ACCEPTANCE (core/spec_prob.hpp, SNK_SPEC_PROB=1): this request's drafts are SAMPLED from
     /// q and each draft j's distribution is in spec_q() + j * kSpecQStride (ids, -1 terminated; then float bits),
     /// valid on the host once draft() has returned.  False for greedy requests and where the mode is off.
     bool prob() const { return coupled_active_ && h_q_ != nullptr; }
@@ -199,7 +199,7 @@ public:
     // wait), its first `n_force` steps fed the given tokens instead of their own picks (teacher forcing: the drafts of
     // a window already in flight), each output read once the event after its step has completed.
     /// Before `load`: the round/step graphs get the forcing kernel (a no-op while its token is -1), and the drafter's
-    /// stream the highest priority (STRATA_MTP_PRIORITY=0: the default priority).
+    /// stream the highest priority (SNK_MTP_PRIORITY=0: the default priority).
     void set_force_capture(bool on) { force_on_ = on; }
     /// The rows the next round reads (null: the bound `window_R`), copied into the bound buffer before the round.
     void set_source_R(const float* rows) { src_R_ = rows; }
@@ -265,10 +265,10 @@ public:
 private:
     bool record_forward(int T, int step_row0, cudaStream_t cs, std::string& err);
     /// False (with `err`) while the experts are lent to a prompt: the prompt path's ring is pointed at their bytes
-    /// (STRATA_MTP_ROOM_MIN), so a decode pass would read the prompt's staged blobs as experts.  Every decode entry
+    /// (SNK_MTP_ROOM_MIN), so a decode pass would read the prompt's staged blobs as experts.  Every decode entry
     /// checks this before it launches anything.
     bool decode_ready(std::string& err) const {
-        if (experts_lent_) { err = "mtp: the 512 experts are lent to a prompt (STRATA_MTP_ROOM_MIN)"; return false; }
+        if (experts_lent_) { err = "mtp: the 512 experts are lent to a prompt (SNK_MTP_ROOM_MIN)"; return false; }
         return true;
     }
     /// The layer's front for T rows at step rows [row0, +T): the embedding, the fc projections, the attention
@@ -277,7 +277,7 @@ private:
     /// The rest for row 0 at step row `step_row`: the attention from the q projection, the MLP, the final mixer,
     /// the head, the draft and its probability.  Needs row 0's R_, inj_ and mixed_ (its q8_1 rows in xq_).
     bool record_rest(int step_row, cudaStream_t cs, std::string& err);
-    // STRATA_BATCH_MTP_FUSED=1: lazy staging, multi-slot front/rest recording, and LRU graph cache
+    // SNK_BATCH_MTP_FUSED=1: lazy staging, multi-slot front/rest recording, and LRU graph cache
     bool ensure_batch_mtp_buffers(std::string& err);
     bool record_front_slots(int T, const int32_t* tok_d, const int32_t* step_d, const int32_t* pos_d,
                             const float* Rin_d, QsaState* const* states, cudaStream_t cs, std::string& err);
@@ -299,9 +299,9 @@ private:
     bool coupled_ok_ = false, coupled_active_ = false;
     bool coupled_rec_ = false;   ///< record_forward: the full layer ends in the coupled sampler (draft coupled_j_)
     int coupled_j_ = 0;
-    strata::kernels::SamplerParams *h_cparams_ = nullptr, *m_cparams_ = nullptr, *cparams_ = nullptr;
+    selenode::kernel::kernels::SamplerParams *h_cparams_ = nullptr, *m_cparams_ = nullptr, *cparams_ = nullptr;
     int32_t *h_chist_ = nullptr, *m_chist_ = nullptr, *cring_ = nullptr, *dinv_ = nullptr;
-    int32_t *h_q_ = nullptr, *m_q_ = nullptr;   ///< STRATA_SPEC_PROB: the drafts' q lists (mapped, max_t_ rows)
+    int32_t *h_q_ = nullptr, *m_q_ = nullptr;   ///< SNK_SPEC_PROB: the drafts' q lists (mapped, max_t_ rows)
     void* cscratch_ = nullptr;
     const float* f32(const char* name) const;
     const uint16_t* bf16(const char* name) const;
@@ -357,7 +357,7 @@ private:
     uint8_t* dense_ = nullptr;
     uint8_t* experts_ = nullptr;
     bool native_experts_ = false;
-    strata::kernels::NativeExpertLayout expert_layout_{};
+    selenode::kernel::kernels::NativeExpertLayout expert_layout_{};
     uint64_t expert_blob_bytes_ = 0;
     // the prompt room: the experts' pinned host snapshot, its size, and whether a prompt has taken their contents
     // (the block itself stays where it is - see experts_lend)
@@ -401,7 +401,7 @@ private:
     float* xn_ = nullptr;
     /// gr_read's scratch of the drafter's own (not the session's ss.block.gr: the last stage's verifier uses that one,
     /// and with --pipeline-windows a chain and that stage's window can run on the card at once)
-    strata::kernels::GrWorkspace own_gr_;
+    selenode::kernel::kernels::GrWorkspace own_gr_;
     uint8_t* xq_ = nullptr;
     float *qfull_ = nullptr, *qcur_ = nullptr, *kcur_ = nullptr, *vcur_ = nullptr, *attn_ = nullptr, *attn32_ = nullptr;
     float* attn_scratch_ = nullptr;
@@ -418,7 +418,7 @@ private:
     float* dummy_inj_ = nullptr;
     int64_t cap_ = 0, attn_scratch_floats_ = 0;
 
-    // STRATA_BATCH_MTP_FUSED=1: lazily allocated only on first draft_slots() call (0 B when off)
+    // SNK_BATCH_MTP_FUSED=1: lazily allocated only on first draft_slots() call (0 B when off)
     bool bm_ready_ = false;
     int bm_max_t_ = 0;
     void* bm_arena_ = nullptr;
@@ -427,7 +427,7 @@ private:
     float *bm_sh_gate_ = nullptr, *bm_sh_up_ = nullptr, *bm_sh_g_ = nullptr;
     uint16_t* bm_x_bf16_ = nullptr;
     float* bm_dummy_inj_ = nullptr;
-    float* bm_attn_scratch_ = nullptr;   // optional (<= 32 MiB or STRATA_BATCH_MTP_ATTN_SLOTS=1)
+    float* bm_attn_scratch_ = nullptr;   // optional (<= 32 MiB or SNK_BATCH_MTP_ATTN_SLOTS=1)
     int32_t *h_bm_tok_ = nullptr, *m_bm_tok_ = nullptr;
     int32_t *h_bm_step_ = nullptr, *m_bm_step_ = nullptr;
     int32_t *h_bm_pos_ = nullptr, *m_bm_pos_ = nullptr;
@@ -438,4 +438,4 @@ private:
     uint64_t bm_tick_ = 0;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

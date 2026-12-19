@@ -1,12 +1,12 @@
-// include/strata/program/pipe_probe.hpp - STRATA_P4_TIMING / STRATA_P4_TRACE: where the wall time of a pipelined batch window goes.
+// include/strata/program/pipe_probe.hpp - SNK_P4_TIMING / SNK_P4_TRACE: where the wall time of a pipelined batch window goes.
 //
 // Opt-in measurement for the layer-split batch loop (generate.cpp, `pump`).  Off, every hook is one predictable branch and
 // reads no clock.  On:
-//   STRATA_P4_TIMING=1   per stage: the window's time from launch to done, the cycle between launches, the gap between a
+//   SNK_P4_TIMING=1   per stage: the window's time from launch to done, the cycle between launches, the gap between a
 //                        window done and the next launch, the stage's busy share, the host launch cost; the pump's cost
 //                        per tick, the verdict work per window, how many groups were in flight, the ticks a free stage had
 //                        a group waiting or was starved.  Printed to stderr with the batch summary line.
-//   STRATA_P4_TRACE=PATH one line per window event ("L stage time_us group" at a launch, "D stage time_us 0" when the stage
+//   SNK_P4_TRACE=PATH one line per window event ("L stage time_us group" at a launch, "D stage time_us 0" when the stage
 //                        is done), flushed on every line so a killed run keeps its trace.  "1" or an empty value writes
 //                        ./strata-p4-trace.csv.
 // Written for the four-card R9700 investigation (docs/BATCHING.md): it found that the stages run 4 of 4 concurrently in the
@@ -19,7 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 class PipeProbe {
 public:
@@ -30,8 +30,8 @@ public:
 
     PipeProbe(int n_stages, size_t n_groups)
         : n_(std::min(n_stages, kMaxStages)), n_groups_(n_groups) {
-        timing_ = std::getenv("STRATA_P4_TIMING") != nullptr;
-        const char* tr = std::getenv("STRATA_P4_TRACE");
+        timing_ = std::getenv("SNK_P4_TIMING") != nullptr;
+        const char* tr = std::getenv("SNK_P4_TRACE");
         if (tr != nullptr) {
             const char* path = (tr[0] == '\0' || std::strcmp(tr, "1") == 0) ? "strata-p4-trace.csv" : tr;
             trace_ = std::fopen(path, "w");
@@ -145,4 +145,4 @@ private:
     Time span_start_{};
 };
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Niko1221 and the Strata contributors
 // SPDX-License-Identifier: MIT
 //
-// include/strata/kernels/megakernel.hpp - Per-layer persistent GDN dense chain for RDNA3/4 (STRATA_MEGAKERNEL=1):
+// include/strata/kernels/megakernel.hpp - Per-layer persistent GDN dense chain for RDNA3/4 (SNK_MEGAKERNEL=1):
 //   q8_1 input quantization -> Q8_0 qkv + z projections + a/b gates -> conv1d + L2 norm -> GDN recurrence + output norm
 //   + q8_1 image -> Q8_0 out projection, in one persistent kernel with CU-count-aware grid sizing and WDDM-safe
 //   wall_clock64() spin guards (rdna3_wddm_guard.hpp).
@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// Optional row / block-column alias map for tensor-parallel views (pitch == 0: contiguous row-major matrix).
 struct MkMat {
@@ -61,7 +61,7 @@ struct MkGdnArgs {
     int phases = 5;                  ///< run the first `phases` phases (default 5 = full chain)
     int chunk = 0;                   ///< dynamic scheduler chunk override (0 = static co-resident striding)
     int grid = 0;                    ///< diagnostic grid override (0 = CU-safe occupancy count)
-    int diag = 0;                    ///< bit 5 (32): skip phase 0 (STRATA_QFUSE); bit 8 (256): dynamic scheduler
+    int diag = 0;                    ///< bit 5 (32): skip phase 0 (SNK_QFUSE); bit 8 (256): dynamic scheduler
 };
 
 /// Allocate and zero the 16-uint device counter buffer for mk_gdn_dense.
@@ -71,4 +71,4 @@ int mk_gdn_grid(int n_tok);
 /// Launch the fused 5-phase GDN dense chain on `stream` for `n_tok` in 1..8.
 void mk_gdn_dense(const MkGdnArgs& a, int n_tok, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

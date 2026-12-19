@@ -8,7 +8,7 @@
 
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// nullptr when the layout is valid, else why not.  `rows[t]` is row t's slot, `pos[t]` its position.  `n_slots`: the
 /// slots the verifier holds; `max_t`: its window capacity; `via_handoff`: the stage hands its rows on or takes them from
@@ -27,4 +27,4 @@ inline const char* batch_rows_error(const int* rows, int S, const int64_t* pos, 
     return nullptr;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

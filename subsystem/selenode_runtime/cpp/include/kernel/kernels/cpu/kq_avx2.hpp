@@ -6,7 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// Q4_K (12), Q5_1 (7), Q8_0 (8).
 bool kq256_supported(int ggml_type) noexcept;
@@ -22,4 +22,4 @@ void bf16_rows_dot(const uint16_t* w, int rows, int cols, const float* x, float*
 /// The same for `nt` <= 8 tokens (x: nt rows of cols, cols % 8 == 0), out[t * rows + r].
 void bf16_rows_dot_multi(const uint16_t* w, int rows, int cols, const float* x, int nt, float* out);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

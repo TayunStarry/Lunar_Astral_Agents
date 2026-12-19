@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class NativeHead;
 
@@ -52,8 +52,8 @@ public:
     /// `head_device` >= 0 and not this card's: the head sits on another card (a layer split's last stage); the draft vocabulary's rows are gathered there and
     /// copied over once, so the drafter can sit on the first stage's card.
     bool bind(const WeightTable& wt, const NativeHead* head, const std::string& vocab_file, std::string& err, int head_device = -1);
-    /// STRATA_DF2_HEAD=native (CUDA / HIP): bind() ignores the vocabulary file and runs the draft head on the target's whole head (no pruned copy).
-    static bool head_native() { const char* e = std::getenv("STRATA_DF2_HEAD"); return e != nullptr && e[0] == 'n'; }
+    /// SNK_DF2_HEAD=native (CUDA / HIP): bind() ignores the vocabulary file and runs the draft head on the target's whole head (no pruned copy).
+    static bool head_native() { const char* e = std::getenv("SNK_DF2_HEAD"); return e != nullptr && e[0] == 'n'; }
     /// DF-05: before bind, the MTP drafter's gathered draft-head rows and vocabulary (device pointers it keeps owning) when they are the same bytes this
     /// drafter would gather; bind then uses them instead of a second copy (about 213 MiB on Flash-Next) and checks the vocabulary against the file.
     struct SharedHead { const uint8_t* rows = nullptr; const int32_t* vocab_dev = nullptr; const std::vector<int32_t>* vocab_host = nullptr; int64_t n = 0; int type = -1; };
@@ -102,10 +102,10 @@ public:
     ///   - neither: the ring starts over and `*cold` is set (the drafts are poor for the first rounds, never wrong: the verify decides).
     /// `*cold` is also set when some of the window's rows could not be rebuilt (never logged).
     bool begin_request(const int32_t* ids, int64_t n, int64_t resume, bool* cold);
-    /// RING LOG (STRATA_DF2_RING_LOG=0 turns it off, which restores the pre-log behaviour for A/Bs).  Every context update copies the activation rows the K/V of all
+    /// RING LOG (SNK_DF2_RING_LOG=0 turns it off, which restores the pre-log behaviour for A/Bs).  Every context update copies the activation rows the K/V of all
     /// five layers are computed from (the int8 codes and block scales after hidden_norm: 2560 + 320 bytes a position, 2.9 KB, against 40 KB of K/V and 51 KB of taps)
     /// into a host log of the lineage; a rebuild runs the layers' K/V projections, norms, rope and ring writes over the logged rows, with the same kernels, so the
-    /// rebuilt K/V bytes are those of the original update.  A lineage replaced by another is moved (not copied) into a stash of STRATA_DF2_LOG_MIB (default 256) MiB.
+    /// rebuilt K/V bytes are those of the original update.  A lineage replaced by another is moved (not copied) into a stash of SNK_DF2_LOG_MIB (default 256) MiB.
     struct RingStats {
         int64_t requests = 0, rebuilds = 0, rows_rebuilt = 0, rows_missing = 0, stash_hits = 0, stash_stores = 0, stash_evictions = 0, cold_starts = 0;
         double ms_rebuild = 0, ms_swap = 0;
@@ -115,7 +115,7 @@ public:
     double last_ms = 0;
     bool last_swapped = false;                    ///< ... and whether a parked lineage was brought back
     bool ring_log_on() const { return log_on_; }
-    /// Allocates the log's pinned staging and turns the log on (STRATA_DF2_RING_LOG=0 keeps it off). alloc() calls it; a clone that skips alloc() calls it after its
+    /// Allocates the log's pinned staging and turns the log on (SNK_DF2_RING_LOG=0 keeps it off). alloc() calls it; a clone that skips alloc() calls it after its
     /// own allocation, on its device. Without it the log stays off and begin_request uses the pre-log rule.
     void init_ring_log();
     /// A request moves between two drafters whose rings were copied on the device (solo <-> a --parallel slot): the host side goes with it. The lineage's log is
@@ -156,7 +156,7 @@ public:
     int mask_token() const { return mask_token_; }   ///< the token whose embedding fills the block's 7 mask rows (the split engine stages the block's embeddings itself)
     const std::vector<int>& tap_layers() const { return taps_; }
     cudaStream_t stream() const { return cs_; }
-    /// Diagnostics (STRATA_DF2_DUMP): the final normalized block rows of the last draft(), host copy.
+    /// Diagnostics (SNK_DF2_DUMP): the final normalized block rows of the last draft(), host copy.
     bool debug_rows(std::vector<float>& rows, std::string& err);
     /// Tests: the whole ring as it is now (layer-major: per layer K then V, each [8 heads][kRing slots][128]) and its slot tags (epoch << 32 | position, -1 none).
     bool debug_ring(std::vector<float>& kv, std::vector<int64_t>& tags, std::string& err);
@@ -286,4 +286,4 @@ private:
     void free_ctx_batch();
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

@@ -1,4 +1,4 @@
-// include/strata/prefill/moe_ws.hpp - GP100 (sm_60, the STRATA_EXPERIMENTAL_SM60 build): the prompt path's expert
+// include/strata/prefill/moe_ws.hpp - GP100 (sm_60, the SNK_EXPERIMENTAL_SM60 build): the prompt path's expert
 // products of a layer whose experts are all resident in VRAM, read in place there and weight-stationary: ONE launch
 // for the layer's gate/up and ONE for its down instead of a gate/up, swiglu and down MMQ launch per 16-expert group.
 // A CTA holds 128 (or 256) weight rows of one expert and runs them against up to 64 of the expert's activation rows, a
@@ -12,15 +12,15 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::prefill::ws {
+namespace selenode::kernel::prefill::ws {
 
-/// The products of a layer: 1 with STRATA_MMQ_WS=1 (opt-in) gate/up and down, else 0 (the per-group MMQ).  0 also where
-/// the build has no kernels (HIP, no ggml sources, not the STRATA_EXPERIMENTAL_SM60 build) or a visible GPU is not
+/// The products of a layer: 1 with SNK_MMQ_WS=1 (opt-in) gate/up and down, else 0 (the per-group MMQ).  0 also where
+/// the build has no kernels (HIP, no ggml sources, not the SNK_EXPERIMENTAL_SM60 build) or a visible GPU is not
 /// cc 6.0 (the kernels were tuned and checked on GP100 only).
 int mode();
 /// mode() != 0 and both formats have kernels.
 bool supported(int gu_type, int d_type);
-/// STRATA_WS_FAST=1 (opt-in, read once): the IQ4_NL down's 32-token tier (u >= 20 rows per routed expert) runs a
+/// SNK_WS_FAST=1 (opt-in, read once): the IQ4_NL down's 32-token tier (u >= 20 rows per routed expert) runs a
 /// kernel that issues fewer instructions per pass - a switch into the unrolled token pairs, dy transposed - with every
 /// token's operations and their order unchanged, so Dm is the same bits.  0 (unset): the kernels as before.
 int fast();
@@ -69,4 +69,4 @@ bool gate_up(const Layer& L, void* stream);
 /// The layer's down from hq into dm, one launch.
 void down(const Layer& L, void* stream);
 
-}  // namespace strata::prefill::ws
+}  // namespace selenode::kernel::prefill::ws

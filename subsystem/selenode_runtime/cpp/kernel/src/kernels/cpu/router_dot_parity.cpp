@@ -2,7 +2,7 @@
 // (kq_avx2.cpp) and the AVX1 one for older CPUs (kq_avx1.cpp), against a double-precision reference, plus the time
 // of one layer's router.  No GPU, no model: random BF16 rows of the model's router shape [512 x 2560], 1..8 tokens.
 //
-//     router_dot_parity            (STRATA_FORCE_ISA=avx leaves out the AVX2 kernel, as on an AVX-only CPU)
+//     router_dot_parity            (SNK_FORCE_ISA=avx leaves out the AVX2 kernel, as on an AVX-only CPU)
 #include "kernel/kernels/cpu/expert_layout.hpp"
 #include "kernel/kernels/cpu/kq_avx1.hpp"
 #include "kernel/kernels/cpu/kq_avx2.hpp"
@@ -16,7 +16,7 @@
 #include <random>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 
 int main() {
     constexpr int R = 512, C = 2560, MAXT = 8;

@@ -3,7 +3,7 @@
 // rocBLAS picks a kernel per GEMM shape from its own table, and on gfx1030 that pick is up to 6x slower than the best
 // kernel the library holds for the same shape (N=10240 K=2560 below T=1152: tools/hip/tune_rocblas.cpp).  A table
 // made by that tool names, per shape and token bucket, the solution index to run instead; Gemm::f16_inplace reads it
-// through STRATA_ROCBLAS_TUNING.  Indices are valid for one architecture and one rocBLAS build (its full version
+// through SNK_ROCBLAS_TUNING.  Indices are valid for one architecture and one rocBLAS build (its full version
 // string), and the table carries both; any other pair is refused and the default kernels run.
 #pragma once
 
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::prefill::rocblas_tuning {
+namespace selenode::kernel::prefill::rocblas_tuning {
 
 struct Row {
     int n = 0;
@@ -49,7 +49,7 @@ public:
             std::istringstream row(line.substr(first));
             if (!saw_header) {
                 std::string magic, arch, version, extra;
-                if (!(row >> magic >> arch >> version) || (row >> extra) || magic != "STRATA_ROCBLAS_TUNING_V1") {
+                if (!(row >> magic >> arch >> version) || (row >> extra) || magic != "SNK_ROCBLAS_TUNING_V1") {
                     err = "invalid rocBLAS tuning header at line " + std::to_string(line_number);
                     return false;
                 }
@@ -126,4 +126,4 @@ private:
     std::vector<Row> rows_;
 };
 
-}  // namespace strata::prefill::rocblas_tuning
+}  // namespace selenode::kernel::prefill::rocblas_tuning

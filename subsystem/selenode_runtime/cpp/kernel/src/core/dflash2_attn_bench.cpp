@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
     const int iters = argc > 1 ? std::atoi(argv[1]) : 100;
     const int ctx = argc > 2 ? std::atoi(argv[2]) : 2047;
     const int ring = 2064;
-    using namespace strata::kernels;
+    using namespace selenode::kernel::kernels;
     float *q, *kr, *vr, *kb, *vb, *part, *out;
     int32_t* pos;
     cudaMalloc((void**) &q, 8 * 32 * 128 * 4);

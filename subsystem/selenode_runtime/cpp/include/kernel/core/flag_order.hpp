@@ -15,7 +15,7 @@
 #include <intrin.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Flag B only rises: a host function of an earlier layer may run after a later layer already raised it directly.
 inline void flag_raise_max(uint32_t* flag, uint32_t value) {
@@ -56,4 +56,4 @@ inline cudaError_t raise_flag_b_ordered(bool copies_queued, cudaStream_t copy, F
     }, slot);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

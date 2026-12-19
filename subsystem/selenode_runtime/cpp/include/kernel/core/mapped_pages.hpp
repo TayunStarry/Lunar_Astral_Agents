@@ -4,7 +4,7 @@
 // pages stay in the process's resident set after the copy, so a 15.7 GB UD-IQ4_XS sat next to its copies: peak RSS 32-36 GiB with 11-13 GiB
 // of experts in RAM. Dropping the pages of a range that is already copied removes them from the process (they stay in the OS page cache,
 // reclaimable, and fault back in if the range is read again), so nothing is lost but the double count.
-// STRATA_INK_KEEP_MAPPED_PAGES=1 turns it off.
+// SNK_INK_KEEP_MAPPED_PAGES=1 turns it off.
 #pragma once
 
 #include <cstddef>
@@ -20,10 +20,10 @@
 #include <sys/mman.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline bool keep_mapped_pages() {
-    static const bool keep = [] { const char* e = std::getenv("STRATA_INK_KEEP_MAPPED_PAGES"); return e && e[0] == '1'; }();
+    static const bool keep = [] { const char* e = std::getenv("SNK_INK_KEEP_MAPPED_PAGES"); return e && e[0] == '1'; }();
     return keep;
 }
 
@@ -44,4 +44,4 @@ inline size_t release_mapped_pages(const void* p, size_t n) noexcept {
 #endif
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

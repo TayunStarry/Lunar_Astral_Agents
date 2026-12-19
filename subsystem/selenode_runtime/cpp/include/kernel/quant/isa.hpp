@@ -13,7 +13,7 @@
 
 #include <cstdint>
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 enum class Isa : int { Scalar = 0, Neon = 1, Avx1 = 2, Avx2 = 3, Avx512 = 4 };
 
@@ -24,7 +24,7 @@ enum class Arith : int { Generic = 0, Avx = 1, Avx2 = 2, Neon = 3 };
 const char* isa_name(Isa i) noexcept;
 const char* arith_name(Arith a) noexcept;
 
-/// What this CPU (and OS) can run.  Probed once; STRATA_FORCE_ISA=avx2|avx|sse caps it the way the pool's own probes do (tests, older-CPU runs).
+/// What this CPU (and OS) can run.  Probed once; SNK_FORCE_ISA=avx2|avx|sse caps it the way the pool's own probes do (tests, older-CPU runs).
 struct Caps {
     bool sse42 = false;
     bool avx = false;       ///< AVX with OS support for the YMM state
@@ -40,7 +40,7 @@ struct Caps {
 
 const Caps& caps() noexcept;
 
-/// The best hardware level this CPU offers, after the STRATA_FORCE_ISA cap.
+/// The best hardware level this CPU offers, after the SNK_FORCE_ISA cap.
 Isa best_isa() noexcept;
 
 /// The contract the pool runs today: Avx2 on a CPU with AVX2+FMA+F16C, Avx on AVX-only, Generic otherwise, Neon on arm64.
@@ -49,4 +49,4 @@ Arith default_arith() noexcept;
 /// True when a kernel needing `i` can run here.
 bool isa_ok(Isa i) noexcept;
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

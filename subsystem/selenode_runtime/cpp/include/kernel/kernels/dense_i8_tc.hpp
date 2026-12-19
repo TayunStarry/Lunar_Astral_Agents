@@ -14,7 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// True when the current CUDA device supports INT8 Tensor Core dense GEMM (sm_80+, non-HIP).
 bool dense_i8_tc_supported();
@@ -22,10 +22,10 @@ bool dense_i8_tc_supported();
 /// True when `ggml_type` is supported by dense_i8_tc (Q8_0=8, Q4_K=12, Q5_K=13, Q6_K=14, IQ4_XS=23).
 bool dense_i8_tc_type_ok(int ggml_type) noexcept;
 
-/// True when STRATA_DENSE_I8_TC is enabled for decode verify (default ON on sm_80+ for T >= 4; =0 disables).
+/// True when SNK_DENSE_I8_TC is enabled for decode verify (default ON on sm_80+ for T >= 4; =0 disables).
 bool dense_i8_tc_decode_enabled();
 
-/// True when STRATA_PREFILL_DENSE_I8_TC is enabled for prompt prefill (default ON on sm_80+; =0 disables).
+/// True when SNK_PREFILL_DENSE_I8_TC is enabled for prompt prefill (default ON on sm_80+; =0 disables).
 bool dense_i8_tc_prefill_enabled();
 
 /// Decode / verify multi-token INT8 TC GEMM: Y[T, n_out] = X_q8_1[T, n_in/32] * W[n_out, n_in]^T.
@@ -44,4 +44,4 @@ bool dense_i8_tc_prefill(const uint16_t* X_f16, int ggml_type, const void* W_blo
                          int64_t T, int64_t N, int64_t K, int64_t ldy, float beta,
                          void* scratch, size_t scratch_bytes, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

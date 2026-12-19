@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace K = strata::kernels;
+namespace K = selenode::kernel::kernels;
 
 static void ck(cudaError_t e, const char* what) {
     if (e != cudaSuccess) { std::fprintf(stderr, "dequant_wide_parity: %s: %s\n", what, cudaGetErrorString(e)); std::exit(2); }

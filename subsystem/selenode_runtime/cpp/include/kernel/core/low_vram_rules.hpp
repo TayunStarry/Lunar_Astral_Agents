@@ -9,7 +9,7 @@
 //      on 8 GB & 12 GB cards (RTX 3070 8 GB, RTX 4070 Ti 12 GB, RTX 5070 12 GB). Dampening default swaps (20 when
 //      < 12.5% resident, 32 when < 25%) and pinning the top 25% profile Zipf-head slots prevents PCIe thrashing
 //      while letting PCIe miss-sharing + RouterLookahead saturate the link.
-//   3. Automatic L3 CPU prefetch (STRATA_L3_PF=1): enabled by default when VRAM <= 13 GiB, > 50% of experts live
+//   3. Automatic L3 CPU prefetch (SNK_L3_PF=1): enabled by default when VRAM <= 13 GiB, > 50% of experts live
 //      in host RAM, and the CPU pool has >= 8 workers (measured +2..6% decode on 9-worker EPYC; avoided on 4-6
 //      worker desktops where static slicing loses work-stealing balance).
 //   4. 4 GB VRAM cap (0-slot ExpertCache): allows auto-sizing to land cleanly on 0 VRAM expert slots (k_floor = 0)
@@ -21,7 +21,7 @@
 #include <cstdint>
 #include <cstdlib>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr uint64_t kLowVram4GiB  = (5ull << 30) + (512ull << 20);   // 5.5 GiB ceiling (covers 4 GB cards)
 constexpr uint64_t kLowVram8GiB  = (8ull << 30) + (512ull << 20);   // 8.5 GiB (covers 8 GB cards: 7.9-8.0 GiB)
@@ -66,7 +66,7 @@ inline int wddm_vram_safety_floor_mib(uint64_t total_vram_bytes) noexcept {
 
 /// Effective VRAM reserve (MiB) on Windows WDDM discrete GPUs for `--expert-cache auto`.
 /// Raises the default reserve (and legacy setup.py `--vision --vram-reserve-mib 700` configs per #6128)
-/// to at least `wddm_vram_safety_floor_mib(total_vram_bytes)`, unless `STRATA_WDDM_VRAM_FLOOR=0`.
+/// to at least `wddm_vram_safety_floor_mib(total_vram_bytes)`, unless `SNK_WDDM_VRAM_FLOOR=0`.
 /// Never lowers a larger reserve (e.g. Windows HIP's 2560 MiB floor or user `--vram-reserve-mib 1500`).
 inline int wddm_effective_reserve_mib(bool wddm_discrete, bool reserve_given, bool vision,
                                       int cur_reserve_mib, uint64_t total_vram_bytes,
@@ -97,12 +97,12 @@ inline int low_vram_auto_reserve_mib(bool discrete, bool reserve_given, int cur_
     return cur_reserve_mib;
 }
 
-/// The tiny-cache rules below (dampened --adapt-swaps, pinning the top quarter of the profile) are opt-in since 0.2.21: STRATA_TINY_CACHE=1.
+/// The tiny-cache rules below (dampened --adapt-swaps, pinning the top quarter of the profile) are opt-in since 0.2.21: SNK_TINY_CACHE=1.
 /// Measured against 0.1.65 on an RTX 5080 (sm_120, 16 GB, Qwen3.8-Flash-Next IQ2_XS, `--expert-cache 3000` = 12.2% of the experts, same
 /// binary, one engine start per arm and round, arms alternating, 5 rounds): with the rules on decode was -22% (code), -18% (chat), -13% (8K document);
-/// with the old swaps given explicitly (`--adapt-swaps 96`) -10% / -10% / -3%, and without the pinning as well (STRATA_CACHE_PIN_FRAC=0 and 96)
+/// with the old swaps given explicitly (`--adapt-swaps 96`) -10% / -10% / -3%, and without the pinning as well (SNK_CACHE_PIN_FRAC=0 and 96)
 /// -5.5% / -6.4% / -4.4%; with a 7.6% cache (`--expert-cache 1800`, 2 rounds so far) -25% / -18% / -18% with the rules on, -10% / -8% / -5% with 96 swaps.  The claim these rules were written on (a 96-swap default costs 14-26% on 8 and 12 GB cards) did not hold on this card.
-/// STRATA_CACHE_PIN_FRAC=<f> still pins by itself, and an explicit --adapt-swaps always wins.
+/// SNK_CACHE_PIN_FRAC=<f> still pins by itself, and an explicit --adapt-swaps always wins.
 inline bool tiny_cache_rules_enabled(const char* env) noexcept { return env != nullptr && env[0] == '1' && env[1] == '\0'; }
 
 /// Dampened default --adapt-swaps when ExpertCache holds < 25% of total routed experts.
@@ -116,7 +116,7 @@ inline int low_vram_adapt_swaps(int cur_swaps, bool swaps_given, int64_t residen
 }
 
 /// Number of top-ranked expert-profile.bin slots to pin against eviction on tiny caches (< 25% resident).
-/// `pin_env` is STRATA_CACHE_PIN_FRAC (nullptr/empty = default 0.25; "0" = off; otherwise clamped 0.0..0.75).
+/// `pin_env` is SNK_CACHE_PIN_FRAC (nullptr/empty = default 0.25; "0" = off; otherwise clamped 0.0..0.75).
 inline int64_t low_vram_pin_slots(int64_t resident_slots, int64_t total_experts, const char* pin_env) noexcept {
     if (resident_slots <= 0 || total_experts <= 0) return 0;
     double frac = 0.0;
@@ -129,7 +129,7 @@ inline int64_t low_vram_pin_slots(int64_t resident_slots, int64_t total_experts,
     return std::min<int64_t>(resident_slots, (int64_t) ((double) resident_slots * frac));
 }
 
-/// Whether STRATA_L3_PF (next-layer CPU L3 expert prefetch) should run.
+/// Whether SNK_L3_PF (next-layer CPU L3 expert prefetch) should run.
 /// Explicit env value always wins; when unset, auto-enables on <= 13 GiB GPUs with > 50% host experts and >= 8 workers.
 inline bool l3_pf_auto_default(const char* env, uint64_t total_vram_bytes, int64_t resident_slots,
                                int64_t total_experts, int pool_workers) noexcept {
@@ -139,4 +139,4 @@ inline bool l3_pf_auto_default(const char* env, uint64_t total_vram_bytes, int64
     return pool_workers >= 8;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

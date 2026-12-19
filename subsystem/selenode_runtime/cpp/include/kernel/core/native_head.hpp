@@ -5,16 +5,16 @@
 #include <string>
 #include <vector>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 struct BitplaneHeadHandle;
 }
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Opt-in native output projection. Uploads unchanged GGUF blocks once at startup and owns its
 /// activation scratch. The normal canonical head remains available for numerical A/B comparisons.
 /// Plan v0.3 P6: any type the native MMVQ takes (Q5_K in the Q2_0 / IQ3_XXS files, IQ4_XS in IQ2_XS).
-/// `load` takes the model's shards (strata::gguf_split_paths): the architecture is checked on the first, the
+/// `load` takes the model's shards (selenode::kernel::gguf_split_paths): the architecture is checked on the first, the
 /// tensor is read from the shard that holds it.
 class NativeHead {
 public:
@@ -41,8 +41,8 @@ public:
     /// Bytes of one vocabulary row.
     size_t row_bytes() const { return n_out_ > 0 ? (size_t) (bytes_ / (uint64_t) n_out_) : 0; }
     /// Exact 2-stage bit-plane LM head handle (Q8_0 / Q6_K on sm_80+; nullptr if unavailable or disabled).
-    strata::kernels::BitplaneHeadHandle* bitplane() const { return bitplane_; }
-    /// 50/50 P2P output head split across primary `device()` and `peer_device()` (STRATA_PEER_HEAD_SPLIT=1).
+    selenode::kernel::kernels::BitplaneHeadHandle* bitplane() const { return bitplane_; }
+    /// 50/50 P2P output head split across primary `device()` and `peer_device()` (SNK_PEER_HEAD_SPLIT=1).
     bool is_split() const { return peer_weights_ != nullptr; }
     int peer_device() const { return peer_device_; }
     int split_rows0() const { return split_rows0_; }
@@ -58,7 +58,7 @@ private:
     void* weights_ = nullptr;
     void* host_ = nullptr;   // the pinned host buffer weights_ aliases when the head did not fit in VRAM
     void* scratch_ = nullptr;
-    strata::kernels::BitplaneHeadHandle* bitplane_ = nullptr;
+    selenode::kernel::kernels::BitplaneHeadHandle* bitplane_ = nullptr;
     uint64_t bytes_ = 0;
     int n_in_ = 0, n_out_ = 0;
     int type_ = -1;
@@ -79,7 +79,7 @@ private:
 
 /// Plan v0.3 P6: `token_embd.weight` in its GGUF form (the IQ model files), in mapped pinned host memory: a row
 /// is read over PCIe per token, so the table costs no VRAM.  `embed_row`, the verify window and the MTP drafter
-/// use it instead of the canonical table when it is set (`set_native_embed`).  `STRATA_EMBED_VRAM=1` places the
+/// use it instead of the canonical table when it is set (`set_native_embed`).  `SNK_EMBED_VRAM=1` places the
 /// same bytes in VRAM instead (slow PCIe links); the gathers read `dev_` either way.
 class NativeEmbed {
 public:
@@ -94,7 +94,7 @@ public:
     void gather_one(int64_t token, float* out, void* stream) const;
     uint64_t bytes() const { return bytes_; }
     int type() const { return type_; }
-    /// The table was placed in VRAM (STRATA_EMBED_VRAM=1, or the pinned / alias fallbacks) rather than mapped.
+    /// The table was placed in VRAM (SNK_EMBED_VRAM=1, or the pinned / alias fallbacks) rather than mapped.
     bool in_vram() const { return dev_ != nullptr && host_ == nullptr; }
 
 private:
@@ -108,4 +108,4 @@ private:
 void set_native_embed(const NativeEmbed* e);
 const NativeEmbed* native_embed();
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

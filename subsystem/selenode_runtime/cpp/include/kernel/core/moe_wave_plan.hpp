@@ -28,7 +28,7 @@
 #undef max
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct MoeWavePlan {
     /// Experts already resident in cache (Wave 0, zero NVMe reads).
@@ -162,4 +162,4 @@ inline MoeWavePlan plan_moe_waves(
     return plan;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

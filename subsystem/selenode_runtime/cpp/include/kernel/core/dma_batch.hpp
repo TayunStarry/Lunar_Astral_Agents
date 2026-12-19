@@ -6,7 +6,7 @@
 // the same call for the adaptive tier's and the prefetch's copies: under WDDM a copy submitted alone raises an
 // interrupt when it lands, on the processor its GPU's interrupts go to; a batch raises one.
 //
-// Modes (STRATA_DMA_BATCH, read once; `dma_batch_mode()`):
+// Modes (SNK_DMA_BATCH, read once; `dma_batch_mode()`):
 //   0  one cudaMemcpyAsync per blob: exactly the loop the engine always ran
 //   1  cudaMemcpyBatchAsync (CUDA 13+, groups of 2..128), the copies in any order, the batch in the stream's
 //   2  as 1, plus CUDA 13.4's cudaMemcpyFlagPreferOverlapWithCompute (a hint)
@@ -23,13 +23,13 @@
 #include <mutex>
 #include <unordered_map>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
-/// The mode: STRATA_DMA_BATCH (0, 1, 2); unset = the engine's default (`default_mode`, set at the call site's first
+/// The mode: SNK_DMA_BATCH (0, 1, 2); unset = the engine's default (`default_mode`, set at the call site's first
 /// use; 0 until a measured win makes it 1).
 inline int dma_batch_mode(int default_mode = 0) {
     static const int mode = [default_mode] {
-        const char* e = std::getenv("STRATA_DMA_BATCH");
+        const char* e = std::getenv("SNK_DMA_BATCH");
         return e != nullptr && e[0] != '\0' ? std::atoi(e) : default_mode;
     }();
     return mode;
@@ -65,7 +65,7 @@ inline cudaError_t host_alias(const void* p, const void** out) {
 inline cudaError_t copy_blobs(void* const* dst, const void* const* src, const size_t* bytes, size_t n,
                               cudaStream_t stream, int batch_mode) {
     if (n == 0) return cudaSuccess;
-#if !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && defined(CUDART_VERSION) && CUDART_VERSION >= 13000
+#if !defined(SNK_USE_HIP) && !defined(SNK_HIP_GFX906) && defined(CUDART_VERSION) && CUDART_VERSION >= 13000
     constexpr size_t cap = 128;
     if (batch_mode != 0 && n > 1 && n <= cap) {
         std::array<const void*, cap> srcs{};
@@ -122,4 +122,4 @@ inline cudaError_t copy_expert_blobs(uint8_t* dst, const uint8_t* const* src, in
     return copy_blobs(d, s, b, (size_t) n, stream, batch_mode);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

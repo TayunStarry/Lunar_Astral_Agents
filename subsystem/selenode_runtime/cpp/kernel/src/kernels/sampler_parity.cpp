@@ -33,7 +33,7 @@ void check(cudaError_t e, const char* what) {
 
 // The host reference for the specified order: top_k -> top_p -> temperature -> argmax.
 // `temp_first` swaps the first and last stages, which is the intuitive-but-wrong order.
-int reference_pick(const std::vector<float>& l, const strata::kernels::SamplerParams& p, bool temp_first) {
+int reference_pick(const std::vector<float>& l, const selenode::kernel::kernels::SamplerParams& p, bool temp_first) {
     const int nv = (int) l.size();
     const float inv_t = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
     auto val = [&](int v) { return temp_first ? l[(size_t) v] * inv_t : l[(size_t) v]; };
@@ -69,7 +69,7 @@ int reference_pick(const std::vector<float>& l, const strata::kernels::SamplerPa
 }
 
 // The number of survivors AFTER top_p, in the given order - the quantity the order actually changes.
-int reference_cut(const std::vector<float>& l, const strata::kernels::SamplerParams& p, bool temp_first) {
+int reference_cut(const std::vector<float>& l, const selenode::kernel::kernels::SamplerParams& p, bool temp_first) {
     const int nv = (int) l.size();
     const float inv_t = p.temperature > 0.0f ? 1.0f / p.temperature : 0.0f;
     auto val = [&](int v) { return temp_first ? l[(size_t) v] * inv_t : l[(size_t) v]; };
@@ -101,7 +101,7 @@ int reference_cut(const std::vector<float>& l, const strata::kernels::SamplerPar
     return (int) ids.size();
 }
 
-int run(const char* name, const std::vector<float>& logits, int n_tokens, const strata::kernels::SamplerParams& p,
+int run(const char* name, const std::vector<float>& logits, int n_tokens, const selenode::kernel::kernels::SamplerParams& p,
         const std::vector<int>& want, const std::vector<int>& hist = {}, int hist_len = 0) {
     float* d_l = nullptr;
     int* d_o = nullptr;
@@ -116,7 +116,7 @@ int run(const char* name, const std::vector<float>& logits, int n_tokens, const 
         check(cudaMalloc(&d_h, hist.size() * sizeof(int)), "malloc hist");
         check(cudaMemcpy(d_h, hist.data(), hist.size() * sizeof(int), cudaMemcpyHostToDevice), "copy hist");
     }
-    strata::kernels::sample_tokens(d_l, n_tokens, (int) (logits.size() / n_tokens), d_h, hist_len, p, d_o,
+    selenode::kernel::kernels::sample_tokens(d_l, n_tokens, (int) (logits.size() / n_tokens), d_h, hist_len, p, d_o,
                                    nullptr);
     std::vector<int> got((size_t) n_tokens);
     check(cudaMemcpy(got.data(), d_o, got.size() * sizeof(int), cudaMemcpyDeviceToHost), "back");
@@ -157,7 +157,7 @@ float host_philox_uniform(uint64_t seed, uint64_t counter) {
     return (float) (c0 >> 8) * (1.0f / 16777216.0f);
 }
 
-// The Gumbel-max noise, host side - a transcription of the kernel's `gumbel_exp` (STRATA_SPEC_GUMBEL): Exp(1) from
+// The Gumbel-max noise, host side - a transcription of the kernel's `gumbel_exp` (SNK_SPEC_GUMBEL): Exp(1) from
 // a splitmix64 hash of (seed, counter, token id).  The pick is argmax_i p_i / E_i, an exact sample of p.
 double host_gumbel_exp(uint64_t seed, uint64_t counter, uint32_t token) {
     uint64_t z = seed ^ (counter * 0x9E3779B97F4A7C15ull) ^ ((uint64_t) token * 0xD1B54A32D192ED03ull);
@@ -174,7 +174,7 @@ double host_gumbel_exp(uint64_t seed, uint64_t counter, uint32_t token) {
 // the top_k list, the min_p prefix cut on its survivors, the temperature, and one Philox draw at
 // (seed, counter + row).  One penalties stage (issue #53: this reference used to repeat the kernel's second one).
 int sampled_reference(const std::vector<float>& l, const std::vector<int>& hist,
-                      const strata::kernels::SamplerParams& p, int row) {
+                      const selenode::kernel::kernels::SamplerParams& p, int row) {
     auto penal = [&](float logit, int count) {
         if (count <= 0) return logit;
         if (logit <= 0.0f) logit *= p.penalty_repeat; else logit /= p.penalty_repeat;
@@ -245,7 +245,7 @@ int sampled_reference(const std::vector<float>& l, const std::vector<int>& hist,
 
 // Survivors after the min_p + top_p cuts, in the sampled chain - the quantity an order or a threshold
 // actually changes, used to assert a fixture can SEE the feature before asserting the kernel matches.
-int sampled_cut(const std::vector<float>& l, const std::vector<int>& hist, const strata::kernels::SamplerParams& p) {
+int sampled_cut(const std::vector<float>& l, const std::vector<int>& hist, const selenode::kernel::kernels::SamplerParams& p) {
     auto penal = [&](float logit, int count) {
         if (count <= 0) return logit;
         if (logit <= 0.0f) logit *= p.penalty_repeat; else logit /= p.penalty_repeat;
@@ -298,7 +298,7 @@ struct SelList {
 };
 
 // The top_k list of `sampler_kernel` for one row: `window` is the counted history (the row's last penalty_last_n).
-SelList mirror_select(const float* l, int nv, const std::vector<int>& window, const strata::kernels::SamplerParams& p,
+SelList mirror_select(const float* l, int nv, const std::vector<int>& window, const selenode::kernel::kernels::SamplerParams& p,
                       int k) {
     std::vector<float> s((size_t) nv);
     for (int v = 0; v < nv; ++v) {
@@ -327,7 +327,7 @@ SelList mirror_select(const float* l, int nv, const std::vector<int>& window, co
 }
 
 // The tail of `sampler_kernel` over a list (its first `k` entries): top_p, min_p, temperature, the Philox draw.
-int mirror_pick(const SelList& sel, int k, const strata::kernels::SamplerParams& p, int row) {
+int mirror_pick(const SelList& sel, int k, const selenode::kernel::kernels::SamplerParams& p, int row) {
     int n_keep = k;
     float mx = sel.logit[0];
     for (int i = 1; i < k; ++i) mx = std::fmax(mx, sel.logit[(size_t) i]);
@@ -399,9 +399,9 @@ struct DeviceRows {
         cudaFree(o);
         if (h) cudaFree(h);
     }
-    std::vector<int> sample(const strata::kernels::SamplerParams& p, cudaStream_t stream) {
+    std::vector<int> sample(const selenode::kernel::kernels::SamplerParams& p, cudaStream_t stream) {
         check(cudaMemset(o, 0xFF, (size_t) n_tokens * sizeof(int)), "fill out");
-        strata::kernels::sample_tokens(l, n_tokens, nv, h, hist_len, p, o, stream);
+        selenode::kernel::kernels::sample_tokens(l, n_tokens, nv, h, hist_len, p, o, stream);
         if (stream != nullptr) check(cudaStreamSynchronize(stream), "stream sync");
         std::vector<int> got((size_t) n_tokens);
         check(cudaMemcpy(got.data(), o, got.size() * sizeof(int), cudaMemcpyDeviceToHost), "back");
@@ -433,9 +433,9 @@ void bench_sampled() {
         check(cudaMalloc(&d_o, (size_t) T * sizeof(int)), "bench out");
         check(cudaMemcpy(d_l, l.data(), l.size() * sizeof(float), cudaMemcpyHostToDevice), "bench copy");
         for (int k : {20, 64}) {
-            strata::kernels::SamplerParams p;
+            selenode::kernel::kernels::SamplerParams p;
             p.top_k = k; p.top_p = 0.95f; p.temperature = 0.7f; p.seed = 1;
-            for (int w = 0; w < 3; ++w) strata::kernels::sample_tokens(d_l, T, NV, nullptr, 0, p, d_o, s);
+            for (int w = 0; w < 3; ++w) selenode::kernel::kernels::sample_tokens(d_l, T, NV, nullptr, 0, p, d_o, s);
             check(cudaStreamSynchronize(s), "bench warmup");
             cudaEvent_t e0, e1;
             check(cudaEventCreate(&e0), "event");
@@ -444,7 +444,7 @@ void bench_sampled() {
             check(cudaEventRecord(e0, s), "record");
             for (int it = 0; it < iters; ++it) {
                 p.counter = (uint64_t) it;
-                strata::kernels::sample_tokens(d_l, T, NV, nullptr, 0, p, d_o, s);
+                selenode::kernel::kernels::sample_tokens(d_l, T, NV, nullptr, 0, p, d_o, s);
             }
             check(cudaEventRecord(e1, s), "record");
             check(cudaEventSynchronize(e1), "bench sync");
@@ -473,8 +473,8 @@ int main(int argc, char** argv) {
     {
         // the sampled path under test; ctest runs this binary once per path
         auto on = [](const char* n) { const char* e = std::getenv(n); return e && *e && std::strcmp(e, "0") != 0; };
-        std::printf("  sampled path: %s\n", on("STRATA_OLD_SAMPLER")         ? "sampler_kernel (STRATA_OLD_SAMPLER)"
-                                            : on("STRATA_SAMPLER_ONE_BLOCK") ? "one block (STRATA_SAMPLER_ONE_BLOCK)"
+        std::printf("  sampled path: %s\n", on("SNK_OLD_SAMPLER")         ? "sampler_kernel (SNK_OLD_SAMPLER)"
+                                            : on("SNK_SAMPLER_ONE_BLOCK") ? "one block (SNK_SAMPLER_ONE_BLOCK)"
                                                                              : "split top_k (default)");
     }
     if (bench) {
@@ -503,7 +503,7 @@ int main(int argc, char** argv) {
         std::vector<int> hist(NT * 4, 7);
         DeviceRows raw(l, NT, hist, 4), expected(adjusted, NT, hist, 4);
         for (bool greedy : {true, false}) for (bool penalty : {false, true}) {
-            strata::kernels::SamplerParams p;
+            selenode::kernel::kernels::SamplerParams p;
             p.greedy = greedy; p.temperature = greedy ? 0 : 0.8f; p.seed = 71; p.top_k = 16;
             if (penalty) { p.penalty_last_n = 4; p.penalty_freq = 3; p.penalty_repeat = 1.1f; }
             const auto want = expected.sample(p, nullptr);
@@ -526,7 +526,7 @@ int main(int argc, char** argv) {
         check(cudaMemcpy(db, bans.data(), bans.size() * sizeof(float), cudaMemcpyHostToDevice), "large bias upload");
         DeviceRows many(large, 1, {}, 0);
         for (bool greedy : {true, false}) {
-            strata::kernels::SamplerParams p; p.greedy = greedy; p.logit_bias = db;
+            selenode::kernel::kernels::SamplerParams p; p.greedy = greedy; p.logit_bias = db;
             if (many.sample(p, nullptr) != std::vector<int>{109266}) ++bad;
         }
         cudaFree(db);
@@ -534,7 +534,7 @@ int main(int argc, char** argv) {
 
     // ---- fixture 1: plain greedy.  top_k = 0 (disabled), top_p = 1 (disabled), T = 1 -> argmax.
     {
-        strata::kernels::SamplerParams p; p.top_k = 0; p.top_p = 1.0f; p.temperature = 1.0f; p.greedy = true;
+        selenode::kernel::kernels::SamplerParams p; p.top_k = 0; p.top_p = 1.0f; p.temperature = 1.0f; p.greedy = true;
         std::mt19937 rng(3); std::normal_distribution<float> g(0.0f, 1.0f);
         std::vector<float> l((size_t) NV * NT);
         for (auto& v : l) v = g(rng);
@@ -546,7 +546,7 @@ int main(int argc, char** argv) {
     // ---- fixture 2: THE ORDER FIXTURE.  T = 0.5 sharpens the distribution enough that top_p = 0.5 cuts
     // differently before and after the scaling, and the two orders then pick DIFFERENT tokens.
     {
-        strata::kernels::SamplerParams p; p.top_k = 0; p.top_p = 0.5f; p.temperature = 0.5f;
+        selenode::kernel::kernels::SamplerParams p; p.top_k = 0; p.top_p = 0.5f; p.temperature = 0.5f;
         p.min_keep = 1; p.greedy = true;
         std::vector<float> l((size_t) NV * NT, -1000.0f);
         for (int t = 0; t < NT; ++t) {
@@ -584,8 +584,8 @@ int main(int argc, char** argv) {
     // ---- fixture 3: greedy consumes NO random number.  Two runs with different seeds must agree, or the
     // seeded streams diverge between greedy and sampled runs - which docs/sampling.md §3 calls out.
     {
-        strata::kernels::SamplerParams a; a.top_k = 20; a.top_p = 0.95f; a.temperature = 1.0f; a.greedy = true; a.seed = 1;
-        strata::kernels::SamplerParams b = a; b.seed = 999999;
+        selenode::kernel::kernels::SamplerParams a; a.top_k = 20; a.top_p = 0.95f; a.temperature = 1.0f; a.greedy = true; a.seed = 1;
+        selenode::kernel::kernels::SamplerParams b = a; b.seed = 999999;
         std::mt19937 rng(5); std::normal_distribution<float> g(0.0f, 1.0f);
         std::vector<float> l((size_t) NV * NT);
         for (auto& v : l) v = g(rng);
@@ -596,8 +596,8 @@ int main(int argc, char** argv) {
         check(cudaMalloc(&d_a, (size_t) NT * sizeof(int)), "m2");
         check(cudaMalloc(&d_b, (size_t) NT * sizeof(int)), "m3");
         check(cudaMemcpy(d_l, l.data(), l.size() * sizeof(float), cudaMemcpyHostToDevice), "c1");
-        strata::kernels::sample_tokens(d_l, NT, NV, nullptr, 0, a, d_a, nullptr);
-        strata::kernels::sample_tokens(d_l, NT, NV, nullptr, 0, b, d_b, nullptr);
+        selenode::kernel::kernels::sample_tokens(d_l, NT, NV, nullptr, 0, a, d_a, nullptr);
+        selenode::kernel::kernels::sample_tokens(d_l, NT, NV, nullptr, 0, b, d_b, nullptr);
         std::vector<int> ga((size_t) NT), gb((size_t) NT);
         check(cudaMemcpy(ga.data(), d_a, ga.size() * sizeof(int), cudaMemcpyDeviceToHost), "g1");
         check(cudaMemcpy(gb.data(), d_b, gb.size() * sizeof(int), cudaMemcpyDeviceToHost), "g2");
@@ -617,14 +617,14 @@ int main(int argc, char** argv) {
     // ---- fixture 4: PENALTIES.  Two sub-cases, each built so the rule it tests decides the answer.
     {
         // host reference for the penalty stage, transcribed from llama_sampler_penalties_apply
-        auto penal = [](float logit, int count, const strata::kernels::SamplerParams& p) {
+        auto penal = [](float logit, int count, const selenode::kernel::kernels::SamplerParams& p) {
             if (count <= 0) return logit;
             if (logit <= 0.0f) logit *= p.penalty_repeat; else logit /= p.penalty_repeat;
             logit -= (float) count * p.penalty_freq + (count > 0 ? 1.0f : 0.0f) * p.penalty_present;
             return logit;
         };
         auto pick = [&](const std::vector<float>& l, const std::vector<int>& hist,
-                        const strata::kernels::SamplerParams& p, bool divide_unconditionally) {
+                        const selenode::kernel::kernels::SamplerParams& p, bool divide_unconditionally) {
             int best = 0; float bv = 0; bool first = true;
             for (int v = 0; v < (int) l.size(); ++v) {
                 int c = 0; for (int h : hist) if (h == v) ++c;
@@ -641,7 +641,7 @@ int main(int argc, char** argv) {
         };
 
         const int NV2 = 8, NT2 = 2;
-        strata::kernels::SamplerParams p; p.top_k = 0; p.top_p = 1.0f; p.temperature = 1.0f;
+        selenode::kernel::kernels::SamplerParams p; p.top_k = 0; p.top_p = 1.0f; p.temperature = 1.0f;
         p.greedy = true; p.penalty_last_n = 4; p.penalty_repeat = 2.0f;
 
         // A: ALL logits negative, so the multiply-or-divide rule decides the argmax
@@ -678,7 +678,7 @@ int main(int argc, char** argv) {
             hist_b[(size_t) t * 4 + 0] = 0;
             hist_b[(size_t) t * 4 + 1] = 0;        // twice
         }
-        strata::kernels::SamplerParams q = p; q.penalty_present = 1.5f; q.penalty_freq = 0.0f;
+        selenode::kernel::kernels::SamplerParams q = p; q.penalty_present = 1.5f; q.penalty_freq = 0.0f;
         std::vector<int> want_b((size_t) NT2);
         for (int t = 0; t < NT2; ++t) {
             const std::vector<float> row(lb.begin() + (size_t) t * NV2, lb.begin() + (size_t) (t + 1) * NV2);
@@ -710,14 +710,14 @@ int main(int argc, char** argv) {
             l[(size_t) t * NV3 + 0] = -9.0f;             // token 0 is the worst in the row
             want[(size_t) t] = best;
         }
-        strata::kernels::SamplerParams p0;
+        selenode::kernel::kernels::SamplerParams p0;
         p0.top_k = 0; p0.top_p = 1.0f; p0.temperature = 0.0f; p0.greedy = false;
         bad += run("T=0 greedy=false is the argmax", l, NT3, p0, want);
 
-        strata::kernels::SamplerParams p1 = p0; p1.greedy = true;
+        selenode::kernel::kernels::SamplerParams p1 = p0; p1.greedy = true;
         bad += run("T=0 greedy=true  is the argmax", l, NT3, p1, want);
 
-        strata::kernels::SamplerParams p2 = p0; p2.greedy = true; p2.temperature = 1.0f;
+        selenode::kernel::kernels::SamplerParams p2 = p0; p2.greedy = true; p2.temperature = 1.0f;
         bad += run("T=1 greedy=true  is the argmax", l, NT3, p2, want);
     }
 
@@ -726,7 +726,7 @@ int main(int argc, char** argv) {
     // the penalties on, the history row's favourite must LOSE a pick it would win penalty-free.
     {
         const int NV2 = 8, NT2 = 2;
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = 5; p.top_p = 0.9f; p.temperature = 0.8f; p.seed = 9; p.counter = 0;
         p.penalty_last_n = 4; p.penalty_repeat = 3.0f; p.penalty_freq = 0.2f; p.penalty_present = 0.6f;
 
@@ -739,7 +739,7 @@ int main(int argc, char** argv) {
             hist[(size_t) t * 4 + 1] = t == 1 ? 0 : -1;                    // (repeat 3, freq, presence)
         }
         std::vector<int> want((size_t) NT2), clean((size_t) NT2);
-        strata::kernels::SamplerParams clean_p = p;
+        selenode::kernel::kernels::SamplerParams clean_p = p;
         clean_p.penalty_last_n = 0; clean_p.penalty_repeat = 1.0f;
         clean_p.penalty_freq = 0.0f; clean_p.penalty_present = 0.0f;
         for (int t = 0; t < NT2; ++t) {
@@ -767,13 +767,13 @@ int main(int argc, char** argv) {
             row[0] = 4.0f; row[1] = 3.5f; row[2] = 3.2f; row[3] = 3.1f;   // gaps keep the cut off the
             row[4] = 2.0f;                                                // logf/rounding knife edge
         }
-        strata::kernels::SamplerParams base;
+        selenode::kernel::kernels::SamplerParams base;
         base.top_k = 6; base.top_p = 1.0f; base.temperature = 0.9f; base.seed = 77;
 
         int c0 = 0, c05 = 0, c09 = 0;
         for (int t = 0; t < NT3; ++t) {
             const std::vector<float> row(l.begin() + (size_t) t * NV3, l.begin() + (size_t) (t + 1) * NV3);
-            strata::kernels::SamplerParams q = base; q.min_p = 0.0f;
+            selenode::kernel::kernels::SamplerParams q = base; q.min_p = 0.0f;
             c0 += sampled_cut(row, {}, q);
             q.min_p = 0.5f; c05 += sampled_cut(row, {}, q);
             q.min_p = 0.9f; c09 += sampled_cut(row, {}, q);
@@ -784,7 +784,7 @@ int main(int argc, char** argv) {
         if (!visible) ++bad;
 
         for (float mp : {0.0f, 0.5f, 0.9f}) {
-            strata::kernels::SamplerParams q = base; q.min_p = mp;
+            selenode::kernel::kernels::SamplerParams q = base; q.min_p = mp;
             std::vector<int> want((size_t) NT3);
             for (int t = 0; t < NT3; ++t) {
                 const std::vector<float> row(l.begin() + (size_t) t * NV3, l.begin() + (size_t) (t + 1) * NV3);
@@ -802,7 +802,7 @@ int main(int argc, char** argv) {
     // the reference once more WITHOUT the clamp (counting all 8) and requires the picks to differ.
     {
         const int NV4 = 8;
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = 0; p.top_p = 1.0f; p.temperature = 1.0f; p.greedy = true;
         p.penalty_last_n = 4; p.penalty_repeat = 3.0f; p.penalty_freq = 0.3f; p.penalty_present = 0.5f;
 
@@ -838,7 +838,7 @@ int main(int argc, char** argv) {
     // reference's draw for draw.
     {
         const int NT9 = 8000;
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = 2; p.top_p = 1.0f; p.min_p = 0.0f; p.temperature = 0.7f; p.seed = 53; p.counter = 0;
         p.penalty_last_n = 1; p.penalty_repeat = 1.0f; p.penalty_freq = 0.0f; p.penalty_present = 1.5f;
         std::vector<float> l((size_t) 2 * NT9, 0.0f);
@@ -863,7 +863,7 @@ int main(int argc, char** argv) {
     // 2 must be drawn sometimes - never in the old order - and every pick must equal the reference's.
     {
         const int NT10 = 256;
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = 4; p.top_p = 0.75f; p.min_p = 0.3f; p.temperature = 1.0f; p.seed = 10; p.counter = 0;
         const float lp[4] = {std::log(0.4f), std::log(0.3f), std::log(0.2f), std::log(0.1f)};
         std::vector<float> row = {lp[0], lp[1], lp[2], lp[3], -30.0f, -30.0f, -30.0f, -30.0f};
@@ -891,7 +891,7 @@ int main(int argc, char** argv) {
         std::vector<int> hist((size_t) NT * 8, -1);
         for (int t = 0; t < NT; ++t) hist[(size_t) t * 8] = 3;
 
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = 20; p.top_p = 0.95f; p.temperature = 0.8f; p.seed = 5;
         std::vector<int> want((size_t) NT);
         for (int t = 0; t < NT; ++t)
@@ -899,7 +899,7 @@ int main(int argc, char** argv) {
                                                   l.begin() + (size_t) (t + 1) * NV}, {}, p, t);
         bad += run("stale history, last_n=0 (sampled)", l, NT, p, want, hist, 8);
 
-        strata::kernels::SamplerParams gp = p; gp.greedy = true; gp.top_k = 0; gp.top_p = 1.0f;
+        selenode::kernel::kernels::SamplerParams gp = p; gp.greedy = true; gp.top_k = 0; gp.top_p = 1.0f;
         std::vector<int> gwant((size_t) NT);
         for (int t = 0; t < NT; ++t)
             gwant[(size_t) t] = reference_pick({l.begin() + (size_t) t * NV,
@@ -915,7 +915,7 @@ int main(int argc, char** argv) {
     // Row t's own newest token (window[t]) is its favourite by a margin the presence penalty overturns.
     {
         auto greedy_pen = [](const std::vector<float>& l, const std::vector<int>& hist,
-                             const strata::kernels::SamplerParams& p) {
+                             const selenode::kernel::kernels::SamplerParams& p) {
             int best = 0; float bv = 0; bool first = true;
             for (int v = 0; v < (int) l.size(); ++v) {
                 int c = 0; for (int h : hist) if (h == v) ++c;
@@ -938,14 +938,14 @@ int main(int argc, char** argv) {
                 std::vector<int32_t> window((size_t) T);
                 for (int t = 0; t < T; ++t) window[(size_t) t] = (int32_t) (100 + 37 * t);   // distinct, in range
                 std::vector<int32_t> rows((size_t) T * H);
-                strata::kernels::penalty_rows(tail.data(), TAIL, window.data(), T, H, rows.data());
+                selenode::kernel::kernels::penalty_rows(tail.data(), TAIL, window.data(), T, H, rows.data());
                 std::vector<float> l((size_t) T * NV);
                 for (auto& v : l) v = g(rng);
                 for (int t = 0; t < T; ++t) l[(size_t) t * NV + window[(size_t) t]] = 5.0f;
-                strata::kernels::SamplerParams gp;
+                selenode::kernel::kernels::SamplerParams gp;
                 gp.greedy = true; gp.temperature = 0.0f; gp.top_k = 0; gp.top_p = 1.0f;
                 gp.penalty_last_n = H; gp.penalty_present = 4.0f;
-                strata::kernels::SamplerParams sp2;
+                selenode::kernel::kernels::SamplerParams sp2;
                 sp2.top_k = 20; sp2.top_p = 0.9f; sp2.temperature = 0.7f; sp2.seed = 1000 + (uint64_t) H;
                 sp2.counter = 77; sp2.penalty_last_n = H; sp2.penalty_present = 4.0f; sp2.penalty_repeat = 1.1f;
                 std::vector<int> gwant((size_t) T), swant((size_t) T), rows_int(rows.begin(), rows.end());
@@ -990,10 +990,10 @@ int main(int argc, char** argv) {
             }
             l[(size_t) t * NV + hist[(size_t) t * H + 1]] = 4.0f;     // a penalised favourite, so penalties matter
         }
-        strata::kernels::SamplerParams gp;
+        selenode::kernel::kernels::SamplerParams gp;
         gp.greedy = true; gp.temperature = 0.0f; gp.top_k = 0; gp.top_p = 1.0f;
         gp.penalty_last_n = H; gp.penalty_present = 3.0f;
-        strata::kernels::SamplerParams sp2 = gp;
+        selenode::kernel::kernels::SamplerParams sp2 = gp;
         sp2.greedy = false; sp2.temperature = 0.8f; sp2.top_k = 20; sp2.top_p = 0.95f; sp2.seed = 13;
         std::vector<int> gwant((size_t) NT), swant((size_t) NT);
         for (int t = 0; t < NT; ++t) {
@@ -1022,18 +1022,18 @@ int main(int argc, char** argv) {
         std::mt19937 rng(14); std::normal_distribution<float> g(0.0f, 1.0f);
         std::vector<float> l((size_t) NV * NT);
         for (auto& v : l) v = g(rng) * 0.3f;             // flat: the 64-wide list matters to the draw
-        strata::kernels::SamplerParams p64;
+        selenode::kernel::kernels::SamplerParams p64;
         p64.top_k = 64; p64.top_p = 1.0f; p64.temperature = 1.5f; p64.seed = 14;
         std::vector<int> want((size_t) NT);
         for (int t = 0; t < NT; ++t)
             want[(size_t) t] = sampled_reference({l.begin() + (size_t) t * NV, l.begin() + (size_t) (t + 1) * NV},
                                                  {}, p64, t);
         bad += run("sampled top_k=64", l, NT, p64, want);
-        strata::kernels::SamplerParams p0 = p64; p0.top_k = 0;
+        selenode::kernel::kernels::SamplerParams p0 = p64; p0.top_k = 0;
         bad += run("sampled top_k=0 means 64", l, NT, p0, want);
-        strata::kernels::SamplerParams p100 = p64; p100.top_k = 100;
+        selenode::kernel::kernels::SamplerParams p100 = p64; p100.top_k = 100;
         bad += run("sampled top_k=100 means 64", l, NT, p100, want);
-        strata::kernels::SamplerParams pneg = p64; pneg.top_k = -3;
+        selenode::kernel::kernels::SamplerParams pneg = p64; pneg.top_k = -3;
         bad += run("sampled top_k=-3 means 64", l, NT, pneg, want);
     }
 
@@ -1049,7 +1049,7 @@ int main(int argc, char** argv) {
                     for (int i = 0; i < n_tail; ++i) tail[(size_t) i] = 1000 + i;
                     for (int i = 0; i < T; ++i) window[(size_t) i] = 5000 + i;
                     std::vector<int32_t> rows((size_t) T * h, 12345);
-                    strata::kernels::penalty_rows(tail.data(), n_tail, window.data(), T, h, rows.data());
+                    selenode::kernel::kernels::penalty_rows(tail.data(), n_tail, window.data(), T, h, rows.data());
                     for (int t = 0; t < T; ++t) {
                         std::vector<int32_t> seq(tail);
                         seq.insert(seq.end(), window.begin(), window.begin() + t + 1);
@@ -1083,17 +1083,17 @@ int main(int argc, char** argv) {
         check(cudaMalloc(&input, uniform.size() * sizeof(float)), "counter logits");
         check(cudaMalloc(&output, count * sizeof(int)), "counter output");
         check(cudaMemcpy(input, uniform.data(), uniform.size() * sizeof(float), cudaMemcpyHostToDevice), "counter upload");
-        strata::kernels::SamplerParams p;
+        selenode::kernel::kernels::SamplerParams p;
         p.top_k = vocab; p.top_p = 1.0f; p.seed = 123; p.counter = (uint64_t(1) << 32) + 7;
-        strata::kernels::sample_tokens(input, count, vocab, nullptr, 0, p, output, nullptr);
+        selenode::kernel::kernels::sample_tokens(input, count, vocab, nullptr, 0, p, output, nullptr);
         std::vector<int> batch(count), singles(count), repeated(count);
         check(cudaMemcpy(batch.data(), output, count * sizeof(int), cudaMemcpyDeviceToHost), "counter batch");
         for (int i = 0; i < count; ++i) {
             auto one = p; one.counter += i;
-            strata::kernels::sample_tokens(input, 1, vocab, nullptr, 0, one, output + i, nullptr);
+            selenode::kernel::kernels::sample_tokens(input, 1, vocab, nullptr, 0, one, output + i, nullptr);
         }
         check(cudaMemcpy(singles.data(), output, count * sizeof(int), cudaMemcpyDeviceToHost), "counter singles");
-        strata::kernels::sample_tokens(input, count, vocab, nullptr, 0, p, output, nullptr);
+        selenode::kernel::kernels::sample_tokens(input, count, vocab, nullptr, 0, p, output, nullptr);
         check(cudaMemcpy(repeated.data(), output, count * sizeof(int), cudaMemcpyDeviceToHost), "counter repeated");
         bool varies = false;
         for (int i = 1; i < count; ++i) varies |= batch[i] != batch[0];
@@ -1162,7 +1162,7 @@ int main(int argc, char** argv) {
             for (int j = 0; j < 30; ++j) r3[spread(j + 600)] = j < 15 ? 3.75f : 3.5f;
             r3[nv / 2] = inf;                                                   // not in the window
 
-            strata::kernels::SamplerParams base;
+            selenode::kernel::kernels::SamplerParams base;
             base.top_p = 1.0f; base.min_p = 0.0f; base.temperature = 0.8f; base.seed = 16;
             base.penalty_last_n = H; base.penalty_repeat = 2.0f; base.penalty_freq = 0.25f;
             base.penalty_present = 0.5f;
@@ -1172,7 +1172,7 @@ int main(int argc, char** argv) {
                 lists.push_back(mirror_select(l.data() + (size_t) t * nv, nv, window_of(hist, H, t, H), base, kmax));
             DeviceRows rows(l, T, hist, H);
             for (int top_k = 0; top_k <= 66; ++top_k) {
-                strata::kernels::SamplerParams p = base;
+                selenode::kernel::kernels::SamplerParams p = base;
                 p.top_k = top_k == 65 ? 100 : top_k == 66 ? -3 : top_k;       // 0, 100 and -3 mean 64
                 p.top_p = (top_k & 1) ? 0.5f : 1.0f;                            // both tail branches (NaN: no cut)
                 p.counter = (uint64_t) top_k;
@@ -1229,7 +1229,7 @@ int main(int argc, char** argv) {
             DeviceRows rows(l, T, hist, H);
             int config = 0;
             for (int pen = 0; pen < 2; ++pen) {
-                strata::kernels::SamplerParams base;
+                selenode::kernel::kernels::SamplerParams base;
                 base.temperature = 2.5f; base.seed = 17;
                 base.penalty_last_n = pen ? H : 0;
                 base.penalty_repeat = 1.25f; base.penalty_freq = 0.25f; base.penalty_present = 0.5f;
@@ -1242,7 +1242,7 @@ int main(int argc, char** argv) {
                     for (float top_p : {0.9f, 1.0f})
                         for (float min_p : {0.0f, 0.05f})
                             for (cudaStream_t st : {(cudaStream_t) nullptr, cs}) {
-                                strata::kernels::SamplerParams p = base;
+                                selenode::kernel::kernels::SamplerParams p = base;
                                 p.top_k = top_k; p.top_p = top_p; p.min_p = min_p;
                                 p.counter = (uint64_t) (1000 * ++config);
                                 const int k = sampled_k(top_k, nv);
@@ -1284,7 +1284,7 @@ int main(int argc, char** argv) {
         int wrong = 0, draws = 0;
         const int H = 64;
         auto compare = [&](const char* what, const std::vector<int>& got, const std::vector<SelList>& lists, int k,
-                           const strata::kernels::SamplerParams& p) {
+                           const selenode::kernel::kernels::SamplerParams& p) {
             for (size_t t = 0; t < got.size(); ++t) {
                 const int want = mirror_pick(lists[t], k, p, (int) t);
                 ++draws;
@@ -1307,7 +1307,7 @@ int main(int argc, char** argv) {
             std::vector<float> l;
             std::vector<int> hist;
             make(nv, T, 1800u, l, hist);
-            strata::kernels::SamplerParams p;
+            selenode::kernel::kernels::SamplerParams p;
             p.top_k = 20; p.top_p = 0.9f; p.temperature = 2.5f; p.seed = 18; p.counter = 77;
             p.penalty_last_n = H; p.penalty_repeat = 1.25f; p.penalty_freq = 0.25f; p.penalty_present = 0.5f;
             const int k = sampled_k(p.top_k, nv);
@@ -1321,7 +1321,7 @@ int main(int argc, char** argv) {
             cudaGraph_t graph = nullptr;
             cudaGraphExec_t exec = nullptr;
             check(cudaStreamBeginCapture(cs, cudaStreamCaptureModeThreadLocal), "begin capture");
-            strata::kernels::sample_tokens(rows.l, T, nv, rows.h, H, p, rows.o, cs);
+            selenode::kernel::kernels::sample_tokens(rows.l, T, nv, rows.h, H, p, rows.o, cs);
             check(cudaStreamEndCapture(cs, &graph), "end capture");
             check(cudaGraphInstantiate(&exec, graph, 0), "instantiate");
             for (int replay = 0; replay < 2; ++replay) {
@@ -1342,7 +1342,7 @@ int main(int argc, char** argv) {
             std::vector<float> l;
             std::vector<int> hist;
             make(nv, T, 1810u + (unsigned) T, l, hist);
-            strata::kernels::SamplerParams p;
+            selenode::kernel::kernels::SamplerParams p;
             p.top_k = 64; p.top_p = 1.0f; p.temperature = 2.5f; p.seed = 18; p.counter = (uint64_t) T;
             const int k = sampled_k(p.top_k, nv);
             std::vector<SelList> lists;
@@ -1355,7 +1355,7 @@ int main(int argc, char** argv) {
         bad += wrong;
     }
 
-    // ---- GUMBEL-MAX (STRATA_SPEC_GUMBEL, p.gumbel).  (a) The kernel's pick equals the host reference's, draw for draw,
+    // ---- GUMBEL-MAX (SNK_SPEC_GUMBEL, p.gumbel).  (a) The kernel's pick equals the host reference's, draw for draw,
     // under the chains the server uses (top_k / top_p / min_p / temperature).  (b) It is an exact sample: over many
     // counters the picks' frequencies match the softmax of the surviving logits.  (c) It is a different stream from
     // the inverse-CDF draw (the flag is really read), and greedy rows ignore it.
@@ -1371,7 +1371,7 @@ int main(int argc, char** argv) {
         }
         struct Chain { int top_k; float top_p, min_p, temp; };
         for (const Chain c : {Chain{20, 0.95f, 0.0f, 1.0f}, Chain{0, 1.0f, 0.0f, 0.7f}, Chain{40, 0.9f, 0.05f, 1.3f}}) {
-            strata::kernels::SamplerParams p;
+            selenode::kernel::kernels::SamplerParams p;
             p.top_k = c.top_k; p.top_p = c.top_p; p.min_p = c.min_p; p.temperature = c.temp;
             p.seed = 77; p.counter = 1000; p.gumbel = true;
             std::vector<int> want((size_t) T);
@@ -1391,7 +1391,7 @@ int main(int argc, char** argv) {
         std::vector<float> row = {2.0f, 1.5f, 1.2f, 1.0f, 0.5f, 0.3f, 0.0f, -0.5f, -1.0f, -1.5f, -2.0f, -3.0f};
         std::vector<float> lr;
         for (int r = 0; r < R; ++r) lr.insert(lr.end(), row.begin(), row.end());
-        strata::kernels::SamplerParams g;
+        selenode::kernel::kernels::SamplerParams g;
         g.top_k = 0; g.top_p = 1.0f; g.temperature = 1.0f; g.seed = 5; g.gumbel = true;
         std::vector<double> freq((size_t) nv2, 0.0);
         DeviceRows rr(lr, R, {}, 0);
@@ -1409,14 +1409,14 @@ int main(int argc, char** argv) {
         bad += freq_bad;
 
         // (c) the flag is read (a different stream than the inverse-CDF draw), and greedy ignores it
-        strata::kernels::SamplerParams a; a.top_k = 20; a.top_p = 0.95f; a.temperature = 1.0f; a.seed = 9; a.counter = 3;
-        strata::kernels::SamplerParams b = a; b.gumbel = true;
+        selenode::kernel::kernels::SamplerParams a; a.top_k = 20; a.top_p = 0.95f; a.temperature = 1.0f; a.seed = 9; a.counter = 3;
+        selenode::kernel::kernels::SamplerParams b = a; b.gumbel = true;
         DeviceRows rows(l, T, hist, 0);
         const std::vector<int> ga = rows.sample(a, nullptr), gb = rows.sample(b, nullptr);
         int same = 0;
         for (int t = 0; t < T; ++t) same += ga[(size_t) t] == gb[(size_t) t];
-        strata::kernels::SamplerParams ga2; ga2.greedy = true; ga2.temperature = 0.0f;
-        strata::kernels::SamplerParams gb2 = ga2; gb2.gumbel = true;
+        selenode::kernel::kernels::SamplerParams ga2; ga2.greedy = true; ga2.temperature = 0.0f;
+        selenode::kernel::kernels::SamplerParams gb2 = ga2; gb2.gumbel = true;
         const bool greedy_same = rows.sample(ga2, nullptr) == rows.sample(gb2, nullptr);
         const bool flag_bad = same == T || !greedy_same;
         std::printf("  %-34s %s (%d of %d sampled picks equal the inverse-CDF ones; greedy %s)\n", "gumbel: flag read, greedy unchanged",

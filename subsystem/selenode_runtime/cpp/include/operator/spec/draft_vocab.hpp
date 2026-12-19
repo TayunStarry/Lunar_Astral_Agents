@@ -4,13 +4,13 @@
 // (+0.7 ms a round measured on Metal), so a missing file is an error at start.  One exception: a build that ships its own default subset and can name it (the Metal
 // engine: data/draft_vocab.bin beside the build, the file Window::df2_bind has always fallen back to; the Mac's MTP folder is empty by design) passes that path
 // as `packaged_default`; it is used only when the person did not name a file, and only when it exists.  CUDA, HIP and SYCL pass "": a missing file stays an error.
-// `whole_head_ok` is the person's own STRATA_METAL_DRAFT_VOCAB=full (the whole head, asked for on purpose).  Header only, no device types.
+// `whole_head_ok` is the person's own SNK_METAL_DRAFT_VOCAB=full (the whole head, asked for on purpose).  Header only, no device types.
 #pragma once
 
 #include <functional>
 #include <string>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 struct Df2Vocab {
     bool ok = false;
@@ -32,4 +32,4 @@ inline Df2Vocab df2_vocab_resolve(const std::string& mtp_dir, const std::string&
     return r;
 }
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

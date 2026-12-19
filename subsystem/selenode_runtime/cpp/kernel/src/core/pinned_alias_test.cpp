@@ -17,7 +17,7 @@
 #include <windows.h>
 #endif
 
-#if defined(_WIN32) && defined(STRATA_USE_HIP)
+#if defined(_WIN32) && defined(SNK_USE_HIP)
 static int g_fail = 0;
 #define CHECK(c)                                                              \
     do {                                                                      \
@@ -54,11 +54,11 @@ static bool round_trip(uint8_t* buf) {
 #endif
 
 int main() {
-#if !(defined(_WIN32) && defined(STRATA_USE_HIP))
+#if !(defined(_WIN32) && defined(SNK_USE_HIP))
     std::printf("pinned_alias_test: SKIP (Windows HIP only)\n");
     return 77;
 #else
-    using namespace strata::core;
+    using namespace selenode::kernel::core;
     if (cudaFree(0) != cudaSuccess) {
         std::printf("pinned_alias_test: SKIP (no GPU)\n");
         return 77;

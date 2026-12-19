@@ -8,9 +8,9 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
-/// STRATA_GFX12_CHUNK: unset -> 32768; "16" -> 16384 (the 0.2.10 ceiling); "0" -> 0 (no gfx12 ceiling: the engine's 8192); anything else (also "1") -> 32768.
+/// SNK_GFX12_CHUNK: unset -> 32768; "16" -> 16384 (the 0.2.10 ceiling); "0" -> 0 (no gfx12 ceiling: the engine's 8192); anything else (also "1") -> 32768.
 inline int64_t gfx12_chunk_ceiling(const char* env) noexcept {
     if (env == nullptr) return 32768;
     if (std::strcmp(env, "16") == 0) return 16384;
@@ -22,7 +22,7 @@ inline int64_t gfx12_chunk_ceiling(const char* env) noexcept {
 inline int64_t gfx12_chunk_step_down(int64_t ceiling) noexcept { return ceiling > 16384 ? 16384 : 8192; }
 
 /// Host RAM reserve (MiB) kept free by the #2090 prompt-chunk RAM guard (#6687).
-/// - STRATA_PREFILL_RAM_RESERVE_MIB: explicit override in MiB (>= 0) when set.
+/// - SNK_PREFILL_RAM_RESERVE_MIB: explicit override in MiB (>= 0) when set.
 /// - Default: 6144 MiB when --resident-experts will pin experts after this check (#2090),
 ///   or 3072 MiB when experts are not pinned in RAM so 64 GB desktops keep 16K/32K chunks safely (#6687).
 inline uint64_t prefill_ram_reserve_mib(const char* env, bool resident_cpu_experts) noexcept {
@@ -44,4 +44,4 @@ inline uint64_t prefill_loan_ram_mib(uint64_t extra_mib, bool resident_cpu_exper
     return resident_cpu_experts ? extra_mib : extra_mib / 2;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

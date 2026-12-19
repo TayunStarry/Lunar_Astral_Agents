@@ -26,7 +26,7 @@
 
 #include "kernel/core/emulate.hpp"
 
-namespace strata::prefill::dense_fp4_tc {
+namespace selenode::kernel::prefill::dense_fp4_tc {
 namespace {
 
 constexpr int K_STEP = 64;
@@ -39,7 +39,7 @@ constexpr int W_STRIDE = 48;     // 32B qs + 16B pad (conflict-free ldmatrix)
 constexpr int A_STRIDE = 48;
 
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 1200) && (__CUDA_ARCH__ < 1300)
-#define STRATA_DENSE_FP4_DEV 1
+#define SNK_DENSE_FP4_DEV 1
 #endif
 
 __device__ __forceinline__ uint32_t ld32_u(const uint8_t* p) {
@@ -56,7 +56,7 @@ __device__ __forceinline__ uint32_t ld32_fast(const uint8_t* p, bool aligned4) {
     return aligned4 ? __ldg(reinterpret_cast<const uint32_t*>(p)) : ld32_u(p);
 }
 
-#if defined(STRATA_DENSE_FP4_DEV)
+#if defined(SNK_DENSE_FP4_DEV)
 __device__ __forceinline__ uint32_t smem_u32(const void* p) {
     return (uint32_t) __cvta_generic_to_shared(p);
 }
@@ -107,7 +107,7 @@ __device__ __forceinline__ uint8_t pack_e2m1x2(float v_lo, float v_hi) {
 // One warp per 64-element block (8 warps / 256 threads per CTA), grid-strided for arbitrary T * K.
 __global__ void __launch_bounds__(256) quant_f16_to_nvfp4_kernel(const uint16_t* __restrict__ x, int64_t nblk,
                                                                  uint8_t* __restrict__ xa) {
-#if defined(STRATA_DENSE_FP4_DEV)
+#if defined(SNK_DENSE_FP4_DEV)
     const int lane = threadIdx.x & 31;
     const int sub = lane >> 3;
     const int j = lane & 7;
@@ -152,7 +152,7 @@ __global__ void __launch_bounds__(NT, 2) dense_fp4_tc_kernel(const uint8_t* __re
                                                              const uint8_t* __restrict__ x_act,
                                                              float* __restrict__ Y, int N, int T, int K,
                                                              int ldy, float beta) {
-#if defined(STRATA_DENSE_FP4_DEV)
+#if defined(SNK_DENSE_FP4_DEV)
     __shared__ alignas(16) uint8_t s_wqs[2][BM * W_STRIDE]; // 2 * 6,144 = 12,288 B
     __shared__ alignas(16) uint8_t s_aqs[2][BN * A_STRIDE]; // 2 * 3,072 =  6,144 B
     __shared__ uint32_t s_wsc[2][BM];                       // 2 *   512 =  1,024 B
@@ -368,8 +368,8 @@ DevState& dev_state(int dev) {
         int major = 0, minor = 0;
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess) {
-            const int mj = strata::cc_major_of(major);
-            const int mn = strata::cc_minor_of(minor);
+            const int mj = selenode::kernel::cc_major_of(major);
+            const int mn = selenode::kernel::cc_minor_of(minor);
             if (mj == 12 && (mn == 0 || mn == 1)) {
                 int occ = 0;
                 if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&occ, dense_fp4_tc_kernel, NT, 0) == cudaSuccess &&
@@ -403,7 +403,7 @@ bool available() {
 
 bool enabled() {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_PF_DENSE_FP4");
+        const char* v = std::getenv("SNK_PF_DENSE_FP4");
         if (v == nullptr || v[0] == '\0') return 1;
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -459,9 +459,9 @@ bool gemm_f16_nvfp4(const uint16_t* X_f16, const void* W_nvfp4, float* Y, int64_
     if (!st.logged) {
         st.logged = true;
         std::fprintf(stderr, "strata prefill: Blackwell mxf4nvf4 Tensor Core dense NVFP4 GEMM active "
-                             "(STRATA_PF_DENSE_FP4=0 disables)\n");
+                             "(SNK_PF_DENSE_FP4=0 disables)\n");
     }
     return true;
 }
 
-}  // namespace strata::prefill::dense_fp4_tc
+}  // namespace selenode::kernel::prefill::dense_fp4_tc

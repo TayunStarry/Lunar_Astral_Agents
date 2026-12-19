@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// ggml's `kvalues_iq4nl`, the table `s_gemv.cu` holds in `__constant__`.
 __device__ __forceinline__ float iq4nl_value(int code) {
@@ -173,4 +173,4 @@ __device__ __forceinline__ void row_s2_q8(const uint8_t* __restrict__ act, const
     }
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

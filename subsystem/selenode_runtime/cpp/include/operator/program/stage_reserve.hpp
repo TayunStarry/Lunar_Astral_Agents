@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace strata::program::stage_reserve {
+namespace selenode::kernel::program::stage_reserve {
 
 constexpr int64_t kWindowMib = 96;       ///< the verify windows on a later stage; 75 MiB measured, rounded up
 constexpr int64_t kDrafterMib = 1000;    ///< the MTP drafter (Q2_0: 839 MiB) + the head, on the last stage only
@@ -55,4 +55,4 @@ inline int64_t room_bytes(int64_t free_bytes, const Inputs& in) {
     return std::max<int64_t>(free_bytes - (reserve_mib(in) << 20), 0);
 }
 
-}  // namespace strata::program::stage_reserve
+}  // namespace selenode::kernel::program::stage_reserve

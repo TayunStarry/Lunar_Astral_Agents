@@ -16,7 +16,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct InkExpertPolicyCfg {
     float decay = 0.7f;
@@ -153,4 +153,4 @@ private:
     std::vector<uint8_t> alive_;   // per slot: 0 = switched off (its memory is not on the card)
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

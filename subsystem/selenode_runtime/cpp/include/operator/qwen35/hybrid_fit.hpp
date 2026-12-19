@@ -15,7 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::qwen35 {
+namespace selenode::kernel::qwen35 {
 
 struct HybridIn {
     size_t fr = 0;           // free VRAM now
@@ -26,7 +26,7 @@ struct HybridIn {
     size_t outputs = 0;      // the CPU part's outputs: T x top_k x n_embd x 4 + T x top_k x 4
     size_t staging_full = 0; // 2 x (the largest layer's experts + tail): the staging pair of the streamed prompt path
     bool streamed = false;   // the streamed prompt path would run (use_pf) with the main layers hybrid
-    bool allow_drop = true;  // the fallback without the staging pair may be taken (STRATA_Q36_KEEP_STAGING=1: no)
+    bool allow_drop = true;  // the fallback without the staging pair may be taken (SNK_Q36_KEEP_STAGING=1: no)
     int64_t ne = 0;          // experts per layer
     int slots_forced = 0;    // --expert-slots (0: from the budget)
     bool mtp_only = false;   // the main layers all in VRAM, only the MTP block hybrid
@@ -77,4 +77,4 @@ inline HybridPlan hybrid_plan(const HybridIn& in) {
     return p;
 }
 
-}  // namespace strata::qwen35
+}  // namespace selenode::kernel::qwen35

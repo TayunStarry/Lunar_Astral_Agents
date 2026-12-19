@@ -19,7 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace strata::program::split_walk {
+namespace selenode::kernel::program::split_walk {
 
 constexpr int64_t kContextMib = 1550;          ///< CUDA context, streams, scratch and tables of a card that holds the whole dense set (8 GB hog, IQ3_S: 1559 MiB measured)
 constexpr int64_t kWorkingCacheSlots = 263;    ///< a cache the engine calls working (generate.cpp #496)
@@ -99,4 +99,4 @@ inline void proportional_layers(const int64_t* room_mib, int n, int64_t layers, 
     out[n - 1] = layers - given;
 }
 
-}  // namespace strata::program::split_walk
+}  // namespace selenode::kernel::program::split_walk

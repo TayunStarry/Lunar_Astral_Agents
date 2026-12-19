@@ -5,7 +5,7 @@
 #include "kernel/quant/act.hpp"
 #include "kernel/quant/dot.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace {
 
 template <typename K, typename T, int N>
@@ -26,10 +26,10 @@ constexpr int kMaxK = 16;
 int collect_dots(Type w, Arith a, const DotKernel** out, int cap) {
     const DotTable tables[] = {
         generic_dot_table(),
-#ifdef STRATA_QUANT_X86_TIERS
+#ifdef SNK_QUANT_X86_TIERS
         avx_dot_table(), avx2_dot_table(), avx512_dot_table(),
 #endif
-#ifdef STRATA_QUANT_ARM_TIERS
+#ifdef SNK_QUANT_ARM_TIERS
         neon_dot_table(),
 #endif
     };
@@ -39,10 +39,10 @@ int collect_dots(Type w, Arith a, const DotKernel** out, int cap) {
 int collect_acts(Type act, Arith a, const ActKernel** out, int cap) {
     const ActTable tables[] = {
         generic_act_table(),
-#ifdef STRATA_QUANT_X86_TIERS
+#ifdef SNK_QUANT_X86_TIERS
         avx_act_table(), avx2_act_table(), avx512_act_table(),
 #endif
-#ifdef STRATA_QUANT_ARM_TIERS
+#ifdef SNK_QUANT_ARM_TIERS
         neon_act_table(),
 #endif
     };
@@ -64,7 +64,7 @@ const DotKernel* dot_kernel(Type w, Arith a, Isa max_isa) noexcept {
 const DotKernel* dot_kernel(Type w, Arith a) noexcept { return dot_kernel(w, a, best_isa()); }
 
 const DotX4Kernel* dot_x4_kernel(Type w, Arith a, Isa max_isa) noexcept {
-#ifdef STRATA_QUANT_X86_TIERS
+#ifdef SNK_QUANT_X86_TIERS
     const DotX4Table tables[] = {avx512_dot_x4_table(), avx2_dot_x4_table()};
     const DotX4Kernel* best = nullptr;
     for (const DotX4Table& tb : tables) {
@@ -94,4 +94,4 @@ const ActKernel* act_kernel(Type act, Arith a, Isa max_isa) noexcept {
 
 const ActKernel* act_kernel(Type act, Arith a) noexcept { return act_kernel(act, a, best_isa()); }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

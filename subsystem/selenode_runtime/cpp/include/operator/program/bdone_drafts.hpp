@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <string>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 inline std::string bdone_drafts_text(int64_t checked, int64_t kept) {
     if (checked <= 0) return std::string();
@@ -18,4 +18,4 @@ inline std::string bdone_drafts_text(int64_t checked, int64_t kept) {
     return " drafts=" + std::to_string((long long) checked) + ":" + std::to_string((long long) kept);
 }
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Writes `<dir>/index.txt` and `<dir>/native_experts.txt` from `shards[0..]` (a split model, shard 0 first).
 /// `n_layers` and the tensor shapes come from the file itself (core::geometry_from_gguf), so a 41-block file
@@ -18,8 +18,9 @@ namespace strata::core {
 /// the FORM table needs is missing or has an unexpected type.
 bool manifest_from_shards(const std::vector<std::string>& shards, const std::string& dir, std::string& err);
 
-/// Whether `<dir>/index.txt` is already a manifest for these shards (same shard list, same sizes); false when it
-/// is missing or stale and must be rebuilt.  Cheap: one header line.
+/// Whether `<dir>/index.txt` is already a manifest for these shards (same shard paths AND same per-file byte sizes
+/// and mtimes - the `# shards-sig` header line); false when it is missing, stale or lacks the signature, and must
+/// be rebuilt.  Cheap: reads the header lines only.
 bool manifest_is_current(const std::vector<std::string>& shards, const std::string& dir);
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

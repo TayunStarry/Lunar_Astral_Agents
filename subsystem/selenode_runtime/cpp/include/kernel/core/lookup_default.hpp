@@ -4,12 +4,12 @@
 // build keeps the option off.  (SYCL's generate.cpp has no such default at all.)
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct LookupDefaultIn {
-    bool env_off = false;         ///< STRATA_LOOKUP_MAX_T=0
+    bool env_off = false;         ///< SNK_LOOKUP_MAX_T=0
     bool narrow_window = false;   ///< kVerifyMaxT == kVerifyNarrowT (the 8-row build)
-    bool metal_build = false;     ///< STRATA_GPU_METAL
+    bool metal_build = false;     ///< SNK_GPU_METAL
     bool serve = false;
     bool multi_gpu = false;
     bool layer_split = false;
@@ -27,4 +27,4 @@ inline int default_lookup_max_t(const LookupDefaultIn& in) {
                : 0;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

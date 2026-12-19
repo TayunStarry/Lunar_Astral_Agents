@@ -16,31 +16,31 @@
 #include <cstring>
 #include <vector>
 
-namespace strata::prefill::detail {
+namespace selenode::kernel::prefill::detail {
 
 inline bool mmq_resident_sort_flag(const char* value) {
     return value != nullptr && std::strcmp(value, "1") == 0;
 }
 
 inline bool mmq_resident_sort_requested() {
-    static const bool on = mmq_resident_sort_flag(std::getenv("STRATA_MMQ_RESIDENT_SORT_NE"));
+    static const bool on = mmq_resident_sort_flag(std::getenv("SNK_MMQ_RESIDENT_SORT_NE"));
     return on;
 }
 
-// STRATA_MMQ_GROUP_SORT=1: the same row-count order for the full 16-expert groups only; the last, partial group keeps
+// SNK_MMQ_GROUP_SORT=1: the same row-count order for the full 16-expert groups only; the last, partial group keeps
 // its experts in ID order. A full group's launch has 160 * ntx (gate/up) or 320 * ntx (down) tiles, at or above the
 // 90 % tile efficiency on the cards' SM counts, so it runs one block per tile with no stream-k K split whatever its tile
 // width: each expert's rows get the same bits in any full group. The partial group can take the stream-k split, whose
 // K boundaries depend on the group's tile count - leaving it unchanged keeps the prompt's bits.
 inline bool mmq_group_sort_requested() {
-    static const bool on = mmq_resident_sort_flag(std::getenv("STRATA_MMQ_GROUP_SORT"));
+    static const bool on = mmq_resident_sort_flag(std::getenv("SNK_MMQ_GROUP_SORT"));
     return on;
 }
 
-// STRATA_MMQ_TIER_SORT=1: GPUOS-inspired readiness-tier + row-count expert ordering across staged (!stream_all) and
+// SNK_MMQ_TIER_SORT=1: GPUOS-inspired readiness-tier + row-count expert ordering across staged (!stream_all) and
 // layer-major (lm_run) MMQ prefill walks on any GPU architecture (from Volta sm_70 V100 through Ada sm_89 and newer).
 inline bool mmq_tier_sort_requested() {
-    static const bool on = mmq_resident_sort_flag(std::getenv("STRATA_MMQ_TIER_SORT"));
+    static const bool on = mmq_resident_sort_flag(std::getenv("SNK_MMQ_TIER_SORT"));
     return on;
 }
 
@@ -54,8 +54,8 @@ inline int mmq_expert_tier(int32_t e, const int32_t* layer_resident, const char*
     return 2;
 }
 
-// How many of `n` ordered experts the sort may move: all of them (STRATA_MMQ_RESIDENT_SORT_NE / STRATA_MMQ_TIER_SORT),
-// or the full groups of `group` experts (STRATA_MMQ_GROUP_SORT).
+// How many of `n` ordered experts the sort may move: all of them (SNK_MMQ_RESIDENT_SORT_NE / SNK_MMQ_TIER_SORT),
+// or the full groups of `group` experts (SNK_MMQ_GROUP_SORT).
 inline size_t mmq_resident_sort_span(size_t n, size_t group, bool keep_tail) {
     return keep_tail && group > 0 ? n - n % group : n;
 }
@@ -68,7 +68,7 @@ inline bool mmq_resident_sort_eligible(bool requested, bool use_mmq, bool native
     // count (4x GP100, sm_60: 1.2K prompt 7.27 -> 5.32 s, 35K 63.3 -> 54.1 s, the same bits)
     (void) native_layout;
     if (!requested || !use_mmq || n_expert <= 0) return false;
-    // In the staged walk (!stream_all) with STRATA_MMQ_TIER_SORT=1, bounds_host, Stager jobs (job_of), and stage_one
+    // In the staged walk (!stream_all) with SNK_MMQ_TIER_SORT=1, bounds_host, Stager jobs (job_of), and stage_one
     // are all built after `order` is finalized and index by `order[j]` directly, so partially cached and uncached
     // layers are eligible too.
     if (allow_staged_tiers && !stream_all) return true;
@@ -124,7 +124,7 @@ inline void mmq_resident_sort_rows(const int32_t* ids, int64_t routes, int32_t k
 
 // Layer-major prefill (`lm_experts`): orders `uniq` by readiness tier (Tier 0 VRAM resident, Tier 1 pinned host RAM,
 // Tier 2 unpinned/file stager) and by ascending row count `count[e]` within each tier. When `keep_tier2_id_order` is
-// true (`STRATA_LM_PREFETCH=1`), Tier 2 experts keep ascending ID order so their prefetched `Stager` job indices stay
+// true (`SNK_LM_PREFETCH=1`), Tier 2 experts keep ascending ID order so their prefetched `Stager` job indices stay
 // monotonic for `Stager::pass` and `Stager::issued_one`. Updates `off[e]` as each expert's contiguous row start in
 // `uniq` order.
 inline void mmq_lm_sort_uniq(const std::vector<int32_t>& count, std::vector<int32_t>& off,
@@ -148,4 +148,4 @@ inline void mmq_lm_sort_uniq(const std::vector<int32_t>& count, std::vector<int3
     if (!off.empty()) off.back() = cursor;
 }
 
-}  // namespace strata::prefill::detail
+}  // namespace selenode::kernel::prefill::detail

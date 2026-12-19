@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 enum class Type : int32_t {
     F32 = 0, F16 = 1, Q4_0 = 2, Q4_1 = 3, Q5_0 = 6, Q5_1 = 7, Q8_0 = 8, Q8_1 = 9,
@@ -38,4 +38,4 @@ size_t row_bytes(int type, int64_t n) noexcept;
 /// The activation formats.
 constexpr int kBlockQ8_0 = 34, kBlockQ8_1 = 36, kBlockQ8_K = 292;
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

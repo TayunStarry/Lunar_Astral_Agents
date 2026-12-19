@@ -1,5 +1,5 @@
 #pragma once
-// STRATA_PARK_SEGPOOL_MIB (research, default off): a pre-touched arena for the host buffers of parked conversations.
+// SNK_PARK_SEGPOOL_MIB (research, default off): a pre-touched arena for the host buffers of parked conversations.
 //
 // A park writes a conversation's K/V into freshly allocated host segments (ConversationBuffer); the first touch of fresh
 // pages costs ~0.4 ms per MB (l620: 43 ms for an 8K park's 100 MB, 213-407 ms for a 64K park's 829 MB on a DGX Spark).
@@ -30,7 +30,7 @@
 #include <sys/mman.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 class SegmentPoolOs {
 public:
@@ -314,4 +314,4 @@ inline bool segment_pool_install(SegmentPool* p) {
 /// Tests only: forget the pool, when no segment from it is alive
 inline void segment_pool_uninstall_for_test() { segment_pool_detail::global().store(nullptr, std::memory_order_release); }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

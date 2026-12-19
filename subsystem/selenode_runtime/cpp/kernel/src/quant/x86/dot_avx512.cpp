@@ -24,7 +24,7 @@
 #error "dot_avx512.cpp needs AVX-512 BW, VL, and VNNI"
 #endif
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace avx512 {
 
 #include "x86_helpers.inc"
@@ -51,11 +51,11 @@ static inline __m512i q5k_hbit_mask_zmm(int j) {
 
 // ---- 512-bit ZMM AVX512BW + AVX512_VNNI bit-exact kernels (Arith::Avx2 float order, zero VBMI instructions) ----
 
-void dot_q8_0_q8_0_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q8_0_q8_0_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK8_0 == 0);
     const int nb = n / QK8_0;
-    const block_q8_0* STRATA_RESTRICT x = (const block_q8_0*) vx;
-    const block_q8_0* STRATA_RESTRICT y = (const block_q8_0*) vy;
+    const block_q8_0* SNK_RESTRICT x = (const block_q8_0*) vx;
+    const block_q8_0* SNK_RESTRICT y = (const block_q8_0*) vy;
 
     // 2-way unrolled 256-bit AVX-VNNI: avoids 512-bit cross-lane insert/extract and k-mask transition penalties on Zen 4
     // while keeping exact per-block float accumulation order (0 ULP diff vs dot_avx2.cpp).
@@ -93,11 +93,11 @@ void dot_q8_0_q8_0_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
     *s = hsum_float_8(acc);
 }
 
-void dot_q4_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q4_K_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_q4_K* STRATA_RESTRICT x = (const block_q4_K*) vx;
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q4_K* SNK_RESTRICT x = (const block_q4_K*) vx;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     static constexpr uint32_t kmask1 = 0x3f3f3f3f;
@@ -128,8 +128,8 @@ void dot_q4_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
         utmp[2] = uaux;
         utmp[0] &= kmask1;
 
-        const uint8_t* STRATA_RESTRICT q4 = x[i].qs;
-        const int8_t*  STRATA_RESTRICT q8 = y[i].qs;
+        const uint8_t* SNK_RESTRICT q4 = x[i].qs;
+        const int8_t*  SNK_RESTRICT q8 = y[i].qs;
 
         const __m256i mins_and_scales = _mm256_cvtepu8_epi16(_mm_set_epi32(utmp[3], utmp[2], utmp[1], utmp[0]));
         const __m256i q8sums = _mm256_loadu_si256((const __m256i*) y[i].bsums);
@@ -166,11 +166,11 @@ void dot_q4_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
     *s = hsum_float_8(acc) + _mm_cvtss_f32(acc_m);
 }
 
-void dot_q5_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q5_K_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_q5_K* STRATA_RESTRICT x = (const block_q5_K*) vx;
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q5_K* SNK_RESTRICT x = (const block_q5_K*) vx;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     static constexpr uint32_t kmask1 = 0x3f3f3f3f;
@@ -198,8 +198,8 @@ void dot_q5_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
             _mm_prefetch((const char*) &x[i + 2], _MM_HINT_T0);
             _mm_prefetch((const char*) &y[i + 2], _MM_HINT_T0);
         }
-        const uint8_t* STRATA_RESTRICT q5 = x[i].qs;
-        const int8_t*  STRATA_RESTRICT q8 = y[i].qs;
+        const uint8_t* SNK_RESTRICT q5 = x[i].qs;
+        const int8_t*  SNK_RESTRICT q8 = y[i].qs;
 
         const float d = y[i].d * h2f(x[i].d);
         const float dmin = -y[i].d * h2f(x[i].dmin);
@@ -249,11 +249,11 @@ void dot_q5_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
     *s = hsum_float_8(acc) + summs;
 }
 
-void dot_q6_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_q6_K_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_q6_K* STRATA_RESTRICT x = (const block_q6_K*) vx;
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q6_K* SNK_RESTRICT x = (const block_q6_K*) vx;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     const __m512i m15 = _mm512_set1_epi8(15);
@@ -269,9 +269,9 @@ void dot_q6_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
             _mm_prefetch((const char*) &y[i + 2], _MM_HINT_T0);
         }
         const float d = y[i].d * h2f(x[i].d);
-        const uint8_t* STRATA_RESTRICT q4 = x[i].ql;
-        const uint8_t* STRATA_RESTRICT qh = x[i].qh;
-        const int8_t*  STRATA_RESTRICT q8 = y[i].qs;
+        const uint8_t* SNK_RESTRICT q4 = x[i].ql;
+        const uint8_t* SNK_RESTRICT qh = x[i].qh;
+        const int8_t*  SNK_RESTRICT q8 = y[i].qs;
 
         const __m256i q8sums = _mm256_loadu_si256((const __m256i*) y[i].bsums);
         const __m128i scales = _mm_loadu_si128((const __m128i*) x[i].scales);
@@ -325,11 +325,11 @@ void dot_q6_K_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTR
     *s = hsum_float_8(acc);
 }
 
-void dot_iq4_xs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_iq4_xs_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_iq4_xs* STRATA_RESTRICT x = (const block_iq4_xs*) vx;
-    const block_q8_K*   STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_iq4_xs* SNK_RESTRICT x = (const block_iq4_xs*) vx;
+    const block_q8_K*   SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     static constexpr uint8_t kAbsIq4nl[16] = {127, 104, 83, 65, 49, 35, 22, 10, 1, 13, 25, 38, 53, 69, 89, 113};
@@ -344,8 +344,8 @@ void dot_iq4_xs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RES
             _mm_prefetch((const char*) &x[ibl + 2], _MM_HINT_T0);
             _mm_prefetch((const char*) &y[ibl + 2], _MM_HINT_T0);
         }
-        const uint8_t* STRATA_RESTRICT qs = x[ibl].qs;
-        const int8_t*  STRATA_RESTRICT q8 = y[ibl].qs;
+        const uint8_t* SNK_RESTRICT qs = x[ibl].qs;
+        const int8_t*  SNK_RESTRICT q8 = y[ibl].qs;
         uint16_t sh = x[ibl].scales_h;
         __m512i sumi0 = zero;
         __m512i sumi1 = zero;
@@ -382,11 +382,11 @@ void dot_iq4_xs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RES
     *s = hsum_float_8(accum);
 }
 
-void dot_iq3_xxs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_iq3_xxs_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_iq3_xxs* STRATA_RESTRICT x = (const block_iq3_xxs*) vx;
-    const block_q8_K*    STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_iq3_xxs* SNK_RESTRICT x = (const block_iq3_xxs*) vx;
+    const block_q8_K*    SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     const uint64_t* signs64 = (const uint64_t*) keven_signs_q2xs;
@@ -399,9 +399,9 @@ void dot_iq3_xxs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RE
             _mm_prefetch((const char*) &y[i + 2], _MM_HINT_T0);
         }
         const float d = h2f(x[i].d) * y[i].d;
-        const uint8_t* STRATA_RESTRICT q3 = x[i].qs;
-        const uint8_t* STRATA_RESTRICT gas = x[i].qs + QK_K / 4;
-        const int8_t*  STRATA_RESTRICT q8 = y[i].qs;
+        const uint8_t* SNK_RESTRICT q3 = x[i].qs;
+        const uint8_t* SNK_RESTRICT gas = x[i].qs + QK_K / 4;
+        const int8_t*  SNK_RESTRICT q8 = y[i].qs;
         __m512i sumi0 = _mm512_setzero_si512();
         __m512i sumi1 = _mm512_setzero_si512();
 
@@ -447,11 +447,11 @@ void dot_iq3_xxs_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RE
     *s = 0.25f * hsum_float_8(accumf);
 }
 
-void dot_iq3_s_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_RESTRICT vx, const void* STRATA_RESTRICT vy) {
+void dot_iq3_s_q8_K_zmm(int n, float* SNK_RESTRICT s, const void* SNK_RESTRICT vx, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
 
-    const block_iq3_s* STRATA_RESTRICT x = (const block_iq3_s*) vx;
-    const block_q8_K*  STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_iq3_s* SNK_RESTRICT x = (const block_iq3_s*) vx;
+    const block_q8_K*  SNK_RESTRICT y = (const block_q8_K*) vy;
     const int nb = n / QK_K;
 
     const __m512i zero = _mm512_setzero_si512();
@@ -463,10 +463,10 @@ void dot_iq3_s_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_REST
             _mm_prefetch((const char*) &y[i + 2], _MM_HINT_T0);
         }
         const float d = h2f(x[i].d) * y[i].d;
-        const uint8_t* STRATA_RESTRICT qs = x[i].qs;
-        const uint8_t* STRATA_RESTRICT qh = x[i].qh;
-        const uint8_t* STRATA_RESTRICT signs = x[i].signs;
-        const int8_t*  STRATA_RESTRICT q8 = y[i].qs;
+        const uint8_t* SNK_RESTRICT qs = x[i].qs;
+        const uint8_t* SNK_RESTRICT qh = x[i].qh;
+        const uint8_t* SNK_RESTRICT signs = x[i].signs;
+        const int8_t*  SNK_RESTRICT q8 = y[i].qs;
         __m512i sumi0 = zero;
         __m512i sumi1 = zero;
 
@@ -512,7 +512,7 @@ void dot_iq3_s_q8_K_zmm(int n, float* STRATA_RESTRICT s, const void* STRATA_REST
 
 // ---- 4-row shared-activation VPDPBUSD/VPDPWSSD (`dot_*_x4`) kernels (MIT, bit-exact to Arith::Avx2 1-row dots) ----
 
-void dot_q4_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_q4_0_q8_0_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK8_0 == 0);
     const int nb = n / QK8_0;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -520,7 +520,7 @@ void dot_q4_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     const block_q4_0* x1 = (const block_q4_0*) (wb + 1 * row_bytes);
     const block_q4_0* x2 = (const block_q4_0*) (wb + 2 * row_bytes);
     const block_q4_0* x3 = (const block_q4_0*) (wb + 3 * row_bytes);
-    const block_q8_0* STRATA_RESTRICT y = (const block_q8_0*) vy;
+    const block_q8_0* SNK_RESTRICT y = (const block_q8_0*) vy;
 
     const __m256i m4 = _mm256_set1_epi8(0x0F);
     const __m256i bias8 = _mm256_set1_epi8(8);
@@ -557,7 +557,7 @@ void dot_q4_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     out[3] = hsum_float_8(acc3);
 }
 
-void dot_q8_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_q8_0_q8_0_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK8_0 == 0);
     const int nb = n / QK8_0;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -567,7 +567,7 @@ void dot_q8_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
         (const block_q8_0*) (wb + 2 * row_bytes),
         (const block_q8_0*) (wb + 3 * row_bytes),
     };
-    const block_q8_0* STRATA_RESTRICT y = (const block_q8_0*) vy;
+    const block_q8_0* SNK_RESTRICT y = (const block_q8_0*) vy;
 
     const __m512i zero512 = _mm512_setzero_si512();
     const __m256i zero256 = _mm256_setzero_si256();
@@ -610,7 +610,7 @@ void dot_q8_0_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     for (int r = 0; r < 4; ++r) out[r] = hsum_float_8(acc[r]);
 }
 
-void dot_mxfp4_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_mxfp4_q8_0_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_MXFP4 == 0);
     const int nb = n / QK_MXFP4;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -618,7 +618,7 @@ void dot_mxfp4_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, 
     const block_mxfp4* x1 = (const block_mxfp4*) (wb + 1 * row_bytes);
     const block_mxfp4* x2 = (const block_mxfp4*) (wb + 2 * row_bytes);
     const block_mxfp4* x3 = (const block_mxfp4*) (wb + 3 * row_bytes);
-    const block_q8_0* STRATA_RESTRICT y = (const block_q8_0*) vy;
+    const block_q8_0* SNK_RESTRICT y = (const block_q8_0*) vy;
 
     static constexpr uint8_t kFp4Plus12[16] = {
         12, 13, 14, 15, 16, 18, 20, 24,
@@ -667,7 +667,7 @@ void dot_mxfp4_q8_0_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, 
     for (int r = 0; r < 4; ++r) out[r] = hsum_float_8(_mm256_add_ps(acc1[r], acc2[r]));
 }
 
-void dot_q4_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_q4_K_q8_K_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
     const int nb = n / QK_K;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -677,7 +677,7 @@ void dot_q4_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
         (const block_q4_K*) (wb + 2 * row_bytes),
         (const block_q4_K*) (wb + 3 * row_bytes),
     };
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
 
     static constexpr uint32_t kmask1 = 0x3f3f3f3f;
     static constexpr uint32_t kmask2 = 0x0f0f0f0f;
@@ -746,7 +746,7 @@ void dot_q4_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     }
 }
 
-void dot_q5_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_q5_K_q8_K_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
     const int nb = n / QK_K;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -756,7 +756,7 @@ void dot_q5_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
         (const block_q5_K*) (wb + 2 * row_bytes),
         (const block_q5_K*) (wb + 3 * row_bytes),
     };
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
 
     static constexpr uint32_t kmask1 = 0x3f3f3f3f;
     static constexpr uint32_t kmask2 = 0x0f0f0f0f;
@@ -831,7 +831,7 @@ void dot_q5_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     for (int r = 0; r < 4; ++r) out[r] = hsum_float_8(acc[r]) + summs[r];
 }
 
-void dot_q6_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_q6_K_q8_K_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
     const int nb = n / QK_K;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -841,7 +841,7 @@ void dot_q6_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
         (const block_q6_K*) (wb + 2 * row_bytes),
         (const block_q6_K*) (wb + 3 * row_bytes),
     };
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
 
     const __m512i m15 = _mm512_set1_epi8(15);
     const __m256i m3 = _mm256_set1_epi8(3);
@@ -907,7 +907,7 @@ void dot_q6_K_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, s
     for (int r = 0; r < 4; ++r) out[r] = hsum_float_8(acc[r]);
 }
 
-void dot_iq4_xs_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_iq4_xs_q8_K_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
     const int nb = n / QK_K;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -917,7 +917,7 @@ void dot_iq4_xs_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base,
         (const block_iq4_xs*) (wb + 2 * row_bytes),
         (const block_iq4_xs*) (wb + 3 * row_bytes),
     };
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
 
     static constexpr uint8_t kAbsIq4nl[16] = {127, 104, 83, 65, 49, 35, 22, 10, 1, 13, 25, 38, 53, 69, 89, 113};
     const __m512i abs_values512 = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i*) kAbsIq4nl));
@@ -971,7 +971,7 @@ void dot_iq4_xs_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base,
     for (int r = 0; r < 4; ++r) out[r] = hsum_float_8(accum[r]);
 }
 
-void dot_iq3_xxs_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base, size_t row_bytes, const void* STRATA_RESTRICT vy) {
+void dot_iq3_xxs_q8_K_x4(int n, float out[4], const void* SNK_RESTRICT w_base, size_t row_bytes, const void* SNK_RESTRICT vy) {
     assert(n % QK_K == 0);
     const int nb = n / QK_K;
     const uint8_t* wb = (const uint8_t*) w_base;
@@ -981,7 +981,7 @@ void dot_iq3_xxs_q8_K_x4(int n, float out[4], const void* STRATA_RESTRICT w_base
         (const block_iq3_xxs*) (wb + 2 * row_bytes),
         (const block_iq3_xxs*) (wb + 3 * row_bytes),
     };
-    const block_q8_K* STRATA_RESTRICT y = (const block_q8_K*) vy;
+    const block_q8_K* SNK_RESTRICT y = (const block_q8_K*) vy;
     const uint64_t* signs64 = (const uint64_t*) keven_signs_q2xs;
 
     __m256 accumf[4] = {_mm256_setzero_ps(), _mm256_setzero_ps(), _mm256_setzero_ps(), _mm256_setzero_ps()};
@@ -1077,4 +1077,4 @@ const DotX4Kernel kX4Table[] = {
 DotTable avx512_dot_table() noexcept { return {kTable, (int) (sizeof kTable / sizeof kTable[0])}; }
 DotX4Table avx512_dot_x4_table() noexcept { return {kX4Table, (int) (sizeof kX4Table / sizeof kX4Table[0])}; }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

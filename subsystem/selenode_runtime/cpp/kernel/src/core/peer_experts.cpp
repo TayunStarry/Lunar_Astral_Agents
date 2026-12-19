@@ -1,7 +1,7 @@
 // src/core/peer_experts.cpp - see include/strata/core/peer_experts.hpp.
 #include "kernel/core/peer_experts.hpp"
 
-#include "kernel/core/device.hpp"   // primary_device() (STRATA_PRIMARY_DEVICE)
+#include "kernel/core/device.hpp"   // primary_device() (SNK_PRIMARY_DEVICE)
 #include "kernel/kernels/cpu/expert_layout.hpp"
 #include "kernel/kernels/cpu/hadamard.hpp"
 #include "kernel/kernels/elementwise.hpp"
@@ -24,7 +24,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 static bool g_peer_portable = false;
 void set_peer_portable(bool on) { g_peer_portable = on; }
@@ -32,8 +32,8 @@ bool peer_portable() { return g_peer_portable; }
 
 namespace {
 
-constexpr int64_t H = strata::kernels::cpu::H;
-constexpr int64_t CAP = strata::kernels::kWindowMaxT * 10;   // entries per layer: a window's rows x top-10
+constexpr int64_t H = selenode::kernel::kernels::cpu::H;
+constexpr int64_t CAP = selenode::kernel::kernels::kWindowMaxT * 10;   // entries per layer: a window's rows x top-10
 
 struct Meta {                           // one block, uploaded with one copy per layer
     unsigned long long ptr[CAP];
@@ -61,8 +61,8 @@ struct On {
 /// cudaDeviceEnablePeerAccess + cudaMemcpyPeer can fault GPU 1's CUDA context (unspecified launch failure)
 /// or stall at ~98 ms per copy. Skipping P2P upfront avoids poisoning the device and uses fast portable host staging.
 bool p2p_topology_safe(int dev0, int dev1) {
-    if (const char* np = std::getenv("STRATA_PEER_NO_P2P"); np != nullptr && np[0] != '\0' && std::atoi(np) == 0) return true;
-#if !defined(STRATA_USE_HIP)
+    if (const char* np = std::getenv("SNK_PEER_NO_P2P"); np != nullptr && np[0] != '\0' && std::atoi(np) == 0) return true;
+#if !defined(SNK_USE_HIP)
     int atomic_ok = 0;
     if (cudaDeviceGetP2PAttribute(&atomic_ok, cudaDevP2PAttrNativeAtomicSupported, dev0, dev1) == cudaSuccess && atomic_ok) {
         return true;   // NVLink or true hardware P2P switch with native atomics
@@ -230,7 +230,7 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
               " devices, primary=" + std::to_string(primary_device()) + "; set CUDA_VISIBLE_DEVICES)";
         return false;
     }
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     n_layers_ = n_layers;
     n_expert_ = n_expert;
     src_ = &src;
@@ -239,11 +239,11 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
         int a = 0, b = 0;
         cudaDeviceCanAccessPeer(&a, primary_device(), device);
         cudaDeviceCanAccessPeer(&b, device, primary_device());
-        if (const char* np = std::getenv("STRATA_PEER_NO_P2P"); np != nullptr && std::atoi(np) != 0) a = 0;   // test knob: pretend the pair has no P2P
+        if (const char* np = std::getenv("SNK_PEER_NO_P2P"); np != nullptr && std::atoi(np) != 0) a = 0;   // test knob: pretend the pair has no P2P
         p2p_ = a && b;
         if (p2p_ && !p2p_topology_safe(primary_device(), device)) {
             std::fprintf(stderr, "strata: peer GPU %d: GPUs sit behind a PCIe host bridge (PHB/SYS, no shared PCIe switch or NVLink); "
-                                 "using portable host-pinned staging instead of P2P (STRATA_PEER_NO_P2P=0 overrides)\n", device);
+                                 "using portable host-pinned staging instead of P2P (SNK_PEER_NO_P2P=0 overrides)\n", device);
             p2p_ = false;
         }
         if (p2p_) {
@@ -258,7 +258,7 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
             if (p2p_ && !p2p_copies_data(device)) {
                 std::fprintf(stderr, "strata: peer GPU %d: peer access is enabled but a test copy between the two GPUs arrived wrong "
                                      "(a host bridge between them, no real P2P): the prompt path takes the host route instead "
-                                     "(STRATA_PEER_NO_P2P=1 does that by hand)\n", device);
+                                     "(SNK_PEER_NO_P2P=1 does that by hand)\n", device);
                 { On q0(primary_device()); cudaDeviceDisablePeerAccess(device); cudaGetLastError(); }
                 { On q1(device); cudaDeviceDisablePeerAccess(primary_device()); cudaGetLastError(); }
                 p2p_ = false;
@@ -268,11 +268,11 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
     On on(device);
     device_ = device;
     // scratch first, so the slots take what is really left
-    int64_t ff = strata::kernels::cpu::FF;
+    int64_t ff = selenode::kernel::kernels::cpu::FF;
     if (lay.native)
         for (const auto& f : lay.fmt) ff = std::max<int64_t>(ff, f.n_ff);
-    const size_t scratch = std::max<size_t>((size_t) strata::kernels::moe_hit_grouped_scratch_bytes(CAP, H, ff),
-                                            strata::kernels::native_expert_scratch_bytes(CAP, ff));
+    const size_t scratch = std::max<size_t>((size_t) selenode::kernel::kernels::moe_hit_grouped_scratch_bytes(CAP, H, ff),
+                                            selenode::kernel::kernels::native_expert_scratch_bytes(CAP, ff));
     const bool alloc_ok =
         ck(cudaStreamCreateWithFlags(&stream_, cudaStreamNonBlocking), "stream", err) &&
         ck(cudaStreamCreateWithFlags(&refill_, cudaStreamNonBlocking), "refill stream", err) &&
@@ -286,9 +286,9 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
         ck(cudaMalloc((void**) &d_q8_, (size_t) CAP * (H / 32) * 36), "activations", err) &&
         ck(cudaMalloc(&d_scratch_, scratch), "scratch", err);
     if (!alloc_ok) { close(); return false; }
-    if (strata::kernels::cpu::hadamard_spec().any()) {   // APR: this device's copies of the sign vectors
-        d_sx_ = strata::kernels::hadamard_device_signs(strata::kernels::cpu::hadamard_signs((int) H), (int) H);
-        d_sh_ = strata::kernels::hadamard_device_signs(strata::kernels::cpu::hadamard_signs((int) ff), (int) ff);
+    if (selenode::kernel::kernels::cpu::hadamard_spec().any()) {   // APR: this device's copies of the sign vectors
+        d_sx_ = selenode::kernel::kernels::hadamard_device_signs(selenode::kernel::kernels::cpu::hadamard_signs((int) H), (int) H);
+        d_sh_ = selenode::kernel::kernels::hadamard_device_signs(selenode::kernel::kernels::cpu::hadamard_signs((int) ff), (int) ff);
     }
 
     // the pairs the primary does not hold, in rank order, as many as fit
@@ -340,7 +340,7 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
     }
     resident_ = (int64_t) pick.size();
     static const bool auto_env = [] {
-        const char* e = std::getenv("STRATA_PEER_AUTONOMOUS");
+        const char* e = std::getenv("SNK_PEER_AUTONOMOUS");
         return e != nullptr && std::atoi(e) != 0;
     }();
     if (auto_env && direct_mode()) {
@@ -366,14 +366,14 @@ bool PeerExperts::open(int device, const std::vector<std::pair<int32_t, int32_t>
         autonomous_ = false;
     }
     if (auto_env) {
-        std::fprintf(stderr, "strata peer: STRATA_PEER_AUTONOMOUS requested: buffers %s (p2p=%d, direct=%d); the main card and the experts decide below\n",
+        std::fprintf(stderr, "strata peer: SNK_PEER_AUTONOMOUS requested: buffers %s (p2p=%d, direct=%d); the main card and the experts decide below\n",
                      autonomous_ ? "ready" : "not available", (int) p2p_, (int) direct_mode());
     }
     return true;
 }
 
 bool PeerExperts::direct_mode() {
-    static const bool v = [] { const char* e = std::getenv("STRATA_PEER_DIRECT"); return e == nullptr || std::atoi(e) != 0; }();
+    static const bool v = [] { const char* e = std::getenv("SNK_PEER_DIRECT"); return e == nullptr || std::atoi(e) != 0; }();
     return v;
 }
 
@@ -389,8 +389,8 @@ void PeerExperts::set_target_flag(volatile uint32_t* h_flag) {
             (void) cudaGetLastError();
             d_target_flag_ = nullptr;
         } else {
-            static const bool ds = [] { const char* e = std::getenv("STRATA_PEER_DIRECT_SIGNAL"); return e != nullptr && std::atoi(e) != 0; }();
-            if (ds)   // (the mapped flag is bound whenever a peer exists; it is only signalled with STRATA_PEER_DIRECT_SIGNAL=1)
+            static const bool ds = [] { const char* e = std::getenv("SNK_PEER_DIRECT_SIGNAL"); return e != nullptr && std::atoi(e) != 0; }();
+            if (ds)   // (the mapped flag is bound whenever a peer exists; it is only signalled with SNK_PEER_DIRECT_SIGNAL=1)
                 std::fprintf(stderr, "strata peer: direct hardware flag handoff enabled (d_target_flag_=%p)\n", (void*) d_target_flag_);
         }
     }
@@ -429,7 +429,7 @@ bool PeerExperts::launch_window(int par, int64_t lb, int64_t le, int T, int k, u
     const cudaStream_t s = stream_;
     // the residency table follows the swaps' copies on refill_: this window's plan kernels read it only after the upload landed
     if (res_ev_pending_ && res_ev_ != nullptr) { cudaStreamWaitEvent(s, res_ev_, 0); res_ev_pending_ = false; }
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     if (!lay.native) return false;
 
     // nothing is queued for a window the plan cannot hold: a refusal half way would leave the peer's wait kernels spinning
@@ -447,10 +447,10 @@ bool PeerExperts::launch_window(int par, int64_t lb, int64_t le, int T, int k, u
 
         const auto& f = lay.fmt[(size_t) l];
 
-        strata::kernels::wait_flag_ge(d_seq, want, s);
+        selenode::kernel::kernels::wait_flag_ge(d_seq, want, s);
 
         PeerPlanDevice* pl = d_plans_ + (step % 256);
-        strata::kernels::peer_plan(
+        selenode::kernel::kernels::peer_plan(
             d_ids_m + (size_t) tb * k, (int) n_entries, k,
             d_res_peer_ + (size_t) l * (size_t) n_expert_, (int) n_expert_,
             cache_.device_slot(0), d_slot_off_peer_, (long long) lay.blob_bytes(l),
@@ -459,20 +459,20 @@ bool PeerExperts::launch_window(int par, int64_t lb, int64_t le, int T, int k, u
 
         const float* cur_x = d_x_m + (size_t) tb * H;
         if (f.had_gu) {
-            strata::kernels::hadamard_rows(cur_x, d_x_, n, H, f.had_block, d_sx_, s);
-            strata::kernels::quantize_q8_1_rows(d_x_, n, H, d_q8_, s);
+            selenode::kernel::kernels::hadamard_rows(cur_x, d_x_, n, H, f.had_block, d_sx_, s);
+            selenode::kernel::kernels::quantize_q8_1_rows(d_x_, n, H, d_q8_, s);
         } else {
-            strata::kernels::quantize_q8_1_rows(cur_x, n, H, d_q8_, s);
+            selenode::kernel::kernels::quantize_q8_1_rows(cur_x, n, H, d_q8_, s);
         }
 
-        auto L = strata::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff);
+        auto L = selenode::kernel::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff);
         if (f.had_d) { L.had_block = f.had_block; L.d_signs = d_sh_; }
-        strata::kernels::native_expert_grouped(
+        selenode::kernel::kernels::native_expert_grouped(
             L, pl->ptr, pl->start, pl->count, pl->dst, pl->tok,
             CAP, CAP, d_q8_, d_scratch_, d_out_, s
         );
 
-        strata::kernels::scatter_rows_and_signal_fixed_f32(
+        selenode::kernel::kernels::scatter_rows_and_signal_fixed_f32(
             d_out_, d_ymiss_m + (size_t) tb * k * H, pl->out_row, pl->count + 1, (int) n_entries, H,
             d_blocks_finished_arr_ + (step % 256), s, d_flag, want
         );
@@ -537,15 +537,15 @@ bool PeerExperts::launch(int64_t layer, const float* x, const int32_t* ids, int6
         !ck(cudaMemcpyAsync(d_meta_, h_meta_, sizeof(Meta), cudaMemcpyHostToDevice, s), "plan", err))
         return false;
     Meta* dm = (Meta*) d_meta_;
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     if (lay.native) {
         const auto& f = lay.fmt[(size_t) layer];
         // APR: Hadamard-folded gate/up take H (s * x); d_x_ is this device's private copy, rotated in place
-        if (f.had_gu) strata::kernels::hadamard_rows(d_x_, d_x_, n_tok, H, f.had_block, d_sx_, s);
-        strata::kernels::quantize_q8_1_rows(d_x_, n_tok, H, d_q8_, s);
-        auto L = strata::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff);
+        if (f.had_gu) selenode::kernel::kernels::hadamard_rows(d_x_, d_x_, n_tok, H, f.had_block, d_sx_, s);
+        selenode::kernel::kernels::quantize_q8_1_rows(d_x_, n_tok, H, d_q8_, s);
+        auto L = selenode::kernel::kernels::native_expert_layout(f.gu_type, f.d_type, f.n_embd, f.n_ff);
         if (f.had_d) { L.had_block = f.had_block; L.d_signs = d_sh_; }
-        strata::kernels::native_expert_grouped(L, dm->ptr, dm->start, dm->count, dm->dst, dm->tok, groups, rows, d_q8_,
+        selenode::kernel::kernels::native_expert_grouped(L, dm->ptr, dm->start, dm->count, dm->dst, dm->tok, groups, rows, d_q8_,
                                                d_scratch_, d_out_, s);
     } else {
         err = "peer experts: only native packs are supported";
@@ -553,19 +553,19 @@ bool PeerExperts::launch(int64_t layer, const float* x, const int32_t* ids, int6
     }
     ++seq_;
     static const bool direct_signal_env = [] {
-        const char* e = std::getenv("STRATA_PEER_DIRECT_SIGNAL");
+        const char* e = std::getenv("SNK_PEER_DIRECT_SIGNAL");
         return e != nullptr && std::atoi(e) != 0;
     }();
     uint32_t* const flag_target = (direct && direct_signal_env && want_flag > 0) ? d_target_flag_ : nullptr;
     if (direct) {   // the rows straight into the host `out` (zero-copy, coalesced float4 writes)
         try {
             if (d_blocks_finished_ != nullptr) {
-                strata::kernels::scatter_rows_and_signal_f32(d_out_, out, dm->out_row, rows, H, d_done_seq_, seq_,
+                selenode::kernel::kernels::scatter_rows_and_signal_f32(d_out_, out, dm->out_row, rows, H, d_done_seq_, seq_,
                                                              d_blocks_finished_, s, flag_target, want_flag);
             } else {
-                strata::kernels::scatter_rows_f32(d_out_, out, dm->out_row, rows, H, s);
-                if (flag_target != nullptr) strata::kernels::signal_stream_done(flag_target, want_flag, s);
-                if (d_done_seq_ != nullptr) strata::kernels::signal_stream_done(d_done_seq_, seq_, s);
+                selenode::kernel::kernels::scatter_rows_f32(d_out_, out, dm->out_row, rows, H, s);
+                if (flag_target != nullptr) selenode::kernel::kernels::signal_stream_done(flag_target, want_flag, s);
+                if (d_done_seq_ != nullptr) selenode::kernel::kernels::signal_stream_done(d_done_seq_, seq_, s);
             }
         } catch (const std::exception& e) { err = std::string("peer experts: scatter: ") + e.what(); return false; }
         launched_direct_ = true;
@@ -606,7 +606,7 @@ bool PeerExperts::finish(float* out, std::string& err) {
 
 bool PeerExperts::adapt(const float* usage, const int32_t* res0, int max_swaps, std::string& err) {
     if (!pending_.empty() || max_swaps <= 0) return true;
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     struct Swap { float gain; int32_t layer, in, out; };
     std::vector<Swap> swaps;
     std::vector<std::pair<float, int32_t>> cand, vict;
@@ -722,7 +722,7 @@ void PeerExperts::upload_device_table() {
 
 void PeerExperts::flip_pending() {
     for (const auto& [i, slot] : pending_) res_[(size_t) i] = slot;
-    upload_device_table();   // (STRATA_ADAPT_OVERLAP: the host table flips now; the device table must follow, not wait for apply_pending)
+    upload_device_table();   // (SNK_ADAPT_OVERLAP: the host table flips now; the device table must follow, not wait for apply_pending)
 }
 
 void PeerExperts::apply_pending(bool wait) {
@@ -737,4 +737,4 @@ void PeerExperts::apply_pending(bool wait) {
     pending_.clear();
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

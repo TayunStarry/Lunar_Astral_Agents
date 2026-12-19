@@ -22,41 +22,41 @@
 #include <cstdlib>
 #include <cstring>
 
-#if !defined(__HIPCC__) && defined(STRATA_EXPERIMENTAL_SM60)
-#define STRATA_PATTN_BUILT 1   // the CUDA build with STRATA_EXPERIMENTAL_SM60 only (not HIP, not Metal)
+#if !defined(__HIPCC__) && defined(SNK_EXPERIMENTAL_SM60)
+#define SNK_PATTN_BUILT 1   // the CUDA build with SNK_EXPERIMENTAL_SM60 only (not HIP, not Metal)
 #include <cuda_fp16.h>
 #else
-#define STRATA_PATTN_BUILT 0
+#define SNK_PATTN_BUILT 0
 #endif
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
-// STRATA_PATTN_SM60=1 turns it on (a tester switch, read once).  In a build without the sm_6x kernels it says so and stays off.
+// SNK_PATTN_SM60=1 turns it on (a tester switch, read once).  In a build without the sm_6x kernels it says so and stays off.
 int pattn_mode() {
     static const int m = [] {
-        const char* v = std::getenv("STRATA_PATTN_SM60");
+        const char* v = std::getenv("SNK_PATTN_SM60");
         const int x = v != nullptr && *v != '\0' ? std::atoi(v) : 0;
         if (x == 0) return 0;
-#if STRATA_PATTN_BUILT
-        std::fprintf(stderr, "strata pattn: STRATA_PATTN_SM60=%d: the prompt path's QSA attention on the sm_6x score / "
+#if SNK_PATTN_BUILT
+        std::fprintf(stderr, "strata pattn: SNK_PATTN_SM60=%d: the prompt path's QSA attention on the sm_6x score / "
                              "value kernels (bit for bit qsa_decode_attn_batch; int8 K/V)\n", x);
         return 1;
 #else
-        std::fprintf(stderr, "strata pattn: STRATA_PATTN_SM60 is set, but this build has no sm_6x kernels "
-                             "(CUDA with STRATA_EXPERIMENTAL_SM60 only); the usual attention runs\n");
+        std::fprintf(stderr, "strata pattn: SNK_PATTN_SM60 is set, but this build has no sm_6x kernels "
+                             "(CUDA with SNK_EXPERIMENTAL_SM60 only); the usual attention runs\n");
         return 0;
 #endif
     }();
     return m;
 }
 
-#if STRATA_PATTN_BUILT
+#if SNK_PATTN_BUILT
 namespace {
 
 constexpr int HD = 256;
-constexpr int G = strata::core::kCompiledGeometry.n_head / strata::core::kCompiledGeometry.n_head_kv;
-static_assert(HD == strata::core::kCompiledGeometry.head_dim &&
-              G == strata::core::kCompiledGeometry.n_head / strata::core::kCompiledGeometry.n_head_kv,
+constexpr int G = selenode::kernel::core::kCompiledGeometry.n_head / selenode::kernel::core::kCompiledGeometry.n_head_kv;
+static_assert(HD == selenode::kernel::core::kCompiledGeometry.head_dim &&
+              G == selenode::kernel::core::kCompiledGeometry.n_head / selenode::kernel::core::kCompiledGeometry.n_head_kv,
               "qsa_pattn is compiled for core/geometry.hpp");
 constexpr int CHUNK = 64;
 constexpr int THREADS = 256;
@@ -463,4 +463,4 @@ bool qsa_pattn_batch_any_arch(const float*, const QsaAttnPools&, const int32_t*,
                               float*, uint64_t, float*, int64_t, void*) { return false; }
 #endif
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 
 static int g_fail = 0;
 
@@ -46,9 +46,9 @@ int main() {
     // default and takes cores from each, so its workers no longer follow the topology's order: this test is about that
     // order, so the split is switched off here (pool_tasks_test covers the split).
 #if defined(_WIN32)
-    _putenv_s("STRATA_NUMA_POOL", "0");
+    _putenv_s("SNK_NUMA_POOL", "0");
 #else
-    setenv("STRATA_NUMA_POOL", "0", 1);
+    setenv("SNK_NUMA_POOL", "0", 1);
 #endif
     const std::vector<cpu::LogicalCpuInfo> layout = cpu::logical_cpu_layout();
     std::printf("pool_cores_test: %zu logical processors\n", layout.size());
@@ -60,7 +60,7 @@ int main() {
     // two NUMA nodes the split runs by itself and puts the workers on the sockets in turn (numa_pool_test and
     // pool_tasks_test cover that): it is switched off here so the topology's order is what gets checked
     {
-        put_env("STRATA_NUMA_POOL", "0");
+        put_env("SNK_NUMA_POOL", "0");
         cpu::set_pool_cores({});
         const int n = (int) std::min<size_t>(2, topo.worker_cores.size());
         if (n >= 1) {
@@ -93,7 +93,7 @@ int main() {
                         if (m.cpu == pool.worker_cores()[(size_t) i] && l.core >= 0)
                             expect(m.core != l.core, "default: no worker on the host's core");
         }
-        unset_env("STRATA_NUMA_POOL");
+        unset_env("SNK_NUMA_POOL");
     }
 
     // 2. --pool-cores: the list as given, in its order; the count is the list's length

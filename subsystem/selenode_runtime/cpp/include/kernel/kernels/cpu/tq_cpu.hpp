@@ -20,14 +20,14 @@
 //
 // THE KERNELS: `tq_isa()` picks AVX-512 (F/BW/VL/VBMI/VNNI, cpu_avx512_ok) or AVX2 (cpu_avx2_ok) at run time; the
 // scalar kernel is the reference (on a CPU without AVX2 the engine keeps ggml-cpu's vec_dot, see tq_kernels_enabled).
-// STRATA_TQ_ISA=scalar|avx2|avx512 caps the choice (tests, A/B); STRATA_NO_TQ_KERNELS=1 makes native_expert.cpp use
+// SNK_TQ_ISA=scalar|avx2|avx512 caps the choice (tests, A/B); SNK_NO_TQ_KERNELS=1 makes native_expert.cpp use
 // ggml-cpu's vec_dot instead (the previous path).
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 enum class TqIsa : int { scalar = 0, avx2 = 1, avx512 = 2 };
 
@@ -50,13 +50,13 @@ inline bool tq_pair_layout(int ggml_type) noexcept { return ggml_type >= 147 && 
 inline size_t tq_block_bytes(int ggml_type) noexcept {
     return (size_t) (2 + (tq_pair_layout(ggml_type) ? 8 : 4) * tq_kbits(ggml_type));
 }
-/// The best ISA this CPU runs (capped by STRATA_TQ_ISA).
+/// The best ISA this CPU runs (capped by SNK_TQ_ISA).
 TqIsa tq_isa();
 /// Whether this CPU can run `isa` at all (scalar: always).
 bool tq_isa_ok(TqIsa isa);
-/// Whether STRATA_NO_TQ_KERNELS=1 is absent.  The engine's native expert rows take these kernels for the trellis types
+/// Whether SNK_NO_TQ_KERNELS=1 is absent.  The engine's native expert rows take these kernels for the trellis types
 /// on every CPU (AVX-512 or AVX2 where the CPU has them, else the scalar kernel: a ggml from upstream has no trellis
-/// type to fall back to, and the AVX code is only reached behind tq_isa_ok).  STRATA_NO_TQ_KERNELS=1 asks for
+/// type to fall back to, and the AVX code is only reached behind tq_isa_ok).  SNK_NO_TQ_KERNELS=1 asks for
 /// ggml-cpu's vec_dot instead, honoured only by a ggml that has the types (the agentionai fork; tests, A/B).
 bool tq_kernels_enabled();
 const char* tq_isa_name(TqIsa isa);
@@ -104,4 +104,4 @@ void tq_rows_avx512(int kb, const int16_t* tab, const uint8_t* w, size_t row_byt
                     float* const* out, int r0, int r1);
 }  // namespace tq_detail
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

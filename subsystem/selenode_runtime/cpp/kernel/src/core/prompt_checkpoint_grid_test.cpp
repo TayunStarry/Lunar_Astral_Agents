@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-using strata::core::next_periodic_checkpoint;
+using selenode::kernel::core::next_periodic_checkpoint;
 
 namespace {
 int checks = 0, failures = 0;

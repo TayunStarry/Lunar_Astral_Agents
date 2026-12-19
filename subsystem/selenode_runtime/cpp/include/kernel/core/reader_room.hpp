@@ -10,7 +10,7 @@
 // keeps the reader's room in the reserve, as before the change: the server then finds it free and starts the reader on the card.
 // The mode is decided once, at start (the arena / file pass loop); nothing enters it later.
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The reader's room, the same number as the server's VISION_RESERVE_MIB (serve/server.py) and the reader's elastic_mib.
 inline constexpr int kReaderRoomMib = 2048;
@@ -23,4 +23,4 @@ inline int reader_room_reserve_mib(int reserve_mib, bool vision, bool vram_elast
     return reserve_mib;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

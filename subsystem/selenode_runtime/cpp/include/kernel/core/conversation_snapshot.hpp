@@ -7,7 +7,7 @@
 
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // Caller synchronizes the device before saving, and after restoring all layers.
 // include_index is false for the draft layer (its attention has no indexer).
@@ -73,17 +73,17 @@ bool conversation_checkpoint_validate(const ConversationCheckpoint& checkpoint, 
                                       const ModelGeometry& g, std::string& error);
 bool conversation_checkpoint_save(ConversationCheckpoint& checkpoint, const SessionState& session,
                                   const ModelGeometry& g, std::string& error);
-/// STRATA_CKPT_ASYNC=1 (CUDA, opt-in): conversation_checkpoint_save copies the GDN state into a device staging buffer
+/// SNK_CKPT_ASYNC=1 (CUDA, opt-in): conversation_checkpoint_save copies the GDN state into a device staging buffer
 /// and moves it into the checkpoint's host vector on a background thread (the PCIe copy overlaps what follows: the
 /// rest of the prompt, the reply).  This waits for that copy; every reader of a checkpoint's bytes calls it first
 /// (restore, snapshot save / restore, the parked copies, the session file, the serve loop at each request).  No-op
 /// when nothing is in flight.
 /// `only` (non-null): wait only when the copy in flight is into that checkpoint's GDN bytes.
 void conversation_checkpoint_join(const void* only = nullptr);
-/// STRATA_PARK_ASYNC: waits until the last parked image's K/V has landed in its host buffers (no-op otherwise); the
+/// SNK_PARK_ASYNC: waits until the last parked image's K/V has landed in its host buffers (no-op otherwise); the
 /// readers of a parked image's K/V call it first, and the image itself before it frees them (SavedConversation::pending).
 void conversation_park_join();
-/// STRATA_PARK_ASYNC=1 (CUDA, opt-in): between begin and launch, conversation_kv_save copies the device K/V device to
+/// SNK_PARK_ASYNC=1 (CUDA, opt-in): between begin and launch, conversation_kv_save copies the device K/V device to
 /// device into a VRAM stage (only while 1.5 GB of VRAM stays free beside it; else as before) and records where it
 /// goes; launch moves the stage into the host buffers on a background thread (4 MiB pieces through two pinned
 /// buffers), so the next prompt starts at once.  conversation_park_join (above) waits for it.
@@ -93,7 +93,7 @@ bool conversation_park_async_begin(size_t need);
 bool conversation_park_async_launch(std::string& error);
 /// Abandons a begun park that was not launched (the error paths): nothing was queued to the background.
 void conversation_park_async_abandon();
-/// STRATA_PARK_VRAM_MIB=N (with STRATA_PARK_ASYNC): a park also keeps the whole K/V of its image in VRAM, in a slot
+/// SNK_PARK_VRAM_MIB=N (with SNK_PARK_ASYNC): a park also keeps the whole K/V of its image in VRAM, in a slot
 /// of its own taken at begin while the slots' total stays within N MiB (and 1.5 GB of VRAM stays free), so a restore
 /// of that image copies device to device from the slot (conversation_kv_restore / _prefix) instead of host to
 /// device, and does not wait for the background copy.  The slot lives as long as the image and its K/V layers
@@ -103,7 +103,7 @@ uint64_t conversation_park_slot_tag();
 /// Frees the slot under `tag` (no-op for 0 or a slot already gone); the caller joined the copy that reads it.
 void conversation_park_slot_release(uint64_t tag);
 /// VRAM pressure: joins the background copy, then frees every slot and the stage.  Returns the bytes freed (0, and
-/// nothing is touched, while STRATA_PARK_VRAM_MIB is unset).
+/// nothing is touched, while SNK_PARK_VRAM_MIB is unset).
 size_t conversation_park_vram_release_all();
 /// conversation_park_join, unless every K/V layer of `image` has its slot (the restore then reads no host buffer
 /// the background copy could still be filling; a layer that falls back to the host joins for itself).
@@ -121,7 +121,7 @@ struct ConversationView {
     const std::vector<ConversationImageKey>& images;
     const std::vector<ConversationCheckpoint>& checkpoints;
     bool cvec;
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     uint64_t loop_key = 0;
 #endif
 };
@@ -223,7 +223,7 @@ bool conversation_snapshot_bytes(const ConversationView& view, const SessionStat
 bool conversation_snapshot_capture_bytes(const ConversationKvReuse& reuse, const ConversationView& view,
                                          const SessionState& session, const ModelGeometry& g, const QsaState* draft,
                                          size_t& bytes, std::string& error);
-// `storage` (optional, STRATA_CKPT_POOL): dropped checkpoints whose vectors the image's running state and checkpoint
+// `storage` (optional, SNK_CKPT_POOL): dropped checkpoints whose vectors the image's running state and checkpoint
 // copies go into (their pages are in: no fresh pages to fault); the ones not used are left in it.
 // `moved` (optional): checkpoints the caller drops after this, moved into the image after the copies of the view's
 // (the image holds the same checkpoints as with all of them in the view; nothing is copied for these)
@@ -240,4 +240,4 @@ ConversationRestore conversation_snapshot_restore_prefix(const SavedConversation
                                                           SessionState& session, const ModelGeometry& g,
                                                           const QsaState* draft, std::string& error);
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

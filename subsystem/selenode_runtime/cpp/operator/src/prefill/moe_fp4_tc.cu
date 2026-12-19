@@ -30,16 +30,16 @@
 #include "operator/prefill/nvfp4_prefill_mode.hpp"
 #include "kernel/quant/types.hpp"
 
-namespace strata::prefill::fp4_tc {
+namespace selenode::kernel::prefill::fp4_tc {
 namespace {
 
-using strata::prefill::fused::Batch;
-using strata::prefill::fused::NativeGeom;
-using strata::prefill::fused::kMoeEmbd;
-using strata::prefill::fused::kMoeFF;
-using strata::prefill::fused::kTileRows;
+using selenode::kernel::prefill::fused::Batch;
+using selenode::kernel::prefill::fused::NativeGeom;
+using selenode::kernel::prefill::fused::kMoeEmbd;
+using selenode::kernel::prefill::fused::kMoeFF;
+using selenode::kernel::prefill::fused::kTileRows;
 
-constexpr int T_NVFP4 = (int) strata::quant::Type::NVFP4;
+constexpr int T_NVFP4 = (int) selenode::kernel::quant::Type::NVFP4;
 constexpr int AB = 80;
 constexpr int K_STEP = 64;
 constexpr int BS_NVFP4 = 36;
@@ -81,7 +81,7 @@ void ck(cudaError_t e, const char* what) {
 }
 
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 1200) && (__CUDA_ARCH__ < 1300)
-#define STRATA_FP4_TC_DEV 1
+#define SNK_FP4_TC_DEV 1
 #endif
 
 __device__ __forceinline__ uint32_t ld32_unaligned(const uint8_t* p) {
@@ -98,7 +98,7 @@ __device__ __forceinline__ uint32_t ld32_fast(const uint8_t* p, bool aligned4) {
     return aligned4 ? __ldg((const uint32_t*) p) : ld32_unaligned(p);
 }
 
-#if defined(STRATA_FP4_TC_DEV)
+#if defined(SNK_FP4_TC_DEV)
 __device__ __forceinline__ uint32_t smem_u32(const void* p) {
     return (uint32_t) __cvta_generic_to_shared(p);
 }
@@ -147,7 +147,7 @@ __device__ __forceinline__ uint8_t pack_e2m1x2(float v_lo, float v_hi) {
 #endif
 
 __global__ void quant_act_fp4_kernel(const float* __restrict__ x, int64_t nblk, uint8_t* __restrict__ xa) {
-#if defined(STRATA_FP4_TC_DEV)
+#if defined(SNK_FP4_TC_DEV)
     const int lane = threadIdx.x & 31;
     const int sub = lane >> 3;
     const int j = lane & 7;
@@ -193,7 +193,7 @@ template <bool GU>
 __global__ void __launch_bounds__(NT, 1) fp4_tc_kernel(Batch b, NativeGeom geo, Tables tb, const uint8_t* __restrict__ act,
                                                        const int32_t* __restrict__ src, uint8_t* __restrict__ out,
                                                        float* __restrict__ dm) {
-#if defined(STRATA_FP4_TC_DEV)
+#if defined(SNK_FP4_TC_DEV)
     if constexpr (!kShapeOk) return;
     constexpr int ROWS_N = GU ? GU_ROWS_N : D_ROWS_N;
     constexpr int ROWS_K = GU ? GU_ROWS_K : D_ROWS_K;
@@ -510,8 +510,8 @@ const DevState& dev_state() {
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) == cudaSuccess) {
-            const int mj = strata::cc_major_of(major);
-            const int mn = strata::cc_minor_of(minor);
+            const int mj = selenode::kernel::cc_major_of(major);
+            const int mn = selenode::kernel::cc_minor_of(minor);
             if (kShapeOk && mj == 12 && (mn == 0 || mn == 1) && sms > 0) {
                 cudaFuncAttributes attr_gu{}, attr_d{};
                 int o_gu = 0, o_d = 0;
@@ -555,13 +555,13 @@ bool wanted() {
     if (!available()) return false;
     bool degraded = false;
     const Nvfp4PrefillPath p =
-        resolve_nvfp4_prefill_path(std::getenv("STRATA_PREFILL_NVFP4"), true, false, &degraded, g_model_has_input_scale);
+        resolve_nvfp4_prefill_path(std::getenv("SNK_PREFILL_NVFP4"), true, false, &degraded, g_model_has_input_scale);
     if (degraded && !g_model_has_input_scale) {
         static bool warned = false;
         if (!warned) {
             warned = true;
             std::fprintf(stderr,
-                         "strata: STRATA_PREFILL_NVFP4=w4a4 requested, but model lacks <stem>.input_scale; "
+                         "strata: SNK_PREFILL_NVFP4=w4a4 requested, but model lacks <stem>.input_scale; "
                          "degrading to lossless W4A8 prefill.\n");
         }
     }
@@ -608,4 +608,4 @@ void experts(const Batch& b, const NativeGeom& g, int n_expert, int64_t n, const
     ck(cudaGetLastError(), "fp4_tc::experts");
 }
 
-}  // namespace strata::prefill::fp4_tc
+}  // namespace selenode::kernel::prefill::fp4_tc

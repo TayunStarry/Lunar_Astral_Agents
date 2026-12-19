@@ -13,7 +13,7 @@
 
 #include "operator/prefill/moe_fused_iq.hpp"
 
-namespace strata::prefill::fp8_mxf_tc {
+namespace selenode::kernel::prefill::fp8_mxf_tc {
 
 /// True when this binary compiled the sm_120a / sm_121a mxf8f6f4 kernels (CUDA 13.0+, arch 120 or 121).
 bool built();
@@ -21,14 +21,14 @@ bool built();
 /// True when built() and the current CUDA device is compute capability 12.0 or 12.1 with runnable mxf8f6f4 kernels.
 bool available();
 
-/// True when available(), STRATA_PF_MXFP8_MOE != 0, and (gu_type, d_type) are covered by this path.
+/// True when available(), SNK_PF_MXFP8_MOE != 0, and (gu_type, d_type) are covered by this path.
 bool wanted(int gu_type, int d_type);
 
 /// Quantize x [rows][cols] FP32 (cols a multiple of 64) into `xa` (80 bytes per 64 values: 64 E4M3 + 2 UE8M0 + pad).
 void quantize_act(const float* x, int64_t rows, int64_t cols, void* xa, void* stream);
 
 /// Run gate+up (+ fused SwiGLU + MXFP8 H quantize into `ha`) and down (into `dm` [n][kMoeEmbd] FP32) for [b.e0, b.e1).
-void experts(const strata::prefill::fused::Batch& b, const strata::prefill::fused::NativeGeom& g, int n_expert,
+void experts(const selenode::kernel::prefill::fused::Batch& b, const selenode::kernel::prefill::fused::NativeGeom& g, int n_expert,
              int64_t n, const void* scratch, const void* xa, const int32_t* src, void* ha, float* dm, void* stream);
 
-}  // namespace strata::prefill::fp8_mxf_tc
+}  // namespace selenode::kernel::prefill::fp8_mxf_tc

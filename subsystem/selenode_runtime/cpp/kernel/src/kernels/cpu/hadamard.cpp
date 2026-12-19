@@ -6,7 +6,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 HadamardSpec g_spec;
 }
@@ -107,4 +107,4 @@ void hadamard_rotate(float* x, int n, int block, const float* signs) {
     }
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

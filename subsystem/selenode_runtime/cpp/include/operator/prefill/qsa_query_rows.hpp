@@ -3,12 +3,12 @@
 #include "kernel/core/geometry.hpp"
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
-#define STRATA_QSA_ROWS_HD __host__ __device__
+#define SNK_QSA_ROWS_HD __host__ __device__
 #else
-#define STRATA_QSA_ROWS_HD
+#define SNK_QSA_ROWS_HD
 #endif
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 // i indexes packed [token, query head, lane]. Each projected head stores Q followed by its gate.
 template<int64_t Heads, int64_t HeadDim>
@@ -17,11 +17,11 @@ struct QsaQueryRows {
     static constexpr int64_t head_dim = HeadDim;
     static constexpr int64_t elements(int64_t tokens) { return tokens * width; }
 
-    STRATA_QSA_ROWS_HD static constexpr int64_t query_offset(int64_t i) {
+    SNK_QSA_ROWS_HD static constexpr int64_t query_offset(int64_t i) {
         return (i / HeadDim) * (2 * HeadDim) + i % HeadDim;
     }
 
-    STRATA_QSA_ROWS_HD static constexpr int64_t output_offset(int64_t i, int64_t stride) {
+    SNK_QSA_ROWS_HD static constexpr int64_t output_offset(int64_t i, int64_t stride) {
         return (i / width) * stride + i % width;
     }
 
@@ -30,6 +30,6 @@ struct QsaQueryRows {
 
 using CompiledQsaQueryRows = QsaQueryRows<core::kCompiledGeometry.n_head, core::kCompiledGeometry.head_dim>;
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill
 
-#undef STRATA_QSA_ROWS_HD
+#undef SNK_QSA_ROWS_HD

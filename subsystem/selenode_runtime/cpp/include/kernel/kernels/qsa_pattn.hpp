@@ -1,4 +1,4 @@
-// include/strata/kernels/qsa_pattn.hpp - STRATA_PATTN_SM60: the prompt path's QSA attention on sm_6x, bit for bit
+// include/strata/kernels/qsa_pattn.hpp - SNK_PATTN_SM60: the prompt path's QSA attention on sm_6x, bit for bit
 // what prefill.cpp gets today from qsa_decode_attn_batch (attn_chunk_kernel_pre75<1, 2> + attn_merge_kernel or
 // attn_merge_v2_kernel, 32 queries a call) with int8 K/V.
 //
@@ -16,7 +16,7 @@
 //     kernel).
 // The caller's attention scratch holds the blocks of ~100 queries; a prompt chunk runs in batches of that size.
 //
-// Off unless STRATA_PATTN_SM60=1, and compiled only in the CUDA build with STRATA_EXPERIMENTAL_SM60 (every other build
+// Off unless SNK_PATTN_SM60=1, and compiled only in the CUDA build with SNK_EXPERIMENTAL_SM60 (every other build
 // links stubs that answer false, so the usual attention runs).
 #pragma once
 
@@ -25,9 +25,9 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
-/// STRATA_PATTN_SM60: 0 off (default, and in a build without the sm_6x kernels); 1 on.
+/// SNK_PATTN_SM60: 0 off (default, and in a build without the sm_6x kernels); 1 on.
 int pattn_mode();
 
 /// qsa_decode_attn_batch for all `n_q` queries of a prompt chunk in one call (int8 K/V, sm_6x, experimental build).
@@ -43,4 +43,4 @@ bool qsa_pattn_batch_any_arch(const float* q, const QsaAttnPools& pools, const i
                               int64_t cap, const QsaShapes& s, float* scratch, uint64_t scratch_floats, float* attn,
                               int64_t n_q, void* stream);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

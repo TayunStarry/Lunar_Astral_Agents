@@ -1,7 +1,7 @@
 // include/strata/prefill/switch_point_rule.hpp - the chunk size below which a prompt chunk takes the STAGED walk and from which it takes the STREAMED walk
 // (src/prefill/prefill.cpp stream_all_min()), chosen by estimated cost from the card's share of non-resident experts instead of the fixed 1,024.
 // ON BY DEFAULT for one class of card (enabled() below): CUDA, NVIDIA discrete card on PCIe, one GPU, the start-up link probe ran, compute capability 8.6 (RTX A6000 and
-// RTX A4000 measured).  STRATA_SWITCH_POINT=0 is the way back; STRATA_SWITCH_POINT=1 asks for the rule on any other CUDA card (not measured there).
+// RTX A4000 measured).  SNK_SWITCH_POINT=0 is the way back; SNK_SWITCH_POINT=1 asks for the rule on any other CUDA card (not measured there).
 // Pure: no GPU, no environment read here.
 //
 // The two walks (prefill.cpp):
@@ -22,7 +22,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace strata::prefill::switch_point {
+namespace selenode::kernel::prefill::switch_point {
 
 inline constexpr int64_t kFloorDefault = 1024;   // = kStreamFloorDefault (stream_floor_rule.hpp): the floor of every card the rule does not move
 inline constexpr int64_t kGrid = 256;            // the prompt path's chunk grid
@@ -110,15 +110,15 @@ inline constexpr int kClassCcMajor = 8, kClassCcMinor = 6;
 inline bool in_default_class(const DeviceClass& d) {
     return d.cuda && d.discrete && d.single_gpu && d.link_probed && d.cc_major == kClassCcMajor && d.cc_minor == kClassCcMinor;
 }
-/// STRATA_SWITCH_POINT as the engine reads it: -1 unset (or empty), 1 for exactly "1", 0 for any other value.
+/// SNK_SWITCH_POINT as the engine reads it: -1 unset (or empty), 1 for exactly "1", 0 for any other value.
 inline int env_state(const char* v) {
     if (v == nullptr || v[0] == '\0') return -1;
     return (v[0] == '1' && v[1] == '\0') ? 1 : 0;
 }
-/// Whether the rule runs: HIP never; STRATA_SWITCH_POINT=0 (or any value but 1) never; =1 on every CUDA card; unset: the class above.
+/// Whether the rule runs: HIP never; SNK_SWITCH_POINT=0 (or any value but 1) never; =1 on every CUDA card; unset: the class above.
 inline bool enabled(const DeviceClass& d, int env) {
     if (!d.cuda || env == 0) return false;
     return env == 1 || in_default_class(d);
 }
 
-}  // namespace strata::prefill::switch_point
+}  // namespace selenode::kernel::prefill::switch_point

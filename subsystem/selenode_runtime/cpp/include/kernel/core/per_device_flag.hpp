@@ -8,7 +8,7 @@
 
 #include <atomic>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 template <int N = 64>
 class PerDeviceFlag {
@@ -30,4 +30,4 @@ private:
     std::atomic<signed char> v_[N] = {};   // 0 not asked yet, 1 no, 2 yes
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

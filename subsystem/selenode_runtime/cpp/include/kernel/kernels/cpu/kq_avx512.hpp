@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// Q4_K (12) gate/up, Q5_1 (7) and Q8_0 (8) down: the formats the AVX-512 rows cover.
 bool kq512_supported(int ggml_type) noexcept;
@@ -21,4 +21,4 @@ void kq512_gu_rows(int ggml_type, const uint8_t* blob, size_t gu_row, size_t up_
 void kq512_rows(int ggml_type, const uint8_t* w, size_t row_bytes, int n, const void* const* act, int nt, float* const* out,
                 int r0, int r1);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

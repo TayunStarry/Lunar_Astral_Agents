@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 constexpr float kAdaptDecayDefault = 0.7f;
 
@@ -20,4 +20,4 @@ inline float adapt_decay_checked(double v, std::FILE* log = stderr) {
     return kAdaptDecayDefault;
 }
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

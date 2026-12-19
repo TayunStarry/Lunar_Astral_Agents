@@ -27,14 +27,14 @@ int g_failed = 0;
         }                                                                                            \
     } while (0)
 
-strata::core::SavedConversation make_saved(std::vector<int32_t> ids, uint64_t loop_key, bool cvec = true,
+selenode::kernel::core::SavedConversation make_saved(std::vector<int32_t> ids, uint64_t loop_key, bool cvec = true,
                                            size_t kv_bytes = 64) {
-    strata::core::SavedConversation s;
+    selenode::kernel::core::SavedConversation s;
     s.cvec = cvec;
     s.loop_key = loop_key;
     s.live.ids = ids;
     s.live.gdn.resize(16, uint8_t(loop_key & 0xffu));
-    strata::core::ConversationKv kv;
+    selenode::kernel::core::ConversationKv kv;
     kv.cells = (int64_t) ids.size();
     kv.k.resize(kv_bytes, uint8_t(loop_key & 0xffu));
     kv.v.resize(kv_bytes, uint8_t((loop_key >> 8) & 0xffu));
@@ -43,7 +43,7 @@ strata::core::SavedConversation make_saved(std::vector<int32_t> ids, uint64_t lo
 }
 
 void test_think_mask_semantics() {
-    using namespace strata::kernels;
+    using namespace selenode::kernel::kernels;
     constexpr int32_t TS = 248068;
     constexpr int32_t TE = 248069;
     constexpr float W = 0.75f;
@@ -111,7 +111,7 @@ void test_think_mask_semantics() {
 }
 
 void test_loop_cache_keys() {
-    using namespace strata::kernels;
+    using namespace selenode::kernel::kernels;
     constexpr int32_t TS = 248068;
     constexpr int32_t TE = 248069;
 
@@ -145,8 +145,8 @@ void test_loop_cache_keys() {
 }
 
 void test_cache_and_spill_isolation() {
-    using namespace strata::core;
-    using namespace strata::kernels;
+    using namespace selenode::kernel::core;
+    using namespace selenode::kernel::kernels;
 
     const uint64_t k1 = loop_cache_key_for(true, 1, 0.0f, false, 248068, 248069);
     const uint64_t k2 = loop_cache_key_for(true, 2, 0.5f, true, 248068, 248069);
@@ -195,7 +195,7 @@ void test_cache_and_spill_isolation() {
 
     // 2. Session file round-trip (legacy loop_key=0 vs LOOPKEY1 tail for loop_key!=0).
     const std::filesystem::path tmp_root =
-        std::filesystem::temp_directory_path() / ("strata_loop_adapter_test_" + std::to_string((long long) std::rand()));
+        std::filesystem::temp_directory_path() / ("snk_loop_adapter_test_" + std::to_string((long long) std::rand()));
     std::error_code ec;
     std::filesystem::remove_all(tmp_root, ec);
     std::filesystem::create_directories(tmp_root, ec);

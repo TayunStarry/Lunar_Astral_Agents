@@ -1,4 +1,4 @@
-// include/strata/prefill/timer_marks.hpp - which STRATA_PREFILL_TIMING marks are recorded (PR #4006, @Vop3p).
+// include/strata/prefill/timer_marks.hpp - which SNK_PREFILL_TIMING marks are recorded (PR #4006, @Vop3p).
 //
 // PfTimer charges the gap between two consecutive marks to the phase of the earlier one.  Two marks in a row in the same
 // phase therefore add nothing to the totals: the gap between them is charged to that phase either way.  Skipping the
@@ -10,11 +10,11 @@
 
 #include <cstddef>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 /// A mark for `phase` is redundant when the newest recorded mark (ph[used - 1]) is already in that phase.
 inline bool timer_mark_repeats(const int* ph, size_t used, int phase) {
     return used > 0 && ph[used - 1] == phase;
 }
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-namespace strata::prefill::mmq {
+namespace selenode::kernel::prefill::mmq {
 
 /// The widest MMQ column tile: ggml-cuda's mul_mat_q_switch_J tries J = 8 .. 128 in steps of 8.
 constexpr int kMmqTileColsMax = 128;
@@ -44,4 +44,4 @@ inline uint64_t mmq_ids_table_rows(uint64_t rows, uint64_t max_rows, int tile_co
     return rows + (uint64_t) margin;
 }
 
-}  // namespace strata::prefill::mmq
+}  // namespace selenode::kernel::prefill::mmq

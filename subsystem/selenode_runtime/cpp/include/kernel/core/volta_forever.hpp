@@ -20,7 +20,7 @@
 #include <dlfcn.h>
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// Queries `volta_forever_version()` via `dlsym(RTLD_DEFAULT, ...)` on POSIX without linking against any library.
 /// Returns nullptr when volta-forever is not loaded in the current process.
@@ -38,7 +38,7 @@ inline const char* volta_forever_version_str() noexcept {
 }
 
 /// Pure helper (testable with injected strings): detects volta-forever from symbol version, LD_PRELOAD, or explicit
-/// STRATA_VOLTA_FOREVER override ("1" forces on, "0" forces off).
+/// SNK_VOLTA_FOREVER override ("1" forces on, "0" forces off).
 inline bool volta_forever_active_from(const char* explicit_env,
                                       const char* ld_preload_env,
                                       const char* dlsym_version,
@@ -59,7 +59,7 @@ inline bool volta_forever_active_from(const char* explicit_env,
 }
 
 inline bool volta_forever_active() noexcept {
-    return volta_forever_active_from(std::getenv("STRATA_VOLTA_FOREVER"),
+    return volta_forever_active_from(std::getenv("SNK_VOLTA_FOREVER"),
                                      std::getenv("LD_PRELOAD"),
                                      volta_forever_version_str(),
                                      std::getenv("VOLTA_FOREVER"));
@@ -103,4 +103,4 @@ constexpr bool allow_1024_thread_cuda_graphs(int cc_major, int cc_minor, bool vf
     return safe_cuda_graph_max_threads(cc_major, cc_minor, vf_active) >= 1024;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

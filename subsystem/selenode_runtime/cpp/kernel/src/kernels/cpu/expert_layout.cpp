@@ -16,7 +16,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 ExpertLayout g_layout;
 }
@@ -24,16 +24,16 @@ ExpertLayout g_layout;
 const ExpertLayout& expert_layout() { return g_layout; }
 
 int cpu_isa_cap() {
-    // STRATA_FORCE_ISA (tests, the experimental older-CPU builds): the engine's own dispatch acts as if this CPU
+    // SNK_FORCE_ISA (tests, the experimental older-CPU builds): the engine's own dispatch acts as if this CPU
     // stopped at that level.  ggml-cpu is not affected: it runs what the build compiled it for.
     static const int cap = [] {
-        const char* f = std::getenv("STRATA_FORCE_ISA");
+        const char* f = std::getenv("SNK_FORCE_ISA");
         if (f == nullptr || f[0] == '\0') return 3;
         const std::string v(f);
         if (v == "avx2") return 2;
         if (v == "avx") return 1;
         if (v == "sse" || v == "sse4.2" || v == "none") return 0;
-        std::fprintf(stderr, "strata: STRATA_FORCE_ISA=%s is not avx2, avx or sse; ignored\n", f);
+        std::fprintf(stderr, "strata: SNK_FORCE_ISA=%s is not avx2, avx or sse; ignored\n", f);
         return 3;
     }();
     return cap;
@@ -72,8 +72,8 @@ std::string cpu_name() {
 #endif  // __APPLE__
 }
 #else
-bool cpu_isa_free() {                                    // STRATA_FORCE_AVX2 and the ISA cap, shared by the probes
-    if (const char* f = std::getenv("STRATA_FORCE_AVX2"); f != nullptr && f[0] == '1') return false;
+bool cpu_isa_free() {                                    // SNK_FORCE_AVX2 and the ISA cap, shared by the probes
+    if (const char* f = std::getenv("SNK_FORCE_AVX2"); f != nullptr && f[0] == '1') return false;
     return cpu_isa_cap() >= 3;
 }
 
@@ -113,7 +113,7 @@ bool cpu_avx512_ok() {
 
 bool cpu_avx512bw_ok() {
     static const bool ok = [] {
-        if (const char* f = std::getenv("STRATA_FORCE_AVX2"); f != nullptr && f[0] == '1') return false;
+        if (const char* f = std::getenv("SNK_FORCE_AVX2"); f != nullptr && f[0] == '1') return false;
         unsigned r[4] = {0, 0, 0, 0};
         auto cpuid = [&](unsigned leaf, unsigned sub) {
 #if defined(_MSC_VER)
@@ -174,8 +174,8 @@ static void isa_probe(unsigned& ebx, unsigned& ecx) {
 }
 
 bool cpu_vbmi_ok() {                                     // the byte-permute shuffles (VPERMB, VPMULTISHIFTQB)
-    // STRATA_NO_VBMI=1 answers no (a test knob: it runs the substitute q2 unpack on a CPU that has VBMI)
-    static const bool ok = cpu_isa_free() && std::getenv("STRATA_NO_VBMI") == nullptr && [] {
+    // SNK_NO_VBMI=1 answers no (a test knob: it runs the substitute q2 unpack on a CPU that has VBMI)
+    static const bool ok = cpu_isa_free() && std::getenv("SNK_NO_VBMI") == nullptr && [] {
         unsigned ebx = 0, ecx = 0;
         isa_probe(ebx, ecx);
         // AVX-512F + VL + VBMI (ECX bit 1).  Cascade Lake has F/BW/VL/VNNI but NOT VBMI: that is the
@@ -193,11 +193,11 @@ bool cpu_vnni_ok() {                                     // VNNI's dpbusd at all
         // because iq_avx512.cpp is compiled with it).
         const bool vnni = bool(((ebx >> 16) & 1u) && ((ebx >> 17) & 1u) && ((ebx >> 30) & 1u) && ((ebx >> 31) & 1u) && ((ecx >> 11) & 1u));
         if (!vnni) return false;
-        // The tier below VBMI is OPT-IN (STRATA_VNNI_TIER=1): on such a CPU the 512-bit i-quant and Q2_0 rows round differently from the
+        // The tier below VBMI is OPT-IN (SNK_VNNI_TIER=1): on such a CPU the 512-bit i-quant and Q2_0 rows round differently from the
         // AVX-2 rows it runs today (measured under SDE Cascade Lake: every multi-token gate/up line and the Q2_0 rows differ), so turning it on
         // changes that CPU's output.  Every CPU that has VBMI as well answers as before.
         if (cpu_avx512_ok()) return true;
-        const char* e = std::getenv("STRATA_VNNI_TIER");
+        const char* e = std::getenv("SNK_VNNI_TIER");
         return e != nullptr && e[0] == '1';
     }();
     return ok;
@@ -284,9 +284,9 @@ bool cpu_sse42_ok() {
 #endif  // x86 cpu probes
 
 const char* isa_floor_build() {
-#if defined(STRATA_ISA_FLOOR_AVX)
+#if defined(SNK_ISA_FLOOR_AVX)
     return "avx";
-#elif defined(STRATA_ISA_FLOOR_NONE)
+#elif defined(SNK_ISA_FLOOR_NONE)
     return "sse4.2";
 #else
     return "";
@@ -309,7 +309,7 @@ void cpuid_regs(unsigned leaf, unsigned sub, unsigned r[4]) {
 
 int iq256_gather_setting() {
     static const int s = [] {
-        const char* v = std::getenv("STRATA_IQ256_GATHER");
+        const char* v = std::getenv("SNK_IQ256_GATHER");
         if (v == nullptr || v[0] == '\0') return -1;
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -319,7 +319,7 @@ int iq256_gather_setting() {
 #if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
 bool cpu_gather_fast() {
     static const bool ok = [] {
-        if (cpu_isa_cap() < 3) return false;   // STRATA_FORCE_ISA: as on a CPU that stops at AVX2
+        if (cpu_isa_cap() < 3) return false;   // SNK_FORCE_ISA: as on a CPU that stops at AVX2
         unsigned r[4];
         cpuid_regs(0, 0, r);
         const unsigned max_leaf = r[0];
@@ -360,7 +360,7 @@ bool cpu_gather_fast_here() {
 
 bool cpu_avxvnni_ok() {
     static const bool ok = [] {
-        if (const char* v = std::getenv("STRATA_NO_AVXVNNI"); v != nullptr && std::atoi(v) != 0) return false;
+        if (const char* v = std::getenv("SNK_NO_AVXVNNI"); v != nullptr && std::atoi(v) != 0) return false;
         if (isa_floor_build()[0] != '\0' || cpu_isa_cap() < 3 || !cpu_avx2_ok()) return false;
         unsigned r[4];
         cpuid_regs(0, 0, r);
@@ -465,7 +465,7 @@ void cpu_require_expert_support() {
 void q2_rows_any(const uint8_t* w, size_t row_bytes, int nblocks, const ActQ* const* a, int nt, float* const* out,
                  int r0, int r1) {
     // VNNI-512 without VBMI: expert.cpp's zmm row dot has a substitute for the VBMI-only 2-bit unpack there
-    // (q2_rows_512_ok also leaves the STRATA_CPU_YMM=1 choice to the AVX-2 kernel, on this CPU on the rung below).
+    // (q2_rows_512_ok also leaves the SNK_CPU_YMM=1 choice to the AVX-2 kernel, on this CPU on the rung below).
     if (q2_rows_512_ok()) q2_0_gguf_rows_multi(w, row_bytes, nblocks, a, nt, out, r0, r1);
     else if (cpu_avx2_ok()) q2_0_gguf_rows_multi_avx2(w, row_bytes, nblocks, a, nt, out, r0, r1);
     else q2_0_gguf_rows_multi_avx1(w, row_bytes, nblocks, a, nt, out, r0, r1);   // issue #1699: the third rung
@@ -485,7 +485,7 @@ void act_quant_any(const float* x, int n, ActQ& a) {
     else act_quant_q8_1_avx1(x, n, a);   // issue #1699
 }
 
-#if !defined(STRATA_NATIVE_EXPERTS)
+#if !defined(SNK_NATIVE_EXPERTS)
 // Without ggml-cpu no native pack loads (expert_layout_load refuses), so these are never reached.
 bool native_experts_available() noexcept { return false; }
 bool native_fmt(int, int, int64_t, int64_t, NativeFmt&, std::string& err) { err = "built without native experts"; return false; }
@@ -509,8 +509,8 @@ bool expert_layout_load(const std::string& pack_dir, int64_t n_layers, int64_t n
         g_layout = L;
         return true;
     }
-#if !defined(STRATA_NATIVE_EXPERTS)
-    err = "this pack has native (IQ) experts but the engine was built without STRATA_NATIVE_EXPERTS";
+#if !defined(SNK_NATIVE_EXPERTS)
+    err = "this pack has native (IQ) experts but the engine was built without SNK_NATIVE_EXPERTS";
     return false;
 #else
     L.native = true;
@@ -650,4 +650,4 @@ bool expert_layout_load(const std::string& pack_dir, int64_t n_layers, int64_t n
 #endif
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

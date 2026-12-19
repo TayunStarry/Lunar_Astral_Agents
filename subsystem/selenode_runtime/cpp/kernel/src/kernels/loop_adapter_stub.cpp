@@ -4,7 +4,7 @@
 
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 const LoopLoraPair* LoopAdapter::lora(int, int64_t, LoopTarget) const { return nullptr; }
 
@@ -81,4 +81,4 @@ void loop_cd_hidden_per_tok(const float*, const float*, float*, const float*, in
     throw std::runtime_error("loop_cd_hidden_per_tok: --loop-adapter is only supported on CUDA/HIP builds");
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

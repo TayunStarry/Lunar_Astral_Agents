@@ -19,7 +19,7 @@
 
 #define GGML_COMMON_DECL_CPP
 #define GGML_COMMON_IMPL_CPP
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
 #include <immintrin.h>
 
@@ -27,7 +27,7 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {
 
 constexpr int kTile = 6;     // tokens a tile of the row walk runs on the decoded row
@@ -364,4 +364,4 @@ void kq512_rows(int type, const uint8_t* w, size_t row_bytes, int n, const void*
     }
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

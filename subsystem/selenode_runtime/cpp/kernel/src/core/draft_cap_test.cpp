@@ -3,7 +3,7 @@
 
 #include <cstdio>
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL %s:%d %s\n", __FILE__, __LINE__, #c); ++fails; } } while (0)

@@ -7,7 +7,7 @@
 // The conversions are plain integer / float arithmetic (no cuda_fp8.h), so the same code runs on CUDA of every
 // architecture and on HIP.
 //
-// COMPILED ONLY WHERE THE BUILD ASKS FOR IT: STRATA_KV_FP8 is defined by cmake/strata_geometry.cmake for every geometry
+// COMPILED ONLY WHERE THE BUILD ASKS FOR IT: SNK_KV_FP8 is defined by cmake/snk_geometry.cmake for every geometry
 // except the default flash_next (the q4_lite builds), so the Flash-Next engine's kernels and their parameter lists are the
 // text they were: the macros below are empty / false there.  The format is a process-wide switch (the engine runs one KV
 // format): kv_fp8_enabled() is what `QsaAttnPools::fp8` takes at construction and what the INT8 append / gather launchers read.
@@ -17,19 +17,19 @@
 #include <cstring>
 
 #if defined(__HIPCC__)
-#define STRATA_KVF8_MEMCPY __builtin_memcpy   // clang HIP with the MSVC STL (Windows): std::memcpy is host-only inside a __host__ __device__ function
+#define SNK_KVF8_MEMCPY __builtin_memcpy   // clang HIP with the MSVC STL (Windows): std::memcpy is host-only inside a __host__ __device__ function
 #else
-#define STRATA_KVF8_MEMCPY std::memcpy
+#define SNK_KVF8_MEMCPY std::memcpy
 #endif
 #if defined(__CUDACC__) || defined(__HIPCC__)
-#define STRATA_KVF8_HD __host__ __device__ __forceinline__
+#define SNK_KVF8_HD __host__ __device__ __forceinline__
 #else
-#define STRATA_KVF8_HD inline
+#define SNK_KVF8_HD inline
 #endif
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
-#if defined(STRATA_KV_FP8)
+#if defined(SNK_KV_FP8)
 inline constexpr bool kKvFp8Built = true;
 inline bool& kv_fp8_flag() {
     static bool on = false;
@@ -46,22 +46,22 @@ inline void kv_set_fp8(bool) {}
 inline constexpr float kKvFp8Max = 448.0f;
 
 /// E4M3 byte -> float (exact).  Codes 0x7F / 0xFF (NaN) are never written; they would decode to 480.
-STRATA_KVF8_HD float kv_fp8_to_f32(uint8_t c) {
+SNK_KVF8_HD float kv_fp8_to_f32(uint8_t c) {
     const uint32_t mag = (uint32_t) (c & 0x7F);
     uint32_t bits;
     float f;
     if (mag < 8) {   // subnormal: m * 2^-9
         f = (float) mag * (1.0f / 512.0f);
-        STRATA_KVF8_MEMCPY(&bits, &f, 4);
+        SNK_KVF8_MEMCPY(&bits, &f, 4);
     } else {         // normal: exponent + 120, mantissa in the top 3 bits
         bits = (mag << 20) + 0x3C000000u;
-        STRATA_KVF8_MEMCPY(&f, &bits, 4);
+        SNK_KVF8_MEMCPY(&f, &bits, 4);
     }
     return (c & 0x80) ? -f : f;
 }
 
 /// float -> E4M3 byte, round to nearest even, saturating at +-448 (NaN -> 0).
-STRATA_KVF8_HD uint8_t kv_fp8_from_f32(float x) {
+SNK_KVF8_HD uint8_t kv_fp8_from_f32(float x) {
     float a = x < 0.0f ? -x : x;
     if (!(a == a)) return 0;
     if (a > kKvFp8Max) a = kKvFp8Max;
@@ -74,7 +74,7 @@ STRATA_KVF8_HD uint8_t kv_fp8_from_f32(float x) {
         code = r;   // 0..8; 8 = 0x08 = the smallest normal, as it should be
     } else {
         uint32_t bits;
-        STRATA_KVF8_MEMCPY(&bits, &a, 4);
+        SNK_KVF8_MEMCPY(&bits, &a, 4);
         const uint32_t r = bits + 0x7FFFFu + ((bits >> 20) & 1u);   // round half to even on the 20 dropped bits
         code = (r >> 20) - (120u << 3);
         if (code > 0x7Eu) code = 0x7Eu;
@@ -82,17 +82,17 @@ STRATA_KVF8_HD uint8_t kv_fp8_from_f32(float x) {
     return (uint8_t) (code | (x < 0.0f ? 0x80u : 0u));
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels
 
 // An extra kernel parameter / launch argument / test that exists only in the builds that have the format.
-#if defined(STRATA_KV_FP8)
-#define STRATA_KVF8_PARAM(name) , bool name = false
-#define STRATA_KVF8_ARG , ::strata::kernels::kv_fp8_enabled()
-#define STRATA_KVF8_ARG3 , 0, 0, ::strata::kernels::kv_fp8_enabled()
-#define STRATA_KVF8_IS(name) (name)
+#if defined(SNK_KV_FP8)
+#define SNK_KVF8_PARAM(name) , bool name = false
+#define SNK_KVF8_ARG , ::selenode::kernel::kernels::kv_fp8_enabled()
+#define SNK_KVF8_ARG3 , 0, 0, ::selenode::kernel::kernels::kv_fp8_enabled()
+#define SNK_KVF8_IS(name) (name)
 #else
-#define STRATA_KVF8_PARAM(name)
-#define STRATA_KVF8_ARG
-#define STRATA_KVF8_ARG3
-#define STRATA_KVF8_IS(name) false
+#define SNK_KVF8_PARAM(name)
+#define SNK_KVF8_ARG
+#define SNK_KVF8_ARG3
+#define SNK_KVF8_IS(name) false
 #endif

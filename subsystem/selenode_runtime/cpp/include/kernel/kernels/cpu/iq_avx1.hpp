@@ -1,5 +1,5 @@
 // include/strata/kernels/cpu/iq_avx1.hpp - AVX1 (SSE4.2 + AVX, no AVX2/FMA) multi-token expert rows
-// for the older-CPU builds (STRATA_ISA_FLOOR=avx: Sandy/Ivy Bridge, Xeon E5 v1/v2, Bulldozer).
+// for the older-CPU builds (SNK_ISA_FLOOR=avx: Sandy/Ivy Bridge, Xeon E5 v1/v2, Bulldozer).
 //
 // The sibling of kq_avx1.cpp for the expert kernels: without these, every CPU expert on such a CPU runs on
 // ggml-cpu's scalar `_generic` dots (every x86 i-quant dot is #if defined(__AVX2__)).  Everything these
@@ -16,7 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// gate/up formats with an AVX1 kernel: IQ3_XXS (18), IQ3_S (21), IQ2_S (22), IQ4_XS (23).
 bool iq128_supported(int ggml_type) noexcept;
@@ -34,4 +34,4 @@ void iq128_down_rows(int ggml_type, const uint8_t* w, size_t row_bytes, int n, c
 /// copy of q8k_quant_avx2 (no 256-bit integer ops, no FMA).  q8k_quant_parity checks the bytes.
 void q8k_quant_avx1(const float* x, void* y, int64_t n);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

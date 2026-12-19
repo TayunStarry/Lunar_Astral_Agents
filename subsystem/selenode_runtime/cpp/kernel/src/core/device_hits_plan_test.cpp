@@ -15,7 +15,7 @@ static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 
 int main() {
-    using namespace strata::core;
+    using namespace selenode::kernel::core;
 
     CHECK(!device_hits_env_on(nullptr));
     CHECK(!device_hits_env_on(""));

@@ -10,12 +10,12 @@
 // (769-1,023 at the default floor, 2,817-3,071 under the CPU share's 3,072).
 //
 // The loan is now sized from the walk the piece takes: a piece below the floor lends for floor - 1 tokens at most,
-// so its layout is the staged one.  STRATA_PREFILL_LOAN_WALK=0 restores the rounded chunk.
+// so its layout is the staged one.  SNK_PREFILL_LOAN_WALK=0 restores the rounded chunk.
 #pragma once
 
 #include <cstdint>
 
-namespace strata::prefill::loan_rules {
+namespace selenode::kernel::prefill::loan_rules {
 
 /// `tokens`: the piece's real token count; `chunk`: the chunk the caller chose (rounded up to 256, at most the
 /// configured chunk); `floor`: stream_all_min(), the token count from which the streamed walk is taken.  A piece
@@ -72,4 +72,4 @@ constexpr bool reuse_ok(int64_t want, int64_t tokens, int64_t lent_chunk, int64_
     return want <= lent_chunk && tail_need(tokens, lent_chunk, floor) <= lent_tail;
 }
 
-}  // namespace strata::prefill::loan_rules
+}  // namespace selenode::kernel::prefill::loan_rules

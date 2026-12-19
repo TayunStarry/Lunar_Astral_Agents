@@ -7,7 +7,7 @@
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #include <cuda_fp16.h>
 
-namespace strata::quant::sk_gpu {
+namespace selenode::kernel::quant::sk_gpu {
 
 constexpr int QK_S  = 256;
 constexpr int SUB_G = 64;
@@ -100,5 +100,5 @@ __global__ void gemv_s4k_q8_1_kernel(
     if (lane == 0) out[row] = acc;
 }
 
-}  // namespace strata::quant::sk_gpu
+}  // namespace selenode::kernel::quant::sk_gpu
 #endif

@@ -7,7 +7,7 @@ static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
 
 int main() {
-    using strata::core::watchdog_seconds;
+    using selenode::kernel::core::watchdog_seconds;
     bool bad = true;
     CHECK(watchdog_seconds(nullptr, 60, &bad) == 60 && !bad);
     CHECK(watchdog_seconds("", 60, &bad) == 60 && !bad);

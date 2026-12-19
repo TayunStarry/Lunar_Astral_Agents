@@ -23,7 +23,7 @@
 #include <cstdlib>
 #include <mutex>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int kTypeNVFP4 = 40;
@@ -42,7 +42,7 @@ struct Nvfp4Block {
 static_assert(sizeof(Nvfp4Block) == 36);
 
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
-#define STRATA_NVFP4_DEC_DEV 1
+#define SNK_NVFP4_DEC_DEV 1
 #endif
 
 // 2 * E2M1 signed int8 codebook packed as 4 little-endian uint32 immediates:
@@ -83,7 +83,7 @@ __device__ __forceinline__ uint32_t fp4_nib4_to_s8x4(uint32_t nib4) {
     return __byte_perm(t0, t1, 0x6420);
 }
 
-#if defined(STRATA_NVFP4_DEC_DEV)
+#if defined(SNK_NVFP4_DEC_DEV)
 __device__ __forceinline__ void mma_s8_m16n8k16(int32_t (&d)[4], uint32_t a0, uint32_t a1, uint32_t b0) {
     asm volatile(
         "mma.sync.aligned.m16n8k16.row.col.s32.s8.s8.s32 "
@@ -125,7 +125,7 @@ __device__ __forceinline__ void eval_nvfp4_chunk256_tc_smem(
     const uint32_t (&s_w)[16][36], bool v0, bool v1, int n_blk64,
     const int8_t* __restrict__ s_xq, const float* __restrict__ s_dx,
     int g, int tig, float (&acc)[4]) {
-#if defined(STRATA_NVFP4_DEC_DEV)
+#if defined(SNK_NVFP4_DEC_DEV)
     const int b_u32_off = (tig & 1);   // 0 or 1 (word offset within the 2-word = 8-byte sub-block)
     const int hi_nib = (tig >> 1);     // 0 for k=0..7 (low nibbles), 1 for k=8..15 (high nibbles)
     const uint32_t* w0 = s_w[g];
@@ -177,7 +177,7 @@ __global__ void __launch_bounds__(128) nvfp4_gu_tc_sm120_kernel(
     const unsigned long long* __restrict__ grp_ptr, const int32_t* __restrict__ grp_start,
     const int32_t* __restrict__ n_groups, const int32_t* __restrict__ ent_tok,
     const Q81Block* __restrict__ xq, NativeExpertLayout L, Q81Block* __restrict__ hq) {
-#if defined(STRATA_NVFP4_DEC_DEV)
+#if defined(SNK_NVFP4_DEC_DEV)
     const int g_idx = (int) blockIdx.y;
     if (g_idx >= *n_groups) return;
     const int e0 = grp_start[g_idx], e1 = grp_start[g_idx + 1];
@@ -282,7 +282,7 @@ __global__ void __launch_bounds__(128) nvfp4_down_tc_sm120_kernel(
     const unsigned long long* __restrict__ grp_ptr, const int32_t* __restrict__ grp_start,
     const int32_t* __restrict__ n_groups, const int32_t* __restrict__ ent_dst,
     const Q81Block* __restrict__ hq, NativeExpertLayout L, float* __restrict__ out) {
-#if defined(STRATA_NVFP4_DEC_DEV)
+#if defined(SNK_NVFP4_DEC_DEV)
     const int g_idx = (int) blockIdx.y;
     if (g_idx >= *n_groups) return;
     const int e0 = grp_start[g_idx], e1 = grp_start[g_idx + 1];
@@ -372,8 +372,8 @@ bool device_ok() {
         int major = 0, minor = 0;
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess) {
-            const int mj = strata::cc_major_of(major);
-            const int mn = strata::cc_minor_of(minor);
+            const int mj = selenode::kernel::cc_major_of(major);
+            const int mn = selenode::kernel::cc_minor_of(minor);
             cached[dev] = (mj == 12 && (mn == 0 || mn == 1)) ? 1 : -1;
         } else {
             (void) cudaGetLastError();
@@ -391,7 +391,7 @@ void nvfp4_decode_sm120_set_override(int mode) noexcept { g_override = mode; }
 
 bool nvfp4_decode_sm120_available() noexcept {
     static const bool env_on = [] {
-        const char* v = std::getenv("STRATA_NVFP4_DEC_SM120");
+        const char* v = std::getenv("SNK_NVFP4_DEC_SM120");
         if (v == nullptr || v[0] == '\0') return false;   // opt-in: iq_kernels.cu row_dot_20_sub8 + native_down_lds_kernel (use_sub8) is 3-6x faster at DFlash2 E/G=1..4
         return v[0] != '0';
     }();
@@ -421,4 +421,4 @@ bool nvfp4_decode_sm120_grouped(const NativeExpertLayout& L, const unsigned long
     return cudaGetLastError() == cudaSuccess;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

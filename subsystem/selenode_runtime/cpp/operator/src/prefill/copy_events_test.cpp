@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <vector>
 
-using namespace strata::prefill;
+using namespace selenode::kernel::prefill;
 
 static int g_fail = 0;
 static void check(bool ok, const char* what) {

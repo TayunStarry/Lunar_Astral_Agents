@@ -25,17 +25,17 @@
 
 #include "kernel/core/geometry.hpp"
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 namespace {
 
-constexpr int S = static_cast<int>(strata::core::kCompiledGeometry.ssm_state_size);
-constexpr int HK = static_cast<int>(strata::core::kCompiledGeometry.ssm_k_heads);
-constexpr int HV = static_cast<int>(strata::core::kCompiledGeometry.ssm_v_heads);
-constexpr int C = static_cast<int>(strata::core::kCompiledGeometry.ssm_conv_channels);  // as src/prefill/kernels.cu
+constexpr int S = static_cast<int>(selenode::kernel::core::kCompiledGeometry.ssm_state_size);
+constexpr int HK = static_cast<int>(selenode::kernel::core::kCompiledGeometry.ssm_k_heads);
+constexpr int HV = static_cast<int>(selenode::kernel::core::kCompiledGeometry.ssm_v_heads);
+constexpr int C = static_cast<int>(selenode::kernel::core::kCompiledGeometry.ssm_conv_channels);  // as src/prefill/kernels.cu
 #if defined(__HIPCC__)
-constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * strata::core::kCompiledGeometry.ssm_state_size * (int) sizeof(float));   // 64 KiB: HIP LDS limit
+constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * selenode::kernel::core::kCompiledGeometry.ssm_state_size * (int) sizeof(float));   // 64 KiB: HIP LDS limit
 #else
-constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * (strata::core::kCompiledGeometry.ssm_state_size + 1) * (int) sizeof(float));
+constexpr int KKT_SMEM_BYTES = static_cast<int>(2 * 64 * (selenode::kernel::core::kCompiledGeometry.ssm_state_size + 1) * (int) sizeof(float));
 #endif
 constexpr int CH = 64;                              // tokens per chunk (the reference's chunk)
 constexpr int NS = 32;                               // value columns per fwd CTA
@@ -97,7 +97,7 @@ __global__ void __launch_bounds__(128) gdn_chunk_kkt_kernel(float* __restrict__ 
     extern __shared__ float sh[];
     float* ks = sh;
     float* qs = sh + CH * SP;
-    const int hh = blockIdx.y, ch = blockIdx.x, qh = STRATA_GDN_QH(hh, HK, HV);
+    const int hh = blockIdx.y, ch = blockIdx.x, qh = SNK_GDN_QH(hh, HK, HV);
     const int64_t base = (size_t) ch * CH;
     const float* kh = h + base * C + (size_t) HK * S + (size_t) qh * S;
     const float* qh_ = h + base * C + (size_t) qh * S;
@@ -144,7 +144,7 @@ __global__ void __launch_bounds__(128) gdn_chunk_fwd_kernel(float* __restrict__ 
                                                             const float* __restrict__ gcum,
                                                             const float* __restrict__ A,
                                                             const float* __restrict__ P, int nchunks) {
-    const int hh = blockIdx.y, sl = blockIdx.x, j0 = sl * NS, qh = STRATA_GDN_QH(hh, HK, HV);
+    const int hh = blockIdx.y, sl = blockIdx.x, j0 = sl * NS, qh = SNK_GDN_QH(hh, HK, HV);
     const int w = threadIdx.x >> 5, c = threadIdx.x & 31, col = j0 + c;
     // red is double-buffered by token parity: the w==0 lane reads token t's partials while the other warps
     // may already be staging token t+1's into the other slot (one barrier per token, no reader/writer race)
@@ -261,7 +261,7 @@ __global__ void __launch_bounds__(128) gdn_chunk_wmma_kernel(float* __restrict__
     float* dlt = (float*) (Ps + CH * CH);                          // [CH][NS]
     __half* dlt16 = (__half*) (dlt + CH * NS);                     // [CH][NS]
 
-    const int hh = blockIdx.y, sl = blockIdx.x, j0 = sl * NS, qh = STRATA_GDN_QH(hh, HK, HV);
+    const int hh = blockIdx.y, sl = blockIdx.x, j0 = sl * NS, qh = SNK_GDN_QH(hh, HK, HV);
     const int w = threadIdx.x >> 5, c = threadIdx.x & 31, col = j0 + c;
     // the state slice in through smem (load_matrix_sync of an accumulator tile is a shared-memory op on
     // sm_70): Ug first as the f32 staging, then W's f32 image in the fragments and its f16 image in W16
@@ -539,7 +539,7 @@ int gdn_chunk_cc_of(int dev) {
 }  // namespace
 
 bool gdn_chunk_available() {
-#if defined(__HIPCC__) || !defined(STRATA_EXPERIMENTAL_SM60)
+#if defined(__HIPCC__) || !defined(SNK_EXPERIMENTAL_SM60)
     return false;  // the chunked path is compiled and dispatched only in the Volta experimental build
 #else
     return gdn_chunk_cc() == 70;
@@ -553,10 +553,10 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
     const int64_t T64 = T - T % CH;
     if (T64 <= 0) return;
     cudaStream_t cs = (cudaStream_t) stream;
-    // the wmma path is the default; STRATA_GDN_CHUNK=2 selects the FP32-only FMA scan (the parity test's
+    // the wmma path is the default; SNK_GDN_CHUNK=2 selects the FP32-only FMA scan (the parity test's
     // oracle - same math, no FP16 staging) and anything below sm_70 has no wmma to use.  Read per call (the
     // tests flip it between launches).
-    const char* forced_v = std::getenv("STRATA_GDN_CHUNK");
+    const char* forced_v = std::getenv("SNK_GDN_CHUNK");
     const int forced = forced_v && *forced_v ? std::atoi(forced_v) : -1;
     int dev = 0;
     if (cudaGetDevice(&dev) != cudaSuccess) {
@@ -598,8 +598,8 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
     Ws& w = ws();
     const size_t chunks_total = (size_t) (T64 / CH);
     w.ensure(chunks_total < SEG ? (chunks_total ? chunks_total : 1) : SEG);
-    // STRATA_GDN_CHUNK_PROF=1: per-stage milliseconds over the whole call (a dev tool, not a hot path)
-    static const bool prof = std::getenv("STRATA_GDN_CHUNK_PROF") != nullptr;
+    // SNK_GDN_CHUNK_PROF=1: per-stage milliseconds over the whole call (a dev tool, not a hot path)
+    static const bool prof = std::getenv("SNK_GDN_CHUNK_PROF") != nullptr;
     cudaEvent_t pe0{}, pe1{};
     float ms[3] = {0, 0, 0};
     if (prof) cudaEventCreate(&pe0), cudaEventCreate(&pe1);
@@ -652,4 +652,4 @@ void gdn_chunk_recurrence(float* state, const float* h, const float* gate, const
     }
 }
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

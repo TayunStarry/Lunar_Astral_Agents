@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace strata::program {
+namespace selenode::kernel::program {
 
 struct AdaptiveCopyRange {
     size_t lo = 0, hi = 0;   ///< the batch being copied in / just landed
@@ -44,4 +44,4 @@ struct AdaptiveCopyRange {
     size_t landed_end(bool pipelined, size_t total) const { return pipelined ? total : hi; }
 };
 
-}  // namespace strata::program
+}  // namespace selenode::kernel::program

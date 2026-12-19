@@ -6,8 +6,8 @@
 // CUDA context, and no separate engine DLL (the engine is linked into the runtime library).
 //
 // Host side:
-//   strata_serve_callbacks cb{...};
-//   call strata_serve_run(argc, argv, &cb) on a thread of your own: it loads the weights, prints
+//   snk_serve_callbacks cb{...};
+//   call snk_serve_run(argc, argv, &cb) on a thread of your own: it loads the weights, prints
 //   READY and serves until the input callback returns 0 or a QUIT line arrives.  0 = clean exit.
 //
 // Threading: read_line is called on the engine's stdin thread and must block until a line or the end
@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-typedef struct strata_serve_callbacks {
+typedef struct snk_serve_callbacks {
     void* user;   ///< handed back to both callbacks unchanged
     /// Next request line (no newline).  1 = a line, 0 = end of input.
     int (*read_line)(void* user, char* out, int cap);
@@ -29,15 +29,15 @@ typedef struct strata_serve_callbacks {
     /// size in *bytes, or null when the name is a file path instead.  May be null (files only).  The bytes
     /// must stay valid until that request's DONE.
     const void* (*fetch_embedding)(void* user, const char* name, int* bytes);
-} strata_serve_callbacks;
+} snk_serve_callbacks;
 
 /// Runs the whole engine lifetime on the calling thread.  cb and both callbacks must be non-null.
-int strata_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb);
+int snk_serve_run(int argc, const char* const* argv, const snk_serve_callbacks* cb);
 
 /// The same contract for the Qwen3.6 (GGUF arch qwen35moe) engine: its own request loop, its own
 /// conversation cache inside the engine (there is no SAVE / RESTORE here).  The line protocol is
 /// identical (GEN / GENI / T / DONE / PP / STOP / ERR), so a host that speaks one speaks the other.
-int strata_q36_serve_run(int argc, const char* const* argv, const strata_serve_callbacks* cb);
+int snk_q36_serve_run(int argc, const char* const* argv, const snk_serve_callbacks* cb);
 
 #ifdef __cplusplus
 }

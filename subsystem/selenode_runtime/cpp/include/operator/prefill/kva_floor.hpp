@@ -7,7 +7,7 @@
 // approximated; whatever state a later request continues from (the live session, a conversation checkpoint, a parked
 // conversation), the floor of that state is how much of its tokens agree with a remembered prefix, capped by the
 // prefix's floor.  A state no KVA read produced has no common prefix, so its floor is 0 and its draft layer attends
-// to the whole window, as with STRATA_KVA=0.
+// to the whole window, as with SNK_KVA=0.
 //
 // A mislabel can only cost draft cells (an exact state that shares a prefix with an approximated one reports the
 // floor too high); it can never make the draft attend to approximated cells that were registered, and the target
@@ -18,7 +18,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 class KvaFloorRegistry {
 public:
@@ -69,4 +69,4 @@ private:
     uint64_t clock_ = 0;
 };
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

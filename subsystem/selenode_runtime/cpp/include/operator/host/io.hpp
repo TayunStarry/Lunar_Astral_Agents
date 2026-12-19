@@ -17,7 +17,7 @@
 #include <functional>
 #include <string>
 
-namespace strata::host {
+namespace selenode::kernel::host {
 
 /// One answer or diagnostic line (the engine's writes end with '\n' as before).
 using LineSink = std::function<void(const std::string&)>;
@@ -43,4 +43,4 @@ void flush();
 /// The next request line.  Returns false at end of input (the serve loop stops there).
 bool read_line(std::string* line);
 
-}  // namespace strata::host
+}  // namespace selenode::kernel::host

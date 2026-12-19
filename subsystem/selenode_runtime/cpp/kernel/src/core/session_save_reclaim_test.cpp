@@ -13,7 +13,7 @@ void* operator new(std::size_t n) {
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 static int checks_run = 0;
 static void check(bool ok, const char* label) {
     ++checks_run;

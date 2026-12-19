@@ -1,12 +1,12 @@
 // strata/platform/home_cpus.hpp - the widest CPU set a thread of the engine may take.
 //
-// A few threads first widen their own CPU mask before they work: the background copy threads (STRATA_CKPT_ASYNC,
-// STRATA_PARK_ASYNC) and the checkpoint helpers start on the host's single CPU, which they inherited, and must not take
+// A few threads first widen their own CPU mask before they work: the background copy threads (SNK_CKPT_ASYNC,
+// SNK_PARK_ASYNC) and the checkpoint helpers start on the host's single CPU, which they inherited, and must not take
 // turns with the decode there.  They used to widen to every CPU number; the kernel then keeps the CPUs the cgroup allows,
 // so a thread left a CPU set the person gave the process (taskset, numactl) or the one the engine gave itself on the
 // card's NUMA node (strata/kernels/cpu/card_node.hpp).  widen_to_home() widens to the home CPUs, which generate.cpp sets
 // once at start-up, before these threads exist, to the main thread's CPU set after the card-node step (the card's node, or
-// the set it started with on one node or when the rule declined); not set (STRATA_NUMA_CARD=0, unreadable set): every CPU.
+// the set it started with on one node or when the rule declined); not set (SNK_NUMA_CARD=0, unreadable set): every CPU.
 //
 // Linux only (the other systems get an empty function).  Header-only: the callers sit in libraries that do not link each other.
 #pragma once
@@ -17,7 +17,7 @@
 #include <sched.h>
 #endif
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 #if defined(__linux__)
 namespace home_cpus_detail {
@@ -63,4 +63,4 @@ inline void set_home_cpus(const std::vector<int>&) {}
 inline void widen_to_home() {}
 #endif
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform

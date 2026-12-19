@@ -51,7 +51,7 @@ std::vector<T> down(const T* d, size_t n) {
 
 int main(int argc, char**) {
     (void) argc;
-    using namespace strata::kernels;
+    using namespace selenode::kernel::kernels;
     std::mt19937 rng(783);
     std::normal_distribution<float> gauss(0.0f, 1.0f);
     int bad = 0;

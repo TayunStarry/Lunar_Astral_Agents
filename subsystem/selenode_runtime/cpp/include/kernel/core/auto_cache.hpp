@@ -4,7 +4,7 @@
 // the operator wants LEFT once everything is loaded), the draft head that binds later (priced), the prompt path's own buffers when it does
 // not borrow cache slots (priced) and the second verifier of --pipeline-windows (priced).  What was never priced is what the load allocates
 // AFTER the cache whatever the settings: the CUDA libraries the prompt path and the verifier warm up (cuBLAS handles and workspaces, the
-// lazily loaded modules) and the verifier's small buffers.  Measured with STRATA_TRACE=1 on the same build, config and flags
+// lazily loaded modules) and the verifier's small buffers.  Measured with SNK_TRACE=1 on the same build, config and flags
 // (--vram-reserve-mib 700, 256K context, MTP, 4 drafts):
 //   RTX A4000 16 GB (z440, IQ3_XXS):  883 MiB free after the cache -> 719 after the head and the prompt path (-164) -> 461 after the
 //                                    verifier and the drafter's binding (-258 = 178 MiB draft head, priced, + 80)   = 244 MiB unpriced
@@ -17,7 +17,7 @@
 
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// MiB the load allocates after the cache that no setting prices (see above; measured 244-247, a little margin).
 constexpr int64_t kLateAllocMib = 256;
@@ -28,7 +28,7 @@ struct AutoCacheSlots {
 };
 
 /// `free_b`: VRAM free now; `reserve_b`: the reserve and everything else that is priced (bytes); `blob`: the largest slot; `min_slots`: the least a working
-/// cache needs (#496).  `late_mib` 0 turns the late allocation off (STRATA_DEFAULTS=026).  The late allocation is only left out when the cache still has
+/// cache needs (#496).  `late_mib` 0 turns the late allocation off (SNK_DEFAULTS=026).  The late allocation is only left out when the cache still has
 /// `min_slots` after it: a small card keeps the sizing it had (its reserve is lowered further elsewhere, #496), never a smaller cache than it can work with.
 inline AutoCacheSlots auto_cache_slots(int64_t free_b, int64_t reserve_b, int64_t blob, int64_t min_slots, int64_t late_mib = kLateAllocMib) {
     AutoCacheSlots r;
@@ -44,4 +44,4 @@ inline AutoCacheSlots auto_cache_slots(int64_t free_b, int64_t reserve_b, int64_
     return r;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

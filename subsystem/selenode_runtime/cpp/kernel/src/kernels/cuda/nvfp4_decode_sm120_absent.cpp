@@ -4,7 +4,7 @@
 // Copyright (c) 2026 Niko1221 and the Strata contributors
 #include "kernel/kernels/nvfp4_decode_sm120.hpp"
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 void nvfp4_decode_sm120_set_override(int) noexcept {}
 
@@ -16,4 +16,4 @@ bool nvfp4_decode_sm120_grouped(const NativeExpertLayout&, const unsigned long l
     return false;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

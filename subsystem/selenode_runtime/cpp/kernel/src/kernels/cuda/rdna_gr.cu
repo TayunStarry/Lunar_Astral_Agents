@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // src/kernels/cuda/rdna_gr.cu - RDNA3/RDNA3.5 (gfx1100..gfx1151) Wave32 DPP hyper-connection read:
-// split-K down + partial-folding up (opt-in via STRATA_GR_RDNA=1 or STRATA_HIP_FAST_DEC=1 on gfx11).
+// split-K down + partial-folding up (opt-in via SNK_GR_RDNA=1 or SNK_HIP_FAST_DEC=1 on gfx11).
 // Ported from MIT Strata-rdna3 with CU-count-safe persistent fusion gating and WDDM-safe wall_clock64() spin guards
 // (rdna3_wddm_guard.hpp), operating directly on 0.2.18 FusedGrArgs (BF16 and s_down/s_up per-32 FP32-scale int8).
 #include "kernel/core/geometry.hpp"
@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 bool rdna_gr_enabled();
 void rdna_gr_read_multi(const FusedGrArgs* a, int n_tok, float* scratch, void* stream,
@@ -25,13 +25,13 @@ void rdna_gr_read_multi(const FusedGrArgs* a, int n_tok, float* scratch, void* s
 void rdna_gr_init();
 void rdna_gr_mark_bad(int dev);
 
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 namespace {
 
-constexpr int N = (int) (strata::core::kCompiledGeometry.n_embd >= 512 ? strata::core::kCompiledGeometry.n_embd : 2560);
-constexpr int HC = (int) (strata::core::kCompiledGeometry.hc > 0 ? strata::core::kCompiledGeometry.hc : 4);
+constexpr int N = (int) (selenode::kernel::core::kCompiledGeometry.n_embd >= 512 ? selenode::kernel::core::kCompiledGeometry.n_embd : 2560);
+constexpr int HC = (int) (selenode::kernel::core::kCompiledGeometry.hc > 0 ? selenode::kernel::core::kCompiledGeometry.hc : 4);
 constexpr int D = N * HC;
-constexpr int LR = (int) (strata::core::kCompiledGeometry.hc_lr >= 32 ? strata::core::kCompiledGeometry.hc_lr : 320);
+constexpr int LR = (int) (selenode::kernel::core::kCompiledGeometry.hc_lr >= 32 ? selenode::kernel::core::kCompiledGeometry.hc_lr : 320);
 constexpr int PR = LR + HC;
 constexpr int LU = LR / 32;
 constexpr int H = N / 2;
@@ -39,10 +39,10 @@ constexpr int TH = 256, WV = TH / 32;
 constexpr int HQ = H / 8 / 32;
 constexpr int UC = 16;
 constexpr int UB = N / UC;
-constexpr bool kRdnaGrShapeOk = strata::core::kCompiledGeometry.hc == 4 &&
-                                (strata::core::kCompiledGeometry.n_embd % 512) == 0 &&
-                                strata::core::kCompiledGeometry.hc_lr >= 32 &&
-                                (strata::core::kCompiledGeometry.hc_lr % 32) == 0 &&
+constexpr bool kRdnaGrShapeOk = selenode::kernel::core::kCompiledGeometry.hc == 4 &&
+                                (selenode::kernel::core::kCompiledGeometry.n_embd % 512) == 0 &&
+                                selenode::kernel::core::kCompiledGeometry.hc_lr >= 32 &&
+                                (selenode::kernel::core::kCompiledGeometry.hc_lr % 32) == 0 &&
                                 (LR / (2 * WV) + 1) * 2 * HC >= UB;
 static_assert(HQ >= 1 && 32 * HQ * 8 == H, "the down read needs whole 32x8 blocks per half stream");
 static_assert(H % 4 == 0, "the down read loads float4");
@@ -75,21 +75,21 @@ __device__ __forceinline__ uint2 ntload2(const uint2* p) {
 }
 __device__ __forceinline__ float sigm(float x) { return 1.0f / (1.0f + __expf(-x)); }
 
-#define STRATA_GR_DPP(v, ctrl) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), ctrl, 0xf, 0xf, false))
+#define SNK_GR_DPP(v, ctrl) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(v), ctrl, 0xf, 0xf, false))
 
 __device__ __forceinline__ float wsum(float v) {
-    v += STRATA_GR_DPP(v, 0xB1);
-    v += STRATA_GR_DPP(v, 0x4E);
-    v += STRATA_GR_DPP(v, 0x141);
-    v += STRATA_GR_DPP(v, 0x140);
+    v += SNK_GR_DPP(v, 0xB1);
+    v += SNK_GR_DPP(v, 0x4E);
+    v += SNK_GR_DPP(v, 0x141);
+    v += SNK_GR_DPP(v, 0x140);
     v += __int_as_float(__builtin_amdgcn_permlanex16(0, __float_as_int(v), 0x76543210, 0xfedcba98, false, false));
     return v;
 }
 
 __device__ __forceinline__ float max8(float v) {
-    v = fmaxf(v, STRATA_GR_DPP(v, 0x161));
-    v = fmaxf(v, STRATA_GR_DPP(v, 0x162));
-    v = fmaxf(v, STRATA_GR_DPP(v, 0x164));
+    v = fmaxf(v, SNK_GR_DPP(v, 0x161));
+    v = fmaxf(v, SNK_GR_DPP(v, 0x162));
+    v = fmaxf(v, SNK_GR_DPP(v, 0x164));
     return v;
 }
 
@@ -526,10 +526,10 @@ __global__ void __launch_bounds__(TH) rdna_gr_fused(RdnaGr m) {
     if (b < UB) up_body<T, true, true>(m, b);
 }
 
-// The fused read is asked for with STRATA_GR_FUSED=1 only (any other value, 0 included, leaves it off and allocates nothing).
+// The fused read is asked for with SNK_GR_FUSED=1 only (any other value, 0 included, leaves it off and allocates nothing).
 bool gr_fused_requested() {
     static const bool req = [] {
-        const char* v = std::getenv("STRATA_GR_FUSED");
+        const char* v = std::getenv("SNK_GR_FUSED");
         return v != nullptr && v[0] == '1';
     }();
     return req;
@@ -574,8 +574,8 @@ void launch_gr(const RdnaGr& m, cudaStream_t st, unsigned long long* sb, int si,
 bool rdna_gr_enabled() {
     if constexpr (!kRdnaGrShapeOk) return false;
     static const int env = [] {
-        if (const char* v = std::getenv("STRATA_GR_RDNA")) return v[0] == '1' ? 1 : 0;
-        if (const char* f = std::getenv("STRATA_HIP_FAST_DEC")) return f[0] == '1' ? 2 : 0;
+        if (const char* v = std::getenv("SNK_GR_RDNA")) return v[0] == '1' ? 1 : 0;
+        if (const char* f = std::getenv("SNK_HIP_FAST_DEC")) return f[0] == '1' ? 2 : 0;
         return 0;
     }();
     if (env == 0) return false;
@@ -643,4 +643,4 @@ void rdna_gr_mark_bad(int) {}
 
 #endif
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

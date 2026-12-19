@@ -33,11 +33,11 @@
 #include <cstdint>
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 std::atomic<bool> enabled{false};
 constexpr int S = 128;
-static_assert(S == strata::core::kCompiledGeometry.ssm_state_size, "native_gdn is compiled for core/geometry.hpp");
+static_assert(S == selenode::kernel::core::kCompiledGeometry.ssm_state_size, "native_gdn is compiled for core/geometry.hpp");
 
 __device__ __forceinline__ float warp_sum(float value) {
 #pragma unroll
@@ -53,7 +53,7 @@ step(float* __restrict__ state, const float* __restrict__ q, const float* __rest
     const int head = blockIdx.x;
     const int lane = threadIdx.x;
     const int col = blockIdx.z * blockDim.y + threadIdx.y;
-    const int q_head = STRATA_GDN_QH(head, h_k, h_v);
+    const int q_head = SNK_GDN_QH(head, h_k, h_v);
     float s_shard[4], k_reg[4], q_reg[4];
 #pragma unroll
     for (int r = 0; r < 4; ++r) {
@@ -122,4 +122,4 @@ void native_gdn_step(float* state, const float* q, const float* k, const float* 
     const auto error = cudaGetLastError();
     if (error != cudaSuccess) throw std::runtime_error(cudaGetErrorString(error));
 }
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

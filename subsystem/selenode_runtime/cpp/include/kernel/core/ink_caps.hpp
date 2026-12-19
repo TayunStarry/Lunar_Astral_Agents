@@ -9,7 +9,7 @@
 // capability sets without a second card.
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr int kInkCapDevices = 64;
 
@@ -35,4 +35,4 @@ private:
     int v_[kInkCapDevices];
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

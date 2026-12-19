@@ -12,7 +12,7 @@
 #include "kernel/quant/act.hpp"
 #include "kernel/quant/dot.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 /// True when the kernel gives the reference's result on the synthetic rows (several row counts, odd block counts).  `why` gets one line on failure.
 bool selfcheck(const DotKernel& k, std::string* why = nullptr);
@@ -24,4 +24,4 @@ bool selfcheck(const ActKernel& k, std::string* why = nullptr);
 const DotKernel* checked_dot_kernel(Type w, Arith a) noexcept;
 const ActKernel* checked_act_kernel(Type act, Arith a) noexcept;
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

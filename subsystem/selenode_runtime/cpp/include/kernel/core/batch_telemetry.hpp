@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct BatchWindowSample {
     int64_t windows = 0;
@@ -107,4 +107,4 @@ private:
     std::vector<int64_t> in_flight_us_;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

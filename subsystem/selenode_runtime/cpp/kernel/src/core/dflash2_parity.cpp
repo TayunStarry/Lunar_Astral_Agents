@@ -17,7 +17,7 @@
 #include <cstdlib>
 #include <vector>
 
-using strata::core::Dflash2Drafter;
+using selenode::kernel::core::Dflash2Drafter;
 
 int main(int argc, char** argv) {
     if (argc < 3) { std::fprintf(stderr, "usage: dflash2_parity <pack> <case.bin> [rounds]\n"); return 2; }

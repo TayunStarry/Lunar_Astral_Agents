@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 inline constexpr int64_t kSpecNotStarted = -1;
 
@@ -17,4 +17,4 @@ inline constexpr bool spec_loop_runs(int64_t spec_pos, int64_t produced, int64_t
     return spec_pos >= 0 && produced < max_new && !ended;
 }
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

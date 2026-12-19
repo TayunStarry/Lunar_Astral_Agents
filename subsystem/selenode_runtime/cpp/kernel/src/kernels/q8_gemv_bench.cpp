@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace K = strata::kernels;
+namespace K = selenode::kernel::kernels;
 
 namespace {
 struct Shape { const char* what; int n_in, n_out; };

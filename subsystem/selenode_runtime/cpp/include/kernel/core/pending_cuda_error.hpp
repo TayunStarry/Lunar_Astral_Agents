@@ -12,7 +12,7 @@
 
 #include <cstdio>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// the error pending in this thread's last-error slot before `where` (cudaSuccess when none); a non-sticky one is cleared and said once per text
 inline cudaError_t take_pending_cuda_error(const char* where) {
@@ -24,4 +24,4 @@ inline cudaError_t take_pending_cuda_error(const char* where) {
     return e;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

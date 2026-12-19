@@ -4,11 +4,11 @@
 
 #include <cstdint>
 
-namespace strata::core::ec_test {
+namespace selenode::kernel::core::ec_test {
 
 /// Asked before each unmap and each release a shrink makes (`call` is "unmap" or "release", `seg` the segment's index).
 /// True: that call counts as refused by the driver and is not made.  Null (the default, and always in the engine): every
 /// call is made as usual.
 extern bool (*refuse_segment_call)(const char* call, int64_t seg);
 
-}  // namespace strata::core::ec_test
+}  // namespace selenode::kernel::core::ec_test

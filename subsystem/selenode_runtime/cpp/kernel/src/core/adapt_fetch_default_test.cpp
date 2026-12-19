@@ -1,7 +1,7 @@
-// src/core/adapt_fetch_default_test.cpp - STRATA_ADAPT_FETCH=2 as the default of a compute capability 12.x card with at most 16 GiB of memory
+// src/core/adapt_fetch_default_test.cpp - SNK_ADAPT_FETCH=2 as the default of a compute capability 12.x card with at most 16 GiB of memory
 // (0.2.17, owner yes 11-19; BW-9 in phaseA-tests/bw/RESULTS-BW-F.md): which cards, the off switches, the user's own value, the start-up flag.
-// No GPU needed.  Its own program (not nv_defaults_test) because apply_nv_defaults reads strata::qwen_defaults_026(), which caches
-// STRATA_DEFAULTS at its first call; this test never sets it.
+// No GPU needed.  Its own program (not nv_defaults_test) because apply_nv_defaults reads selenode::kernel::qwen_defaults_026(), which caches
+// SNK_DEFAULTS at its first call; this test never sets it.
 #include "kernel/core/nv_defaults.hpp"
 
 #include <cstdio>
@@ -44,10 +44,10 @@ static bool in(const std::vector<std::string>& v, const char* k) {
 }
 
 int main() {
-    using namespace strata::core;
+    using namespace selenode::kernel::core;
     const uint64_t GiB = 1ull << 30;
-    unset("STRATA_SM120_PERF"); unset("STRATA_SM121_PERF"); unset("STRATA_SM86_PERF"); unset("STRATA_SM70_PERF"); unset("STRATA_SM60_PERF");
-    unset("STRATA_DEFAULTS"); unset("STRATA_EMULATE_CC"); unset("STRATA_ADAPT_FETCH");
+    unset("SNK_SM120_PERF"); unset("SNK_SM121_PERF"); unset("SNK_SM86_PERF"); unset("SNK_SM70_PERF"); unset("SNK_SM60_PERF");
+    unset("SNK_DEFAULTS"); unset("SNK_EMULATE_CC"); unset("SNK_ADAPT_FETCH");
 
     // the card rule: compute capability 12.x, 0 < memory <= 16 GiB
     CHECK(kAdaptFetchMaxVramBytes == 16 * GiB);
@@ -75,10 +75,10 @@ int main() {
 
     auto unset_sm120 = [] {
         for (const char* k : {
-                 "STRATA_ADAPT_FETCH", "STRATA_VERIFY_DEVICE_HITS", "STRATA_L2_PF", "STRATA_HC_UPMIX",
-                 "STRATA_Q80_ROWS1", "STRATA_EXP_MODE", "STRATA_SIDE_MIXER", "STRATA_DEQUANT_SIDE",
-                 "STRATA_QFUSE", "STRATA_LFUSE", "STRATA_PLE_COMPACT", "STRATA_PLE_COPY_STREAM",
-                 "STRATA_PF_FUSED_KQ", "STRATA_HC_Q8", "STRATA_PREFILL_CPU_SHARE_NT", "STRATA_PREFILL_NVFP4"}) {
+                 "SNK_ADAPT_FETCH", "SNK_VERIFY_DEVICE_HITS", "SNK_L2_PF", "SNK_HC_UPMIX",
+                 "SNK_Q80_ROWS1", "SNK_EXP_MODE", "SNK_SIDE_MIXER", "SNK_DEQUANT_SIDE",
+                 "SNK_QFUSE", "SNK_LFUSE", "SNK_PLE_COMPACT", "SNK_PLE_COPY_STREAM",
+                 "SNK_PF_FUSED_KQ", "SNK_HC_Q8", "SNK_PREFILL_CPU_SHARE_NT", "SNK_PREFILL_NVFP4"}) {
             unset(k);
         }
     };
@@ -86,79 +86,79 @@ int main() {
     // the table: the sm_120 entries (12 base, #6431: L2_PF opt-in), + ADAPT_FETCH for <= 16 GiB or + VERIFY_DEVICE_HITS for > 16 GiB
     {
         const auto t = nv_default_env(12, 0, false, 12 * GiB);
-        CHECK(t.size() == 13 && has(t, "STRATA_ADAPT_FETCH", "2") && has(t, "STRATA_HC_UPMIX", "1") && has(t, "STRATA_EXP_MODE", "8"));
+        CHECK(t.size() == 13 && has(t, "SNK_ADAPT_FETCH", "2") && has(t, "SNK_HC_UPMIX", "1") && has(t, "SNK_EXP_MODE", "8"));
         CHECK(nv_default_env(12, 0, false, 16 * GiB).size() == 13);
         CHECK(nv_default_env(12, 0, false, 32 * GiB).size() == 13 &&
-              has(nv_default_env(12, 0, false, 32 * GiB), "STRATA_VERIFY_DEVICE_HITS", "1") &&
-              lacks(nv_default_env(12, 0, false, 32 * GiB), "STRATA_ADAPT_FETCH"));
+              has(nv_default_env(12, 0, false, 32 * GiB), "SNK_VERIFY_DEVICE_HITS", "1") &&
+              lacks(nv_default_env(12, 0, false, 32 * GiB), "SNK_ADAPT_FETCH"));
         CHECK(nv_default_env(12, 0, false, 0).size() == 12);              // no memory given: the base sm_120 table
         CHECK(nv_default_env(12, 0, false).size() == 12);
-        CHECK(nv_default_env(12, 0, true, 12 * GiB).empty());           // STRATA_DEFAULTS=026
-        put("STRATA_SM120_PERF", "0");
-        CHECK(nv_default_env(12, 0, false, 12 * GiB).empty());          // STRATA_SM120_PERF=0 leaves the whole table out, the switch with it
-        unset("STRATA_SM120_PERF");
+        CHECK(nv_default_env(12, 0, true, 12 * GiB).empty());           // SNK_DEFAULTS=026
+        put("SNK_SM120_PERF", "0");
+        CHECK(nv_default_env(12, 0, false, 12 * GiB).empty());          // SNK_SM120_PERF=0 leaves the whole table out, the switch with it
+        unset("SNK_SM120_PERF");
         CHECK(nv_default_env(12, 1, false, 12 * GiB).size() == 12);     // a 12.1 part: 11 base + ADAPT_FETCH when <= 16 GiB
         CHECK(nv_default_env(12, 1, false, 121 * GiB).size() == 12 &&
-              has(nv_default_env(12, 1, false, 121 * GiB), "STRATA_VERIFY_DEVICE_HITS", "1") &&
-              lacks(nv_default_env(12, 1, false, 121 * GiB), "STRATA_ADAPT_FETCH"));
+              has(nv_default_env(12, 1, false, 121 * GiB), "SNK_VERIFY_DEVICE_HITS", "1") &&
+              lacks(nv_default_env(12, 1, false, 121 * GiB), "SNK_ADAPT_FETCH"));
     }
     // sm_86 & sm_89 <= 13 GiB get ADAPT_FETCH=2; > 13 GiB and older architectures do not
-    CHECK(has(nv_default_env(8, 6, false, 12 * GiB), "STRATA_ADAPT_FETCH", "2"));
-    CHECK(has(nv_default_env(8, 9, false, 12 * GiB), "STRATA_ADAPT_FETCH", "2"));
-    CHECK(lacks(nv_default_env(8, 6, false, 16 * GiB), "STRATA_ADAPT_FETCH"));
-    CHECK(lacks(nv_default_env(8, 9, false, 16 * GiB), "STRATA_ADAPT_FETCH"));
-    CHECK(lacks(nv_default_env(7, 0, false, 16 * GiB), "STRATA_ADAPT_FETCH"));
-    CHECK(lacks(nv_default_env(6, 0, false, 16 * GiB), "STRATA_ADAPT_FETCH"));
+    CHECK(has(nv_default_env(8, 6, false, 12 * GiB), "SNK_ADAPT_FETCH", "2"));
+    CHECK(has(nv_default_env(8, 9, false, 12 * GiB), "SNK_ADAPT_FETCH", "2"));
+    CHECK(lacks(nv_default_env(8, 6, false, 16 * GiB), "SNK_ADAPT_FETCH"));
+    CHECK(lacks(nv_default_env(8, 9, false, 16 * GiB), "SNK_ADAPT_FETCH"));
+    CHECK(lacks(nv_default_env(7, 0, false, 16 * GiB), "SNK_ADAPT_FETCH"));
+    CHECK(lacks(nv_default_env(6, 0, false, 16 * GiB), "SNK_ADAPT_FETCH"));
     CHECK(nv_default_env(10, 0, false, 16 * GiB).empty());
 
     // apply_nv_defaults: sets the environment where the user has not
     {
         unset_sm120();
         const auto set = apply_nv_defaults(12, 0, 12 * GiB);
-        CHECK(in(set, "STRATA_ADAPT_FETCH") && set.size() == 13);
-        const char* v = val("STRATA_ADAPT_FETCH");
+        CHECK(in(set, "SNK_ADAPT_FETCH") && set.size() == 13);
+        const char* v = val("SNK_ADAPT_FETCH");
         CHECK(v != nullptr && std::string(v) == "2");
         CHECK(adapt_fetch_is_default());
     }
     {   // a card over 16 GiB: the 12 base entries + VERIFY_DEVICE_HITS, ADAPT_FETCH stays unset, the flag is false
         unset_sm120();
         const auto set = apply_nv_defaults(12, 0, 32 * GiB);
-        CHECK(!in(set, "STRATA_ADAPT_FETCH") && in(set, "STRATA_VERIFY_DEVICE_HITS") && set.size() == 13);
-        CHECK(val("STRATA_ADAPT_FETCH") == nullptr);
+        CHECK(!in(set, "SNK_ADAPT_FETCH") && in(set, "SNK_VERIFY_DEVICE_HITS") && set.size() == 13);
+        CHECK(val("SNK_ADAPT_FETCH") == nullptr);
         CHECK(!adapt_fetch_is_default());
     }
     {   // the user's own value wins, 0 included (the way back), and then the flag is false: the value is not the default's
         for (const char* mine : {"0", "1", "2"}) {
             unset_sm120();
-            put("STRATA_ADAPT_FETCH", mine);
+            put("SNK_ADAPT_FETCH", mine);
             const auto set = apply_nv_defaults(12, 0, 12 * GiB);
-            CHECK(!in(set, "STRATA_ADAPT_FETCH") && set.size() == 12);
-            const char* v = val("STRATA_ADAPT_FETCH");
+            CHECK(!in(set, "SNK_ADAPT_FETCH") && set.size() == 12);
+            const char* v = val("SNK_ADAPT_FETCH");
             CHECK(v != nullptr && std::string(v) == mine);
             CHECK(!adapt_fetch_is_default());
         }
         unset_sm120();
     }
-    {   // STRATA_SM120_PERF=0: nothing of the table is set, so no switch either
+    {   // SNK_SM120_PERF=0: nothing of the table is set, so no switch either
         unset_sm120();
-        put("STRATA_SM120_PERF", "0");
+        put("SNK_SM120_PERF", "0");
         const auto set = apply_nv_defaults(12, 0, 12 * GiB);
-        CHECK(set.empty() && val("STRATA_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
-        unset("STRATA_SM120_PERF");
+        CHECK(set.empty() && val("SNK_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
+        unset("SNK_SM120_PERF");
     }
     {   // sm_86 with 12 GiB gets ADAPT_FETCH=2 (Track 6A); 16 GiB sm_86 does not
         unset_sm120();
         const auto set12 = apply_nv_defaults(8, 6, 12 * GiB);
-        CHECK(in(set12, "STRATA_ADAPT_FETCH") && val("STRATA_ADAPT_FETCH") != nullptr &&
-              std::string(val("STRATA_ADAPT_FETCH")) == "2" && adapt_fetch_is_default());
+        CHECK(in(set12, "SNK_ADAPT_FETCH") && val("SNK_ADAPT_FETCH") != nullptr &&
+              std::string(val("SNK_ADAPT_FETCH")) == "2" && adapt_fetch_is_default());
         unset_sm120();
         const auto set16 = apply_nv_defaults(8, 6, 16 * GiB);
-        CHECK(!in(set16, "STRATA_ADAPT_FETCH") && val("STRATA_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
+        CHECK(!in(set16, "SNK_ADAPT_FETCH") && val("SNK_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
     }
     {   // no memory given (the two-argument call of the other callers): as before (12 base entries)
         unset_sm120();
         const auto set = apply_nv_defaults(12, 0);
-        CHECK(set.size() == 12 && val("STRATA_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
+        CHECK(set.size() == 12 && val("SNK_ADAPT_FETCH") == nullptr && !adapt_fetch_is_default());
     }
     unset_sm120();
     if (fails == 0) std::printf("adapt_fetch_default_test: ok\n");

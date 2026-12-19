@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The same over a layer range: only entries whose expert sits on a layer in `[lo_layer, hi_layer)` (a card's own layers
 /// under a layer split) are checked against `live` (that cache's slots still mapped).  Slot numbers are per-card-local and
@@ -39,4 +39,4 @@ inline int64_t evict_slots_past(std::vector<int32_t>& res, int64_t live, std::ve
     return evict_slots_past(res, live, 0, INT64_MAX, 1, evicted);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

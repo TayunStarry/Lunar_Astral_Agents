@@ -8,25 +8,25 @@
 //   HIP, RX 7900 XT (gfx1100), same pack, 18.8%: chat 512 tokens -7.8%, agent -7.8%, code -2.8% / -4.2%, 8K document +2.8%; 32.5%: 8K document -4.8%,
 //   code -3.6%, chat and agent +0.4% / +0.3%; 46.8%: chat -0.2%, code -1.5%, 8K document -2.0%.  Slower in 10 of 13 cells  -> off.
 // #6791 (RX 7900 XTX, 52 -> 47 tok/s, 0.2.19 -> 0.2.20, a 19% cache with 3 MB experts) is that loss.  A default that costs speed on a measured
-// card does not stay on (rules-142), so: on by default for the CUDA build, off for the HIP build.  STRATA_ADAPT_MID=1 turns it on and
-// STRATA_ADAPT_MID=0 off in either build; --adapt-every / --adapt-swaps / --adapt-decay on the command line always win over all of it.
+// card does not stay on (rules-142), so: on by default for the CUDA build, off for the HIP build.  SNK_ADAPT_MID=1 turns it on and
+// SNK_ADAPT_MID=0 off in either build; --adapt-every / --adapt-swaps / --adapt-decay on the command line always win over all of it.
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr double kAdaptMidCoverageLow = 0.15;    ///< share of the routed experts the VRAM cache holds: lower bound
 constexpr double kAdaptMidCoverageHigh = 0.65;   ///< ...and upper bound of the mid-coverage band
 
 /// The build's default for the mid-coverage curve: on for CUDA, off for HIP (measured, see above).
 constexpr bool adapt_mid_default_on() noexcept {
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
     return false;
 #else
     return true;
 #endif
 }
 
-/// STRATA_ADAPT_MID: "1" -> on, "0" -> off, unset or anything else -> `default_on`.
+/// SNK_ADAPT_MID: "1" -> on, "0" -> off, unset or anything else -> `default_on`.
 inline bool adapt_mid_coverage_enabled(const char* env, bool default_on) noexcept {
     if (env != nullptr && env[0] == '1' && env[1] == '\0') return true;
     if (env != nullptr && env[0] == '0' && env[1] == '\0') return false;
@@ -38,4 +38,4 @@ inline bool adapt_mid_coverage_applies(double coverage, const char* env, bool de
     return adapt_mid_coverage_enabled(env, default_on) && coverage >= kAdaptMidCoverageLow && coverage <= kAdaptMidCoverageHigh;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

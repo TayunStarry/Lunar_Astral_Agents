@@ -1,6 +1,6 @@
 // src/prefill/gdn_harness.cu - production-linked parity and benchmark harness for the prompt GDN path (CUDA).
 //
-// Links the real strata_prefill library and calls the real gdn_gates / gdn_conv / gdn_recurrence: there is not one
+// Links the real snk_prefill library and calls the real gdn_gates / gdn_conv / gdn_recurrence: there is not one
 // copy of a kernel in this file.  Which recurrence runs is chosen through the GdnProbe (gdn_probe.hpp): a path can be
 // forced, the path that actually ran and the reason a wanted path did not run are read back after every call, and a
 // forced path that is not eligible launches nothing and is reported INELIGIBLE (it is never timed as a fallback).
@@ -27,7 +27,7 @@
 #endif
 
 using namespace gdnfx;
-namespace sp = strata::prefill;
+namespace sp = selenode::kernel::prefill;
 
 namespace {
 
@@ -447,8 +447,8 @@ int main(int argc, char** argv) {
     cudaRuntimeGetVersion(&rt);
     std::printf("gdn_harness sha=%s device=%s sms=%d cc=%d.%d driver=%d runtime=%d smem_optin=%zu\n", GDN_HARNESS_SHA, pr.name,
                 pr.multiProcessorCount, pr.major, pr.minor, drv, rt, (size_t) pr.sharedMemPerBlockOptin);
-    for (const char* e : {"STRATA_GDN_CHUNKED", "STRATA_GDN_TC", "STRATA_GDN_KEYHEAD", "STRATA_GDN_PIPELINE", "STRATA_GDN_REC_WARP",
-                          "STRATA_GDN_CONVL2", "STRATA_GDN_CONV_SERIAL", "STRATA_GDN_REC_HEADS", "STRATA_PF_PAD"})
+    for (const char* e : {"SNK_GDN_CHUNKED", "SNK_GDN_TC", "SNK_GDN_KEYHEAD", "SNK_GDN_PIPELINE", "SNK_GDN_REC_WARP",
+                          "SNK_GDN_CONVL2", "SNK_GDN_CONV_SERIAL", "SNK_GDN_REC_HEADS", "SNK_PF_PAD"})
         if (const char* v = std::getenv(e)) std::printf("env %s=%s\n", e, v);
     int fails = 0;
     for (int64_t T : a.Ts) {

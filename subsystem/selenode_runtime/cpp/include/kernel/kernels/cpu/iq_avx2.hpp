@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 bool iq256_supported(int ggml_type) noexcept;
 /// Bit-identical to ggml's singleton gate/up for IQ2_XXS, IQ2_XS, IQ3_XXS and IQ3_S.
@@ -31,7 +31,7 @@ void iq256x_rows(int ggml_type, const uint8_t* w, size_t row_bytes, int n, const
                  float* const* out, int r0, int r1);
 
 /// The kernels' variants, a mask.  Every variant computes the same bits; they differ in speed from core to core.
-/// kIq256Gather: IQ3_XXS, IQ3_S and IQ2_S read their grid entries with one gather (STRATA_IQ256_GATHER).
+/// kIq256Gather: IQ3_XXS, IQ3_S and IQ2_S read their grid entries with one gather (SNK_IQ256_GATHER).
 /// kIq256Vnni: AVX-VNNI's vpdpwssd / vpdpbusd, every format and iq4nl256_down_rows (cpu_avxvnni_ok).
 inline constexpr int kIq256Gather = 1;
 inline constexpr int kIq256Vnni = 2;
@@ -60,4 +60,4 @@ void iq4nl256_down_rows_v(int variant, const uint8_t* w, size_t row_bytes, int n
 void iq4nl_reference_rows(const uint8_t* w, size_t row_bytes, int n, const void* const* hq,
                           int nt, float* const* out, int r0, int r1);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

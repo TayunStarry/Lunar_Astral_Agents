@@ -18,7 +18,7 @@
 
 #include <cstdlib>
 
-namespace strata::kernels::cpu::tq_detail {
+namespace selenode::kernel::kernels::cpu::tq_detail {
 namespace {
 
 // four state-table rows (8 bytes each) into one YMM: a load and three broadcast loads blended in.  Broadcast loads
@@ -145,7 +145,7 @@ void rows_tqp_t(const uint8_t* w, size_t row_bytes, int n, const TqAct* const* a
     }
 }
 
-// The form of PR #5873 (STRATA_TQP_AVX2_FAST=1): the states from one 32-bit read each (tq_states_tqp_fast), the eight first-pairs of a
+// The form of PR #5873 (SNK_TQP_AVX2_FAST=1): the states from one 32-bit read each (tq_states_tqp_fast), the eight first-pairs of a
 // vector loaded straight from the state table viewed as int32 (a row's first pair = its first int32), and one hadd tree for the four
 // group sums, as rows_t.  Every value is the same exact int32 as above, so the output bytes are the same.
 template <int KB>
@@ -190,9 +190,9 @@ void rows_tqp_fast_t(const uint8_t* w, size_t row_bytes, int n, const TqAct* con
     }
 }
 
-// #5873: off unless STRATA_TQP_AVX2_FAST=1 (read once).  Our paired A/B (GCC, Ryzen 5 5600X) did not reproduce the PR's gain.
+// #5873: off unless SNK_TQP_AVX2_FAST=1 (read once).  Our paired A/B (GCC, Ryzen 5 5600X) did not reproduce the PR's gain.
 bool tqp_fast_on() {
-    static const bool on = [] { const char* v = std::getenv("STRATA_TQP_AVX2_FAST"); return v != nullptr && v[0] == '1'; }();
+    static const bool on = [] { const char* v = std::getenv("SNK_TQP_AVX2_FAST"); return v != nullptr && v[0] == '1'; }();
     return on;
 }
 
@@ -220,4 +220,4 @@ void tq_rows_avx2(int kb, const int16_t* table, const uint8_t* w, size_t row_byt
     else rows_t<7>(table, w, row_bytes, n, a, nt, out, r0, r1);
 }
 
-}  // namespace strata::kernels::cpu::tq_detail
+}  // namespace selenode::kernel::kernels::cpu::tq_detail

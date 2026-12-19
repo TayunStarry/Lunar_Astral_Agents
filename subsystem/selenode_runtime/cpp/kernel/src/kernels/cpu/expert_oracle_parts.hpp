@@ -6,7 +6,7 @@
 //   row_dot_oracle         a Q2_0 row (64-weight blocks, two chunks each) against a quantised activation, float32 in a fixed order
 //
 // Written from the packet spec (phaseA-tests/clean/P2-INTERFACES.md, 2.5) and FORMAT-SPEC sections 12 and 19.  Included by expert.cpp inside
-// the strata::kernels::cpu namespace scope (it opens that namespace itself).
+// the selenode::kernel::kernels::cpu namespace scope (it opens that namespace itself).
 //
 // Float contract: every float operation below is a separate float32 operation, none may be fused (build this TU without -ffp-contract=fast;
 // the clang pragma and the GCC attribute below make that explicit where the compiler honours them).
@@ -22,7 +22,7 @@
 #pragma STDC FP_CONTRACT OFF
 #endif
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 namespace {   // internal linkage: expert.cpp is built with AVX-512 flags, so no weak (COMDAT) copy of this code may reach the linker (isa_guard_check)
 
 namespace oracle_detail {
@@ -80,14 +80,14 @@ inline uint16_t float_to_half(float f) {
 }  // namespace oracle_detail
 
 #if defined(__GNUC__) && !defined(__clang__)
-#define STRATA_ORACLE_NO_CONTRACT __attribute__((optimize("fp-contract=off")))
+#define SNK_ORACLE_NO_CONTRACT __attribute__((optimize("fp-contract=off")))
 #else
-#define STRATA_ORACLE_NO_CONTRACT
+#define SNK_ORACLE_NO_CONTRACT
 #endif
 
 // n must be a multiple of QKA (32).  Per chunk: amax = max |x|; d = amax / 127 (float32); scale[c] = float(half(d)); id = 127 / amax (0 for
 // amax == 0); q = half-even(x * id); sum[c] = sum of q; hx[c] = scale[c] * (float)sum[c].
-STRATA_ORACLE_NO_CONTRACT inline void quantize_oracle_q8_0(const float* x, int n, ActQ& a) {
+SNK_ORACLE_NO_CONTRACT inline void quantize_oracle_q8_0(const float* x, int n, ActQ& a) {
     const int nchunks = n / QKA;
     for (int c = 0; c < nchunks; ++c) {
         const float* xc = x + (size_t)c * QKA;
@@ -126,7 +126,7 @@ inline int chunk_dot_oracle(const uint8_t* codes, const int8_t* q, int sum) {
 
 // A Q2_0 row of nblocks 64-weight blocks: codes + 16 b are the 16 code bytes of block b, scales + 2 b its half scale.
 // block_b = scale[2b] * (float)dot_2b, then + scale[2b+1] * (float)dot_2b+1 (starting from 0); result += h(b) * block_b in block order.
-STRATA_ORACLE_NO_CONTRACT inline float row_dot_oracle(const uint8_t* codes, const uint8_t* scales, const ActQ& a, int nblocks) {
+SNK_ORACLE_NO_CONTRACT inline float row_dot_oracle(const uint8_t* codes, const uint8_t* scales, const ActQ& a, int nblocks) {
     float result = 0.0f;
     for (int b = 0; b < nblocks; ++b) {
         const uint8_t* cb = codes + (size_t)b * 16;
@@ -146,4 +146,4 @@ STRATA_ORACLE_NO_CONTRACT inline float row_dot_oracle(const uint8_t* codes, cons
 }
 
 }  // namespace
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

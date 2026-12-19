@@ -6,14 +6,14 @@
 #include <cstring>
 
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
-#define STRATA_QUANT_X86 1
+#define SNK_QUANT_X86 1
 #if defined(_MSC_VER)
 #include <intrin.h>
 #else
 #include <cpuid.h>
 #endif
 #elif defined(__aarch64__) || defined(_M_ARM64)
-#define STRATA_QUANT_ARM64 1
+#define SNK_QUANT_ARM64 1
 #if defined(__linux__)
 #include <sys/auxv.h>
 #elif defined(__APPLE__)
@@ -21,10 +21,10 @@
 #endif
 #endif
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace {
 
-#ifdef STRATA_QUANT_X86
+#ifdef SNK_QUANT_X86
 void cpuid(unsigned leaf, unsigned sub, unsigned r[4]) {
 #if defined(_MSC_VER)
     int a[4];
@@ -45,20 +45,20 @@ unsigned long long xgetbv0() {
 }
 #endif
 
-// STRATA_FORCE_ISA caps the probes like the pool's own (expert_layout.cpp): avx2 = no AVX-512, avx = AVX only, sse = SSE4.2 only.
+// SNK_FORCE_ISA caps the probes like the pool's own (expert_layout.cpp): avx2 = no AVX-512, avx = AVX only, sse = SSE4.2 only.
 int isa_cap() {
-    const char* f = std::getenv("STRATA_FORCE_ISA");
+    const char* f = std::getenv("SNK_FORCE_ISA");
     if (f == nullptr || *f == 0) return 3;
     if (!std::strcmp(f, "avx2")) return 2;
     if (!std::strcmp(f, "avx")) return 1;
     if (!std::strcmp(f, "sse")) return 0;
-    std::fprintf(stderr, "strata: STRATA_FORCE_ISA=%s is not avx2, avx or sse; ignored\n", f);
+    std::fprintf(stderr, "strata: SNK_FORCE_ISA=%s is not avx2, avx or sse; ignored\n", f);
     return 3;
 }
 
 Caps probe() {
     Caps c;
-#ifdef STRATA_QUANT_X86
+#ifdef SNK_QUANT_X86
     unsigned r[4] = {0, 0, 0, 0};
     cpuid(0, 0, r);
     const unsigned maxleaf = r[0];
@@ -85,7 +85,7 @@ Caps probe() {
     if (cap < 3) c.avx512 = c.avx512_vnni = false;
     if (cap < 2) c.avx2 = c.avx_vnni = c.bmi2 = false;
     if (cap < 1) c.avx = false;
-#elif defined(STRATA_QUANT_ARM64)
+#elif defined(SNK_QUANT_ARM64)
     c.neon = true;
 #if defined(__linux__)
     const unsigned long hw = getauxval(AT_HWCAP);
@@ -161,4 +161,4 @@ const char* arith_name(Arith a) noexcept {
     return "?";
 }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

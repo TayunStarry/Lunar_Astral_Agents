@@ -8,7 +8,7 @@
 
 #include "kernel/core/conversation_memory.hpp"
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The 0.2.7 residency policy for the PLE (n-gram) table: keep the whole table in RAM, or leave it on direct reads?
 ///
@@ -29,8 +29,8 @@ inline bool ple_resident_admit(std::optional<uint64_t> available, uint64_t table
     return conversation_memory_admit(available, table_bytes + experts_ram_bytes, headroom_bytes);
 }
 
-/// May the residency policy run at all?  STRATA_PLE_AUTO_RAM when it is set (0 off, anything else on: an explicit value wins), otherwise on
-/// except under STRATA_DEFAULTS=026 (`v026`: v0.2.6 had no such policy, the direct reads stayed).
+/// May the residency policy run at all?  SNK_PLE_AUTO_RAM when it is set (0 off, anything else on: an explicit value wins), otherwise on
+/// except under SNK_DEFAULTS=026 (`v026`: v0.2.6 had no such policy, the direct reads stayed).
 inline bool ple_auto_ram_allowed(const char* env_value, bool v026) {
     if (env_value != nullptr) return std::atoi(env_value) != 0;
     return !v026;
@@ -66,7 +66,7 @@ inline ArenaRamVerdict arena_ram_verdict(uint64_t need, uint64_t available, uint
 
 /// May the engine swap the arena for the --mmap-experts source on its own?  Not when the user fixed the RAM by hand: `--ple-io ram`
 /// asked for the PLE table locked (`ple_ram_by_hand`: the user's word, not the residency policy's), or a shared arena file
-/// (--shared-expert-arena) was named.  STRATA_ARENA_RAM_FALLBACK=0 turns it off (testers: the old behaviour, to compare).
+/// (--shared-expert-arena) was named.  SNK_ARENA_RAM_FALLBACK=0 turns it off (testers: the old behaviour, to compare).
 inline bool arena_ram_fallback_allowed(const char* env_value, bool ple_ram_by_hand, bool shared_arena) {
     if (ple_ram_by_hand || shared_arena) return false;
     if (env_value != nullptr && env_value[0] != '\0') return std::atoi(env_value) != 0;
@@ -137,11 +137,11 @@ inline bool meminfo_free_and_droppable(const std::string& meminfo_text, uint64_t
     return true;
 }
 
-/// --ram-keep-gib W (default 0; STRATA_RAM_KEEP_GIB is the same for a program that cannot pass the flag): the RAM the person wants left
+/// --ram-keep-gib W (default 0; SNK_RAM_KEEP_GIB is the same for a program that cannot pass the flag): the RAM the person wants left
 /// free for their own work.  One setting for both RAM decisions at the start:
 ///   1. the expert arena is used only if W GiB are still available after it (`arena_need_with_keep`: its need plus W against the RAM available);
 ///   2. otherwise the RAM copy of the hottest experts (the budget form) leaves max(W, the platform's safety headroom) free, unless
-///      STRATA_RESIDENT_HEADROOM_GIB is set: that value wins.
+///      SNK_RESIDENT_HEADROOM_GIB is set: that value wins.
 /// W = 0 is the behaviour before the setting existed: the arena whenever it fits, and the safety headroom.  The safety headroom is not
 /// optional: on Windows the copy is read through a mapped view whose pages are counted in the process, and the page trim that gives them
 /// back needs room (available RAM fell to 0.9 GiB during the copy of a 34.6 GiB budget with less).  8 GiB on Windows, 4 GiB elsewhere.
@@ -165,13 +165,13 @@ inline uint64_t arena_need_with_keep(uint64_t need, uint64_t keep) {
 /// never given back to make room, and the engine's own memory (about 3 GiB: buffers, the draft head, the PLE and PLE row cache, the CUDA
 /// context) comes on top, so a limit just above the arena kills the engine at the start (cgroup OOM, found on l620: a 49 GiB limit and a
 /// 46.84 GiB arena).  When the fallback is allowed the arena needs its headroom under the limit as well, max(keep, the fallback headroom);
-/// when it is not allowed (a hand-set --ple-io ram, a shared arena file, STRATA_ARENA_RAM_FALLBACK=0) there is nothing to fall back to, so
+/// when it is not allowed (a hand-set --ple-io ram, a shared arena file, SNK_ARENA_RAM_FALLBACK=0) there is nothing to fall back to, so
 /// the comparison stays as it was (the arena and the RAM to keep).
 inline uint64_t arena_hard_limit_need(uint64_t base_need, uint64_t keep, uint64_t headroom, bool fallback_allowed) {
     return arena_need_with_keep(base_need, fallback_allowed ? (keep > headroom ? keep : headroom) : keep);
 }
 
-/// The headroom the RAM-copy fallback leaves free.  `env_headroom`: STRATA_RESIDENT_HEADROOM_GIB when it is set (wins, even below the safety headroom).
+/// The headroom the RAM-copy fallback leaves free.  `env_headroom`: SNK_RESIDENT_HEADROOM_GIB when it is set (wins, even below the safety headroom).
 inline uint64_t fallback_headroom(std::optional<uint64_t> env_headroom, uint64_t keep, uint64_t safety) {
     if (env_headroom) return *env_headroom;
     return keep > safety ? keep : safety;
@@ -192,4 +192,4 @@ inline RamKeepPlan ram_keep_plan(uint64_t arena_need, uint64_t available, uint64
     return p;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

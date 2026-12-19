@@ -6,7 +6,7 @@
 #include "../registry.hpp"
 #include "kernel/quant/act.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 namespace avx2 {
 
 #include "x86_helpers.inc"
@@ -26,4 +26,4 @@ const ActKernel kTable[] = {
 
 ActTable avx2_act_table() noexcept { return {kTable, (int) (sizeof kTable / sizeof kTable[0])}; }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

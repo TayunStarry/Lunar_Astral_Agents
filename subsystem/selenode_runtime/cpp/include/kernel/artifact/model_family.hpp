@@ -1,7 +1,7 @@
 // include/strata/artifact/model_family.hpp - which model family a GGUF holds, from its general.architecture.
 //
 // Two families: Qwen3.8-Flash-Next (`qwen4exp`, the program's own engine) and Qwen3.6-35B-A3B (`qwen35moe`,
-// whose engine is src/qwen35/q36_engine.cu and whose entry point is strata::qwen35::run).  The reader, the
+// whose engine is src/qwen35/q36_engine.cu and whose entry point is selenode::kernel::qwen35::run).  The reader, the
 // geometry and the layout tables know both; each family is run by its own engine path.
 //
 // No dependencies: the GGUF reader (the architecture guard) and the core geometry both include this.
@@ -9,7 +9,7 @@
 
 #include <string>
 
-namespace strata {
+namespace selenode::kernel {
 
 enum class ModelFamily {
     Unknown = 0,
@@ -48,7 +48,7 @@ inline const char* model_family_title(ModelFamily f) {
 }
 
 /// The family the program entry in src/program/generate.cpp runs (`strata generate` / the qwen4 serve path).
-/// Qwen3.6 has an entry of its own (strata::qwen35::run), so it is not one of them.
+/// Qwen3.6 has an entry of its own (selenode::kernel::qwen35::run), so it is not one of them.
 inline bool model_family_runs(ModelFamily f) { return f == ModelFamily::Qwen4Exp; }
 
 inline std::string model_family_not_supported(ModelFamily f) {
@@ -56,8 +56,8 @@ inline std::string model_family_not_supported(ModelFamily f) {
     if (f == ModelFamily::Unknown) return "this is not a model family this build knows";
     if (f == ModelFamily::Qwen35Moe)
         return std::string(model_family_title(f)) + " (architecture '" + model_family_arch(f) +
-               "') runs through its own engine (strata::qwen35::run), not the qwen4 program entry";
+               "') runs through its own engine (selenode::kernel::qwen35::run), not the qwen4 program entry";
     return std::string(model_family_title(f)) + " (architecture '" + model_family_arch(f) + "') is not run by this build";
 }
 
-} // namespace strata
+} // namespace selenode::kernel

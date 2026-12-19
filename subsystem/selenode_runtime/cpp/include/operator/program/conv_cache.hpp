@@ -27,7 +27,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::program::conv_cache {
+namespace selenode::kernel::program::conv_cache {
 
 /// The index in `stamps` of the chain item to drop once the chain holds more than `cap` items.  `stamps`
 /// are the items' last-use stamps; the caller owns the chain and erases the returned index.  Pure and
@@ -134,4 +134,4 @@ inline size_t spread_victim(const int64_t* lens, const uint64_t* stamps, size_t 
     return eviction_victim(stamps, n, cap, tail, pinned);
 }
 
-}  // namespace strata::program::conv_cache
+}  // namespace selenode::kernel::program::conv_cache

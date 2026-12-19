@@ -3,7 +3,7 @@
 
 #include <vector>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 
 std::vector<std::unique_ptr<DraftSource>>& extra_draft_sources() {
     static std::vector<std::unique_ptr<DraftSource>> sources;
@@ -33,4 +33,4 @@ int propose_from_sources(DraftSource& own, const int32_t* tail, int n_tail, int 
     return best;
 }
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 /// The most default workers: past this the layer barrier costs more than the extra cores read (see the header comment).
 /// Measured on 6c/12t (z440), 20c (P2003), 32c/64t (r9700) and 64c (l620): notes-152-users.md.
@@ -43,7 +43,7 @@ struct PoolPlanInput {
     /// +12.6% over the 19 of one-per-core, 24 workers -44%: notes-152-users.md).
     int p_cores = 0;
     int e_cores = 0;
-    /// STRATA_NUMA_SPLIT (opt-in): the split needs workers on both NUMA nodes, so the default may use the cores of
+    /// SNK_NUMA_SPLIT (opt-in): the split needs workers on both NUMA nodes, so the default may use the cores of
     /// every package instead of the host's only, and a configured count above the host's socket is not warned about.
     /// The other bounds (reserve, hybrid, quota, cap) stay.  False: the plan above, unchanged.
     bool span_packages = false;
@@ -88,13 +88,13 @@ inline PoolPlan plan_pool_workers(const PoolPlanInput& in) {
         p.packages = 1;
     }
     const bool span = in.span_packages && p.topology_known && p.packages > 1;
-    if (span) local = cores;                              // STRATA_NUMA_SPLIT: every socket counts as local
+    if (span) local = cores;                              // SNK_NUMA_SPLIT: every socket counts as local
     p.cores = cores;
     p.cores_local = local;
     p.limit = "every physical core but the host's";
     int n = std::max(1, local - 1);                       // the host thread has the first core
     if (!p.topology_known) p.limit = "half the logical processors (the OS gave no core layout)";
-    else if (span) p.limit = "every CPU socket (STRATA_NUMA_SPLIT)";
+    else if (span) p.limit = "every CPU socket (SNK_NUMA_SPLIT)";
     else if (p.packages > 1) p.limit = "the host's CPU socket";
     if (n >= kPoolReserveFrom) {                          // a big CPU keeps a core for the engine's other threads
         n -= kPoolReserve;
@@ -177,7 +177,7 @@ inline std::string format_cpu_list(const std::vector<int>& v) {
     return s;
 }
 
-/// `--pool-cores` / STRATA_POOL_CORES: "0,2,4,6" or "2-14:2" (first-last, optional :step) or a mix, in the order given.
+/// `--pool-cores` / SNK_POOL_CORES: "0,2,4,6" or "2-14:2" (first-last, optional :step) or a mix, in the order given.
 /// False with a plain `err` for anything else (empty items, letters, a reversed range, a step of 0); `out` is then empty.
 /// A number that is listed twice is kept once (the second is dropped).
 inline bool parse_pool_cores(const std::string& text, std::vector<int>& out, std::string& err) {
@@ -325,11 +325,11 @@ inline std::string describe_worker_placement(const std::vector<int>& workers, in
     return s + ")";
 }
 
-/// STRATA_NUMA_SPLIT: whether two slices of `a` and `b` threads may split the rows 50/50 - a slice with under half
+/// SNK_NUMA_SPLIT: whether two slices of `a` and `b` threads may split the rows 50/50 - a slice with under half
 /// the other's threads would be the straggler of every batch, so the pool refuses that split.
 inline bool numa_slices_balanced(int a, int b) { return std::min(a, b) * 2 >= std::max(a, b); }
 
-/// STRATA_NUMA_SPLIT: the order to take worker cores in so that a count below the core count (the default or a
+/// SNK_NUMA_SPLIT: the order to take worker cores in so that a count below the core count (the default or a
 /// configured one) still spans the packages evenly - round-robin over the packages in their first-seen order (the
 /// host's first), stable inside each.
 /// `package[i]` is worker core i's package (-1: unknown, a package of its own); returns indices into it.
@@ -348,4 +348,4 @@ inline std::vector<size_t> interleave_packages(const std::vector<int>& package) 
     return order;
 }
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

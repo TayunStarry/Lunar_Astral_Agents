@@ -32,7 +32,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 std::atomic<bool> enabled{false};
 __device__ __forceinline__ float warp_sum(float value) {
@@ -164,4 +164,4 @@ void native_qsa_gate_apply(const float* attn, const float* q_full, float* output
     gate<<<unsigned((count + 255) / 256), 256, 0, static_cast<cudaStream_t>(stream)>>>(attn, q_full, output, n_head, head_dim);
     check_launch();
 }
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

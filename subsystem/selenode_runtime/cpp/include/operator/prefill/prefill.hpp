@@ -24,13 +24,13 @@
 #include <memory>
 #include <string>
 
-namespace strata::core { class PeerExperts; }
-namespace strata::kernels::cpu { class ExpertPool; }
-#ifdef STRATA_WITH_LOOP
-namespace strata::kernels { struct LoopVisit; }
+namespace selenode::kernel::core { class PeerExperts; }
+namespace selenode::kernel::kernels::cpu { class ExpertPool; }
+#ifdef SNK_WITH_LOOP
+namespace selenode::kernel::kernels { struct LoopVisit; }
 #endif
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 struct PrefillStats {
     int64_t tokens = 0;
@@ -40,21 +40,21 @@ struct PrefillStats {
     int64_t experts_streamed = 0;   ///< expert blobs copied host -> device
     int64_t experts_dma = 0;        ///< ...of which straight from the pinned arena (no CPU copy)
     int64_t experts_resident = 0;   ///< expert-layer groups served from the VRAM tier
-    int64_t experts_direct = 0;     ///< ...of which MMQ read in their cache slots, not gathered (STRATA_MMQ_DIRECT=1)
-    int64_t experts_cpu = 0;        ///< ...computed on the CPU pool instead of streamed (STRATA_PREFILL_CPU_SHARE)
+    int64_t experts_direct = 0;     ///< ...of which MMQ read in their cache slots, not gathered (SNK_MMQ_DIRECT=1)
+    int64_t experts_cpu = 0;        ///< ...computed on the CPU pool instead of streamed (SNK_PREFILL_CPU_SHARE)
     double cpu_share = 0;           ///< ...the share of the streamed ones it took last (measured by default)
     double cpu_share_balanced = 0;  ///< the balanced share as last measured (the default share's EMA of CPU / GPU ms per expert)
     int64_t cpu_share_readings = 0; ///< how many measurements that balance has taken since the start
     double ms_ple = 0;
 };
 
-}  // namespace strata::prefill
-namespace strata::core { class MtpDrafter; }
-namespace strata::prefill {
+}  // namespace selenode::kernel::prefill
+namespace selenode::kernel::core { class MtpDrafter; }
+namespace selenode::kernel::prefill {
 
 /// HIP: one tiny BF16 and one tiny FP16 product on a private handle, so the first prompt does not pay hipBLAS's one-time
 /// library loads (about 2.5 s on an R9700); once per device, later calls wait for the first and return.  Safe to call from a
-/// thread before the expert arena loads.  STRATA_PREFILL_WARM=0 makes it a no-op.  Nothing on CUDA / SYCL.
+/// thread before the expert arena loads.  SNK_PREFILL_WARM=0 makes it a no-op.  Nothing on CUDA / SYCL.
 void warm_gemm_libraries(int device);
 
 
@@ -63,7 +63,7 @@ public:
     /// E-9: the draft layer's K/V for prompt cells [cell0, cell0 + n) from their final residual rows `R_rows`
     /// (device) and `next_tokens` (host: the token at cell+1), in batches through this path's GEMMs and its idle
     /// scratch - call it from on_chunk.  false with `err` empty: not applicable here (a ring or hybrid K/V, another
-    /// device, too little scratch; STRATA_MTP_BATCH=0), the caller runs the drafter's own pass.  Not bit-identical to
+    /// device, too little scratch; SNK_MTP_BATCH=0), the caller runs the drafter's own pass.  Not bit-identical to
     /// that pass (FP16 GEMMs instead of Q8_1 activations): the drafts may differ, never the target's tokens' logits.
     /// `why` (optional): on a decline (false, `err` empty) the reason, a static string.
     bool draft_kv(core::MtpDrafter& mtp, const float* R_rows, const int32_t* next_tokens, int64_t n, int64_t cell0,
@@ -104,24 +104,24 @@ public:
     static void set_pinned_share(double share);
     static double pinned_share();
     /// The chunk size from which a chunk streams every expert the GPU does not hold, routed or not; a smaller one
-    /// stages only the experts it routes to.  1024, or STRATA_PREFILL_STREAM_MIN, or the CPU share's limit once that
-    /// is armed (3072 when STRATA_PREFILL_CPU_SHARE is set).
+    /// stages only the experts it routes to.  1024, or SNK_PREFILL_STREAM_MIN, or the CPU share's limit once that
+    /// is armed (3072 when SNK_PREFILL_CPU_SHARE is set).
     static int64_t stream_all_min_tokens();
     /// --serve's `--short-read` default for this run: `base` (64), or, where the staged walk's fused entry takes the pieces below the floor on this class
     /// (staged_fo_rule.hpp: Windows gfx1151, every layer without an MMQ tile and on the fused kernels, entry on), the measured crossing of the verify windows and that entry.
     /// A `--short-read` given on the command line is not asked.  Call once the expert layout is known.
     static int64_t short_read_default(int64_t base);
-    /// STRATA_SWITCH_POINT (on by default for the class in switch_point_rule.hpp, =0 off): the expert cache's live slots and layers x experts of the single card's own model, before the first lend; the floor above is then
-    /// chosen from the share of experts the card does not hold, scaled by the cache's mean blob (MB), the start-up link probe (GB/s) and the card's SM count (switch_point_rule.hpp; 0 = unknown: the default floor).  With STRATA_SWITCH_POINT=0 this changes nothing.
+    /// SNK_SWITCH_POINT (on by default for the class in switch_point_rule.hpp, =0 off): the expert cache's live slots and layers x experts of the single card's own model, before the first lend; the floor above is then
+    /// chosen from the share of experts the card does not hold, scaled by the cache's mean blob (MB), the start-up link probe (GB/s) and the card's SM count (switch_point_rule.hpp; 0 = unknown: the default floor).  With SNK_SWITCH_POINT=0 this changes nothing.
     static void set_card_expert_share(int64_t resident_slots, int64_t total_pairs, double blob_mb = 0.0, double link_gbps = 0.0, int pool_workers = 0);
     /// --prefill-pipe (opt-in): the chunk a layer split's first stage reads an `n`-token prompt in, for `stages`
     /// stages, chunks of at most `cap` (the buffers' size) and a stage-chunk cost of b + a C with b/a = `ratio` tokens
-    /// (0: unknown - STRATA_PREFILL_EQUAL's rule: the same chunk count as `cap` gives, evened out when its last chunk
+    /// (0: unknown - SNK_PREFILL_EQUAL's rule: the same chunk count as `cap` gives, evened out when its last chunk
     /// has stream_all_min tokens or more): the chunk count with the pipeline's least time, see the definition. `cap`
     /// when that is today's split or not 3% better than it. A function of its arguments only.
     static int64_t pipeline_chunk(int64_t n, int64_t cap, int stages, double ratio);
-    /// --prefill-pipe for this run: 0 off (the buffers' chunks), 1 today's chunk count evened out (STRATA_PREFILL_EQUAL's
-    /// rule), a number > 1 the rig's b/a in tokens (setup's --calibrate measures it). Default: STRATA_PREFILL_PIPE, else 0.
+    /// --prefill-pipe for this run: 0 off (the buffers' chunks), 1 today's chunk count evened out (SNK_PREFILL_EQUAL's
+    /// rule), a number > 1 the rig's b/a in tokens (setup's --calibrate measures it). Default: SNK_PREFILL_PIPE, else 0.
     static void set_pipe(double value);
     /// The same for the next prompts only (the `pipe=` request key, setup's calibration); < 0 = the run's own value.
     static void set_pipe_request(double value);
@@ -146,13 +146,13 @@ public:
     /// The expert blobs this stage and the later ones copied host -> device so far (PrefillStats::experts_streamed).
     int64_t chain_experts_streamed() const;
     /// #340: the streamed ring's slot count for chunks that stream every expert, instead of the pinned-share rule
-    /// (0 = that rule). Set before any `bytes_needed`/`init` (both count the ring); STRATA_PREFILL_RING still wins.
+    /// (0 = that rule). Set before any `bytes_needed`/`init` (both count the ring); SNK_PREFILL_RING still wins.
     static void set_ring_override(int slots);
     /// #583: the auto chunk scan's byte-budget ring, for chunks above `small_max` (0.1.39's auto chunk: a prompt that
-    /// fits it keeps 0.1.39's ring).  0 slots = none.  A layer split's set_ring_override and STRATA_PREFILL_RING win.
+    /// fits it keeps 0.1.39's ring).  0 slots = none.  A layer split's set_ring_override and SNK_PREFILL_RING win.
     static void set_ring_budget(int slots, int64_t small_max);
 
-    /// THE PROMPT ROOM (STRATA_MTP_ROOM_MIN): `slots` ring slots ON TOP of the rule above, POINTED AT another device
+    /// THE PROMPT ROOM (SNK_MTP_ROOM_MIN): `slots` ring slots ON TOP of the rule above, POINTED AT another device
     /// user's bytes - the MTP drafter's 512 routed experts, which only the decode reads (MtpDrafter::experts_lend).
     /// A slot at or past the rule's ring is `base + (i - rule) * max_blob`: nothing is allocated for it, nothing is
     /// owned and nothing spills, so the room costs no VRAM of its own and `relayout` keeps working.  The layout holds
@@ -204,21 +204,21 @@ public:
     /// chunk was small (< 6144), else 0.1.39's ring (measured: shrinking it for a bigger chunk lost there).
     static int64_t ring_cap_for(int64_t old_chunk);
 
-    /// What the ring actually resolves to for a chunk of `chunk` tokens, after the override, STRATA_PREFILL_RING
+    /// What the ring actually resolves to for a chunk of `chunk` tokens, after the override, SNK_PREFILL_RING
     /// and the pinned-share rule - the slot count `init` lays out.  The engine reports it on its INFO line so the
     /// Monitor tab shows the pair the run really got, not what it asked for.
     static int64_t ring_slots_for(int64_t chunk);
 
     /// 0.1.39b (#583, the default): the ring as a byte budget, the loan's corrected count and the auto chunk scan that
-    /// keeps the ring full.  STRATA_RING_BYTES=0: 0.1.39's ring, loan and chunk list.
+    /// keeps the ring full.  SNK_RING_BYTES=0: 0.1.39's ring, loan and chunk list.
     static bool ring_bytes_enabled();
 
-    /// STRATA_MMQ_DIRECT: the guard each sized expert-cache slot keeps after its blob (ExpertCache::set_slot_guard),
-    /// so the prompt MMQ can read a resident expert in its slot.  0 unless STRATA_MMQ_DIRECT is 1 or 2 on a CUDA
-    /// build with the pointer-table MMQ (STRATA_MMQ_TAB).
+    /// SNK_MMQ_DIRECT: the guard each sized expert-cache slot keeps after its blob (ExpertCache::set_slot_guard),
+    /// so the prompt MMQ can read a resident expert in its slot.  0 unless SNK_MMQ_DIRECT is 1 or 2 on a CUDA
+    /// build with the pointer-table MMQ (SNK_MMQ_TAB).
     static size_t slot_guard_bytes();
 
-    /// STRATA_EXPERT_NIBBLE=1: whether every converted layer's experts reach the prompt path's MMQ gather only (the
+    /// SNK_EXPERT_NIBBLE=1: whether every converted layer's experts reach the prompt path's MMQ gather only (the
     /// GGUF blocks rebuilt from the 4-bit slots); false with the first layer and the reason in `why`.  Pure: the
     /// layers' formats, the environment and the visible GPUs (generate.cpp asks once, before anything is allocated).
     static bool nibble_prompt_check(std::string& why);
@@ -263,9 +263,9 @@ public:
     /// The first stage only, checked before every chunk but the first: true ends the run there as if the prompt
     /// ended there.  `run` returns true once every stage has read the tokens before that chunk, and `stopped_at()`
     /// says how many of the run's tokens that is (-1 when the run read them all).  A read beside the batch slots
-    /// (STRATA_PIPED_CONCURRENT) gives way to a waiting shorter request there.
+    /// (SNK_PIPED_CONCURRENT) gives way to a waiting shorter request there.
     std::function<bool()> stop_at_chunk;
-    /// 149-prefetch (STRATA_RAM_ADAPT2): a layer's routed expert ids (T x k, -1 = none) after the prompt path downloaded them
+    /// 149-prefetch (SNK_RAM_ADAPT2): a layer's routed expert ids (T x k, -1 = none) after the prompt path downloaded them
     /// for its grouping on the host; a policy may count them. Not called on the paths that keep the ids on the GPU.
     std::function<void(int64_t layer, const int32_t* ids, int64_t n)> on_routes;
     int64_t stopped_at() const { return stopped_at_; }
@@ -274,7 +274,7 @@ public:
     /// chunk, before on_chunk reports the chunk, so the draft layer can skip the chunk's cells.  Reset by every run.
     int64_t kva_floor() const { return kva_floor_; }
     /// Grows this stage's (and the later stages') pinned upload slots to what a text chunk of `T` tokens uploads, so
-    /// a run of such chunks allocates no pinned memory (STRATA_PIPED_CONCURRENT: an allocation or free on the read's
+    /// a run of such chunks allocates no pinned memory (SNK_PIPED_CONCURRENT: an allocation or free on the read's
     /// thread takes the driver's lock).  Before the run, with nothing of this path in flight.  False: a slot could
     /// not be had (it then grows at first use, as before).
     bool reserve_uploads(int64_t T);
@@ -292,7 +292,7 @@ public:
         stage_lb_ = layer_begin; stage_le_ = layer_end; next_ = next;
     }
 
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     /// CYCLIC LAYER SPLIT (a looped adapter with a stage boundary inside its recurrent core): `paths[s]` is stage s's
     /// prompt path (0 = the first) and `stage_begin[s]` its first layer.  A prompt's chunks then run the itinerary of
     /// kernels::build_loop_itinerary: each stage reads its visits of a chunk in order, on a thread of its own, once the
@@ -313,11 +313,11 @@ public:
     /// non-resident experts over its own PCIe link into its own (lent) prompt buffers, computes their rows, and sends
     /// them back - the --peer-device peer's streaming, without P2P (activations and rows through mapped host memory,
     /// read by copy kernels).  Only on the MMQ prompt path, only for chunks of stream_all_min() tokens and more, up to
-    /// the size where the measured share stops paying.  Opt-in: STRATA_PREFILL_HELP=1 (not bit-identical to the default).  Both stages must have
+    /// the size where the measured share stops paying.  Opt-in: SNK_PREFILL_HELP=1 (not bit-identical to the default).  Both stages must have
     /// run `init`.
     bool set_stage_helper(Prefill* helper, std::string& err);
 
-    /// The CPU expert pool (decode's, idle while a prompt is read). With STRATA_PREFILL_CPU_SHARE set, a chunk below
+    /// The CPU expert pool (decode's, idle while a prompt is read). With SNK_PREFILL_CPU_SHARE set, a chunk below
     /// stream_all_min() tokens - an agent's tool output - hands it the non-resident experts routed by at most MAXT of
     /// its tokens, fewest first, up to a share of the experts it would stream (`auto`: measured, where both sides end
     /// together). The CPU reads them from RAM (the arena, the page-locked copy, or the mapped experts.bin's pages)
@@ -326,28 +326,28 @@ public:
     /// thread runs meanwhile (no batch slots); on a layer split every stage may have it - one stage at a time takes it
     /// for a chunk. Set before `init`.
     void set_cpu_pool(kernels::cpu::ExpertPool* pool);
-    /// With STRATA_PREFILL_CPU_SHARE set and `applies` (a pool will be set): the chunks staged after their routing - the
-    /// only ones the share applies to - go up to STRATA_PREFILL_CPU_SHARE_MAX tokens (default 3072) instead of 1024.
+    /// With SNK_PREFILL_CPU_SHARE set and `applies` (a pool will be set): the chunks staged after their routing - the
+    /// only ones the share applies to - go up to SNK_PREFILL_CPU_SHARE_MAX tokens (default 3072) instead of 1024.
     /// Before any `bytes_needed` (the ring and the small-chunk buffers follow the limit); `init` also sets it.
     /// `by_default`: this path is one the share was measured on (CUDA, one GPU, no batch slots), so with the variable unset
-    /// the share is on for chunks below 1024 tokens (STRATA_PREFILL_CPU_SHARE=0 turns it off).
+    /// the share is on for chunks below 1024 tokens (SNK_PREFILL_CPU_SHARE=0 turns it off).
     static void arm_cpu_share(bool applies, bool by_default = false);
     /// BW-H: a layer split (before arm_cpu_share): arms the default share with the link rule when `floor_ms` (the stages' stream floors summed, share_rules.hpp link_rule_floor) raises the limit above 3,072;
-    /// STRATA_PREFILL_CPU_SHARE_AUTO=0 or an explicit STRATA_PREFILL_CPU_SHARE leave it as it was.  `all_cc120`: every stage's card is compute capability 12.0 (the class measured; =1 asks for any).
+    /// SNK_PREFILL_CPU_SHARE_AUTO=0 or an explicit SNK_PREFILL_CPU_SHARE leave it as it was.  `all_cc120`: every stage's card is compute capability 12.0 (the class measured; =1 asks for any).
     static bool arm_cpu_share_split(bool applies, double floor_ms, int pool_workers, bool all_cc120);
     /// Disarms a default-armed CPU share when the post-complement host-memory check refuses it (an explicit
-    /// STRATA_PREFILL_CPU_SHARE set by the user is kept).
+    /// SNK_PREFILL_CPU_SHARE set by the user is kept).
     static void disarm_default_cpu_share();
-    /// STRATA_PREFILL_CPU_SHARE_BATCH=1 (batch slots beside the pool): set before each read - true while a slot decodes
+    /// SNK_PREFILL_CPU_SHARE_BATCH=1 (batch slots beside the pool): set before each read - true while a slot decodes
     /// (its windows use the pool), so no chunk of that read takes the share; false lets the read's chunks take it.
     static void set_share_blocked(bool blocked);
     /// --draft-costs (repeatable output): the default-armed share at a fixed value learned once on this machine (< 0: measured
-    /// again, as before).  STRATA_PREFILL_CPU_SHARE, when set, still wins.  The balance's EMA and the per-layer gate are then skipped.
+    /// again, as before).  SNK_PREFILL_CPU_SHARE, when set, still wins.  The balance's EMA and the per-layer gate are then skipped.
     static void fix_cpu_share(double share);
     /// Is the share on and still balancing from measured times (armed by default, no variable, no fixed value)?
     static bool cpu_share_balancing();
 
-    /// Layer-major prefill (STRATA_PREFILL_LAYER_MAJOR=1): true while `on_chunk` reports a sub-chunk before the end of
+    /// Layer-major prefill (SNK_PREFILL_LAYER_MAJOR=1): true while `on_chunk` reports a sub-chunk before the end of
     /// its super-chunk.  The session state is already at the super-chunk's end then, so no checkpoint may be taken.
     /// On a layer split it is the last stage's (the one that reports the rows), asked through the first.
     /// One prompt of a multi-prompt read (run_multi): its tokens, the position it starts at and, per stage of a layer split
@@ -410,7 +410,7 @@ private:
     bool force_single_ = false, force_planned_ = false;
     bool bind_stage_helper(int64_t T);  // binds the helper's buffers for a one-chunk prompt of T tokens
     const float* hand_in_ = nullptr;    ///< the previous stage's rows of the chunk being read (host, pinned)
-    /// STRATA_HANDOFF_PIPE: the previous stage's per-piece "landed in hand_in_" events (cudaEvent_t[hand_pieces_],
+    /// SNK_HANDOFF_PIPE: the previous stage's per-piece "landed in hand_in_" events (cudaEvent_t[hand_pieces_],
     /// on its device) when it copies the chunk in pieces without a host wait; null with the one-copy hand-off
     const void* hand_ev_ = nullptr;
     int hand_pieces_ = 0;
@@ -419,7 +419,7 @@ private:
     std::future<bool> next_run_;
     int hand_buf_ = 0;
 
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     struct Cyc;                                       ///< set_cyclic: the itinerary and a run's progress (every stage's)
     std::shared_ptr<Cyc> cyc_;
     int cyc_stage_ = 0;
@@ -443,4 +443,4 @@ private:
     PrefillStats stats_;
 };
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

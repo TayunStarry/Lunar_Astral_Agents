@@ -27,7 +27,7 @@
 #undef small
 #endif
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 /// open a file read-only for pread; -1 on failure
 inline int posix_open_ro(const char* path) { return ::_open(path, _O_RDONLY | _O_BINARY | _O_RANDOM); }
 inline int posix_close(int fd) { return ::_close(fd); }
@@ -46,13 +46,13 @@ inline int64_t posix_pread(int fd, void* buf, size_t n, uint64_t off) {
     }
     return (int64_t) got;
 }
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform
 #else
 #include <fcntl.h>
 #include <unistd.h>
-namespace strata::platform {
+namespace selenode::kernel::platform {
 inline int posix_open_ro(const char* path) { return ::open(path, O_RDONLY | O_CLOEXEC); }
 inline int posix_close(int fd) { return ::close(fd); }
 inline int64_t posix_pread(int fd, void* buf, size_t n, uint64_t off) { return (int64_t) ::pread(fd, buf, n, (off_t) off); }
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform
 #endif

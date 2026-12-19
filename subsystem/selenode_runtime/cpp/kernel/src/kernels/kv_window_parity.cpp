@@ -28,7 +28,7 @@
 #include <set>
 #include <vector>
 
-namespace k = strata::kernels;
+namespace k = selenode::kernel::kernels;
 
 namespace {
 void ck(cudaError_t e, const char* w) {

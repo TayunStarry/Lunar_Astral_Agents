@@ -26,26 +26,26 @@
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
-namespace strata::prefill::fp8_mxf_tc {
+namespace selenode::kernel::prefill::fp8_mxf_tc {
 namespace {
 
-using strata::prefill::fused::Batch;
-using strata::prefill::fused::NativeGeom;
-using strata::prefill::fused::kMoeEmbd;
-using strata::prefill::fused::kMoeFF;
-using strata::prefill::fused::kTileRows;
+using selenode::kernel::prefill::fused::Batch;
+using selenode::kernel::prefill::fused::NativeGeom;
+using selenode::kernel::prefill::fused::kMoeEmbd;
+using selenode::kernel::prefill::fused::kMoeFF;
+using selenode::kernel::prefill::fused::kTileRows;
 
-constexpr int T_Q5_1 = (int) strata::quant::Type::Q5_1;
-constexpr int T_Q8_0 = (int) strata::quant::Type::Q8_0;
-constexpr int T_Q4_K = (int) strata::quant::Type::Q4_K;
-constexpr int T_Q5_K = (int) strata::quant::Type::Q5_K;
-constexpr int T_IQ3_XXS = (int) strata::quant::Type::IQ3_XXS;
-constexpr int T_IQ4_NL = (int) strata::quant::Type::IQ4_NL;
-constexpr int T_IQ3_S = (int) strata::quant::Type::IQ3_S;
-constexpr int T_IQ2_S = (int) strata::quant::Type::IQ2_S;
-constexpr int T_IQ4_XS = (int) strata::quant::Type::IQ4_XS;
+constexpr int T_Q5_1 = (int) selenode::kernel::quant::Type::Q5_1;
+constexpr int T_Q8_0 = (int) selenode::kernel::quant::Type::Q8_0;
+constexpr int T_Q4_K = (int) selenode::kernel::quant::Type::Q4_K;
+constexpr int T_Q5_K = (int) selenode::kernel::quant::Type::Q5_K;
+constexpr int T_IQ3_XXS = (int) selenode::kernel::quant::Type::IQ3_XXS;
+constexpr int T_IQ4_NL = (int) selenode::kernel::quant::Type::IQ4_NL;
+constexpr int T_IQ3_S = (int) selenode::kernel::quant::Type::IQ3_S;
+constexpr int T_IQ2_S = (int) selenode::kernel::quant::Type::IQ2_S;
+constexpr int T_IQ4_XS = (int) selenode::kernel::quant::Type::IQ4_XS;
 
 constexpr int AB = 80;       // 64 E4M3 bytes + 2 UE8M0 bytes + 14 pad (matches fused::act_bytes!)
 constexpr int K_STEP = 64;   // 2 blocks of 32 per stage
@@ -87,10 +87,10 @@ void ck(cudaError_t e, const char* what) {
 }
 
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ >= 1200) && (__CUDA_ARCH__ < 1300)
-#define STRATA_FP8_MXF_DEV 1
+#define SNK_FP8_MXF_DEV 1
 #endif
 
-#if defined(STRATA_FP8_MXF_DEV)
+#if defined(SNK_FP8_MXF_DEV)
 __device__ __forceinline__ uint32_t smem_u32(const void* p) {
     return (uint32_t) __cvta_generic_to_shared(p);
 }
@@ -410,7 +410,7 @@ __device__ __forceinline__ void decode_half16_mxfp8(const uint8_t* row, int ib_g
 
 __global__ void __launch_bounds__(256) quant_act_mxfp8_kernel(const float* __restrict__ x, int64_t nblk,
                                                               uint8_t* __restrict__ xa) {
-#if defined(STRATA_FP8_MXF_DEV)
+#if defined(SNK_FP8_MXF_DEV)
     const int lane = threadIdx.x & 31;
     const int64_t stride = (int64_t) gridDim.x * 8;
     for (int64_t w = (int64_t) blockIdx.x * 8 + (threadIdx.x >> 5); w < nblk; w += stride) {
@@ -455,7 +455,7 @@ __global__ void __launch_bounds__(NT, 1) fp8_mxf_tc_kernel(Batch b, NativeGeom g
                                                            const uint8_t* __restrict__ act,
                                                            const int32_t* __restrict__ src, uint8_t* __restrict__ out,
                                                            float* __restrict__ dm) {
-#if defined(STRATA_FP8_MXF_DEV)
+#if defined(SNK_FP8_MXF_DEV)
     if constexpr (!kShapeOk) return;
     constexpr int ROWS_N = GU ? GU_ROWS_N : D_ROWS_N;
     constexpr int ROWS_K = GU ? GU_ROWS_K : D_ROWS_K;
@@ -688,8 +688,8 @@ const DevState& dev_state() {
         if (cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&minor, cudaDevAttrComputeCapabilityMinor, dev) == cudaSuccess &&
             cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, dev) == cudaSuccess) {
-            const int mj = strata::cc_major_of(major);
-            const int mn = strata::cc_minor_of(minor);
+            const int mj = selenode::kernel::cc_major_of(major);
+            const int mn = selenode::kernel::cc_minor_of(minor);
             if (kShapeOk && mj == 12 && (mn == 0 || mn == 1) && sms > 0) {
                 int occ = 0;
                 if (cudaOccupancyMaxActiveBlocksPerMultiprocessor(&occ, fp8_mxf_tc_kernel<T_IQ3_S, true>, NT, 0) ==
@@ -728,7 +728,7 @@ bool available() { return dev_state().ok; }
 
 bool wanted(int gu_type, int d_type) {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_PF_MXFP8_MOE");
+        const char* v = std::getenv("SNK_PF_MXFP8_MOE");
         if (v == nullptr || v[0] == '\0') return 0;   // opt-in: TR=128 wins at >=8K prompts; keep lossless W4A8 default for 2K prompts
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -788,4 +788,4 @@ void experts(const Batch& b, const NativeGeom& g, int n_expert, int64_t n, const
     ck(cudaGetLastError(), "experts");
 }
 
-}  // namespace strata::prefill::fp8_mxf_tc
+}  // namespace selenode::kernel::prefill::fp8_mxf_tc

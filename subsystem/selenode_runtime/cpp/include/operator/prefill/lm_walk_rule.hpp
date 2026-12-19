@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 /// the experts per layer the walk loops over: the model's, capped at the compiled shape's (the tables are sized for that many at most)
 inline int32_t lm_expert_count(int64_t model_n_expert, int64_t compiled_n_expert) {
@@ -33,4 +33,4 @@ std::vector<int32_t> lm_streamed_experts(int64_t layer, int32_t n_expert, const 
     return out;
 }
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

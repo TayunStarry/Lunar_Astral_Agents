@@ -6,12 +6,12 @@
 // adaptive tier (`--adapt-async 1` between batch windows).  `--adapt-async 1` with the number of groups NOT given still
 // makes `auto` resolve to one group (and says why).  `--batch-mtp` does not any more (0.1.43.1): on 2x A4000 and 2x RTX
 // 3090 four concurrent streams lost 25-30% with the serial MTP windows against the pipelined default, so the default
-// pipelines and `--batch-mtp` is left off there (said at start); STRATA_BATCH_MTP_SERIAL=1 or `--batch-groups 1` keeps
+// pipelines and `--batch-mtp` is left off there (said at start); SNK_BATCH_MTP_SERIAL=1 or `--batch-groups 1` keeps
 // the serial windows with the slots' drafts (the 0.1.42/0.1.43 behaviour).  A number or `auto` given on the command line
 // is honoured as before.
 //
 // The pipelined path starts no round of the adaptive VRAM tier on its own (the serial batch windows start one every
-// `--adapt-every` windows): opt-in, STRATA_PIPE_ADAPT_EVERY=N lets it run one after every N group windows, once the groups
+// `--adapt-every` windows): opt-in, SNK_PIPE_ADAPT_EVERY=N lets it run one after every N group windows, once the groups
 // in flight have finished (pipe_adapt_every / pipe_adapt_due below).
 //
 // Pure (no GPU, no environment read): generate.cpp passes in what it knows.
@@ -21,15 +21,15 @@
 #include <cstdlib>
 #include <cstring>
 
-namespace strata::program::batch_groups {
+namespace selenode::kernel::program::batch_groups {
 
-/// STRATA_PIPE_ADAPT_EVERY=auto: the interval follows what the rounds find (pipe_adapt_next), from kPipeAdaptStart.
+/// SNK_PIPE_ADAPT_EVERY=auto: the interval follows what the rounds find (pipe_adapt_next), from kPipeAdaptStart.
 /// (The floor is where a fixed interval measured best on 2x RTX 3090 with two conversations whose experts do not all
 /// fit beside the slots, so every round came back full: 16 lost to 32 by the rounds' own time, 64 was 3% behind.)
 inline constexpr int kPipeAdaptStart = 32, kPipeAdaptMin = 32, kPipeAdaptMax = 256;
 inline bool pipe_adapt_auto(const char* value) { return value != nullptr && std::strcmp(value, "auto") == 0; }
 
-/// STRATA_PIPE_ADAPT_EVERY's value -> the interval in group windows; 0 (off: the pipelined path adapts nothing, as before)
+/// SNK_PIPE_ADAPT_EVERY's value -> the interval in group windows; 0 (off: the pipelined path adapts nothing, as before)
 /// when unset, empty, not a number, 0 or negative.  `auto`: the interval it starts from.
 inline int pipe_adapt_every(const char* value) {
     if (value == nullptr) return 0;
@@ -38,7 +38,7 @@ inline int pipe_adapt_every(const char* value) {
     return n > 0 ? n : 0;
 }
 
-/// An opt-in switch of the slot read (STRATA_SLOT_READ, STRATA_SLOT_READ_WIDE, STRATA_SLOT_READ_AHEAD): on only when set to something
+/// An opt-in switch of the slot read (SNK_SLOT_READ, SNK_SLOT_READ_WIDE, SNK_SLOT_READ_AHEAD): on only when set to something
 /// that is not "0" (unset and empty are off).  The PRs #5866 / #5868 had the wide and ahead reads on unless "0".
 inline bool switch_on(const char* value) { return value != nullptr && value[0] != '\0' && value[0] != '0'; }
 /// The wide read (a slot alone in its group takes the group's whole window) needs the slot read itself.
@@ -86,9 +86,9 @@ struct Input {
     int later_stages = 0;      ///< the layer split's stages after CUDA0 (0: no layer split)
     bool batch_mtp = false;    ///< --batch-mtp is on (it passed the gates that do not concern the groups)
     bool adapt_async = false;  ///< --adapt-async 1 was asked for
-    bool mtp_serial = false;   ///< STRATA_BATCH_MTP_SERIAL=1: --batch-mtp with no --batch-groups runs one serial group (0.1.43)
-    bool nv_serial_faster = false;   ///< opt-in (see nv_serial_wanted): NVIDIA build, two cards, STRATA_BATCH_GROUPS_NV_SERIAL=1 or STRATA_DEFAULTS=026 - one serial group, the 0.2.1-0.2.6 default
-    bool mtp_piped = false;    ///< STRATA_PIPED_MTP=1: the pipelined groups draft too (each group carries its slots' rows)
+    bool mtp_serial = false;   ///< SNK_BATCH_MTP_SERIAL=1: --batch-mtp with no --batch-groups runs one serial group (0.1.43)
+    bool nv_serial_faster = false;   ///< opt-in (see nv_serial_wanted): NVIDIA build, two cards, SNK_BATCH_GROUPS_NV_SERIAL=1 or SNK_DEFAULTS=026 - one serial group, the 0.2.1-0.2.6 default
+    bool mtp_piped = false;    ///< SNK_PIPED_MTP=1: the pipelined groups draft too (each group carries its slots' rows)
 };
 
 struct Result {
@@ -97,13 +97,13 @@ struct Result {
     Serial serial = Serial::None;      ///< `auto` would have pipelined, but this feature needs the serial windows
     int would_be = 1;                  ///< what `auto` would have picked without it (== groups unless `serial`)
     bool mtp_dropped = false;          ///< --batch-mtp met the default pipeline: the pipeline wins, --batch-mtp is off
-    bool mtp_piped = false;            ///< STRATA_PIPED_MTP: --batch-mtp's drafts run in the pipelined groups
+    bool mtp_piped = false;            ///< SNK_PIPED_MTP: --batch-mtp's drafts run in the pipelined groups
 };
 
 /// Whether two NVIDIA cards run one serial group when --batch-groups is not given.  Not by default since 0.2.7: the pipelined groups
 /// measured faster on 2x RTX A6000 (IQ3_S, every expert resident) and on 2x RTX A4000 (Q2_0 pack); the serial default of 0.2.1-0.2.6
-/// had measured faster on 2x A4000 with IQ3_XXS.  STRATA_BATCH_GROUPS_NV_SERIAL asks for it with any value but 0 (an explicit 0 or
-/// non-zero value wins over the master switch); with the variable unset or empty, STRATA_DEFAULTS=026 (v0.2.6's behaviour) asks for
+/// had measured faster on 2x A4000 with IQ3_XXS.  SNK_BATCH_GROUPS_NV_SERIAL asks for it with any value but 0 (an explicit 0 or
+/// non-zero value wins over the master switch); with the variable unset or empty, SNK_DEFAULTS=026 (v0.2.6's behaviour) asks for
 /// it.  `env_value` is the variable's value (null when unset).
 inline bool nv_serial_wanted(const char* env_value, bool defaults_026) {
     if (env_value != nullptr && env_value[0] != '\0') return env_value[0] != '0';
@@ -136,7 +136,7 @@ inline Result resolve(const Input& in) {
             r.mtp_dropped = in.batch_mtp && r.serial == Serial::None;
         }
     }
-    // STRATA_PIPED_MTP: the pipelined groups draft too.  A group's window carries each of its slots' rows (the slot's
+    // SNK_PIPED_MTP: the pipelined groups draft too.  A group's window carries each of its slots' rows (the slot's
     // token and that slot's own proposals), so any number of slots per group drafts.  This sits outside the block
     // above on purpose: with --batch-groups given (a number or `auto`) the operator asked for those groups, and the
     // drafts run in them too.  Unset (mtp_piped false) nothing here changes a result.
@@ -147,7 +147,7 @@ inline Result resolve(const Input& in) {
 
 inline const char* serial_what(Serial s) {
     return s == Serial::BatchMtp ? "--batch-mtp" : s == Serial::AdaptAsync ? "--adapt-async 1"
-         : s == Serial::TwoCardsSerialFaster ? "serial windows (STRATA_BATCH_GROUPS_NV_SERIAL=1 or STRATA_DEFAULTS=026 asked for them on two NVIDIA cards; --batch-groups auto pipelines)" : "";
+         : s == Serial::TwoCardsSerialFaster ? "serial windows (SNK_BATCH_GROUPS_NV_SERIAL=1 or SNK_DEFAULTS=026 asked for them on two NVIDIA cards; --batch-groups auto pipelines)" : "";
 }
 
-}  // namespace strata::program::batch_groups
+}  // namespace selenode::kernel::program::batch_groups

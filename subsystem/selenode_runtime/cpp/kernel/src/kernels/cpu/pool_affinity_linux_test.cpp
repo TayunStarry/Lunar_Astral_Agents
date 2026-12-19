@@ -21,7 +21,7 @@
 #include <sched.h>
 #include <unistd.h>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 
 class DynamicCpuSet {
 public:

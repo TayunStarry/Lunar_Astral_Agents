@@ -2,7 +2,7 @@
 // A synthetic target (phaseA-tests/qwen4/GEOMETRY-MAP.md section 5), not a published model.
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline constexpr const char* kGeometryName = "q4_lite";
 inline constexpr ModelGeometry kCompiledGeometry = [] {
@@ -25,4 +25,4 @@ inline constexpr ModelGeometry kCompiledGeometry = [] {
     return g;
 }();
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

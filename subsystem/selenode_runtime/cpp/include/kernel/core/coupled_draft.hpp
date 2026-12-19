@@ -1,4 +1,4 @@
-// include/strata/core/coupled_draft.hpp - COUPLED DRAFT SAMPLING (STRATA_SPEC_COUPLED=1, off by default).
+// include/strata/core/coupled_draft.hpp - COUPLED DRAFT SAMPLING (SNK_SPEC_COUPLED=1, off by default).
 //
 // Under sampling the verify window samples row t of a window at position pos0 as Philox(seed, pos0 + t) over the
 // sampler chain (penalties -> top_k -> top_p -> min_p -> temperature -> inverse-CDF pick; verify.cpp run(),
@@ -11,7 +11,7 @@
 // the two inverse-CDF picks from one uniform agree far more often than an argmax agrees with a sample; the target's
 // pick - and so the text - does not change, because verification is still exact-match against the target's sample.
 //
-// STRATA_SPEC_GUMBEL=1 (opt-in) replaces the inverse-CDF pick on BOTH sides with a Gumbel-max pick: argmax p_i / E_i,
+// SNK_SPEC_GUMBEL=1 (opt-in) replaces the inverse-CDF pick on BOTH sides with a Gumbel-max pick: argmax p_i / E_i,
 // E_i ~ Exp(1) keyed by (seed, counter, token id) (sampler.cu `gumbel_exp`).  A token then gets the same noise in the
 // draft's and the target's draw whichever other tokens survived either cut, so they agree on the tokens they share;
 // with one uniform over two probability-sorted lists, a one-token difference in the lists shifts every later pick.
@@ -44,35 +44,35 @@
 #include <cstring>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
-#define STRATA_COUPLED_HD __host__ __device__
+#define SNK_COUPLED_HD __host__ __device__
 #else
-#define STRATA_COUPLED_HD
+#define SNK_COUPLED_HD
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The longest penalty window the coupled drafter mirrors (serve's kPenaltyWindowCap).
 inline constexpr int kCoupledHistCap = 4096;
 
 inline bool& coupled_draft_state() {
     static bool on = [] {
-        const char* e = std::getenv("STRATA_SPEC_COUPLED");
+        const char* e = std::getenv("SNK_SPEC_COUPLED");
         return e != nullptr && *e != '\0' && std::strcmp(e, "0") != 0;
     }();
     return on;
 }
 
-/// STRATA_SPEC_PROB=1: probabilistic draft acceptance (core/spec_prob.hpp).  It runs on the coupled drafter's
+/// SNK_SPEC_PROB=1: probabilistic draft acceptance (core/spec_prob.hpp).  It runs on the coupled drafter's
 /// machinery (the chain's sampling over the draft head, the penalty ring), so it switches that setup on too.
 inline bool spec_prob_env() {
     static const bool on = [] {
-        const char* e = std::getenv("STRATA_SPEC_PROB");
+        const char* e = std::getenv("SNK_SPEC_PROB");
         return e != nullptr && *e != '\0' && std::strcmp(e, "0") != 0;
     }();
     return on;
 }
 
-/// Whether coupled draft sampling is enabled (via STRATA_SPEC_COUPLED=1 or --coupled-draft CLI flag), or the
+/// Whether coupled draft sampling is enabled (via SNK_SPEC_COUPLED=1 or --coupled-draft CLI flag), or the
 /// probabilistic mode that needs the same buffers and graphs.
 inline bool coupled_draft_env() {
     return coupled_draft_state() || spec_prob_env();
@@ -83,24 +83,24 @@ inline void set_coupled_draft(bool on) {
 }
 
 /// The MTP cell of chain step j after a window at `p` with `a` drafts accepted (draft() runs step j there).
-STRATA_COUPLED_HD inline int64_t coupled_draft_cell(int64_t p, int a, int j) { return p + a + j; }
+SNK_COUPLED_HD inline int64_t coupled_draft_cell(int64_t p, int a, int j) { return p + a + j; }
 
 /// The Philox counter the verify window will draw for the row that checks the draft made at MTP cell `cell`.
-STRATA_COUPLED_HD inline uint64_t coupled_draft_counter(int64_t cell) { return (uint64_t) (cell + 1); }
+SNK_COUPLED_HD inline uint64_t coupled_draft_counter(int64_t cell) { return (uint64_t) (cell + 1); }
 
 /// The penalty window the draft layer and the target use: min(penalty_last_n, cap), 0 when penalties are off.
-STRATA_COUPLED_HD inline int coupled_hist_len(int penalty_last_n, int cap) {
+SNK_COUPLED_HD inline int coupled_hist_len(int penalty_last_n, int cap) {
     return penalty_last_n <= 0 ? 0 : (penalty_last_n < cap ? penalty_last_n : cap);
 }
 
 /// Where draft j's penalty window starts in the ring (base in [cap - h, cap), draft i at cap + i).
-STRATA_COUPLED_HD inline int coupled_hist_start(int cap, int j, int h) { return cap + j - h; }
+SNK_COUPLED_HD inline int coupled_hist_start(int cap, int j, int h) { return cap + j - h; }
 
 /// The ring's base on the host: the last `h` tokens of (tail[0..n_tail), next), -1 padded in front, into
 /// out[0..h) - row 0 of `penalty_rows` for the one-token window [next].
 inline void coupled_hist_base(const int32_t* tail, int64_t n_tail, int32_t next, int h, int32_t* out) {
     if (h <= 0) return;
-    strata::kernels::penalty_rows(tail, n_tail, &next, 1, h, out);
+    selenode::kernel::kernels::penalty_rows(tail, n_tail, &next, 1, h, out);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

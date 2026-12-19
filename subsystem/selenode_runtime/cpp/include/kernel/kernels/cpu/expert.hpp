@@ -37,13 +37,13 @@
 #include <cstdint>
 #include <cstddef>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 // ---- geometry, all of it fixed by the artifact (tools/verify_q2_0_geometry.py: 202/202 tensors at QK=64) ----
-inline constexpr int H = static_cast<int>(strata::core::kCompiledGeometry.n_embd);   // 2560 in Flash-Next; geometry_checks bounds it
-inline constexpr int FF = static_cast<int>(strata::core::kCompiledGeometry.n_ff);  // expert intermediate width, 640
-inline constexpr int NE = static_cast<int>(strata::core::kCompiledGeometry.n_expert);  // routed experts per layer, <=512
-static_assert(H == strata::core::kCompiledGeometry.n_embd && FF == strata::core::kCompiledGeometry.n_ff,
+inline constexpr int H = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_embd);   // 2560 in Flash-Next; geometry_checks bounds it
+inline constexpr int FF = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_ff);  // expert intermediate width, 640
+inline constexpr int NE = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_expert);  // routed experts per layer, <=512
+static_assert(H == selenode::kernel::core::kCompiledGeometry.n_embd && FF == selenode::kernel::core::kCompiledGeometry.n_ff,
               "the CPU expert path is compiled for core/geometry.hpp");
 inline constexpr int QK = 64;       // QK2_0: weights per fp16 scale
 inline constexpr int QKA = 32;      // QK8_1/QK8_0: ACTIVATION elements per scale
@@ -79,7 +79,7 @@ struct ActQ {
     float hx[MAXC];
     int nchunks;
     /// The AVX-2 "bit-plane" image of `q` (src/kernels/cpu/q2_avx2.cpp explains it), filled only by
-    /// `act_quant_q8_1_avx2` with STRATA_Q2_BITPLANE=1 and read only by `q2_0_gguf_rows_multi_avx2`.  Per pair p of 64-value blocks:
+    /// `act_quant_q8_1_avx2` with SNK_Q2_BITPLANE=1 and read only by `q2_0_gguf_rows_multi_avx2`.  Per pair p of 64-value blocks:
     /// `qp[128p + 32k + 16h + i] = q[128p + 64h + 4i + k]`, `psum[8p + 4h + m]` = the sum of q[128p + 64h + 16m ..
     /// + 16), `pscale[8p + 2c + e] = scale[4p + c]`.  `bp_pairs` is 0 when the image is absent (n % 128 != 0).
     alignas(32) int8_t qp[H];
@@ -191,7 +191,7 @@ void q2_0_gguf_rows_multi(const uint8_t* w, size_t row_bytes, int nblocks, const
 /// The same two for CPUs without AVX-512 (src/kernels/cpu/q2_avx2.cpp, compiled for AVX2 only).
 void q2_0_gguf_rows_multi_avx2(const uint8_t* w, size_t row_bytes, int nblocks, const ActQ* const* a, int nt,
                                float* const* out, int r0, int r1);
-/// STRATA_Q2_BITPLANE=1 (read once): the AVX-2 Q2_0 kernel reads the bit-plane image instead of the legacy one.
+/// SNK_Q2_BITPLANE=1 (read once): the AVX-2 Q2_0 kernel reads the bit-plane image instead of the legacy one.
 bool q2_bitplane_enabled();
 /// The pre-bit-plane AVX-2 kernel (the default), kept for A/B and parity.
 void q2_0_gguf_rows_multi_avx2_legacy(const uint8_t* w, size_t row_bytes, int nblocks, const ActQ* const* a, int nt,
@@ -211,7 +211,7 @@ void act_quant_q8_1_avx1(const float* x, int n, ActQ& a);
 
 void s2_expert_scalar(const uint8_t* blob, const float* x, float* out, bool quant_acts);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu
 
 #if defined(_MSC_VER)
 #pragma warning(pop)

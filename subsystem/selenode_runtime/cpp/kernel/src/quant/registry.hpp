@@ -4,7 +4,7 @@
 #include "kernel/quant/act.hpp"
 #include "kernel/quant/dot.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 struct DotTable {
     const DotKernel* v;
@@ -22,7 +22,7 @@ struct ActTable {
 DotTable generic_dot_table() noexcept;   // dot_generic.cpp
 ActTable generic_act_table() noexcept;   // act_ref.cpp
 
-#ifdef STRATA_QUANT_X86_TIERS
+#ifdef SNK_QUANT_X86_TIERS
 DotTable avx_dot_table() noexcept;       // x86/dot_avx.cpp      (Arith::Avx, Isa::Avx1)
 DotTable avx2_dot_table() noexcept;      // x86/dot_avx2.cpp     (Arith::Avx2, Isa::Avx2)
 DotX4Table avx2_dot_x4_table() noexcept; // x86/dot_avx2.cpp     (4-row shared-activation AVX2 kernels)
@@ -33,9 +33,9 @@ DotTable avx512_dot_table() noexcept;    // x86/dot_avx512.cpp   (Arith::Avx2 bi
 DotX4Table avx512_dot_x4_table() noexcept; // x86/dot_avx512.cpp (4-row shared-activation VPDPBUSD/VPDPWSSD kernels)
 #endif
 
-#ifdef STRATA_QUANT_ARM_TIERS
+#ifdef SNK_QUANT_ARM_TIERS
 DotTable neon_dot_table() noexcept;      // arm/dot_neon.cpp     (Arith::Neon, Isa::Neon)
 ActTable neon_act_table() noexcept;      // arm/act_neon.cpp
 #endif
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

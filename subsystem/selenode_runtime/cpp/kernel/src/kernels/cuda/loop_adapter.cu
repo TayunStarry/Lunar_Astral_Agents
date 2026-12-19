@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int kChunkTok = 256;
@@ -659,7 +659,7 @@ __global__ void loop_cd_hidden_per_tok_kernel(const float* __restrict__ m_cur, c
     }
 }
 
-// strata_dual_coda_loop_v1 mixer, step 1: dn[t, j] = (m[t, j] - x[t, j]) * rsqrt(mean_j (m - x)^2 + eps) * w1[j]
+// snk_dual_coda_loop_v1 mixer, step 1: dn[t, j] = (m[t, j] - x[t, j]) * rsqrt(mean_j (m - x)^2 + eps) * w1[j]
 // (one RMS over the whole hc_dim vector, w1 = 1 + mix_norm).  Launch: grid(n_tok), block(256)
 __global__ void dual_mix_norm_kernel(const float* __restrict__ x, const float* __restrict__ m,
                                      const float* __restrict__ w1, float* __restrict__ dn, int hc_dim, float eps) {
@@ -795,7 +795,7 @@ bool finish_store(LoopAdapterStore& st, LoopAdapter& cfg, int total_hooks, int m
     return true;
 }
 
-// strata_dual_coda_loop_v1 (03_train_dual_coda_loop.py): mixers.{il}.{norm,mix_a,mix_b,gate}, core_lora.pass_{1,2}.{il}.
+// snk_dual_coda_loop_v1 (03_train_dual_coda_loop.py): mixers.{il}.{norm,mix_a,mix_b,gate}, core_lora.pass_{1,2}.{il}.
 // {attn,mlp}_{a,b}, coda_lora.{sel}.{il}.{attn,mlp}_{a,b}, meta.cd_omega. Every LoRA delta is scaled by 0.25.
 bool upload_dual_parts(LoopAdapterStore& st, const std::map<std::string, HostTensor>& T, LoopAdapter& cfg,
                        int& total_hooks, int& max_in_dim, std::string& err) {
@@ -1173,8 +1173,8 @@ bool loop_adapter_load(const std::string& safetensors_path, int num_passes, floa
     std::map<std::string, std::string> meta;
     if (!load_safetensors_cpu(safetensors_path, tensors, err, &meta)) return false;
 
-    // The owner's Qwen4-35B-A3B-Loop.safetensors: metadata format = strata_dual_coda_loop_v1.
-    if (meta.count("format") != 0 && meta["format"] == "strata_dual_coda_loop_v1") {
+    // The owner's Qwen4-35B-A3B-Loop.safetensors: metadata format = snk_dual_coda_loop_v1.
+    if (meta.count("format") != 0 && meta["format"] == "snk_dual_coda_loop_v1") {
         auto range = [&](const char* key, int& lo, int& hi_excl) {
             const auto it = meta.find(key);   // "12..27" (inclusive)
             int a = 0, b = 0;
@@ -1721,4 +1721,4 @@ void loop_cd_hidden_per_tok(const float* m_cur, const float* m_ref, float* R_out
                                                                          (int) la.n_embd, (int) la.hc);
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

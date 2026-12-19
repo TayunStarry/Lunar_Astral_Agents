@@ -21,7 +21,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::platform {
+namespace selenode::kernel::platform {
 
 #if defined(_WIN32)
 LockResult lock_resident(void* p, uint64_t bytes) {
@@ -208,7 +208,7 @@ constexpr uint64_t kAdviseStep = 128ull << 10;
 
 bool read_ahead_enabled() {
     static const bool on = [] {
-        const char* v = std::getenv("STRATA_READ_AHEAD");
+        const char* v = std::getenv("SNK_READ_AHEAD");
         return v == nullptr || std::atoi(v) != 0;
     }();
     return on;
@@ -261,4 +261,4 @@ ProcIo proc_io_sample() {
     return r;
 }
 
-}  // namespace strata::platform
+}  // namespace selenode::kernel::platform

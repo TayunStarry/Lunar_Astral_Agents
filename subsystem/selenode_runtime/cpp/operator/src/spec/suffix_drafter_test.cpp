@@ -20,7 +20,7 @@
 #include <string>
 #include <vector>
 
-using strata::spec::SuffixDrafter;
+using selenode::kernel::spec::SuffixDrafter;
 
 namespace {
 int g_fail = 0;

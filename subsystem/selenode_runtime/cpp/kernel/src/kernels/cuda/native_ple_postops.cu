@@ -31,12 +31,12 @@
 #include <stdexcept>
 #include <string>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
-constexpr int N = static_cast<int>(strata::core::kCompiledGeometry.n_embd);
-constexpr int H = static_cast<int>(strata::core::kCompiledGeometry.hc);
+constexpr int N = static_cast<int>(selenode::kernel::core::kCompiledGeometry.n_embd);
+constexpr int H = static_cast<int>(selenode::kernel::core::kCompiledGeometry.hc);
 constexpr int D = N * H, HISTORY = 9;
-static_assert(N == strata::core::kCompiledGeometry.n_embd && H == strata::core::kCompiledGeometry.hc, "native_ple_postops is compiled for core/geometry.hpp");
+static_assert(N == selenode::kernel::core::kCompiledGeometry.n_embd && H == selenode::kernel::core::kCompiledGeometry.hc, "native_ple_postops is compiled for core/geometry.hpp");
 __device__ float warp_sum(float x) {
     for (int offset = 16; offset; offset >>= 1) x += __shfl_xor_sync(0xffffffffu, x, offset);
     return x;
@@ -290,4 +290,4 @@ void native_ple_postops_batch_snap(float* key, float* hidden, const float* value
     history_batch_snap_kernel<<<D / 256, 256, 0, st>>>(history, query_norm, T, snap);
     launch_check();
 }
-} // namespace strata::kernels
+} // namespace selenode::kernel::kernels

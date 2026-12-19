@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core::detail {
+namespace selenode::kernel::core::detail {
 
 // Non-owning views: the complement and exchange allocations retain their original
 // owners until FileExpertSource::close(). Ownership changes via slot IDs; the
@@ -204,4 +204,4 @@ private:
     uint64_t exchanges_ = 0, avoided_bytes_ = 0;
 };
 
-} // namespace strata::core::detail
+} // namespace selenode::kernel::core::detail

@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::quant::sk {
+namespace selenode::kernel::quant::sk {
 
 constexpr int QK_S = 256;
 constexpr int SUB_G = 64;
@@ -150,4 +150,4 @@ void gemm_paired2_sk_q8_1(
     size_t ncols,
     size_t m) noexcept;
 
-}  // namespace strata::quant::sk
+}  // namespace selenode::kernel::quant::sk

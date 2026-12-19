@@ -7,7 +7,7 @@
 
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr const char* kInkDsparkPrefix = "dspark.";
 
@@ -67,4 +67,4 @@ inline std::string ink_dspark_name_from_gguf(const std::string& n) {
     return ink_dspark_name(ink_dspark_plain_from_gguf(n));
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

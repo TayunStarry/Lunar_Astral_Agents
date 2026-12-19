@@ -1,4 +1,4 @@
-// src/prefill/qsa_nr_parity.cu - the QSA layer's fused norm + rope (rms_rope_rows, STRATA_QSA_FUSE_NR) against the chain it
+// src/prefill/qsa_nr_parity.cu - the QSA layer's fused norm + rope (rms_rope_rows, SNK_QSA_FUSE_NR) against the chain it
 // replaces (split_q + rms_rows + rope), compared BIT FOR BIT over the whole output, for the three uses in the prompt path:
 //   query   Qf [T, heads, 512] -> q [T, heads, 256]            (split, norm, rotate)
 //   key     Kc [T, 2, 256] in place                        (norm, rotate)
@@ -59,16 +59,16 @@ size_t diffs(const std::vector<float>& a, const std::vector<float>& b, size_t& f
 }  // namespace
 
 int main(int argc, char** argv) {
-    using namespace strata::prefill;
+    using namespace selenode::kernel::prefill;
     int ndev = 0;
     if (cudaGetDeviceCount(&ndev) != cudaSuccess || ndev == 0) {
         std::printf("SKIP: no GPU\n");
         return 77;
     }
     const bool bench = argc > 1 && std::string(argv[1]) == "--bench";
-    const strata::kernels::RopeScaling& rs = strata::kernels::rope_scaling();
-    constexpr int64_t heads = strata::core::kCompiledGeometry.n_head;
-    constexpr int64_t width = heads * strata::core::kCompiledGeometry.head_dim;
+    const selenode::kernel::kernels::RopeScaling& rs = selenode::kernel::kernels::rope_scaling();
+    constexpr int64_t heads = selenode::kernel::core::kCompiledGeometry.n_head;
+    constexpr int64_t width = heads * selenode::kernel::core::kCompiledGeometry.head_dim;
     const int64_t TMAX = 8191;
     std::mt19937 rng(12345);
     std::vector<float> hqf((size_t) TMAX * (2 * width)), hk((size_t) TMAX * 512), hqi((size_t) TMAX * 512), wq(256), wk(256), wi(128);

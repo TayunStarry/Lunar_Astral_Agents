@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 inline float f32_from_bits(uint32_t w) {
     float f;
@@ -49,4 +49,4 @@ inline uint16_t fp32_to_fp16(float f) {
     return (uint16_t) ((sign >> 16) | (shl1_w > 0xFF000000u ? 0x7E00u : nonsign));
 }
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

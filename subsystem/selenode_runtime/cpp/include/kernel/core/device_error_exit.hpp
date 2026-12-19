@@ -16,7 +16,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline std::atomic<bool> g_serve_error_line{false};
 
@@ -33,4 +33,4 @@ inline void set_serve_error_line(bool on) { g_serve_error_line.store(on, std::me
     std::_Exit(3);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

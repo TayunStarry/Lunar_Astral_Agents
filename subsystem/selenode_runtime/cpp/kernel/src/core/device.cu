@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 namespace {
 
@@ -19,16 +19,16 @@ void check(cudaError_t e, const char* what) {
 // A NaN pattern, not zero.  Zeros read from uninitialised memory are indistinguishable from real zeros in a
 // dequantized weight or a masked attention score, which is exactly the kind of wrong-but-plausible value the
 // Phase 1 harnesses kept catching.
-#if !defined(STRATA_GPU_METAL)
+#if !defined(SNK_GPU_METAL)
 __global__ void poison_kernel(float* p, uint64_t n_floats) {
     const uint64_t i = (uint64_t) blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n_floats) p[i] = __int_as_float(0x7fc00000);
 }
 #endif
 
-#if defined(STRATA_USE_HIP)
-#if !defined(STRATA_HIP_ARCHS)
-#error "STRATA_HIP_ARCHS (the compiled HIP architectures) is set by cmake/hip_backend.cmake"
+#if defined(SNK_USE_HIP)
+#if !defined(SNK_HIP_ARCHS)
+#error "SNK_HIP_ARCHS (the compiled HIP architectures) is set by cmake/hip_backend.cmake"
 #endif
 // "gfx1201:sramecc-:xnack-" -> "gfx1201"
 std::string base_arch(const char* gcn_arch_name) {
@@ -39,7 +39,7 @@ std::string base_arch(const char* gcn_arch_name) {
 }
 
 bool compiled_for(const std::string& arch) {
-    const std::string list = STRATA_HIP_ARCHS;
+    const std::string list = SNK_HIP_ARCHS;
     size_t a = 0;
     while (a <= list.size()) {
         size_t b = list.find(',', a);
@@ -54,7 +54,7 @@ std::string arch_problem(const cudaDeviceProp& p, int ordinal) {
     const std::string arch = base_arch(p.gcnArchName);
     const std::string card = "GPU " + std::to_string(ordinal) + " (" + p.name + ", " + arch + ")";
     if (!compiled_for(arch)) {
-        return card + " is not an architecture this Strata engine was compiled for (" + STRATA_HIP_ARCHS +
+        return card + " is not an architecture this Strata engine was compiled for (" + SNK_HIP_ARCHS +
                "); compile it for this card (./setup.sh --backend hip, or -DCMAKE_HIP_ARCHITECTURES=" + arch +
                ", docs/AMD_HIP.md) or choose another GPU with HIP_VISIBLE_DEVICES";
     }
@@ -68,8 +68,8 @@ std::string arch_problem(const cudaDeviceProp& p, int ordinal) {
 }  // namespace
 
 const char* compiled_gpu_archs() {
-#if defined(STRATA_USE_HIP)
-    return STRATA_HIP_ARCHS;
+#if defined(SNK_USE_HIP)
+    return SNK_HIP_ARCHS;
 #else
     return "";
 #endif
@@ -84,8 +84,8 @@ int device_count() {
     return count < 0 ? 0 : count;
 }
 
-// STRATA_PRIMARY_DEVICE: see the declaration in device.hpp.  0 = upstream's behavior (the runtime's first
-// visible device).  Set once, before any context exists, by generate.cpp's STRATA_PRIMARY_DEVICE handling.
+// SNK_PRIMARY_DEVICE: see the declaration in device.hpp.  0 = upstream's behavior (the runtime's first
+// visible device).  Set once, before any context exists, by generate.cpp's SNK_PRIMARY_DEVICE handling.
 static int g_primary_device = 0;
 
 void set_primary_device(int ordinal) { g_primary_device = ordinal; }
@@ -98,7 +98,7 @@ bool device_summary(int ordinal, std::string& name, std::string& detail) {
         return false;
     }
     char buf[160];
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
     std::snprintf(buf, sizeof(buf), "arch %s, %.1f GiB, wave%d", base_arch(p.gcnArchName).c_str(),
                   (double) p.totalGlobalMem / (1024.0 * 1024 * 1024), p.warpSize);
 #else
@@ -110,9 +110,9 @@ bool device_summary(int ordinal, std::string& name, std::string& detail) {
     return true;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core
 
-#if defined(STRATA_USE_HIP) && defined(_WIN32)
+#if defined(SNK_USE_HIP) && defined(_WIN32)
 // The free VRAM figure on Windows HIP (include/strata/hip_compat/cuda_runtime.h maps cudaMemGetInfo here).
 //
 // hipMemGetInfo (ROCclr's PAL backend, Device::globalFreeMemory) is the card's size minus this process's own
@@ -138,7 +138,7 @@ bool device_summary(int ordinal, std::string& name, std::string& detail) {
 #include <cstdlib>
 #include <mutex>
 
-namespace strata::hip_compat {
+namespace selenode::kernel::hip_compat {
 namespace {
 IDXGIAdapter3* budget_adapter(int device) {
     constexpr int kMaxDevices = 16;
@@ -192,7 +192,7 @@ hipError_t mem_get_info(size_t* free_bytes, size_t* total_bytes) {
     if (free_bytes == nullptr || total_bytes == nullptr) return hipMemGetInfo(free_bytes, total_bytes);
     const hipError_t e = first_mem_get_info(free_bytes, total_bytes);
     static const bool off = [] {
-        const char* v = std::getenv("STRATA_WDDM_BUDGET");
+        const char* v = std::getenv("SNK_WDDM_BUDGET");
         return v != nullptr && std::atoi(v) == 0;
     }();
     if (e != hipSuccess || off || free_bytes == nullptr || total_bytes == nullptr) return e;
@@ -210,19 +210,19 @@ hipError_t mem_get_info(size_t* free_bytes, size_t* total_bytes) {
     static std::atomic<bool> said{false};
     if (!said.exchange(true)) {
         std::fprintf(stderr, "strata: Windows budgets %llu of this card's %llu MiB for this process; free VRAM is "
-                             "counted within that (STRATA_WDDM_BUDGET=0: off)\n",
+                             "counted within that (SNK_WDDM_BUDGET=0: off)\n",
                      (unsigned long long) (local.Budget >> 20), (unsigned long long) (*total_bytes >> 20));
     }
     *free_bytes = *free_bytes > withheld ? *free_bytes - withheld : 0;
     return e;
 }
-}  // namespace strata::hip_compat
+}  // namespace selenode::kernel::hip_compat
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 std::string gpu_arch_problem(int ordinal) {
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
     int count = 0;
     if (cudaGetDeviceCount(&count) != cudaSuccess || ordinal < 0 || ordinal >= count) {
         cudaGetLastError();
@@ -241,8 +241,8 @@ std::string gpu_arch_problem(int ordinal) {
 }
 
 std::string device_code_error() {
-#if defined(STRATA_USE_HIP) || defined(STRATA_HIP_GFX906) || defined(STRATA_GPU_METAL)
-    return "";   // gpu_arch_problem() checks the HIP architectures against STRATA_HIP_ARCHS, before this point
+#if defined(SNK_USE_HIP) || defined(SNK_HIP_GFX906) || defined(SNK_GPU_METAL)
+    return "";   // gpu_arch_problem() checks the HIP architectures against SNK_HIP_ARCHS, before this point
 #else
     // every .cu of the engine is compiled for the same CMAKE_CUDA_ARCHITECTURES, so this kernel stands for all
     cudaFuncAttributes a{};
@@ -257,8 +257,8 @@ DeviceInfo device_info(int ordinal) {
     int count = 0;
     check(cudaGetDeviceCount(&count), "cudaGetDeviceCount");
     if (count == 0) {
-#if defined(STRATA_USE_HIP)
-        throw CudaError(std::string("no HIP device is present; this engine was compiled for ") + STRATA_HIP_ARCHS, -1);
+#if defined(SNK_USE_HIP)
+        throw CudaError(std::string("no HIP device is present; this engine was compiled for ") + SNK_HIP_ARCHS, -1);
 #else
         throw CudaError("no CUDA device is present; Strata needs an NVIDIA GPU (RTX 20 series or newer)", -1);
 #endif
@@ -292,8 +292,8 @@ DeviceInfo device_info(int ordinal) {
     // supported arch is enforced by CMake; RUNNING on an older card is caught here, because a binary can be carried
     // to a machine with an older card and would otherwise silently take whatever path the driver chose.  The HIP
     // backend checks the card against the architectures the binary was compiled for (and wave32).
-#if defined(STRATA_HIP_GFX906)
-    // AMD gfx906 (the STRATA_HIP_GFX906 compat build, not STRATA_USE_HIP): the build targets one gfx arch
+#if defined(SNK_HIP_GFX906)
+    // AMD gfx906 (the SNK_HIP_GFX906 compat build, not SNK_USE_HIP): the build targets one gfx arch
     // (CMAKE_HIP_ARCHITECTURES, wave64); a card of another arch fails at the first kernel launch with
     // hipErrorInvalidDeviceFunction.  gcnArchName says which it is.
     {
@@ -302,13 +302,13 @@ DeviceInfo device_info(int ordinal) {
         d.arch = arch;
     }
     if (p.gcnArchName[0] != 0) d.name += std::string(" (") + p.gcnArchName + ")";
-#elif defined(STRATA_USE_HIP)
+#elif defined(SNK_USE_HIP)
     d.arch = base_arch(p.gcnArchName);
     if (const std::string why = arch_problem(p, ordinal); !why.empty()) throw CudaError(why, -1);
 #else
-    // #236: the experimental build (-DSTRATA_EXPERIMENTAL_SM60=ON: Pascal sm_60, Volta sm_70) runs on the cards it
+    // #236: the experimental build (-DSNK_EXPERIMENTAL_SM60=ON: Pascal sm_60, Volta sm_70) runs on the cards it
     // was built for - refusing them below 7.5 there made the flag useless; the release engine keeps 7.5
-#if defined(STRATA_EXPERIMENTAL_SM60)
+#if defined(SNK_EXPERIMENTAL_SM60)
     constexpr int kMinCc = 60;
     const char* const kNeed = "6.0 or newer (this is the experimental Pascal / Volta build)";
 #else
@@ -331,9 +331,9 @@ DeviceArena::DeviceArena(uint64_t bytes, int ordinal, bool poison)
     // One allocation for the whole region.  cudaMalloc of a large block is the thing that can fail late, so it
     // happens once, here, before anything depends on it.
     check(cudaMalloc(&base_, (size_t) bytes), "cudaMalloc");
-#if defined(STRATA_GPU_METAL)   // unified memory: the CPU writes the pattern through the allocation's CPU view
+#if defined(SNK_GPU_METAL)   // unified memory: the CPU writes the pattern through the allocation's CPU view
     if (poison_) {
-        uint32_t* h = (uint32_t*) strata::gpu::host_view(base_);
+        uint32_t* h = (uint32_t*) selenode::kernel::gpu::host_view(base_);
         for (uint64_t i = 0; i < bytes / sizeof(float); ++i) h[i] = 0x7fc00000u;
     }
 #else
@@ -377,4 +377,4 @@ void* DeviceArena::alloc(uint64_t bytes, uint64_t align) {
     return (char*) base_ + start;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

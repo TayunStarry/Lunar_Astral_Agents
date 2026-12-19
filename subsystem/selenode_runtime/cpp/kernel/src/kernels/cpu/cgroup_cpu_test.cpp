@@ -9,7 +9,7 @@
 #include <fstream>
 #include <string>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -29,7 +29,7 @@ static void put(const fs::path& file, const std::string& text) {
 }
 
 int main() {
-    const fs::path root = fs::temp_directory_path() / ("strata_cgroup_cpu_test_" + std::to_string((long long) std::time(nullptr)));
+    const fs::path root = fs::temp_directory_path() / ("snk_cgroup_cpu_test_" + std::to_string((long long) std::time(nullptr)));
     fs::remove_all(root);
     const std::string r = root.string();
 

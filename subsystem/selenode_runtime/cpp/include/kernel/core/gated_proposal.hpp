@@ -10,10 +10,10 @@
 #include <cstdint>
 #include <cstring>
 
-namespace strata::core::gated {
+namespace selenode::kernel::core::gated {
 constexpr int kRows = 8;
-constexpr int kEntries = strata::core::kSpecQEntries;
-constexpr int kStride = strata::core::kSpecQStride;
+constexpr int kEntries = selenode::kernel::core::kSpecQEntries;
+constexpr int kStride = selenode::kernel::core::kSpecQStride;
 struct RootChoice {
     bool eligible = false;
     int rescue_id = -1;
@@ -125,4 +125,4 @@ inline bool make_packet(Packet& out, const int32_t* raw_q, const int32_t* drafts
     out.n_q = n_generated;
     return true;
 }
-}  // namespace strata::core::gated
+}  // namespace selenode::kernel::core::gated

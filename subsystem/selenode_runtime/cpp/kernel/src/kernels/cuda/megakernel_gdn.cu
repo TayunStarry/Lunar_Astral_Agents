@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Niko1221 and the Strata contributors
 // SPDX-License-Identifier: MIT
 //
-// src/kernels/cuda/megakernel_gdn.cu - Per-layer persistent GDN dense chain for RDNA3/4 (STRATA_MEGAKERNEL=1).
+// src/kernels/cuda/megakernel_gdn.cu - Per-layer persistent GDN dense chain for RDNA3/4 (SNK_MEGAKERNEL=1).
 // Ported from MIT Strata-rdna3 (nicejunjie/Strata-rdna3) with CU-count-safe persistent grid sizing (12..96 CUs)
 // and WDDM-safe 150 ms wall_clock64() spin guards (rdna3_wddm_guard.hpp).
 #include "kernel/kernels/megakernel.hpp"
@@ -14,7 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 #ifndef MK_TH
@@ -40,7 +40,7 @@ struct Q80Block {
 static_assert(sizeof(Q81Block) == 36 && sizeof(Q80Block) == 34);
 
 __device__ __forceinline__ float warp_sum(float x) {
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 #define MK_DPP(val, c) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(val), c, 0xf, 0xf, false))
     x += MK_DPP(x, 0x161);
     x += MK_DPP(x, 0x162);
@@ -56,7 +56,7 @@ __device__ __forceinline__ float warp_sum(float x) {
 #endif
 }
 __device__ __forceinline__ float warp_max(float x) {
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 #define MK_DPP(val, c) __int_as_float(__builtin_amdgcn_update_dpp(0, __float_as_int(val), c, 0xf, 0xf, false))
     x = fmaxf(x, MK_DPP(x, 0x161));
     x = fmaxf(x, MK_DPP(x, 0x162));
@@ -154,7 +154,7 @@ __device__ __forceinline__ void gemv_q80_body(const Q80Block* __restrict__ w, co
             for (int j = 0; j < NCOLS; ++j) {
                 int sumi = 0;
 #pragma unroll
-                for (int i = 0; i < 2; ++i) sumi = STRATA_DP4A(wv.v[i], u[j][i], sumi);
+                for (int i = 0; i < 2; ++i) sumi = SNK_DP4A(wv.v[i], u[j][i], sumi);
                 tmp[j][g] += wv.d0 * d1[j] * float(sumi);
             }
         }
@@ -348,7 +348,7 @@ struct StepShared {
     }
 }
 
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
 
 __device__ __forceinline__ bool wave0() { return threadIdx.x < WARP; }
 __device__ __forceinline__ unsigned one0() { return threadIdx.x == 0 ? 1u : 0u; }
@@ -535,7 +535,7 @@ void launch(const MkGdnArgs& a, cudaStream_t s) {
     else launch_m<NCOLS, false>(a, s);
 }
 
-#endif  // __HIP_PLATFORM_AMD__ && !STRATA_HIP_GFX906
+#endif  // __HIP_PLATFORM_AMD__ && !SNK_HIP_GFX906
 
 template <int NCOLS>
 __global__ void __launch_bounds__(256) q80_mapped_kernel(const Q80Block* w, MkMat m, const Q81Block* x, float* y,
@@ -571,7 +571,7 @@ unsigned* mk_counters_alloc() {
 }
 
 int mk_gdn_grid(int n_tok) {
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
     int dev = 0;
     cudaGetDevice(&dev);
     const int d = (dev >= 0 && dev < 64) ? dev : 0;
@@ -583,7 +583,7 @@ int mk_gdn_grid(int n_tok) {
 }
 
 void mk_gdn_dense(const MkGdnArgs& a, int n_tok, void* stream) {
-#if defined(__HIP_PLATFORM_AMD__) && !defined(STRATA_HIP_GFX906)
+#if defined(__HIP_PLATFORM_AMD__) && !defined(SNK_HIP_GFX906)
     if (n_tok < 1 || n_tok > 8 || a.counters == nullptr) {
         std::fprintf(stderr, "mk_gdn_dense: invalid arguments\n");
         std::exit(1);
@@ -611,4 +611,4 @@ void mk_gdn_dense(const MkGdnArgs& a, int n_tok, void* stream) {
 #endif
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

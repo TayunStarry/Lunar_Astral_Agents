@@ -23,7 +23,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::kernels::cpu {
+namespace selenode::kernel::kernels::cpu {
 
 struct HadamardSpec {
     int block = 0;                                  ///< 0: no Hadamard-folded experts
@@ -48,4 +48,4 @@ const float* hadamard_signs(int width);
 /// `n` must be a multiple of `block`.
 void hadamard_rotate(float* x, int n, int block, const float* signs);
 
-}  // namespace strata::kernels::cpu
+}  // namespace selenode::kernel::kernels::cpu

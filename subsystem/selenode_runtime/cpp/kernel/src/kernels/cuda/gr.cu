@@ -35,7 +35,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int THREADS = 256;
@@ -465,7 +465,7 @@ void gr_read(const float* R, const float* w_norm, const uint16_t* w_down, const 
 
 static bool no_multi_gr() {
     static const bool off = [] {
-        const char* v = std::getenv("STRATA_NO_MULTI_GR");
+        const char* v = std::getenv("SNK_NO_MULTI_GR");
         return v != nullptr && v[0] != '\0' && v[0] != '0';
     }();
     return off;
@@ -549,4 +549,4 @@ void gr_write_multi(const float* R, const float* block_out, const float* inject,
     }
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

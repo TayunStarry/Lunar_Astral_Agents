@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 struct KvGrowStart {
     bool on = false;          ///< the K/V grows before a request that needs more cells (the pools are elastic)
@@ -36,4 +36,4 @@ inline int64_t kv_grow_target(int64_t cells, int64_t step, int64_t max_context) 
     return std::min<int64_t>(max_context, (cells + step - 1) / step * step);
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

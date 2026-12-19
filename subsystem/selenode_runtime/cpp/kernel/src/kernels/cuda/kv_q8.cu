@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 void check(const char* what) {
@@ -28,7 +28,7 @@ void validate(const QsaShapes& s, const char* what) {
 }
 
 // One block = one 64-value group of one KV head of K (blockIdx.z = 0) or V (1); 64 threads, one value each.
-// MULTI (S26 STRATA_LFUSE): blockIdx.z = 2 * token + (K / V); token j reads step + j * step_stride and its rows at
+// MULTI (S26 SNK_LFUSE): blockIdx.z = 2 * token + (K / V); token j reads step + j * step_stride and its rows at
 // kcur / vcur + j * cur_stride - every token's code is the single launch's
 template <bool MULTI = false>
 __global__ void kv_append_q8_kernel(int8_t* __restrict__ k_q, int8_t* __restrict__ v_q,
@@ -36,7 +36,7 @@ __global__ void kv_append_q8_kernel(int8_t* __restrict__ k_q, int8_t* __restrict
                                     const int32_t* __restrict__ table, const int32_t* __restrict__ step,
                                     const float* __restrict__ kcur, const float* __restrict__ vcur, int kv_heads,
                                     int head_dim, int page_size, KvHostPools host, int step_stride = 0,
-                                    int cur_stride = 0 STRATA_KVF8_PARAM(fp8)) {
+                                    int cur_stride = 0 SNK_KVF8_PARAM(fp8)) {
     if constexpr (MULTI) {
         const int j = blockIdx.z >> 1;
         step += (size_t) j * step_stride; kcur += (size_t) j * cur_stride; vcur += (size_t) j * cur_stride;
@@ -53,10 +53,10 @@ __global__ void kv_append_q8_kernel(int8_t* __restrict__ k_q, int8_t* __restrict
     if ((t & 31) == 0) warp_max[t >> 5] = a;
     __syncthreads();
     const float amax = fmaxf(warp_max[0], warp_max[1]);
-    const uint16_t sbits = f16_from_f32(amax / (STRATA_KVF8_IS(fp8) ? kKvFp8Max : 127.0f));
+    const uint16_t sbits = f16_from_f32(amax / (SNK_KVF8_IS(fp8) ? kKvFp8Max : 127.0f));
     const float sf = f32_from_f16(sbits);                          // quantize against the STORED scale
     int q = 0;
-    if (STRATA_KVF8_IS(fp8)) {   // --kv fp8: E4M3 bytes in the int8 layout (kv_fp8.hpp)
+    if (SNK_KVF8_IS(fp8)) {   // --kv fp8: E4M3 bytes in the int8 layout (kv_fp8.hpp)
         if (sf > 0.0f) q = (int) (int8_t) kv_fp8_from_f32(x / sf);
     } else if (sf > 0.0f) {
         q = __float2int_rn(x / sf);
@@ -83,7 +83,7 @@ __global__ void kv_gather_q8_kernel(const int8_t* __restrict__ k_q, const int8_t
                                     const int32_t* __restrict__ table, const int32_t* __restrict__ ids,
                                     const int32_t* __restrict__ step, int kv_heads, int head_dim, int page_size,
                                     uint16_t* __restrict__ k_scratch, uint16_t* __restrict__ v_scratch
-                                    STRATA_KVF8_PARAM(fp8)) {
+                                    SNK_KVF8_PARAM(fp8)) {
     const long long n_ids = (long long) __ldg(step + kStepWidth);
     const int per = head_dim / 4;
     const long long total = n_ids * kv_heads * per;
@@ -102,7 +102,7 @@ __global__ void kv_gather_q8_kernel(const int8_t* __restrict__ k_q, const int8_t
     const char4 kc = reinterpret_cast<const char4*>(k_q + row * head_dim)[q4];
     const char4 vc = reinterpret_cast<const char4*>(v_q + row * head_dim)[q4];
     ushort4 ko, vo;
-    if (STRATA_KVF8_IS(fp8)) {   // --kv fp8: E4M3 bytes (kv_fp8.hpp)
+    if (SNK_KVF8_IS(fp8)) {   // --kv fp8: E4M3 bytes (kv_fp8.hpp)
         ko.x = f16_from_f32(kv_fp8_to_f32((uint8_t) kc.x) * ks); ko.y = f16_from_f32(kv_fp8_to_f32((uint8_t) kc.y) * ks);
         ko.z = f16_from_f32(kv_fp8_to_f32((uint8_t) kc.z) * ks); ko.w = f16_from_f32(kv_fp8_to_f32((uint8_t) kc.w) * ks);
         vo.x = f16_from_f32(kv_fp8_to_f32((uint8_t) vc.x) * vs); vo.y = f16_from_f32(kv_fp8_to_f32((uint8_t) vc.y) * vs);
@@ -118,12 +118,12 @@ __global__ void kv_gather_q8_kernel(const int8_t* __restrict__ k_q, const int8_t
     reinterpret_cast<ushort4*>(v_scratch)[dst] = vo;
 }
 
-#if defined(STRATA_EXPERIMENTAL_SM60)
+#if defined(SNK_EXPERIMENTAL_SM60)
 // One thread = 8 consecutive values of one cell and head: an 8-byte `uint2` load of codes and a 16-byte `uint4`
 // store of the dequantized fp16.  The 8 values share one 64-value group, so one scale is loaded per thread and
 // the arithmetic stays `(float) code * scale -> f16_from_f32`, i.e. bitwise the same as the previous 4-wide
 // version (whose char4 loads became these uint2 loads).  `load8_q8` in qsa_decode_attn.cu reads 8 int8 the
-// same way; this is the gather's other half.  Only in the experimental build (-DSTRATA_EXPERIMENTAL_SM60=ON):
+// same way; this is the gather's other half.  Only in the experimental build (-DSNK_EXPERIMENTAL_SM60=ON):
 // the ready-made engine keeps exactly the 4-wide kernel above, so its gather is bit for bit the release engine's.
 __device__ __forceinline__ uint32_t q8_pair_to_f16x2(const int8_t* c, float s) {
     return (uint32_t) f16_from_f32((float) c[0] * s) | ((uint32_t) f16_from_f32((float) c[1] * s) << 16);
@@ -163,12 +163,12 @@ __global__ void kv_gather_q8_wide_kernel(const int8_t* __restrict__ k_q, const i
     reinterpret_cast<uint4*>(v_scratch)[dst] = vo;
 }
 
-// The current device is below sm_75 (per device: a layer split can mix cards); STRATA_Q8_GATHER_WIDE=0 turns the
+// The current device is below sm_75 (per device: a layer split can mix cards); SNK_Q8_GATHER_WIDE=0 turns the
 // 8-wide gather off (A/B).  The wide kernel is bitwise identical, so this only decides speed.  Mirrors
 // qsa_decode_attn.cu's pre75_attn.
 bool pre75_q8_gather() {
     static const bool off = [] {
-        const char* e = std::getenv("STRATA_Q8_GATHER_WIDE");
+        const char* e = std::getenv("SNK_Q8_GATHER_WIDE");
         return e != nullptr && e[0] == '0';
     }();
     static int cc[64] = {};
@@ -186,7 +186,7 @@ bool pre75_q8_gather() {
     }
     return cc[dev] < 75;
 }
-#endif  // STRATA_EXPERIMENTAL_SM60
+#endif  // SNK_EXPERIMENTAL_SM60
 
 }  // namespace
 
@@ -197,7 +197,7 @@ void kv_append_q8_step(int8_t* k_q, int8_t* v_q, uint16_t* k_scale, uint16_t* v_
     const dim3 grid((unsigned) s.n_head_kv, (unsigned) (s.head_dim / KV_Q8_GROUP), 2);
     kv_append_q8_kernel<<<grid, KV_Q8_GROUP, 0, (cudaStream_t) stream>>>(
         k_q, v_q, k_scale, v_scale, page_table, step, kcur, vcur, (int) s.n_head_kv, (int) s.head_dim,
-        (int) s.page_size, host ? *host : KvHostPools{} STRATA_KVF8_ARG3);
+        (int) s.page_size, host ? *host : KvHostPools{} SNK_KVF8_ARG3);
     check("kv_append_q8 launch");
 }
 
@@ -209,7 +209,7 @@ void kv_append_q8_steps(int8_t* k_q, int8_t* v_q, uint16_t* k_scale, uint16_t* v
     const dim3 grid((unsigned) s.n_head_kv, (unsigned) (s.head_dim / KV_Q8_GROUP), (unsigned) (2 * n_tok));
     kv_append_q8_kernel<true><<<grid, KV_Q8_GROUP, 0, (cudaStream_t) stream>>>(
         k_q, v_q, k_scale, v_scale, page_table, step, kcur, vcur, (int) s.n_head_kv, (int) s.head_dim,
-        (int) s.page_size, host ? *host : KvHostPools{}, step_stride, cur_stride STRATA_KVF8_ARG);
+        (int) s.page_size, host ? *host : KvHostPools{}, step_stride, cur_stride SNK_KVF8_ARG);
     check("kv_append_q8 (steps) launch");
 }
 
@@ -218,7 +218,7 @@ void kv_gather_q8_step(const int8_t* k_q, const int8_t* v_q, const uint16_t* k_s
                        const QsaShapes& s, uint16_t* k_scratch, uint16_t* v_scratch, void* stream) {
     validate(s, "kv_gather_q8");
     if (max_ids <= 0) return;
-#if defined(STRATA_EXPERIMENTAL_SM60)
+#if defined(SNK_EXPERIMENTAL_SM60)
     if (pre75_q8_gather() && !kv_fp8_enabled()) {
         const long long total = max_ids * s.n_head_kv * (s.head_dim / 8);
         const unsigned blocks = (unsigned) ((total + 255) / 256);
@@ -233,8 +233,8 @@ void kv_gather_q8_step(const int8_t* k_q, const int8_t* v_q, const uint16_t* k_s
     const unsigned blocks = (unsigned) ((total + 255) / 256);
     kv_gather_q8_kernel<<<blocks, 256, 0, (cudaStream_t) stream>>>(
         k_q, v_q, k_scale, v_scale, page_table, ids, step, (int) s.n_head_kv, (int) s.head_dim, (int) s.page_size,
-        k_scratch, v_scratch STRATA_KVF8_ARG);
+        k_scratch, v_scratch SNK_KVF8_ARG);
     check("kv_gather_q8 launch");
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

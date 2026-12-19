@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 // Native protocol: logit_bias=id:value,id:value. -100 is a hard exclusion, not a finite penalty.
 inline bool parse_logit_bias(const std::string& text, int vocab, std::vector<float>& out, std::string& error) {
     out.clear();
@@ -36,4 +36,4 @@ inline bool parse_logit_bias(const std::string& text, int vocab, std::vector<flo
     out = std::move(bias);
     return true;
 }
-} // namespace strata::core
+} // namespace selenode::kernel::core

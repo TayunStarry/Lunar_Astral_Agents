@@ -1,4 +1,4 @@
-// #6075: two savers of the background checkpoint copy (STRATA_CKPT_ASYNC=1) on two threads, as a layer split's stages
+// #6075: two savers of the background checkpoint copy (SNK_CKPT_ASYNC=1) on two threads, as a layer split's stages
 // save their parts, forced into the order that broke the split: saver B passes its join, saver A takes the staging
 // buffer and starts its copy, then B refills or resizes the buffer (and its pinned twin and stream) before A's copy
 // has read it.  Each checkpoint must hold its own session's bytes, and every copy must succeed.
@@ -7,7 +7,7 @@
 // and stream: "invalid resource handle"), and, with two cards, the same size on card 0 and card 1 (B frees A's buffer
 // on A's card).  The order is forced through conversation_checkpoint_test_hook; a saver that is held back by the fix
 // (it cannot pass while the other owns the buffer) makes the hook's wait time out after 1.5 s, and the test goes on.
-// Without STRATA_CKPT_ASYNC=1, or without a card, the test is skipped (77).
+// Without SNK_CKPT_ASYNC=1, or without a card, the test is skipped (77).
 #include "kernel/core/conversation_snapshot.hpp"
 #include "conversation_copy.hpp"
 #include <cuda_runtime.h>
@@ -22,7 +22,7 @@
 #include <thread>
 #include <vector>
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 
 namespace {
 int checks = 0, failures = 0;
@@ -122,8 +122,8 @@ void race(const ModelGeometry& g, const char* name, int dev_a, int64_t rows_a, i
 int main() {
     int devices = 0;
     if (cudaGetDeviceCount(&devices) != cudaSuccess || devices == 0) { std::puts("SKIP: no card"); return 77; }
-    const char* on = std::getenv("STRATA_CKPT_ASYNC");
-    if (on == nullptr || on[0] != '1') { std::puts("SKIP: STRATA_CKPT_ASYNC=1 not set"); return 77; }
+    const char* on = std::getenv("SNK_CKPT_ASYNC");
+    if (on == nullptr || on[0] != '1') { std::puts("SKIP: SNK_CKPT_ASYNC=1 not set"); return 77; }
     ModelGeometry g;
     g.n_layers = 4; g.n_expert = 256;
     g.ssm_state_size = 64; g.ssm_v_heads = 64; g.ssm_conv_channels = 8;   // a GDN row just over 1 MiB: the background path

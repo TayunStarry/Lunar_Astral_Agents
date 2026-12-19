@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 /// Layers per prompt path for one class of chunk (long = at or above the long-prompt floor, short = below it).  The four counts add up to the layer count.
 struct OwnOnlySplit {
@@ -27,7 +27,7 @@ inline void own_only_count_layer(OwnOnlySplit& big, OwnOnlySplit& small, bool fo
 }
 
 /// --peer-device and the prompt walk's fused experts: whether the flag keeps every layer off the fused kernels (the walk's `no_peer`, prefill.cpp, and the start-up
-/// line's `peer_off`).  `peer_flag`: --peer-device is on (core::peer_portable).  `own_only`: this engine was built without MMQ (STRATA_PF_OWN_ONLY).  With MMQ the
+/// line's `peer_off`).  `peer_flag`: --peer-device is on (core::peer_portable).  `own_only`: this engine was built without MMQ (SNK_PF_OWN_ONLY).  With MMQ the
 /// peer can take a share of the prompt path, which runs on MMQ only, so the flag keeps MMQ whether or not the share was taken.  Without MMQ the share is declined
 /// by design (Prefill::set_peer), so the walk keeps the kernels it picks without the flag; they run in MMQ's buffer layout, which fused_ring() keeps for a peer
 /// session (the layout the small-card path's kPfFusedKernelsOnly runs the fused kernels in, pf_fused_override.hpp).
@@ -69,11 +69,11 @@ inline std::string own_only_line(int64_t layers, int64_t floor_tokens, const Own
 }
 
 /// The other start-up line that names the floor (prefill.cpp default_stream_floor(), when the pack's own floor differs from the default 1,024: the plain pack, the trellis packs).
-/// STRATA_PF_PLAIN_FLOOR changes only the plain pack's floor (plain_floor_rule.hpp), so only that pack's line names it.
+/// SNK_PF_PLAIN_FLOOR changes only the plain pack's floor (plain_floor_rule.hpp), so only that pack's line names it.
 inline std::string stream_floor_pieces_line(int64_t floor_tokens, bool plain_pack) {
     return "prefill: prompt pieces of " + std::to_string(floor_tokens) +
            " tokens or more read on the fused kernels, as long prompts do. " +
-           (plain_pack ? "STRATA_PF_PLAIN_FLOOR=0 keeps the earlier rule; " : "") + "STRATA_PREFILL_STREAM_MIN=N sets the number by hand.";
+           (plain_pack ? "SNK_PF_PLAIN_FLOOR=0 keeps the earlier rule; " : "") + "SNK_PREFILL_STREAM_MIN=N sets the number by hand.";
 }
 
 /// When the line is printed.  The counts are known when the prompt plan is made (early in the start, before the expert cache), but the floor is not: the CPU share's limit
@@ -110,4 +110,4 @@ private:
     bool pieces_wanted_ = false, pieces_printed_ = false, plain_pack_ = false;
 };
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

@@ -18,14 +18,14 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct BitplaneHeadHandle;
 
 /// True when the current CUDA device supports the exact bit-plane LM head (sm_80+, non-HIP).
 bool vhead_bitplane_supported();
 
-/// True when STRATA_VHEAD_BITPLANE is enabled (default ON on sm_80+ when supported; =0 disables).
+/// True when SNK_VHEAD_BITPLANE is enabled (default ON on sm_80+ when supported; =0 disables).
 bool vhead_bitplane_enabled();
 
 /// Build a lossless bit-plane view from a device Q8_0 (ggml_type == 8) or Q6_K (ggml_type == 14) output.weight
@@ -47,4 +47,4 @@ size_t vhead_bitplane_bytes(const BitplaneHeadHandle* h);
 bool vhead_bitplane_argmax(BitplaneHeadHandle* h, const void* x_q8_1, int T, int32_t* out_tokens, void* stream,
                            uint32_t* out_nonfinite = nullptr, int nonfinite_stride = 0);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

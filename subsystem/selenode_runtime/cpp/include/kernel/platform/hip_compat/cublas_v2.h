@@ -1,6 +1,6 @@
-// cublas_v2.h for a STRATA_ENABLE_HIP build: the cuBLAS names src/prefill/gemm.cu uses, on hipBLAS.
+// cublas_v2.h for a SNK_ENABLE_HIP build: the cuBLAS names src/prefill/gemm.cu uses, on hipBLAS.
 #pragma once
-#include "strata_hip.h"
+#include "snk_hip.h"
 #ifndef HIPBLAS_V2
 #define HIPBLAS_V2
 #endif

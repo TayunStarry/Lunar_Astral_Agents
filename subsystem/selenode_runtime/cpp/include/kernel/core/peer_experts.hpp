@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// multi-GPU: set once at startup when a peer device is configured (--peer-device N).  The mapped host buffers
 /// the peer card writes into are then allocated with cudaHostAllocPortable; without a peer the flag stays off.
@@ -35,7 +35,7 @@ void set_peer_portable(bool on);
 bool peer_portable();
 
 /// the entries one layer of a window can route (a window's rows x top-10): every array of the autonomous plan holds all of them
-inline constexpr int kPeerPlanCap = strata::kernels::kWindowMaxT * 10;
+inline constexpr int kPeerPlanCap = selenode::kernel::kernels::kWindowMaxT * 10;
 struct PeerPlanDevice {
     unsigned long long ptr[kPeerPlanCap];
     int32_t start[kPeerPlanCap + 1];
@@ -74,7 +74,7 @@ public:
 
     /// Starts the peer's share of one layer: the entries i with kind[i] == 2 (x: n_tok rows of n_embd floats).
     /// multi-GPU: with `out` (pinned, portable host rows) the peer writes its rows straight into
-    /// out[entry] with a scatter kernel (no D2H copy + host memcpy in finish); STRATA_PEER_DIRECT=0: the old way.
+    /// out[entry] with a scatter kernel (no D2H copy + host memcpy in finish); SNK_PEER_DIRECT=0: the old way.
     bool launch(int64_t layer, const float* x, const int32_t* ids, int64_t n_tok, int64_t k, const int32_t* kind,
                 std::string& err, float* out = nullptr, uint32_t want_flag = 0);
     /// Waits for the launched share and writes its rows into `out` (row i = entry i, n_embd floats).
@@ -85,7 +85,7 @@ public:
     /// swapped-in expert becomes resident at `apply_pending`.  Call only between verify windows.
     bool adapt(const float* usage, const int32_t* res0, int max_swaps, std::string& err);
     void apply_pending(bool wait);
-    /// STRATA_ADAPT_OVERLAP=1 with a peer: adapt() then issues its copies in layer order and raises `*landed` to each
+    /// SNK_ADAPT_OVERLAP=1 with a peer: adapt() then issues its copies in layer order and raises `*landed` to each
     /// layer as that layer's copies land (host functions on the refill stream), marking `(*has)[layer]` and `*last`
     /// first; the verify window holds such a layer's plan back until then (AdaptGate).  Call once after open().
     /// `copy_signal`: the landing is told by a stream-ordered D2H copy of the layer number into a pinned int instead
@@ -101,7 +101,7 @@ public:
     int64_t resident() const { return resident_; }
     /// the last launch writes its rows into the host rows itself (the caller must not touch them)
     bool launched_direct() const { return launched_direct_; }
-    /// whether a launch given host rows writes them itself (STRATA_PEER_DIRECT, default on): then the caller need not
+    /// whether a launch given host rows writes them itself (SNK_PEER_DIRECT, default on): then the caller need not
     /// zero a peer row at all, whether the launch has happened yet or not
     static bool direct_mode();
     void set_target_flag(volatile uint32_t* h_flag);
@@ -169,4 +169,4 @@ private:
     void upload_device_table();           ///< res_ -> d_res_peer_ on refill_, then res_ev_
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

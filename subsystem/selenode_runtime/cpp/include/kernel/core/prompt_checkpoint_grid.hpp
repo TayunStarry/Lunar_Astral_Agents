@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <limits>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The periodic checkpoints sit on the grid `anchor + k * every` (k = 1, 2, ...), `anchor` = where the request resumed
 /// (its reused prefix).  A checkpoint can only be taken at a chunk end, so it is taken at the first chunk end at or past
@@ -22,4 +22,4 @@ inline int64_t next_periodic_checkpoint(int64_t anchor, int64_t done, int64_t ev
     return anchor + k * every;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

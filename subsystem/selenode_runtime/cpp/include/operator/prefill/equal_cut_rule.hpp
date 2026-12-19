@@ -30,14 +30,14 @@
 //
 // The rule applies where a segment's chunk is chosen (generate.cpp: the serve lend and generate's prompt) and only on
 // one GPU: a layer split keeps today's cut (prefill.cpp pipeline_chunk: evening out a short tail added a full pass
-// over the experts there, two RTX 4090: 25 % slower).  STRATA_PREFILL_EQUAL=0 keeps today's cut everywhere;
-// STRATA_PREFILL_EQUAL=1 on a layer split keeps the older opt-in rule (#693, `opt_in_chunk`).
+// over the experts there, two RTX 4090: 25 % slower).  SNK_PREFILL_EQUAL=0 keeps today's cut everywhere;
+// SNK_PREFILL_EQUAL=1 on a layer split keeps the older opt-in rule (#693, `opt_in_chunk`).
 #pragma once
 
 #include <cstdint>
 #include <limits>
 
-namespace strata::prefill::equal_cut {
+namespace selenode::kernel::prefill::equal_cut {
 
 /// Which cut a segment gets.
 enum class Cut {
@@ -46,7 +46,7 @@ enum class Cut {
     equal,    // n = ceil(tokens / chunk) chunks of equal size, every one of them at or above the floor
 };
 
-/// `env`: STRATA_PREFILL_EQUAL as set (nullptr: unset); `one_gpu`: the segment is read by one GPU (no layer split, no peer
+/// `env`: SNK_PREFILL_EQUAL as set (nullptr: unset); `one_gpu`: the segment is read by one GPU (no layer split, no peer
 /// card, no --batch above one slot, no head alias).  "0" keeps today's cut; one GPU otherwise gets the equal cut; a
 /// layer split gets the older opt-in rule only when it is asked for with "1".
 constexpr Cut pick(const char* env, bool one_gpu) {
@@ -144,4 +144,4 @@ constexpr bool loan_ok(int64_t equal_slots, int64_t today_slots) {
     return equal_slots > 0 && today_slots > 0 && equal_slots <= today_slots;
 }
 
-}  // namespace strata::prefill::equal_cut
+}  // namespace selenode::kernel::prefill::equal_cut

@@ -1,4 +1,4 @@
-// include/strata/core/expert_nibble.hpp - STRATA_EXPERT_NIBBLE=1 (opt-in, default off): the gate/up experts of
+// include/strata/core/expert_nibble.hpp - SNK_EXPERT_NIBBLE=1 (opt-in, default off): the gate/up experts of
 // IQ2_S / IQ3_XXS / IQ3_S layers kept as 4-bit codes in their VRAM slots, for Pascal GP100 (sm_60).
 //
 // **WHY.**  On a GP100 the decode window's gate/up expert kernels are not held by memory bandwidth: they use a small
@@ -17,7 +17,7 @@
 //
 // **OFF IS TODAY.**  Unset or 0: no layer is converted, `slot_bytes(l)` is `expert_layout().blob_bytes(l)`, nothing is
 // transcoded, sealed or hashed, and none of the new branches is entered.  Only a CUDA build with
-// STRATA_EXPERIMENTAL_SM60 has the kernels (STRATA_EXPERT_NIBBLE_BUILT); every other build refuses the switch at start.
+// SNK_EXPERIMENTAL_SM60 has the kernels (SNK_EXPERT_NIBBLE_BUILT); every other build refuses the switch at start.
 #pragma once
 
 #include "kernel/kernels/cpu/expert_layout.hpp"
@@ -30,20 +30,20 @@
 #include <string>
 #include <vector>
 
-#if defined(STRATA_EXPERIMENTAL_SM60) && !defined(__HIPCC__) && !defined(STRATA_USE_HIP) && !defined(STRATA_HIP_GFX906) && \
-    !defined(STRATA_GPU_METAL)
-#define STRATA_EXPERT_NIBBLE_BUILT 1
+#if defined(SNK_EXPERIMENTAL_SM60) && !defined(__HIPCC__) && !defined(SNK_USE_HIP) && !defined(SNK_HIP_GFX906) && \
+    !defined(SNK_GPU_METAL)
+#define SNK_EXPERT_NIBBLE_BUILT 1
 #else
-#define STRATA_EXPERT_NIBBLE_BUILT 0
+#define SNK_EXPERT_NIBBLE_BUILT 0
 #endif
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
-#define STRATA_NIB_HD __host__ __device__
+#define SNK_NIB_HD __host__ __device__
 #else
-#define STRATA_NIB_HD
+#define SNK_NIB_HD
 #endif
 
-namespace strata::core::nibble {
+namespace selenode::kernel::core::nibble {
 
 // ------------------------------------------------------------------------------------------------ the slot layout
 //
@@ -79,15 +79,15 @@ static_assert(kGuBytes % kSlotAlign == 0, "the down part starts 256-aligned");
 static_assert(kScOff % 16 == 0 && kDOff % 16 == 0, "each region starts 16-aligned");
 
 /// Byte offset of row `row` (0..kRows-1; up rows are kNFf + r) item `k`'s code inside the slot.
-STRATA_NIB_HD constexpr uint64_t code_off(int64_t row, int64_t k) {
+SNK_NIB_HD constexpr uint64_t code_off(int64_t row, int64_t k) {
     return kCodesOff + ((uint64_t) row * kItems + (uint64_t) k) * kItemBytes;
 }
 /// Byte offset of row `row` item `k`'s scale byte.
-STRATA_NIB_HD constexpr uint64_t scale_off(int64_t row, int64_t k) { return kScOff + (uint64_t) row * kItems + (uint64_t) k; }
+SNK_NIB_HD constexpr uint64_t scale_off(int64_t row, int64_t k) { return kScOff + (uint64_t) row * kItems + (uint64_t) k; }
 /// Byte offset of row `row` superblock `s`'s fp16 d (s = k / 8 for item k).
-STRATA_NIB_HD constexpr uint64_t d_off(int64_t row, int64_t s) { return kDOff + ((uint64_t) row * kSuper + (uint64_t) s) * 2; }
+SNK_NIB_HD constexpr uint64_t d_off(int64_t row, int64_t s) { return kDOff + ((uint64_t) row * kSuper + (uint64_t) s) * 2; }
 /// A converted slot's size for a raw blob whose down rows are `down_bytes` long.
-STRATA_NIB_HD constexpr uint64_t slot_bytes_for(uint64_t down_bytes) {
+SNK_NIB_HD constexpr uint64_t slot_bytes_for(uint64_t down_bytes) {
     return (kGuBytes + down_bytes + kSlotAlign - 1) / kSlotAlign * kSlotAlign;
 }
 
@@ -98,9 +98,9 @@ inline constexpr int kIQ3_S = 21;
 inline constexpr int kIQ2_S = 22;
 
 /// Whether `gu_type` is converted (the three formats whose weights take at most 16 values).
-STRATA_NIB_HD constexpr bool fmt_built(int gu_type) { return gu_type == kIQ2_S || gu_type == kIQ3_XXS || gu_type == kIQ3_S; }
+SNK_NIB_HD constexpr bool fmt_built(int gu_type) { return gu_type == kIQ2_S || gu_type == kIQ3_XXS || gu_type == kIQ3_S; }
 /// The GGUF gate/up row bytes of `gu_type` at kNEmbd (a converted layer's raw blob must agree; 0 = not a format here).
-STRATA_NIB_HD constexpr uint64_t raw_gu_row(int gu_type) {
+SNK_NIB_HD constexpr uint64_t raw_gu_row(int gu_type) {
     return gu_type == kIQ2_S ? 820 : gu_type == kIQ3_XXS ? 980 : gu_type == kIQ3_S ? 1100 : 0;
 }
 inline const char* fmt_name(int gu_type) {
@@ -187,7 +187,7 @@ inline void decode_item(int gu_type, const uint32_t q[4], int8_t g[32]) {
 
 // ------------------------------------------------------------------------------------------------ the slot hash
 //
-// STRATA_EXPERT_NIBBLE_RECHECK's fingerprint of a slot: over the slot's first `hashed` bytes (kGuBytes plus the down
+// SNK_EXPERT_NIBBLE_RECHECK's fingerprint of a slot: over the slot's first `hashed` bytes (kGuBytes plus the down
 // rows; the alignment tail is not written and not hashed) as little-endian 32-bit words w_i, the last one
 // zero-extended,  H = sum_i (uint64) (w_i ^ i) * kHashMul  mod 2^64.  A sum, so the device's order of adding does not
 // change it; the index term makes a moved word count.
@@ -211,10 +211,10 @@ inline uint64_t hash_host(const void* p, uint64_t bytes) {
 // ------------------------------------------------------------------------------------------------ the switches
 
 struct Config {
-    bool on = false;                       ///< STRATA_EXPERT_NIBBLE=1
-    bool recheck = false;                  ///< STRATA_EXPERT_NIBBLE_RECHECK=1 (debug: every slot's hash per request)
-    std::vector<int> fmts{ kIQ2_S, kIQ3_XXS, kIQ3_S };   ///< STRATA_EXPERT_NIBBLE_FMTS (default 22,18,21)
-    std::vector<int64_t> skip;             ///< STRATA_EXPERT_NIBBLE_SKIP: layers kept in their GGUF blocks
+    bool on = false;                       ///< SNK_EXPERT_NIBBLE=1
+    bool recheck = false;                  ///< SNK_EXPERT_NIBBLE_RECHECK=1 (debug: every slot's hash per request)
+    std::vector<int> fmts{ kIQ2_S, kIQ3_XXS, kIQ3_S };   ///< SNK_EXPERT_NIBBLE_FMTS (default 22,18,21)
+    std::vector<int64_t> skip;             ///< SNK_EXPERT_NIBBLE_SKIP: layers kept in their GGUF blocks
     std::string error;                     ///< non-empty: a malformed value - the start is refused
 };
 
@@ -239,30 +239,30 @@ inline bool parse_list(const char* s, std::vector<int64_t>& out) {
 inline const Config& config() {
     static const Config c = [] {
         Config r;
-        const char* e = std::getenv("STRATA_EXPERT_NIBBLE");
+        const char* e = std::getenv("SNK_EXPERT_NIBBLE");
         if (e != nullptr && e[0] != '\0' && std::strcmp(e, "0") != 0) {
             if (std::strcmp(e, "1") == 0) r.on = true;
-            else r.error = std::string("STRATA_EXPERT_NIBBLE=") + e + ": expected 0 or 1";
+            else r.error = std::string("SNK_EXPERT_NIBBLE=") + e + ": expected 0 or 1";
         }
-        const char* rc = std::getenv("STRATA_EXPERT_NIBBLE_RECHECK");
+        const char* rc = std::getenv("SNK_EXPERT_NIBBLE_RECHECK");
         r.recheck = rc != nullptr && std::strcmp(rc, "1") == 0;
         std::vector<int64_t> v;
-        if (const char* f = std::getenv("STRATA_EXPERT_NIBBLE_FMTS"); f != nullptr && f[0] != '\0') {
+        if (const char* f = std::getenv("SNK_EXPERT_NIBBLE_FMTS"); f != nullptr && f[0] != '\0') {
             if (!detail::parse_list(f, v)) {
-                if (r.error.empty()) r.error = std::string("STRATA_EXPERT_NIBBLE_FMTS=") + f + ": expected ggml types, e.g. 22,18,21";
+                if (r.error.empty()) r.error = std::string("SNK_EXPERT_NIBBLE_FMTS=") + f + ": expected ggml types, e.g. 22,18,21";
             } else {
                 r.fmts.clear();
                 for (const int64_t t : v) {
                     if (!fmt_built((int) t) && r.error.empty())
-                        r.error = "STRATA_EXPERT_NIBBLE_FMTS: type " + std::to_string(t) +
+                        r.error = "SNK_EXPERT_NIBBLE_FMTS: type " + std::to_string(t) +
                                   " is not converted (22 IQ2_S, 18 IQ3_XXS, 21 IQ3_S)";
                     r.fmts.push_back((int) t);
                 }
             }
         }
-        if (const char* k = std::getenv("STRATA_EXPERT_NIBBLE_SKIP"); k != nullptr && k[0] != '\0') {
+        if (const char* k = std::getenv("SNK_EXPERT_NIBBLE_SKIP"); k != nullptr && k[0] != '\0') {
             if (!detail::parse_list(k, r.skip) && r.error.empty())
-                r.error = std::string("STRATA_EXPERT_NIBBLE_SKIP=") + k + ": expected layer numbers, e.g. 40,44";
+                r.error = std::string("SNK_EXPERT_NIBBLE_SKIP=") + k + ": expected layer numbers, e.g. 40,44";
         }
         return r;
     }();
@@ -279,22 +279,22 @@ inline std::string env_conflicts() {
         const char* v = std::getenv(n);
         return v != nullptr && v[0] != '\0' ? v : nullptr;
     };
-    const char* v = set("STRATA_MMQ_DIRECT");
+    const char* v = set("SNK_MMQ_DIRECT");
     if (v != nullptr && std::atoi(v) != 0)
-        return "STRATA_MMQ_DIRECT (the prompt MMQ would read a converted slot in place as GGUF blocks)";
-    v = set("STRATA_PREFILL_MMQ");
-    if (v != nullptr && std::atoi(v) == 0) return "STRATA_PREFILL_MMQ=0 (the FP16 prompt path reads GGUF blocks)";
-    v = set("STRATA_PF_FUSED");
-    if (v != nullptr && v[0] == '1') return "STRATA_PF_FUSED=1 (the fused prompt kernels read GGUF blocks)";
-    v = set("STRATA_FS_SLOTS");
-    if (v != nullptr && std::atoi(v) > 0) return "STRATA_FS_SLOTS (Foresight swaps GGUF blobs into slots)";
-    v = set("STRATA_EXPERT_V2");
-    if (v != nullptr && v[0] == '1') return "STRATA_EXPERT_V2=1 (the S26 kernels, not the CUDA layout, on IQ3_S)";
-    v = set("STRATA_KV_GROW");
-    if (v != nullptr && v[0] != '0') return "STRATA_KV_GROW (the elastic K/V moves slots at their GGUF size)";
-    v = set("STRATA_EXP_MODE");
+        return "SNK_MMQ_DIRECT (the prompt MMQ would read a converted slot in place as GGUF blocks)";
+    v = set("SNK_PREFILL_MMQ");
+    if (v != nullptr && std::atoi(v) == 0) return "SNK_PREFILL_MMQ=0 (the FP16 prompt path reads GGUF blocks)";
+    v = set("SNK_PF_FUSED");
+    if (v != nullptr && v[0] == '1') return "SNK_PF_FUSED=1 (the fused prompt kernels read GGUF blocks)";
+    v = set("SNK_FS_SLOTS");
+    if (v != nullptr && std::atoi(v) > 0) return "SNK_FS_SLOTS (Foresight swaps GGUF blobs into slots)";
+    v = set("SNK_EXPERT_V2");
+    if (v != nullptr && v[0] == '1') return "SNK_EXPERT_V2=1 (the S26 kernels, not the CUDA layout, on IQ3_S)";
+    v = set("SNK_KV_GROW");
+    if (v != nullptr && v[0] != '0') return "SNK_KV_GROW (the elastic K/V moves slots at their GGUF size)";
+    v = set("SNK_EXP_MODE");
     if (v != nullptr && std::atoi(v) != 0 && std::atoi(v) != 8)
-        return "STRATA_EXP_MODE other than 0 or 8 (another layout's gate/up kernels)";
+        return "SNK_EXP_MODE other than 0 or 8 (another layout's gate/up kernels)";
     return {};
 }
 
@@ -313,7 +313,7 @@ struct LayerVram {
 };
 
 /// One layer's entry from its GGUF format and the switches (pure; `plan_layers` calls it per layer).
-inline LayerVram plan_layer(int64_t l, const strata::kernels::cpu::NativeFmt& f, const Config& c) {
+inline LayerVram plan_layer(int64_t l, const selenode::kernel::kernels::cpu::NativeFmt& f, const Config& c) {
     LayerVram v;
     v.gu_type = f.gu_type;
     v.d_type = f.d_type;
@@ -342,17 +342,17 @@ inline LayerVram plan_layer(int64_t l, const strata::kernels::cpu::NativeFmt& f,
 
 /// Every layer's entry for this pack (all off for a Q2_0 pack or with the switch off).  `err`: a SKIP layer out of
 /// range, or the switch on with a Q2_0 pack.
-inline std::vector<LayerVram> plan_layers(const strata::kernels::cpu::ExpertLayout& lay, std::string& err) {
+inline std::vector<LayerVram> plan_layers(const selenode::kernel::kernels::cpu::ExpertLayout& lay, std::string& err) {
     const Config& c = config();
     std::vector<LayerVram> out((size_t) (lay.n_layers > 0 ? lay.n_layers : 0));
     for (int64_t l = 0; l < (int64_t) out.size(); ++l) {
         if (lay.native && (size_t) l < lay.fmt.size()) out[(size_t) l] = plan_layer(l, lay.fmt[(size_t) l], c);
         else out[(size_t) l].slot_bytes = out[(size_t) l].raw_bytes = lay.blob_bytes(l);
     }
-    if (c.on && !lay.native) err = "STRATA_EXPERT_NIBBLE needs a native pack (native_experts.txt)";
+    if (c.on && !lay.native) err = "SNK_EXPERT_NIBBLE needs a native pack (native_experts.txt)";
     for (const int64_t s : c.skip)
         if (c.on && (s < 0 || s >= lay.n_layers) && err.empty())
-            err = "STRATA_EXPERT_NIBBLE_SKIP: layer " + std::to_string(s) + " is not in the model";
+            err = "SNK_EXPERT_NIBBLE_SKIP: layer " + std::to_string(s) + " is not in the model";
     return out;
 }
 
@@ -386,7 +386,7 @@ inline bool any_on() {
 inline uint64_t slot_bytes(int64_t l) {
     const auto& t = detail::table();
     if (l >= 0 && (size_t) l < t.size()) return t[(size_t) l].slot_bytes;
-    return strata::kernels::cpu::expert_layout().blob_bytes(l);
+    return selenode::kernel::kernels::cpu::expert_layout().blob_bytes(l);
 }
 
 // ------------------------------------------------------------------------------------------------ fatal paths
@@ -394,7 +394,7 @@ inline uint64_t slot_bytes(int64_t l) {
 /// A converted layer reached a path that would compute or copy it as GGUF blocks: say where and stop.  Never a
 /// silent wrong answer.
 [[noreturn]] inline void fatal(int64_t l, const char* where, const char* why) {
-    std::fprintf(stderr, "strata: STRATA_EXPERT_NIBBLE: layer %lld (%s, 4-bit slots) reached %s: %s - stopping\n",
+    std::fprintf(stderr, "strata: SNK_EXPERT_NIBBLE: layer %lld (%s, 4-bit slots) reached %s: %s - stopping\n",
                  (long long) l, fmt_name(layer(l).gu_type), where != nullptr ? where : "?", why != nullptr ? why : "");
     std::fflush(stderr);
     std::abort();
@@ -416,12 +416,12 @@ inline void guard_raw(int64_t l, const char* where) {
 // faster one on 4x GP100 at T = 1..6 (native_expert_bench --nibble): IQ2_S P, IQ3_XXS S, IQ3_S S.
 
 inline constexpr int kSkelS = 0, kSkelP = 1;
-STRATA_NIB_HD constexpr int gu_skeleton(int gu_type) { return gu_type == kIQ2_S ? kSkelP : kSkelS; }
+SNK_NIB_HD constexpr int gu_skeleton(int gu_type) { return gu_type == kIQ2_S ? kSkelP : kSkelS; }
 
 // ------------------------------------------------------------------------------------------------ iq_kernels.cu
 //
 // Device addresses are `unsigned long long` (as native_expert_grouped's grp_ptr), streams `void*`; each returns the
-// CUDA error code (0 = success) so the caller can name the layer.  A build without STRATA_EXPERT_NIBBLE_BUILT
+// CUDA error code (0 = success) so the caller can name the layer.  A build without SNK_EXPERT_NIBBLE_BUILT
 // returns cudaErrorInvalidValue (1) from each.
 
 /// The reverse codebooks (grid magnitudes -> GGUF grid index) `check_gguf` and `gather_gguf` use, built on the CURRENT
@@ -454,4 +454,4 @@ int gather_gguf(const LayerVram& L, const uint8_t* const* slots, int first, int 
 int hash_slots(const LayerVram& L, const unsigned long long* slot_ptrs, int64_t n, unsigned long long* out,
                void* stream);
 
-}  // namespace strata::core::nibble
+}  // namespace selenode::kernel::core::nibble

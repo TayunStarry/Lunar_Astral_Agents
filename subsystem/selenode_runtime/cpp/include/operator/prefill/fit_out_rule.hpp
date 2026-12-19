@@ -10,21 +10,21 @@
 // expected 10,240 tokens, where the build with MMQ takes 9,984; at equal chunks the two builds read level (1.001-1.002).
 //
 // Today's count stays wherever a layout with a short tail can still be carved at the scan's chunk: a build with MMQ (this header
-// is not used there), --prefill N, a layer split, a peer card, more than one slot, a head alias, STRATA_PREFILL_TAIL_LOAN=0,
-// STRATA_PREFILL_EQUAL=0, a chunk that is not a fused layout, the small-card prompt path (decided on today's count, so no card
+// is not used there), --prefill N, a layer split, a peer card, more than one slot, a head alias, SNK_PREFILL_TAIL_LOAN=0,
+// SNK_PREFILL_EQUAL=0, a chunk that is not a fused layout, the small-card prompt path (decided on today's count, so no card
 // changes path), and the host-aware plan (#2824), whose own chunk is planned on today's count.
 #pragma once
 
 #include <cstdint>
 
-namespace strata::prefill::fit_out {
+namespace selenode::kernel::prefill::fit_out {
 
 /// What the serve scan knows when it picks its chunk.
 struct ScanCase {
     bool auto_chunk = false;      // --prefill auto (an explicit --prefill N only has to fit)
     bool one_gpu = false;         // no layer split, no peer card, one slot, no head alias
-    bool tail_loan = false;       // STRATA_PREFILL_TAIL_LOAN not 0: a request's layout is carved with its own tail
-    bool equal_cut = false;       // equal_cut::pick() gives the equal cut for one GPU (STRATA_PREFILL_EQUAL not 0)
+    bool tail_loan = false;       // SNK_PREFILL_TAIL_LOAN not 0: a request's layout is carved with its own tail
+    bool equal_cut = false;       // equal_cut::pick() gives the equal cut for one GPU (SNK_PREFILL_EQUAL not 0)
     bool small_path = false;      // the small-card prompt path was taken (decided on today's count)
     bool fused_at_chunk = false;  // today's chunk is a fused layout (Prefill::tail_matters), so a tail is carved at all
 };
@@ -79,4 +79,4 @@ constexpr int64_t biggest_chunk(int64_t ceiling, Ok&& ok) {
     return best;
 }
 
-}  // namespace strata::prefill::fit_out
+}  // namespace selenode::kernel::prefill::fit_out

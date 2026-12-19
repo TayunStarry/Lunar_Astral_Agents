@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 constexpr int64_t kVramRequestFloorMiB = 512;
 constexpr int64_t kVramRequestFallToleranceMiB = 64;
@@ -32,4 +32,4 @@ constexpr int64_t vram_request_reserve_mib(int64_t reserve_mib, int64_t free_mib
     return (reserve_mib + (safe_mib - free_mib) + 63) / 64 * 64;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

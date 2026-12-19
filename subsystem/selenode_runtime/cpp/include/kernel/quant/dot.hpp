@@ -9,7 +9,7 @@
 #include "kernel/quant/isa.hpp"
 #include "kernel/quant/types.hpp"
 
-namespace strata::quant {
+namespace selenode::kernel::quant {
 
 /// *s = dot(weight row w of n elements, activation row a of n elements).  n is a whole number of the weight type's blocks (and of the
 /// activation type's: 32 for the 32-element formats, 256 for Q8_K).  The activation format is `TypeInfo::act` of the weight type.
@@ -51,4 +51,4 @@ int dot_kernels(Type w, Arith a, const DotKernel** out, int cap) noexcept;
 /// The Generic scalar reference.  Aborts for a type without one.
 void dot_ref(Type w, int n, float* s, const void* wrow, const void* act);
 
-}  // namespace strata::quant
+}  // namespace selenode::kernel::quant

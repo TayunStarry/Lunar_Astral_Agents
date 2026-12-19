@@ -17,7 +17,7 @@
 #if defined(__linux__) && defined(__GLIBC__)
 #include <unistd.h>
 
-using namespace strata::core;
+using namespace selenode::kernel::core;
 
 namespace {
 constexpr size_t MiB = size_t(1) << 20;

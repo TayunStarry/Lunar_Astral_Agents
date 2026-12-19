@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace cpu = strata::kernels::cpu;
+namespace cpu = selenode::kernel::kernels::cpu;
 namespace fs = std::filesystem;
 
 static int g_fail = 0;
@@ -86,7 +86,7 @@ static void no_limit_row(const std::string& name, const std::string& mount, cons
 
 int main() {
     const fs::path root = fs::temp_directory_path() /
-                          ("strata_cgroup_quota_plan_test_" + std::to_string((long long) std::time(nullptr)));
+                          ("snk_cgroup_quota_plan_test_" + std::to_string((long long) std::time(nullptr)));
     fs::remove_all(root);
     const std::string r = root.string();
     std::printf("cgroup_quota_plan_test: quota -> plan composition (PR#14 regression)\n");

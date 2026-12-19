@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 // What the file is bound to: the model files it was computed with, and the engine settings that change what the
 // saved bytes mean.  A read with any other identity is refused before the payload is parsed.
@@ -73,7 +73,7 @@ struct SessionConfig {
     std::string backend;            // "cuda" or "hip": no cross-backend restore
     std::string kv;                 // --kv
     int64_t max_context = 0, kv_resident = 0, mtp_window = 0;
-    bool kv_rot = false;            // STRATA_KV_ROT
+    bool kv_rot = false;            // SNK_KV_ROT
     SessionRope rope;
     // the control vectors as loaded: a digest of the tables the engine uploaded (every file's content x its exact
     // scale, summed), the mode, the layer range and the direction; 0 when none is loaded
@@ -111,7 +111,7 @@ std::vector<SessionModelFile> session_model_inputs(const SessionInputs& inputs);
 // The drafter's files, exactly as their loaders resolved them (mtp.cpp, metal window.cpp) - never a pack layout the
 // folder does not have.  `mtp` names a GGUF file: that GGUF.  It names a directory holding dense.bin or experts.bin:
 // those with dense.txt.  A directory without either is an rt directory (tools/mtp_rt.py): the Metal engine reads the
-// draft layer from the GGUF beside it - `mtp_gguf` if set (STRATA_METAL_MTP_GGUF), else <parent of mtp>/mtp-q2_0.gguf,
+// draft layer from the GGUF beside it - `mtp_gguf` if set (SNK_METAL_MTP_GGUF), else <parent of mtp>/mtp-q2_0.gguf,
 // the same path window.cpp opens.  A pack folder without any weights contributes no entry: nothing is opened for it,
 // and a missing required file must not kill the fingerprint.  `draft_vocab` (--mtp-draft-vocab) when given; else
 // <mtp>/draft_vocab.bin only when it exists (the draft head's token subset).  `mtp` empty (a cleared drafter, e.g.
@@ -250,4 +250,4 @@ bool session_file_read(const std::string& path, const SessionFileIdentity& id, S
 // folder (\\server\share\dir\) and gives a drive root (C:\); empty for a bare file name (the current folder).
 std::string session_free_space_dir(const std::string& path, bool windows_rules);
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

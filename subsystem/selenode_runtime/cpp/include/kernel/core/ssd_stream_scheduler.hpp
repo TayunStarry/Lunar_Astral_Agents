@@ -37,7 +37,7 @@
 #undef max
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// 512 KiB chunk size for speculative prefetch reads so a demand read arriving mid-prefetch
 /// preempts within ~50-100 us on PCIe Gen4/Gen5 NVMe.
@@ -876,4 +876,4 @@ private:
     std::thread worker_;
 };
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

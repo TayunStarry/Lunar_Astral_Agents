@@ -18,7 +18,7 @@
 #include <unistd.h>
 #endif
 
-namespace strata::core::kpack_path {
+namespace selenode::kernel::core::kpack_path {
 
 // The ROCM_KPACK_PATH value for a package folder: every regular "*.kpack" file of <pkg_dir>/kpack, sorted by name, ':'-joined.
 // "" when the folder is missing or holds none (a package built against a ROCm without kpack, such as every release package).
@@ -75,4 +75,4 @@ inline std::string apply(const std::string& pkg_dir) {
 #endif
 }
 
-}  // namespace strata::core::kpack_path
+}  // namespace selenode::kernel::core::kpack_path

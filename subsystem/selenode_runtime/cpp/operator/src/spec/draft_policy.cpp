@@ -8,7 +8,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace strata::spec {
+namespace selenode::kernel::spec {
 namespace {
 
 // The shape of a round's cost by window size, relative to one token, used only for sizes not measured yet (the
@@ -30,7 +30,7 @@ constexpr int kProbes = 3;       // a lookup window size is tried this often bef
 // one stretch (a prompt's cache refill, say) and, priced high, it would never be measured again (#1252)
 constexpr double kStaleRounds = 300.0;
 
-// STRATA_SPEC_FIXED=1 and STRATA_SPEC_FIXED_TABLE="T1,T2,.." (round ms of windows of 1, 2, .. rows): an expert's fixed table for every
+// SNK_SPEC_FIXED=1 and SNK_SPEC_FIXED_TABLE="T1,T2,.." (round ms of windows of 1, 2, .. rows): an expert's fixed table for every
 // context bucket, read once per process (the measured table of --draft-costs is the normal source).
 struct FixedEnv {
     bool on = false;
@@ -40,9 +40,9 @@ struct FixedEnv {
 const FixedEnv& fixed_env() {
     static const FixedEnv cfg = [] {
         FixedEnv c;
-        const char* e = std::getenv("STRATA_SPEC_FIXED");
+        const char* e = std::getenv("SNK_SPEC_FIXED");
         c.on = e != nullptr && e[0] == '1';
-        if (const char* tab = std::getenv("STRATA_SPEC_FIXED_TABLE"); c.on && tab != nullptr && tab[0] != '\0') {
+        if (const char* tab = std::getenv("SNK_SPEC_FIXED_TABLE"); c.on && tab != nullptr && tab[0] != '\0') {
             for (const char* q = tab; *q != '\0' && c.n < DraftPolicy::kMaxT;) {
                 c.ms[c.n++] = std::atof(q);
                 while (*q != '\0' && *q != ',') ++q;
@@ -1054,4 +1054,4 @@ void DraftPolicy::observe_chain(int t_mtp, int k, int accepted, int match, doubl
     cbad_[b] = kDecay * cbad_[b] + (ok < k ? 1.0 : 0.0);
 }
 
-}  // namespace strata::spec
+}  // namespace selenode::kernel::spec

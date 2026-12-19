@@ -3,9 +3,9 @@
 // and so that the default build is byte-for-byte the build it was before shapes were selectable.
 #pragma once
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline constexpr const char* kGeometryName = "flash_next";
 inline constexpr ModelGeometry kCompiledGeometry{};
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

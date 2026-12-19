@@ -21,7 +21,7 @@ void check(bool ok, const char* label) {
 }  // namespace
 
 int main() {
-    using namespace strata::kernels;
+    using namespace selenode::kernel::kernels;
     check(kVerifyNarrowT == 8, "the narrow window is the 0.2.7 one: 8 rows");
     check(kWindowMaxT == 8 || kWindowMaxT == 12 || kWindowMaxT == 16, "a window holds 8, 12 or 16 rows");
     check(kVerifyMaxT == kWindowMaxT, "kVerifyMaxT is the window limit");
@@ -32,37 +32,37 @@ int main() {
     check(kVerifyMaxT * 10 <= 256, "the resident plan's block holds a full window of 10 routed experts a row");
 
     // the probe: off without the environment (no clock read), and a full cycle of events does not fail when it is on
-    unsetenv("STRATA_P4_TIMING");
-    unsetenv("STRATA_P4_TRACE");
+    unsetenv("SNK_P4_TIMING");
+    unsetenv("SNK_P4_TRACE");
     {
-        strata::program::PipeProbe off(4, 4);
+        selenode::kernel::program::PipeProbe off(4, 4);
         check(!off.on() && !off.timing(), "the probe is off by default");
-        check(off.now() == strata::program::PipeProbe::Time{}, "an off probe reads no clock");
-        { strata::program::PipeProbe::PumpScope s(off); }
+        check(off.now() == selenode::kernel::program::PipeProbe::Time{}, "an off probe reads no clock");
+        { selenode::kernel::program::PipeProbe::PumpScope s(off); }
         off.launched(0, 1, off.now());
         off.done(0, 1);
         off.flush();
     }
-    setenv("STRATA_P4_TIMING", "1", 1);
+    setenv("SNK_P4_TIMING", "1", 1);
     {
-        strata::program::PipeProbe on(4, 4);
-        check(on.timing(), "STRATA_P4_TIMING turns the timing on");
+        selenode::kernel::program::PipeProbe on(4, 4);
+        check(on.timing(), "SNK_P4_TIMING turns the timing on");
         on.span_start(on.now());
         for (int w = 0; w < 3; ++w)
             for (int k = 0; k < 4; ++k) {
-                strata::program::PipeProbe::PumpScope s(on);
+                selenode::kernel::program::PipeProbe::PumpScope s(on);
                 on.busy(2, 3);
                 on.free_stage(1, k % 2 == 0);
                 const auto before = on.now();
                 on.launched(k, w, before);
                 on.polled(before);
                 on.done(k, w);
-                strata::program::PipeProbe::VerdictScope v(on);
+                selenode::kernel::program::PipeProbe::VerdictScope v(on);
             }
         on.span_end(10.0);
         on.flush();
     }
-    unsetenv("STRATA_P4_TIMING");
+    unsetenv("SNK_P4_TIMING");
     std::printf("window_limits_test: %d checks passed (window %d rows)\n", checks, (int) kVerifyMaxT);
     return 0;
 }

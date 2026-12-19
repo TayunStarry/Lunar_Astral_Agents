@@ -41,7 +41,7 @@ static_assert(std::endian::native == std::endian::little, "session files (format
 static_assert(std::numeric_limits<float>::is_iec559 && std::numeric_limits<double>::is_iec559,
               "session files (format v1) need IEEE-754 floats");
 
-namespace strata::core {
+namespace selenode::kernel::core {
 namespace {
 constexpr char kMagic[8] = {'S', 'T', 'R', 'S', 'E', 'S', 'S', '\x01'};
 constexpr char kEnd[8] = {'S', 'T', 'R', 'S', 'E', 'N', 'D', '\x01'};
@@ -78,7 +78,7 @@ uint64_t load64(const uint8_t* p) { uint64_t v; std::memcpy(&v, p, 8); return v;
 
 // ---- file I/O in aligned 16 MiB blocks.  Linux: O_DIRECT when the filesystem takes it (no page cache, so a
 // 1.2 GB session neither evicts other files nor is charged to the engine's memory cgroup), buffered I/O otherwise
-// (tmpfs, a filesystem that refuses an aligned direct transfer, or STRATA_SESSION_BUFFERED=1).  Windows and other
+// (tmpfs, a filesystem that refuses an aligned direct transfer, or SNK_SESSION_BUFFERED=1).  Windows and other
 // systems: ordinary buffered I/O, same blocks.
 constexpr size_t kAlign = 4096, kBlock = 16u << 20;
 #ifdef _WIN32
@@ -337,7 +337,7 @@ bool free_space(const std::string& path, uint64_t& out) {
 #endif
 
 bool buffered_forced() {
-    const char* e = std::getenv("STRATA_SESSION_BUFFERED");
+    const char* e = std::getenv("SNK_SESSION_BUFFERED");
     return e != nullptr && e[0] == '1';
 }
 
@@ -692,7 +692,7 @@ void put_payload(Out& o, const SavedConversation& s, const std::vector<SessionKv
     put_checkpoint(o, s.live);
     o.u64(s.checkpoints.size());
     for (const auto& c : s.checkpoints) put_checkpoint(o, c);
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     constexpr uint64_t kLoopKeyMagic = 0x4c4f4f504b455931ull;   // "LOOPKEY1"
 #endif
     if (sources) {
@@ -701,7 +701,7 @@ void put_payload(Out& o, const SavedConversation& s, const std::vector<SessionKv
             put_kv_header(o, k.format, k.cells, k.heads, k.head_dim, k.page_size, k.pooled_rows, k.idx_dim);
             for (size_t part = 0; part < 5; ++part) o.source(k, part);
         }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
         if (s.loop_key != 0) { o.u64(kLoopKeyMagic); o.u64(s.loop_key); }
 #endif
         return;
@@ -711,7 +711,7 @@ void put_payload(Out& o, const SavedConversation& s, const std::vector<SessionKv
         put_kv_header(o, k.format, k.cells, k.heads, k.head_dim, k.page_size, k.pooled_rows, k.idx_dim);
         o.buffer(k.k); o.buffer(k.v); o.buffer(k.k_scale); o.buffer(k.v_scale); o.buffer(k.pooled);
     }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     if (s.loop_key != 0) { o.u64(kLoopKeyMagic); o.u64(s.loop_key); }
 #endif
 }
@@ -801,7 +801,7 @@ bool get_payload(In& in, SavedConversation& s) {
         if (!in.buffer(k.k, 0) || !in.buffer(k.v, 1) || !in.buffer(k.k_scale, 2) || !in.buffer(k.v_scale, 3) ||
             !in.buffer(k.pooled, 4)) return false;
     }
-#ifdef STRATA_WITH_LOOP
+#ifdef SNK_WITH_LOOP
     s.loop_key = 0;
     if (in.left == 16) {
         uint64_t magic = 0, lk = 0;
@@ -976,7 +976,7 @@ std::vector<SessionModelFile> session_mtp_pack_files(const std::string& mtp, con
     }
     // a directory.  The CUDA/HIP loader (mtp.cpp) reads dense.txt + dense.bin + experts.bin from it; when those are
     // absent it is an rt directory (tools/mtp_rt.py, draft_vocab.bin only) and the Metal engine (window.cpp) opens the
-    // GGUF beside it instead - STRATA_METAL_MTP_GGUF, else <parent>/mtp-q2_0.gguf.  Hash what is opened, nothing else.
+    // GGUF beside it instead - SNK_METAL_MTP_GGUF, else <parent>/mtp-q2_0.gguf.  Hash what is opened, nothing else.
     const bool pack_dir = std::filesystem::is_regular_file(mtp + "/dense.bin", ec) ||
                           std::filesystem::is_regular_file(mtp + "/experts.bin", ec);
     if (pack_dir) {
@@ -1328,4 +1328,4 @@ bool session_file_read(const std::string& path, const SessionFileIdentity& id, S
     return ok;
 }
 
-} // namespace strata::core
+} // namespace selenode::kernel::core

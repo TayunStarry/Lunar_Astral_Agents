@@ -1,27 +1,27 @@
-# cmake/strata_ggml.cmake - where ggml comes from in a TEST build: the tree vendored in ${KERNEL_SRC_ROOT}/ggml, or -DSTRATA_ORACLE_GGML_DIR=<llama.cpp / fork checkout>.
-# A release engine builds no ggml at all (see CMakeLists.txt); the oracle option exists for the parity tests and is refused without STRATA_BUILD_TESTS.
+# cmake/snk_ggml.cmake - where ggml comes from in a TEST build: the tree vendored in ${KERNEL_SRC_ROOT}/ggml, or -DSNK_ORACLE_GGML_DIR=<llama.cpp / fork checkout>.
+# A release engine builds no ggml at all (see CMakeLists.txt); the oracle option exists for the parity tests and is refused without SNK_BUILD_TESTS.
 #
 # Every block below is a macro: it runs in the scope of the caller (CMakeLists.txt calls it where the block used to be), so variables, targets and
 # their order are those of the single-file CMakeLists.txt it was cut from (cleanup 5.4; the build graph is identical).
 
-# which ggml tree a test build compiles as its oracle: the vendored ${KERNEL_SRC_ROOT}/ggml, or the -DSTRATA_ORACLE_GGML_DIR checkout (repo_root: the checkout)
-macro(strata_ggml_resolve repo_root)
+# which ggml tree a test build compiles as its oracle: the vendored ${KERNEL_SRC_ROOT}/ggml, or the -DSNK_ORACLE_GGML_DIR checkout (repo_root: the checkout)
+macro(snk_ggml_resolve repo_root)
 if(DEFINED CACHE{GGML_CCACHE})
   option(GGML_CCACHE "ggml: use ccache if available" ON)
 endif()
-set(STRATA_ORACLE_GGML_DIR "" CACHE PATH "test oracle only: a llama.cpp (or fork) checkout to compile ggml from instead of the vendored ${KERNEL_SRC_ROOT}/ggml; needs STRATA_BUILD_TESTS=ON, never part of a release build")
-if(STRATA_ORACLE_GGML_DIR AND NOT STRATA_BUILD_TESTS AND NOT STRATA_SYCL_PARITY)
-  message(FATAL_ERROR "STRATA_ORACLE_GGML_DIR is a test oracle: it needs -DSTRATA_BUILD_TESTS=ON (or STRATA_SYCL_PARITY on SYCL); a release build links no ggml")
+set(SNK_ORACLE_GGML_DIR "" CACHE PATH "test oracle only: a llama.cpp (or fork) checkout to compile ggml from instead of the vendored ${KERNEL_SRC_ROOT}/ggml; needs SNK_BUILD_TESTS=ON, never part of a release build")
+if(SNK_ORACLE_GGML_DIR AND NOT SNK_BUILD_TESTS AND NOT SNK_SYCL_PARITY)
+  message(FATAL_ERROR "SNK_ORACLE_GGML_DIR is a test oracle: it needs -DSNK_BUILD_TESTS=ON (or SNK_SYCL_PARITY on SYCL); a release build links no ggml")
 endif()
-if(STRATA_ORACLE_GGML_DIR)
-  set(_strata_ggml_root "${STRATA_ORACLE_GGML_DIR}")
+if(SNK_ORACLE_GGML_DIR)
+  set(_snk_ggml_root "${SNK_ORACLE_GGML_DIR}")
 else()
-  get_filename_component(_strata_ggml_root "${KERNEL_SRC_ROOT}" ABSOLUTE)   # (normalised: sycl/ and metal/ pass <repo>/sycl/..)
+  get_filename_component(_snk_ggml_root "${KERNEL_SRC_ROOT}" ABSOLUTE)   # (normalised: sycl/ and metal/ pass <repo>/sycl/..)
 endif()
 endmacro()
 
 # the root project's ggml-base / ggml-cpu: the forced GGML_* options per build kind (portable, ISA floor, native) and the subproject
-macro(strata_ggml_configure_root)
+macro(snk_ggml_configure_root)
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(GGML_STATIC ON CACHE BOOL "" FORCE)
   set(GGML_CUDA OFF CACHE BOOL "" FORCE)
@@ -29,26 +29,26 @@ macro(strata_ggml_configure_root)
   set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
   set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-  if(STRATA_PORTABLE AND NOT STRATA_CPU_X86)
+  if(SNK_PORTABLE AND NOT SNK_CPU_X86)
     # arm64 (DGX Spark: Cortex-X925 + A725): ggml-cpu for any Armv8.2 CPU with dot product, FP16 and int8 matmul instead of the build
     # host's, so the engine built here does not depend on which core the compiler ran on.  Without it GGML_NATIVE OFF would leave
     # ggml-cpu at plain armv8-a, and a native pack's CPU experts would lose the NEON dot products.
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-    set(STRATA_ARM64_ARCH "armv8.2-a+dotprod+fp16+i8mm" CACHE STRING "arm64: ggml-cpu's -march for a STRATA_PORTABLE build")
-    set(GGML_CPU_ARM_ARCH "${STRATA_ARM64_ARCH}" CACHE STRING "" FORCE)
-  elseif(STRATA_PORTABLE)
+    set(SNK_ARM64_ARCH "armv8.2-a+dotprod+fp16+i8mm" CACHE STRING "arm64: ggml-cpu's -march for a SNK_PORTABLE build")
+    set(GGML_CPU_ARM_ARCH "${SNK_ARM64_ARCH}" CACHE STRING "" FORCE)
+  elseif(SNK_PORTABLE)
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
     foreach(_f GGML_AVX GGML_AVX2 GGML_FMA GGML_F16C GGML_BMI2)
       set(${_f} ON CACHE BOOL "" FORCE)
     endforeach()
-  elseif(STRATA_ISA_FLOOR)
-    # the experimental older-CPU build (STRATA_ISA_FLOOR above): one ggml-cpu for the floor, ggml's "sandybridge"
+  elseif(SNK_ISA_FLOOR)
+    # the experimental older-CPU build (SNK_ISA_FLOOR above): one ggml-cpu for the floor, ggml's "sandybridge"
     # feature set (SSE4.2 + AVX) or SSE4.2 alone - not the build host's, which may be newer than the PC it runs on.
     # From the Strata_Dirigo fork (rwkeyes).  ggml's defaults turn the rest on when GGML_NATIVE is off: all off here.
     set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
     set(GGML_CPU_ALL_VARIANTS OFF CACHE BOOL "" FORCE)
     set(GGML_SSE42 ON CACHE BOOL "" FORCE)
-    if(STRATA_ISA_FLOOR STREQUAL "avx")
+    if(SNK_ISA_FLOOR STREQUAL "avx")
       set(GGML_AVX ON CACHE BOOL "" FORCE)
     else()
       set(GGML_AVX OFF CACHE BOOL "" FORCE)
@@ -60,6 +60,6 @@ macro(strata_ggml_configure_root)
   else()
     set(GGML_NATIVE ON CACHE BOOL "" FORCE)
   endif()
-  add_subdirectory(${_strata_ggml_root}/ggml ${CMAKE_BINARY_DIR}/ggml EXCLUDE_FROM_ALL)
+  add_subdirectory(${_snk_ggml_root}/ggml ${CMAKE_BINARY_DIR}/ggml EXCLUDE_FROM_ALL)
 endmacro()
 

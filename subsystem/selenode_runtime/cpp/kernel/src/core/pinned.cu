@@ -4,8 +4,8 @@
 #include "kernel/core/pin_budget.hpp"
 #include "kernel/core/arch_defaults.hpp"   // arena_skip_thp_request
 #include "kernel/core/page_cache_drop.hpp"   // drop_range (the drop behind the arena read, Linux)
-#include "kernel/kernels/cpu/expert_layout.hpp"   // per-role slice geometry for STRATA_NUMA_ARENA=1
-#if defined(STRATA_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
+#include "kernel/kernels/cpu/expert_layout.hpp"   // per-role slice geometry for SNK_NUMA_ARENA=1
+#if defined(SNK_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
 #include "kernel/core/kfd_quiet.hpp"   // NOREG: the arena's mode and its lock (the Radeon 780M class, Linux HIP)
 #endif
 #include <cstddef>
@@ -29,9 +29,9 @@
 // Loader fix: `fseek`/`ftell` are 32-bit on Windows by default (and the pack is 42.9 GB), and the 64-bit
 // spelling is not the same on the two platforms the engine builds for.
 #ifdef _WIN32
-#define STRATA_FSEEK64(f, o) _fseeki64((f), (long long) (o), SEEK_SET)
+#define SNK_FSEEK64(f, o) _fseeki64((f), (long long) (o), SEEK_SET)
 #else
-#define STRATA_FSEEK64(f, o) fseeko((f), (off_t) (o), SEEK_SET)
+#define SNK_FSEEK64(f, o) fseeko((f), (off_t) (o), SEEK_SET)
 #endif
 
 #ifdef _WIN32
@@ -55,7 +55,7 @@
 #endif
 #endif
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 namespace {
 
@@ -147,7 +147,7 @@ uint64_t free_huge_bytes() {
 #endif
 
 #if defined(_WIN32)
-// defined below (the Windows STRATA_NUMA_ARENA=1 slice placement): whether the placement can run on this host and
+// defined below (the Windows SNK_NUMA_ARENA=1 slice placement): whether the placement can run on this host and
 // pack - reserve() checks it before giving up large pages, so a host or pack it cannot serve keeps them.
 bool numa_arena_usable(uint64_t bytes);
 #endif
@@ -281,13 +281,13 @@ void* reserve(uint64_t bytes, PageBacking& got, std::string& note, const std::st
     // MEM_LARGE_PAGES needs SeLockMemoryPrivilege; a normal account does not have it and VirtualAlloc then
     // fails with ERROR_PRIVILEGE_NOT_HELD.  That is the EXPECTED outcome on a desktop, not an error.
     SIZE_T large = GetLargePageMinimum();
-    // A/B switch: STRATA_NO_LARGEPAGES=1 skips the large-page attempt, same run, same boot.
-    // STRATA_NUMA_ARENA=1 skips it too - but only when the slice placement can actually run (the switch set, a
+    // A/B switch: SNK_NO_LARGEPAGES=1 skips the large-page attempt, same run, same boot.
+    // SNK_NUMA_ARENA=1 skips it too - but only when the slice placement can actually run (the switch set, a
     // native layout it can place, two NUMA nodes): a 2 MB large page cannot split a role across sockets (a
     // [gate | up | down] role is ~512-614 KiB), so per-slice placement needs 4 KB pages - the same reason the
     // Linux twin asks for MADV_NOHUGEPAGE.  A host or pack the placement cannot serve keeps its large pages.
     const bool numa_arena = numa_placeable && numa_arena_usable(bytes);
-    if (large > 0 && std::getenv("STRATA_NO_LARGEPAGES") == nullptr && !numa_arena) {
+    if (large > 0 && std::getenv("SNK_NO_LARGEPAGES") == nullptr && !numa_arena) {
         // MEM_LARGE_PAGES requires the allocation size to be an exact multiple of the large page size -
         // anything else is ERROR_INVALID_PARAMETER (87), which reads like a privilege problem but is not.
         // Round up: the slack is under 2 MB and the tail stays unused.
@@ -305,9 +305,9 @@ void* reserve(uint64_t bytes, PageBacking& got, std::string& note, const std::st
                std::to_string((unsigned long long) large) + ", VirtualAlloc error " +
                std::to_string((unsigned long long) GetLastError()) + "); using 4 KB pages";
     } else if (numa_arena) {
-        note = "large pages skipped (STRATA_NUMA_ARENA=1); using 4 KB pages";
-    } else if (std::getenv("STRATA_NO_LARGEPAGES") != nullptr) {
-        note = "large pages skipped (STRATA_NO_LARGEPAGES); using 4 KB pages";
+        note = "large pages skipped (SNK_NUMA_ARENA=1); using 4 KB pages";
+    } else if (std::getenv("SNK_NO_LARGEPAGES") != nullptr) {
+        note = "large pages skipped (SNK_NO_LARGEPAGES); using 4 KB pages";
     } else {
         note = "this system has no large-page minimum; using 4 KB pages";
     }
@@ -455,13 +455,13 @@ void* reserve(uint64_t bytes, PageBacking& got, std::string& note, const std::st
         return (uint8_t*) map + kSharedArenaHeaderBytes;
     }
 
-    // STRATA_NO_LARGEPAGES=1 is the same-run A/B switch the Windows branch documents; honor it
+    // SNK_NO_LARGEPAGES=1 is the same-run A/B switch the Windows branch documents; honor it
     // here too, so the large-page path can be compared without changing the pool or rebooting.
-    // STRATA_NUMA_ARENA=1 also uses 4 KB pages (MADV_NOHUGEPAGE) so per-role NUMA slices can be placed on separate sockets.
-    const bool numa_arena = numa_placeable && [] { const char* v = std::getenv("STRATA_NUMA_ARENA"); return v != nullptr && v[0] == '1'; }();
-    if (std::getenv("STRATA_NO_LARGEPAGES") != nullptr || numa_arena) {
-        note = numa_arena ? "large pages skipped (STRATA_NUMA_ARENA=1); using 4 KB pages"
-                          : "large pages skipped (STRATA_NO_LARGEPAGES); using 4 KB pages";
+    // SNK_NUMA_ARENA=1 also uses 4 KB pages (MADV_NOHUGEPAGE) so per-role NUMA slices can be placed on separate sockets.
+    const bool numa_arena = numa_placeable && [] { const char* v = std::getenv("SNK_NUMA_ARENA"); return v != nullptr && v[0] == '1'; }();
+    if (std::getenv("SNK_NO_LARGEPAGES") != nullptr || numa_arena) {
+        note = numa_arena ? "large pages skipped (SNK_NUMA_ARENA=1); using 4 KB pages"
+                          : "large pages skipped (SNK_NO_LARGEPAGES); using 4 KB pages";
     } else {
         void* p = mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_HUGETLB | MAP_HUGE_2MB, -1, 0);
@@ -503,8 +503,8 @@ void* reserve(uint64_t bytes, PageBacking& got, std::string& note, const std::st
     }
     // #771: with THP "always" the kernel already backs this mapping with huge pages where it can; the extra
     // MADV_HUGEPAGE only adds direct reclaim and compaction on every fault (defrag=madvise), which on a fragmented
-    // machine stretched a 25 s start to 432 s.  So it is not asked for there.  STRATA_NO_ARENA_THP=1 skips it
-    // anywhere (the request alone; STRATA_NO_LARGEPAGES also skips the hugetlb try).
+    // machine stretched a 25 s start to 432 s.  So it is not asked for there.  SNK_NO_ARENA_THP=1 skips it
+    // anywhere (the request alone; SNK_NO_LARGEPAGES also skips the hugetlb try).
     std::string thp_mode;
     if (std::FILE* f = std::fopen("/sys/kernel/mm/transparent_hugepage/enabled", "r")) {
         char line[128] = {0};
@@ -515,36 +515,36 @@ void* reserve(uint64_t bytes, PageBacking& got, std::string& note, const std::st
         }
         std::fclose(f);
     }
-    // STRATA_NO_ARENA_THP unset = the engine decides: an integrated gfx11 GPU under Linux asks for none (arena_no_thp_flag, set
+    // SNK_NO_ARENA_THP unset = the engine decides: an integrated gfx11 GPU under Linux asks for none (arena_no_thp_flag, set
     // from the device before the arena is made; a huge-page move inside the registered arena resets that GPU in a prompt), every other
     // device as before.  =0 asks for them there too (the user's choice; #2126's free-block check below still applies); any other value
     // skips the request on any device (as before).
-    const char* no_thp = std::getenv("STRATA_NO_ARENA_THP");
+    const char* no_thp = std::getenv("SNK_NO_ARENA_THP");
     const bool user_no_thp = no_thp != nullptr && no_thp[0] != '0';
     const bool skip_thp_request = arena_skip_thp_request(no_thp, thp_mode == "always", arena_no_thp_flag().load(std::memory_order_relaxed));
-    if (std::getenv("STRATA_NO_LARGEPAGES") == nullptr && skip_thp_request) {
+    if (std::getenv("SNK_NO_LARGEPAGES") == nullptr && skip_thp_request) {
         const std::string four_k = "; using 4 KB pages";
         if (note.size() >= four_k.size() && note.compare(note.size() - four_k.size(), four_k.size(), four_k) == 0)
             note.resize(note.size() - four_k.size());
         note += user_no_thp
-                    ? "; transparent huge pages skipped (STRATA_NO_ARENA_THP)"
+                    ? "; transparent huge pages skipped (SNK_NO_ARENA_THP)"
                     : thp_mode == "always"
                     ? "; transparent huge pages are on for every mapping (THP always): MADV_HUGEPAGE not requested"
                     : "; huge pages not requested on this graphics chip";
-    } else if (std::getenv("STRATA_NO_LARGEPAGES") == nullptr && std::getenv("STRATA_ARENA_THP") == nullptr &&
+    } else if (std::getenv("SNK_NO_LARGEPAGES") == nullptr && std::getenv("SNK_ARENA_THP") == nullptr &&
                free_huge_bytes() < bytes / 2) {
         // #2126: THP "madvise" + defrag "madvise" makes every fault of a MADV_HUGEPAGE mapping reclaim and compact
         // until it finds a 2 MiB block.  When less than half of the arena could be backed by blocks that are free
         // now (a 62 GB box holding 47 GB of anonymous memory: 148K failed compactions, 100% system time, the load
-        // never ended), that is minutes of kernel work per GiB for a TLB gain.  Said, and STRATA_ARENA_THP=1 asks for it anyway.
+        // never ended), that is minutes of kernel work per GiB for a TLB gain.  Said, and SNK_ARENA_THP=1 asks for it anyway.
         const std::string four_k = "; using 4 KB pages";
         if (note.size() >= four_k.size() && note.compare(note.size() - four_k.size(), four_k.size(), four_k) == 0)
             note.resize(note.size() - four_k.size());
         note += "; transparent huge pages NOT requested: only " + std::to_string(free_huge_bytes() >> 30) +
                 " GiB of free 2 MiB blocks for a " + std::to_string(bytes >> 30) +
-                " GiB arena, compaction would stall the load (STRATA_ARENA_THP=1 requests them anyway) (#2126)";
+                " GiB arena, compaction would stall the load (SNK_ARENA_THP=1 requests them anyway) (#2126)";
         std::fprintf(stderr, "strata: expert arena: %s\n", note.c_str());   // said now: the load that follows can take minutes
-    } else if (std::getenv("STRATA_NO_LARGEPAGES") == nullptr && madvise(p, bytes, MADV_HUGEPAGE) == 0) {
+    } else if (std::getenv("SNK_NO_LARGEPAGES") == nullptr && madvise(p, bytes, MADV_HUGEPAGE) == 0) {
         const std::string four_k = "; using 4 KB pages";
         if (note.size() >= four_k.size() && note.compare(note.size() - four_k.size(), four_k.size(), four_k) == 0)
             note.resize(note.size() - four_k.size());
@@ -609,19 +609,19 @@ void set_held_address_space(std::vector<uint64_t> bases) {
 }
 
 bool arena_no_register() {
-#if defined(STRATA_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
+#if defined(SNK_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
     // an explicit setting wins over the engine's flag (kfd_quiet.hpp arena_unregistered: the same rule as before, testable)
-    return strata::core::kfd_quiet::arena_unregistered(std::getenv("STRATA_ARENA_PIN_GIB"),
+    return selenode::kernel::core::kfd_quiet::arena_unregistered(std::getenv("SNK_ARENA_PIN_GIB"),
                                                        arena_uma_no_register_flag().load(std::memory_order_relaxed));
 #else
-    const char* e = std::getenv("STRATA_ARENA_PIN_GIB");
+    const char* e = std::getenv("SNK_ARENA_PIN_GIB");
     if (e != nullptr && *e != '\0') return std::string(e) == "none";   // an explicit setting wins over the engine's flag
     return arena_uma_no_register_flag().load(std::memory_order_relaxed);
 #endif
 }
 
 int arena_pin_cap_gib() {
-    const char* e = std::getenv("STRATA_ARENA_PIN_GIB");
+    const char* e = std::getenv("SNK_ARENA_PIN_GIB");
     if (e == nullptr || *e == '\0') return -1;
     if (std::string(e) == "none") return -1;   // 153-igpu: handled by arena_no_register(); no cap otherwise
     if (std::string(e) == "auto") return -2;   // #243: the Windows shared-memory budget sets the sliced pin's cap
@@ -644,7 +644,7 @@ bool sliced_pin_limit(uint64_t& limit, std::string& why) {
     uint64_t budget = 0, usage = 0;
     std::string err = "no CUDA device properties";
     if (cudaGetDevice(&dev) == cudaSuccess && cudaGetDeviceProperties(&p, dev) == cudaSuccess &&
-        strata::platform::gpu_shared_memory_budget(p.luid, budget, usage, err)) {
+        selenode::kernel::platform::gpu_shared_memory_budget(p.luid, budget, usage, err)) {
         limit = budget > usage + 4 * GiB ? budget - usage - 4 * GiB : 0;
         std::snprintf(buf, sizeof buf, "the GPU's shared-memory budget %.1f GiB - %.1f GiB in use - 4 GiB",
                       (double) budget / GiB, (double) usage / GiB);
@@ -652,7 +652,7 @@ bool sliced_pin_limit(uint64_t& limit, std::string& why) {
         return true;
     }
     (void) cudaGetLastError();
-    const uint64_t ram = strata::platform::total_physical_memory();
+    const uint64_t ram = selenode::kernel::platform::total_physical_memory();
     if (ram == 0) return false;
     limit = ram / 2 > 8 * GiB ? ram / 2 - 8 * GiB : 0;
     std::snprintf(buf, sizeof buf, "%s: RAM/2 - 8 GiB of %.1f GiB", err.c_str(), (double) ram / GiB);
@@ -671,7 +671,7 @@ std::vector<uint64_t> uniform_bounds(uint64_t bytes, uint64_t slice) {
     return b;
 }
 
-#if defined(_WIN32) && defined(STRATA_USE_HIP)
+#if defined(_WIN32) && defined(SNK_USE_HIP)
 // #3431.  On Windows the HIP runtime gives every cudaHostRegister'ed range a second address for the GPU (its alias), and it
 // takes any host pointer inside that alias for the registered memory.  Unlike the addresses of cudaMalloc, the alias is not
 // reserved in the process's own address space, so a thread stack, a heap block or a mapping can be placed there.  In about one
@@ -804,19 +804,19 @@ NumaWinTopology numa_win_topology() {
     return topo;
 }
 
-// STRATA_NUMA_ARENA=1 (the env the Linux slice placement of #6529 uses; the code paths are OS-disjoint): whether
+// SNK_NUMA_ARENA=1 (the env the Linux slice placement of #6529 uses; the code paths are OS-disjoint): whether
 // the placement can run here - the switch set, a native layout it knows how to place, and two NUMA nodes.  Every
 // cost the switch carries (the large-page skip in reserve(), the 4 KB touch below) checks this, so a host or a
 // pack the placement cannot serve keeps its default path, large pages included.
 bool numa_arena_usable(uint64_t bytes) {
-    const char* env = std::getenv("STRATA_NUMA_ARENA");
+    const char* env = std::getenv("SNK_NUMA_ARENA");
     if (env == nullptr || env[0] != '1' || bytes == 0) return false;
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     return lay.native && lay.n_layers > 0 && lay.n_expert > 0 && lay.fmt.size() == (size_t) lay.n_layers &&
            lay.total <= bytes && numa_win_topology().two_nodes;
 }
 
-// STRATA_NUMA_ARENA=1, the Windows twin of the Linux slice placement (#6529, from the Windows evidence in
+// SNK_NUMA_ARENA=1, the Windows twin of the Linux slice placement (#6529, from the Windows evidence in
 // Niko1221/Strata#6023 and mw00/project-maya#56): place Slice 0 and Slice 1 of every expert's [gate | up | down]
 // roles on NUMA nodes 0 and 1 BEFORE cudaHostRegister pins the pages.  Windows has no madvise/mempolicy; the
 // mechanism is the documented first-touch preference (a demand-zero page prefers the node of the CPU that faults
@@ -836,18 +836,18 @@ bool numa_arena_usable(uint64_t bytes) {
 // stride (ArenaExpertSource's PadMap, so any set of blobs can register exactly) and moves the destination
 // offsets - placing the packed layout there would misplace every blob after the first one.
 void place_arena_numa_slices_win(void* base, uint64_t bytes, std::string& note) {
-    const char* env = std::getenv("STRATA_NUMA_ARENA");
+    const char* env = std::getenv("SNK_NUMA_ARENA");
     if (env == nullptr || env[0] != '1' || base == nullptr || bytes == 0) return;
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     if (!lay.native || lay.n_layers <= 0 || lay.n_expert <= 0 || lay.fmt.size() != (size_t) lay.n_layers ||
         lay.total > bytes) {
-        note += "; STRATA_NUMA_ARENA=1: the pack layout is not one this placement can serve (native expert blobs "
+        note += "; SNK_NUMA_ARENA=1: the pack layout is not one this placement can serve (native expert blobs "
                 "required), the switch was ignored";
         return;
     }
     const NumaWinTopology topo = numa_win_topology();
     if (!topo.two_nodes) {
-        note += "; STRATA_NUMA_ARENA=1: one NUMA node (or the topology query failed), slice placement not needed";
+        note += "; SNK_NUMA_ARENA=1: one NUMA node (or the topology query failed), slice placement not needed";
         return;
     }
     const char* extra_nodes = topo.nodes_seen > 2 ? "; more nodes seen, 0 and 1 placed" : "";
@@ -898,24 +898,24 @@ void place_arena_numa_slices_win(void* base, uint64_t bytes, std::string& note) 
     const int failures = pin_failures.load(std::memory_order_relaxed);
     if (!spawned_all || failures != 0)
         std::snprintf(msg, sizeof msg,
-                      "; STRATA_NUMA_ARENA=1: WARNING: slice placement partial (%d toucher(s) off-node%s); "
+                      "; SNK_NUMA_ARENA=1: WARNING: slice placement partial (%d toucher(s) off-node%s); "
                       "the pages the missing workers own stay unpinned", failures,
                       spawned_all ? "" : "; a worker could not start");
     else
         std::snprintf(msg, sizeof msg,
-                      "; NUMA slice-placed (STRATA_NUMA_ARENA=1: slice 0 -> node 0, slice 1 -> node 1 in %.2f s%s)", secs,
+                      "; NUMA slice-placed (SNK_NUMA_ARENA=1: slice 0 -> node 0, slice 1 -> node 1 in %.2f s%s)", secs,
                       extra_nodes);
     note += msg;
 }
 #elif defined(__linux__)
-// STRATA_NUMA_ARENA=1: place Slice 0 and Slice 1 of every expert's [gate | up | down] roles on NUMA nodes 0 and 1
+// SNK_NUMA_ARENA=1: place Slice 0 and Slice 1 of every expert's [gate | up | down] roles on NUMA nodes 0 and 1
 // before cudaHostRegister locks the pages in place. Toucher threads override any inherited MPOL_INTERLEAVE policy
 // (such as numactl --interleave=all) with MPOL_DEFAULT on their pinned CPU core so first-touch allocates on the
 // local node of that slice.
 void place_arena_numa_slices(void* base, uint64_t bytes, std::string& note) {
-    const char* env = std::getenv("STRATA_NUMA_ARENA");
+    const char* env = std::getenv("SNK_NUMA_ARENA");
     if (env == nullptr || env[0] != '1' || base == nullptr || bytes == 0) return;
-    const auto& lay = strata::kernels::cpu::expert_layout();
+    const auto& lay = selenode::kernel::kernels::cpu::expert_layout();
     if (!lay.native || lay.n_layers <= 0 || lay.n_expert <= 0 || lay.fmt.size() != (size_t) lay.n_layers ||
         lay.total > bytes)
         return;
@@ -972,7 +972,7 @@ void place_arena_numa_slices(void* base, uint64_t bytes, std::string& note) {
         ((volatile uint8_t*) base)[at] = 0;
     const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     char msg[160];
-    std::snprintf(msg, sizeof msg, "; NUMA slice-placed (STRATA_NUMA_ARENA=1: slice 0 -> node 0, slice 1 -> node 1 in %.2f s)", secs);
+    std::snprintf(msg, sizeof msg, "; NUMA slice-placed (SNK_NUMA_ARENA=1: slice 0 -> node 0, slice 1 -> node 1 in %.2f s)", secs);
     note += msg;
 }
 #endif
@@ -993,7 +993,7 @@ cudaError_t register_range(PinnedArena& arena, void* p, uint64_t n) {
         g_reg_starts.push_back(p);
     }
 #endif
-#if defined(_WIN32) && defined(STRATA_USE_HIP)
+#if defined(_WIN32) && defined(SNK_USE_HIP)
     std::string why;
     if (e == cudaSuccess && !claim_alias(p, n, arena.alias_claims, why)) {
         (void) pin_unregister(p);
@@ -1042,7 +1042,7 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
     }
 
 #if defined(_WIN32)
-    // STRATA_NUMA_ARENA=1 places the slices first: the twin touches every page from node-pinned threads, so the
+    // SNK_NUMA_ARENA=1 places the slices first: the twin touches every page from node-pinned threads, so the
     // pages are resident when they register - the cost the comment below warns about, measured at ~90 ms per
     // 512 MB in the M1 prototype; a partial tier pays it once at start and buys per-slice node locality for it.
     if (base && shared_state == nullptr && backing == PageBacking::NormalPages)
@@ -1056,42 +1056,42 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
     if (base && arena_no_register()) {
         // 153-igpu (UMA mode): nothing is registered; the whole arena stays resident through the working-set lock instead
         slice_bytes = 1;   // "sliced" with no slice registered: the destructor unlocks from offset registered_bytes (0)
-        const char* env = std::getenv("STRATA_ARENA_LOCK");
-#if defined(STRATA_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
+        const char* env = std::getenv("SNK_ARENA_LOCK");
+#if defined(SNK_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
         // (kfd_quiet.hpp NOREG, the Radeon 780M class under Linux: when the engine chose this mode, no mlock is tried and nothing is said
-        // about it; a STRATA_ARENA_LOCK the user set decides as before)
-        const bool noreg = strata::core::kfd_quiet::noreg_flag().load(std::memory_order_relaxed);
+        // about it; a SNK_ARENA_LOCK the user set decides as before)
+        const bool noreg = selenode::kernel::core::kfd_quiet::noreg_flag().load(std::memory_order_relaxed);
         if (backing == PageBacking::LargePages) {
             note = "large pages are resident without a lock; " + note;
-        } else if (strata::core::kfd_quiet::arena_lock_wanted(noreg, env)) {
-            const strata::platform::LockResult lr = strata::platform::lock_resident((uint8_t*) base, bytes);
+        } else if (selenode::kernel::core::kfd_quiet::arena_lock_wanted(noreg, env)) {
+            const selenode::kernel::platform::LockResult lr = selenode::kernel::platform::lock_resident((uint8_t*) base, bytes);
             locked_bytes = lr.locked_bytes;
             note = lr.note + "; " + note;
         } else if (!noreg || env != nullptr) {
-            note = "arena lock disabled (STRATA_ARENA_LOCK=0); " + note;
+            note = "arena lock disabled (SNK_ARENA_LOCK=0); " + note;
         }
 #else
         if (backing == PageBacking::LargePages) {
             note = "large pages are resident without a lock; " + note;
         } else if (env == nullptr || std::string(env) != "0") {
-            const strata::platform::LockResult lr = strata::platform::lock_resident((uint8_t*) base, bytes);
+            const selenode::kernel::platform::LockResult lr = selenode::kernel::platform::lock_resident((uint8_t*) base, bytes);
             locked_bytes = lr.locked_bytes;
             note = lr.note + "; " + note;
         } else {
-            note = "arena lock disabled (STRATA_ARENA_LOCK=0); " + note;
+            note = "arena lock disabled (SNK_ARENA_LOCK=0); " + note;
         }
 #endif
-        note = "NOT registered with the GPU driver (integrated GPU, UMA mode; STRATA_ARENA_PIN_GIB=0 registers it); " + note;
+        note = "NOT registered with the GPU driver (integrated GPU, UMA mode; SNK_ARENA_PIN_GIB=0 registers it); " + note;
         return;
     }
     if (base) {
-        // #243: STRATA_ARENA_PIN_GIB=N caps the registration from the start where the caller set no cap
+        // #243: SNK_ARENA_PIN_GIB=N caps the registration from the start where the caller set no cap
         const int env_gib = arena_pin_cap_gib();
         uint64_t cap = max_pinned_bytes;
         std::string cap_why = "by the engine (multi-GPU under WDDM, or remote experts)";
         if (cap == 0 && env_gib > 0) {
             cap = (uint64_t) env_gib << 30;
-            cap_why = "by STRATA_ARENA_PIN_GIB";
+            cap_why = "by SNK_ARENA_PIN_GIB";
         }
         const bool capped = cap > 0 && cap < bytes && bounds.size() >= 2;
         const cudaError_t e = capped ? cudaSuccess :
@@ -1107,7 +1107,7 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
             uint64_t limit = cap;
             std::string limit_why;
 #ifdef _WIN32
-            // #243 (opt-in, STRATA_ARENA_PIN_GIB=auto): not up to the driver's refusal but below the shared-memory
+            // #243 (opt-in, SNK_ARENA_PIN_GIB=auto): not up to the driver's refusal but below the shared-memory
             // budget, for a PC where the full sliced pin leaves WDDM refusing later allocations.  Not the default: a
             // 64 GB PC pins 30 GiB past that budget without trouble, and capping it at 26 cost ~20% prompt speed.
             if (!capped && env_gib == -2) limited = sliced_pin_limit(limit, limit_why);
@@ -1128,16 +1128,16 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
             note = (capped ? "cudaHostRegister limited to " + std::to_string(cap >> 30) + " GiB " + cap_why + "; " :
                              "cudaHostRegister of the whole arena FAILED (" + std::string(cudaGetErrorString(e)) + "); " +
                              (limited ? "slices capped at " + std::string(gib) + " GiB (" + limit_why +
-                                        "; STRATA_ARENA_PIN_GIB=auto; N sets a cap; #243); " : std::string())) +
+                                        "; SNK_ARENA_PIN_GIB=auto; N sets a cap; #243); " : std::string())) +
                    std::to_string(registered_slices) + " slices pinned (" + std::to_string(registered_bytes >> 30) +
                    " GiB); " + note;
             if (registered_bytes < bytes) {
-                const char* env = std::getenv("STRATA_ARENA_LOCK");
+                const char* env = std::getenv("SNK_ARENA_LOCK");
                 if (backing == PageBacking::LargePages) {   // #779: large pages cannot be paged out: nothing to lock
                     note = "large pages are resident without a lock; " + note;
                 } else if (env == nullptr || std::string(env) != "0") {
-                    const strata::platform::LockResult lr =
-                        strata::platform::lock_resident((uint8_t*) base + registered_bytes, bytes - registered_bytes);
+                    const selenode::kernel::platform::LockResult lr =
+                        selenode::kernel::platform::lock_resident((uint8_t*) base + registered_bytes, bytes - registered_bytes);
                     locked_bytes = lr.locked_bytes;
                     note = lr.note + "; " + note;
                 }
@@ -1159,16 +1159,16 @@ PinnedArena::PinnedArena(uint64_t bytes, const std::vector<uint64_t>& bounds,
             (void) cudaGetLastError();
             // Plan v0.3 P0.1: keep it RESIDENT instead. Unpinned, Windows trims the arena under memory pressure
             // and the CPU pool's rate then depends on the OS; locking it through the working set needs no
-            // special privilege. STRATA_ARENA_LOCK=0 is the A/B arm.
-            const char* env = std::getenv("STRATA_ARENA_LOCK");
+            // special privilege. SNK_ARENA_LOCK=0 is the A/B arm.
+            const char* env = std::getenv("SNK_ARENA_LOCK");
             if (backing == PageBacking::LargePages) {       // #779: large pages cannot be paged out: nothing to lock
                 note = "large pages are resident without a lock; " + note;
             } else if (env == nullptr || std::string(env) != "0") {
-                const strata::platform::LockResult lr = strata::platform::lock_resident(base, bytes);
+                const selenode::kernel::platform::LockResult lr = selenode::kernel::platform::lock_resident(base, bytes);
                 locked_bytes = lr.locked_bytes;
                 note = lr.note + "; " + note;
             } else {
-                note = "arena lock disabled (STRATA_ARENA_LOCK=0); " + note;
+                note = "arena lock disabled (SNK_ARENA_LOCK=0); " + note;
             }
         }
     }
@@ -1191,14 +1191,14 @@ PinnedArena::PinnedArena(uint64_t bytes, ByNeed, const std::vector<std::pair<uin
     if (base == nullptr) return;
     // (No slice placement here: the ByNeed arena may be padded per blob - see place_arena_numa_slices_win.)
     // Register BEFORE any page is touched (see the first constructor).  Same caps as there: the engine's
-    // `max_pinned_bytes`, else STRATA_ARENA_PIN_GIB=N (> 0); "auto" (-2) is the sliced pin's and does not apply.
+    // `max_pinned_bytes`, else SNK_ARENA_PIN_GIB=N (> 0); "auto" (-2) is the sliced pin's and does not apply.
     const int env_gib = arena_pin_cap_gib();
     uint64_t cap = max_pinned_bytes;
     if (cap == 0 && env_gib > 0) cap = (uint64_t) env_gib << 30;
 #ifdef _WIN32
     // WDDM: the pin must leave margin (the budget is ~RAM/2 and later cudaMallocs need room).  Unset: 29 GiB;
     // "auto" (-2): the sliced pin's shared-memory-budget limit (29 GiB when it cannot be worked out);
-    // STRATA_ARENA_PIN_GIB=0 ("the whole arena"): no cap, up to the driver's refusal.
+    // SNK_ARENA_PIN_GIB=0 ("the whole arena"): no cap, up to the driver's refusal.
     if (cap == 0 && env_gib != 0) {
         uint64_t lim = 0;
         std::string why;
@@ -1250,20 +1250,20 @@ PinnedArena::PinnedArena(uint64_t bytes, ByNeed, const std::vector<std::pair<uin
     note = "pin by need: " + std::to_string(pin_ranges.size()) + " ranges registered (" + std::to_string(total >> 20) +
            " MiB)" + (refused ? ", the driver refused the next one" : capped ? ", the cap was reached" : "") +
            "; " + note;
-    const char* env = std::getenv("STRATA_ARENA_LOCK");
+    const char* env = std::getenv("SNK_ARENA_LOCK");
     if (backing == PageBacking::LargePages) {   // #779: large pages cannot be paged out: nothing to lock
         note = "large pages are resident without a lock; " + note;
         locked_ranges.clear();
     } else if (env != nullptr && std::string(env) == "0") {
-        note = "arena lock disabled (STRATA_ARENA_LOCK=0); " + note;
+        note = "arena lock disabled (SNK_ARENA_LOCK=0); " + note;
         locked_ranges.clear();
-#if defined(STRATA_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
-    } else if (none && !strata::core::kfd_quiet::arena_lock_wanted(strata::core::kfd_quiet::noreg_flag().load(std::memory_order_relaxed), env)) {
+#if defined(SNK_USE_HIP) && defined(__linux__)   // kfd_quiet NOREG scope: Linux HIP only, every other build keeps its old text
+    } else if (none && !selenode::kernel::core::kfd_quiet::arena_lock_wanted(selenode::kernel::core::kfd_quiet::noreg_flag().load(std::memory_order_relaxed), env)) {
         locked_ranges.clear();   // kfd_quiet.hpp NOREG chose the unregistered arena: no mlock tried, nothing said (as in the constructor above)
 #endif
     } else {
         for (const auto& r : locked_ranges) holes.emplace_back((uint8_t*) base + r.first, r.second);
-        const strata::platform::LockResult lr = strata::platform::lock_resident_ranges(holes);
+        const selenode::kernel::platform::LockResult lr = selenode::kernel::platform::lock_resident_ranges(holes);
         locked_bytes = lr.locked_bytes;
         note = lr.note + " (" + std::to_string(hole_bytes >> 20) + " MiB of holes); " + note;
         // a partial lock is unlocked region by region in the destructor; what it did not reach was never locked
@@ -1309,12 +1309,12 @@ void PinnedArena::register_slices(std::atomic<int>& ready) {
     note = "cudaHostRegister per layer, pipelined with the load: " + std::to_string(registered_slices) + " of " +
            std::to_string(n) + " slices pinned; " + note;
     if (i < n && base != nullptr) {   // the rest stays resident through the working-set lock, as the sliced fallback does
-        const char* env = std::getenv("STRATA_ARENA_LOCK");
+        const char* env = std::getenv("SNK_ARENA_LOCK");
         if (backing == PageBacking::LargePages) {           // #779: large pages cannot be paged out: nothing to lock
             note = "large pages are resident without a lock; " + note;
         } else if (env == nullptr || std::string(env) != "0") {
-            const strata::platform::LockResult lr =
-                strata::platform::lock_resident((uint8_t*) base + registered_bytes, capacity - registered_bytes);
+            const selenode::kernel::platform::LockResult lr =
+                selenode::kernel::platform::lock_resident((uint8_t*) base + registered_bytes, capacity - registered_bytes);
             locked_bytes = lr.locked_bytes;
             note = lr.note + "; " + note;
         }
@@ -1324,7 +1324,7 @@ void PinnedArena::register_slices(std::atomic<int>& ready) {
 
 PinnedArena::~PinnedArena() {
     if (base && by_need) {
-        for (const auto& r : locked_ranges) strata::platform::unlock_resident((uint8_t*) base + r.first, r.second);
+        for (const auto& r : locked_ranges) selenode::kernel::platform::unlock_resident((uint8_t*) base + r.first, r.second);
         for (const auto& r : pin_ranges) pin_unregister((uint8_t*) base + r.first);
         release_alias_claims(alias_claims);
         release(mapping_base ? mapping_base : base, mapping_bytes ? mapping_bytes : capacity);
@@ -1334,7 +1334,7 @@ PinnedArena::~PinnedArena() {
         return;
     }
     if (base) {
-        if (locked_bytes) strata::platform::unlock_resident((uint8_t*) base + (slice_bytes ? registered_bytes : 0), locked_bytes);
+        if (locked_bytes) selenode::kernel::platform::unlock_resident((uint8_t*) base + (slice_bytes ? registered_bytes : 0), locked_bytes);
         if (slice_bytes) {
             for (uint64_t off : slice_starts) pin_unregister((uint8_t*) base + off);
         } else {
@@ -1432,9 +1432,9 @@ LoadStats load_experts_direct(const std::string& path, uint8_t* dst, const std::
 
 bool experts_unbuffered(const std::vector<std::string>& files, uint64_t arena_bytes, std::string& why,
                         bool cache_counts, uint64_t read_bytes) {
-    const char* env = std::getenv("STRATA_UNBUFFERED_LOAD");
+    const char* env = std::getenv("SNK_UNBUFFERED_LOAD");
     if (env != nullptr && env[0] != '\0') {
-        why = std::string("STRATA_UNBUFFERED_LOAD=") + env;
+        why = std::string("SNK_UNBUFFERED_LOAD=") + env;
         return env[0] != '0';
     }
 #ifdef _WIN32
@@ -1480,7 +1480,7 @@ bool experts_unbuffered(const std::vector<std::string>& files, uint64_t arena_by
     const uint64_t avail = ms.ullAvailPhys;
     // what the cache could keep beside the arena (~4 GiB for everything else)
     const uint64_t need = read_bytes == kAllFileBytes ? total_bytes : read_bytes;
-    const bool keepable = strata::platform::file_cache_keeps(avail, arena_bytes, need);
+    const bool keepable = selenode::kernel::platform::file_cache_keeps(avail, arena_bytes, need);
     char msg[256];
     if (read_bytes == kAllFileBytes)
         std::snprintf(msg, sizeof msg, "%d of %d probe reads from the file cache; %.1f GiB available, %.1f GiB of files",
@@ -1556,7 +1556,7 @@ LoadStats load_experts_ranges(const std::string& path, uint8_t* dst, const std::
             uint64_t pos = 0;
             uint64_t h = 1469598103934665603ull;
             // 64-bit seek: the pack is 42.9 GB, so the 32-bit `fseek` would wrap past 4 GiB
-            if (STRATA_FSEEK64(f, off) != 0) {
+            if (SNK_FSEEK64(f, off) != 0) {
                 std::lock_guard<std::mutex> g(err_mu);
                 err = "seek to " + std::to_string(off) + " B failed in layer " + std::to_string(L);
                 return;
@@ -1593,7 +1593,7 @@ LoadStats load_experts_ranges(const std::string& path, uint8_t* dst, const std::
                                std::chrono::steady_clock::now() - t_copy).count();
 #if defined(__linux__)
                 // this chunk is in the arena now: its file-cache pages are only a second copy.  Advice; a failure is ignored.
-                if (drop_behind) (void) strata::core::page_cache_drop::drop_range(::fileno(f), off + pos, n);
+                if (drop_behind) (void) selenode::kernel::core::page_cache_drop::drop_range(::fileno(f), off + pos, n);
 #endif
                 pos += n;
                 remaining -= n;
@@ -1656,4 +1656,4 @@ StreamStats stream_bandwidth(const uint8_t* src, uint64_t bytes, uint64_t chunk,
     return st;
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

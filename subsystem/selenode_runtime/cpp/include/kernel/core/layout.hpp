@@ -22,12 +22,12 @@
 #include <cstdint>
 #include <string>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 /// The shapes the QSA kernels want, every one from the model's geometry; only the KV page size is the
 /// kernels' own choice (`qsa_real_shapes`).
-inline strata::kernels::QsaShapes qsa_shapes(const ModelGeometry& g) {
-    strata::kernels::QsaShapes s = strata::kernels::qsa_real_shapes();
+inline selenode::kernel::kernels::QsaShapes qsa_shapes(const ModelGeometry& g) {
+    selenode::kernel::kernels::QsaShapes s = selenode::kernel::kernels::qsa_real_shapes();
     s.n_head = g.n_head;
     s.n_head_kv = g.n_head_kv;
     s.head_dim = g.head_dim;
@@ -69,4 +69,4 @@ bool check_layer(const WeightTable& table, const ModelGeometry& g, int64_t layer
 /// indices, every GDN layer having the GDN set and no QSA tensor, and vice versa.  Returns the first failure.
 bool check_all(const WeightTable& table, const ModelGeometry& g, std::string& err);
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

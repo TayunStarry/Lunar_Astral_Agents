@@ -1,12 +1,12 @@
-// include/strata/prefill/nvfp4_prefill_mode.hpp - resolution of STRATA_PREFILL_NVFP4 across Strata's own prompt kernels.
+// include/strata/prefill/nvfp4_prefill_mode.hpp - resolution of SNK_PREFILL_NVFP4 across Strata's own prompt kernels.
 //
 // MIT License
 // Copyright (c) 2026 Niko1221 and the Strata contributors
 //
 // Since 0.2.16 llama.cpp's MMQ prompt kernels are absent from the tree (mmq::built() == false).  Earlier, setting
-// STRATA_PREFILL_NVFP4=w4a4 (including sm_121's former default in nv_defaults.cpp) made moe_fused_iq.cu decline the
+// SNK_PREFILL_NVFP4=w4a4 (including sm_121's former default in nv_defaults.cpp) made moe_fused_iq.cu decline the
 // NVFP4 / NVFP4 pair so that MMQ's w4a4 tile could take it; without MMQ, declining the pair silently dropped the prompt
-// onto FP16 dequantization + cuBLAS.  This helper resolves STRATA_PREFILL_NVFP4 cleanly:
+// onto FP16 dequantization + cuBLAS.  This helper resolves SNK_PREFILL_NVFP4 cleanly:
 //   - unset, empty, or "w4a8" -> FusedW4A8 (int8 tensor cores, Q8_1 activations);
 //   - "w4a4" -> FusedW4A4 when Strata's native Blackwell mxf4nvf4 kernels (fp4_tc) are available on the active card,
 //               LegacyMmqOrF16 if legacy MMQ is built, or FusedW4A8 (with *degraded_to_w4a8 = true) when neither W4A4
@@ -16,7 +16,7 @@
 
 #include <cstring>
 
-namespace strata::prefill {
+namespace selenode::kernel::prefill {
 
 enum class Nvfp4PrefillPath {
     FusedW4A8,
@@ -53,4 +53,4 @@ inline bool nvfp4_fused_covers(const char* env, bool fp4_tc_available, bool mmq_
     return p == Nvfp4PrefillPath::FusedW4A8 || p == Nvfp4PrefillPath::FusedW4A4;
 }
 
-}  // namespace strata::prefill
+}  // namespace selenode::kernel::prefill

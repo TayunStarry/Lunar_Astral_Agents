@@ -91,7 +91,7 @@
 
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 /// Geometry of one QSA layer.  The real artifact: n_head 24, n_head_kv 2, head_dim 256, n_rot 64,
 /// idx_n_head 4, idx_dim 128, idx_block 4, idx_top_k 2048, freq_base 1e7, rms_eps 1e-6.
@@ -111,7 +111,7 @@ struct QsaShapes {
 inline QsaShapes qsa_real_shapes() {
     QsaShapes s;
     // the shape the engine is compiled for (core/geometry.hpp: 24 / 2 / 256 / 64, indexer 4 x 128, block 4, top-k 2048 for Flash-Next)
-    const auto& g = strata::core::kCompiledGeometry;
+    const auto& g = selenode::kernel::core::kCompiledGeometry;
     s.n_head = g.n_head; s.n_head_kv = g.n_head_kv; s.head_dim = g.head_dim; s.n_rot = g.n_rot;
     s.idx_n_head = g.idx_q_heads; s.idx_dim = g.idx_key_dim; s.idx_block = g.idx_block; s.idx_top_k = g.idx_top_k;
     // one page = one indexer block (4 cells): the granule KV streaming keeps resident (kv_stream.hpp). The readers
@@ -370,4 +370,4 @@ void kv_append_step(uint16_t* k_pool, uint16_t* v_pool, const int32_t* page_tabl
                     const float* kcur, const float* vcur, const QsaShapes& s, void* stream,
                     const KvHostPools* host = nullptr);
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

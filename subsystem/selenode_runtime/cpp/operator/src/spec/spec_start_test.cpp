@@ -3,7 +3,7 @@
 
 #include <cstdio>
 
-using namespace strata::spec;
+using namespace selenode::kernel::spec;
 
 int main() {
     int fail = 0;

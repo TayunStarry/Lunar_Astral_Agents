@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int kThreads = 256;
@@ -705,7 +705,7 @@ DevInfo& dev_info() {
     return d;
 }
 
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
 constexpr bool kTcCompiled = false;   // the mma.sync kernels are PTX: not built for AMD, the scalar fp32 kernels serve every precision
 #else
 constexpr bool kTcCompiled = true;
@@ -741,7 +741,7 @@ cudaError_t validate(const MlaLatentArgs& a) {
     if (!a.q_abs || !a.q_rope || !a.lat) return cudaErrorInvalidValue;
     if (a.type == MlaCacheType::kQ8_0 && (!a.pe || !a.lat_scales || a.R % 32)) return cudaErrorInvalidValue;
     if (a.type == MlaCacheType::kF16x2) {   // the WMMA kernel: AMD only, R = 512, P = 64, interleaved k_pe, dense visibility, 16 B aligned rows
-#if !defined(STRATA_USE_HIP)
+#if !defined(SNK_USE_HIP)
         return cudaErrorInvalidValue;
 #endif
         if (a.R != 512 || a.P != 64 || a.pe || a.kv_pos || a.sel || a.sel_mask || a.page_table || a.lat_stride != 1152 || (reinterpret_cast<uintptr_t>(a.lat) & 15u)) return cudaErrorInvalidValue;
@@ -759,7 +759,7 @@ int ceil_div(int a, int b) { return (a + b - 1) / b; }
 struct Chosen { int variant, rm, n_split, split_len; };
 
 bool mma_allowed(const MlaLatentArgs& a) {
-    static const bool env_off = [] { const char* e = std::getenv("STRATA_MLA_MMA"); return e && e[0] == '0'; }();
+    static const bool env_off = [] { const char* e = std::getenv("SNK_MLA_MMA"); return e && e[0] == '0'; }();
     return a.allow_mma && !env_off;
 }
 
@@ -791,14 +791,14 @@ Chosen choose(const MlaLatentArgs& a) {
     else if (fast_ok(a, rs.lat_stride, rs.pe_stride) && d.cc >= 61) {
         if (d.smem_optin >= static_cast<int>(fast_smem_bytes(16))) { c.variant = kVarFast16; c.rm = 16; }
         else if (d.smem_optin >= static_cast<int>(fast_smem_bytes(8))) { c.variant = kVarFast8; c.rm = 8; }
-        // STRATA_MLA_FORCE=rm8|generic: test hooks that run the small-shared-memory (sm_75) variant or the generic kernel on any device
-        static const int force = [] { const char* e = std::getenv("STRATA_MLA_FORCE"); return !e ? 0 : !std::strcmp(e, "rm8") ? 1 : !std::strcmp(e, "generic") ? 2 : 0; }();
+        // SNK_MLA_FORCE=rm8|generic: test hooks that run the small-shared-memory (sm_75) variant or the generic kernel on any device
+        static const int force = [] { const char* e = std::getenv("SNK_MLA_FORCE"); return !e ? 0 : !std::strcmp(e, "rm8") ? 1 : !std::strcmp(e, "generic") ? 2 : 0; }();
         if (force == 1 && d.smem_optin >= static_cast<int>(fast_smem_bytes(8))) { c.variant = kVarFast8; c.rm = 8; }
         if (force == 2) { c.variant = kVarGeneric; c.rm = 1; }
         const bool want_tc = a.precision == MlaPrecision::kTcFast || a.precision == MlaPrecision::kTcSplit || (a.precision == MlaPrecision::kAuto && tc_by_default(a, d));
         if (force == 0 && want_tc && mma_allowed(a) && kTcCompiled && d.cc >= 75 && d.smem_optin >= static_cast<int>(tc_smem_bytes(false, 2, false))) {
             c.variant = (a.precision == MlaPrecision::kTcFast) ? kVarTcFast : kVarTcSplit;
-            static const int split_mt2 = [] { const char* e = std::getenv("STRATA_MLA_SPLIT_MT"); return e ? std::atoi(e) : 2; }();   // 32-head tiles in the split mode (bit-identical to 16 heads; STRATA_MLA_SPLIT_MT=0 turns them off)
+            static const int split_mt2 = [] { const char* e = std::getenv("SNK_MLA_SPLIT_MT"); return e ? std::atoi(e) : 2; }();   // 32-head tiles in the split mode (bit-identical to 16 heads; SNK_MLA_SPLIT_MT=0 turns them off)
             c.rm = (c.variant == kVarTcSplit && split_mt2 == 2 && d.smem_optin >= static_cast<int>(tc_smem_bytes(false, 2, true)) && a.n_head % 32 == 0 && a.n_tok >= 16 && !a.bit_exact_per_query) ? 32 : (c.variant == kVarTcFast && a.n_head % 32 == 0 && (static_cast<long>(a.n_tok) * (a.n_head / 32) >= 16 || (a.type == MlaCacheType::kQ8_0 && a.n_head >= 128 && d.sm >= 96)) && !a.bit_exact_per_query) ? 32 : 16;   // Q8_0 decode at 128 heads: the dequantisation repeats for every 16-head tile; measured: +13 % on the 110-SM sm_120 card, -12 % on the 48-SM sm_86 card   // 32 heads a block pays off with 16+ tiles of 32 heads (verify windows of 8+, prompts); decode and the per-query mode keep 16 (2 blocks per SM, more parallelism)
         }
     }
@@ -827,7 +827,7 @@ Chosen choose(const MlaLatentArgs& a) {
 
 template <typename Kern, typename... Args>
 cudaError_t launch_k(Kern k, dim3 g, dim3 b, size_t smem, cudaStream_t st, bool pdl, Args... args) {
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
     (void)pdl;   // no programmatic dependent launch on AMD
     hipLaunchKernelGGL(k, g, b, smem, st, args...);
     return hipGetLastError();
@@ -854,7 +854,7 @@ void set_smem(K kernel, size_t bytes) {
     std::lock_guard<std::mutex> lk(mu);
     for (auto& p : done) if (p.first == key && p.second == dev) return;
     cudaFuncSetAttribute(kernel, cudaFuncAttributeMaxDynamicSharedMemorySize, static_cast<int>(bytes));
-#if defined(STRATA_USE_HIP)
+#if defined(SNK_USE_HIP)
     (void)hipGetLastError();   // a refused attribute must not become the error of the next launch
 #endif
     done.emplace_back(key, dev);
@@ -1026,5 +1026,5 @@ cudaError_t mla_latent_attn(const MlaLatentArgs& a, cudaStream_t st) {
     return launch_merge(a, c, part, pmd, st);
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels
 

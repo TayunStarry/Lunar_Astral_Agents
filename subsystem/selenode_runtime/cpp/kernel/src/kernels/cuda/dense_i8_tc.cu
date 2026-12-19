@@ -18,7 +18,7 @@
 
 #define GGML_COMMON_DECL_CUDA
 #define GGML_COMMON_IMPL_CUDA
-#include "kernel/quant/strata-quant-common.h"
+#include "kernel/quant/snk-quant-common.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,7 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 namespace {
 
 constexpr int kTypeQ8_0 = 8;
@@ -47,9 +47,9 @@ struct Q81Block {
 static_assert(sizeof(Q81Block) == 36);
 
 #if !defined(__HIPCC__) && (!defined(__CUDA_ARCH__) || __CUDA_ARCH__ >= 750)
-#define STRATA_DENSE_I8_SM80 1
+#define SNK_DENSE_I8_SM80 1
 #else
-#define STRATA_DENSE_I8_SM80 0
+#define SNK_DENSE_I8_SM80 0
 #endif
 
 // Standard IQ4_NL / IQ4_XS non-linear int8 codebook packed as 4 little-endian uint32 immediates:
@@ -112,7 +112,7 @@ __device__ __forceinline__ void decode_k4_scale_min(const uint8_t* scales, int s
     mn = (float) m;
 }
 
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
 __device__ __forceinline__ void mma_s8_m16n8k32(int32_t (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
                                                 uint32_t b0, uint32_t b1) {
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ < 800
@@ -204,7 +204,7 @@ __device__ __forceinline__ void eval_kchunk_tc(
     bool v0, bool v1, int nb_here, int k_blk0,
     const int8_t* __restrict__ s_xq, const float* __restrict__ s_dx, const float* __restrict__ s_xs,
     int g, int tig, float (&acc)[NTILES][4], const uint32_t* __restrict__ s_grid = nullptr) {
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
     if constexpr (GTYPE == kTypeQ8_0) {
         for (int b = 0; b < nb_here; ++b) {
             const uint8_t* blk0 = w0 + (size_t) (k_blk0 + b) * 34u;
@@ -747,7 +747,7 @@ __device__ __forceinline__ void eval_kchunk_tc_smem(
     bool v0, bool v1, int nb_here,
     const int8_t* __restrict__ s_xq, const float* __restrict__ s_dx, const float* __restrict__ s_xs,
     int g, int tig, float (&acc)[NTILES][4]) {
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
     const uint8_t* blk0 = reinterpret_cast<const uint8_t*>(s_w[g]);
     const uint8_t* blk1 = reinterpret_cast<const uint8_t*>(s_w[8 + g]);
 
@@ -989,7 +989,7 @@ template <int GTYPE, int NTILES>
 __global__ void __launch_bounds__(256) dense_i8_tc_decode_ksplit_kernel(
     const uint8_t* __restrict__ weights, const Q81Block* __restrict__ xq, float* __restrict__ y,
     int n_in, int n_out, int T) {
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
     constexpr int MAX_T = NTILES * 8;
     constexpr int MAX_U32 = chunk_u32_of<GTYPE>();
     const int tid = (int) threadIdx.x;
@@ -1452,7 +1452,7 @@ template <int GTYPE, int NTILES, int WARPS = 2>
 __global__ void __launch_bounds__(WARPS * 32) dense_i8_tc_decode_kernel(
     const uint8_t* __restrict__ weights, const Q81Block* __restrict__ xq, float* __restrict__ y,
     int n_in, int n_out, int T) {
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
     constexpr int MAX_T = NTILES * 8;
     constexpr int NTHREADS = WARPS * 32;
     const int tid = (int) threadIdx.x;
@@ -1553,7 +1553,7 @@ template <int GTYPE>
 __global__ void __launch_bounds__(256) dense_i8_tc_prefill_kernel(
     const uint8_t* __restrict__ weights, const Q81Block* __restrict__ xq, float* __restrict__ y,
     int64_t T, int64_t N, int64_t K, int64_t ldy, float beta) {
-#if STRATA_DENSE_I8_SM80
+#if SNK_DENSE_I8_SM80
     constexpr int BM = 64;
     constexpr int BN = 64;
     constexpr int NTILES_W = 4;  // 32 tokens per warp
@@ -1711,7 +1711,7 @@ bool dense_i8_tc_type_ok(int ggml_type) noexcept {
 
 bool dense_i8_tc_decode_enabled() {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_DENSE_I8_TC");
+        const char* v = std::getenv("SNK_DENSE_I8_TC");
         if (v == nullptr || v[0] == '\0') return -1;
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -1721,7 +1721,7 @@ bool dense_i8_tc_decode_enabled() {
 
 bool dense_i8_tc_prefill_enabled() {
     static const int env = [] {
-        const char* v = std::getenv("STRATA_PREFILL_DENSE_I8_TC");
+        const char* v = std::getenv("SNK_PREFILL_DENSE_I8_TC");
         if (v == nullptr || v[0] == '\0') return -1;
         return std::atoi(v) != 0 ? 1 : 0;
     }();
@@ -1811,4 +1811,4 @@ bool dense_i8_tc_prefill(const uint16_t* X_f16, int ggml_type, const void* W_blo
     return cudaGetLastError() == cudaSuccess;
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

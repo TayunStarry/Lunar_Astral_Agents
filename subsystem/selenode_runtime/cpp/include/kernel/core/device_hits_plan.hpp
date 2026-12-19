@@ -11,8 +11,8 @@
 // `rebase_ptrs`, `grouped`), letting GPU VRAM hits overlap 100% with CPU RAM misses while keeping bitwise-identical
 // expert assignments to `--pcie-frac 0`.
 //
-// Also provides the reference contract for `STRATA_ROUTE_TAIL_RENORM=1`, which renormalizes each token's remaining
-// routing weights to preserve its router weight sum when `STRATA_ROUTE_TAIL_SKIP > 0` drops low-rank missed experts.
+// Also provides the reference contract for `SNK_ROUTE_TAIL_RENORM=1`, which renormalizes each token's remaining
+// routing weights to preserve its router weight sum when `SNK_ROUTE_TAIL_SKIP > 0` drops low-rank missed experts.
 #pragma once
 
 #include <algorithm>
@@ -20,7 +20,7 @@
 #include <cstdint>
 #include <cstdlib>
 
-namespace strata::core {
+namespace selenode::kernel::core {
 
 inline bool device_hits_env_on(const char* env) {
     return env != nullptr && std::atoi(env) != 0;
@@ -116,4 +116,4 @@ inline void renormalize_tail_skipped_weights(const int32_t* ids, float* weights,
     }
 }
 
-}  // namespace strata::core
+}  // namespace selenode::kernel::core

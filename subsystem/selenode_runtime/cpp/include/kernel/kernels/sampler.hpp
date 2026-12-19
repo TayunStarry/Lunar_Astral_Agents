@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace strata::kernels {
+namespace selenode::kernel::kernels {
 
 struct SamplerParams {
     int top_k = 20;              // sampled path: 1..64 as given; 0 (off) or more than 64 keep the widest list, 64
@@ -26,7 +26,7 @@ struct SamplerParams {
     uint64_t counter = 0;        // absolute draw index of row 0; advance across decode calls
     bool greedy = false;
     const float* logit_bias = nullptr; // optional device array [n_vocab], added BEFORE penalties/filters; -inf bans
-    bool gumbel = false;         // STRATA_SPEC_GUMBEL=1: Gumbel-max pick keyed by (seed, counter, token id) - see sampler.cu
+    bool gumbel = false;         // SNK_SPEC_GUMBEL=1: Gumbel-max pick keyed by (seed, counter, token id) - see sampler.cu
 };
 
 // logits (n_tokens, n_vocab) -> one sampled token id per row in `out`.
@@ -45,11 +45,11 @@ void sample_tokens(const float* logits, int n_tokens, int n_vocab, const int* hi
                    const SamplerParams& p, int* out, void* stream);
 
 // The greedy pick (no penalties) on a thread-block cluster of 8 CTAs per row (sm_90+, CUDA; S19): the same token as
-// sample_tokens' one-block argmax, which takes it unless STRATA_ARGMAX_MULTI=0.  False (nothing launched) where it
+// sample_tokens' one-block argmax, which takes it unless SNK_ARGMAX_MULTI=0.  False (nothing launched) where it
 // cannot run: HIP, a card or a build below sm_90.  Device pointers; capturable.
 bool sample_greedy_cluster(const float* logits, int n_tokens, int n_vocab, int* out, void* stream);
 
-// ---- COUPLED DRAFT SAMPLING (include/strata/core/coupled_draft.hpp, STRATA_SPEC_COUPLED=1).  Device pointers
+// ---- COUPLED DRAFT SAMPLING (include/strata/core/coupled_draft.hpp, SNK_SPEC_COUPLED=1).  Device pointers
 // throughout; every per-request / per-round value comes from device memory, so the calls can be captured.
 //
 // The scratch `coupled_draft_sample` needs for `nv` logits (0: too wide for the split merge, coupled cannot run).
@@ -67,7 +67,7 @@ void coupled_draft_sample(float* logits, int nv, const int32_t* sub_to_id, const
                           const SamplerParams* params, int32_t* ring, int cap, int j, const int32_t* step_rec,
                           void* scratch, int32_t* out_id, float* out_prob, void* stream);
 
-// ---- PROBABILISTIC DRAFT ACCEPTANCE (include/strata/core/spec_prob.hpp, STRATA_SPEC_PROB=1).  Device pointers.
+// ---- PROBABILISTIC DRAFT ACCEPTANCE (include/strata/core/spec_prob.hpp, SNK_SPEC_PROB=1).  Device pointers.
 // The drafter's last step in this mode: as coupled_draft_sample, but the draft is drawn from the chain's distribution
 // q with the drafter's own Philox stream, and q's (id, probability) list goes to qrows + j * kSpecQStride (the
 // drafter's mapped host memory; host-readable once the stream has synced).  *out_prob is q's top probability, or the
@@ -94,7 +94,7 @@ bool sample_tokens_proposal(const float* logits, int n_tokens, int n_vocab, cons
 // #4590: which tokens the repeat / frequency / presence penalties count.  By default only the current reply: the
 // tokens the answer has written (the window starts at the last prompt token, the one the first decode step feeds in).
 // The prompt, including earlier assistant turns in it, is not counted, so a number or a quoted answer in the new
-// task is not penalised just for being there.  STRATA_PENALTY_PROMPT=1 restores the old window, the last
+// task is not penalised just for being there.  SNK_PENALTY_PROMPT=1 restores the old window, the last
 // penalty_last_n tokens of prompt + reply.  Any other value (or none) is the default.
 inline bool penalty_counts_prompt(const char* env) { return env != nullptr && env[0] == '1'; }
 // The first index of the session's consumed tokens (prompt, then reply) the penalty window may read, given how
@@ -146,4 +146,4 @@ inline void slot_penalty_rows(const int* rows, const int32_t* tokens, int S, con
     }
 }
 
-}  // namespace strata::kernels
+}  // namespace selenode::kernel::kernels

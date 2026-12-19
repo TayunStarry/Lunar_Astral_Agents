@@ -1,4 +1,4 @@
-// route_prior_parity - STRATA_ROUTE_PRIOR's biased top-10 (route_prior.cu) on synthetic router rows (#5655).
+// route_prior_parity - SNK_ROUTE_PRIOR's biased top-10 (route_prior.cu) on synthetic router rows (#5655).
 //
 // The kernel runs after the router: ids / weights hold the router's own top-10, and the prior picks again with a
 // bonus for resident experts.  A row it can rank in full (ten candidates with a finite selection score, a finite
@@ -120,7 +120,7 @@ int main(int argc, char** argv) {
     ck(cudaMemcpy(d_res, res.data(), kE * sizeof(int32_t), cudaMemcpyHostToDevice), "res");
     ck(cudaMemcpy(d_ids, router_ids.data(), router_ids.size() * sizeof(int32_t), cudaMemcpyHostToDevice), "ids");
     ck(cudaMemcpy(d_w, router_w.data(), router_w.size() * sizeof(float), cudaMemcpyHostToDevice), "w");
-    strata::kernels::route_prior_top10(d_logits, d_res, lambda, d_ids, d_w, n, nullptr);
+    selenode::kernel::kernels::route_prior_top10(d_logits, d_res, lambda, d_ids, d_w, n, nullptr);
     const cudaError_t launch = cudaGetLastError(), done = cudaDeviceSynchronize();
     check(launch == cudaSuccess && done == cudaSuccess,
           std::string("kernel ran (") + cudaGetErrorString(launch) + " / " + cudaGetErrorString(done) + ")");

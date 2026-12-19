@@ -36,16 +36,16 @@ static bool has_kv(const std::vector<std::pair<std::string, std::string>>& t, co
 }
 
 static void clear_all_gfx11_vars() {
-    for (const auto& kv : strata::core::gfx11_discrete_exact_env("gfx1100", false, true)) unset_var(kv.first.c_str());
-    for (const auto& kv : strata::core::gfx11_discrete_wmma_env("gfx1100", false)) unset_var(kv.first.c_str());
-    for (const auto& kv : strata::core::gfx11_discrete_parallel_env("gfx1100", 4, false)) unset_var(kv.first.c_str());
-    unset_var("STRATA_GFX11_DEFAULTS");
-    unset_var("STRATA_GFX11_WMMA_DEFAULTS");
-    unset_var("STRATA_DEFAULTS");
+    for (const auto& kv : selenode::kernel::core::gfx11_discrete_exact_env("gfx1100", false, true)) unset_var(kv.first.c_str());
+    for (const auto& kv : selenode::kernel::core::gfx11_discrete_wmma_env("gfx1100", false)) unset_var(kv.first.c_str());
+    for (const auto& kv : selenode::kernel::core::gfx11_discrete_parallel_env("gfx1100", 4, false)) unset_var(kv.first.c_str());
+    unset_var("SNK_GFX11_DEFAULTS");
+    unset_var("SNK_GFX11_WMMA_DEFAULTS");
+    unset_var("SNK_DEFAULTS");
 }
 
 int main() {
-    using namespace strata::core;
+    using namespace selenode::kernel::core;
     clear_all_gfx11_vars();
 
     // 1. Target matching: discrete RDNA3 (gfx1100, gfx1101, gfx1102, feature suffixes) only
@@ -56,25 +56,25 @@ int main() {
         CHECK(ex_lin.size() == 24);
         CHECK(ex_win.size() == 26);
         CHECK(wm.size() == 12);
-        CHECK(has_kv(ex_lin, "STRATA_GDN_HEAD", "1"));
-        CHECK(has_kv(ex_lin, "STRATA_GDN_PP", "2"));
-        CHECK(has_kv(ex_lin, "STRATA_EXPERT_V2", "1"));
-        CHECK(has_kv(ex_lin, "STRATA_EXPERT_V2K", "1"));
-        CHECK(has_kv(ex_lin, "STRATA_HEAD_MIX_MULTI", "1"));
-        CHECK(has_kv(ex_lin, "STRATA_SMALL_UNR", "3"));
-        CHECK(!has_kv(ex_lin, "STRATA_SH_STREAM", "1"));
-        CHECK(!has_kv(ex_lin, "STRATA_VERIFY_ASYNC_LAUNCH", "1"));
-        CHECK(has_kv(ex_win, "STRATA_VERIFY_ASYNC_LAUNCH", "1"));
+        CHECK(has_kv(ex_lin, "SNK_GDN_HEAD", "1"));
+        CHECK(has_kv(ex_lin, "SNK_GDN_PP", "2"));
+        CHECK(has_kv(ex_lin, "SNK_EXPERT_V2", "1"));
+        CHECK(has_kv(ex_lin, "SNK_EXPERT_V2K", "1"));
+        CHECK(has_kv(ex_lin, "SNK_HEAD_MIX_MULTI", "1"));
+        CHECK(has_kv(ex_lin, "SNK_SMALL_UNR", "3"));
+        CHECK(!has_kv(ex_lin, "SNK_SH_STREAM", "1"));
+        CHECK(!has_kv(ex_lin, "SNK_VERIFY_ASYNC_LAUNCH", "1"));
+        CHECK(has_kv(ex_win, "SNK_VERIFY_ASYNC_LAUNCH", "1"));
         CHECK(has_kv(ex_win, "GPU_ENABLE_PAL_SDMA", "1"));
-        CHECK(has_kv(wm, "STRATA_HIP_WMMA", "1"));
-        CHECK(has_kv(wm, "STRATA_SELECT_WMMA", "1"));
-        CHECK(!has_kv(wm, "STRATA_GDN_CHUNKED", "1"));
-        CHECK(has_kv(wm, "STRATA_PF_F16", "2"));
-        CHECK(has_kv(wm, "STRATA_PF_P1A", "1"));
-        CHECK(has_kv(wm, "STRATA_PF_P1A_L2", "1"));
-        CHECK(has_kv(wm, "STRATA_DFLASH_WMMA", "1"));
-        CHECK(has_kv(wm, "STRATA_HIP_FAST_DEC", "1"));
-        CHECK(!has_kv(ex_lin, "STRATA_VERIFY_DEVICE_HITS", "1"));
+        CHECK(has_kv(wm, "SNK_HIP_WMMA", "1"));
+        CHECK(has_kv(wm, "SNK_SELECT_WMMA", "1"));
+        CHECK(!has_kv(wm, "SNK_GDN_CHUNKED", "1"));
+        CHECK(has_kv(wm, "SNK_PF_F16", "2"));
+        CHECK(has_kv(wm, "SNK_PF_P1A", "1"));
+        CHECK(has_kv(wm, "SNK_PF_P1A_L2", "1"));
+        CHECK(has_kv(wm, "SNK_DFLASH_WMMA", "1"));
+        CHECK(has_kv(wm, "SNK_HIP_FAST_DEC", "1"));
+        CHECK(!has_kv(ex_lin, "SNK_VERIFY_DEVICE_HITS", "1"));
         CHECK(gfx11_prefill_share_default(g, false));
     }
 
@@ -89,41 +89,41 @@ int main() {
     CHECK(gfx11_discrete_exact_env(nullptr, false, false).empty());
     CHECK(gfx11_discrete_wmma_env(nullptr, false).empty());
 
-    // 2. Off switches: STRATA_DEFAULTS=026, STRATA_GFX11_DEFAULTS=0, STRATA_GFX11_WMMA_DEFAULTS=0
+    // 2. Off switches: SNK_DEFAULTS=026, SNK_GFX11_DEFAULTS=0, SNK_GFX11_WMMA_DEFAULTS=0
     CHECK(gfx11_discrete_exact_env("gfx1100", true, false).empty());
     CHECK(gfx11_discrete_wmma_env("gfx1100", true).empty());
     CHECK(!gfx11_prefill_share_default("gfx1100", true));
 
-    put_var("STRATA_GFX11_WMMA_DEFAULTS", "0");
+    put_var("SNK_GFX11_WMMA_DEFAULTS", "0");
     CHECK(!gfx11_discrete_exact_env("gfx1100", false, false).empty());   // exact stays on
     CHECK(gfx11_discrete_wmma_env("gfx1100", false).empty());            // WMMA turns off
     CHECK(!gfx11_prefill_share_default("gfx1100", false));
-    unset_var("STRATA_GFX11_WMMA_DEFAULTS");
+    unset_var("SNK_GFX11_WMMA_DEFAULTS");
 
-    put_var("STRATA_GFX11_DEFAULTS", "0");
+    put_var("SNK_GFX11_DEFAULTS", "0");
     CHECK(gfx11_discrete_exact_env("gfx1100", false, true).empty());
     CHECK(gfx11_discrete_wmma_env("gfx1100", false).empty());
     CHECK(gfx11_discrete_parallel_env("gfx1100", 4, false).empty());
     CHECK(!gfx11_prefill_share_default("gfx1100", false));
-    unset_var("STRATA_GFX11_DEFAULTS");
+    unset_var("SNK_GFX11_DEFAULTS");
 
     // 3. apply_arch_defaults integration: discrete vs integrated, user override preservation, batch slots
     clear_all_gfx11_vars();
-    put_var("STRATA_PF_P1A", "0");           // explicit user =0 must win
-    put_var("STRATA_HEAD_MIX_MULTI", "0");   // explicit user =0 must win
+    put_var("SNK_PF_P1A", "0");           // explicit user =0 must win
+    put_var("SNK_HEAD_MIX_MULTI", "0");   // explicit user =0 must win
     CHECK(apply_arch_defaults("gfx1100", false, 4).empty());   // kept apart from main returned list, like gfx12_extra
-    CHECK(std::string(std::getenv("STRATA_PF_P1A")) == "0");
-    CHECK(std::string(std::getenv("STRATA_HEAD_MIX_MULTI")) == "0");
-    CHECK(std::getenv("STRATA_HIP_WMMA") != nullptr && std::string(std::getenv("STRATA_HIP_WMMA")) == "1");
-    CHECK(std::getenv("STRATA_PF_F16") != nullptr && std::string(std::getenv("STRATA_PF_F16")) == "2");
-    CHECK(std::getenv("STRATA_EXPERT_V2") != nullptr && std::string(std::getenv("STRATA_EXPERT_V2")) == "1");
-    CHECK(std::getenv("STRATA_CKPT_POOL") != nullptr && std::string(std::getenv("STRATA_CKPT_POOL")) == "1");
+    CHECK(std::string(std::getenv("SNK_PF_P1A")) == "0");
+    CHECK(std::string(std::getenv("SNK_HEAD_MIX_MULTI")) == "0");
+    CHECK(std::getenv("SNK_HIP_WMMA") != nullptr && std::string(std::getenv("SNK_HIP_WMMA")) == "1");
+    CHECK(std::getenv("SNK_PF_F16") != nullptr && std::string(std::getenv("SNK_PF_F16")) == "2");
+    CHECK(std::getenv("SNK_EXPERT_V2") != nullptr && std::string(std::getenv("SNK_EXPERT_V2")) == "1");
+    CHECK(std::getenv("SNK_CKPT_POOL") != nullptr && std::string(std::getenv("SNK_CKPT_POOL")) == "1");
 
     // Integrated == true on gfx1100 (hypothetical/mixed) must NOT apply discrete RDNA3 table
     clear_all_gfx11_vars();
     apply_arch_defaults("gfx1100", true, 4);
-    CHECK(std::getenv("STRATA_PF_P1A_L2") == nullptr);
-    CHECK(std::getenv("STRATA_EXPERT_V2") == nullptr);
+    CHECK(std::getenv("SNK_PF_P1A_L2") == nullptr);
+    CHECK(std::getenv("SNK_EXPERT_V2") == nullptr);
 
     // 4. Chunk ceiling helper
     CHECK(gfx11_chunk_ceiling(nullptr, false) == 32768);
@@ -136,7 +136,7 @@ int main() {
 
     // 5. CU-count-safe persistent grid sizing & WDDM spin budget (rdna3_wddm_guard.hpp)
     {
-        using namespace strata::kernels;
+        using namespace selenode::kernel::kernels;
         // 12-CU 780M (gfx1103), 16-CU 890M (gfx1150), 40-CU Strix Halo (gfx1151), 96-CU 7900 XTX (gfx1100)
         const auto p780_win = compute_safe_persistent_grid(12, 2, 168, true);
         CHECK(p780_win.safe_blocks == 16 && !p780_win.can_fuse_fixed);
