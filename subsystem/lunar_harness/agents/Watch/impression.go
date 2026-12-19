@@ -14,7 +14,6 @@ import (
 	"LunarSubsystem/LunarHarness/agents/viewer/ViewerScreening"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
 	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/protocol/modellease"
 )
 
 // Impression 指定视频的直驱印象。
@@ -44,10 +43,9 @@ func Impression(rawURL, instruction string) (string, error) {
 	danmaku := bilibili.FetchDanmaku(info.Cid, impressionDanmakuMax)
 	material := digestMaterial(info, tags, comments, danmaku)
 
-	// 卸主模型 → 轻量模型写印象 → 收尾卸载
-	unloadModel(modelPrimary)
-	text, modelErr := ViewerScreening.DirectSummary(context.Background(), material, instruction, modelLight)
-	unloadModel(modelLight)
+	// 工具模型写印象（进程内先验路由可用时走 CPU 侧 watch_impression）；
+	// 工具不可用时回落到常驻主模型，不卸载主模型。
+	text, modelErr := ViewerScreening.DirectSummary(context.Background(), material, instruction, modelPrimary)
 	if modelErr != nil {
 		logger.Warn(Module, "印象生成失败，改用材料兜底: %v", modelErr)
 		return fallbackDigest(info, tags), nil
@@ -137,12 +135,4 @@ func fallbackDigest(info videoInfo, tags []string) string {
 	return strings.Join(parts, "；")
 }
 
-// unloadModel 主动卸载指定模型释放显存；失败只告警（下次调用会按需重载）。
-func unloadModel(model string) {
-	if strings.TrimSpace(model) == "" {
-		return
-	}
-	if _, err := modellease.Unload(model); err != nil {
-		logger.Warn(Module, "卸载模型[%s]失败（不影响流程）: %v", model, err)
-	}
-}
+// unloadModel 已移除：观影文本任务不再手工卸载模型。

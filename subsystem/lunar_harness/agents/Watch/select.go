@@ -29,6 +29,23 @@ func selectVideo(ctx context.Context, candidates []bilibili.VideoBrief, instruct
 	if len(candidates) == 0 {
 		return bilibili.VideoBrief{}, "", fmt.Errorf("没有可选的候选视频")
 	}
+	if agentbase.NativePriorInvokeEnabled() {
+		system, err := prompts.Read(selectJSONPromptFile)
+		if err == nil {
+			temp := 0.0
+			user := buildSelectPromptJSON(candidates, instruction)
+			for attempt := 0; attempt < selectAttempts; attempt++ {
+				text, callErr := agentbase.PriorText(ctx, "watch_select", string(system), user, 256, &temp)
+				if callErr != nil {
+					continue
+				}
+				chosen, reason, parseErr := parseSelectionText(text, candidates)
+				if parseErr == nil {
+					return chosen, reason, nil
+				}
+			}
+		}
+	}
 	system, err := prompts.Read(selectPromptFile)
 	if err != nil {
 		return bilibili.VideoBrief{}, "", fmt.Errorf("读取选片提示词失败: %w", err)
@@ -38,7 +55,7 @@ func selectVideo(ctx context.Context, candidates []bilibili.VideoBrief, instruct
 			{Role: "system", Content: string(system)},
 			{Role: "user", Content: buildSelectPrompt(candidates, instruction)},
 		},
-		Model:       modelLight,
+		Model:       modelPrimary,
 		Tools:       []agentbase.ToolDefinition{selectTool},
 		ToolChoice:  "required",
 		ReportTools: true,
@@ -60,6 +77,15 @@ func selectVideo(ctx context.Context, candidates []bilibili.VideoBrief, instruct
 
 // buildSelectPrompt 组装条件与候选清单。
 func buildSelectPrompt(candidates []bilibili.VideoBrief, instruction string) string {
+	return buildSelectUserPrompt(candidates, instruction, true)
+}
+
+// buildSelectPromptJSON 组装供工具模型 JSON 生成的输入，不要求调用提交工具。
+func buildSelectPromptJSON(candidates []bilibili.VideoBrief, instruction string) string {
+	return buildSelectUserPrompt(candidates, instruction, false)
+}
+
+func buildSelectUserPrompt(candidates []bilibili.VideoBrief, instruction string, toolMode bool) string {
 	var builder strings.Builder
 	builder.WriteString("这次想看的条件：")
 	if focus := strings.TrimSpace(instruction); focus != "" {
@@ -76,9 +102,13 @@ func buildSelectPrompt(candidates []bilibili.VideoBrief, instruction string) str
 		}
 		builder.WriteString("\n")
 	}
-	builder.WriteString("\n只能挑一条，调用 ")
-	builder.WriteString(selectToolName)
-	builder.WriteString(" 提交。不要输出正文。")
+	if toolMode {
+		builder.WriteString("\n只能挑一条，调用 ")
+		builder.WriteString(selectToolName)
+		builder.WriteString(" 提交。不要输出正文。")
+	} else {
+		builder.WriteString("\n只能挑一条。只输出一个 JSON 对象，格式为 {\"bvid\":\"候选里的 BV 号\",\"reason\":\"一句第一人称的话\"}，不要代码块、不要解释。")
+	}
 	return builder.String()
 }
 
@@ -107,22 +137,55 @@ func parseSelection(reply agentbase.Reply, candidates []bilibili.VideoBrief) (bi
 		if err := json.Unmarshal([]byte(strings.TrimSpace(call.Function.Arguments)), &args); err != nil {
 			return bilibili.VideoBrief{}, "", fmt.Errorf("选片参数不是合法 JSON: %w", err)
 		}
-		bvid := strings.TrimSpace(args.Bvid)
-		reason := strings.TrimSpace(args.Reason)
-		if bvid == "" {
-			return bilibili.VideoBrief{}, "", fmt.Errorf("选片没有给出 BV 号")
-		}
-		chosen, ok := allow[bvid]
-		if !ok {
-			return bilibili.VideoBrief{}, "", fmt.Errorf("选片给了候选之外的视频 %q", bvid)
-		}
-		if reason == "" {
-			return bilibili.VideoBrief{}, "", fmt.Errorf("选片没有给出理由")
-		}
-		return chosen, reason, nil
+		return validateSelection(args.Bvid, args.Reason, candidates)
 	}
 	if len(reply.ToolCalls) > 0 {
 		return bilibili.VideoBrief{}, "", fmt.Errorf("模型调用了未知工具 %q", reply.ToolCalls[0].Function.Name)
 	}
 	return bilibili.VideoBrief{}, "", fmt.Errorf("模型没有调用选片工具")
+}
+
+// parseSelectionText 解析工具模型返回的纯文本 JSON（容忍代码围栏与前后解释）。
+func parseSelectionText(text string, candidates []bilibili.VideoBrief) (bilibili.VideoBrief, string, error) {
+	cleaned := strings.TrimSpace(text)
+	cleaned = strings.TrimPrefix(cleaned, "```json")
+	cleaned = strings.TrimPrefix(cleaned, "```JSON")
+	cleaned = strings.TrimPrefix(cleaned, "```")
+	cleaned = strings.TrimSuffix(cleaned, "```")
+	cleaned = strings.TrimSpace(cleaned)
+	if start, end := strings.Index(cleaned, "{"), strings.LastIndex(cleaned, "}"); start >= 0 && end > start {
+		cleaned = cleaned[start : end+1]
+	}
+	var args struct {
+		Bvid   string `json:"bvid"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(cleaned), &args); err != nil {
+		return bilibili.VideoBrief{}, "", fmt.Errorf("选片结果不是合法 JSON: %w", err)
+	}
+	return validateSelection(args.Bvid, args.Reason, candidates)
+}
+
+// validateSelection 校验 BV 号属于候选且理由非空。
+func validateSelection(bvid, reason string, candidates []bilibili.VideoBrief) (bilibili.VideoBrief, string, error) {
+	bvid = strings.TrimSpace(bvid)
+	reason = strings.TrimSpace(reason)
+	if bvid == "" {
+		return bilibili.VideoBrief{}, "", fmt.Errorf("选片没有给出 BV 号")
+	}
+	chosen := bilibili.VideoBrief{}
+	ok := false
+	for _, item := range candidates {
+		if item.Bvid == bvid {
+			chosen, ok = item, true
+			break
+		}
+	}
+	if !ok {
+		return bilibili.VideoBrief{}, "", fmt.Errorf("选片给了候选之外的视频 %q", bvid)
+	}
+	if reason == "" {
+		return bilibili.VideoBrief{}, "", fmt.Errorf("选片没有给出理由")
+	}
+	return chosen, reason, nil
 }

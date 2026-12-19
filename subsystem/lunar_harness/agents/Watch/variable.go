@@ -16,10 +16,8 @@ const (
 	impressionCommentMax = 60
 	// impressionDanmakuMax 直驱印象采集的弹幕条数
 	impressionDanmakuMax = 80
-	// modelPrimary 主推理模型角色
+	// modelPrimary 主推理模型角色（工具模型不可用时的回落模型）
 	modelPrimary = "primary_reasoning"
-	// modelLight 轻量模型角色（写印象 / 选片 / 看一段）
-	modelLight = "light_reasoning"
 )
 
 // 观影工具（Run）的参数。
@@ -37,6 +35,8 @@ const (
 	autoWatchAttempts = 3
 	// selectPromptFile 选片提示词
 	selectPromptFile = "watchSelect.md"
+	// selectJSONPromptFile 选片 JSON 提示词（先验路由工具文本生成）
+	selectJSONPromptFile = "watchSelectJSON.md"
 	// selectToolName 选片结果的唯一提交通道
 	selectToolName = "submit_watch_choice"
 	// selectTimeout 单次选片调用超时
