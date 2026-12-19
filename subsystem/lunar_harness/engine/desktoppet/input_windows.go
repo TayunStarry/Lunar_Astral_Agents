@@ -252,7 +252,6 @@ func (p *petWindow) positionInputBar() {
 	if p.inputHwnd != 0 {
 		p.layoutInputBar()
 	}
-	p.layoutSizePanel()
 }
 
 // submitInput 读取输入框内容并发送，成功后清空输入框。

@@ -45,9 +45,10 @@ func loadPetFrame(name string, sizeValue int) (*image.RGBA, error) {
 	return dst, nil
 }
 
-// onTick 动画节拍：待机转向 / 眨眼 / 小动作 / 8 方向行走。
+// onTick 动画节拍：随机行为（键帽回显 / 追逐鼠标）+ 待机转向 / 眨眼 / 小动作 / 8 方向行走。
 func (p *petWindow) onTick() {
 	now := time.Now()
+	nowMS := now.UnixMilli()
 	if p.lastTick.IsZero() {
 		p.lastTick = now
 		p.nextBlink = now.Add(randomDuration(3, 7))
@@ -57,6 +58,28 @@ func (p *petWindow) onTick() {
 		return
 	}
 	p.lastTick = now
+
+	// 随机行为每拍推进（拖动 / 输入 / 语音 / 覆盖帧 / 设置面板视为用户正在交互，立即结束）
+	interrupt := p.dragging || p.inputVisible() || voiceRunning() || p.overrideFrame != "" || p.sizePanelVisible()
+	p.tickBehavior(nowMS, interrupt)
+
+	// 键帽叠加层淡出与清除
+	if p.keycapOverlay != nil && p.keycapOverlay.update(nowMS) {
+		p.renderKeycapOverlay()
+	}
+
+	// 粒子动效更新；活动期间每拍重绘
+	effectsActive := false
+	if p.effects != nil {
+		effectsActive = p.effects.update(nowMS)
+	}
+	defer func() {
+		if effectsActive || p.effectsWereActive {
+			p.redrawCurrentFrame(nowMS)
+		}
+		p.effectsWereActive = effectsActive
+		p.ensureTickCadence(p.chasing || effectsActive || (p.keycapOverlay != nil && p.keycapOverlay.visible()))
+	}()
 
 	// 拖动期间保持举起贴图，不推进任何动画与状态过期
 	if p.dragging {
@@ -74,6 +97,11 @@ func (p *petWindow) onTick() {
 			return
 		}
 		p.resumeVisual()
+		return
+	}
+
+	// 追逐鼠标进行中：位置与行走帧已在 tickBehavior 内推进
+	if p.chasing {
 		return
 	}
 

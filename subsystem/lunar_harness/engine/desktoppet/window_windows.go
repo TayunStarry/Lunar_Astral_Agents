@@ -20,43 +20,44 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 
-	procRegisterClassExW    = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW      = user32.NewProc("DefWindowProcW")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
-	procPostMessageW        = user32.NewProc("PostMessageW")
-	procPostQuitMessage     = user32.NewProc("PostQuitMessage")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procTranslateMessage    = user32.NewProc("TranslateMessage")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procShowWindow          = user32.NewProc("ShowWindow")
-	procSetTimer            = user32.NewProc("SetTimer")
-	procKillTimer           = user32.NewProc("KillTimer")
-	procSetWindowPos        = user32.NewProc("SetWindowPos")
-	procGetCursorPos        = user32.NewProc("GetCursorPos")
-	procSetCapture          = user32.NewProc("SetCapture")
-	procReleaseCapture      = user32.NewProc("ReleaseCapture")
-	procUpdateLayeredWin    = user32.NewProc("UpdateLayeredWindow")
-	procGetDC               = user32.NewProc("GetDC")
-	procReleaseDC           = user32.NewProc("ReleaseDC")
-	procGetSystemMetrics    = user32.NewProc("GetSystemMetrics")
-	procCreatePopupMenu     = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW         = user32.NewProc("AppendMenuW")
-	procDestroyMenu         = user32.NewProc("DestroyMenu")
-	procTrackPopupMenu      = user32.NewProc("TrackPopupMenu")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procSetFocus            = user32.NewProc("SetFocus")
-	procIsWindowVisible     = user32.NewProc("IsWindowVisible")
-	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
-	procCallWindowProcW     = user32.NewProc("CallWindowProcW")
-	procGetWindowTextLength = user32.NewProc("GetWindowTextLengthW")
-	procGetWindowTextW      = user32.NewProc("GetWindowTextW")
-	procSetWindowTextW      = user32.NewProc("SetWindowTextW")
-	procSendMessageW        = user32.NewProc("SendMessageW")
-	procMoveWindow          = user32.NewProc("MoveWindow")
-	procFillRect            = user32.NewProc("FillRect")
-	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
-	procSetLayeredWinAttrs  = user32.NewProc("SetLayeredWindowAttributes")
+	procRegisterClassExW      = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW       = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW        = user32.NewProc("DefWindowProcW")
+	procDestroyWindow         = user32.NewProc("DestroyWindow")
+	procPostMessageW          = user32.NewProc("PostMessageW")
+	procPostQuitMessage       = user32.NewProc("PostQuitMessage")
+	procGetMessageW           = user32.NewProc("GetMessageW")
+	procTranslateMessage      = user32.NewProc("TranslateMessage")
+	procDispatchMessageW      = user32.NewProc("DispatchMessageW")
+	procShowWindow            = user32.NewProc("ShowWindow")
+	procSetTimer              = user32.NewProc("SetTimer")
+	procKillTimer             = user32.NewProc("KillTimer")
+	procSetWindowPos          = user32.NewProc("SetWindowPos")
+	procGetCursorPos          = user32.NewProc("GetCursorPos")
+	procSetCapture            = user32.NewProc("SetCapture")
+	procReleaseCapture        = user32.NewProc("ReleaseCapture")
+	procUpdateLayeredWin      = user32.NewProc("UpdateLayeredWindow")
+	procGetDC                 = user32.NewProc("GetDC")
+	procReleaseDC             = user32.NewProc("ReleaseDC")
+	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
+	procCreatePopupMenu       = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW           = user32.NewProc("AppendMenuW")
+	procDestroyMenu           = user32.NewProc("DestroyMenu")
+	procTrackPopupMenu        = user32.NewProc("TrackPopupMenu")
+	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
+	procSetFocus              = user32.NewProc("SetFocus")
+	procIsWindowVisible       = user32.NewProc("IsWindowVisible")
+	procSetWindowLongPtrW     = user32.NewProc("SetWindowLongPtrW")
+	procCallWindowProcW       = user32.NewProc("CallWindowProcW")
+	procGetWindowTextLength   = user32.NewProc("GetWindowTextLengthW")
+	procGetWindowTextW        = user32.NewProc("GetWindowTextW")
+	procSetWindowTextW        = user32.NewProc("SetWindowTextW")
+	procSendMessageW          = user32.NewProc("SendMessageW")
+	procMoveWindow            = user32.NewProc("MoveWindow")
+	procFillRect              = user32.NewProc("FillRect")
+	procSetWindowRgn          = user32.NewProc("SetWindowRgn")
+	procSetLayeredWinAttrs    = user32.NewProc("SetLayeredWindowAttributes")
+	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
 	procCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
@@ -159,8 +160,9 @@ const (
 	acSrcAlpha       = 1
 	dibRGBColors     = 0
 
-	smCxScreen = 0
-	smCyScreen = 1
+	smCxScreen     = 0
+	smCyScreen     = 1
+	spiGetWorkArea = 0x0030
 )
 
 const (
@@ -354,10 +356,17 @@ func (p *petWindow) shutdown() {
 	stopVoiceForPet(p)
 	p.stopAgentChannel()
 	p.stopPetTTSPlayer()
+	// 输入条 / 状态胶囊 / 设置面板 / 键帽叠加层清理
+	uninstallKeyboardHook()
+	p.clearKeycapOverlay()
 	if p.statusHwnd != 0 {
 		procDestroyWindow.Call(p.statusHwnd)
 		p.statusHwnd = 0
 		p.statusLabel = 0
+	}
+	if p.keycapHwnd != 0 {
+		procDestroyWindow.Call(p.keycapHwnd)
+		p.keycapHwnd = 0
 	}
 	if p.inputHwnd != 0 {
 		procDestroyWindow.Call(p.inputHwnd)
@@ -373,6 +382,9 @@ func (p *petWindow) shutdown() {
 		p.sizeHwnd = 0
 		p.sizeTrack = 0
 	}
+	if p.effects != nil {
+		p.effects.reset()
+	}
 	savePetSize(p.size)
 	p.release()
 }
@@ -386,6 +398,7 @@ func (p *petWindow) postState(state int) {
 
 // captureScreen 截屏：先隐藏悬浮精灵与输入条，截完再恢复（避免把自己截进去）。
 func (p *petWindow) captureScreen() {
+	p.CancelBehaviorForInterrupt()
 	p.inputWasVisible = p.inputVisible()
 	procShowWindow.Call(p.hwnd, swHide)
 	if p.inputHwnd != 0 {
@@ -468,17 +481,24 @@ func createPetWindow(sizeValue int, onOpenChat func()) (*petWindow, error) {
 		return nil, fmt.Errorf("创建悬浮精灵窗口失败: %v", callErr)
 	}
 
+	behaviorConfig := defaultPetBehaviorConfig()
+	behaviorConfig.seed = time.Now().UnixNano()
 	pet := &petWindow{
-		hwnd:         hwnd,
-		size:         sizeValue,
-		x:            x,
-		y:            y,
-		onOpenChat:   onOpenChat,
-		idleView:     0,
-		currentFrame: "",
+		hwnd:           hwnd,
+		size:           sizeValue,
+		x:              x,
+		y:              y,
+		onOpenChat:     onOpenChat,
+		idleView:       0,
+		currentFrame:   "",
+		behavior:       newPetBehaviorController(behaviorConfig),
+		keycapOverlay:  newKeycapOverlay(),
+		effects:        newPetEffectSystem(),
+		tickIntervalMS: tickIntervalMS,
+		chaseDirIdx:    -1,
 	}
 	pet.initSurface()
-	procSetTimer.Call(hwnd, 1, tickIntervalMS, 0)
+	procSetTimer.Call(hwnd, 1, uintptr(tickIntervalMS), 0)
 	procShowWindow.Call(hwnd, swShowNoActivate)
 	pet.setFrame(idleViews[0].frame)
 	pet.startAgentChannel()
@@ -576,8 +596,33 @@ func (p *petWindow) setFrame(name string) {
 	p.blit(img)
 }
 
-// blit 把缩放后的 RGBA 图像写入分层窗口表面（预乘 BGRA）。
+// blit 把缩放后的 RGBA 图像写入分层窗口表面（预乘 BGRA），并叠加当前交互动效。
 func (p *petWindow) blit(img *image.RGBA) {
+	p.blitAt(img, nowMillis())
+}
+
+// redrawCurrentFrame 按当前帧重绘一次（粒子动效 / 尺寸变化时使用）。
+func (p *petWindow) redrawCurrentFrame(nowMS int64) {
+	name := p.currentFrame
+	if name == "" {
+		name = idleViews[p.idleView].frame
+	}
+	img, err := loadPetFrame(name, p.size)
+	if err != nil {
+		return
+	}
+	p.currentFrame = name
+	if p.bits == nil {
+		p.initSurface()
+	}
+	if p.bits == nil {
+		return
+	}
+	p.blitAt(img, nowMS)
+}
+
+// blitAt 在指定时间点重绘（粒子按 nowMS 采样）。
+func (p *petWindow) blitAt(img *image.RGBA, nowMS int64) {
 	if p.bits == nil {
 		p.initSurface()
 		if p.bits == nil {
@@ -586,7 +631,6 @@ func (p *petWindow) blit(img *image.RGBA) {
 	}
 	sizeValue := p.size
 	buf := unsafe.Slice((*byte)(p.bits), sizeValue*sizeValue*4)
-	// 清空为全透明
 	for i := range buf {
 		buf[i] = 0
 	}
@@ -606,7 +650,9 @@ func (p *petWindow) blit(img *image.RGBA) {
 			buf[di+3] = uint8(a)
 		}
 	}
-
+	if p.effects != nil && nowMS > 0 {
+		p.effects.renderPremul(buf, sizeValue, nowMS)
+	}
 	screenDC, _, _ := procGetDC.Call(0)
 	defer procReleaseDC.Call(0, screenDC)
 	dst := point{x: int32(p.x), y: int32(p.y)}
@@ -627,6 +673,7 @@ func (p *petWindow) moveTo(x, y int) {
 		uintptr(0x0001|0x0010)) // NOSIZE | NOACTIVATE
 	p.positionInputBar()
 	p.positionStatus()
+	p.positionKeycapOverlay()
 }
 
 // resize 更换精灵尺寸并重绘当前帧。
@@ -635,13 +682,22 @@ func (p *petWindow) resize(sizeValue int) {
 	if sizeValue == p.size {
 		return
 	}
+	previous := p.currentFrame
 	p.size = sizeValue
 	p.currentFrame = ""
 	p.initSurface()
 	p.layoutInputBar()
 	p.moveTo(p.x, p.y)
-	p.setFrame(idleViews[p.idleView].frame)
-	p.layoutSizePanel()
+	if previous != "" {
+		img, err := loadPetFrame(previous, p.size)
+		if err == nil {
+			p.currentFrame = previous
+			p.blit(img)
+			return
+		}
+	}
+	p.idleView = 0
+	p.setFrame(idleViews[0].frame)
 }
 
 // ==== 消息循环 ====
@@ -695,6 +751,12 @@ func petWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			}
 		}
 		return 0
+	case wmPetKey:
+		pet.handleKeycapMessage(uint32(wParam), uint32(lParam))
+		return 0
+	case wmPetEffect:
+		pet.handlePetEffect(petEffectKind(wParam))
+		return 0
 	case wmClose:
 		procDestroyWindow.Call(pet.hwnd)
 		return 0
@@ -710,6 +772,9 @@ func petWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 // ==== 鼠标交互 ====
 
 func (p *petWindow) onMouseDown() {
+	if p.sizePanelVisible() {
+		p.hideSizePanel()
+	}
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
 	p.dragging = true
@@ -750,8 +815,10 @@ func (p *petWindow) onMouseUp() {
 	procReleaseCapture.Call()
 	if !p.dragMoved {
 		p.lastClickAt = time.Now()
+		p.triggerEffect(petEffectClick)
 		return
 	}
+	p.triggerEffect(petEffectDrop)
 	p.restoreAfterDrag()
 }
 
@@ -765,6 +832,10 @@ func (p *petWindow) onDoubleClick() {
 
 // showMenu 右键菜单：尺寸 / 文本对话 / 语音通话 / 截屏 / 打开聊天 / 关闭。
 func (p *petWindow) showMenu() {
+	p.CancelBehaviorForInterrupt()
+	if p.sizePanelVisible() {
+		p.hideSizePanel()
+	}
 	menu, _, _ := procCreatePopupMenu.Call()
 	if menu == 0 {
 		return

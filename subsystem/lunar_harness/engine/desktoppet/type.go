@@ -64,12 +64,13 @@ type petWindow struct {
 	// ttsStop TTS 播放协程停止信号
 	ttsStop chan struct{}
 
-	// 状态文字窗口
-	statusHwnd   uintptr
-	statusLabel  uintptr
-	statusText   string
-	statusWidth  int
-	statusHeight int
+	// 状态文字窗口（分层圆角胶囊）
+	statusHwnd    uintptr
+	statusLabel   uintptr
+	statusText    string
+	statusWidth   int
+	statusHeight  int
+	statusPainted string
 
 	// 输入条窗口（首次打开文本对话时创建，随宠物窗口销毁）
 	inputBgHwnd uintptr
@@ -86,9 +87,37 @@ type petWindow struct {
 	// inputWasVisible 截图前输入条是否可见（截图结束后恢复）
 	inputWasVisible bool
 
-	// 尺寸滑块面板（右键「调整大小」时创建）
-	sizeHwnd  uintptr
-	sizeTrack uintptr
+	// 尺寸滑块面板（右键「调整大小」时创建，自绘分层圆角面板）
+	sizeHwnd        uintptr
+	sizeTrack       uintptr
+	sizeW           int
+	sizeH           int
+	sizeX           int
+	sizeY           int
+	sizeTracking    bool
+	sizeDoneHover   bool
+	sizeDonePressed bool
+	sizeHoverTrack  bool
+
+	// 随机行为（按键回显 / 追逐鼠标）与键帽叠加层
+	behavior      *petBehaviorController
+	keycapOverlay *keycapOverlay
+	keycapHwnd    uintptr
+	keycapW       int
+	keycapH       int
+	keycapX       int
+	keycapY       int
+	chasing       bool
+	chaseFrameIdx int
+	chaseFrameAt  time.Time
+	chaseDirIdx   int
+
+	// 交互动效（点击星屑 / 放下尘雾 / 回复星屑 / 语音音符）
+	effects           *petEffectSystem
+	effectsWereActive bool
+
+	// 动态节拍间隔（毫秒）
+	tickIntervalMS int
 
 	// 动画状态
 	lastTick      time.Time

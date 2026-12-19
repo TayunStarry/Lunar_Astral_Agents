@@ -53,22 +53,28 @@ const (
 	// 圆角椭圆直径（视觉半径为高度的一半，与 web 端胶囊输入条一致）
 	inputCorner = 48
 
-	// 状态文字窗口
+	// 状态文字窗口（分层圆角胶囊）
 	statusClassName   = "LunarHarnessDesktopPetStatus"
 	statusWindowTitle = "星月智能状态"
-	// 尺寸滑块面板
+	// 键帽叠加层窗口
+	keycapClassName     = "LunarHarnessDesktopPetKeycap"
+	keycapWindowTitle   = "星月智能键帽"
+	keycapOverlayMargin = 8
+	// 尺寸滑块面板（自绘分层圆角面板）
 	sizeClassName    = "LunarHarnessDesktopPetSize"
 	sizeWindowTitle  = "星月智能 · 调整大小"
-	sizePanelWidth   = 300
-	sizePanelHeight  = 56
-	sizePad          = 12
-	sizeLabelWidth   = 32
-	sizeButtonWidth  = 52
+	sizePanelWidth   = 328
+	sizePanelHeight  = 126
+	sizePad          = 20
+	sizeLabelWidth   = 120
+	sizeButtonWidth  = 72
+	sizeButtonHeight = 30
 	sizeTrackID      = 2001
 	sizeDoneID       = 2002
-	statusChipHeight = 24
-	statusChipPadX   = 20
-	statusChipMinW   = 64
+	sizeRadius       = 18
+	statusChipHeight = 26
+	statusChipPadX   = 26
+	statusChipMinW   = 72
 	statusFontRed    = 143
 	statusFontGreen  = 211
 	statusFontBlue   = 255
@@ -78,6 +84,20 @@ const (
 	// 自定义窗口消息：后台协程 → 窗口线程的状态同步
 	wmPetState      = 0x8000 + 1
 	wmPetAgentState = 0x8000 + 2
+	wmPetKey        = 0x8000 + 3
+	wmPetEffect     = 0x8000 + 4
+
+	// 自绘尺寸面板 / 通用消息与按键
+	wmActivate   = 0x0006
+	wmMouseWheel = 0x020A
+	vkLeft       = 0x25
+	vkUp         = 0x26
+	vkRight      = 0x27
+	vkDown       = 0x28
+	vkHome       = 0x24
+	vkEnd        = 0x23
+	chaseFrameMS = 140
+	fastTickMS   = 16
 	// 状态参数
 	petStateIdle         = 0
 	petStateWaiting      = 1
@@ -187,6 +207,12 @@ var (
 	sizePanelBrush uintptr
 	// sizeControlsReady 滑块控件类是否已初始化
 	sizeControlsReady bool
+	// keycapClassAtom 键帽叠加层窗口类
+	keycapClassAtom uintptr
+	// keycapWndProcCallback 键帽叠加层窗口过程回调（必须长期存活）
+	keycapWndProcCallback uintptr
+	// gdiFontFamilies 已缓存的字体族（GDI+ 键帽 / 面板 / 状态胶囊共用）
+	gdiFontFamilies = map[string]uintptr{}
 	// agentManifestOnce 内嵌 manifest 只解析一次
 	agentManifestOnce sync.Once
 	// agentManifest atlas manifest 中的状态分组与文案
