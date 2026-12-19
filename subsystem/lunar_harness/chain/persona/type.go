@@ -342,6 +342,8 @@ type BatchResponse struct {
 
 // PushContextData 推送上下文数据
 type PushContextData struct {
+	// ID 与持久化记录共用的稳定消息 ID，前端据此与历史增量去重
+	ID      string `json:"id,omitempty"`
 	Type    string `json:"type"`
 	Content string `json:"content"`
 	Audio   string `json:"audio,omitempty"`
@@ -374,6 +376,8 @@ type PushImageData struct {
 	Type    string   `json:"type"`
 	Sticker bool     `json:"sticker,omitempty"`
 	Images  []string `json:"images"`
+	// IDs 与 Images 按下标对齐的持久化消息 ID（无落库记录的图片为空串）
+	IDs []string `json:"ids,omitempty"`
 	// Sender 发言者显示名：表情包与图片必须跟随本轮人格，
 	// 省略时前端会按默认人格当成月华，琉璃回合的表情包就会顶着月华的名字。
 	Sender string `json:"sender,omitempty"`

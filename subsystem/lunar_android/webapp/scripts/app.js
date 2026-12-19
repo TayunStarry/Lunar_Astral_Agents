@@ -833,11 +833,12 @@ class AndroidApp {
 	handleImage(data) {
 		const images = data.images || [];
 		const label = data.sticker ? '表情包' : '图片';
-		images.forEach(image => {
+		images.forEach((image, index) => {
 			const url = (image.startsWith('data:') || image.startsWith('http') || image.startsWith('/'))
 				? image
 				: `/file/read/${image.replace(/^\.?\//, '')}`;
 			this.history.appendLive({
+				id: Array.isArray(data.ids) ? data.ids[index] || undefined : undefined,
 				role: 'assistant',
 				categories: ['image'],
 				content: '',
@@ -880,6 +881,7 @@ class AndroidApp {
 
 		if (subType === 'music') {
 			this.history.appendLive({
+				id: data.id || undefined,
 				role: 'assistant',
 				categories: ['music'],
 				content: '',
@@ -899,6 +901,7 @@ class AndroidApp {
 
 		if (content) {
 			this.history.appendLive({
+				id: data.id || undefined,
 				role: 'assistant',
 				categories: audio ? ['text', 'voice'] : ['text'],
 				content,

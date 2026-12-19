@@ -260,11 +260,11 @@ func appendUserRecord(record *CachedMessage) {
 // 正文入库时已带说话人前缀：月华由 pushAssistantContextFrom 统一补，琉璃由
 // agents/Crystal 在产出时自带。
 func recordAssistantContextFrom(sender, kind, content, audio string) {
-	recordAssistantContextCard(sender, kind, content, audio, "", "")
+	appendCachedMessage(buildAssistantContextCard(sender, kind, content, audio, "", ""))
 }
 
-// recordAssistantContextCard 记录一条带发言者的助手消息，可附带视频卡片字段。
-func recordAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle string) {
+// buildAssistantContextCard 构造一条带发言者的助手消息记录，可附带视频卡片字段。
+func buildAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle string) CachedMessage {
 	record := CachedMessage{
 		ID:         newID(),
 		Role:       RoleAssistant,
@@ -295,7 +295,7 @@ func recordAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle
 	}
 	record.BiliURL = biliURL
 	record.BiliTitle = biliTitle
-	appendCachedMessage(record)
+	return record
 }
 
 // pushContext 推送上下文数据
@@ -332,11 +332,12 @@ func pushAssistantRawCard(sender, kind, content, audio string, auto bool, biliUR
 	if !auto && kind == "text" {
 		agentstatus.Push(agentstatus.Message)
 	}
+	record := buildAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle)
 	PushMessageFunc("context", PushContextData{
-		Type: kind, Content: content, Audio: audio, Auto: auto, Sender: sender,
+		ID: record.ID, Type: kind, Content: content, Audio: audio, Auto: auto, Sender: sender,
 		BiliURL: biliURL, BiliTitle: biliTitle,
 	})
-	recordAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle)
+	appendCachedMessage(record)
 	persistConversation()
 	return true
 }
@@ -348,11 +349,7 @@ func pushAssistantRawCard(sender, kind, content, audio string, auto bool, biliUR
 // 渲染页面，无需用户去本地目录里找文件。
 // lyrics 是带演唱时间轴的歌词行，与音频同批下发，前端播放时据此同步高亮。
 func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string, lyrics []lyricsync.Line) bool {
-	PushMessageFunc("context", PushContextData{
-		Type: "music", Audio: audio, Title: title, Summary: summary, Duration: duration,
-		MVURL: mvURL, MVHandle: mvHandle, MVPath: mvPath, Lyrics: lyrics,
-	})
-	appendCachedMessage(CachedMessage{
+	record := CachedMessage{
 		ID:            newID(),
 		Role:          RoleAssistant,
 		Categories:    []string{"music"},
@@ -365,7 +362,12 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 		MVHandle:      mvHandle,
 		MVPath:        mvPath,
 		Timestamp:     time.Now().UnixMilli(),
+	}
+	PushMessageFunc("context", PushContextData{
+		ID: record.ID, Type: "music", Audio: audio, Title: title, Summary: summary, Duration: duration,
+		MVURL: mvURL, MVHandle: mvHandle, MVPath: mvPath, Lyrics: lyrics,
 	})
+	appendCachedMessage(record)
 	persistConversation()
 	return true
 }
@@ -376,8 +378,13 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 // 不能统一落到默认人格月华头上。
 func pushAssistantImage(images []string, isSticker bool, sender string) []string {
 	canonical := RegisterPainterImages(images)
-	PushMessageFunc("image", PushImageData{Type: "image", Images: canonical, Sticker: isSticker, Sender: sender})
-	for _, image := range canonical {
+	ids := make([]string, len(canonical))
+	records := make([]CachedMessage, 0, len(canonical))
+	label := "图片"
+	if isSticker {
+		label = "表情包"
+	}
+	for index, image := range canonical {
 		if image == "" {
 			continue
 		}
@@ -385,11 +392,7 @@ func pushAssistantImage(images []string, isSticker bool, sender string) []string
 		if src == "" || strings.HasPrefix(src, "data:") || strings.HasPrefix(src, "blob:") {
 			continue
 		}
-		label := "图片"
-		if isSticker {
-			label = "表情包"
-		}
-		appendCachedMessage(CachedMessage{
+		record := CachedMessage{
 			ID:         newID(),
 			Role:       RoleAssistant,
 			Categories: []string{"image"},
@@ -397,7 +400,13 @@ func pushAssistantImage(images []string, isSticker bool, sender string) []string
 			ImageSrc:   src,
 			ImageLabel: label,
 			Timestamp:  time.Now().UnixMilli(),
-		})
+		}
+		ids[index] = record.ID
+		records = append(records, record)
+	}
+	PushMessageFunc("image", PushImageData{Type: "image", Images: canonical, Sticker: isSticker, Sender: sender, IDs: ids})
+	for _, record := range records {
+		appendCachedMessage(record)
 	}
 	persistConversation()
 	return canonical

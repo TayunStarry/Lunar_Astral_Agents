@@ -18,6 +18,8 @@ const PAGE_SIZE = 20;
 const MAX_RECORDS = 600;
 const MAX_LIVE = 50;
 const REFRESH_INTERVAL = 15000;
+/** 同一内容在时间窗内视为同一条消息（实时推送与历史增量共用口径） */
+const DEDUP_WINDOW_MS = 120000;
 
 function recordKey(item) {
 	if (!item) return '';
@@ -113,6 +115,23 @@ export class History {
 		return Number(this.records?.[0]?.timestamp) || 0;
 	}
 
+	/** 同一发言内容且时间相近：用于实时消息与服务端记录的兜底去重 */
+	sameContent(left, right) {
+		if (!left || !right) return false;
+		const key = recordKey(left);
+		if (!key || recordKey(right) !== key) return false;
+		return Math.abs(
+			(Number(left.timestamp) || 0) - (Number(right.timestamp) || 0)
+		) <= DEDUP_WINDOW_MS;
+	}
+
+	/** 是否已有同内容的实时消息渲染在界面上（服务端记录可能带不同 id） */
+	hasRenderedLiveCopy(record) {
+		return this.live.some(item => item
+			&& this.sameContent(item, record)
+			&& this.thread.find(item.id));
+	}
+
 	/**
 	 * 合并一批记录（增量与向前翻页共用）：按 id/内容去重后重排。
 	 * @returns {number} 新增条数
@@ -128,7 +147,7 @@ export class History {
 			const existing = this.records.findIndex(record => record && (
 				(item.id && record.id === item.id)
 				|| (key && recordKey(record) === key
-					&& Math.abs((Number(record.timestamp) || 0) - timestamp) <= 120000)
+					&& Math.abs((Number(record.timestamp) || 0) - timestamp) <= DEDUP_WINDOW_MS)
 			));
 			if (existing >= 0) {
 				this.records[existing] = Object.assign({}, this.records[existing], item);
@@ -247,7 +266,9 @@ export class History {
 		const last = this.thread.lastRecord;
 		const startIndex = last?.id ? all.findIndex(record => record?.id === last.id) : -1;
 		const fresh = (startIndex >= 0 ? all.slice(startIndex + 1) : all.slice(-PAGE_SIZE))
-			.filter(record => record?.id && !this.thread.find(record.id));
+			.filter(record => record?.id
+				&& !this.thread.find(record.id)
+				&& !this.hasRenderedLiveCopy(record));
 		fresh.forEach(record => this.thread.append(record));
 		if (fresh.length) {
 			if (stick) requestAnimationFrame(() => this.scrollToBottom(true));
@@ -269,12 +290,9 @@ export class History {
 		let cursor = server.length - 1;
 		for (let index = this.live.length - 1; index >= 0 && cursor >= 0; index -= 1) {
 			const item = this.live[index];
-			const key = recordKey(item);
-			const timestamp = Number(item.timestamp) || 0;
 			for (let probe = cursor; probe >= 0; probe -= 1) {
 				const record = server[probe];
-				if (recordKey(record) !== key) continue;
-				if (Math.abs((Number(record.timestamp) || 0) - timestamp) > 120000) continue;
+				if (!this.sameContent(record, item)) continue;
 				consumed.add(index);
 				cursor = probe - 1;
 				break;
@@ -432,6 +450,7 @@ export class History {
 	 */
 	appendLive(record) {
 		if (!record) return null;
+		const hasStableId = Boolean(record.id);
 		this.ensureId(record);
 		this.trackBlobs(record);
 		const stick = this.isNearBottom();
@@ -444,6 +463,31 @@ export class History {
 			this.thread.append(this.live[existing]);
 			this.sweepBlobs();
 			return this.live[existing];
+		}
+
+		// 没有稳定 id 的推送（如助手 context）按内容兜底去重：
+		// 同一条消息被重复推送、或服务端历史已先一步落库渲染时不再追加第二份。
+		const duplicate = this.live.findIndex(item => item
+			&& item.id !== record.id
+			&& this.sameContent(item, record)
+			&& this.thread.find(item.id)
+			&& (!hasStableId || item.id.startsWith('hist-')));
+		if (duplicate >= 0) {
+			const merged = Object.assign(
+				{}, this.live[duplicate], record, { id: this.live[duplicate].id }
+			);
+			this.live[duplicate] = merged;
+			this.syncIndex();
+			this.thread.append(merged);
+			this.sweepBlobs();
+			return merged;
+		}
+		if (!hasStableId && this.records) {
+			const known = this.records.find(item => item && this.sameContent(item, record));
+			if (known) {
+				this.sweepBlobs();
+				return known;
+			}
 		}
 
 		this.live.push(record);
