@@ -92,6 +92,8 @@ public:
     // SSD 层的份数与字节（块去重后的实际占用）。
     int disk_entries(const std::string& owner) const;
     int64_t disk_bytes(const std::string& owner) const;
+    // 块目录的物理字节（含尚未回炉的孤儿）：预算按引用字节管，物理占用靠「超预算就地清扫」收敛。
+    int64_t disk_physical();
 
     // 进程收尾：清空内存索引与块引用计数，但保留 manifest 与块文件
     // （它们跨进程有效，由 SSD 层预算回收）。
@@ -108,6 +110,7 @@ private:
     using Table = std::unordered_map<std::string, Slot>;
 
     void sync_disk_locked();
+    void sweep_locked();
     bool put_ram_locked(const std::string& owner, const std::string& key, Entry entry, int priority);
     bool put_disk_locked(const std::string& owner, const std::string& key, Entry entry, int priority);
     void evict_ram_locked(int64_t incoming);
@@ -124,6 +127,10 @@ private:
     uint64_t limit_bytes_ = 0;   // RAM 层预算，策略变更后首次操作时刷新
     int64_t total_disk_bytes_ = 0;
     uint64_t disk_limit_bytes_ = 0;
+    // 块目录的物理字节：预算只算被引用的部分，物理占用要单独盯——释放路径上没登记引用的块
+    // （切块完成但条目没入表、进程中途退出）不会自己消失，超过预算时按 manifest 重算活集合并回炉。
+    int64_t physical_bytes_ = 0;
+    int64_t sweeps_ = 0;
     std::unordered_map<std::string, int> block_refs_;
     std::string disk_dir_open_;
     int64_t disk_block_bytes_open_ = 0;

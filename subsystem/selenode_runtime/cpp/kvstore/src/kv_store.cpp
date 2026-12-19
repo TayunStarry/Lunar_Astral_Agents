@@ -4,6 +4,7 @@
 #include "kvstore/kv_stats.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -83,6 +84,13 @@ bool Store::enabled() const {
 
 void Store::sync_disk_locked() {
     const Policy policy = current_policy();
+    limit_bytes_ = policy.ram_mib > 0 ? static_cast<uint64_t>(policy.ram_mib) * kMiB : 0;
+    disk_limit_bytes_ = policy.ssd_mib > 0 ? static_cast<uint64_t>(policy.ssd_mib) * kMiB : 0;
+    if (policy.ssd_mib <= 0 && !disk_opened_) {
+        // 未启用 SSD 时不应接触默认 KV 目录：既不 configure，也不 ensure_dirs
+        // 或扫描 manifest。
+        return;
+    }
     const int64_t block_bytes = (policy.block_mib > 0 ? policy.block_mib : 4) * kMiB;
     const std::string dir = policy.ssd_dir.empty() ? std::string(disk::kDefaultDir) : policy.ssd_dir;
     if (disk_opened_ && dir == disk_dir_open_ && block_bytes == disk_block_bytes_open_) {
@@ -134,8 +142,29 @@ void Store::sync_disk_locked() {
         live.insert(item.first);
     }
     disk::sweep_orphans(live);
+    physical_bytes_ = disk::physical_bytes();
     // 重启后总量可能超过新预算：立即回收到水位以内。
     evict_disk_locked(0);
+}
+
+// 按盘上的 manifest 重算「活」块集合并回炉：这样别的进程写下的条目（它的 manifest 在盘上）
+// 不会被当成孤儿删掉，而任何没人引用的块（切块后条目没入表、进程中途退出）都会当场消失。
+void Store::sweep_locked() {
+    if (disk_limit_bytes_ == 0) return;
+    std::vector<disk::Manifest> manifests;
+    if (!disk::load_manifests(&manifests)) return;
+    std::unordered_set<std::string> live;
+    for (const disk::Manifest& m : manifests) {
+        for (const BlockRef& block : m.blocks) {
+            if (!block.sha.empty()) live.insert(block.sha);
+        }
+    }
+    const int64_t freed = disk::sweep_orphans(live);
+    physical_bytes_ = disk::physical_bytes();
+    ++sweeps_;
+    std::fprintf(stderr, "[kvstore] 清扫孤儿块：%lld 字节，块目录现为 %lld 字节（预算 %llu）\n",
+                 static_cast<long long>(freed), static_cast<long long>(physical_bytes_),
+                 static_cast<unsigned long long>(disk_limit_bytes_));
 }
 
 void Store::initialize() {
@@ -158,6 +187,8 @@ void Store::release_blocks_locked(const std::vector<BlockRef>& blocks) {
         if (--it->second <= 0) {
             block_refs_.erase(it);
             disk::release(block);
+            physical_bytes_ -= block.bytes;
+            if (physical_bytes_ < 0) physical_bytes_ = 0;
         }
     }
 }
@@ -452,9 +483,18 @@ int64_t Store::disk_capacity() {
     return static_cast<int64_t>(disk_limit_bytes_);
 }
 
-std::string Store::disk_location() const { return disk::dir(); }int64_t Store::disk_used() const {
+std::string Store::disk_location() const { return disk::dir(); }
+
+int64_t Store::disk_used() const {
     std::lock_guard<std::mutex> lock(mu_);
     return total_disk_bytes_;
+}
+
+int64_t Store::disk_physical() {
+    std::lock_guard<std::mutex> lock(mu_);
+    sync_disk_locked();
+    physical_bytes_ = disk::physical_bytes();
+    return physical_bytes_;
 }
 
 bool Store::put_file(const std::string& owner, const std::string& key, const std::string& path,
@@ -479,7 +519,16 @@ bool Store::put_file(const std::string& owner, const std::string& key, const std
     entry.meta = std::move(meta);
     std::lock_guard<std::mutex> lock(mu_);
     sync_disk_locked();
-    return put_disk_locked(owner, key, std::move(entry), priority);
+    physical_bytes_ += written;   // 这次真正落到盘上的字节（去重命中的块不在其中）
+    const bool ok = put_disk_locked(owner, key, std::move(entry), priority);
+    // 预算管的是「被引用的字节」，物理占用还包含没人引用的残块。这个计数只随本进程的加减漂移：
+    // 别的进程写下的块、切块成功但没能入表的块都不在其中，所以临近预算时以盘上实际占用为准，
+    // 越线就按盘上 manifest 重算活集合并回炉。
+    if (physical_bytes_ > static_cast<int64_t>(disk_limit_bytes_) / 10 * 9) {
+        physical_bytes_ = disk::physical_bytes();
+    }
+    if (physical_bytes_ > static_cast<int64_t>(disk_limit_bytes_)) sweep_locked();
+    return ok;
 }
 
 bool Store::take_file(const std::string& owner, const std::string& key, const std::string& path) {
@@ -533,6 +582,7 @@ void Store::clear() {
     block_refs_.clear();
     total_bytes_ = 0;
     total_disk_bytes_ = 0;
+    physical_bytes_ = 0;
     clock_ = 0;
     limit_bytes_ = 0;
     disk_limit_bytes_ = 0;

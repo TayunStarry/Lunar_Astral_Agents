@@ -392,7 +392,9 @@ std::string temp_extension(const std::vector<uint8_t>& bytes) {
     return ".bin";
 }
 
-std::filesystem::path temp_file(const std::string& extension) {
+} // namespace
+
+std::filesystem::path temp_path(const std::string& suffix) {
     static std::atomic<uint64_t> sequence{0};
     std::error_code ec;
     std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
@@ -404,11 +406,16 @@ std::filesystem::path temp_file(const std::string& extension) {
 #else
     const unsigned long pid = 0;
 #endif
-    return dir / ("selenode_media_" + std::to_string(pid) + "_" +
-                  std::to_string(sequence.fetch_add(1)) + extension);
+    for (;;) {
+        const std::string name = "selenode_media_" + std::to_string(pid) + "_" +
+                                 std::to_string(sequence.fetch_add(1)) + suffix;
+        const std::filesystem::path candidate = dir / name;
+        std::error_code exists_ec;
+        if (!std::filesystem::exists(candidate, exists_ec) && !exists_ec) {
+            return candidate;
+        }
+    }
 }
-
-} // namespace
 
 std::string ExtensionOf(const std::string& source) {
     const size_t query = source.find_first_of("?#");
@@ -511,7 +518,7 @@ Status MaterializeSource(const std::string& source, std::string* path, bool* tem
     if (!st.ok()) {
         return st;
     }
-    const std::filesystem::path file = temp_file(temp_extension(bytes));
+    const std::filesystem::path file = temp_path(temp_extension(bytes));
     std::ofstream out(file, std::ios::binary);
     if (!out) {
         return error(StatusCode::Io, "无法创建临时媒体文件");

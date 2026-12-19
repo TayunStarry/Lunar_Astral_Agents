@@ -32,26 +32,8 @@ namespace {
 constexpr char kFfmpeg[] = "ffmpeg";
 constexpr char kFfprobe[] = "ffprobe";
 
-std::atomic<uint64_t> g_sequence{0};
-
 Status error(StatusCode code, std::string message) {
     return Status::error(code, std::move(message));
-}
-
-std::filesystem::path temp_path(const std::string& suffix) {
-    std::error_code ec;
-    std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
-    if (ec) {
-        dir = std::filesystem::path(".");
-    }
-#ifdef _WIN32
-    const unsigned long pid = GetCurrentProcessId();
-#else
-    const unsigned long pid = 0;
-#endif
-    const std::string name = "selenode_media_" + std::to_string(pid) + "_" +
-                             std::to_string(g_sequence.fetch_add(1)) + suffix;
-    return dir / name;
 }
 
 bool read_file_bytes(const std::filesystem::path& path, std::vector<uint8_t>* out) {
@@ -532,7 +514,11 @@ Status TranscodeAudio16k(const std::string& path, double start, double end,
     args.insert(args.end(), {"-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                              output.u8string()});
     std::string err;
-    const bool ok = run_process(args, nullptr, &err);
+    std::string process_log;
+    const bool ok = run_process(args, &process_log, &err);
+    if (!ok && !process_log.empty()) {
+        err += "; FFmpeg stderr: " + process_log;
+    }
     if (ok) {
         read_file_bytes(output, wav);
     }

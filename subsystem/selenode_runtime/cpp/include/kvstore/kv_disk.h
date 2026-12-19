@@ -64,8 +64,10 @@ bool write_manifest(const Manifest& manifest);
 void remove_manifest(const std::string& owner, const std::string& key);
 // 启动时读取全部 manifest（读不出来的文件直接删掉：宁可丢快照，不留坏索引）。
 bool load_manifests(std::vector<Manifest>* out);
-// 清掉没有被任何 manifest 引用的块文件与残留临时文件。
-void sweep_orphans(const std::unordered_set<std::string>& live_shas);
+// 清掉没有被任何 manifest 引用的块文件与残留临时文件，返回删掉的字节数。
+int64_t sweep_orphans(const std::unordered_set<std::string>& live_shas);
+// 块目录当前的物理字节（含孤儿）：只用于对账与「超预算就地回炉」的触发。
+int64_t physical_bytes();
 
 } // namespace disk
 } // namespace selenode::kvstore

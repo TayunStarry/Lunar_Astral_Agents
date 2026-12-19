@@ -7,6 +7,7 @@
 #include "media/media.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,8 @@ Status ReadSourceHead(const std::string& source, size_t head_size, std::vector<u
                       int64_t* total_bytes);
 Status MaterializeSource(const std::string& source, std::string* path, bool* temp);
 void ReleaseTempSource(const std::string& path, bool temp);
+// 同一进程内所有媒体临时文件共用一个序号池，避免输入与转码输出同名。
+std::filesystem::path temp_path(const std::string& suffix);
 std::string ExtensionOf(const std::string& source);
 
 // 图片解码与归一化（image.cpp）

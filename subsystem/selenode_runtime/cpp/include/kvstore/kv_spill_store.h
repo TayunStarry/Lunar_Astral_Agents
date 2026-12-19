@@ -18,7 +18,7 @@ namespace selenode::kvstore {
 // another identity can never be adopted by this one (its bytes would mean something else).
 std::string spill_owner(uint64_t model_fingerprint, uint64_t config_fingerprint);
 
-class SpillStorage : public strata::core::SpillStore {
+class SpillStorage : public selenode::kernel::core::SpillStore {
 public:
     bool enabled() const override;
     int64_t capacity_bytes() const override;

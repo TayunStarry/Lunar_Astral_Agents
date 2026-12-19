@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -369,8 +370,18 @@ bool load_manifests(std::vector<Manifest>* out) {
     return true;
 }
 
-void sweep_orphans(const std::unordered_set<std::string>& live_shas) {
+int64_t sweep_orphans(const std::unordered_set<std::string>& live_shas) {
+    int64_t freed = 0;
     std::error_code ec;
+    // 只回收「静置了一会儿」的残块：切块已落盘、清单还没提交之间有一个窗口，别的进程（常驻的宿主或另一个
+    // 引擎实例）可能正好站在窗口里；刚写下去的字节留给下一轮清扫，不在这里抢。
+    constexpr std::chrono::seconds kGrace(120);
+    auto settled = [kGrace](const fs::directory_entry& item) {
+        std::error_code terr;
+        const auto mtime = item.last_write_time(terr);
+        if (terr) return true;   // 拿不到时间就当它已经静置，别让一块坏掉的文件永远留着
+        return fs::file_time_type::clock::now() - mtime >= kGrace;
+    };
     const fs::path root = to_path(blocks_dir());
     if (fs::is_directory(root, ec)) {
         for (const auto& shard : fs::directory_iterator(root, ec)) {
@@ -380,14 +391,20 @@ void sweep_orphans(const std::unordered_set<std::string>& live_shas) {
                 if (ec) break;
                 if (!item.is_regular_file(ec)) continue;
                 const std::string name = from_path(item.path().filename());
+                if (!settled(item)) continue;
                 if (name.size() >= 5 && name.compare(name.size() - 5, 5, ".part") == 0) {
                     std::error_code ignored;
+                    const auto size = item.file_size(ignored);
                     fs::remove(item.path(), ignored);
+                    if (!ignored) freed += static_cast<int64_t>(size);
                     continue;
                 }
                 if (live_shas.count(name) == 0) {
+                    std::error_code err2;
+                    const auto size = item.file_size(err2);
                     std::error_code ignored;
                     fs::remove(item.path(), ignored);
+                    if (!ignored) freed += static_cast<int64_t>(err2 ? 0 : size);
                 }
             }
         }
@@ -400,6 +417,26 @@ void sweep_orphans(const std::unordered_set<std::string>& live_shas) {
             fs::remove(item.path(), ignored);
         }
     }
+    return freed;
+}
+
+int64_t physical_bytes() {
+    int64_t total = 0;
+    std::error_code ec;
+    const fs::path root = to_path(blocks_dir());
+    if (!fs::is_directory(root, ec)) return 0;
+    for (const auto& shard : fs::directory_iterator(root, ec)) {
+        if (ec) break;
+        if (!shard.is_directory(ec)) continue;
+        for (const auto& item : fs::directory_iterator(shard.path(), ec)) {
+            if (ec) break;
+            if (!item.is_regular_file(ec)) continue;
+            std::error_code size_ec;
+            const auto size = item.file_size(size_ec);
+            if (!size_ec) total += static_cast<int64_t>(size);
+        }
+    }
+    return total;
 }
 
 } // namespace selenode::kvstore::disk
