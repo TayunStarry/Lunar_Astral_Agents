@@ -43,8 +43,8 @@ func (d *Store) SpeakerMemoryStat(speaker string) (SpeakerMemory, bool) {
 
 // QueryAssociativeMemory 联想记忆查询。
 //
-// 简单关键词走关键词匹配，复杂语句走向量相似度；
-// 总额度均分到各条关键词，结果按记录 ID 去重。
+// 向量相似度与关键词命中同时参与排序（向量为主、关键词加权）；
+// 嵌入不可用时退化为纯关键词匹配。总额度均分到各条关键词，结果按记录 ID 去重。
 func (d *Store) QueryAssociativeMemory(ctx context.Context, keywords []string, topK int) ([]Entry, error) {
 	if topK <= 0 {
 		topK = TopKDefault
@@ -74,12 +74,7 @@ func (d *Store) QueryAssociativeMemory(ctx context.Context, keywords []string, t
 			// 余数给第一条，避免总额度被整除丢弃。
 			limit += topK - quota*len(filtered)
 		}
-		var entries []Entry
-		if isSimpleKeyword(keyword) {
-			entries = rankByKeyword(all, keyword, limit)
-		} else {
-			entries = d.rank(ctx, all, keyword, limit)
-		}
+		entries := d.rank(ctx, all, keyword, limit)
 		for _, entry := range entries {
 			if used[entry.ID] {
 				continue
@@ -157,29 +152,44 @@ func partitionCandidates(partition string, records []Record) []partitionedRecord
 	return out
 }
 
-// rank 对候选记录按查询文本排序：优先向量相似度，嵌入不可用时退回关键词匹配。
+// rank 对候选记录按查询文本排序：向量相似度与关键词命中混合打分；
+// 嵌入不可用时退回关键词匹配。
 func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query string, limit int) []Entry {
 	if limit <= 0 || len(candidates) == 0 || strings.TrimSpace(query) == "" {
 		return nil
 	}
 	if vector, err := d.embedQuery(ctx, query); err == nil {
-		return rankByVector(candidates, vector, limit)
+		return rankHybrid(candidates, vector, query, limit)
 	}
 	return rankByKeyword(candidates, query, limit)
 }
 
-// rankByVector 按余弦相似度降序取前 limit 条；低于 MinSimilarity 的丢弃。
-func rankByVector(candidates []partitionedRecord, vector []float32, limit int) []Entry {
+// rankHybrid 混合检索：向量为主（0.75），关键词命中为辅（0.25）。
+// 向量维度不匹配（旧模型残留）或低于 MinSimilarity 时向量项记 0，仅保留关键词信号。
+func rankHybrid(candidates []partitionedRecord, vector []float32, query string, limit int) []Entry {
+	needle := strings.ToLower(strings.TrimSpace(query))
 	entries := make([]Entry, 0, len(candidates))
 	for _, item := range candidates {
-		if len(item.Record.Embedding) == 0 {
+		vecScore := float32(0)
+		if len(item.Record.Embedding) == len(vector) && len(vector) > 0 {
+			if sim := cosine(vector, item.Record.Embedding); sim >= MinSimilarity {
+				vecScore = sim
+			}
+		}
+		kwCount := 0
+		if needle != "" {
+			kwCount = strings.Count(strings.ToLower(item.Record.Content), needle)
+		}
+		if vecScore == 0 && kwCount == 0 {
 			continue
 		}
-		similarity := cosine(vector, item.Record.Embedding)
-		if similarity < MinSimilarity {
-			continue
+		kwNorm := float32(kwCount)
+		if kwNorm > 3 {
+			kwNorm = 3
 		}
-		entries = append(entries, toEntry(item, similarity))
+		kwNorm /= 3
+		score := 0.75*vecScore + 0.25*kwNorm
+		entries = append(entries, toEntry(item, score))
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
 		if entries[i].Similarity != entries[j].Similarity {
@@ -218,14 +228,6 @@ func rankByKeyword(candidates []partitionedRecord, keyword string, limit int) []
 		entries = entries[:limit]
 	}
 	return entries
-}
-
-// isSimpleKeyword 简单关键词判定：长度不超过 12 且不含句读。
-func isSimpleKeyword(keyword string) bool {
-	if len([]rune(keyword)) > keywordQueryRunes {
-		return false
-	}
-	return !strings.ContainsAny(keyword, "。！？，,.!?;；\n")
 }
 
 // toEntry 记录转检索条目；归属取自记录所在的分区目录。

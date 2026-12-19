@@ -33,12 +33,13 @@ func (d *Store) ListCollections() ([]Collection, error) {
 	return collections, nil
 }
 
-// collectionCreatedAt 取集合创建时间：优先读元数据，旧集合回退为最早一条记录的时间。
+// collectionCreatedAt 取集合创建时间：优先用二进制头里的 createdAt，旧集合回退为最早一条记录的时间。
 func (d *Store) collectionCreatedAt(name string, records []Record) int64 {
-	var meta collectionMeta
-	path := filepath.Join(d.baseDir, name, collectionMetaFile)
-	if err := readJSONFile(path, &meta); err == nil && meta.CreatedAt > 0 {
-		return meta.CreatedAt
+	d.mu.RLock()
+	created := d.createdAt[name]
+	d.mu.RUnlock()
+	if created > 0 {
+		return created
 	}
 	var earliest int64
 	for _, rec := range records {
@@ -63,17 +64,15 @@ func (d *Store) CreateCollection(name string) error {
 	if _, exists := d.records[name]; exists {
 		return fmt.Errorf("集合已存在: %s", name)
 	}
-	dir := filepath.Join(d.baseDir, name)
-	if hasRecordsFile(dir) {
+	if hasPartitionFile(d.baseDir, name) {
 		return fmt.Errorf("集合已存在: %s", name)
 	}
-	if err := writeJSONFile(filepath.Join(dir, collectionMetaFile), collectionMeta{CreatedAt: nowUnix()}); err != nil {
-		return fmt.Errorf("写入集合元数据失败: %w", err)
-	}
+	d.createdAt[name] = nowUnix()
 	d.records[name] = []Record{}
 	if err := d.savePartitionLocked(name); err != nil {
 		delete(d.records, name)
-		_ = os.RemoveAll(dir)
+		delete(d.createdAt, name)
+		_ = os.Remove(partitionFilePath(d.baseDir, name))
 		return err
 	}
 	return nil
@@ -93,10 +92,11 @@ func (d *Store) DeleteCollection(name string) error {
 	if _, exists := d.records[name]; !exists {
 		return fmt.Errorf("集合不存在: %s", name)
 	}
-	if err := os.RemoveAll(filepath.Join(d.baseDir, name)); err != nil {
+	if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("删除集合失败: %w", err)
 	}
 	delete(d.records, name)
+	delete(d.createdAt, name)
 	return nil
 }
 
@@ -165,6 +165,7 @@ func (d *Store) AddManagedRecord(ctx context.Context, collection, content, image
 		d.records[collection] = before
 		return "", err
 	}
+	d.refreshTopicsLocked(collection)
 	return rec.ID, nil
 }
 
@@ -210,6 +211,7 @@ func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content
 		d.records[collection][index] = original
 		return err
 	}
+	d.resetAndRefreshTopicsLocked(collection)
 	return nil
 }
 
@@ -243,6 +245,7 @@ func (d *Store) DeleteManagedRecord(collection, id string) error {
 		d.records[collection] = records
 		return err
 	}
+	d.resetAndRefreshTopicsLocked(collection)
 	return nil
 }
 

@@ -1,9 +1,8 @@
 package memory
 
-// store.go 按用户名分区的磁盘存储：每个分区一个目录，目录内只有 records.json。
+// store.go 扁平化分区存储：每个分区一个 <用户名>.bin 文件，全部位于记忆库根目录。
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,20 +17,19 @@ import (
 // newStore 创建记忆库实例。
 func newStore(baseDir string) *Store {
 	return &Store{
-		baseDir: baseDir,
-		records: make(map[string][]Record),
+		baseDir:   baseDir,
+		records:   make(map[string][]Record),
+		createdAt: make(map[string]int64),
+		topics:    newTopicState(currentEmbeddingModel()),
 	}
 }
 
 // currentEmbeddingModel 记忆库使用的嵌入模型名（与智能体共用 agent.embedding_*）。
 func currentEmbeddingModel() string {
-	if model := strings.TrimSpace(config.AgentEmbeddingModel); model != "" {
-		return model
-	}
-	return "text_embedding"
+	return config.AgentEmbeddingModel
 }
 
-// EnsureReady 加载全部分区目录。幂等，可重复调用。
+// EnsureReady 加载全部分区二进制文件。幂等，可重复调用。
 func (d *Store) EnsureReady() error {
 	if d.baseDir == "" {
 		return fmt.Errorf("记忆库 baseDir 为空，请先调用 Init")
@@ -41,10 +39,19 @@ func (d *Store) EnsureReady() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.loadTopicsLocked()
 	if err := d.loadPartitionsLocked(); err != nil {
 		return err
 	}
 	d.initialized = true
+	names := make([]string, 0, len(d.records))
+	for name := range d.records {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		d.refreshTopicsLocked(name)
+	}
 	return nil
 }
 
@@ -55,7 +62,7 @@ func (d *Store) Ready() bool {
 	return d.initialized
 }
 
-// loadPartitionsLocked 扫描根目录下所有含 records.json 的目录。
+// loadPartitionsLocked 扫描根目录下所有 .bin 分区文件。
 //
 // 聊天分区只允许带有效角色与发言人的记录：加载时直接销毁不合格记录
 // （旧库无角色存量、无发言者的 UNCLASSIFIED 分区），不把无效数据带进内存，
@@ -69,31 +76,28 @@ func (d *Store) loadPartitionsLocked() error {
 		return fmt.Errorf("读取记忆库目录失败: %w", err)
 	}
 	loaded := make(map[string][]Record)
+	created := make(map[string]int64)
 	purge := make(map[string]bool)
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), recordsFileExt) {
 			continue
 		}
-		name := entry.Name()
-		if name == migrationBackupDir {
+		name := strings.TrimSuffix(entry.Name(), recordsFileExt)
+		if name == "" {
 			continue
 		}
-		// 有 records.json 的目录一律视为新版分区：用户名可能恰好以 c- 开头，不能按名字跳过。
-		if !hasRecordsFile(filepath.Join(d.baseDir, name)) {
-			continue
-		}
-		records, err := readPartition(d.baseDir, name)
+		fileCreated, records, err := readPartitionFile(filepath.Join(d.baseDir, entry.Name()))
 		if err != nil {
-			return err
+			return fmt.Errorf("读取分区 %s 失败: %w", name, err)
 		}
 		if name == UnclassifiedPartition {
-			if err := os.RemoveAll(filepath.Join(d.baseDir, name)); err != nil {
+			if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil {
 				return fmt.Errorf("销毁无发言者分区 %s 失败: %w", name, err)
 			}
 			logger.Warn("FileManager", "[记忆] 已销毁无发言者分区 %s（%d 条）", name, len(records))
 			continue
 		}
-		if name != EmojiPartition && !hasCollectionMeta(d.baseDir, name) {
+		if name != EmojiPartition && fileCreated == 0 {
 			kept := make([]Record, 0, len(records))
 			for _, rec := range records {
 				if validChatRole(rec.Role) {
@@ -104,7 +108,7 @@ func (d *Store) loadPartitionsLocked() error {
 			}
 			if len(kept) != len(records) {
 				if len(kept) == 0 {
-					if err := os.RemoveAll(filepath.Join(d.baseDir, name)); err != nil {
+					if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil {
 						return fmt.Errorf("销毁空聊天分区 %s 失败: %w", name, err)
 					}
 					continue
@@ -114,8 +118,10 @@ func (d *Store) loadPartitionsLocked() error {
 			}
 		}
 		loaded[name] = records
+		created[name] = fileCreated
 	}
 	d.records = loaded
+	d.createdAt = created
 	for name := range purge {
 		if err := d.savePartitionLocked(name); err != nil {
 			return err
@@ -129,58 +135,31 @@ func validChatRole(role string) bool {
 	return role == RoleUser || role == RoleAssistant
 }
 
-// hasCollectionMeta 判断目录是否是内容管理界面创建的集合。
-func hasCollectionMeta(baseDir, name string) bool {
-	info, err := os.Stat(filepath.Join(baseDir, name, collectionMetaFile))
-	return err == nil && !info.IsDir()
-}
-
-// hasRecordsFile 判断目录内是否存在新版分区文件。
-func hasRecordsFile(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, recordsFileName))
-	return err == nil && !info.IsDir()
-}
-
-// readPartition 读取单个分区的记录；文件不存在时返回 nil（表示不是分区目录）。
+// readPartition 读取单个扁平二进制分区的记录；文件不存在时返回 nil。
 func readPartition(baseDir, name string) ([]Record, error) {
-	path := filepath.Join(baseDir, name, recordsFileName)
-	raw, err := os.ReadFile(path)
+	_, records, err := readPartitionFile(partitionFilePath(baseDir, name))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("读取分区 %s 失败: %w", name, err)
-	}
-	var records []Record
-	if err := json.Unmarshal(raw, &records); err != nil {
-		return nil, fmt.Errorf("解析分区 %s 失败: %w", name, err)
+		return nil, err
 	}
 	return records, nil
 }
 
-// savePartitionLocked 原子写入单个分区（调用方必须持有写锁）。
+// savePartitionLocked 原子写入单个分区二进制文件（调用方必须持有写锁）。
 func (d *Store) savePartitionLocked(name string) error {
-	dir := filepath.Join(d.baseDir, name)
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return fmt.Errorf("创建分区目录 %s 失败: %w", name, err)
+	if err := os.MkdirAll(d.baseDir, 0755); err != nil {
+		return fmt.Errorf("创建记忆库目录失败: %w", err)
 	}
-	raw, err := json.MarshalIndent(d.records[name], "", "  ")
-	if err != nil {
-		return fmt.Errorf("序列化分区 %s 失败: %w", name, err)
-	}
-	path := filepath.Join(dir, recordsFileName)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0644); err != nil {
+	createdAt := d.createdAt[name]
+	if err := writePartitionFile(partitionFilePath(d.baseDir, name), createdAt, d.records[name]); err != nil {
 		return fmt.Errorf("写入分区 %s 失败: %w", name, err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("替换分区 %s 失败: %w", name, err)
 	}
 	return nil
 }
 
-// appendRecord 把一条记录追加到指定分区目录并落盘；失败时回滚内存。
+// appendRecord 把一条记录追加到指定分区并落盘；失败时回滚内存。
 // 返回实际落盘的记录（含自动生成的 ID 与时间戳），调用方据此拿到真实 ID。
 func (d *Store) appendRecord(partition string, rec Record) (Record, error) {
 	d.mu.Lock()
@@ -205,6 +184,7 @@ func (d *Store) appendRecordLocked(partition string, rec Record) (Record, error)
 		d.records[partition] = d.records[partition][:before]
 		return Record{}, err
 	}
+	d.refreshTopicsLocked(partition)
 	return rec, nil
 }
 
@@ -269,6 +249,7 @@ func (d *Store) appendChatRecords(partition string, recs []Record) ([]Record, er
 		d.records[partition] = d.records[partition][:before]
 		return nil, err
 	}
+	d.refreshTopicsLocked(partition)
 	return saved, nil
 }
 
@@ -295,7 +276,7 @@ func (d *Store) allSnapshot() map[string][]Record {
 	return out
 }
 
-// partitionNames 返回全部分区目录名（排序）。
+// partitionNames 返回全部分区名（排序）。
 func (d *Store) partitionNames() []string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()

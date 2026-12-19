@@ -106,6 +106,14 @@ func ListConsolidationItems() []ConsolidationItem {
 	return globalStore.ListConsolidationItems()
 }
 
+// GetTopicProfile 全局读取指定分区的话题质心画像。
+func GetTopicProfile(partition string) (*PartitionTopics, bool) {
+	if globalStore == nil {
+		return nil, false
+	}
+	return globalStore.GetTopicProfile(partition)
+}
+
 // MigrateLegacy 全局执行启动布局迁移（不包含向量重建）。
 func MigrateLegacy() (MigrateReport, error) {
 	if globalStore == nil {

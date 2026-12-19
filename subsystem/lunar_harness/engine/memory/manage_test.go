@@ -59,7 +59,7 @@ func TestCreateAndDeleteCollection(t *testing.T) {
 		t.Fatalf("新集合应写入创建时间")
 	}
 
-	// 重新载入后空集合同样必须存在（依赖 records.json 与元数据文件）。
+	// 重新载入后空集合同样必须存在（依赖二进制分区文件头与 createdAt）。
 	reloaded := newStore(store.baseDir)
 	if err := reloaded.EnsureReady(); err != nil {
 		t.Fatalf("重新载入失败: %v", err)

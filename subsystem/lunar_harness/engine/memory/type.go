@@ -177,6 +177,8 @@ type Store struct {
 	baseDir     string
 	mu          sync.RWMutex
 	records     map[string][]Record
+	createdAt   map[string]int64
+	topics      *topicState
 	initialized bool
 }
 

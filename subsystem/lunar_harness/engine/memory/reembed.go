@@ -77,7 +77,20 @@ func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing bool) (Rebuil
 		}
 		report.Updated += updated
 	}
+	if err := d.rebuildTopicsAfterReembed(); err != nil {
+		logger.Warn("FileManager", "[记忆] 向量重建后话题质心更新失败: %v", err)
+	}
 	return report, nil
+}
+
+// rebuildTopicsAfterReembed 在向量批量重建后按新向量重算全部话题质心。
+func (d *Store) rebuildTopicsAfterReembed() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.initialized {
+		return fmt.Errorf("记忆库未初始化")
+	}
+	return d.rebuildTopicsLocked()
 }
 
 // EnsureEmbeddingFresh 启动时保证向量与当前模型、当前正文一致。

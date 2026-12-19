@@ -52,6 +52,16 @@ func (d *Store) migrateLayout() (MigrateReport, error) {
 		return report, nil
 	}
 
+	// 先把 v4 目录式分区（每个用户名目录内 records.json + collection.json）
+	// 一次性迁移为根目录扁平二进制 <用户名>.bin。
+	migrated, err := d.migrateDirectoryPartitionsLocked()
+	if err != nil {
+		return report, err
+	}
+	if len(migrated) > 0 {
+		logger.Info("LunarHarness", "[记忆] 目录式分区已迁移为扁平二进制：%d 个", len(migrated))
+	}
+
 	legacyDirs, err := legacyShardDirs(d.baseDir)
 	if err != nil {
 		return report, err
@@ -132,7 +142,99 @@ func (d *Store) migrateLayout() (MigrateReport, error) {
 	}); err != nil {
 		return report, err
 	}
+	_ = d.rebuildTopicsLocked()
 	return report, nil
+}
+
+// migrateDirectoryPartitionsLocked 把 v4 目录式分区迁移成根目录扁平二进制文件。
+//
+// 只读取已知的 records.json / collection.json 与二进制文件；迁移成功写入 .bin 后
+// 删除旧 JSON，目录仅在为空时移除，未知文件原样保留。
+func (d *Store) migrateDirectoryPartitionsLocked() ([]string, error) {
+	entries, err := os.ReadDir(d.baseDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("读取记忆库目录失败: %w", err)
+	}
+	migrated := make([]string, 0)
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == migrationBackupDir {
+			continue
+		}
+		name := entry.Name()
+		dir := filepath.Join(d.baseDir, name)
+		recordsPath := filepath.Join(dir, recordsFileName)
+		raw, err := os.ReadFile(recordsPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return migrated, fmt.Errorf("读取旧分区 %s 失败: %w", name, err)
+		}
+		var records []Record
+		if err := json.Unmarshal(raw, &records); err != nil {
+			return migrated, fmt.Errorf("解析旧分区 %s 失败: %w", name, err)
+		}
+		var createdAt int64
+		var meta collectionMeta
+		if err := readJSONFile(filepath.Join(dir, collectionMetaFile), &meta); err == nil {
+			createdAt = meta.CreatedAt
+		}
+		if name == EmojiPartition && createdAt == 0 {
+			createdAt = nowUnix()
+		}
+		if name == UnclassifiedPartition || (name != EmojiPartition && createdAt == 0) {
+			kept := make([]Record, 0, len(records))
+			for _, rec := range records {
+				if name == UnclassifiedPartition {
+					continue
+				}
+				if validChatRole(rec.Role) {
+					kept = append(kept, rec)
+					continue
+				}
+				logger.Warn("FileManager", "[记忆] 迁移时销毁无角色记录 %s/%s", name, rec.ID)
+			}
+			records = kept
+		}
+		if name != EmojiPartition && createdAt == 0 && len(records) == 0 {
+			_ = os.Remove(recordsPath)
+			_ = os.Remove(filepath.Join(dir, collectionMetaFile))
+			_ = os.Remove(dir)
+			continue
+		}
+		// 合并已有 .bin 中同 ID 记录（迁移重入时幂等）。
+		if existing, exists := d.records[name]; exists {
+			seen := make(map[string]bool, len(existing))
+			for _, rec := range existing {
+				seen[rec.ID] = true
+			}
+			for _, rec := range records {
+				if rec.ID == "" || !seen[rec.ID] {
+					existing = append(existing, rec)
+					if rec.ID != "" {
+						seen[rec.ID] = true
+					}
+				}
+			}
+			records = existing
+		}
+		d.records[name] = records
+		if createdAt > 0 {
+			d.createdAt[name] = createdAt
+		}
+		if err := d.savePartitionLocked(name); err != nil {
+			return migrated, err
+		}
+		migrated = append(migrated, name)
+		_ = os.Remove(recordsPath)
+		_ = os.Remove(filepath.Join(dir, collectionMetaFile))
+		_ = os.Remove(dir)
+	}
+	sort.Strings(migrated)
+	return migrated, nil
 }
 
 // totalRecordsLocked 统计内存中的记录总数（调用方需持有锁）。

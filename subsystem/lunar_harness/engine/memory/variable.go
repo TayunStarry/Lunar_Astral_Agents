@@ -102,9 +102,9 @@ const (
 )
 
 const (
-	// recordsFileName 每个分区目录内唯一的记录文件名。
+	// recordsFileName 旧版分区 JSON 文件名（仅一次性布局迁移读取）。
 	recordsFileName = "records.json"
-	// collectionMetaFile 集合元数据文件名（内容管理界面创建集合时写入创建时间）。
+	// collectionMetaFile 旧版集合元数据文件名（仅一次性布局迁移读取）。
 	collectionMetaFile = "collection.json"
 	// layoutMarkerFile 启动迁移完成标记（相对记忆库根目录）。
 	layoutMarkerFile = "memory_layout.json"
@@ -112,8 +112,8 @@ const (
 	embeddingMarkerFile = "memory_embedding.json"
 	// embeddingBatchSize 向量重建时单次请求的文本条数。
 	embeddingBatchSize = 32
-	// layoutVersion 当前磁盘布局版本。
-	layoutVersion = 4
+	// layoutVersion 当前磁盘布局版本（5：扁平二进制分区）。
+	layoutVersion = 5
 	// legacyStoreDir 旧版总库目录名。
 	legacyStoreDir = "store-all"
 	// legacyClusterPrefix 旧版正式簇目录前缀。
