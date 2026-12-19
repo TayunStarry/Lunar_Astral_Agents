@@ -1,0 +1,62 @@
+{
+  "architecture": "priori_routing",
+  "format_version": 1,
+  "general_name": "Priori-Routing 1 0.8B Tool",
+  "artifact": "Priori-Routing 1 0.8b Tool",
+  "parts": [
+    {
+      "part": "llm",
+      "kind": "llm",
+      "source": "local_data/models/minilunar/main/MiniLunar-0.8B-GramLoRA.gguf"
+    },
+    {
+      "part": "vision",
+      "kind": "vision_mmproj",
+      "source": "local_data/models/minilunar/main/mmproj-F16.gguf"
+    },
+    {
+      "part": "audio",
+      "kind": "audio_mmproj",
+      "source": "local_data/models/priori_routing_tool/audio_mmproj_e2e.gguf"
+    },
+    {
+      "part": "adapter",
+      "kind": "audio_adapter",
+      "source": "local_data/models/priori_routing_tool/audio_adapter.gguf"
+    },
+    {
+      "part": "lora.router",
+      "kind": "lora",
+      "role": "router",
+      "source": "local_data/models/priori_routing_tool/lunar-search-route-r16.gguf"
+    },
+    {
+      "part": "lora.search",
+      "kind": "lora",
+      "role": "search",
+      "source": "local_data/models/priori_routing_tool/lunar-search-digest-r16.gguf"
+    },
+    {
+      "part": "lora.tool",
+      "kind": "lora",
+      "role": "tool",
+      "source": "local_data/models/minilunar/lora/lunar-tool-r16.gguf"
+    },
+    {
+      "part": "lora.asr",
+      "kind": "lora",
+      "role": "asr",
+      "source": "local_data/models/priori_routing_tool/priori-asr-r16.gguf"
+    },
+    {
+      "part": "spleeter",
+      "kind": "spleeter",
+      "source": "local_data/models/vocal_separator/selenode_spleeter-f16.gguf"
+    },
+    {
+      "part": "engram",
+      "kind": "engram_blob",
+      "source": "local_data/models/minilunar/main/qwen35-engram-248320.bin"
+    }
+  ]
+}

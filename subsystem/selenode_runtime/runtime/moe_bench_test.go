@@ -315,6 +315,25 @@ func TestMoEBench(t *testing.T) {
 				t.Errorf("%s 切回智能体后未命中快照：%d/%d", modelID, a2.Cached, a2.Prompt)
 			}
 
+			// ----- 会话增长：同一个 cache_key，提示词逐轮加长（真实多轮对话的形状）-----
+			// 每轮都要写一份新的边界快照，这里要的是「前缀不变、只追加」：cached 应逐轮跟到上一轮的长度，
+			// 仓库侧只应多出最后一段量化块（导出体积的日志在 stderr）。
+			growKey := "moe_" + stamp + "_" + modelID + "_grow"
+			var growTrace []string
+			var growLast chatResp
+			hist := []map[string]any{{"role": "system", "content": sys}}
+			for i := 0; i < 3; i++ {
+				hist = append(hist, map[string]any{"role": "user", "content": "请只回复 OK。第 " + fmt.Sprint(i+1) +
+					" 轮补充：" + strings.Repeat("补充说明：这条配置保持不变，只用于把对话推长一点。", 4*(i+1))})
+				r, _ := askOnce(t, m.key, growKey, hist, 8)
+				growTrace = append(growTrace, fmt.Sprintf("%d/%d（prefill %.0fms）", r.Cached, r.Prompt, r.Prefill))
+				growLast = r
+				// 下一轮把这一轮的回复带回历史：真实对话就是这样长起来的。
+				hist = append(hist, map[string]any{"role": "assistant", "content": "OK"})
+			}
+			rec(modelID, "会话增长", "cached_pct", pct(growLast.Cached, growLast.Prompt), "%",
+				"同键三轮逐轮加长："+strings.Join(growTrace, " → "))
+
 			// ----- 卸载后重载：同一 cache_key 的快照应跨装载存活 -----
 			unloadMs, freed := unloadTimed(t, m.key)
 			rec(modelID, "卸载重载", "unload_ms", unloadMs, "ms", "")

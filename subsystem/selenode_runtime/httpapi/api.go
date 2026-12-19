@@ -205,10 +205,6 @@ func ChatHandler(w http.ResponseWriter, r *http.Request) {
 // modelKeyFn 把模型名解析成运行期可装载的模型（测试替换为固定表）。
 var modelKeyFn = runtime.ModelKey
 
-// resolveChatModel 把请求里的 model 解析成运行期可装载的模型。
-//
-// 空 → 配置里的主推理模型；否则按用途名 / 备用模型 id 解析。解析到的模型必须是对话类
-// （llm / vlm），嵌入、语音等槽位的模型名在这里就被拒掉，不让请求走到引擎再失败。
 func resolveChatModel(raw json.RawMessage) (hconfig.Model, error) {
 	name := strings.TrimSpace(jsonString(raw))
 	if name == "" {
@@ -276,11 +272,11 @@ func EmbeddingHandler(w http.ResponseWriter, r *http.Request) {
 		writeErrorParam(w, http.StatusBadRequest, "input", "input 不能为空")
 		return
 	}
-	embedding(w, r, payload)
+	embedding(w, payload)
 }
 
 // embedding 在统一推理引擎内完成嵌入并写出响应。
-func embedding(w http.ResponseWriter, r *http.Request, payload map[string]json.RawMessage) {
+func embedding(w http.ResponseWriter, payload map[string]json.RawMessage) {
 	if !runtime.Enabled() {
 		writeError(w, http.StatusServiceUnavailable, "统一推理引擎未启用嵌入")
 		return
@@ -292,12 +288,12 @@ func embedding(w http.ResponseWriter, r *http.Request, payload map[string]json.R
 	}
 	modelID := runtime.DefaultEmbedModel
 	if name := strings.TrimSpace(jsonString(payload["model"])); name != "" {
-		m, found := runtime.ModelKey(name)
+		m, found := modelKeyFn(name)
 		if !found {
 			writeErrorParam(w, http.StatusNotFound, "model", "模型不存在: "+name)
 			return
 		}
-		if m.Kind != "" && m.Kind != "embedding" {
+		if m.Kind != "" && m.Kind != "embedding" && m.Kind != "tool" {
 			writeErrorParam(w, http.StatusNotFound, "model",
 				"模型 "+m.ID+" 的类型是 "+m.Kind+"，不提供文本嵌入")
 			return
@@ -472,12 +468,10 @@ type chatError struct {
 // errorTypeOf 按 HTTP 状态映射 OpenAI 的错误类型。
 func errorTypeOf(status int) string {
 	switch {
-	case status == http.StatusNotFound:
-		return "invalid_request_error"
-	case status >= 400 && status < 500:
-		return "invalid_request_error"
 	case status == http.StatusTooManyRequests:
 		return "rate_limit_error"
+	case status >= 400 && status < 500:
+		return "invalid_request_error"
 	default:
 		return "server_error"
 	}

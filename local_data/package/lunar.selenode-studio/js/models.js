@@ -13,34 +13,28 @@ const modelsCount = $('#modelsCount');
 const KIND_LABEL = {
     vlm: '多模态',
     llm: '语言',
-    embedding: '嵌入',
-    asr: '语音转写',
+    tool: '路由工具',
     image: '图像',
     tts: '语音合成',
     music: '音乐',
     align: '歌词对齐',
-    separate: '人声分离',
 };
 
 const KIND_ICON = {
     vlm: 'fa-comments',
     llm: 'fa-bolt',
-    embedding: 'fa-vector-square',
-    asr: 'fa-microphone-lines',
+    tool: 'fa-circle-nodes',
     image: 'fa-image',
     tts: 'fa-volume-high',
     music: 'fa-music',
     align: 'fa-align-left',
-    separate: 'fa-scissors',
 };
 
 const SLOT_LABEL = {
     gpu_generate: 'GPU 生成槽',
-    cpu_embed: 'CPU 嵌入槽',
-    cpu_asr: 'CPU 转写槽',
+    cpu_tool: 'CPU 工具槽',
     tts: 'TTS 槽',
     cpu_align: 'CPU 对齐槽',
-    cpu_separate: 'CPU 分离槽',
 };
 
 let allModels = [];

@@ -258,12 +258,12 @@ func TranscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	modelID := ""
 	if name := strings.TrimSpace(modelName); name != "" {
-		m, found := runtime.ModelKey(name)
+		m, found := modelKeyFn(name)
 		if !found {
 			writeErrorParam(w, http.StatusNotFound, "model", "模型不存在: "+name)
 			return
 		}
-		if m.Kind != "" && m.Kind != "asr" {
+		if m.Kind != "" && m.Kind != "tool" {
 			writeErrorParam(w, http.StatusNotFound, "model",
 				"模型 "+m.ID+" 的类型是 "+m.Kind+"，不提供语音转写")
 			return

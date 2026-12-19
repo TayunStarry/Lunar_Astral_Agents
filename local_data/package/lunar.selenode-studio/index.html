@@ -911,7 +911,7 @@ resp  url · duration_seconds
                                 <div class="panel-card">
                                     <div class="card-head">
                                         <span class="card-title"><i class="fas fa-scissors"></i> 整曲 WAV</span>
-                                        <span class="card-note">Spleeter 2stems · CPU 分离槽</span>
+                                        <span class="card-note">Spleeter 2stems · 先验路由工具承接</span>
                                     </div>
                                     <input type="file" id="sepFileInput" accept=".wav,audio/wav" hidden>
                                     <button class="drop-area" id="sepPick">
@@ -960,9 +960,9 @@ resp  url · duration_seconds
                                 <div class="info-card">
                                     <div class="info-card-head"><i class="fas fa-circle-nodes"></i> 槽位占用</div>
                                     <div class="info-card-body small-text">
-                                        <div class="status-row"><span>模型</span><span>vocal_separator</span></div>
-                                        <div class="status-row"><span>槽位</span><span>cpu_separate</span></div>
-                                        <div class="status-row"><span>权重</span><span>spleeter-2stems-f16.gguf</span></div>
+                                        <div class="status-row"><span>模型</span><span>priori_routing</span></div>
+                                        <div class="status-row"><span>槽位</span><span>cpu_tool</span></div>
+                                        <div class="status-row"><span>权重</span><span>Priori-Routing-1-0.8b-tool.gguf · spleeter 分区</span></div>
                                         两个 stem 在同一份 F16 权重里，按 Wiener 掩码合成后当前 ABI 只返回人声轨。
                                     </div>
                                 </div>

@@ -225,6 +225,60 @@ func TestStreamEmitsSSE(t *testing.T) {
 	}
 }
 
+func TestChatAudioPrepareHookBeforeDirectChat(t *testing.T) {
+	resetKV(t)
+	captured := stubEngine(t, host.DirectResult{Content: "收到", FinishReason: "stop"}, nil)
+	var preparedCalls int
+	PrepareMessagesFunc = func(messages json.RawMessage) (json.RawMessage, error) {
+		preparedCalls++
+		if !strings.Contains(string(messages), `"input_audio"`) {
+			t.Fatalf("audio part missing before prepare: %s", messages)
+		}
+		return messages, nil
+	}
+
+	body := `{"messages":[{"role":"user","content":[{"type":"text","text":"听这段"},` +
+		`{"type":"input_audio","input_audio":{"data":"AQID","format":"wav"}}]}]}`
+	recorder := postChat(t, body)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("状态码 %d: %s", recorder.Code, recorder.Body.String())
+	}
+	if preparedCalls != 1 {
+		t.Fatalf("prepare calls = %d, want 1", preparedCalls)
+	}
+	if !strings.Contains(string(captured.Messages), `"input_audio"`) ||
+		!strings.Contains(string(captured.Messages), `"data":"AQID"`) {
+		t.Fatalf("audio did not reach DirectChat unchanged: %s", captured.Messages)
+	}
+	if strings.Contains(string(captured.Messages), "audio_handle") {
+		t.Fatalf("audio was converted to resource/ASR handle: %s", captured.Messages)
+	}
+}
+
+func TestChatAudioPrepareErrorDoesNotCallEngine(t *testing.T) {
+	resetKV(t)
+	called := false
+	host.SetDirectChat(func(context.Context, host.DirectRequest) (host.DirectResult, error) {
+		called = true
+		return host.DirectResult{}, nil
+	})
+	t.Cleanup(func() { host.SetDirectChat(nil) })
+	PrepareMessagesFunc = func(json.RawMessage) (json.RawMessage, error) {
+		return nil, errors.New("音频 base64 非法")
+	}
+
+	recorder := postChat(t, `{"messages":[{"role":"user","content":[]}]}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", recorder.Code, recorder.Body.String())
+	}
+	if called {
+		t.Fatal("DirectChat called after message preparation failed")
+	}
+	if !strings.Contains(recorder.Body.String(), "音频 base64 非法") {
+		t.Fatalf("error body does not preserve reason: %s", recorder.Body.String())
+	}
+}
+
 // stubModels 用固定表替换模型名解析（用例不装载真实引擎配置）。
 func stubModels(t *testing.T, table map[string]hconfig.Model) {
 	t.Helper()

@@ -29,30 +29,27 @@ func embeddedModelsYAML() []byte {
 
 // 模型类型
 const (
-	KindLLM       = "llm"
-	KindVLM       = "vlm"
-	KindEmbedding = "embedding"
-	KindASR       = "asr"
-	KindMusic     = "music"
-	KindImage     = "image"
-	KindTTS       = "tts"
+	KindLLM   = "llm"
+	KindVLM   = "vlm"
+	KindMusic = "music"
+	KindImage = "image"
+	KindTTS   = "tts"
 	// KindAlign 歌词强制对齐（Qwen3-ForcedAligner，CPU）。
 	KindAlign = "align"
-	// KindSeparate 人声分离（Spleeter 2stems，CPU）。
-	KindSeparate = "separate"
+	// KindTool 先验路由工具模型（Priori Routing Tool，CPU）：单个权重句柄通过
+	// 文本/视觉/音频投影与 LoRA 承接嵌入、ASR、人声分离与路由等轻量能力，
+	// 取代已移除的独立 embedding / asr / separate 模型类型。
+	KindTool = "tool"
 )
 
 // 槽位类型
 const (
 	SlotGPUGenerate = "gpu_generate"
-	SlotCPUEmbed    = "cpu_embed"
-	SlotCPUASR      = "cpu_asr"
-	SlotTTS         = "tts"
-	// SlotCPUAlign 强制对齐模型独占的 CPU 槽：常驻内存约 1GB，
-	// 与 ASR 分开，避免对齐时把转写模型挤掉。
+	// SlotCPUTool 先验路由工具模型常驻的 CPU 槽，集中承接嵌入、ASR、人声分离等业务。
+	SlotCPUTool = "cpu_tool"
+	SlotTTS     = "tts"
+	// SlotCPUAlign 强制对齐模型独占的 CPU 槽：常驻内存约 1GB。
 	SlotCPUAlign = "cpu_align"
-	// SlotCPUSeparate 人声分离模型独占的 CPU 槽。
-	SlotCPUSeparate = "cpu_separate"
 )
 
 // 音乐引擎：MiniMax Music 3（主库内的音乐分支）。
@@ -75,7 +72,7 @@ const (
 // ht_init 时的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
 func BackendForSlot(slot string) string {
 	switch slot {
-	case SlotCPUEmbed, SlotCPUASR, SlotCPUAlign, SlotCPUSeparate:
+	case SlotCPUTool, SlotCPUAlign:
 		return BackendCPU
 	}
 	return BackendAuto
@@ -249,7 +246,13 @@ type Model struct {
 
 	Model  string `yaml:"model"`
 	MMProj string `yaml:"mmproj"`
-	Draft  string `yaml:"draft"`
+	// AudioMMProj 先验路由工具的 ASR 音频塔（Qwen3-ASR mmproj）。与视觉 mmproj
+	// 分开声明，使同一个 Qwen3.5 句柄同时具备视觉与语音直接投影能力。
+	AudioMMProj string `yaml:"audio_mmproj"`
+	Draft       string `yaml:"draft"`
+	// AudioAdapter 先验路由工具（kind=tool）的音频投影权重：把 ASR mmproj 塔的
+	// 输出直接映射为 Qwen3.5 主干 hidden，不经过「token 转文本再转 token」。
+	AudioAdapter string `yaml:"audio_adapter"`
 
 	Ctx int `yaml:"ctx"`
 	NGL int `yaml:"ngl"`
@@ -367,7 +370,6 @@ type Model struct {
 // yaml 里可以写成标量（只指定模型）或映射（附带策略覆盖）：
 //
 //	mapping:
-//	  light_reasoning: qwen-3-0.6b
 //	  primary_reasoning:
 //	    model: gemma-4-12b
 //	    kv_cache_hot_agents: [dialogue_bridging]
@@ -394,6 +396,8 @@ const (
 	RoleVoiceCloning  = "voice_cloning"
 	RoleVoiceDesign   = "voice_design"
 	RoleVoiceFallback = "voice_fallback"
+	// RolePrioriRouting 先验路由工具用途键（模型必须是 kind=tool）。
+	RolePrioriRouting = "priori_routing"
 )
 
 // IsSpeechRole 报告用途名是否为语音合成的三个用途键之一。
@@ -642,7 +646,7 @@ func parse(raw []byte, path string) (*File, error) {
 		}
 		m.ID = id
 		m.Base = id
-		applyDefaults(&m)
+		applyDefaults(&m, samplingPresenceOf(node))
 		if err := validate(&m); err != nil {
 			return nil, fmt.Errorf("模型 %s 配置无效: %w", id, err)
 		}
@@ -750,17 +754,9 @@ func validateRoleKind(name, kind string) error {
 		if kind != KindLLM && kind != KindVLM {
 			return fmt.Errorf("mapping.%s 需要 llm/vlm 模型，实际是 %s", name, kind)
 		}
-	case name == "light_reasoning":
-		if kind != KindLLM {
-			return fmt.Errorf("mapping.%s 需要 llm 模型，实际是 %s", name, kind)
-		}
-	case name == "text_embedding":
-		if kind != KindEmbedding {
-			return fmt.Errorf("mapping.%s 需要 embedding 模型，实际是 %s", name, kind)
-		}
-	case name == "audio_transcriber":
-		if kind != KindASR {
-			return fmt.Errorf("mapping.%s 需要 asr 模型，实际是 %s", name, kind)
+	case name == RolePrioriRouting:
+		if kind != KindTool {
+			return fmt.Errorf("mapping.%s 需要 tool 模型，实际是 %s", name, kind)
 		}
 	case name == "image_generation":
 		if kind != KindImage {
@@ -774,10 +770,6 @@ func validateRoleKind(name, kind string) error {
 		if kind != KindAlign {
 			return fmt.Errorf("mapping.%s 需要 align 模型，实际是 %s", name, kind)
 		}
-	case name == "vocal_separator":
-		if kind != KindSeparate {
-			return fmt.Errorf("mapping.%s 需要 separate 模型，实际是 %s", name, kind)
-		}
 	case IsSpeechRole(name):
 		if kind != KindTTS {
 			return fmt.Errorf("mapping.%s 需要 tts 模型，实际是 %s", name, kind)
@@ -788,40 +780,63 @@ func validateRoleKind(name, kind string) error {
 
 // mappingValue 取映射节点里某个键的标量值。
 func mappingValue(node *yaml.Node, key string) string {
-	if node == nil || node.Kind != yaml.MappingNode {
+	child := mappingChild(node, key)
+	if child == nil {
 		return ""
+	}
+	return strings.TrimSpace(child.Value)
+}
+
+// mappingChild 返回映射节点里某个键对应的值节点（不存在时返回 nil）。
+func mappingChild(node *yaml.Node, key string) *yaml.Node {
+	if node == nil || node.Kind != yaml.MappingNode {
+		return nil
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		if node.Content[i].Value == key {
-			return strings.TrimSpace(node.Content[i+1].Value)
+			return node.Content[i+1]
 		}
 	}
-	return ""
+	return nil
 }
 
-func applyDefaults(m *Model) {
+// samplingPresence 记录 sampling 下哪些键在配置里显式出现。显式写 0 是用户的
+// 真实意图（例如 temperature: 0 走确定性采样），不能被默认值覆盖。
+type samplingPresence struct {
+	temperature   bool
+	topP          bool
+	topK          bool
+	repeatPenalty bool
+}
+
+func samplingPresenceOf(node *yaml.Node) samplingPresence {
+	sampling := mappingChild(node, "sampling")
+	return samplingPresence{
+		temperature:   mappingChild(sampling, "temperature") != nil,
+		topP:          mappingChild(sampling, "top_p") != nil,
+		topK:          mappingChild(sampling, "top_k") != nil,
+		repeatPenalty: mappingChild(sampling, "repeat_penalty") != nil,
+	}
+}
+
+func applyDefaults(m *Model, present samplingPresence) {
 	if m.Slot == "" {
 		switch m.Kind {
-		case KindEmbedding:
-			m.Slot = SlotCPUEmbed
-		case KindASR:
-			m.Slot = SlotCPUASR
+		case KindTool:
+			m.Slot = SlotCPUTool
 		case KindImage, KindLLM, KindVLM, KindMusic:
 			m.Slot = SlotGPUGenerate
 		case KindTTS:
 			m.Slot = SlotTTS
 		case KindAlign:
 			m.Slot = SlotCPUAlign
-		case KindSeparate:
-			m.Slot = SlotCPUSeparate
 		}
 	}
 	if m.Ctx <= 0 {
 		m.Ctx = 4096
 	}
 	if m.NGL == 0 {
-		if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR ||
-			m.Slot == SlotCPUAlign || m.Slot == SlotCPUSeparate {
+		if m.Slot == SlotCPUTool || m.Slot == SlotCPUAlign {
 			m.NGL = 0
 		} else if m.Kind != KindImage && m.Kind != KindTTS {
 			m.NGL = 99
@@ -842,16 +857,16 @@ func applyDefaults(m *Model) {
 	if m.KVCacheHotAgentsTopK <= 0 {
 		m.KVCacheHotAgentsTopK = DefaultKVCacheHotAgentsTopK
 	}
-	if m.Sampling.Temperature == 0 {
+	if !present.temperature && m.Sampling.Temperature == 0 {
 		m.Sampling.Temperature = 0.7
 	}
-	if m.Sampling.TopP == 0 {
+	if !present.topP && m.Sampling.TopP == 0 {
 		m.Sampling.TopP = 0.95
 	}
-	if m.Sampling.TopK == 0 {
+	if !present.topK && m.Sampling.TopK == 0 {
 		m.Sampling.TopK = 64
 	}
-	if m.Sampling.RepeatPenalty == 0 {
+	if !present.repeatPenalty && m.Sampling.RepeatPenalty == 0 {
 		m.Sampling.RepeatPenalty = 1.0
 	}
 	if m.Pooling == "" {
@@ -887,32 +902,48 @@ func applyDefaults(m *Model) {
 	if m.IdleUnloadSeconds == 0 {
 		if m.Kind == KindTTS {
 			m.IdleUnloadSeconds = 300
-		} else if m.Slot == SlotGPUGenerate {
+		} else if m.Slot == SlotGPUGenerate || m.Kind == KindAlign {
+			// 生成槽与对齐器（常驻约 1GB 内存）空闲 15 分钟后卸载。
 			m.IdleUnloadSeconds = 900
-		} else if m.Kind == KindAlign || m.Kind == KindSeparate {
-			// 对齐器常驻约 1GB 内存，空闲 15 分钟后卸载。
-			m.IdleUnloadSeconds = 900
-		} else if m.Kind == KindASR {
-			// ASR 只在接入音频时使用，纯 CPU 不占显存：空闲 2 分钟后回收。
-			m.IdleUnloadSeconds = 120
 		}
 	}
 	if m.Model != "" {
 		m.Model = filepath.ToSlash(m.Model)
 	}
+	if m.AudioMMProj != "" {
+		m.AudioMMProj = filepath.ToSlash(m.AudioMMProj)
+	}
+	if m.AudioAdapter != "" {
+		m.AudioAdapter = filepath.ToSlash(m.AudioAdapter)
+	}
 }
 
 func validate(m *Model) error {
 	switch m.Kind {
-	case KindLLM, KindVLM, KindEmbedding, KindASR, KindMusic, KindImage, KindTTS,
-		KindAlign, KindSeparate:
+	case KindLLM, KindVLM, KindMusic, KindImage, KindTTS, KindAlign, KindTool:
 	default:
 		return fmt.Errorf("未知 kind: %s", m.Kind)
 	}
 	switch m.Slot {
-	case SlotGPUGenerate, SlotCPUEmbed, SlotCPUASR, SlotTTS, SlotCPUAlign, SlotCPUSeparate:
+	case SlotGPUGenerate, SlotCPUTool, SlotTTS, SlotCPUAlign:
 	default:
 		return fmt.Errorf("未知 slot: %s", m.Slot)
+	}
+	if m.Kind == KindTool {
+		// 工具模型始终以嵌入模式装载：同一个句柄同时提供 ht_embedding 与 ht_chat。
+		m.Embedding = true
+		if m.Slot != SlotCPUTool {
+			return fmt.Errorf("tool 模型只能占用 %s 槽位，实际是 %s", SlotCPUTool, m.Slot)
+		}
+		if m.NGL != 0 {
+			return fmt.Errorf("tool 模型只允许 CPU 推理，ngl 必须为 0")
+		}
+		if m.AudioAdapter != "" && m.AudioMMProj == "" {
+			return fmt.Errorf("audio_adapter 需要同时配置 audio_mmproj（ASR 音频塔）")
+		}
+		if m.AudioMMProj != "" && m.AudioAdapter == "" {
+			return fmt.Errorf("audio_mmproj 需要同时配置 audio_adapter")
+		}
 	}
 	if m.Kind != KindTTS && m.Model == "" {
 		return fmt.Errorf("缺少 model 路径")
@@ -997,17 +1028,11 @@ func validate(m *Model) error {
 			m.SpecWindow = 2
 		}
 	}
-	if m.Kind == KindSeparate && strings.TrimSpace(m.Model) == "" {
-		return fmt.Errorf("缺少 model 权重（Spleeter GGUF）")
-	}
-	if m.Kind == KindAlign || m.Kind == KindSeparate {
-		if m.Threads <= 0 {
-			m.Threads = 4
-		}
+	if m.Kind == KindAlign && m.Threads <= 0 {
+		m.Threads = 4
 	}
 	// CPU 槽位强制不走 GPU
-	if m.Slot == SlotCPUEmbed || m.Slot == SlotCPUASR ||
-		m.Slot == SlotCPUAlign || m.Slot == SlotCPUSeparate {
+	if m.Slot == SlotCPUTool || m.Slot == SlotCPUAlign {
 		m.NGL = 0
 	}
 	return nil

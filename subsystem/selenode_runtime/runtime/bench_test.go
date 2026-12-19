@@ -190,7 +190,7 @@ func unloadTimed(t *testing.T, modelID string) (ms float64, freedMiB int64) {
 }
 
 func unloadAll() {
-	for _, slot := range []string{"gpu_generate", "cpu_embed", "cpu_asr", "tts"} {
+	for _, slot := range []string{"gpu_generate", "cpu_tool", "cpu_align", "tts"} {
 		_, _ = Scheduler().UnloadSlot(slot)
 	}
 }

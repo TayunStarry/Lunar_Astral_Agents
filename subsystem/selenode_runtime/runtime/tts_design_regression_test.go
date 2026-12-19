@@ -27,17 +27,20 @@ func TestTTSVoiceDesign(t *testing.T) {
 	defer Shutdown()
 
 	req, _ := json.Marshal(map[string]any{
-		"text":     "你好，这是统一语音引擎的声音设计测试。",
+		"text":     "你好。",
 		"lang":     "zh",
 		"instruct": "female, young adult, moderate pitch",
+		"threads":  8,
 	})
-	raw, err := SpeechSynthesize("qwen-tts-3-voicedesign-1.7b", string(req))
+	raw, err := SpeechSynthesize("voice_design", string(req))
 	if err != nil {
 		t.Fatalf("VoiceDesign 合成失败: %v", err)
 	}
 	var out struct {
-		NSamples   int `json:"n_samples"`
-		SampleRate int `json:"sample_rate"`
+		NSamples   int    `json:"n_samples"`
+		SampleRate int    `json:"sample_rate"`
+		Frames     int    `json:"tts_codec_frames"`
+		StopReason string `json:"tts_stop_reason"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		t.Fatalf("语音结果不是合法 JSON: %v", err)
@@ -46,5 +49,36 @@ func TestTTSVoiceDesign(t *testing.T) {
 	if out.NSamples <= 0 || out.SampleRate != 24000 || sec > 20 {
 		t.Fatalf("VoiceDesign 结果非法: n=%d rate=%d duration=%.2fs", out.NSamples, out.SampleRate, sec)
 	}
-	t.Logf("voice_design samples=%d rate=%d duration=%.2fs", out.NSamples, out.SampleRate, sec)
+	if out.Frames <= 0 || (out.StopReason != "eos" && out.StopReason != "length_cap" && out.StopReason != "max_tokens") {
+		t.Fatalf("VoiceDesign 停止语义非法: frames=%d stop=%q", out.Frames, out.StopReason)
+	}
+	t.Logf("voice_design samples=%d rate=%d duration=%.2fs frames=%d stop=%s",
+		out.NSamples, out.SampleRate, sec, out.Frames, out.StopReason)
+
+	// 同一句用极小的 max_tokens 触发 max_tokens 停止分支，验证 C++ 帧计数/停止原因透传。
+	shortReq, _ := json.Marshal(map[string]any{
+		"text":       "你好。",
+		"lang":       "zh",
+		"instruct":   "female, young adult, moderate pitch",
+		"max_tokens": 4,
+		"threads":    8,
+	})
+	shortRaw, err := SpeechSynthesize("voice_design", string(shortReq))
+	if err != nil {
+		t.Fatalf("VoiceDesign max_tokens 分支合成失败: %v", err)
+	}
+	var shortOut struct {
+		NSamples   int    `json:"n_samples"`
+		Frames     int    `json:"tts_codec_frames"`
+		StopReason string `json:"tts_stop_reason"`
+	}
+	if err := json.Unmarshal([]byte(shortRaw), &shortOut); err != nil {
+		t.Fatalf("VoiceDesign max_tokens 结果不是合法 JSON: %v", err)
+	}
+	if shortOut.Frames != 4 || shortOut.StopReason != "max_tokens" || shortOut.NSamples <= 0 {
+		t.Fatalf("VoiceDesign max_tokens 停止语义非法: frames=%d stop=%q n=%d",
+			shortOut.Frames, shortOut.StopReason, shortOut.NSamples)
+	}
+	t.Logf("voice_design stop_reason propagation: frames=%d stop=%s samples=%d",
+		shortOut.Frames, shortOut.StopReason, shortOut.NSamples)
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1212.2359",
+    "version": "26.1219.1337",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -71,8 +71,8 @@
     },
     "/agent/audio/transcriptions": {
       "post": {
-        "summary": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio）",
-        "description": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio）",
+        "summary": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio；可绑定 asr/tool 模型）",
+        "description": "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio；可绑定 asr/tool 模型）",
         "operationId": "httpapi.TranscriptionsHandler",
         "x-handler": "httpapi.TranscriptionsHandler",
         "responses": {
@@ -110,8 +110,8 @@
     },
     "/agent/embeddings": {
       "post": {
-        "summary": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding）",
-        "description": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding）",
+        "summary": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding，可绑定 embedding/tool 模型）",
+        "description": "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding，可绑定 embedding/tool 模型）",
         "operationId": "httpapi.EmbeddingHandler",
         "x-handler": "httpapi.EmbeddingHandler",
         "responses": {
@@ -218,6 +218,19 @@
         "description": "统一推理引擎运行状态",
         "operationId": "httpapi.StatusHandler",
         "x-handler": "httpapi.StatusHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/tools/prior-routing": {
+      "post": {
+        "summary": "先验路由工具参数化调用（JSON 显式指定 task：vocal_separate/text_embed/vision_embed/asr_transcribe/vision_chat/engram_chat/search_route/search_digest）",
+        "description": "先验路由工具参数化调用（JSON 显式指定 task：vocal_separate/text_embed/vision_embed/asr_transcribe/vision_chat/engram_chat/search_route/search_digest）",
+        "operationId": "httpapi.PriorHandler",
+        "x-handler": "httpapi.PriorHandler",
         "responses": {
           "200": {
             "description": "成功"

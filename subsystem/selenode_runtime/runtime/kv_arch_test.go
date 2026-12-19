@@ -25,11 +25,14 @@ import (
 // token 序列整体是请求前缀」，检查点在 prefill 末尾抓取（见 qwen4exp.cpp
 // capture_state / restore_state）。
 var kvSnapshotArchs = map[string]bool{
-	"qwen3":    true,
-	"qwen3vl":  true,
-	"qwen35":   true,
-	"gemma4":   true,
-	"qwen4exp": true,
+	"qwen3":   true,
+	"qwen3vl": true,
+	"qwen35":  true,
+	// 部署中的 Priori-Routing 单文件其 llm 分区沿用 minilunar-gram-lora 架构标识，
+	// 与 qwen35 共用同一文本主干与快照实现。
+	"minilunar-gram-lora": true,
+	"gemma4":          true,
+	"qwen4exp":        true,
 }
 
 // kvCacheAssertedModels 基准与联调用例断言 cached 命中的模型 id。

@@ -87,22 +87,18 @@ const TABS = {
 const KIND_META = {
     vlm: { label: '多模态', icon: 'fa-comments' },
     llm: { label: '语言', icon: 'fa-bolt' },
-    embedding: { label: '嵌入', icon: 'fa-vector-square' },
-    asr: { label: '转写', icon: 'fa-microphone-lines' },
+    tool: { label: '路由工具', icon: 'fa-circle-nodes' },
     image: { label: '图像', icon: 'fa-image' },
     tts: { label: '合成', icon: 'fa-volume-high' },
     music: { label: '音乐', icon: 'fa-music' },
     align: { label: '对齐', icon: 'fa-align-left' },
-    separate: { label: '分离', icon: 'fa-scissors' },
 };
 
 const SLOT_LABEL = {
     gpu_generate: 'GPU 生成',
-    cpu_embed: 'CPU 嵌入',
-    cpu_asr: 'CPU 转写',
+    cpu_tool: 'CPU 工具',
     tts: 'TTS',
     cpu_align: 'CPU 对齐',
-    cpu_separate: 'CPU 分离',
 };
 
 const rail = $('#rail');

@@ -23,29 +23,22 @@ func TestLoadModelsYAML(t *testing.T) {
     mmproj: ./local_data/models/primary_reasoning/mm.gguf
     ctx: 20480
     kv_cache: {k: q8_0, v: q8_0}
-  - id: qwen-embedding-3-0.6b
-    kind: embedding
-    model: ./local_data/models/text_embedding/e.gguf
-    embedding: true
-  - id: qwen-asr-3-0.6b
-    kind: asr
-    model: ./local_data/models/audio_transcriber/asr.gguf
-    mmproj: ./local_data/models/audio_transcriber/mm.gguf
+  - id: priori-routing-tool
+    kind: tool
+    model: ./local_data/models/priori_routing_tool/tool.gguf
 
 mapping:
   primary_reasoning: gemma-4-12b
-  text_embedding: qwen-embedding-3-0.6b
-  audio_transcriber: qwen-asr-3-0.6b
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
 		t.Fatalf("加载失败: %v", err)
 	}
-	if len(f.Models) != 3 {
-		t.Fatalf("物理模型数量 = %d, want 3", len(f.Models))
+	if len(f.Models) != 2 {
+		t.Fatalf("物理模型数量 = %d, want 2", len(f.Models))
 	}
-	if got := len(f.ActiveModels()); got != 3 {
-		t.Fatalf("可装载模型数量 = %d, want 3", got)
+	if got := len(f.ActiveModels()); got != 2 {
+		t.Fatalf("可装载模型数量 = %d, want 2", got)
 	}
 	vlm, ok := f.Find("primary_reasoning")
 	if !ok {
@@ -57,13 +50,9 @@ mapping:
 	if vlm.Base != "gemma-4-12b" || vlm.ID != "primary_reasoning" {
 		t.Fatalf("用途绑定身份错误: id=%s base=%s", vlm.ID, vlm.Base)
 	}
-	emb, _ := f.Find("text_embedding")
-	if emb.Slot != SlotCPUEmbed || BackendForSlot(emb.Slot) != BackendCPU || emb.NGL != 0 {
-		t.Fatalf("嵌入模型应强制 CPU: %+v", emb)
-	}
-	asr, _ := f.Find("audio_transcriber")
-	if asr.Slot != SlotCPUASR || asr.NGL != 0 {
-		t.Fatalf("ASR 模型应强制 CPU: %+v", asr)
+	tool, _ := f.Find("priori-routing-tool")
+	if tool.Slot != SlotCPUTool || BackendForSlot(tool.Slot) != BackendCPU || tool.NGL != 0 {
+		t.Fatalf("工具模型应强制 CPU: %+v", tool)
 	}
 }
 
@@ -83,7 +72,7 @@ mapping:
     kv_cache_hot_agents_top_k: 3
     kv_cache_hot_agents: [a, b]
     idle_unload_seconds: 600
-  light_reasoning: qwen-3-0.6b
+  auxiliary: qwen-3-0.6b
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -198,7 +187,7 @@ func TestLoadRejectsDuplicateID(t *testing.T) {
     model: ./b.gguf
 
 mapping:
-  light_reasoning: a
+  primary_reasoning: a
 `
 	if _, err := writeModels(t, raw); err == nil {
 		t.Fatal("重复 id 应当报错")
@@ -211,9 +200,10 @@ func TestMappingErrors(t *testing.T) {
   - id: gemma-4-12b
     kind: vlm
     model: ./g.gguf
-  - id: qwen-asr-3-0.6b
-    kind: asr
-    model: ./asr.gguf
+  - id: qwen-tts-3
+    kind: tts
+    engine: qwen
+    model: ./tts.gguf
 `
 	cases := map[string]string{
 		"缺少 mapping": base,
@@ -223,7 +213,7 @@ mapping:
 `,
 		"用途与类型不符": base + `
 mapping:
-  primary_reasoning: qwen-asr-3-0.6b
+  primary_reasoning: qwen-tts-3
 `,
 		"用途重复": base + `
 mapping:
@@ -246,7 +236,7 @@ func TestModelIDStyle(t *testing.T) {
     model: ./a.gguf
 
 mapping:
-  light_reasoning: Qwen4_35B
+  primary_reasoning: Qwen4_35B
 `
 	if _, err := writeModels(t, raw); err == nil {
 		t.Fatal("不合规的模型 id 应当报错")
@@ -386,5 +376,39 @@ mapping:
 	}
 	if !got["ternary-bonsai-2.5-27b"] {
 		t.Fatal("未绑定的备用模型应按物理 id 可装载")
+	}
+}
+
+// TestSamplingExplicitZero 显式写 0 的采样参数是用户意图，不能被默认值覆盖；未写的键仍补默认。
+func TestSamplingExplicitZero(t *testing.T) {
+	raw := `models:
+  - id: explicit-zero
+    kind: llm
+    model: ./a.gguf
+    sampling:
+      temperature: 0
+      top_k: 0
+  - id: omitted
+    kind: llm
+    model: ./b.gguf
+
+mapping:
+  primary_reasoning: explicit-zero
+  auxiliary: omitted
+`
+	f, err := writeModels(t, raw)
+	if err != nil {
+		t.Fatalf("加载失败: %v", err)
+	}
+	zero, _ := f.Find("explicit-zero")
+	if zero.Sampling.Temperature != 0 || zero.Sampling.TopK != 0 {
+		t.Fatalf("显式 0 被默认值覆盖: %+v", zero.Sampling)
+	}
+	if zero.Sampling.TopP != 0.95 || zero.Sampling.RepeatPenalty != 1.0 {
+		t.Fatalf("未显式配置的键应补默认值: %+v", zero.Sampling)
+	}
+	omitted, _ := f.Find("auxiliary")
+	if omitted.Sampling.Temperature != 0.7 || omitted.Sampling.TopK != 64 {
+		t.Fatalf("省略 sampling 时应使用默认值: %+v", omitted.Sampling)
 	}
 }

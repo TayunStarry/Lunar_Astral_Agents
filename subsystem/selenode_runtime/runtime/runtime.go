@@ -11,22 +11,25 @@ import (
 	"time"
 
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
+	"LunarSubsystem/SelenodeRuntime/host"
 	"LunarSubsystem/SelenodeRuntime/kvcache"
 	"LunarSubsystem/SelenodeRuntime/native"
 	"LunarSubsystem/SelenodeRuntime/scheduler"
 )
 
-// 默认模型名（与 models.yaml 的 id 一致）
+// 默认模型名（均为 models.yaml 的 mapping 用途键，不是物理模型 id）
 const (
 	DefaultChatModel  = "primary_reasoning"
-	DefaultEmbedModel = "text_embedding"
-	DefaultASRModel   = "audio_transcriber"
+	DefaultEmbedModel = hconfig.RolePrioriRouting
+	// DefaultASRModel 默认语音转写能力统一由先验路由工具承接
+	DefaultASRModel   = hconfig.RolePrioriRouting
 	DefaultImageModel = "image_generation"
-	DefaultMusicModel = "minimax_music3"
+	DefaultMusicModel = "music_generation"
 	// DefaultAlignerModel 歌词强制对齐模型（cpu_align 槽）。
 	DefaultAlignerModel = "lyrics_aligner"
-	// DefaultSeparatorModel 人声分离模型（cpu_separate 槽）。
-	DefaultSeparatorModel = "vocal_separator"
+	// DefaultSeparatorModel 人声分离由先验路由工具模型的同一句柄承接
+	// （首次调用时从单文件的 spleeter 分区惰性装载，不再需要独立 separate 条目）。
+	DefaultSeparatorModel = hconfig.RolePrioriRouting
 )
 
 var (
@@ -46,7 +49,28 @@ var (
 	// 它是旁路能力：目录打不开只丢可观测性，不阻止推理，原因留在 kvCatalogErr。
 	kvCatalog    *kvcache.Manager
 	kvCatalogErr error
+	// shuttingDown 在 Shutdown 排空期间为 true，拒绝新调用进入原生库；
+	// 与 inflight 的 Add 在同一把锁下变更，避免 Add 与 Wait 并发。
+	shuttingDown bool
+	inflight     sync.WaitGroup
 )
+
+// pinEngine 登记一次在途原生调用并返回引擎引用；引擎未就绪或正在关闭时返回 false。
+//
+// 调用方必须在原生调用结束后调用 leaveEngine。Shutdown 先置 shuttingDown 拒绝新调用，
+// 再等 inflight 归零才释放原生库，避免在途推理踩到已卸载的引擎。
+func pinEngine() (*scheduler.Scheduler, *native.Library, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	if shuttingDown || sched == nil || lib == nil {
+		return nil, nil, false
+	}
+	inflight.Add(1)
+	return sched, lib, true
+}
+
+// leaveEngine 结束一次由 pinEngine 登记的在途调用。
+func leaveEngine() { inflight.Done() }
 
 // BackendInfo 返回后端与设备的**实时**信息 JSON（含各设备空闲 / 总显存）。
 //
@@ -54,12 +78,11 @@ var (
 // 缓存启动值会让状态端点永远显示同一个数字，实时测量就成了摆设。
 // 未启用时返回空串；原生库过旧（不支持探测）同样返回空串，调用方按「未知」展示。
 func BackendInfo() string {
-	mu.RLock()
-	core := lib
-	mu.RUnlock()
-	if core == nil {
+	_, core, ok := pinEngine()
+	if !ok {
 		return ""
 	}
+	defer leaveEngine()
 	raw, err := core.BackendInfo()
 	if err != nil {
 		return ""
@@ -75,11 +98,6 @@ func BackendSummary() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return backendSummaryJSON
-}
-
-// engineInitConfig 组装 ht_init 配置。媒体层的 ffmpeg 从 PATH 解析，无需外部注入。
-func engineInitConfig() string {
-	return "{}"
 }
 
 // Init 加载 models.yaml 与原生库，并启动空闲卸载。
@@ -103,7 +121,8 @@ func Init(modelsPath, dllPath string) error {
 	if err != nil {
 		return err
 	}
-	if err := lib2.Init(engineInitConfig()); err != nil {
+	// ht_init 配置为 "{}"：媒体层的 ffmpeg 从 PATH 解析，无需外部注入。
+	if err := lib2.Init("{}"); err != nil {
 		lib2.Shutdown()
 		return fmt.Errorf("初始化原生引擎失败: %w", err)
 	}
@@ -132,11 +151,15 @@ func Init(modelsPath, dllPath string) error {
 	resetTTSPolicyStamp()
 	// KV 目录：下发策略、对账水位并开始 200ms 观测。失败不阻止启动，
 	// 但错误要留给宿主记录一次，否则控制台的 KV 段会毫无理由地空着。
-	catalog, catalogErr := kvcache.Start(lib2, kvcache.Options{})
+	catalog, catalogErr := kvcache.Start(lib2, kvcache.Options{
+		Path: filepath.Join(host.LocalDir(), "database", "kv_catalog.db"),
+		Logf: func(format string, args ...any) { host.Warn("kvcache", format, args...) },
+	})
 	mu.Lock()
 	cfg, modelConfigPath, lib, sched, stopCh = f, configAbsPath, lib2, s, stop
 	backendSummaryJSON = backendProbe
 	kvCatalog, kvCatalogErr = catalog, catalogErr
+	shuttingDown = false
 	mu.Unlock()
 	return nil
 }
@@ -157,24 +180,22 @@ func KVCatalogError() error {
 
 // MediaAudioWav 用核心库媒体层把音视频来源转成 16kHz 单声道 WAV（base64）。
 func MediaAudioWav(source string) (string, error) {
-	mu.RLock()
-	core := lib
-	mu.RUnlock()
-	if core == nil {
+	_, core, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("统一引擎未就绪")
 	}
+	defer leaveEngine()
 	return core.MediaAudioWav(source)
 }
 
 // MediaAudioWindow 取一段音轨（可来自视频容器）并转成 16kHz 单声道 WAV（base64）。
 // 时间窗按毫秒传递，endMS <= startMS 表示整段。
 func MediaAudioWindow(source string, startMS, endMS int64) (string, error) {
-	mu.RLock()
-	core := lib
-	mu.RUnlock()
-	if core == nil {
+	_, core, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("统一引擎未就绪")
 	}
+	defer leaveEngine()
 	return core.MediaAudioWindow(source, startMS, endMS)
 }
 
@@ -185,8 +206,8 @@ func Enabled() bool {
 	return sched != nil
 }
 
-// Shutdown 关闭引擎。可重复调用；会先停掉空闲卸载与状态快照两个协程，再释放原生库，
-// 避免释放后仍有协程调用 UnloadModel。
+// Shutdown 关闭引擎。可重复调用：先拒绝新调用并停掉后台协程，等在途推理排空后再释放原生库，
+// 避免释放后仍有协程 / 请求调用原生导出。
 func Shutdown() {
 	lifecycleMu.Lock()
 	defer lifecycleMu.Unlock()
@@ -196,6 +217,7 @@ func Shutdown() {
 	schedulerRef := sched
 	coreLib := lib
 	catalog := kvCatalog
+	shuttingDown = true
 	stopCh = nil
 	cfg, modelConfigPath, lib, sched = nil, "", nil, nil
 	kvCatalog, kvCatalogErr = nil, nil
@@ -209,6 +231,9 @@ func Shutdown() {
 	if catalog != nil {
 		catalog.Stop()
 	}
+	// 等所有在途推理结束：shuttingDown 已挡住新调用，inflight 只会减少。
+	// 排空后再停后台协程，避免空闲卸载与在途推理争抢同一槽位。
+	inflight.Wait()
 	if schedulerRef != nil {
 		schedulerRef.StopIdleUnloader()
 		schedulerRef.StopSnapshotRefresher()
@@ -248,12 +273,11 @@ var ErrSlotBusy = scheduler.ErrSlotBusy
 // 模型已经在位时直接成功——「显式加载」对已装载的模型是幂等操作，
 // 不该因为它正在推理就被判成失败。
 func TryLoad(modelID string, wait time.Duration) error {
-	mu.RLock()
-	s := sched
-	mu.RUnlock()
-	if s == nil {
+	s, _, ok := pinEngine()
+	if !ok {
 		return fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if _, ok := s.Peek(modelID); ok {
 		return nil
 	}
@@ -267,12 +291,11 @@ func TryLoad(modelID string, wait time.Duration) error {
 
 // TryUnload 限时卸载模型；槽位正忙时立刻返回 ErrSlotBusy。
 func TryUnload(modelID string, wait time.Duration) (bool, error) {
-	mu.RLock()
-	s := sched
-	mu.RUnlock()
-	if s == nil {
+	s, _, ok := pinEngine()
+	if !ok {
 		return false, fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	return s.TryUnload(modelID, wait)
 }
 
@@ -303,7 +326,7 @@ func Model(id string) (hconfig.Model, bool) {
 
 // ModelKey 把调用方给的模型名解析成运行期可装载的键。
 //
-// 接受三类名字：用途名（primary_reasoning / text_embedding…，原样返回）、
+// 接受三类名字：用途名（primary_reasoning / priori_routing 等，原样返回）、
 // 被某个用途引用的物理 id（返回该用途名）、没被引用的备用模型物理 id（原样返回）。
 // 调度器只认 ActiveModels 暴露的键，因此 HTTP 面必须先经这里解析再交给 Acquire。
 func ModelKey(name string) (hconfig.Model, bool) {
@@ -363,12 +386,11 @@ func SpeechEnabled(engine string) bool {
 
 // SpeechSynthesize 执行一次语音合成；返回原生 JSON（含 base64 PCM）。
 func SpeechSynthesize(modelID, reqJSON string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("语音合成引擎未启用")
 	}
+	defer leaveEngine()
 	h, release, err := s.Acquire(modelID)
 	if err != nil {
 		return "", err
@@ -379,12 +401,11 @@ func SpeechSynthesize(modelID, reqJSON string) (string, error) {
 
 // SpeechLanguages 返回指定语音模型的语言列表。
 func SpeechLanguages(modelID string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("语音合成引擎未启用")
 	}
+	defer leaveEngine()
 	h, release, err := s.Acquire(modelID)
 	if err != nil {
 		return "", err
@@ -397,12 +418,11 @@ func SpeechLanguages(modelID string) (string, error) {
 //
 // 只读在位句柄：状态端点轮询不能把闲置卸载的语音模型重新装载回显存。
 func SpeechVersion(modelID string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ready := pinEngine()
+	if !ready {
 		return "", fmt.Errorf("语音合成引擎未启用")
 	}
+	defer leaveEngine()
 	h, ok := s.Peek(modelID)
 	if !ok {
 		return "", fmt.Errorf("语音模型未加载")
@@ -410,25 +430,16 @@ func SpeechVersion(modelID string) (string, error) {
 	return l.SpeechVersion(h)
 }
 
-// lookupModelLocked 在已持有读锁时查找模型（helper）。
-func lookupModelLocked(id string) (hconfig.Model, bool) {
-	if cfg == nil {
-		return hconfig.Model{}, false
-	}
-	return cfg.Find(id)
-}
-
 // Prewarm 把指定模型装载到所属槽位；已加载时为空操作。
 //
 // 用于模型切换结束后的预热：轻量检索模型卸载后主动把主模型装回来，
 // 下一次人格回合就不必在用户等待期间再付一次装载时间。
 func Prewarm(modelID string) error {
-	mu.RLock()
-	s := sched
-	mu.RUnlock()
-	if s == nil {
+	s, _, ok := pinEngine()
+	if !ok {
 		return fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultChatModel
 	}
@@ -445,23 +456,21 @@ func Prewarm(modelID string) error {
 // 装配层按调用频次自动维护名单后调用这里：名单立即进引擎，
 // 不必等下一次模型装载；老版本原生库不支持该导出时返回错误，由调用方忽略。
 func SetKVHotAgents(ids []string) error {
-	mu.RLock()
-	l := lib
-	mu.RUnlock()
-	if l == nil {
+	_, l, ok := pinEngine()
+	if !ok {
 		return fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	return l.SetKVHotAgents(ids)
 }
 
 // Chat 执行一次对话，onDelta 接收增量文本。
 func Chat(modelID, reqJSON string, onDelta func(kind, text string) bool) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultChatModel
 	}
@@ -489,12 +498,11 @@ func Chat(modelID, reqJSON string, onDelta func(kind, text string) bool) (string
 
 // Embedding 计算单条文本嵌入。
 func Embedding(modelID, text string) ([]float64, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return nil, fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultEmbedModel
 	}
@@ -522,14 +530,26 @@ func Embedding(modelID, text string) ([]float64, error) {
 
 // Transcribe 语音转写（WAV base64）。
 func Transcribe(modelID, wavBase64, format string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultASRModel
+	}
+	// 先验路由工具（kind=tool）用同一 CPU 句柄的音频投影转写；它不是原生
+	// ASR 句柄，不能直接送 ht_transcribe。
+	mu.RLock()
+	resolvedKind := ""
+	if cfg != nil {
+		if m, ok := cfg.Resolve(modelID); ok {
+			resolvedKind = m.Kind
+		}
+	}
+	mu.RUnlock()
+	if resolvedKind == hconfig.KindTool {
+		return transcribePriorModel(modelID, wavBase64, format)
 	}
 	h, release, err := s.Acquire(modelID)
 	if err != nil {
@@ -576,12 +596,11 @@ func SeparateEnabled() bool {
 
 // Align 执行歌词强制对齐；reqJSON 见原生 ht_align 的请求格式。
 func Align(modelID, reqJSON string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("歌词对齐引擎未启用")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultAlignerModel
 	}
@@ -595,12 +614,11 @@ func Align(modelID, reqJSON string) (string, error) {
 
 // Separate 执行人声分离；reqJSON 需含整曲 WAV 路径。
 func Separate(modelID, reqJSON string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("人声分离引擎未启用")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultSeparatorModel
 	}
@@ -614,12 +632,11 @@ func Separate(modelID, reqJSON string) (string, error) {
 
 // GenerateImage 执行一次图像生成；onProgress 接收进度事件。
 func GenerateImage(modelID, reqJSON string, onProgress func(step, total int)) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("图像生成引擎未启用")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultImageModel
 	}
@@ -644,12 +661,11 @@ func GenerateImage(modelID, reqJSON string, onProgress func(step, total int)) (s
 
 // UpscaleImage 执行一次图像放大；onProgress 不适用于纯放大流程。
 func UpscaleImage(modelID, reqJSON string) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("图像生成引擎未启用")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultImageModel
 	}
@@ -664,12 +680,11 @@ func UpscaleImage(modelID, reqJSON string) (string, error) {
 // GenerateMusic 执行一次整曲生成；原生侧每首歌写一个 WAV，返回 JSON 里给出路径。
 // onProgress 的 stage 依次为 start / track。
 func GenerateMusic(modelID, reqJSON string, onProgress func(stage string, index, total int)) (string, error) {
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("音乐生成引擎未启用")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultMusicModel
 	}
@@ -699,12 +714,11 @@ func TokenCompletion(ctx context.Context, modelID, reqJSON string) (string, erro
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	mu.RLock()
-	s, l := sched, lib
-	mu.RUnlock()
-	if s == nil || l == nil {
+	s, l, ok := pinEngine()
+	if !ok {
 		return "", fmt.Errorf("统一推理引擎未初始化")
 	}
+	defer leaveEngine()
 	if modelID == "" {
 		modelID = DefaultChatModel
 	}

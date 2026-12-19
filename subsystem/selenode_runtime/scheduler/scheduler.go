@@ -2,8 +2,8 @@
 //
 // 槽位约束（同一时间）：
 //   - gpu_generate：整套生成模型只允许一个（LLM / VLM / 音乐 / 图像互斥）
-//   - cpu_embed：嵌入模型常驻（仅 CPU）
-//   - cpu_asr：ASR 模型（仅 CPU），空闲按 idle_unload_seconds 回收
+//   - cpu_tool：先验路由工具模型常驻（仅 CPU），集中承接嵌入、ASR、人声分离与路由
+//   - cpu_align：歌词强制对齐模型（仅 CPU），空闲按 idle_unload_seconds 回收
 //   - tts：语音合成模型
 //
 // 并发契约（改这里之前先读这一段）：
@@ -563,8 +563,8 @@ type SlotStatus struct {
 // 只读状态快照（stateMu），绝不等推理结束：这个函数被控制台每帧渲染与
 // HTTP 状态端点调用，一旦等推理，整个控制台与接口面都会在一次生成期间失去响应。
 func (s *Scheduler) Status() []SlotStatus {
-	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUEmbed, hconfig.SlotCPUASR,
-		hconfig.SlotTTS, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate}
+	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUTool,
+		hconfig.SlotTTS, hconfig.SlotCPUAlign}
 	out := make([]SlotStatus, 0, len(names))
 	for _, name := range names {
 		sl := s.slotFor(name)
@@ -664,8 +664,7 @@ func (s *Scheduler) StopIdleUnloader() {
 // 逐个槽位非阻塞取令牌：某个槽位正在推理就跳过它，绝不为回收空闲模型
 // 去等一次生成结束（那会把维护协程拖进推理时长里）。
 func (s *Scheduler) unloadIdle() {
-	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS,
-		hconfig.SlotCPUASR, hconfig.SlotCPUAlign, hconfig.SlotCPUSeparate} {
+	for _, name := range []string{hconfig.SlotGPUGenerate, hconfig.SlotTTS, hconfig.SlotCPUAlign} {
 		s.unloadIdleSlot(name)
 	}
 }
@@ -686,7 +685,11 @@ func (s *Scheduler) unloadIdleSlot(name string) {
 		return
 	}
 	if lib := s.lib; lib != nil {
-		_ = lib.UnloadModel(st.handle)
+		if err := lib.UnloadModel(st.handle); err != nil {
+			// 卸载失败时保留槽位状态与句柄，让下一轮空闲回收重试，避免句柄丢失后显存无法回收。
+			host.Warn(schedulerModule, "空闲卸载 %s 失败: %v", st.modelID, err)
+			return
+		}
 	}
 	sl.clearState()
 }
@@ -702,27 +705,29 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		normalize = *m.Normalize
 	}
 	p := map[string]any{
-		"model_path":     m.Model,
-		"mmproj_path":    m.MMProj,
-		"draft_path":     m.Draft,
-		"ctx":            m.Ctx,
-		"ngl":            m.NGL,
-		"n_cpu_moe":      m.NCPUMoE,
-		"expert_profile": m.ExpertProfile,
-		"engram_path":    m.EngramPath,
-		"experts_path":   m.ExpertsPath,
-		"mtp_path":       m.MTPPath,
-		"expert_vram_mb": m.ExpertVRAMMB,
-		"backend":        hconfig.BackendForSlot(m.Slot),
-		"flash_attn":     m.FlashAttn,
-		"kv_k":           m.KVCache.K,
-		"kv_v":           m.KVCache.V,
-		"n_batch":        m.Batch.NBatch,
-		"n_ubatch":       m.Batch.NUbatch,
-		"threads":        m.Threads,
-		"embedding":      m.Embedding,
-		"pooling":        m.Pooling,
-		"normalize":      normalize,
+		"model_path":         m.Model,
+		"mmproj_path":        m.MMProj,
+		"audio_mmproj_path":  m.AudioMMProj,
+		"audio_adapter_path": m.AudioAdapter,
+		"draft_path":         m.Draft,
+		"ctx":                m.Ctx,
+		"ngl":                m.NGL,
+		"n_cpu_moe":          m.NCPUMoE,
+		"expert_profile":     m.ExpertProfile,
+		"engram_path":        m.EngramPath,
+		"experts_path":       m.ExpertsPath,
+		"mtp_path":           m.MTPPath,
+		"expert_vram_mb":     m.ExpertVRAMMB,
+		"backend":            hconfig.BackendForSlot(m.Slot),
+		"flash_attn":         m.FlashAttn,
+		"kv_k":               m.KVCache.K,
+		"kv_v":               m.KVCache.V,
+		"n_batch":            m.Batch.NBatch,
+		"n_ubatch":           m.Batch.NUbatch,
+		"threads":            m.Threads,
+		"embedding":          m.Embedding,
+		"pooling":            m.Pooling,
+		"normalize":          normalize,
 
 		// 采样默认值：请求里没写的字段由原生回落到这里。
 		"sampling": map[string]any{
@@ -766,8 +771,6 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["kind"] = "music"
 	case hconfig.KindAlign:
 		p["kind"] = "align"
-	case hconfig.KindSeparate:
-		p["kind"] = "separate"
 	default:
 		p["kind"] = "text"
 	}
@@ -837,16 +840,8 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		}
 	}
 
-	// 歌词对齐 / 人声分离（主库 selenode_runtime.dll）：原生按 kind 分派，
-	// 两者都只接一份权重（分离的两个 stem 在同一个 GGUF 里）。
-	if m.Kind == hconfig.KindAlign {
-		p["kind"] = "align"
-		p["model_path"] = m.Model
-	}
-	if m.Kind == hconfig.KindSeparate {
-		p["kind"] = "separate"
-		p["model_path"] = m.Model
-	}
+	// 歌词对齐 / 人声分离（主库 selenode_runtime.dll）的 kind 已由上方 switch 分派，
+	// model_path 与其它模型共用同一字段，无需重复赋值。
 	b, err := json.Marshal(p)
 	if err != nil {
 		return "", err
