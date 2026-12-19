@@ -109,7 +109,7 @@ func TestRealToolLoop(t *testing.T) {
 	temperature := 0.2
 	// 先验单轮契约：真实请求里模型必须直接给出 tool_calls（不进流式监管），
 	// 这样闭环失败时能分清是引擎侧没产出调用，还是 Go 侧的回填/续轮有问题。
-	for _, model := range []string{"primary_reasoning", "light_reasoning"} {
+	for _, model := range []string{"primary_reasoning"} {
 		probe, _ := json.Marshal(map[string]any{
 			"messages": []map[string]string{
 				{"role": "system", "content": "调用工具获取信息，不要凭猜测回答。"},

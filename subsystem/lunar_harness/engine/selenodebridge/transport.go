@@ -44,6 +44,14 @@ func Install() {
 			return runtime.Separate("", reqJSON)
 		})
 	}
+	if runtime.PriorEnabled() {
+		agentbase.SetNativePriorInvoke(func(ctx context.Context, reqJSON string) (string, error) {
+			return runtime.PriorInvoke(ctx, reqJSON)
+		})
+		agentbase.SetNativeVisionEmbed(func(ctx context.Context, image []byte, mime string) ([]float32, error) {
+			return runtime.EmbedImage(ctx, image, mime)
+		})
+	}
 }
 
 // Uninstall 恢复 HTTP 模型调用。
@@ -56,6 +64,8 @@ func Uninstall() {
 	agentbase.SetNativeTokenCompletion(nil)
 	agentbase.SetNativeAlign(nil)
 	agentbase.SetNativeSeparate(nil)
+	agentbase.SetNativePriorInvoke(nil)
+	agentbase.SetNativeVisionEmbed(nil)
 }
 
 func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text string)) (agentbase.Reply, error) {

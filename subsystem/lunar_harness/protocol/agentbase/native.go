@@ -29,7 +29,15 @@ var (
 	nativeTokenFn   NativeTokenCompletionFunc
 	nativeAlignFn   NativeAlignFunc
 	nativeSepFn     NativeSeparateFunc
+	nativePriorFn   NativePriorInvokeFunc
+	nativeVisionFn  NativeVisionEmbedFunc
 )
+
+// NativePriorInvokeFunc 进程内先验路由工具调用：输入显式参数化 JSON，返回响应 JSON。
+type NativePriorInvokeFunc func(ctx context.Context, reqJSON string) (string, error)
+
+// NativeVisionEmbedFunc 进程内视觉嵌入：直接对图片本体编码为向量（不走转写中间步骤）。
+type NativeVisionEmbedFunc func(ctx context.Context, image []byte, mime string) ([]float32, error)
 
 // NativeEmbedFunc 进程内文本嵌入。
 type NativeEmbedFunc func(ctx context.Context, text string) ([]float64, error)
@@ -184,6 +192,56 @@ func SetNativeEmbed(fn NativeEmbedFunc) {
 	nativeMu.Lock()
 	nativeEmbedFn = fn
 	nativeMu.Unlock()
+}
+
+// SetNativePriorInvoke 注入进程内先验路由工具实现。
+func SetNativePriorInvoke(fn NativePriorInvokeFunc) {
+	nativeMu.Lock()
+	nativePriorFn = fn
+	nativeMu.Unlock()
+}
+
+// NativePriorInvokeEnabled 报告先验路由工具是否可用。
+func NativePriorInvokeEnabled() bool {
+	nativeMu.RLock()
+	defer nativeMu.RUnlock()
+	return nativePriorFn != nil
+}
+
+// PriorInvoke 进程内先验路由工具调用。
+func PriorInvoke(ctx context.Context, reqJSON string) (string, error) {
+	nativeMu.RLock()
+	fn := nativePriorFn
+	nativeMu.RUnlock()
+	if fn == nil {
+		return "", fmt.Errorf("进程内先验路由工具未启用")
+	}
+	return fn(ctx, reqJSON)
+}
+
+// SetNativeVisionEmbed 注入进程内视觉嵌入实现。
+func SetNativeVisionEmbed(fn NativeVisionEmbedFunc) {
+	nativeMu.Lock()
+	nativeVisionFn = fn
+	nativeMu.Unlock()
+}
+
+// NativeVisionEmbedEnabled 报告进程内视觉嵌入是否可用。
+func NativeVisionEmbedEnabled() bool {
+	nativeMu.RLock()
+	defer nativeMu.RUnlock()
+	return nativeVisionFn != nil
+}
+
+// EmbedImage 进程内视觉嵌入（直接由工具模型视觉投影输出向量）。
+func EmbedImage(ctx context.Context, image []byte, mime string) ([]float32, error) {
+	nativeMu.RLock()
+	fn := nativeVisionFn
+	nativeMu.RUnlock()
+	if fn == nil {
+		return nil, fmt.Errorf("进程内视觉嵌入未启用")
+	}
+	return fn(ctx, image, mime)
 }
 
 // SetNativeASR 注入进程内语音转写实现。
