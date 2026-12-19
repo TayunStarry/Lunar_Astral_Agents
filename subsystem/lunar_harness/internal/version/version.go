@@ -35,7 +35,7 @@ func String() string { return buildVersion }
 // Scheme 返回版本格式说明，如 YY.MMDD.HHmm。
 func Scheme() string { return scheme }
 
-// Tag 返回更新器使用的 tag，如 v26.1122.1230。
+// Tag 返回版本管理器使用的 tag，如 v26.1122.1230。
 func Tag() string { return "v" + buildVersion }
 
 // Code 返回按版本号换算的整数版本号（与安卓 versionCode 同一算法）。

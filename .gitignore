@@ -30,6 +30,9 @@ Thumbs.db
 # ──────────────────────────────────────────────
 local_data/config/publisher.yaml
 local_data/config/updater.yaml
+local_data/config/version_manager.yaml
+local_data/config/version_manager_ui.json
+local_data/config/backgrounds/
 local_data/config/version.json
 local_data/config/remote.yaml
 local_data/config/user.yaml

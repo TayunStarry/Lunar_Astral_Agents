@@ -3,10 +3,10 @@ package main
 // ==== 版本信标 ====
 //
 // 主程序只负责一件事：启动时把「本次构建的版本」写到 local_data/config/version.json。
-// 更新器读取该只读信标判断当前版本；主程序不查询、不下载、不安装、不回滚。
+// 版本管理器读取该只读信标判断当前版本；主程序不查询、不下载、不安装、不回滚。
 //
-// 信标放在程序根目录而不是用户目录：更新器与主程序同层运行，读写同一份文件，
-// 不会出现更新器与主程序的版本判断分叉。
+// 信标放在程序根目录而不是用户目录：版本管理器与主程序同层运行，读写同一份文件，
+// 不会出现版本管理器与主程序的版本判断分叉。
 
 import (
 	"encoding/json"
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// versionBeacon 与更新器侧 VersionBeacon 字段一致（读取方在 subsystem/lunar_updater）。
+// versionBeacon 与版本管理器侧 VersionBeacon 字段一致（读取方在 subsystem/lunar_version_manager）。
 type versionBeacon struct {
 	Version string `json:"version"`
 	WriteAt string `json:"write_at"`

@@ -75,10 +75,10 @@ func main() {
 	server.SetPreboundListener(ln)
 
 	// 版本信标：启动时把本次构建版本写到 local_data/config/version.json。
-	// 这是主程序唯一与更新相关的动作——更新器只读该文件判断当前版本，
-	// 下载 / 安装 / 回滚全部由 subsystem/lunar_updater 独立完成。
+	// 这是主程序唯一与更新相关的动作——版本管理器只读该文件判断当前版本，
+	// 下载 / 安装 / 回滚全部由 subsystem/lunar_version_manager 独立完成。
 	if err := writeVersionBeacon(version.Tag()); err != nil {
-		logger.Warn("LunarHarness", "版本信标写入失败（更新器将退回安装状态记录）：%v", err)
+		logger.Warn("LunarHarness", "版本信标写入失败（版本管理器将退回安装状态记录）：%v", err)
 	}
 
 	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置。

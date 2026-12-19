@@ -58,7 +58,7 @@
 - `list`：列出可调控的每份配置及其全部配置项（点分路径 + 说明），用户问某项时先在这里找。
 - `read`：读出某份配置的现行内容；敏感字段显示为 `***`，不要在回复里展开。
 - `update`：按点分路径改明确要求的项，一次只改一件事；写回前按当前结构校验并留可回退副本，运行参数改动要提醒需要重启。
-- `version.json` 是只读版本信标，`updater.yaml` / `publisher.yaml` 属独立更新器与发布器，都不要碰。
+- `version.json` 是只读版本信标，`version_manager.yaml` 与 `version_manager_ui.json` 属独立版本管理器，都不要碰。
 
 ### 扩展应用：`use_the_program`
 
