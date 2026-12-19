@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="640" viewBox="0 0 1160 640" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7b8ea3"/>
+    </marker>
+  </defs>
+  <rect width="1160" height="640" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">用途 → 模型（mapping）</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">用途是系统的能力位，值是物理模型 id；换模型只改这一行，不动代码</text>
+
+  <text x="40" y="106" font-size="12" font-weight="700" fill="#6b7280">用途键</text>
+  <text x="560" y="106" font-size="12" font-weight="700" fill="#6b7280">物理模型</text>
+  <text x="900" y="106" font-size="12" font-weight="700" fill="#6b7280">落到的槽位</text>
+
+  <g font-size="12" fill="#1f2933">
+    <!-- 1 -->
+    <rect x="40" y="119" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="141">primary_reasoning</text>
+    <path d="M 292 136 L 553 136" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="119" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="576" y="141">qwen-4</text>
+    <text x="900" y="141" fill="#6b7280">gpu_generate</text>
+
+    <!-- 2 -->
+    <rect x="40" y="169" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="191">image_generation</text>
+    <path d="M 292 186 L 553 186" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="169" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="576" y="191">qwen-image-2.1</text>
+    <text x="900" y="191" fill="#6b7280">gpu_generate</text>
+
+    <!-- 3 -->
+    <rect x="40" y="219" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="241">voice_cloning</text>
+    <path d="M 292 236 L 553 236" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="219" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="576" y="241">qwen-tts-3</text>
+    <text x="900" y="241" fill="#6b7280">tts</text>
+
+    <!-- 4 -->
+    <rect x="40" y="269" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="291">voice_design</text>
+    <path d="M 292 286 L 553 286" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="269" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="576" y="291">qwen-tts-voicedesign-3</text>
+    <text x="900" y="291" fill="#6b7280">tts</text>
+
+    <!-- 5 -->
+    <rect x="40" y="319" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="341">voice_fallback</text>
+    <path d="M 292 336 L 553 336" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="319" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="576" y="341">omnivoice-base</text>
+    <text x="900" y="341" fill="#6b7280">tts</text>
+
+    <!-- 6 -->
+    <rect x="40" y="369" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="391">music_generation</text>
+    <path d="M 292 386 L 553 386" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="369" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="576" y="391">minimax-music-3</text>
+    <text x="900" y="391" fill="#6b7280">gpu_generate</text>
+
+    <!-- 7 -->
+    <rect x="40" y="419" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="441">lyrics_aligner</text>
+    <path d="M 292 436 L 553 436" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="419" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="576" y="441">qwen-aligner-3-0.6b</text>
+    <text x="900" y="441" fill="#6b7280">cpu_align</text>
+
+    <!-- 8 -->
+    <rect x="40" y="469" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="491">人声分离（spleeter）</text>
+    <path d="M 292 486 L 553 486" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="469" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="576" y="491">priori-routing-tool（分区）</text>
+    <text x="900" y="491" fill="#6b7280">cpu_tool</text>
+
+    <!-- 9 -->
+    <rect x="40" y="519" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="56" y="541">priori_routing</text>
+    <path d="M 292 536 L 553 536" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
+    <rect x="560" y="519" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="576" y="541">priori-routing-tool</text>
+    <text x="900" y="541" fill="#6b7280">cpu_tool</text>
+  </g>
+
+  <text x="40" y="590" font-size="11" fill="#6b7280">用途只接受对应 kind：primary_reasoning 收 llm/vlm，image_generation 收 image，voice_cloning 收 tts（不能是音色设计模型），</text>
+  <text x="40" y="610" font-size="11" fill="#6b7280">voice_design 要求 voice_design: true，voice_fallback 要求 engine: omnivoice，priori_routing 要求 kind: tool。绑定不合法会在加载时报错。</text>
+</svg>

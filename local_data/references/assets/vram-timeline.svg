@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="420" viewBox="0 0 1120 420" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fa8bf"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="420" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">换入换出：画一张图前后发生了什么</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">同一块显卡只有一个生成槽，画图时聊天模型必须让位；画完再换回来</text>
+
+  <g font-size="11" fill="#1f2933">
+    <rect x="36" y="104" width="130" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="50" y="128" font-size="12" font-weight="700">你在聊天</text>
+    <text x="50" y="148" fill="#6b7280">主模型在位</text>
+
+    <path d="M 168 135 L 176 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="178" y="104" width="130" height="62" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="192" y="128" font-size="12" font-weight="700">请求画图</text>
+    <text x="192" y="148" fill="#6b7280">工具受理</text>
+
+    <path d="M 310 135 L 318 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="320" y="104" width="130" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="334" y="128" font-size="12" font-weight="700">换出主模型</text>
+    <text x="334" y="148" fill="#6b7280">释放显存</text>
+
+    <path d="M 452 135 L 460 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="462" y="104" width="130" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="476" y="128" font-size="12" font-weight="700">装载图像模型</text>
+    <text x="476" y="148" fill="#6b7280">上限 10GB</text>
+
+    <path d="M 594 135 L 602 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="604" y="104" width="130" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="618" y="128" font-size="12" font-weight="700">40 步 + 超分</text>
+    <text x="618" y="148" fill="#6b7280">逐帧去噪</text>
+
+    <path d="M 736 135 L 744 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="746" y="104" width="130" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="760" y="128" font-size="12" font-weight="700">卸载图像模型</text>
+    <text x="760" y="148" fill="#6b7280">登记句柄 @I</text>
+
+    <path d="M 878 135 L 886 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
+    <rect x="888" y="104" width="196" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="902" y="128" font-size="12" font-weight="700">重载主模型 · 续聊</text>
+    <text x="902" y="148" fill="#6b7280">从 KV 快照接着算</text>
+  </g>
+
+  <!-- 显存占用条 -->
+  <text x="36" y="206" font-size="11" font-weight="700" fill="#6b7280">显卡里此刻是谁</text>
+  <rect x="36" y="216" width="130" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="50" y="238" font-size="11">主模型</text>
+  <rect x="178" y="216" width="272" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
+  <text x="192" y="238" font-size="11">空档：卸载 → 装载（这段就是等待）</text>
+  <rect x="462" y="216" width="272" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
+  <text x="476" y="238" font-size="11">图像模型独占</text>
+  <rect x="746" y="216" width="130" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
+  <text x="760" y="238" font-size="11">空档</text>
+  <rect x="888" y="216" width="196" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="902" y="238" font-size="11">主模型回来了</text>
+
+  <rect x="36" y="276" width="1048" height="106" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
+  <text x="54" y="302" font-size="13" font-weight="700" fill="#1f2933">为什么会卡，以及卡多久</text>
+  <text x="54" y="326" font-size="11" fill="#1f2933">卡的是两次"空档"：卸载旧模型、装载新模型。12GB 卡上通常是几秒，模型越大越久；这是设计代价，不是故障。</text>
+  <text x="54" y="348" font-size="11" fill="#1f2933">重载后不用把系统提示词重算一遍：KV 快照按「模型指纹 + 智能体标识」存着，接着上次的位置继续。</text>
+  <text x="54" y="370" font-size="11" fill="#6b7280">想少等：减少「画一张、聊两句」的来回；或把图像模型的 max_gib 调小，让它更快装完。</text>
+</svg>

@@ -1,7 +1,7 @@
 # 03 · 统一推理引擎 Selenode
 
-![全模态矩阵](assets/modality-matrix.svg)
-![引擎槽位与显存](assets/engine-slots.svg)
+![全模态矩阵](../assets/modality-matrix.svg)
+![引擎槽位与显存](../assets/engine-slots.svg)
 
 > **Selenode Unified Inference Runtime（月枢统一推理架构）**
 > 一个进程内后端，承载 LLM / VLM / 嵌入 / ASR / 图像 / 音乐 / TTS / 歌词对齐 / 人声分离。
@@ -88,13 +88,13 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 `local_data/config/models.yaml` 是唯一模型清单，分两段：
 
 - `models`：物理模型，每条至少声明 `id`（模型自己的名字，如 `gemma-4-12b`）、`kind`、权重路径与装载参数。槽位由 `kind` 推导，执行后端由槽位推导：CPU 槽固定 CPU，其余由引擎按 `ht_init` 的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
-- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`light_reasoning`、`text_embedding`、`audio_transcriber`、`image_generation`、`voice_cloning`、`voice_design`、`voice_fallback`、`music_generation`、`lyrics_aligner`、`vocal_separator`）。
+- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`priori_routing`、`image_generation`、`voice_cloning`、`voice_design`、`voice_fallback`、`music_generation`、`lyrics_aligner`）。
 
 换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
 
 ```yaml
 mapping:
-  light_reasoning: qwen-3-0.6b
+  priori_routing: priori-routing-tool
   primary_reasoning:
     model: gemma-4-12b
     kv_cache_hot_agents: [dialogue_bridging, memory_tagger]
@@ -117,13 +117,11 @@ mapping:
 |---|---|---|---|
 | `vlm` | 文本 + 图像理解与生成文本 | `gpu_generate` | Gemma 4 12B、Qwen4 35B-A3B、Ternary-Bonsai 27B |
 | `llm` | 纯文本推理 | `gpu_generate` | Qwen3-0.6B |
-| `embedding` | 文本向量 | `cpu_embed` | Qwen3-Embedding-0.6B |
-| `asr` | 语音转写 | `cpu_asr` | Qwen3-ASR-0.6B |
+| `tool` | 先验路由工具：嵌入 / ASR / 人声分离 / 路由 | `cpu_tool` | Priori-Routing-1-0.8b-tool |
 | `image` | 扩散出图与超分 | `gpu_generate` | Qwen-Image 2.1 + Qwen3-VL 文本编码 + VAE + 4x-AnimeSharp |
 | `music` | 整曲生成 | `gpu_generate` | MiniMax Music 3（主干 + depth + cond + DiT + vocoder） |
 | `tts` | 语音合成 | `tts` | Qwen3-TTS（克隆 / 音色设计）、OmniVoice |
 | `align` | 歌词强制对齐 | `cpu_align` | Qwen3-ForcedAligner-0.6B |
-| `separate` | 人声分离 | `cpu_separate` | Spleeter 2stems（F16 GGUF） |
 
 完整字段与默认值见 [附录 A](附录A-模型与参数参考.md)。
 
@@ -150,16 +148,14 @@ mapping:
 
 ## 六、槽位与调度
 
-### 六个槽位
+### 四个槽位
 
 | 槽位 | 互斥范围 | 说明 |
 |---|---|---|
 | `gpu_generate` | LLM / VLM / 图像 / 音乐只允许一个 | 生成槽是显存大头 |
 | `tts` | 三种 TTS 引擎只允许一个 | 可被生成槽抢占 |
-| `cpu_embed` | 嵌入模型常驻 | 不抢显存，服务记忆 |
-| `cpu_asr` | ASR 单载 | 空闲按 `idle_unload_seconds` 回收 |
-| `cpu_align` | 对齐单载 | 与 ASR 分开，避免对齐时把转写模型挤掉 |
-| `cpu_separate` | 分离单载 | CPU 后端，与其它槽位互不影响 |
+| `cpu_tool` | 先验路由工具常驻 | 不抢显存，集中承接嵌入、ASR、人声分离与路由 |
+| `cpu_align` | 对齐单载 | 空闲按 `idle_unload_seconds` 回收 |
 
 ### 装载与切换
 
@@ -380,7 +376,7 @@ ht_shutdown → 清空仓库与热点名单 → 下次冷启动（manifest 仍�
 | `POST /broadcaster/synthesize` | 语音合成统一入口 |
 | `GET /broadcaster/capabilities|status` | 能力矩阵与槽位观测 |
 
-`/agent/chat/completions` 的模型名固定 `primary_reasoning`，嵌入固定 `text_embedding`。外部调用方不需要理解槽位，引擎自己排队与换入换出。
+`/agent/chat/completions` 的模型名固定 `primary_reasoning`，嵌入固定 `priori_routing`。外部调用方不需要理解槽位，引擎自己排队与换入换出。
 
 ### OpenAI v1 兼容面
 
@@ -539,5 +535,6 @@ QQ 渠道保持宽松策略：丢弃并在消息里留占位文本。
 - **生成槽互斥**：聊天时画图会换出主模型，这是设计而非缺陷；换回时靠 KV 快照减少损失。
 - **TTS 单载**：不能同时用两个音色引擎合成；切换有固定序列。
 - **人声分离依赖权重文件**：`spleeter-2stems-f16.gguf` 缺失时，分离能力关闭，对齐直接放弃人声区间定位，退回整段对齐。
-- **人声分离走 CPU**：Spleeter 是纯卷积 U-Net，`cpu_separate` 槽固定 CPU 后端；不参与显存竞争，也不随生成槽切换被换出。
+- **人声分离走 CPU**：Spleeter 分区由先验路由工具在 `cpu_tool` 槽内按需懒加载，固定 CPU 后端；不参与显存竞争，也不随生成槽切换被换出。
 - **模型文件缺失不阻断启动**：按需装载，缺哪个哪个报错；首次启动会拉起下载引导。
+

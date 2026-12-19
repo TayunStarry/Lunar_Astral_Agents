@@ -20,18 +20,11 @@
 
 只有 `protocol/agentbase` 能发起模型推理；`chain/`、`engine/`、`server/`、`executors/` 一律不得自行构造模型请求、解析流式输出或持有 `StreamRequest`。链只负责编排与调用智能体。完整约束、自查命令、新增链/智能体清单与包级 Stream 现状见 `.trae/rules/agent-chain-boundary.md`。
 
-### 调度：单链 + 人格回合 + 引擎直驱
-
-- **单链**：调度只有 `chain/persona` 一条链，唯一 Tick（200 ms，每秒 5 次）驱动「对话（300）/ 分镜（200）/ 生活（100）」三套体系；`chain/life` 只做固定维护、空闲唤醒、B 站消息投递，以及人格互动回合里的生活事件上下文，不生成聊天正文、不派发执行器。
-- **人格回合**：一批消息只交给一个月华或琉璃回合，由该人格用自然语言工具自行决定调用哪个子智能体；生活系统只负责固定维护、空闲唤醒与生活事件素材，不生成聊天内容、不派发执行器。
-- **引擎直驱**：`/agent/chat/completions` 由月枢引擎直驱（`engine/selenodebridge` 的 `DirectChat`，经运行时 `host.DirectChat` 端口接线），不排队、不占 Tick、不产生工具循环。
-- 所有工具与智能体互动统一走 `protocol/agentdispatch` 的四输入三输出契约，一个能力一个工具；新增能力优先扩写既有工具的 `type` 枚举，不另起机制。
-
 ### 月枢统一推理架构（Selenode Unified Inference Runtime）
 
 - 统一推理运行时是**独立 Go 模块**：`subsystem/selenode_runtime/`（`module LunarSubsystem/SelenodeRuntime`），一个进程内后端承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐与三套 TTS。
-- **单向依赖**：只允许 `lunar_harness` 引用 `selenode_runtime`（`go.mod` 里以本地 `replace` 指向同级目录）。运行时**不得** import `LunarSubsystem/LunarHarness/...` 下任何包；它运行期需要的宿主能力全部收敛在 `selenode_runtime/host` 端口层（日志、数据根目录、服务地址、任务进度、媒体句柄登记、直驱入口），由 `app/runtime_hooks.go` 与 `engine/config` 注入。自查：`go list -deps ./... | Select-String LunarHarness` 在运行时模块内必须无输出。
-- **C++ 源码分层**（`cpp/`）：`kernel`（张量/图/后端/量化/GGUF 的完整实现，core + CPU + CUDA 三层，属于本项目自有源码）、`foundation`（内核之上的上下文/图/后端封装）、`operator`（算子封装）、`channel`（ABI 与模型之间的文本通道接口）、`image`（扩散/VAE/文本编码器/放大，自有实现）、`model`（qwen3 / qwen35 / gemma4 / qwen3vl 与分词、模板、采样）、`kvstore`（KV 快照的唯一仓库：两级内存/SSD 预算、内容寻址块仓库与 manifest 索引、agent 标识 + 前缀命中、优先级/LRU 淘汰、水位与结局计数，另含策略下发）、`abi`（核心库 C ABI）、`media`（图像/视频/音频解码与叠印）；音乐、语音、对齐各自是独立子工程。各模块的对外头文件统一收在同一个公开根 `cpp/include/`（`<模块>/*.h`，包含路径即 `#include "<模块>/<文件>.h"`），模块目录内不再各自建 `include/`。随仓库分发的第三方代码与许可证登记在 `cpp/licenses/PROVENANCE.md`。
+- **宿主与单向依赖**：`lunar_harness` 是唯一宿主，引用并链接 `selenode_runtime`，共享同一套 `selenode_runtime.dll`、`selenode_kernel*.dll` 与模型算子基建。运行时**不得** import `LunarSubsystem/LunarHarness/...` 或任何宿主产品包；它运行期需要的通用宿主能力收敛在 `selenode_runtime/host` 端口层（日志、数据根目录、服务地址、任务进度、媒体句柄登记、直驱入口），由宿主注入。路由、工具副作用、人格、会话协议属于宿主，不得写入通用 `ht_chat` 的产品条件分支。自查：`go list -deps ./... | Select-String LunarHarness` 在运行时模块内必须无输出。
+- **C++ 源码分层**（`cpp/`）：`kernel`（张量/图/后端/量化/GGUF 的完整实现，core + CPU + CUDA 三层，属于本项目自有源码）、`foundation`（内核之上的上下文/图/后端封装）、`operator`（算子封装）、`channel`（ABI 与模型之间的文本通道接口）、`image`（扩散/VAE/文本编码器/放大，自有实现）、`model`（qwen3 / qwen35 / gemma4 / qwen3vl 与分词、模板、采样）、`kvstore`（KV 快照的唯一仓库：两级内存/SSD 预算、内容寻址块仓库与 manifest 索引、agent 标识 + 前缀命中、优先级/LRU 淘汰、水位与结局计数，另含策略下发）、`abi`（核心库 C ABI）、`media`（图像/视频/音频解码与叠印）；音乐、语音、对齐各自是独立子工程。各模块的对外头文件统一收在同一个公开根 `cpp/include/`（`<模块>/*.h`，包含路径即 `#include "<模块>/<文件>.h"`），模块目录内不再各自建 `include/`。随仓库分发的第三方代码与许可证登记在 `subsystem/assets_embed/assets/licenses/PROVENANCE.md`（与项目 `LICENSE` 一并内嵌进主程序与版本管理器二进制）。
 - **完整性约定**：推理能力连同其 Go 实现与 HTTP 端点都属于 `selenode_runtime`（`runtime`、`scheduler`、`speech`、`broadcaster`、`musicgen`、`config`、`native`、`httpapi`、`host`）。协议⇄引擎的适配层（`StreamRequest` → 引擎请求、引擎输出 → `Reply`、思考分流、图像地址补全）属于宿主：`engine/selenodebridge`。其他模块只允许调用这些包，不得在 `server/`、`engine/` 其他地方再实现模型调用机制；HTTP 层只注册路由。
 - 模型清单由 `local_data/config/models.yaml` 声明（`selenode_runtime/config`）：`id` / `kind`（llm、vlm、embedding、asr、music、image、tts、align、separate）/ `slot` / `backend` / 权重路径 / 上下文与采样参数。
 - 主库为 `local_data/engine/selenode_runtime.dll`（不带序号），承载 LLM / VLM / ASR / 嵌入 / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 人声分离与媒体转码；没有第二个运行时侧车。对外统一为 `cpp/include/selenode_runtime.h` 的 `ht_*` C ABI，运行依赖只有一份 `selenode_kernel*.dll`。

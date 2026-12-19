@@ -1,6 +1,6 @@
 # 02 · 核心主程序 Lunar Harness · Flash
 
-![一条消息的完整旅程](assets/request-flow.svg)
+![一条消息的完整旅程](../assets/request-flow.svg)
 
 ---
 
@@ -27,7 +27,7 @@
 | 2 | `installCrashOutput` | 之后任何 goroutine 的 panic 都会写进 `logs/crash.log`，而不是随 stderr 消失 |
 | 3 | `server.ListenInstance` | 先单实例闸门再装配。Windows 允许多个套接字绑同一端口，两个实例会"同时监听成功"并互抢，表现为前端 404 → 前后端一起退出 |
 | 4 | `console.Install` | 接管 stdout/stderr，启动期日志进入 TUI 环形缓冲，不逃逸到终端 |
-| 5 | 版本信标 | 写 `local_data/config/version.json`；主程序唯一与更新相关的动作，更新器只读它 |
+| 5 | 版本信标 | 写 `local_data/config/version.json`；主程序唯一与更新相关的动作，版本管理器只读它 |
 | 6 | TUI 默认值 | 代理端口、自动 HTTPS 的默认值注入控制台 |
 | 7 | `app.Assemble` | 装配全部子系统（见下节） |
 | 8 | 四组 TUI 钩子 | 前端管理、数据导出、引擎观测、工具列表 |

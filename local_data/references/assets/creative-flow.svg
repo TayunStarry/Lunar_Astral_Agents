@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="520" viewBox="0 0 1120 520" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fa8bf"/>
+    </marker>
+  </defs>
+  <rect width="1120" height="520" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">一张图 / 一首歌 是怎么做出来的</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">中间过程都在子智能体内部消化，你只看到回执和最后的句柄</text>
+
+  <!-- 图像lane -->
+  <text x="36" y="112" font-size="14" font-weight="700" fill="#3b5b7a">图像</text>
+  <g font-size="11" fill="#1f2933">
+    <rect x="36" y="126" width="180" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="52" y="150" font-size="12" font-weight="700">描述画面</text>
+    <text x="52" y="170" fill="#6b7280">风格 / 比例 / 氛围</text>
+    <path d="M 220 155 L 240 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="246" y="126" width="180" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="262" y="150" font-size="12" font-weight="700">解析参考图</text>
+    <text x="262" y="170" fill="#6b7280">句柄 → 本地路径 / 描述</text>
+    <path d="M 430 155 L 450 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="456" y="126" width="180" height="58" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="472" y="150" font-size="12" font-weight="700">申请生成槽</text>
+    <text x="472" y="170" fill="#6b7280">可能换出聊天模型</text>
+    <path d="M 640 155 L 660 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="666" y="126" width="180" height="58" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="682" y="150" font-size="12" font-weight="700">扩散 40 步</text>
+    <text x="682" y="170" fill="#6b7280">CFG 1.0 · euler · 超分</text>
+    <path d="M 850 155 L 870 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="876" y="126" width="208" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="892" y="150" font-size="12" font-weight="700">登记句柄 @I</text>
+    <text x="892" y="170" fill="#6b7280">落盘 → 回消息</text>
+  </g>
+  <text x="36" y="210" font-size="11" fill="#6b7280">小显存机器上这一步要等几秒到几十秒；画完自动把聊天模型换回来。</text>
+
+  <!-- 音乐lane -->
+  <text x="36" y="268" font-size="14" font-weight="700" fill="#3b5b7a">音乐</text>
+  <g font-size="11" fill="#1f2933">
+    <rect x="36" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="52" y="306" font-size="12" font-weight="700">定曲式</text>
+    <text x="52" y="326" fill="#6b7280">段落 / 时长</text>
+    <path d="M 190 311 L 206 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="212" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="228" y="306" font-size="12" font-weight="700">写歌词</text>
+    <text x="228" y="326" fill="#6b7280">带结构标签</text>
+    <path d="M 366 311 L 382 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="388" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="404" y="306" font-size="12" font-weight="700">定演唱者</text>
+    <text x="404" y="326" fill="#6b7280">音色 / 角色</text>
+    <path d="M 542 311 L 558 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="564" y="282" width="150" height="58" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="580" y="306" font-size="12" font-weight="700">分镜 / MV</text>
+    <text x="580" y="326" fill="#6b7280">逐镜出图</text>
+    <path d="M 718 311 L 734 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="740" y="282" width="150" height="58" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="756" y="306" font-size="12" font-weight="700">音乐模型</text>
+    <text x="756" y="326" fill="#6b7280">30 步 · 最长 300s</text>
+    <path d="M 894 311 L 910 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
+
+    <rect x="916" y="282" width="168" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="932" y="306" font-size="12" font-weight="700">人声分离 + 对齐</text>
+    <text x="932" y="326" fill="#6b7280">逐行时间轴</text>
+  </g>
+  <text x="36" y="368" font-size="11" fill="#6b7280">分镜图批量出完再统一配音：整批任务只在绘图与语音模型之间各切换一次，不是每镜切一轮。</text>
+
+  <rect x="36" y="396" width="1048" height="86" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
+  <text x="54" y="422" font-size="13" font-weight="700" fill="#1f2933">三条共同规矩</text>
+  <text x="54" y="446" font-size="11" fill="#1f2933">① 长任务先回执「已受理」，不占住对话　② 产物先登记句柄再下发，正文不进上下文　③ 失败原样透出，由人格决定换路</text>
+  <text x="54" y="468" font-size="11" fill="#6b7280">因此「画一张图」在人格上下文里只留一行摘要和一个句柄，提示词、重试、显存切换都留在子智能体内部。</text>
+</svg>

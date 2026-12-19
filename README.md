@@ -61,8 +61,7 @@ Lunar_Astral_Agents/
 │   │   ├── protocol/       基座、派发契约、工具注册、LTPX
 │   │   └── server/         HTTP / WebSocket 与静态资源
 │   ├── lunar_launcher/     启动器
-│   ├── lunar_updater/      更新器
-│   ├── lunar_publisher/    发布器
+│   ├── lunar_version_manager/ 版本管理器（WebUI：更新 / 自由组合打包 / 差分 / 上传发布 / 模型库）
 │   └── lunar_android/      安卓端
 ├── tools/
 │   └── lunar_bridging/     远程连接的端到端加密中转服务
@@ -76,7 +75,7 @@ Lunar_Astral_Agents/
 │   ├── multimedia/         媒体内容仓库（@I/@V/@A/@G）
 │   ├── unknown/            不可读二进制
 │   ├── cache/              缩略图、抽帧、视觉缓存
-│   └── references/         完整文档体系
+│   ├── references/         用户文档（01-06 + 附录）与 dev/ 开发文档
 ├── build.ps1               统一构建入口
 └── AGENTS.md               工程约束与架构硬约定
 ```
@@ -115,22 +114,21 @@ Lunar_Astral_Agents/
 
 ## 文档入口
 
-完整文档在 [`local_data/references/`](local_data/references/README.md)，共 13 篇，含 8 张手写 SVG 图示。
+文档分两套：**用户文档**在 [`local_data/references/`](local_data/references/README.md)（6 篇 + 附录，含 8 张手写 SVG 图示），**开发文档**在 [`local_data/references/dev/`](local_data/references/dev/README.md)（14 篇 + 参数附录）。
+
+**想会用**：
 
 | 想了解 | 先读 |
 |---|---|
-| 系统定位、能力矩阵、硬边界 | [01-系统全景](local_data/references/01-系统全景.md) |
-| 进程怎么起来、一条消息怎么走完 | [02-核心主程序](local_data/references/02-核心主程序-LunarHarness-Flash.md) |
-| 模型怎么装载、槽位怎么调度、C ABI 有哪些 | [03-统一推理引擎](local_data/references/03-统一推理引擎-Selenode.md) |
-| KV 快照怎么命中、寄存与恢复 | [04-KV缓存快照](local_data/references/04-KV缓存快照.md) |
-| 句柄文法、句柄库、GC | [05-资源句柄](local_data/references/05-资源句柄.md) |
-| 智能体阵列与四进三出 | [06-智能体阵列](local_data/references/06-智能体阵列.md) |
-| 检索、观影、论坛、LTPX、桌面 | [07-外部工具与扩展包](local_data/references/07-外部工具与扩展包.md) |
-| 远期记忆与三段召回 | [08-远期记忆](local_data/references/08-远期记忆.md) |
-| Tick、回合、模型租约、分层 | [09-调度与智能体分层](local_data/references/09-调度与智能体分层.md) |
-| 绘画、音乐、MV、演绎、日记 | [10-创作与演绎](local_data/references/10-创作与演绎.md) |
-| 配置、构建、部署、排障 | [11-运行配置与构建部署](local_data/references/11-运行配置与构建部署.md) |
-| 模型字段与调参速查 | [附录 A-模型与参数参考](local_data/references/附录A-模型与参数参考.md) |
+| 它是什么、能做什么、要什么配置 | [01-认识星月智能](local_data/references/01-认识星月智能.md) |
+| 怎么启动、界面在哪、日常怎么用 | [02-使用指南](local_data/references/02-使用指南.md) |
+| 画图、音乐、语音、文件、检索能做到什么程度 | [03-能力详解](local_data/references/03-能力详解.md) |
+| 谁负责什么、小显存怎么跑顺 | [04-模型与性能](local_data/references/04-模型与性能.md) |
+| 数据存在哪、会不会上传 | [05-数据与隐私](local_data/references/05-数据与隐私.md) |
+| 出问题了怎么办、有哪些限制 | [06-故障排查与限制](local_data/references/06-故障排查与限制.md) |
+| 改配置、查术语 | [附录-配置参考](local_data/references/附录-配置参考.md) |
+
+**想改代码**：从 [开发文档索引](local_data/references/dev/README.md) 进，按引擎 / 主程序 / 调度 / 智能体 / 资源 / 记忆 / 扩展分层组织。
 
 文档只描述**当前实现**；参数与默认值以代码常量和 `local_data/config/*.yaml` 为准。
 

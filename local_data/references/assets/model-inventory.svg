@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <rect width="1160" height="720" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">槽位与模型清单（当前 models.yaml）</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">槽位由 kind 推导，表达互斥关系：同一槽位同一时刻只装一个模型</text>
+
+  <!-- GPU 生成槽 -->
+  <rect x="36" y="88" width="648" height="316" rx="10" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="54" y="116" font-size="14" font-weight="700" fill="#3b5b7a">gpu_generate · 生成槽（互斥，占显存）</text>
+
+  <g font-size="12" fill="#1f2933">
+    <rect x="54" y="132" width="300" height="72" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="70" y="156" font-size="13" font-weight="700">qwen-4</text>
+    <text x="70" y="176" font-size="11" fill="#6b7280">Qwen4 35B-A3B · ctx 32768</text>
+    <text x="70" y="194" font-size="11" fill="#6b7280">两片权重 + PLE + mmproj</text>
+
+    <rect x="366" y="132" width="300" height="72" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="382" y="156" font-size="13" font-weight="700">gemma-4</text>
+    <text x="382" y="176" font-size="11" fill="#6b7280">Gemma 4 12B · ctx 20480</text>
+    <text x="382" y="194" font-size="11" fill="#6b7280">MTP 草稿 + KV q8_0</text>
+
+    <rect x="54" y="216" width="300" height="72" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="70" y="240" font-size="13" font-weight="700">qwen-3.6</text>
+    <text x="70" y="260" font-size="11" fill="#6b7280">Qwen3.6 35B-A3B · ctx 32768</text>
+    <text x="70" y="278" font-size="11" fill="#6b7280">ngl 16 · MTP 采样投机</text>
+
+    <rect x="366" y="216" width="300" height="72" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="382" y="240" font-size="13" font-weight="700">ternary-bonsai-2.5</text>
+    <text x="382" y="260" font-size="11" fill="#6b7280">27B PTQ1_0 · ctx 20480</text>
+    <text x="382" y="278" font-size="11" fill="#6b7280">三值量化 · 备用档</text>
+
+    <rect x="54" y="300" width="300" height="84" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="70" y="324" font-size="13" font-weight="700">qwen-image-2.1</text>
+    <text x="70" y="344" font-size="11" fill="#6b7280">40 步 · CFG 1.0 · euler</text>
+    <text x="70" y="362" font-size="11" fill="#6b7280">max_gib 10 · 4x-AnimeSharp</text>
+
+    <rect x="366" y="300" width="300" height="84" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="382" y="324" font-size="13" font-weight="700">minimax-music-3</text>
+    <text x="382" y="344" font-size="11" fill="#6b7280">30 步 · 300s · DiT 1.7</text>
+    <text x="382" y="362" font-size="11" fill="#6b7280">keep_loaded false</text>
+  </g>
+
+  <!-- TTS 槽 -->
+  <rect x="700" y="88" width="424" height="148" rx="10" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="718" y="116" font-size="14" font-weight="700" fill="#3b5b7a">tts · 语音槽（单载）</text>
+  <g font-size="11" fill="#1f2933">
+    <rect x="718" y="130" width="388" height="30" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="732" y="150">qwen-tts-3 · 0.6B 克隆</text>
+    <rect x="718" y="164" width="388" height="30" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="732" y="184">qwen-tts-voicedesign-3 · 1.7B 音色设计</text>
+    <rect x="718" y="198" width="388" height="30" rx="6" fill="#fdf8ec" stroke="#c9a96a"/><text x="732" y="218">omnivoice-base · 备用克隆</text>
+  </g>
+
+  <!-- CPU 槽 -->
+  <rect x="700" y="252" width="424" height="152" rx="10" fill="#eef2f7" stroke="#3b5b7a"/>
+  <text x="718" y="280" font-size="14" font-weight="700" fill="#3b5b7a">CPU 槽（不占显存）</text>
+  <g font-size="11" fill="#1f2933">
+    <rect x="718" y="294" width="388" height="30" rx="6" fill="#fff" stroke="#b7c6d6"/><text x="732" y="314">cpu_tool · priori-routing-tool</text>
+    <rect x="718" y="328" width="388" height="30" rx="6" fill="#fff" stroke="#b7c6d6"/><text x="732" y="348">cpu_align · qwen-aligner-3-0.6b</text>
+    <rect x="718" y="362" width="388" height="30" rx="6" fill="#fff" stroke="#b7c6d6"/><text x="732" y="382">cpu_tool · spleeter 分区（懒加载）</text>
+  </g>
+
+  <!-- KV 预算 -->
+  <rect x="36" y="424" width="1088" height="140" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
+  <text x="54" y="452" font-size="14" font-weight="700" fill="#1f2933">KV 快照预算（全局唯一，不按模型配置）</text>
+  <rect x="54" y="466" width="320" height="34" rx="6" fill="#e8eef5" stroke="#8fa8bf"/>
+  <text x="70" y="488" font-size="12" fill="#1f2933">内存层 RAM 4096 MiB（ram_mib）</text>
+  <path d="M 382 483 L 424 483" stroke="#3b5b7a" stroke-width="1.6" fill="none" marker-end="url(#ar)"/>
+  <rect x="432" y="466" width="360" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
+  <text x="448" y="488" font-size="12" fill="#1f2933">SSD 层 8192 MiB · database/kv</text>
+  <rect x="800" y="466" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
+  <text x="816" y="488" font-size="12" fill="#1f2933">热点智能体 5 个（每 100 次调用重排）</text>
+  <text x="54" y="528" font-size="11" fill="#6b7280">淘汰顺序：优先级 → LRU；ram_mib 设 0 即关闭快照。字节按内容寻址落块，每份快照一份 manifest。</text>
+  <text x="54" y="548" font-size="11" fill="#6b7280">模型卸载只释放显存，快照留在仓库；同指纹重装即可命中，不需要第二张「寄存表」。</text>
+
+  <text x="36" y="600" font-size="11" fill="#6b7280">读法：闲聊与画图抢的是同一个 gpu_generate；语音内部互斥但与生成槽可并存；CPU 槽的模型只吃内存与线程。</text>
+  <text x="36" y="622" font-size="11" fill="#6b7280">未绑定用途的模型（gemma-4 / qwen-3.6 / ternary-bonsai-2.5）按物理 id 直接装载，用于换档试跑。</text>
+
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b5b7a"/>
+    </marker>
+  </defs>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="560" viewBox="0 0 1100 560" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+  <defs>
+    <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7b8ea3"/>
+    </marker>
+  </defs>
+  <rect width="1100" height="560" fill="#ffffff"/>
+  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">显存问题排查顺序</text>
+  <text x="36" y="66" font-size="12" fill="#6b7280">先分清「装不下」还是「换得勤」：前者改模型与量化，后者改使用习惯</text>
+
+  <g font-size="12" fill="#1f2933">
+    <!-- 1 -->
+    <rect x="36" y="98" width="400" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="54" y="124" font-size="13" font-weight="700">启动就报显存不足 / 装载失败</text>
+    <text x="54" y="146" font-size="11" fill="#6b7280">主模型太大，或上下文开太长</text>
+    <path d="M 440 129 L 496 129" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
+    <rect x="502" y="98" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
+    <text x="520" y="124">降 ngl（上卡层数）→ 缩 ctx → KV 量化 q8_0 → 换 gemma-4</text>
+    <text x="520" y="146" font-size="11" fill="#6b7280">先动一个，跑通再动下一个；别一次改三项</text>
+
+    <!-- 2 -->
+    <rect x="36" y="170" width="400" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
+    <text x="54" y="196" font-size="13" font-weight="700">聊天慢、显存频繁换页</text>
+    <text x="54" y="218" font-size="11" fill="#6b7280">多个生成模型在抢同一个槽</text>
+    <path d="M 440 201 L 496 201" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
+    <rect x="502" y="170" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
+    <text x="520" y="196">确认只有一个生成任务在跑；降图像模型 max_gib；关闭常驻</text>
+    <text x="520" y="218" font-size="11" fill="#6b7280">控制台「运行实况」能看到当前是谁占着槽位</text>
+
+    <!-- 3 -->
+    <rect x="36" y="242" width="400" height="62" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
+    <text x="54" y="268" font-size="13" font-weight="700">画完图回来聊天卡</text>
+    <text x="54" y="290" font-size="11" fill="#6b7280">这是换入换出，不是故障</text>
+    <path d="M 440 273 L 496 273" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
+    <rect x="502" y="242" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
+    <text x="520" y="268">减少图文交替；换小一点的图像模型；耐心等一次装载</text>
+    <text x="520" y="290" font-size="11" fill="#6b7280">12GB 卡上首句多等 3~10 秒属正常</text>
+
+    <!-- 4 -->
+    <rect x="36" y="314" width="400" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
+    <text x="54" y="340" font-size="13" font-weight="700">音乐生成报显存不足</text>
+    <text x="54" y="362" font-size="11" fill="#6b7280">时长与步数直接决定占用</text>
+    <path d="M 440 345 L 496 345" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
+    <rect x="502" y="314" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
+    <text x="520" y="340">keep_loaded: false → 缩短 duration → 降 steps</text>
+    <text x="520" y="362" font-size="11" fill="#6b7280">16GB 以上才建议开常驻</text>
+
+    <!-- 5 -->
+    <rect x="36" y="386" width="400" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
+    <text x="54" y="412" font-size="13" font-weight="700">语音断续 / 只有文字</text>
+    <text x="54" y="434" font-size="11" fill="#6b7280">TTS 是单载槽，且需要接收端</text>
+    <path d="M 440 417 L 496 417" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
+    <rect x="502" y="386" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
+    <text x="520" y="412">减小单句长度；等生成任务结束；确认聊天窗口 / 手机端在线</text>
+    <text x="520" y="434" font-size="11" fill="#6b7280">没有接收端时只发文字，这是设计行为</text>
+  </g>
+
+  <rect x="36" y="464" width="1028" height="62" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
+  <text x="54" y="490" font-size="13" font-weight="700" fill="#1f2933">动手前先做三件事</text>
+  <text x="54" y="512" font-size="11" fill="#1f2933">① 确认只有一个生成任务在跑　② 看控制台实况里谁占着槽位　③ 一次只改一个参数，记下改前改后</text>
+</svg>

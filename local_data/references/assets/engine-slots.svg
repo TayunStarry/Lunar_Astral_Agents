@@ -36,18 +36,18 @@
   <text x="774" y="116" font-size="14" font-weight="700" fill="#6b5b3e">CPU 槽位（不抢显存）</text>
   <g font-size="12">
     <rect x="774" y="130" width="312" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="790" y="150" font-weight="700" fill="#1f2933">cpu_embed · 文本嵌入</text>
-    <text x="790" y="166" fill="#6b7280">常驻；记忆召回与索引重建</text>
+    <text x="790" y="150" font-weight="700" fill="#1f2933">cpu_tool · 先验路由工具</text>
+    <text x="790" y="166" fill="#6b7280">常驻；嵌入 / ASR / 人声分离 / 路由</text>
     <rect x="774" y="182" width="312" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="790" y="202" font-weight="700" fill="#1f2933">cpu_asr · 语音转写</text>
-    <text x="790" y="218" fill="#6b7280">按需装载，空闲回收（120s）</text>
+    <text x="790" y="202" font-weight="700" fill="#1f2933">cpu_align · 歌词对齐</text>
+    <text x="790" y="218" fill="#6b7280">空闲回收（900s），不占显存</text>
     <rect x="774" y="234" width="150" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="790" y="254" font-weight="700" fill="#1f2933">cpu_align</text>
-    <text x="790" y="270" fill="#6b7280">歌词对齐</text>
+    <text x="790" y="254" font-weight="700" fill="#1f2933">cpu_tool</text>
+    <text x="790" y="270" fill="#6b7280">分离分区懒加载</text>
     <rect x="936" y="234" width="150" height="44" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="952" y="254" font-weight="700" fill="#1f2933">cpu_separate</text>
-    <text x="952" y="270" fill="#6b7280">人声分离（ORT）</text>
-    <text x="774" y="302" font-size="11" fill="#6b7280">对齐与分离各自独占槽位，避免互相挤掉</text>
+    <text x="952" y="254" font-weight="700" fill="#1f2933">cpu_align</text>
+    <text x="952" y="270" fill="#6b7280">歌词强制对齐</text>
+    <text x="774" y="302" font-size="11" fill="#6b7280">先验路由工具独占 cpu_tool，对齐独占 cpu_align</text>
   </g>
 
   <!-- 切换序列 -->
