@@ -12,8 +12,14 @@ package speech
 
 // Request 一次语音合成请求（与具体引擎无关）。
 type Request struct {
-	// Text 要合成的文本（必填）
+	// Text 要合成的文本；使用 TokenHidden 时必须为空，避免双正文条件。
 	Text string
+	// TokenHidden 为主干逐 token 末层 hidden，行主序，不经过文本 detokenize。
+	TokenHidden []float32
+	// TokenHiddenWidth 为主干 hidden 宽度；当前 Qwen3.5 为 1024。
+	TokenHiddenWidth int
+	// BridgePath 为新训练的 qwen35_tts_bridge GGUF。
+	BridgePath string
 	// Lang 目标文本语言（空表示模型默认）
 	Lang string
 	// RefLang 参考音频语言（保留字段；当前 Qwen / OmniVoice 不使用）

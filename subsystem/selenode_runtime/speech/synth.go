@@ -17,12 +17,30 @@ func Synthesize(name string, req Request) (Result, error) {
 	if !ok {
 		return Result{}, fmt.Errorf("未找到语音模型: %s", name)
 	}
+	return SynthesizeWithModel(model, req)
+}
+
+// SynthesizeWithModel 使用调用方自己的模型清单执行语音合成。
+// 模型清单与产品数据由调用方持有，运行时只共享原生库能力。
+func SynthesizeWithModel(model hconfig.Model, req Request) (Result, error) {
 	// 模型配置里的 language / instruct 作为默认值，请求显式指定时优先。
 	if req.Lang == "" {
 		req.Lang = model.Language
 	}
-	if req.Instruct == "" {
+	if req.Instruct == "" && len(req.TokenHidden) == 0 {
 		req.Instruct = model.Instruct
+	}
+	if len(req.TokenHidden) > 0 {
+		if req.Text != "" || req.TokenHiddenWidth <= 0 || req.BridgePath == "" {
+			return Result{}, fmt.Errorf("hidden 语音请求需要空 Text、正 hidden 宽度和 bridge 路径")
+		}
+		if len(req.TokenHidden)%req.TokenHiddenWidth != 0 {
+			return Result{}, fmt.Errorf("hidden 浮点行数不完整: values=%d width=%d",
+				len(req.TokenHidden), req.TokenHiddenWidth)
+		}
+		if req.Instruct != "" {
+			return Result{}, fmt.Errorf("hidden 正文不能同时使用 instruct")
+		}
 	}
 	// Qwen 音色克隆：speaker embedding 与解码采样共用一个磁盘缓存，
 	// 命中时随请求下发，原生层不再重跑 audio encoder。
@@ -57,6 +75,14 @@ func Synthesize(name string, req Request) (Result, error) {
 func buildRequest(model hconfig.Model, req Request, refKey string) (string, error) {
 	out := map[string]any{
 		"text": req.Text,
+	}
+	if len(req.TokenHidden) > 0 {
+		raw := make([]byte, len(req.TokenHidden)*4)
+		for i, value := range req.TokenHidden {
+			binary.LittleEndian.PutUint32(raw[i*4:i*4+4], math.Float32bits(value))
+		}
+		out["token_hidden_b64"] = base64.StdEncoding.EncodeToString(raw)
+		out["bridge_path"] = req.BridgePath
 	}
 	if req.Lang != "" {
 		out["lang"] = req.Lang
