@@ -30,6 +30,8 @@
 //	ltpxhost/  页面注入型智能体脚本
 //	server/    生成的端点自述文档
 //	config/    运行时默认模型配置
+//	licenses/  项目许可证与第三方许可证登记、全文
+//	version_manager/ 版本管理器界面（web/）与内嵌模型链接表（catalog/）
 package assets_embed
 
 import (
@@ -52,15 +54,17 @@ var root = mustSub(assets, "assets")
 
 // 资源域常量。取子树、读文件都以此为准，不要在调用方硬编码目录名。
 const (
-	DomainFrontend = "frontend"
-	DomainClients  = "clients"
-	DomainIcons    = "icons"
-	DomainVoice    = "voice"
-	DomainGuide    = "guide"
-	DomainPrompts  = "prompts"
-	DomainLtpx     = "ltpxhost"
-	DomainServer   = "server"
-	DomainConfig   = "config"
+	DomainFrontend       = "frontend"
+	DomainClients        = "clients"
+	DomainIcons          = "icons"
+	DomainVoice          = "voice"
+	DomainGuide          = "guide"
+	DomainPrompts        = "prompts"
+	DomainLtpx           = "ltpxhost"
+	DomainServer         = "server"
+	DomainConfig         = "config"
+	DomainLicenses       = "licenses"
+	DomainVersionManager = "version_manager"
 )
 
 // FS 返回全量内嵌资源树（以 assets/ 为根）。

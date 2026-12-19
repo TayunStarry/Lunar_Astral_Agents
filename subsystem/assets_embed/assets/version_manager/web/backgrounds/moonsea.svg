@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000" viewBox="0 0 1600 1000">
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#dff0ff"/>
+      <stop offset="0.5" stop-color="#c9e4fb"/>
+      <stop offset="1" stop-color="#a9d2f2"/>
+    </linearGradient>
+    <radialGradient id="moon" cx="0.72" cy="0.26" r="0.2">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.62" stop-color="#fdfefe" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shimmer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#sea)"/>
+  <circle cx="1150" cy="260" r="150" fill="url(#moon)"/>
+  <circle cx="1150" cy="260" r="86" fill="#ffffff" fill-opacity="0.92"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.4">
+    <path d="M-20 640 C 220 610 380 660 620 640 S 1080 590 1620 630"/>
+    <path d="M-20 710 C 240 675 400 725 640 705 S 1090 650 1620 700"/>
+    <path d="M-20 780 C 260 740 420 795 660 770 S 1100 715 1620 770"/>
+    <path d="M-20 850 C 280 805 440 865 680 835 S 1110 780 1620 840"/>
+  </g>
+  <path d="M1150 350 L 1240 1000 L 1060 1000 Z" fill="url(#shimmer)" opacity="0.35"/>
+</svg>

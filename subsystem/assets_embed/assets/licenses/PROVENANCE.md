@@ -5,16 +5,16 @@
 
 推理内核（`cpp/kernel`）与图像引擎（`cpp/image`）已经是本项目自身的源码：它们不再跟随
 任何外部仓库、不再保留外部目录结构、也不再与外部版本做同步。二者的 MIT 版权行与许可证
-全文仍按 MIT 要求保留在 `licenses/`（`llama.cpp.LICENSE.txt`、`stable-diffusion.cpp.LICENSE.txt`），
+全文仍按 MIT 要求保留在 `subsystem/assets_embed/assets/licenses/`（`llama.cpp.LICENSE.txt`、`stable-diffusion.cpp.LICENSE.txt`），
 修改与分发均按 MIT 处理。
 
 `qwen4` 推理实现（原独立引擎 `strata`）同理：内核源码在 `cpp/kernel/src/`（含其 fork 的
 ggml 与第三方小库），算子与宿主入口在 `cpp/operator/src/`，公开头文件在
 `cpp/include/kernel/` 与 `cpp/include/operator/`。独立目录与独立构建已删除，只保留
-这份实现；其 MIT 版权行与许可证全文保留在 `licenses/strata.LICENSE.txt`（`Copyright (c) 2026
+这份实现；其 MIT 版权行与许可证全文保留在 `subsystem/assets_embed/assets/licenses/strata.LICENSE.txt`（`Copyright (c) 2026
 Niko1221 and the Strata contributors`）。
 
-许可证全文见同目录 `*.LICENSE.txt`。
+许可证全文见同资源域下的 `*.LICENSE.txt`，项目自身许可证为同目录 `LICENSE`。
 
 ## 1. 随仓库分发、编译进产物的第三方代码
 
@@ -29,7 +29,7 @@ Niko1221 and the Strata contributors`）。
 | zip / miniz | MIT（`zip.LICENSE.txt`）/ public domain（`miniz.LICENSE.txt`） | `cpp/image/support/`，zip 读写（safetensors 等） |
 | darts-clone | BSD-3-Clause（`darts-clone.LICENSE.txt`） | `cpp/image/support/darts.h`，分词双数组 trie |
 | yyjson | MIT（`yyjson.LICENSE.txt`） | `cpp/model/music/yyjson/`，音乐请求 JSON 编解码 |
-| ggml（llama.cpp 及 Agention fork） | MIT（`llama.cpp.LICENSE.txt`） | `cpp/include/kernel/quant/`：`strata-quant-common.h`（i-quant 块布局与码本，源出 llama.cpp `3cf03257`）与 `ggml-common-tq.h`（APR trellis 格式，源出 agentionai/llama.cpp `073bc9e68`）；qwen4 内核的量化块定义全部来自这两个头文件 |
+| ggml（llama.cpp 及 Agention fork） | MIT（`llama.cpp.LICENSE.txt`） | `cpp/include/kernel/quant/`：`snk-quant-common.h`（i-quant 块布局与码本，源出 llama.cpp `3cf03257`）与 `ggml-common-tq.h`（APR trellis 格式，源出 agentionai/llama.cpp `073bc9e68`）；qwen4 内核的量化块定义全部来自这两个头文件 |
 | gufo / libstrix（gfx11 路由 GEMM 与工作组屏障） | MIT（见 `cpp/operator/src/prefill/NOTICE.md`） | `cpp/operator/src/prefill/`，由上游 kernel 改写的路由专家 GEMM 与屏障实现 |
 
 ## 2. 运行期依赖（不编译进仓库）
@@ -44,8 +44,8 @@ Niko1221 and the Strata contributors`）。
 
 ### MIT / BSD / zlib
 
-保留版权声明、许可证文本与免责声明即可，不要求公开本项目源码。上述全文位于
-`cpp/licenses/`，由发布器作为 `licenses` 分组打进 update / full 包。修改 libwebp 源码时
+保留版权声明、许可证文本与免责声明即可，不要求公开本项目源码。上述全文与项目 `LICENSE` 位于 `subsystem/assets_embed/assets/licenses/`，由统一资源模块编入主程序
+与版本管理器二进制，两者均通过内嵌的 `/licenses/` 端点提供只读访问；不再作为独立 `licenses/` 文件打进发布包。修改 libwebp 源码时
 必须保留修改声明；当前未修改。
 
 ### LGPL（FFmpeg）
@@ -55,7 +55,7 @@ Niko1221 and the Strata contributors`）。
 2. 仍须履行的 LGPL 义务：
    - 随包提供 LGPL 许可证全文（`engine/ffmpeg/COPYING.LGPLv2.1`、`COPYING.LGPLv3`）与版权声明；
    - 提供对应源码的可获取方式：`engine/ffmpeg/SOURCE.txt` 记录固定版本、官方源码地址与 SHA256，
-     并在 `licenses/` 中保留 `ffmpeg.LICENSE.txt`、`ffmpeg.LGPLv3.txt` 与本文档；
+     并在内嵌许可证资源（`subsystem/assets_embed/assets/licenses/`）中保留 `ffmpeg.LICENSE.txt`、`ffmpeg.LGPLv3.txt` 与本文档；
    - 不得移除上游版权与许可证声明。
 3. 如果将来改为**静态链接** libav* 到本项目 DLL，LGPL 会额外要求用户能够用修改后的
    FFmpeg 重新链接该 DLL（提供目标文件或改用动态 DLL）。当前实现明确不采用该方式。
@@ -64,8 +64,8 @@ Niko1221 and the Strata contributors`）。
 
 ## 4. 自查
 
-1. 新增任何第三方代码：先在本表登记许可证与使用范围，再把许可证全文放进 `licenses/`，
-   并在发布器里确认该分组会随包。
+1. 新增任何第三方代码：先在本表登记许可证与使用范围，再把许可证全文放进
+   `subsystem/assets_embed/assets/licenses/`，并运行 `assets_embed` 测试确认已编入二进制。
 2. 只登记实际编译/链接的部分；未使用的示例、脚本、模型不入库也不登记。
 3. 新增任何 FFmpeg 能力前先检查是否会引入 GPL 组件；需要 GPL 能力时停止并入并改用独立进程的
    GPL 发行版，不在本包内启用。

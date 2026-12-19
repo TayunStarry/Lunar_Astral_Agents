@@ -1,6 +1,7 @@
 package assets_embed
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"path"
@@ -157,6 +158,59 @@ func ReadScript(name string) ([]byte, error) {
 
 // ConfigFS 返回默认配置资源树（模板名与配置名一致）。
 func ConfigFS() fs.FS { return MustSub(DomainConfig) }
+
+// ---- 许可证 ----
+
+// LicensesFS 返回项目许可证与第三方许可证全文资源树。
+func LicensesFS() fs.FS { return MustSub(DomainLicenses) }
+
+// ReadLicense 返回内嵌许可证文件内容（name 相对 licenses 域根）。
+func ReadLicense(name string) ([]byte, error) {
+	if name == "" || !fs.ValidPath(name) {
+		return nil, fmt.Errorf("assets_embed: 许可证名称非法: %q", name)
+	}
+	data, err := ReadFile(DomainLicenses, name)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("assets_embed: 许可证 %s 为空", name)
+	}
+	return data, nil
+}
+
+// ---- 版本管理器 ----
+
+// VersionManagerWebFS 返回版本管理器界面静态资源树（web/：index.html、assets/、backgrounds/）。
+func VersionManagerWebFS() fs.FS { return MustSub(path.Join(DomainVersionManager, "web")) }
+
+// VersionManagerCatalog 返回版本管理器内嵌模型链接表 YAML。
+func VersionManagerCatalog() ([]byte, error) {
+	data, err := ReadFile(DomainVersionManager, "catalog/models.yaml")
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, fmt.Errorf("assets_embed: 版本管理器模型链接表为空")
+	}
+	return data, nil
+}
+
+// VersionManagerBackground 读取版本管理器内置背景图。
+// 星月之树两张主推背景与主程序共用 frontend/background 中的资源，其余预设位于本域 web/backgrounds。
+func VersionManagerBackground(name string) ([]byte, error) {
+	if name == "" || name != path.Base(name) {
+		return nil, fmt.Errorf("assets_embed: 背景名称非法: %q", name)
+	}
+	data, err := ReadFile(path.Join(DomainVersionManager, "web"), path.Join("backgrounds", name))
+	if err == nil {
+		return data, nil
+	}
+	if name == "tree-water.webp" || name == "tree-fire.webp" {
+		return ReadFile(path.Join(DomainFrontend, "background"), name)
+	}
+	return nil, err
+}
 
 // readFlat 读取某个域根下的单层文件，拒绝任何带目录成分的名字。
 func readFlat(domain, name, label string) ([]byte, error) {

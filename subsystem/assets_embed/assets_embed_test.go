@@ -1,6 +1,7 @@
 package assets_embed
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ func TestDomainsPresent(t *testing.T) {
 	domains := []string{
 		DomainFrontend, DomainClients, DomainIcons, DomainVoice,
 		DomainGuide, DomainPrompts, DomainLtpx, DomainServer, DomainConfig,
+		DomainLicenses, DomainVersionManager,
 	}
 	for _, domain := range domains {
 		sub, err := Sub(domain)
@@ -135,6 +137,72 @@ func TestBinaryAccessors(t *testing.T) {
 	}
 	if data, err := ReadPrompt("prompts/lunarRole.md"); err != nil || len(data) == 0 {
 		t.Fatalf("ReadPrompt 带 prompts/ 前缀失败: %v", err)
+	}
+}
+
+// TestLicensesEmbedded 项目许可证与第三方许可证全文必须随二进制内嵌，并与仓库根 LICENSE 一致。
+func TestLicensesEmbedded(t *testing.T) {
+	names := []string{
+		"LICENSE", "PROVENANCE.md",
+		"cpp-httplib.LICENSE.txt", "darts-clone.LICENSE.txt",
+		"ffmpeg.LICENSE.txt", "ffmpeg.LGPLv3.txt", "gpt-sovits-cpp.LICENSE.txt",
+		"libwebp.LICENSE.txt", "llama.cpp.LICENSE.txt", "minimaxmusic.cpp.LICENSE.txt",
+		"miniz.LICENSE.txt", "nlohmann-json.LICENSE.txt", "omnivoice.cpp.LICENSE.txt",
+		"oniguruma.LICENSE.txt", "qwen3-asr.cpp.LICENSE.txt", "qwen3-tts.cpp.LICENSE.txt",
+		"stable-diffusion.cpp.LICENSE.txt", "stb.LICENSE.txt", "strata.LICENSE.txt",
+		"utf8proc.LICENSE.txt", "yyjson.LICENSE.txt", "zip.LICENSE.txt", "zlib.LICENSE.txt",
+	}
+	for _, name := range names {
+		data, err := ReadLicense(name)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("内嵌许可证 %s 不可用: %v", name, err)
+		}
+	}
+	if _, err := ReadLicense("../LICENSE"); err == nil {
+		t.Fatal("ReadLicense 接受了越界路径")
+	}
+	root, err := os.ReadFile(filepath.Join("..", "..", "LICENSE"))
+	if err != nil {
+		t.Fatalf("读取仓库根 LICENSE 失败: %v", err)
+	}
+	embedded, err := ReadLicense("LICENSE")
+	if err != nil {
+		t.Fatalf("读取内嵌 LICENSE 失败: %v", err)
+	}
+	if !bytes.Equal(root, embedded) {
+		t.Fatal("内嵌 LICENSE 与仓库根 LICENSE 不一致，请同步 assets/licenses/LICENSE")
+	}
+}
+
+// TestVersionManagerAssets 版本管理器界面、模型链接表与背景图都必须来自统一资源域。
+func TestVersionManagerAssets(t *testing.T) {
+	sub := VersionManagerWebFS()
+	for _, name := range []string{
+		"index.html",
+		"assets/app.js",
+		"assets/app.css",
+		"assets/vendor/tokens.css",
+		"assets/vendor/qqnt.css",
+		"backgrounds/mist.svg",
+		"backgrounds/ink.svg",
+	} {
+		info, err := fs.Stat(sub, name)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			t.Fatalf("版本管理器资源 %s 不可用: %v", name, err)
+		}
+	}
+	catalog, err := VersionManagerCatalog()
+	if err != nil || !strings.Contains(string(catalog), "priori-routing-tool") {
+		t.Fatalf("版本管理器模型链接表不可用（长度 %d）: %v", len(catalog), err)
+	}
+	for _, name := range []string{"tree-water.webp", "tree-fire.webp", "mist.svg"} {
+		data, err := VersionManagerBackground(name)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("版本管理器背景 %s 不可用: %v", name, err)
+		}
+	}
+	if _, err := VersionManagerBackground("../web/index.html"); err == nil {
+		t.Fatal("VersionManagerBackground 接受了越界路径")
 	}
 }
 

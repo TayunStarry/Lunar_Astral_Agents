@@ -26,6 +26,8 @@ const (
 	DatabasePrefix = "/database-ui/"
 	// AssetsPrefix 前端公共资源的挂载前缀（共享 ES Module / 第三方依赖 / 渲染引擎）
 	AssetsPrefix = "/assets/"
+	// LicensesPrefix 内嵌许可证全文的挂载前缀（项目许可证与第三方许可证）
+	LicensesPrefix = "/licenses/"
 )
 
 // noStoreHandler 为静态文件响应补齐缓存控制头。
@@ -107,6 +109,9 @@ func registerStatic(mux *http.ServeMux, roots StaticRoots) {
 	// 内嵌在 assets 包，三端与扩展包共用一份；/assets/icon/ 由图标端点单独响应。
 	public := http.FS(assets_embed.FrontendFS())
 	mountSubtree(mux, AssetsPrefix, public, "前端公共资源")
+
+	// ==== 许可证：随二进制内嵌，提供只读访问 ====
+	mountSubtree(mux, LicensesPrefix, http.FS(assets_embed.LicensesFS()), "开源许可证")
 }
 
 // mountSubtree 以子树方式挂载一个前端，并为不带斜杠的前缀补一次重定向。
