@@ -25,7 +25,7 @@ func TestStatsActivityPanelKeepsCreateAndLifeOnly(t *testing.T) {
 			LastDuration: 12 * time.Second,
 		},
 	}
-	body := strings.Join(m.statsActivityBody(80, 3), "\n")
+	body := strings.Join(m.statsActivityBody(3), "\n")
 	for _, want := range []string{"创作", "生活", "发呆"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("活动面板应包含 %q:\n%s", want, body)

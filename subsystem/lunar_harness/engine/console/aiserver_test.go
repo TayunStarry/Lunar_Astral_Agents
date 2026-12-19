@@ -30,7 +30,7 @@ func aiServerTestModel() *aiServerModel {
 			VRAMTotalMB: 12282,
 			Slots: []RuntimeSlot{
 				{Slot: "gpu_generate", Model: "primary_reasoning", Loaded: true},
-				{Slot: "cpu_embed"},
+				{Slot: "cpu_tool"},
 			},
 			Stats: ModelCallStats{
 				Calls:              3,

@@ -97,7 +97,7 @@ func DumpAgentContext(agent string) (DataDumpResult, error) {
 
 // RuntimeSlot 一个推理槽位的在位状态
 type RuntimeSlot struct {
-	Slot   string // 槽位名（gpu_generate / cpu_embed / tts 等）
+	Slot   string // 槽位名（gpu_generate / cpu_tool / cpu_align / tts 等）
 	Model  string // 当前在位模型 ID（空表示未装载）
 	Loaded bool   // 是否已装载
 }

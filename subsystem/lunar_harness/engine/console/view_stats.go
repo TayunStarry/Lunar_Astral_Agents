@@ -180,7 +180,7 @@ func (m appModel) statsDashboard(w, avail int) []string {
 	if avail >= 27 {
 		midH := clampInt(avail*16/100, 5, 7)
 		lines = append(lines, "")
-		lines = append(lines, panel("活动", m.statsActivityBody(w-4, midH-2), w, midH)...)
+		lines = append(lines, panel("活动", m.statsActivityBody(midH-2), w, midH)...)
 	} else {
 		lines = append(lines, "")
 		lines = append(lines, panel("活动", []string{m.statsActivityLine(w - 4)}, w, 3)...)
@@ -215,7 +215,7 @@ func (m appModel) statsActivityLine(w int) string {
 }
 
 // statsActivityBody 活动面板内容：创作进度与生活动态，各占一行。
-func (m appModel) statsActivityBody(w, h int) []string {
+func (m appModel) statsActivityBody(h int) []string {
 	lines := []string{
 		"  创作  " + valueStyle.Render(m.statsProgressLine()),
 		"  生活  " + dimStyle.Render(m.statsLifeLine()),
@@ -245,7 +245,7 @@ func (m appModel) statsLifeLine() string {
 func (m appModel) statsStacked(w, avail int) []string {
 	system := statsSystemBody(w-4, m.stats.snap)
 	usage := statsUsageBody(w-4, m.stats.snap, 0)
-	activity := m.statsActivityBody(w-4, 2)
+	activity := m.statsActivityBody(2)
 	agent := statsAgentBody(w-4, m.stats.snap.Stats)
 
 	natural := m.desktopPanelBody(w-4, 0)
