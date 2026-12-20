@@ -102,13 +102,13 @@ func renderResourceList(entries []resource.Resource, head, emptyHint string) (st
 	for _, entry := range valid {
 		desc := ""
 		if entry.Summary != "" {
-			desc = "：" + previewRunes(strings.Join(strings.Fields(entry.Summary), " "), listSummaryRunes)
+			desc = "：" + strings.Join(strings.Fields(entry.Summary), " ")
 		}
 		sectionNote := ""
 		if entry.SectionCount > 0 {
 			sectionNote = " " + strconv.Itoa(entry.SectionCount) + "节"
 		}
-		lines = append(lines, entry.Handle+" ["+kindLabel(entry.Kind)+"] "+entry.Title+sectionNote+desc)
+		lines = append(lines, entry.Handle+" ["+resource.KindLabel(entry.Kind)+"] "+entry.Title+sectionNote+desc)
 		handles = append(handles, entry.Handle)
 	}
 	purgeNote := ""

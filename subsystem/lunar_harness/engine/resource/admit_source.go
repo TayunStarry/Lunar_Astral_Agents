@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 	"LunarSubsystem/LunarHarness/engine/netsource"
-	"LunarSubsystem/LunarHarness/engine/persistence"
 )
 
 // ErrSourceNotFound 本地来源不存在。
@@ -176,7 +176,8 @@ func sniffFileImageFormat(localPath string) (ext string, mimeType string) {
 	if n == 0 {
 		return "", ""
 	}
-	return persistence.SniffImageFormat(head[:n])
+	info := imagefmt.Sniff(head[:n])
+	return info.Ext, info.MIME
 }
 
 // writeTemp 将字节写入临时文件，返回路径与清理函数

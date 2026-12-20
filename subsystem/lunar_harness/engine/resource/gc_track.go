@@ -9,6 +9,7 @@ package resource
 // 视频 / 音频），记录调用积分与本轮是否被查询。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"strings"
 	"time"
@@ -186,7 +187,7 @@ func (d *store) syncGCMediaScoreAfterPathLocked(res *Resource) {
 //
 // 只认根目录：子目录（如 multimedia/generated/<标题>/）属于作品目录，不参与自动回收。
 func gcTrackablePath(rel, kind string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	parts := strings.Split(rel, "/")
 	if len(parts) != 2 || parts[1] == "" {
 		return false

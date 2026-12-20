@@ -1,9 +1,8 @@
-// 图片格式转换 HTTP 处理器
 package httpapi
 
+// convert.go 图片格式转换与批量转换处理器。
+
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
-	module "LunarSubsystem/LunarHarness/engine/media"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,14 +10,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-)
 
-// writeJSON 写入JSON响应
-func writeJSON(w http.ResponseWriter, statusCode int, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	json.NewEncoder(w).Encode(data)
-}
+	"LunarSubsystem/LunarHarness/engine/logger"
+	module "LunarSubsystem/LunarHarness/engine/media"
+	"LunarSubsystem/LunarHarness/internal/httpjson"
+)
 
 // ConvertImageHandler 处理单张图片格式转换
 // 请求体: {"path": "...", "target_format": "png|jpeg|webp", "delete_source": bool, "quality": int}
@@ -30,7 +26,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req module.ConvertImageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.ConvertImageResponse{
 			Success: false,
 			Error:   "无效的请求体",
 		})
@@ -38,7 +34,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Path == "" || req.TargetFormat == "" {
-		writeJSON(w, http.StatusBadRequest, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.ConvertImageResponse{
 			Success: false,
 			Error:   "path 和 target_format 为必填项",
 		})
@@ -51,7 +47,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 		targetFormat = "jpeg"
 	}
 	if targetFormat != "png" && targetFormat != "jpeg" && targetFormat != "webp" {
-		writeJSON(w, http.StatusBadRequest, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.ConvertImageResponse{
 			Success: false,
 			Error:   "不支持的目标格式，仅支持 png、jpeg、webp",
 		})
@@ -67,7 +63,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 	// 解析为本地绝对路径并校验范围
 	fullPath := module.ResolvePath(req.Path)
 	if !module.IsWithinLocalDir(fullPath) {
-		writeJSON(w, http.StatusForbidden, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusForbidden, module.ConvertImageResponse{
 			Success: false,
 			Error:   "访问被拒绝：路径超出本地目录范围",
 		})
@@ -76,7 +72,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 检查源文件是否存在
 	if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-		writeJSON(w, http.StatusBadRequest, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.ConvertImageResponse{
 			Success: false,
 			Error:   fmt.Sprintf("文件不存在: %s", fullPath),
 		})
@@ -95,7 +91,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 	finalPath, err := module.ConvertImage(fullPath, outputPath, targetFormat, quality)
 	if err != nil {
 		logger.Error("ConvertImage", "转换失败 %s: %v", filepath.Base(fullPath), err)
-		writeJSON(w, http.StatusInternalServerError, module.ConvertImageResponse{
+		httpjson.Write(w, http.StatusInternalServerError, module.ConvertImageResponse{
 			Success: false,
 			Error:   fmt.Sprintf("转换失败: %v", err),
 		})
@@ -111,7 +107,7 @@ func ConvertImageHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.Info("ConvertImage", "转换成功: %s -> %s", filepath.Base(fullPath), filepath.Base(finalPath))
-	writeJSON(w, http.StatusOK, module.ConvertImageResponse{
+	httpjson.Write(w, http.StatusOK, module.ConvertImageResponse{
 		Success:    true,
 		OutputPath: finalPath,
 	})
@@ -127,7 +123,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req module.BatchConvertRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.BatchConvertResponse{
 			Success: false,
 			Error:   "无效的请求体",
 		})
@@ -135,7 +131,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.Folder == "" || req.TargetFormat == "" {
-		writeJSON(w, http.StatusBadRequest, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.BatchConvertResponse{
 			Success: false,
 			Error:   "folder 和 target_format 为必填项",
 		})
@@ -145,7 +141,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 	// 解析为本地绝对路径并校验范围
 	folderPath := module.ResolvePath(req.Folder)
 	if !module.IsWithinLocalDir(folderPath) {
-		writeJSON(w, http.StatusForbidden, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusForbidden, module.BatchConvertResponse{
 			Success: false,
 			Error:   "访问被拒绝：路径超出本地目录范围",
 		})
@@ -155,7 +151,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 	// 检查文件夹是否存在
 	info, err := os.Stat(folderPath)
 	if err != nil || !info.IsDir() {
-		writeJSON(w, http.StatusBadRequest, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.BatchConvertResponse{
 			Success: false,
 			Error:   fmt.Sprintf("文件夹不存在: %s", folderPath),
 		})
@@ -169,7 +165,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 		targetFormat = "jpeg"
 	}
 	if targetFormat != "png" && targetFormat != "jpeg" && targetFormat != "webp" {
-		writeJSON(w, http.StatusBadRequest, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.BatchConvertResponse{
 			Success: false,
 			Error:   "不支持的目标格式，仅支持 png、jpeg、webp",
 		})
@@ -193,7 +189,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 			ext = ".jpg"
 		}
 		if !module.SupportedFormats[ext] {
-			writeJSON(w, http.StatusBadRequest, module.BatchConvertResponse{
+			httpjson.Write(w, http.StatusBadRequest, module.BatchConvertResponse{
 				Success: false,
 				Error:   "不支持的源格式，仅支持 png、jpg、jpeg、webp",
 			})
@@ -209,7 +205,7 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 	// 扫描文件夹
 	entries, err := os.ReadDir(folderPath)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, module.BatchConvertResponse{
+		httpjson.Write(w, http.StatusInternalServerError, module.BatchConvertResponse{
 			Success: false,
 			Error:   fmt.Sprintf("读取文件夹失败: %v", err),
 		})
@@ -267,103 +263,11 @@ func BatchConvertHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.Info("BatchConvert", "批量转换完成: 成功 %d, 失败 %d", successCount, failCount)
-	writeJSON(w, http.StatusOK, module.BatchConvertResponse{
+	httpjson.Write(w, http.StatusOK, module.BatchConvertResponse{
 		Success:      true,
 		Results:      results,
 		Total:        len(results),
 		SuccessCount: successCount,
 		FailCount:    failCount,
 	})
-}
-
-// ListImagesHandler 列出文件夹中所有支持的图片文件
-// 请求体: {"folder": "..."}
-func ListImagesHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req struct {
-		Folder string `json:"folder"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, module.ListImagesResponse{
-			Success: false,
-			Error:   "无效的请求体",
-		})
-		return
-	}
-
-	if req.Folder == "" {
-		writeJSON(w, http.StatusBadRequest, module.ListImagesResponse{
-			Success: false,
-			Error:   "folder 为必填项",
-		})
-		return
-	}
-
-	folderPath := module.ResolvePath(req.Folder)
-	if !module.IsWithinLocalDir(folderPath) {
-		writeJSON(w, http.StatusForbidden, module.ListImagesResponse{
-			Success: false,
-			Error:   "访问被拒绝：路径超出本地目录范围",
-		})
-		return
-	}
-
-	info, err := os.Stat(folderPath)
-	if err != nil || !info.IsDir() {
-		writeJSON(w, http.StatusBadRequest, module.ListImagesResponse{
-			Success: false,
-			Error:   fmt.Sprintf("文件夹不存在: %s", folderPath),
-		})
-		return
-	}
-
-	entries, err := os.ReadDir(folderPath)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, module.ListImagesResponse{
-			Success: false,
-			Error:   fmt.Sprintf("读取文件夹失败: %v", err),
-		})
-		return
-	}
-
-	var files []module.ImageFileInfo
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		ext := strings.ToLower(filepath.Ext(entry.Name()))
-		if !module.SupportedFormats[ext] {
-			continue
-		}
-		format := ext[1:] // 去掉点号
-		if format == "jpg" {
-			format = "jpeg"
-		}
-		files = append(files, module.ImageFileInfo{
-			Name:   entry.Name(),
-			Path:   filepath.Join(folderPath, entry.Name()),
-			Format: format,
-		})
-	}
-
-	writeJSON(w, http.StatusOK, module.ListImagesResponse{
-		Success: true,
-		Files:   files,
-		Folder:  folderPath,
-	})
-}
-
-// sameLocalFile 判断两个路径是否指向同一实体（兼容大小写差异与符号链接）
-func sameLocalFile(a, b string) bool {
-	cleanA, cleanB := filepath.Clean(a), filepath.Clean(b)
-	if cleanA == cleanB || strings.EqualFold(cleanA, cleanB) {
-		return true
-	}
-	infoA, errA := os.Stat(cleanA)
-	infoB, errB := os.Stat(cleanB)
-	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }

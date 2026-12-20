@@ -6,6 +6,7 @@ package library
 // 体积取 gzip 尾部的 ISIZE（超过 4 GiB 会按模 2^32 截断）。
 
 import (
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
@@ -29,17 +30,17 @@ func ArchiveHandler(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimSpace(r.URL.Query().Get("path"))
 	dir, err := normalizeArchiveDir(r.URL.Query().Get("dir"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Error: err.Error()})
 		return
 	}
 	full, err := resolveArchivePath(rel)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Dir: dir, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Dir: dir, Error: err.Error()})
 		return
 	}
 	format, ok := archiveFormat(rel)
 	if !ok {
-		writeJSON(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Dir: dir, Error: "不支持的压缩包格式（仅 zip / tar / tar.gz / tgz / gz）"})
+		httpjson.Write(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Dir: dir, Error: "不支持的压缩包格式（仅 zip / tar / tar.gz / tgz / gz）"})
 		return
 	}
 	offset := queryInt(r, "offset")
@@ -55,7 +56,7 @@ func ArchiveHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	all, truncated, err := listArchive(full, format, dir)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Format: format, Dir: dir, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, ArchiveResponse{OK: false, Path: normalizeRel(rel), Format: format, Dir: dir, Error: err.Error()})
 		return
 	}
 	total := len(all)
@@ -66,7 +67,7 @@ func ArchiveHandler(w http.ResponseWriter, r *http.Request) {
 	if end > total {
 		end = total
 	}
-	writeJSON(w, http.StatusOK, ArchiveResponse{
+	httpjson.Write(w, http.StatusOK, ArchiveResponse{
 		OK:        true,
 		Path:      normalizeRel(rel),
 		Format:    format,

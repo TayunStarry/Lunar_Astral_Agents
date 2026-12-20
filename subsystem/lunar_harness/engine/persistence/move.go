@@ -2,11 +2,12 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ExecuteMove 执行文件移动操作
@@ -30,7 +31,7 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 		targetBase = localDir
 	} else {
 		targetBase = filepath.Clean(filepath.Join(localDir, req.TargetDir))
-		if !strings.HasPrefix(targetBase, localDir) {
+		if !fileops.Within(localDir, targetBase) {
 			response.Error = "目标目录不在允许的范围内"
 			return response
 		}
@@ -55,7 +56,7 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 	}
 	var entries []sourceEntry
 	for _, source := range req.Sources {
-		srcPath, err := resolvePath(localDir, source, localDir)
+		srcPath, err := fileops.ResolveWithin(localDir, source)
 		if err != nil {
 			response.Error = fmt.Sprintf("源路径无效: %s", source)
 			return response
@@ -66,7 +67,7 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 			return response
 		}
 		// 防止将目录移动到自己内部（递归自包含）
-		if info.IsDir() && strings.HasPrefix(targetBase, srcPath) {
+		if info.IsDir() && fileops.Within(srcPath, targetBase) {
 			response.Error = fmt.Sprintf("不能将文件夹移动到其自身内部: %s", source)
 			return response
 		}
@@ -80,7 +81,7 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 		if _, err := os.Stat(tgtPath); err == nil {
 			conflicts = append(conflicts, MoveConflict{
 				Source: entry.source,
-				Target: relativeToLocal(tgtPath, localDir),
+				Target: pathutil.Rel(localDir, tgtPath),
 				IsDir:  entry.isDir,
 			})
 		}
@@ -105,14 +106,12 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 			switch req.ConflictStrategy {
 			case "overwrite":
 				// 目标实体会被覆盖：先清掉它对应的句柄映射
-				if tgtRel, relErr := filepath.Rel(localDir, tgtPath); relErr == nil {
-					NotifyDelete(filepath.ToSlash(tgtRel))
-				}
+				NotifyDelete(pathutil.Rel(localDir, tgtPath))
 				if err := os.RemoveAll(tgtPath); err != nil {
 					result.Error = fmt.Sprintf("覆盖同名目标失败: %v", err)
 				}
 			case "auto_rename":
-				tgtPath = autoRenamePath(tgtPath)
+				tgtPath = fileops.AutoRenamePath(tgtPath)
 				result.Renamed = true
 			default:
 				result.Error = "目标位置存在同名项，未执行移动"
@@ -123,7 +122,7 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 		if result.Error == "" {
 			lock := GetFileLock(entry.srcPath)
 			lock.Lock()
-			err := moveEntry(entry.srcPath, tgtPath)
+			err := fileops.MoveEntry(entry.srcPath, tgtPath)
 			lock.Unlock()
 			if err != nil {
 				result.Error = err.Error()
@@ -133,9 +132,9 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 		if result.Error != "" {
 			failCount++
 		} else {
-			result.Target = relativeToLocal(tgtPath, localDir)
+			result.Target = pathutil.Rel(localDir, tgtPath)
 			// 句柄维护：旧路径映射改写到新路径；移入内容仓库时补登记
-			oldRel := relativeToLocal(entry.srcPath, localDir)
+			oldRel := pathutil.Rel(localDir, entry.srcPath)
 			NotifyMove(oldRel, result.Target)
 			logger.SubInfo("Persistence", "Move", "移动: %s -> %s", result.Source, result.Target)
 		}
@@ -144,49 +143,4 @@ func ExecuteMove(req MoveItemRequest) MoveResponse {
 
 	response.Success = failCount == 0
 	return response
-}
-
-// moveEntry 移动文件或目录（同文件系统 os.Rename，跨文件系统回退复制+删除）
-func moveEntry(srcPath, tgtPath string) error {
-	// 源与目标相同（如移动到自身所在目录）视为成功
-	if srcPath == tgtPath {
-		return nil
-	}
-
-	if err := os.MkdirAll(filepath.Dir(tgtPath), 0755); err != nil {
-		return fmt.Errorf("创建目标目录失败: %w", err)
-	}
-
-	if err := os.Rename(srcPath, tgtPath); err != nil {
-		if copyErr := copyFile(srcPath, tgtPath); copyErr != nil {
-			return fmt.Errorf("移动失败: %w", copyErr)
-		}
-		if err := os.RemoveAll(srcPath); err != nil {
-			logger.SubError("FileManager", "Move", "删除源失败: %s, %v", srcPath, err)
-		}
-	}
-	return nil
-}
-
-// autoRenamePath 为存在冲突的目标路径生成不冲突的新路径（追加 " (1)"、" (2)" 序号）
-func autoRenamePath(tgtPath string) string {
-	dir := filepath.Dir(tgtPath)
-	name := filepath.Base(tgtPath)
-	ext := filepath.Ext(name)
-	base := strings.TrimSuffix(name, ext)
-	for i := 1; ; i++ {
-		candidate := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
-		if _, err := os.Stat(candidate); os.IsNotExist(err) {
-			return candidate
-		}
-	}
-}
-
-// relativeToLocal 将绝对路径转换为相对 LocalDir 的路径
-func relativeToLocal(fullPath, localDir string) string {
-	rel, err := filepath.Rel(localDir, fullPath)
-	if err != nil {
-		return filepath.ToSlash(fullPath)
-	}
-	return filepath.ToSlash(rel)
 }

@@ -15,6 +15,7 @@ package resource
 // 互相当成重复。空文件的销毁由启动扫描统一处理（见 sync.go）。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ func dedupeKey(hash, ext string) string {
 
 // storageDepth 目录层级（路径中斜杠的数量，越深越大）
 func storageDepth(rel string) int {
-	return strings.Count(normalizeRel(rel), "/")
+	return strings.Count(pathutil.NormalizeRel(rel), "/")
 }
 
 // storageModTime 实体留存时间（修改时间；取不到返回零值）
@@ -71,7 +72,7 @@ const (
 // 本次实体落败时删除它自身（句柄留给既有实体）；扫描中既存实体落败时删除既有实体与句柄。
 // merged 表示发生了收敛（本次内容已存在）。
 func reconcileDuplicate(rel, hash, ext string, size int64, mode dedupeMode) (string, bool, error) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if dedupeKey(hash, ext) == "" || size <= 0 || !IsStoragePath(rel) || IsIgnoredStoragePath(rel) {
 		return rel, false, nil
 	}
@@ -82,7 +83,7 @@ func reconcileDuplicate(rel, hash, ext string, size int64, mode dedupeMode) (str
 	bets := make([]Resource, 0, len(duplicates))
 	betsMod := make([]time.Time, 0, len(duplicates))
 	for _, duplicate := range duplicates {
-		other := normalizeRel(duplicate.BlobPath)
+		other := pathutil.NormalizeRel(duplicate.BlobPath)
 		if other == rel || !IsStoragePath(other) || IsIgnoredStoragePath(other) {
 			continue
 		}
@@ -104,9 +105,9 @@ func reconcileDuplicate(rel, hash, ext string, size int64, mode dedupeMode) (str
 	}
 	if mode == dedupeNewWrite {
 		// 已存盘实体优先：本次写入让位，路径与句柄沿用既有实体中最该保留的那份
-		keepRel, keepMod := normalizeRel(bets[0].BlobPath), betsMod[0]
+		keepRel, keepMod := pathutil.NormalizeRel(bets[0].BlobPath), betsMod[0]
 		for i := 1; i < len(bets); i++ {
-			other := normalizeRel(bets[i].BlobPath)
+			other := pathutil.NormalizeRel(bets[i].BlobPath)
 			if earlierRetained(other, betsMod[i], keepRel, keepMod) {
 				keepRel, keepMod = other, betsMod[i]
 			}
@@ -118,7 +119,7 @@ func reconcileDuplicate(rel, hash, ext string, size int64, mode dedupeMode) (str
 	keepRel, keepMod := rel, storageModTime(rel)
 	losers := make([]Resource, 0, len(bets))
 	for i, duplicate := range bets {
-		other := normalizeRel(duplicate.BlobPath)
+		other := pathutil.NormalizeRel(duplicate.BlobPath)
 		if earlierRetained(other, betsMod[i], keepRel, keepMod) {
 			keepRel, keepMod = other, betsMod[i]
 		} else {
@@ -127,7 +128,7 @@ func reconcileDuplicate(rel, hash, ext string, size int64, mode dedupeMode) (str
 	}
 	if keepRel == rel {
 		for _, loser := range losers {
-			loserRel := normalizeRel(loser.BlobPath)
+			loserRel := pathutil.NormalizeRel(loser.BlobPath)
 			if loserRel == rel {
 				continue
 			}

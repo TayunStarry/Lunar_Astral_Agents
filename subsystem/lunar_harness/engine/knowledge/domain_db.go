@@ -20,7 +20,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 )
 

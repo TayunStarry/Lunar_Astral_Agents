@@ -1,7 +1,14 @@
-package persistence
+package imagefmt
 
 import (
+	"bytes"
 	"encoding/binary"
+	"image"
+	"image/color"
+	"image/gif"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,20 +30,20 @@ func samplePNG(withACTL bool) []byte {
 	return appendPNGChunk(raw, "IEND", 0)
 }
 
-func TestSniffImageFormatDistinguishesAPNG(t *testing.T) {
+func TestSniffDistinguishesAPNG(t *testing.T) {
 	apng := samplePNG(true)
-	ext, mimeType := SniffImageFormat(apng)
-	if ext != ".apng" || mimeType != "image/apng" {
-		t.Fatalf("APNG 嗅探结果 = %q/%q，期望 .apng/image/apng", ext, mimeType)
+	info := Sniff(apng)
+	if info.Ext != ".apng" || info.MIME != "image/apng" {
+		t.Fatalf("APNG 嗅探结果 = %q/%q，期望 .apng/image/apng", info.Ext, info.MIME)
 	}
 	if !IsAnimatedPNG(apng) {
 		t.Fatal("带 acTL 的 PNG 应判为动图")
 	}
 
 	static := samplePNG(false)
-	ext, mimeType = SniffImageFormat(static)
-	if ext != ".png" || mimeType != "image/png" {
-		t.Fatalf("普通 PNG 嗅探结果 = %q/%q，期望 .png/image/png", ext, mimeType)
+	info = Sniff(static)
+	if info.Ext != ".png" || info.MIME != "image/png" {
+		t.Fatalf("普通 PNG 嗅探结果 = %q/%q，期望 .png/image/png", info.Ext, info.MIME)
 	}
 	if IsAnimatedPNG(static) {
 		t.Fatal("不带 acTL 的 PNG 不应判为动图")
@@ -105,8 +112,8 @@ func TestIsAnimatedWebP(t *testing.T) {
 	if !IsAnimatedWebP(oddPadded) {
 		t.Fatal("奇数长度 chunk 的 padding 未被跳过")
 	}
-	if _, mimeType := SniffImageFormat(oddPadded); mimeType != "image/webp" {
-		t.Fatalf("WebP 嗅探 MIME = %q，期望 image/webp", mimeType)
+	if info := Sniff(oddPadded); info.MIME != "image/webp" {
+		t.Fatalf("WebP 嗅探 MIME = %q，期望 image/webp", info.MIME)
 	}
 }
 
@@ -146,5 +153,108 @@ func TestIsAnimatedWebPRejectsMalformedInput(t *testing.T) {
 	declaredShort = append(declaredShort, make([]byte, 6)...)
 	if IsAnimatedWebP(declaredShort) {
 		t.Fatal("超出 RIFF 声明长度的 ANIM 不应被采信")
+	}
+}
+
+// writeTempFile 把测试字节落到临时目录并返回路径
+func writeTempFile(t *testing.T, name string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("写入临时文件失败: %v", err)
+	}
+	return path
+}
+
+// encodeTestPNG 生成指定宽高的合法 PNG 字节
+func encodeTestPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	img.Set(0, 0, color.RGBA{R: 255, A: 255})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("编码 PNG 失败: %v", err)
+	}
+	return buf.Bytes()
+}
+
+// encodeTestGIF 生成指定帧数的合法 GIF 字节（至少 2 帧才能形成多帧图）
+func encodeTestGIF(t *testing.T, frames int) []byte {
+	t.Helper()
+	g := &gif.GIF{}
+	for i := 0; i < frames; i++ {
+		palette := color.Palette{color.Black, color.White}
+		img := image.NewPaletted(image.Rect(0, 0, 16, 12), palette)
+		g.Image = append(g.Image, img)
+		g.Delay = append(g.Delay, 5)
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, g); err != nil {
+		t.Fatalf("编码 GIF 失败: %v", err)
+	}
+	return buf.Bytes()
+}
+
+func TestDimensionsReadsHeaderOnlyFormats(t *testing.T) {
+	pngPath := writeTempFile(t, "sample.png", encodeTestPNG(t, 37, 21))
+	w, h, err := Dimensions(pngPath)
+	if err != nil || w != 37 || h != 21 {
+		t.Fatalf("PNG 尺寸 = %dx%d err=%v，期望 37x21", w, h, err)
+	}
+
+	gifPath := writeTempFile(t, "sample.gif", encodeTestGIF(t, 1))
+	w, h, err = Dimensions(gifPath)
+	if err != nil || w != 16 || h != 12 {
+		t.Fatalf("GIF 尺寸 = %dx%d err=%v，期望 16x12", w, h, err)
+	}
+
+	// VP8X 动态 WebP：载荷为保留标志(4) + width-1(3) + height-1(3)，宽高均小端
+	payload := []byte{
+		0x00, 0x00, 0x00, 0x00,
+		0x63, 0x00, 0x00, // width-1 = 99 -> 100
+		0x31, 0x00, 0x00, // height-1 = 49 -> 50
+	}
+	webpData := sampleWebP(riffChunk{"VP8X", len(payload)})
+	copy(webpData[20:], payload)
+	webpPath := writeTempFile(t, "sample.webp", webpData)
+	w, h, err = Dimensions(webpPath)
+	if err != nil || w != 100 || h != 50 {
+		t.Fatalf("WebP 尺寸 = %dx%d err=%v，期望 100x50", w, h, err)
+	}
+}
+
+func TestProbeFileReportsAnimationAndDimensions(t *testing.T) {
+	// GIF 两帧：ProbeFile 按多帧图判定（与 memory 表情包语义一致）
+	gifPath := writeTempFile(t, "anim.gif", encodeTestGIF(t, 2))
+	info, err := ProbeFile(gifPath)
+	if err != nil {
+		t.Fatalf("ProbeFile GIF 失败: %v", err)
+	}
+	if info.Format != "gif" || !info.Animated || info.Width != 16 || info.Height != 12 {
+		t.Fatalf("GIF 探测结果 = %+v", info)
+	}
+
+	pngPath := writeTempFile(t, "anim.png", samplePNG(true))
+	info, err = ProbeFile(pngPath)
+	if err != nil {
+		t.Fatalf("ProbeFile APNG 失败: %v", err)
+	}
+	if info.Format != "png" || !info.Animated {
+		t.Fatalf("APNG 探测结果 = %+v", info)
+	}
+
+	webpPath := writeTempFile(t, "anim.webp", sampleWebP(riffChunk{"VP8X", 10}, riffChunk{"ANIM", 6}))
+	info, err = ProbeFile(webpPath)
+	if err != nil {
+		t.Fatalf("ProbeFile WebP 失败: %v", err)
+	}
+	if info.Format != "webp" || !info.Animated {
+		t.Fatalf("动态 WebP 探测结果 = %+v", info)
+	}
+
+	// 非图片文件：无法解析画幅时返回错误
+	badPath := writeTempFile(t, "bad.bin", bytes.Repeat([]byte("not-an-image"), 4))
+	if _, err := ProbeFile(badPath); err == nil {
+		t.Fatal("非图片文件应返回错误")
 	}
 }

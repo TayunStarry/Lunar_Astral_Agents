@@ -1,23 +1,17 @@
 package httpapi
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/knowledge"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"encoding/json"
 	"fmt"
 	"net/http"
 )
 
-// writeJSON 写入 JSON 响应，设置指定状态码
-func writeJSON(w http.ResponseWriter, statusCode int, resp any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	json.NewEncoder(w).Encode(resp)
-}
-
 // writeError 写入错误响应（success: false）
 func writeError(w http.ResponseWriter, statusCode int, message string) {
-	writeJSON(w, statusCode, map[string]any{
+	httpjson.Write(w, statusCode, map[string]any{
 		"success": false,
 		"error":   message,
 	})
@@ -25,7 +19,7 @@ func writeError(w http.ResponseWriter, statusCode int, message string) {
 
 // writeSuccess 写入成功响应（success: true, data: ...）
 func writeSuccess(w http.ResponseWriter, data any) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	httpjson.Write(w, http.StatusOK, map[string]any{
 		"success": true,
 		"data":    data,
 	})

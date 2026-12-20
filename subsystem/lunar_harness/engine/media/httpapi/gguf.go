@@ -2,8 +2,9 @@
 package httpapi
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	module "LunarSubsystem/LunarHarness/engine/media"
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -22,7 +23,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req module.GGUFMetadataRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   "无效的请求体",
 		})
@@ -30,7 +31,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.FilePath == "" {
-		writeJSON(w, http.StatusBadRequest, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   "文件路径不能为空",
 		})
@@ -40,7 +41,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	// 文件类型校验：仅支持 .gguf 扩展名（大小写不敏感）
 	ext := strings.ToLower(filepath.Ext(req.FilePath))
 	if ext != ".gguf" {
-		writeJSON(w, http.StatusBadRequest, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusBadRequest, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   "仅支持 .gguf 格式的模型文件，当前路径扩展名为: " + ext,
 		})
@@ -50,7 +51,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	// 解析为本地绝对路径并校验范围
 	fullPath := module.ResolvePath(req.FilePath)
 	if !module.IsWithinLocalDir(fullPath) {
-		writeJSON(w, http.StatusForbidden, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusForbidden, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   "访问被拒绝：路径超出本地目录范围",
 		})
@@ -59,7 +60,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 
 	// 检查文件是否存在
 	if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-		writeJSON(w, http.StatusNotFound, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusNotFound, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   fmt.Sprintf("文件不存在: %s", fullPath),
 		})
@@ -72,7 +73,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 	metadata, err := module.ParseGGUFFile(fullPath)
 	if err != nil {
 		logger.Error("GGUF", "解析失败: %v", err)
-		writeJSON(w, http.StatusUnprocessableEntity, module.GGUFMetadataResponse{
+		httpjson.Write(w, http.StatusUnprocessableEntity, module.GGUFMetadataResponse{
 			Success: false,
 			Error:   fmt.Sprintf("GGUF 解析失败: %v", err),
 		})
@@ -89,7 +90,7 @@ func GGUFMetadataHandler(w http.ResponseWriter, r *http.Request) {
 
 	summary := module.ExtractGGUFSummary(metadata, fileName)
 
-	writeJSON(w, http.StatusOK, module.GGUFMetadataResponse{
+	httpjson.Write(w, http.StatusOK, module.GGUFMetadataResponse{
 		Success:  true,
 		FileName: fileName,
 		FilePath: fullPath,

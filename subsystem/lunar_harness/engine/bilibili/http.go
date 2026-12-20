@@ -43,7 +43,7 @@ func getJSON(target string, out any) error {
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, truncateRunes(string(body), 512))
+		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
 	}
 	return json.Unmarshal(body, out)
 }

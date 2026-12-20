@@ -6,7 +6,7 @@ package debugsnap
 // 「推理实况」「全部智能体上下文」持久化到 local_data/logs/debug/<时间戳>/，
 // 且**不打开**月华/琉璃任何前端窗口。
 //
-// 分层：logger 只负责在「开发者模式 + 告警级别」时回调钩子（engine/console/logger），
+// 分层：logger 只负责在「开发者模式 + 告警级别」时回调钩子（engine/logger），
 // 本包负责去重限流 + 取数 + 落盘，app 层在装配时把两者接上。
 // 本包刻意不 import app / server / browser：快照链路里没有任何窗口打开逻辑。
 
@@ -20,9 +20,8 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logbuf"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/internal/textutil"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 )
 
@@ -50,7 +49,7 @@ func HandleAlert(level, module, sub, msg string) {
 		Level:   level,
 		Module:  module,
 		Sub:     sub,
-		Message: textutil.TruncateRunes(msg, maxMessageRunes),
+		Message: msg,
 		At:      now,
 	}
 	snapshotWG.Add(1)

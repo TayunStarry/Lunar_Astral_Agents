@@ -9,7 +9,7 @@ import (
 	"net/http"
 
 	assets "LunarSubsystem/AssetsEmbed"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // RandomBackgroundHandler 从内嵌背景图库随机输出一张图片

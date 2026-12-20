@@ -22,12 +22,9 @@ const (
 	// 告警往往成串出现（一次失败引发多条 WARN/ERROR），60 秒一次足以留证据又不会灌满磁盘。
 	defaultCooldown = time.Minute
 
-	// maxMessageRunes 写入 meta.json 的告警正文上限（字符数），避免单条超长消息撑大元信息
-	maxMessageRunes = 4000
-
 	// 三类数据的来源说明（写进 meta.json，保证快照自述"数据从哪来、有多少"）
 	rawLogsSourceNote   = "logbuf.GetLogs(logbuf.SourceRaw)：原始日志环形缓冲（最多 1000 行），JSON Lines"
-	reasoningSourceNote = "logbuf.BuildTranscriptJSON：核心智能实况（模型调用轮次环形缓冲，历史上限 30 轮）"
+	reasoningSourceNote = "logbuf.BuildTranscriptJSON：核心智能实况（模型调用轮次环形缓冲，历史上限 120 轮）"
 	agentsSourceNote    = "agentdump.Export：全部已注册智能体上下文（include_images=false）"
 	snapshotNote        = "开发者模式告警快照：警告及以上日志自动触发，仅落本地磁盘，不打开任何前端窗口。"
 )

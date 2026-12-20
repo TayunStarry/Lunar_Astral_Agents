@@ -11,17 +11,18 @@ package resource
 // 句柄分配仍由 store.InsertResource 统一完成。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 )
 
 // RegisterPath 登记内容仓库内的文件并返回最终保留路径与句柄
 func RegisterPath(rel string) (canonicalRel string, handle string, err error) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if !IsStoragePath(rel) {
 		return rel, "", nil
 	}
@@ -50,10 +51,10 @@ func RegisterAbsPath(path string) (canonicalRel string, handle string) {
 	if path == "" {
 		return "", ""
 	}
-	rel, ok := relativeToLocalDir(filepath.Clean(path))
+	rel, ok := pathutil.RelativeToLocalDir(filepath.Clean(path))
 	if !ok {
 		// 也接受已是相对 LocalDir 的写法（少数调用方直接传相对路径）
-		candidate := normalizeRel(path)
+		candidate := pathutil.NormalizeRel(path)
 		if !IsStoragePath(candidate) {
 			return "", ""
 		}
@@ -71,7 +72,7 @@ func UpsertPath(rel string) (string, error) {
 
 // ForPath 按实体路径查询句柄映射（不触发计算）
 func ForPath(rel string) (Resource, bool) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" || EnsureReady() != nil {
 		return Resource{}, false
 	}
@@ -197,12 +198,12 @@ func isAnimatedFile(abs, ext string) bool {
 	if err != nil {
 		return false
 	}
-	return multimodal.IsAnimatedImage(data)
+	return imagefmt.IsAnimated(data)
 }
 
 // TouchHandlesForRead 读路径命中时刷新句柄；实体已缺失则清除失效句柄
 func TouchHandlesForRead(rel string) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if !IsStoragePath(rel) || IsIgnoredStoragePath(rel) || EnsureReady() != nil {
 		return
 	}
@@ -228,7 +229,7 @@ func TouchHandlesForRead(rel string) {
 
 // RemoveHandlesForPath 删除实体对应的全部句柄（文件 / 目录删除）
 func RemoveHandlesForPath(rel string) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" || EnsureReady() != nil {
 		return
 	}
@@ -237,8 +238,8 @@ func RemoveHandlesForPath(rel string) {
 
 // RewriteHandlesForMove 把移动前的路径映射改写为移动后的路径
 func RewriteHandlesForMove(oldRel, newRel string) {
-	oldRel = normalizeRel(oldRel)
-	newRel = normalizeRel(newRel)
+	oldRel = pathutil.NormalizeRel(oldRel)
+	newRel = pathutil.NormalizeRel(newRel)
 	if oldRel == "" || newRel == "" || EnsureReady() != nil {
 		return
 	}

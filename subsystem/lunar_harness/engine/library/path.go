@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
 
@@ -18,21 +19,16 @@ func localDir() string {
 }
 
 // normalizeRel 规整相对 LocalDir 的路径（统一斜杠、去掉前缀与多余层级）。
+// 底层清理复用 pathutil.NormalizeRel；这里额外拒绝穿越路径并剥离 local_data/ 前缀。
 func normalizeRel(rel string) string {
-	rel = strings.ReplaceAll(strings.TrimSpace(rel), "\\", "/")
+	rel = strings.TrimSpace(rel)
+	rel = strings.ReplaceAll(rel, "\\", "/")
 	rel = strings.TrimPrefix(rel, "/")
 	rel = strings.TrimPrefix(rel, "local_data/")
-	if rel == "" || rel == "." {
+	if rel == "" || rel == "." || strings.Contains(rel, "..") || strings.ContainsRune(rel, 0) {
 		return ""
 	}
-	if strings.Contains(rel, "..") || strings.ContainsRune(rel, 0) {
-		return ""
-	}
-	cleaned := filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))
-	if cleaned == "." || strings.HasPrefix(cleaned, "../") {
-		return ""
-	}
-	return cleaned
+	return pathutil.NormalizeRel(rel)
 }
 
 // rootOf 返回路径所属的存储根（不在 3 个根内返回空串）。
@@ -102,7 +98,7 @@ func resolveArchivePath(rel string) (string, error) {
 
 // absOf 返回路径对应的绝对位置（不做存在性检查）。
 func absOf(rel string) string {
-	return filepath.Join(localDir(), filepath.FromSlash(normalizeRel(rel)))
+	return pathutil.Abs(rel)
 }
 
 // extOf 返回小写扩展名（含点）。

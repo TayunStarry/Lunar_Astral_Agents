@@ -1,6 +1,8 @@
 package persistence
 
 import (
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"archive/zip"
 	"bytes"
 	"fmt"
@@ -11,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // CreateZip 创建 ZIP 压缩文件并返回字节数据
@@ -331,12 +333,11 @@ func ExtractZipToDir(zipPath string, targetDir string) (int, error) {
 		return 0, fmt.Errorf("创建解压目录失败: %w", err)
 	}
 
-	baseDir := filepath.Clean(targetDir) + string(os.PathSeparator)
 	fileCount := 0
 	for _, zipFile := range zipReader.File {
 		// 防止 ZIP 路径穿越（zip-slip）
 		destPath := filepath.Clean(filepath.Join(targetDir, filepath.FromSlash(zipFile.Name)))
-		if destPath != filepath.Clean(targetDir) && !strings.HasPrefix(destPath, baseDir) {
+		if !fileops.Within(targetDir, destPath) {
 			logger.SubWarn("FileManager", "Archive", "跳过越界条目: %s", zipFile.Name)
 			continue
 		}
@@ -368,7 +369,7 @@ func ExtractZipToDir(zipPath string, targetDir string) (int, error) {
 			return fileCount, fmt.Errorf("写入文件失败 %s: %w", destPath, copyErr)
 		}
 		// 解压落盘同样纳入句柄追踪（仅三棵内容仓库树内生效）
-		if rel, ok := relativeToLocalDir(destPath); ok {
+		if rel, ok := pathutil.RelativeToLocalDir(destPath); ok {
 			NotifyWrite(rel)
 		}
 		fileCount++

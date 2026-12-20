@@ -2,9 +2,9 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,7 +21,7 @@ func ExecuteOrganize(req OrganizeRequest) OrganizeResponse {
 	localDir := filepath.Clean(config.LocalDir)
 
 	// 验证基础路径在 LocalDir 内
-	if !strings.HasPrefix(basePath, localDir) {
+	if !fileops.Within(localDir, basePath) {
 		response.Error = "基础路径不在允许的范围内"
 		return response
 	}
@@ -90,7 +90,7 @@ func resolvePath(basePath, relativePath, localDir string) (string, error) {
 		return "", fmt.Errorf("路径不能为空")
 	}
 	fullPath := filepath.Clean(filepath.Join(basePath, relativePath))
-	if !strings.HasPrefix(fullPath, localDir) {
+	if !fileops.Within(localDir, fullPath) {
 		return "", fmt.Errorf("路径不在允许的范围内")
 	}
 	return fullPath, nil
@@ -118,15 +118,8 @@ func executeMove(basePath, source, target, localDir string) error {
 		return fmt.Errorf("创建目标目录失败: %w", err)
 	}
 
-	// 尝试直接重命名（同文件系统）
-	if err := os.Rename(srcPath, tgtPath); err != nil {
-		// 跨文件系统时回退到复制+删除
-		if copyErr := copyFile(srcPath, tgtPath); copyErr != nil {
-			return fmt.Errorf("移动文件失败: %w", copyErr)
-		}
-		if err := os.RemoveAll(srcPath); err != nil {
-			logger.SubError("FileManager", "Organize", "删除源文件失败: %s, %v", srcPath, err)
-		}
+	if err := fileops.MoveEntry(srcPath, tgtPath); err != nil {
+		return fmt.Errorf("移动文件失败: %w", err)
 	}
 
 	syncMovedHandles(srcPath, tgtPath, localDir)
@@ -156,7 +149,7 @@ func executeRename(basePath, source, target, localDir string) error {
 		return fmt.Errorf("创建目标目录失败: %w", err)
 	}
 
-	if err := os.Rename(srcPath, tgtPath); err != nil {
+	if err := fileops.MoveEntry(srcPath, tgtPath); err != nil {
 		return fmt.Errorf("重命名失败: %w", err)
 	}
 
@@ -208,7 +201,7 @@ func executeMerge(basePath, source, target, localDir string) error {
 			entryTgt = filepath.Join(tgtPath, fmt.Sprintf("%s_merged%s", base, ext))
 		}
 
-		if err := os.Rename(entrySrc, entryTgt); err != nil {
+		if err := fileops.MoveEntry(entrySrc, entryTgt); err != nil {
 			moveErrors = append(moveErrors, fmt.Sprintf("%s: %v", entry.Name(), err))
 		} else {
 			syncMovedHandles(entrySrc, entryTgt, localDir)
@@ -265,31 +258,4 @@ func syncMovedHandles(srcPath, tgtPath, localDir string) {
 		return
 	}
 	NotifyMove(filepath.ToSlash(oldRel), filepath.ToSlash(newRel))
-}
-
-// copyFile 复制文件（用于跨文件系统移动）
-func copyFile(src, dst string) error {
-	srcFile, err := os.Open(src)
-	if err != nil {
-		return fmt.Errorf("打开源文件失败: %w", err)
-	}
-	defer srcFile.Close()
-
-	dstFile, err := os.Create(dst)
-	if err != nil {
-		return fmt.Errorf("创建目标文件失败: %w", err)
-	}
-	defer dstFile.Close()
-
-	if _, err1 := io.Copy(dstFile, srcFile); err1 != nil {
-		return fmt.Errorf("复制文件内容失败: %w", err1)
-	}
-
-	// 保留文件权限
-	srcInfo, err := os.Stat(src)
-	if err == nil {
-		os.Chmod(dst, srcInfo.Mode())
-	}
-
-	return dstFile.Sync()
 }

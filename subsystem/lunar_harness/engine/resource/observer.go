@@ -10,9 +10,10 @@ package resource
 // 登记失败只记 WARN，不回滚已完成的落盘结果。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"sync"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	persistence "LunarSubsystem/LunarHarness/engine/persistence"
 )
 
@@ -34,14 +35,14 @@ func (observer) AfterWrite(rel string) (canonicalRel, handle string) {
 		logger.SubWarn("Persistence", "Track", "落盘登记句柄失败(%s): %v", rel, err)
 	}
 	if canonical == "" {
-		canonical = normalizeRel(rel)
+		canonical = pathutil.NormalizeRel(rel)
 	}
 	return canonical, resultHandle
 }
 
 // AfterMove 移动 / 改名完成后改写句柄映射，必要时为新位置补登记
 func (observer) AfterMove(oldRel, newRel string) {
-	oldRel, newRel = normalizeRel(oldRel), normalizeRel(newRel)
+	oldRel, newRel = pathutil.NormalizeRel(oldRel), pathutil.NormalizeRel(newRel)
 	if oldRel == newRel {
 		return
 	}

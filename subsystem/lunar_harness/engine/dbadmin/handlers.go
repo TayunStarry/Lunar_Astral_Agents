@@ -5,6 +5,7 @@ package dbadmin
 // 所有路径都先经过 resolveDBPath：只允许 database/ 子树内的数据库文件。
 
 import (
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,10 +22,10 @@ func ListHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	files, err := listDatabaseFiles()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, DatabaseListResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusInternalServerError, DatabaseListResponse{OK: false, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, DatabaseListResponse{OK: true, Files: files})
+	httpjson.Write(w, http.StatusOK, DatabaseListResponse{OK: true, Files: files})
 }
 
 // TablesHandler GET /database/api/tables?path=... — 表与视图清单。
@@ -39,16 +40,16 @@ func TablesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := openDBReadOnly(full)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, TablesResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, TablesResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
 	defer conn.Close()
 	tables, err := readTables(conn)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, TablesResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusInternalServerError, TablesResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, TablesResponse{OK: true, Path: path, Tables: tables})
+	httpjson.Write(w, http.StatusOK, TablesResponse{OK: true, Path: path, Tables: tables})
 }
 
 // SchemaHandler GET /database/api/schema?path=...&table=... — 单表结构。
@@ -63,21 +64,21 @@ func SchemaHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	table := strings.TrimSpace(r.URL.Query().Get("table"))
 	if table == "" {
-		writeJSON(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: "缺少 table"})
+		httpjson.Write(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: "缺少 table"})
 		return
 	}
 	conn, err := openDBReadOnly(full)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
 	defer conn.Close()
 	schema, err := loadTableSchema(conn, table)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, SchemaResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, SchemaResponse{OK: true, Path: path, Schema: schema})
+	httpjson.Write(w, http.StatusOK, SchemaResponse{OK: true, Path: path, Schema: schema})
 }
 
 // SchemasHandler GET /database/api/schemas?path=... — 全库表结构（自然语言生成 SQL 使用）。
@@ -92,16 +93,16 @@ func SchemasHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := openDBReadOnly(full)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, SchemasResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, SchemasResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
 	defer conn.Close()
 	schemas, err := readAllSchemas(conn)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, SchemasResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusInternalServerError, SchemasResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, SchemasResponse{OK: true, Path: path, Schemas: schemas})
+	httpjson.Write(w, http.StatusOK, SchemasResponse{OK: true, Path: path, Schemas: schemas})
 }
 
 // RowsHandler 行数据读取与行级增删改。
@@ -124,23 +125,23 @@ func handleRowsRead(w http.ResponseWriter, r *http.Request) {
 	}
 	table := strings.TrimSpace(r.URL.Query().Get("table"))
 	if table == "" {
-		writeJSON(w, http.StatusBadRequest, RowsResponse{OK: false, Path: path, Error: "缺少 table"})
+		httpjson.Write(w, http.StatusBadRequest, RowsResponse{OK: false, Path: path, Error: "缺少 table"})
 		return
 	}
 	result, err := ReadRows(r.Context(), full, table, queryInt(r, "offset"), queryInt(r, "limit"),
 		r.URL.Query().Get("sort"), r.URL.Query().Get("order"))
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, RowsResponse{OK: false, Path: path, Table: table, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, RowsResponse{OK: false, Path: path, Table: table, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, RowsResponse{OK: true, Path: path, Table: table, Result: result})
+	httpjson.Write(w, http.StatusOK, RowsResponse{OK: true, Path: path, Table: table, Result: result})
 }
 
 // handleRowsWrite POST / PUT / DELETE /database/api/rows
 func handleRowsWrite(w http.ResponseWriter, r *http.Request) {
 	var req RowRequest
 	if err := decodeBody(w, r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, MutationResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, MutationResponse{OK: false, Error: err.Error()})
 		return
 	}
 	path, full, ok := resolveBodyPath(w, req.Path)
@@ -149,7 +150,7 @@ func handleRowsWrite(w http.ResponseWriter, r *http.Request) {
 	}
 	table := strings.TrimSpace(req.Table)
 	if table == "" {
-		writeJSON(w, http.StatusBadRequest, MutationResponse{OK: false, Path: path, Error: "缺少 table"})
+		httpjson.Write(w, http.StatusBadRequest, MutationResponse{OK: false, Path: path, Error: "缺少 table"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
@@ -169,10 +170,10 @@ func handleRowsWrite(w http.ResponseWriter, r *http.Request) {
 		affected, err = DeleteRow(ctx, full, table, req.Keys)
 	}
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, MutationResponse{OK: false, Path: path, Table: table, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, MutationResponse{OK: false, Path: path, Table: table, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, MutationResponse{
+	httpjson.Write(w, http.StatusOK, MutationResponse{
 		OK:           true,
 		Path:         path,
 		Table:        table,
@@ -189,7 +190,7 @@ func QueryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req QueryRequest
 	if err := decodeBody(w, r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Error: err.Error()})
 		return
 	}
 	path, full, ok := resolveBodyPath(w, req.Path)
@@ -198,17 +199,17 @@ func QueryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	sqlText := strings.TrimSpace(req.SQL)
 	if sqlText == "" {
-		writeJSON(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Path: path, Error: "SQL 不能为空"})
+		httpjson.Write(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Path: path, Error: "SQL 不能为空"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
 	result, err := ExecuteQuery(ctx, full, sqlText)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Path: path, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, QueryAPIResponse{OK: false, Path: path, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, QueryAPIResponse{OK: true, Path: path, Result: result})
+	httpjson.Write(w, http.StatusOK, QueryAPIResponse{OK: true, Path: path, Result: result})
 }
 
 // resolveRequestPath 读取 query 参数 path 并解析为数据库文件。
@@ -221,7 +222,7 @@ func resolveBodyPath(w http.ResponseWriter, rawPath string) (string, string, boo
 	path := normalizeRel(rawPath)
 	full, err := resolveDBPath(path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "path": path, "error": err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, map[string]any{"ok": false, "path": path, "error": err.Error()})
 		return "", "", false
 	}
 	return path, full, true
@@ -249,14 +250,7 @@ func queryInt(r *http.Request, name string) int {
 	return value
 }
 
-// writeJSON 输出 JSON 响应。
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
-}
-
 // methodNotAllowed 统一 405 响应。
 func methodNotAllowed(w http.ResponseWriter) {
-	writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "不支持的请求方法"})
+	httpjson.Write(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "不支持的请求方法"})
 }

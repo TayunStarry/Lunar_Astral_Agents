@@ -2,7 +2,8 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -23,7 +24,7 @@ func SaveFileEx(fileName string, opts SaveOptions, body io.Reader) (SaveResult, 
 	if fileName == "" {
 		return SaveResult{}, fmt.Errorf("缺少文件名")
 	}
-	rel := normalizeRel(fileName)
+	rel := pathutil.NormalizeRel(fileName)
 	if rel == "" || rel == ".." || strings.HasPrefix(rel, "../") || filepath.IsAbs(rel) {
 		return SaveResult{}, fmt.Errorf("无效的文件名")
 	}

@@ -2,11 +2,11 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // GetFileList 获取指定目录下的文件和子目录信息
@@ -18,7 +18,7 @@ func GetFileList(path string) ([]FileInfo, error) {
 	// 拼接完整路径并清理路径格式
 	fullPath := filepath.Clean(filepath.Join(config.LocalDir, path))
 	// 检查请求路径是否在允许的目录范围内，防止路径遍历攻击
-	if !strings.HasPrefix(fullPath, filepath.Clean(config.LocalDir)) {
+	if !fileops.Within(config.LocalDir, fullPath) {
 		return nil, fmt.Errorf("访问被拒绝")
 	}
 	// 获取文件或目录的信息

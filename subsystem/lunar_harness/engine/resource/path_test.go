@@ -3,6 +3,7 @@ package resource
 // path_test.go 钉住 LocalDir 与产物路径的相对化行为。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"os"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestRelativeToLocalDirAcceptsRelativePath(t *testing.T) {
 	if err := os.MkdirAll("local_data/multimedia/generated", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rel, ok := relativeToLocalDir("local_data/multimedia/generated/a.png")
+	rel, ok := pathutil.RelativeToLocalDir("local_data/multimedia/generated/a.png")
 	if !ok || rel != "multimedia/generated/a.png" {
 		t.Fatalf("相对产物路径应能相对化：ok=%v rel=%q", ok, rel)
 	}

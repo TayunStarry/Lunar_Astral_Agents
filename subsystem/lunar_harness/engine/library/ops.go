@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/persistence"
 )
 
@@ -34,7 +34,7 @@ func Rename(rel, newName string) (string, error) {
 	if _, statErr := os.Stat(targetFull); statErr == nil {
 		return "", fmt.Errorf("目标位置已存在同名文件")
 	}
-	if err := os.Rename(full, targetFull); err != nil {
+	if err := fileops.MoveEntry(full, targetFull); err != nil {
 		return "", fmt.Errorf("重命名失败: %w", err)
 	}
 	persistence.NotifyMove(rel, targetRel)
@@ -59,7 +59,7 @@ func Move(rel, targetDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if info.IsDir() && strings.HasPrefix(filepath.Clean(targetBase), filepath.Clean(full)) {
+	if info.IsDir() && fileops.Within(full, targetBase) {
 		return "", fmt.Errorf("不能把目录移动到其自身内部")
 	}
 	targetRel := joinRel(targetDir, filepath.Base(full))
@@ -67,7 +67,7 @@ func Move(rel, targetDir string) (string, error) {
 	if _, statErr := os.Stat(targetFull); statErr == nil {
 		return "", fmt.Errorf("目标目录存在同名项")
 	}
-	if err := os.Rename(full, targetFull); err != nil {
+	if err := fileops.MoveEntry(full, targetFull); err != nil {
 		return "", fmt.Errorf("移动失败: %w", err)
 	}
 	persistence.NotifyMove(rel, targetRel)

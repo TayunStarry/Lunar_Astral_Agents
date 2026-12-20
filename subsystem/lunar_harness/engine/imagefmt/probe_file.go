@@ -1,73 +1,99 @@
-package resource
+package imagefmt
 
-// image_probe.go 从文件头解析图片宽高（PNG / JPEG / GIF / WebP / BMP），
-// 不引入解码依赖、不整图入内存。
+// probe_file.go 文件级 APNG/WebP 动图扫描与 JPEG 头尺寸解析。
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
 )
 
-// imageDimensions 解析图片文件的宽高（支持 PNG / JPEG / GIF / WebP / BMP）
-func imageDimensions(path string) (int, int, error) {
+// IsAnimatedPNGFile 按文件块扫描判定 PNG 文件是否为 APNG（不整读文件）。
+func IsAnimatedPNGFile(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, 0, err
+		return false
 	}
 	defer f.Close()
-	head := make([]byte, 32)
-	n, err := io.ReadFull(f, head)
-	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-		return 0, 0, err
+	stat, err := f.Stat()
+	if err != nil {
+		return false
 	}
-	head = head[:n]
-	if len(head) < 16 {
-		return 0, 0, fmt.Errorf("文件过短，无法解析图片头")
+	fileSize := stat.Size()
+	sig := make([]byte, len(pngSignature))
+	if _, err := io.ReadFull(f, sig); err != nil || !bytes.Equal(sig, pngSignature) {
+		return false
 	}
-	switch {
-	case isPNG(head):
-		// PNG 签名(8) + IHDR 长度(4) + "IHDR"(4) 之后，宽度/高度位于偏移 16..24（大端）
-		if len(head) >= 24 {
-			return int(binary.BigEndian.Uint32(head[16:20])), int(binary.BigEndian.Uint32(head[20:24])), nil
+	offset := int64(len(pngSignature))
+	header := make([]byte, 8)
+	for i := 0; i < maxProbeChunks && offset+8 <= fileSize; i++ {
+		if _, err := f.ReadAt(header, offset); err != nil {
+			return false
 		}
-	case isGIF(head):
-		return int(binary.LittleEndian.Uint16(head[6:8])), int(binary.LittleEndian.Uint16(head[8:10])), nil
-	case isBMP(head):
-		if len(head) >= 26 {
-			return int(int32(binary.LittleEndian.Uint32(head[18:22]))), int(int32(binary.LittleEndian.Uint32(head[22:26]))), nil
+		length := int64(binary.BigEndian.Uint32(header[0:4]))
+		switch string(header[4:8]) {
+		case "acTL":
+			return true
+		case "IDAT", "IEND":
+			return false
 		}
-	case isWebP(head):
-		return webPDimensions(path)
-	case isJPEG(head):
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return 0, 0, err
+		if offset+12+length > fileSize {
+			return false
 		}
-		return jpegDimensions(f)
+		offset += 12 + length
 	}
-	return 0, 0, fmt.Errorf("不支持的图片格式")
+	return false
 }
 
-func isPNG(head []byte) bool {
-	return len(head) >= 8 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G'
-}
-
-func isGIF(head []byte) bool {
-	return len(head) >= 6 && head[0] == 'G' && head[1] == 'I' && head[2] == 'F'
-}
-
-func isBMP(head []byte) bool {
-	return len(head) >= 2 && head[0] == 'B' && head[1] == 'M'
-}
-
-func isWebP(head []byte) bool {
-	return len(head) >= 12 && string(head[0:4]) == "RIFF" && string(head[8:12]) == "WEBP"
-}
-
-func isJPEG(head []byte) bool {
-	return len(head) >= 3 && head[0] == 0xFF && head[1] == 0xD8
+// IsAnimatedWebPFile 按文件块扫描判定 WebP 文件是否为动态 WebP（不整读文件）。
+func IsAnimatedWebPFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	fileSize := uint64(stat.Size())
+	if fileSize < 12 {
+		return false
+	}
+	head := make([]byte, 12)
+	if _, err := io.ReadFull(f, head); err != nil {
+		return false
+	}
+	if string(head[0:4]) != "RIFF" || string(head[8:12]) != "WEBP" {
+		return false
+	}
+	fileEnd := 8 + uint64(binary.LittleEndian.Uint32(head[4:8]))
+	if fileEnd > fileSize {
+		fileEnd = fileSize
+	}
+	offset := uint64(12)
+	chunkHeader := make([]byte, 8)
+	for i := 0; i < maxProbeChunks && offset+8 <= fileEnd; i++ {
+		if _, err := f.ReadAt(chunkHeader, int64(offset)); err != nil {
+			return false
+		}
+		chunkType := string(chunkHeader[0:4])
+		chunkSize := uint64(binary.LittleEndian.Uint32(chunkHeader[4:8]))
+		if chunkType == "ANIM" {
+			return true
+		}
+		if offset+8+chunkSize > fileEnd {
+			return false
+		}
+		offset += 8 + chunkSize
+		if chunkSize%2 == 1 {
+			offset++
+		}
+	}
+	return false
 }
 
 // webPDimensions 解析 WebP 容器尺寸（覆盖 VP8 / VP8L / VP8X 三种块）

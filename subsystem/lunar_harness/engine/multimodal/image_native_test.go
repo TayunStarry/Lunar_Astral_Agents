@@ -75,7 +75,7 @@ func TestGenerateImageNativeKeepsReferencePixelsRaw(t *testing.T) {
 		InitImg:   rel,
 		Strength:  0.6,
 	}
-	if _, err := generateImageNative(task, width, height, 8, filepath.Join(config.LocalDir, "out.png")); err != nil {
+	if _, err := generateImageNative(task, width, height, 8, filepath.Join(config.LocalDir, "out.png"), nil); err != nil {
 		t.Fatalf("生成失败: %v", err)
 	}
 

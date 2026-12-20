@@ -1,7 +1,8 @@
 package persistence
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"io"
 	"mime"
@@ -36,7 +37,7 @@ func PreviewFile(filePath string) (io.ReadCloser, int64, string, string, error) 
 	}
 
 	// 句柄维护：内容仓库内的文件读取时续期；实体缺失则清除失效句柄
-	if rel, ok := relativeToLocalDir(cleanPath); ok {
+	if rel, ok := pathutil.RelativeToLocalDir(cleanPath); ok {
 		NotifyRead(rel)
 	}
 

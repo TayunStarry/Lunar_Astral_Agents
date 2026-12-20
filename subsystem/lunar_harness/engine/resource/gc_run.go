@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // RunStartupGC 执行一次完整的启动 GC（幂等）。

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // rawComment 评论接口的响应条目。
@@ -139,7 +139,7 @@ func highLikeCommentPage(aid int64, page, pageSize int) []Comment {
 		out = append(out, Comment{
 			User:    strings.TrimSpace(item.Member.Uname),
 			Mid:     int64(item.Member.Mid),
-			Content: truncateRunes(content, commentMessageMaxRunes),
+			Content: content,
 			Like:    item.Like,
 		})
 	}

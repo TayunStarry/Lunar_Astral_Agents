@@ -2,8 +2,9 @@ package httpapi
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/persistence"
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"encoding/json"
 	"net/http"
 	"path/filepath"
@@ -19,7 +20,7 @@ func HashRenameHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req persistence.HashRenameRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, persistence.HashRenameResponse{
+		httpjson.Write(w, http.StatusBadRequest, persistence.HashRenameResponse{
 			Success: false,
 			Error:   "请求体解析失败: " + err.Error(),
 		})
@@ -28,10 +29,10 @@ func HashRenameHandler(w http.ResponseWriter, r *http.Request) {
 
 	response, err := persistence.HashRenameDir(filepath.Clean(config.LocalDir), req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, response)
+		httpjson.Write(w, http.StatusBadRequest, response)
 		return
 	}
 
 	logger.SubInfo("FileManager", "HashRename", "哈希命名完成: %s, 重命名 %d 个文件", req.Path, response.Renamed)
-	writeJSON(w, http.StatusOK, response)
+	httpjson.Write(w, http.StatusOK, response)
 }

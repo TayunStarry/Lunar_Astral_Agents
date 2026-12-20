@@ -1,7 +1,7 @@
 package browser
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"encoding/json"
 	"fmt"
 	"net"

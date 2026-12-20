@@ -11,8 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 )
 
@@ -41,29 +40,16 @@ func runMemory(ctx context.Context, q Query) Result {
 	lines := make([]string, 0, len(hits))
 	for index, hit := range hits {
 		meta := fmt.Sprintf("来源=%s｜时间=%s｜相关度=%.3f", hit.Namespace, formatMemoryTime(hit.Timestamp), hit.Similarity)
-		lines = append(lines, fmt.Sprintf("[%d] %s\n%s", index+1, meta, previewRunes(hit.Content, previewRunesLimit)))
+		lines = append(lines, fmt.Sprintf("[%d] %s\n%s", index+1, meta, hit.Content))
 	}
 	text := fmt.Sprintf("检索到 %d 条相关记忆（按相关度排序）：\n%s", len(hits), strings.Join(lines, "\n\n"))
 	text += "\n\n只依据以上原文回答；原文不足以回答用户问题时，直接说明不记得/没有找到相关信息，不要编造，也不要改用 handle 模式现场读取。"
 	return Result{Text: text, Handle: []string{}}
 }
 
-// ensureMemoryReady 确保记忆库已初始化
+// ensureMemoryReady 检查应用装配阶段已初始化的记忆库是否可用。
 func ensureMemoryReady() bool {
-	memoryMu.Lock()
-	ready := memoryReady
-	memoryMu.Unlock()
-	if ready {
-		return true
-	}
-	memory.Init(config.MemoryDBDir)
-	if err := memory.EnsureReady(); err != nil {
-		return false
-	}
-	memoryMu.Lock()
-	memoryReady = true
-	memoryMu.Unlock()
-	return true
+	return memory.EnsureReady() == nil
 }
 
 // searchMemory 调用统一查询接口，并按正文去重（同文多条只保留相关度最高的一条）。

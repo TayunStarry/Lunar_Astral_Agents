@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // SetGeneratedRegisterHook 注入生成产物登记钩子（装配层调用；传 nil 注销）

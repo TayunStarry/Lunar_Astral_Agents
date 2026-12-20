@@ -5,6 +5,7 @@ package resource
 // 源文件一律原地保留 —— 任何分支都不得搬走或删除用户/前端的真实文件。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"io"
 	"os"
@@ -113,7 +114,7 @@ func placeBlob(localPath, hash, ext, name, sourceKind, kind string) (rel string,
 	archiveAbs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(archiveRel))
 
 	// 分支 1：已在系统自有的存储内 → 原地引用（受保护，不归归档所有）
-	if rel, ok := relativeToLocalDir(localAbs); ok && IsStoragePath(rel) && fileExists(localAbs) {
+	if rel, ok := pathutil.RelativeToLocalDir(localAbs); ok && IsStoragePath(rel) && fileExists(localAbs) {
 		return rel, false, false, nil
 	}
 	if isMediaKind(kind) {
@@ -160,7 +161,7 @@ func removeTemporarySource(abs, sourceKind string) {
 	case SourceKindURL, SourceKindData, SourceKindBytes:
 		// 已在 LocalDir 内的实体不是本进程创建的临时件（例如由本机 /file/read 地址
 		// 解析出来的上传件或扩展包资源），绝不能按下载中转文件删除。
-		if _, ok := relativeToLocalDir(abs); ok {
+		if _, ok := pathutil.RelativeToLocalDir(abs); ok {
 			return
 		}
 		_ = os.Remove(abs)

@@ -24,8 +24,6 @@ const (
 	cleanupEverySeq = 200
 	// coalesceWindowSec 无正文变化的同类操作在该窗口内合并为一条（避免重复读取刷屏）
 	coalesceWindowSec = 60
-	// maxSnippetRunes 单条新增 / 删除片段的最大字符数
-	maxSnippetRunes = 6000
 	// maxTreeEntries 单次递归清单的条目上限（防止超大库把响应撑爆）
 	maxTreeEntries = 20000
 	// maxPageSize 单页状态 / 历史记录条数上限

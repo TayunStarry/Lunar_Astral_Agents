@@ -5,6 +5,7 @@ package resource
 // 这些接口只做「初始化检查 + 编排」，具体 SQL 在 url_master.go / handles.go / query.go。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,11 +42,6 @@ func IsLocalVideoURL(rawURL string) bool {
 		Source:     abs,
 		LocalPath:  abs,
 	}).Kind == KindVideo
-}
-
-// IsVideoURL 只对本地实体做字节校验；远程链接的类型必须由发送侧声明，不在此推断。
-func IsVideoURL(rawURL string) bool {
-	return IsLocalVideoURL(rawURL)
 }
 
 // Outline 返回资源大纲（段落表 + 规范句柄）
@@ -170,7 +166,7 @@ func PointsOf(handle string) int {
 
 // GCTrackedPath 判断路径是否在积分回收范围（multimedia 根媒体）
 func GCTrackedPath(rel, kind string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	return gcTrackablePath(rel, kind)
 }
 

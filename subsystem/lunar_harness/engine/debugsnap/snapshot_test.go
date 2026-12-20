@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 )
 
@@ -268,9 +268,12 @@ func TestCollectAgentsContextIncludesRegisteredProviders(t *testing.T) {
 }
 
 func TestCollectRawLogsUsesRawBuffer(t *testing.T) {
-	console.ClearLogs(console.SourceRaw)
-	t.Cleanup(func() { console.ClearLogs(console.SourceRaw) })
-	console.PushTaskLog("[WARN] 快照原始日志测试")
+	prevLogDir := logbuf.LogDir()
+	logbuf.SetLogDir(t.TempDir())
+	t.Cleanup(func() { logbuf.SetLogDir(prevLogDir) })
+	logbuf.ClearLogs(logbuf.SourceRaw)
+	t.Cleanup(func() { logbuf.ClearLogs(logbuf.SourceRaw) })
+	logbuf.PushTaskLog("[WARN] 快照原始日志测试")
 
 	content := collectRawLogs()
 	if !strings.Contains(content, "快照原始日志测试") {

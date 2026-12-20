@@ -8,12 +8,12 @@ package dbadmin
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 )
 
 // databaseDir 返回 database/ 的绝对/相对根路径。
@@ -84,10 +84,7 @@ func isDBFileName(name string) bool {
 
 // normalizeRel 把用户传入的路径规整为 database/xxx 形式。
 func normalizeRel(rel string) string {
-	value := strings.TrimSpace(rel)
-	value = strings.ReplaceAll(value, "\\", "/")
-	value = path.Clean(value)
-	value = strings.TrimPrefix(value, "./")
+	value := pathutil.NormalizeRel(rel)
 	value = strings.TrimPrefix(value, "local_data/")
 	if value == "." || value == "" {
 		return ""

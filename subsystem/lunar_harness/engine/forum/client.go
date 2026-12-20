@@ -16,8 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // New 创建论坛 HTTP 客户端。
@@ -171,7 +169,7 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 			Code:   code,
 			Status: resp.StatusCode,
 			Message: fmt.Sprintf("论坛返回非 JSON 响应（HTTP %d）：%s",
-				resp.StatusCode, textutil.TruncateRunes(strings.TrimSpace(string(raw)), errorTextRunes)),
+				resp.StatusCode, strings.TrimSpace(string(raw))),
 		}
 	}
 

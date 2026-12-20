@@ -35,14 +35,10 @@ const (
 	lostFileNotice = "文件损毁或丢失,请更换句柄"
 	// handleInvalidNotice 句柄不存在 / 无法解析时的固定提示
 	handleInvalidNotice = "句柄无效,文件不存在"
-	// documentReadBytes 文档整篇取回的字节上限
+	// documentReadBytes 文档分段读取的单次字节预算（按模型上下文预算分页，不是丢弃内容）
 	documentReadBytes = 12000
-	// documentChunkLines 截断续读时建议的单页行数
+	// documentChunkLines 分段续读时建议的下一页行数
 	documentChunkLines = 200
-	// previewRunesLimit 结果预览的最大字符数
-	previewRunesLimit = 512
-	// listSummaryRunes 列表摘要的最大字符数
-	listSummaryRunes = 512
 
 	// folderScanMaxFiles 文件夹扫描的文件上限：list 每次最多检查这么多文件，
 	// 避免超大内容仓库把一次查询拖成全盘遍历
@@ -63,9 +59,4 @@ var (
 	hookMu sync.RWMutex
 	// hookSet 当前注入的能力钩子
 	hookSet Hooks
-
-	// memoryMu 保护记忆库初始化状态
-	memoryMu sync.Mutex
-	// memoryReady 记忆库是否已初始化
-	memoryReady bool
 )

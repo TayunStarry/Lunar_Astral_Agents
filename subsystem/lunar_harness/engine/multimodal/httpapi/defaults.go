@@ -13,15 +13,6 @@ import (
 	"LunarSubsystem/LunarHarness/prompts"
 )
 
-const (
-	// avatarPromptFile 头像绘制默认词所在提示词文件
-	avatarPromptFile = "prompts/avatarPortrait.md"
-	// avatarPositiveTitle 正面提示词段落标题
-	avatarPositiveTitle = "## 正面提示词"
-	// avatarNegativeTitle 负面提示词段落标题
-	avatarNegativeTitle = "## 负面提示词"
-)
-
 // AvatarDefaultsHandler 输出头像绘制的默认正 / 负面提示词
 func AvatarDefaultsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {

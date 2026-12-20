@@ -2,6 +2,8 @@ package persistence
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/fileops"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"fmt"
 	"io"
 	"mime"
@@ -19,11 +21,11 @@ func ReadFile(filePath string) (io.ReadCloser, int64, string, error) {
 	// 拼接配置中的本地目录和请求的文件路径，并清理路径格式
 	fullPath := filepath.Clean(filepath.Join(config.LocalDir, filePath))
 	// 检查拼接后的路径是否在配置的本地目录下
-	if !strings.HasPrefix(fullPath, filepath.Clean(config.LocalDir)) {
+	if !fileops.Within(config.LocalDir, fullPath) {
 		return nil, 0, "", fmt.Errorf("访问被拒绝")
 	}
 	// 句柄维护：命中内容仓库时续期；实体缺失则清除失效句柄
-	if rel, ok := relativeToLocalDir(fullPath); ok {
+	if rel, ok := pathutil.RelativeToLocalDir(fullPath); ok {
 		NotifyRead(rel)
 	}
 	// 获取文件信息与错误内容

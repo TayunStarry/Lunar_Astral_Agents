@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/proxy"
+	"LunarSubsystem/LunarHarness/engine/proxy"
 )
 
 // IsLocalServiceHost 判断主机是否指向本机服务。

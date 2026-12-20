@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // danmakuRe 弹幕 XML 里的单条内容：<d p="...">文本</d>
@@ -49,7 +49,7 @@ func FetchDanmaku(cid int64, max int) []string {
 			continue
 		}
 		seen[text] = true
-		out = append(out, truncateRunes(text, commentMessageMaxRunes))
+		out = append(out, text)
 		if len(out) >= max {
 			break
 		}

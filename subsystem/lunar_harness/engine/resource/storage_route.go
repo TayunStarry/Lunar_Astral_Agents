@@ -8,6 +8,7 @@ package resource
 // 前端 /file/write 与归档入库（snapshotRel）共用同一套类型码判定。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"bufio"
 	"io"
 	"path"
@@ -41,7 +42,7 @@ func isBinaryStorageExt(ext string) bool {
 // head 为调用方预读的文件头（可为 nil）：类型判定一律交给 Classify，扩展名缺失时
 // 由它按魔数识别真实类型，避免无扩展名媒体先落进 documents/ 或 unknown/。
 func RouteStorageRel(rel string, head []byte) string {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" {
 		return rel
 	}
@@ -78,7 +79,7 @@ func RouteStorageRel(rel string, head []byte) string {
 // 直接复用，不存在第二次读取；代价是这类无扩展名上传要等文件头（或 EOF）到达后
 // 才开始落盘。
 func RouteStorageReader(rel string, body io.Reader) (string, io.Reader) {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" || body == nil {
 		return rel, body
 	}

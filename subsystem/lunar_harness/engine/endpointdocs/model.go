@@ -2,9 +2,6 @@ package endpointdocs
 
 import "strings"
 
-// OpenAPIVersion 生成的文档遵循的 OpenAPI 规范版本
-const OpenAPIVersion = "3.1.0"
-
 // Endpoint 提取阶段的单个端点条目（源码注册表中的一行）
 type Endpoint struct {
 	Path        string `json:"path"`
@@ -58,15 +55,6 @@ type Document struct {
 	ExternalDocs *ExternalDocs       `json:"externalDocs,omitempty"`     // 可视化页面入口
 	XSources     []string            `json:"x-generated-from,omitempty"` // 生成文档所解析的源文件
 	Paths        map[string]PathItem `json:"paths"`                      // 端点清单：路径 → 方法 → 操作
-}
-
-// anyMethodKeys "ANY"（处理器不限定请求方法）展开成的标准方法集合
-var anyMethodKeys = []string{"get", "put", "post", "delete", "options", "head", "patch"}
-
-// standardMethodKeys OpenAPI 支持的全部 HTTP 方法操作键
-var standardMethodKeys = map[string]bool{
-	"get": true, "put": true, "post": true, "delete": true,
-	"options": true, "head": true, "patch": true, "trace": true,
 }
 
 // operationKeys 把端点的 Method 串映射为 OpenAPI 操作键：

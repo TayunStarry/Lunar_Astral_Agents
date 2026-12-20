@@ -13,12 +13,11 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 )
 
 func init() {
-	logger.SetDevMode(config.Developer)
 	// 内建领域库随包登记；archive（统一句柄库）由 engine/resource 在初始化时登记
 	RegisterDomain("text", textDB.open)
 	RegisterDomain("character", characterDB.open)

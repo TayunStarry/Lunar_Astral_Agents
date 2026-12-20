@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"strconv"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
-// Snapshot 返回全部文件状态（兼容旧调用；数据库不可用时返回空集合）。
+// Snapshot 返回全部文件状态（数据库不可用时返回空集合）。
 func Snapshot() EditSnapshot {
 	snapshot, err := Edits(EditQuery{})
 	if err != nil {

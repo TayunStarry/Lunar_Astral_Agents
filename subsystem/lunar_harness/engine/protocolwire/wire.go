@@ -5,14 +5,10 @@
 package protocolwire
 
 import (
-	"sync"
-
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/protocol/loopguard"
 )
-
-var once sync.Once
 
 // Wire 注册 protocol 层所需的配置提供者；多次调用只生效一次。
 func Wire() {

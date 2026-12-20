@@ -2,7 +2,7 @@ package multimodal
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"bytes"
 	"fmt"
 	"image"
@@ -16,10 +16,6 @@ import (
 	"github.com/disintegration/imaging"
 	"github.com/kbinani/screenshot"
 )
-
-func init() {
-	logger.SetDevMode(config.Developer)
-}
 
 // GetDisplays 获取所有显示器信息
 func GetDisplays() []map[string]int {
@@ -38,53 +34,6 @@ func GetDisplays() []map[string]int {
 	}
 
 	return displays
-}
-
-// detectImageFormat 通过文件头魔数检测图片格式
-func detectImageFormat(data []byte) string {
-	if len(data) < 12 {
-		return "unknown"
-	}
-
-	// JPEG: FF D8 FF
-	if data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
-		return "jpeg"
-	}
-
-	// PNG: 89 50 4E 47 0D 0A 1A 0A
-	if data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 &&
-		data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A {
-		return "png"
-	}
-
-	// GIF: 47 49 46 38 (GIF8)
-	if data[0] == 0x47 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x38 {
-		return "gif"
-	}
-
-	// BMP: 42 4D
-	if data[0] == 0x42 && data[1] == 0x4D {
-		return "bmp"
-	}
-
-	// WebP: 52 49 46 46 ... 57 45 42 50 (RIFF....WEBP)
-	if len(data) >= 12 &&
-		data[0] == 0x52 && data[1] == 0x49 && data[2] == 0x46 && data[3] == 0x46 &&
-		data[8] == 0x57 && data[9] == 0x45 && data[10] == 0x42 && data[11] == 0x50 {
-		return "webp"
-	}
-
-	// TIFF (little-endian): 49 49 2A 00
-	if data[0] == 0x49 && data[1] == 0x49 && data[2] == 0x2A && data[3] == 0x00 {
-		return "tiff"
-	}
-
-	// TIFF (big-endian): 4D 4D 00 2A
-	if data[0] == 0x4D && data[1] == 0x4D && data[2] == 0x00 && data[3] == 0x2A {
-		return "tiff"
-	}
-
-	return "unknown"
 }
 
 // 截取所有显示器并拼接（优化版）

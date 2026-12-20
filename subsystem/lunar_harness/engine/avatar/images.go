@@ -25,7 +25,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // ImageDir 返回头像图片专用目录（local_data/avatars）。

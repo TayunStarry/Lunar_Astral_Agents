@@ -83,7 +83,7 @@ func Read(rawHandle string, maxBytes int) (ReadResult, error) {
 	return result, nil
 }
 
-// readTextResource 文本资源取回：无锚点整篇（可截断），带锚点整段行区间
+// readTextResource 文本资源取回：无锚点按单次预算分段，带锚点整段行区间（剩余内容可按锚点续读）
 func readTextResource(res Resource, base ReadResult, handle Handle, abs string, maxBytes int) (ReadResult, error) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
@@ -127,9 +127,9 @@ func readTextResource(res Resource, base ReadResult, handle Handle, abs string, 
 	}
 
 	if len(base.Content) > maxBytes {
-		base.Content = truncateTextAtLine(base.Content, maxBytes)
+		base.Content = fitTextWithinBudget(base.Content, maxBytes)
 		base.Truncated = true
-		// 截断后回填实际返回的行区间：标题里的「第 X-Y 行」必须与正文一致，
+		// 分段后回填实际返回的行区间：标题里的「第 X-Y 行」必须与正文一致，
 		// 否则模型会以为已经拿到全文而反复重取同一段。
 		if base.LineStart > 0 {
 			base.LineEnd = base.LineStart + strings.Count(base.Content, "\n")
@@ -138,8 +138,8 @@ func readTextResource(res Resource, base ReadResult, handle Handle, abs string, 
 	return base, nil
 }
 
-// truncateTextAtLine 按字节上限截断文本，并退回到最近的行首，避免把一行切成半句。
-func truncateTextAtLine(content string, maxBytes int) string {
+// fitTextWithinBudget 按本次读取预算保留连续原文，并退回到最近的行首，避免把一行切成半句；剩余内容由行锚点续读。
+func fitTextWithinBudget(content string, maxBytes int) string {
 	if len(content) <= maxBytes {
 		return content
 	}

@@ -9,7 +9,7 @@ package resource
 import (
 	"path/filepath"
 
-	"LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 )
 
 // DetectStorageKind 按字节魔数与扩展名给内部来源归位；仍保持「无远程探测、无主机名推断」。
@@ -23,7 +23,7 @@ func DetectStorageKind(in ClassifyInput) ClassifyResult {
 			if kind == KindImage {
 				if localAbs, hasLocal := classifiableLocalPath(in); hasLocal && isAnimatedFile(localAbs, info.Ext) {
 					kind = KindAnimated
-				} else if info.Ext == ".gif" || info.Ext == ".apng" || multimodal.IsAnimatedImage(head) {
+				} else if info.Ext == ".gif" || info.Ext == ".apng" || imagefmt.IsAnimated(head) {
 					kind = KindAnimated
 				}
 			}

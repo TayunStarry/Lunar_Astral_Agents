@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 
 	"github.com/gorilla/websocket"
 )

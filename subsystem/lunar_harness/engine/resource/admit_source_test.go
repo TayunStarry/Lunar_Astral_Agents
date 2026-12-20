@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/proxy"
+	"LunarSubsystem/LunarHarness/engine/proxy"
 )
 
 func TestResolveLocalSourceStripsServiceRoutePrefix(t *testing.T) {

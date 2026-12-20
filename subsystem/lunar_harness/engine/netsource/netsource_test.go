@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/proxy"
+	"LunarSubsystem/LunarHarness/engine/proxy"
 )
 
 // TestAddressCacheRoundTrip 查询成功的位置必须落盘，重启后直接复用。

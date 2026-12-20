@@ -137,7 +137,7 @@ type ReadResult struct {
 	BlobPath string `json:"blob_path"`
 	// Lost blob 已丢失：句柄有效但本体不可取，调用方应降级为描述
 	Lost bool `json:"lost"`
-	// Truncated 内容按上限被截断
+	// Truncated 本次片段受单次读取预算限制未覆盖全文；可按行/章节锚点继续取回完整原文（分页标记，不是丢弃内容）
 	Truncated bool `json:"truncated"`
 	// SectionTitle 命中的章节标题（携带锚点时）
 	SectionTitle string `json:"section_title,omitempty"`

@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // flexID 兼容 B 站接口里「数字或字符串」两种 ID 编码。

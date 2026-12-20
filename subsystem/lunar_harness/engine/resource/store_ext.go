@@ -6,6 +6,7 @@ package resource
 // 因此改写路径必须同步句柄表里的 url、url_master 的 url 与 blob_path。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"path/filepath"
 	"strings"
 )
@@ -56,7 +57,7 @@ func (d *store) UpdateResourceBlobPath(id int64, blobPath string) error {
 		}
 	}
 	if _, err := tx.Exec(`UPDATE url_master SET url = ?, blob_path = ? WHERE id = ?`,
-		newURL, normalizeRel(blobPath), id); err != nil {
+		newURL, pathutil.NormalizeRel(blobPath), id); err != nil {
 		rollbackTx(tx)
 		return err
 	}
@@ -66,7 +67,7 @@ func (d *store) UpdateResourceBlobPath(id int64, blobPath string) error {
 	// GC 表 2 跟随路径实时迁移：进入 multimedia 根 → 建档；
 	// 移出根目录 → 退表，后续不再累计引用积分。
 	moved := res
-	moved.BlobPath = normalizeRel(blobPath)
+	moved.BlobPath = pathutil.NormalizeRel(blobPath)
 	moved.URL = newURL
 	d.syncGCMediaScoreAfterPathLocked(&moved)
 	return nil
@@ -74,7 +75,7 @@ func (d *store) UpdateResourceBlobPath(id int64, blobPath string) error {
 
 // DeleteResourcesByBlobPath 删除实体路径精确匹配的全部资源
 func (d *store) DeleteResourcesByBlobPath(blobPath string) error {
-	blobPath = normalizeRel(blobPath)
+	blobPath = pathutil.NormalizeRel(blobPath)
 	if blobPath == "" {
 		return nil
 	}
@@ -83,7 +84,7 @@ func (d *store) DeleteResourcesByBlobPath(blobPath string) error {
 
 // DeleteResourcesByBlobPrefix 删除实体路径位于目录前缀之下的全部资源
 func (d *store) DeleteResourcesByBlobPrefix(prefix string) error {
-	prefix = strings.TrimSuffix(normalizeRel(prefix), "/")
+	prefix = strings.TrimSuffix(pathutil.NormalizeRel(prefix), "/")
 	if prefix == "" {
 		return nil
 	}
@@ -112,8 +113,8 @@ func (d *store) DeleteResourcesByBlobPrefix(prefix string) error {
 //
 // oldRel == newRel 时视为单文件；否则按目录前缀处理。返回被改写的行数。
 func (d *store) RewriteBlobPrefix(oldRel, newRel string) (int, error) {
-	oldRel = strings.TrimSuffix(normalizeRel(oldRel), "/")
-	newRel = strings.TrimSuffix(normalizeRel(newRel), "/")
+	oldRel = strings.TrimSuffix(pathutil.NormalizeRel(oldRel), "/")
+	newRel = strings.TrimSuffix(pathutil.NormalizeRel(newRel), "/")
 	if oldRel == "" || oldRel == newRel {
 		return 0, nil
 	}
@@ -166,7 +167,7 @@ func (d *store) cleanupDerivedRows() {
 
 // isRootMediaPath 判断路径是否直接位于 multimedia/ 根目录
 func isRootMediaPath(rel string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	parts := strings.Split(rel, "/")
 	if len(parts) != 2 {
 		return false

@@ -5,7 +5,7 @@ package browser
 import (
 	assets "LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"os"
 	"path/filepath"
 	"strconv"

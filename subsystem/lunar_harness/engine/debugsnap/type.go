@@ -12,7 +12,7 @@ type Alert struct {
 	Level   string    // 日志级别：WARN / ERROR / FATAL
 	Module  string    // 模块名
 	Sub     string    // 子模块名（可为空）
-	Message string    // 告警正文（已按 maxMessageRunes 截断）
+	Message string    // 告警正文（原文完整保留，不做截断）
 	At      time.Time // 触发时刻
 }
 

@@ -2,7 +2,7 @@ package browser
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"net"
 	"net/url"
 	"runtime"

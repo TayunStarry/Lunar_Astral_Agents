@@ -1,7 +1,8 @@
 package persistence
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"crypto/md5"
 	"encoding/hex"
 	"fmt"
@@ -83,8 +84,8 @@ func HashRenameDir(localDir string, relPath string) (HashRenameResponse, error) 
 			return response, err
 		}
 		// 改名同样纳入句柄追踪：旧路径映射改写到新位置
-		if oldRel, ok := relativeToLocalDir(fullPath); ok {
-			if newRel, ok := relativeToLocalDir(filepath.Join(dirPath, newName)); ok {
+		if oldRel, ok := pathutil.RelativeToLocalDir(fullPath); ok {
+			if newRel, ok := pathutil.RelativeToLocalDir(filepath.Join(dirPath, newName)); ok {
 				NotifyMove(oldRel, newRel)
 			}
 		}

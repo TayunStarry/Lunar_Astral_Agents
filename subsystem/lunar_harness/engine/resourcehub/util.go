@@ -12,14 +12,9 @@ import (
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
 
-// kindLabel 类型码的中文名
-func kindLabel(kind string) string {
-	return resource.KindLabel(kind)
-}
-
 // isKnownKind 判断类型码是否为已定义的类型（D/I/V/A/G/U）
 func isKnownKind(kind string) bool {
-	return kind != "" && kindLabel(kind) != kind
+	return kind != "" && resource.KindLabel(kind) != kind
 }
 
 // parseHandleText 解析并返回规范句柄文本（非法句柄返回空串）
@@ -58,15 +53,6 @@ func pathPartOf(source string) string {
 		text = text[:index]
 	}
 	return text
-}
-
-// previewRunes 按字符截断文本（不追加省略号，保持原文可直接引用）
-func previewRunes(text string, limit int) string {
-	runes := []rune(text)
-	if limit <= 0 || len(runes) <= limit {
-		return text
-	}
-	return string(runes[:limit]) + "…"
 }
 
 // formatBytes 字节数格式化

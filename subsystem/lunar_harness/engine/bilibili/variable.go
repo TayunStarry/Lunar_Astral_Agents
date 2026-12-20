@@ -75,8 +75,6 @@ const (
 	commentPageSize = 20
 	// quickCommentMaxPages 速览评论最多翻页数（高赞榜前三页足够覆盖）
 	quickCommentMaxPages = 3
-	// commentMessageMaxRunes 速览评论单条硬截断长度
-	commentMessageMaxRunes = 512
 )
 
 const (

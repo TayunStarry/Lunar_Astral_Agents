@@ -12,8 +12,6 @@ import (
 const (
 	// maxResponseBytes 单次响应体上限，防止异常服务端拖垮进程。
 	maxResponseBytes = 8 << 20
-	// errorTextRunes 错误详情展示的字符上限。
-	errorTextRunes = 512
 	// maxTransientRetries forum_deploying 的 GET 重试次数。
 	maxTransientRetries = 2
 

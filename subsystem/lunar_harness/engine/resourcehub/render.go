@@ -162,7 +162,7 @@ func webBlock(handle string, entry resource.Resource, ask string, hooks Hooks) s
 	return resourceBlockHeader(handle, entry) + summary
 }
 
-// documentBlock 文件：直接取原文；带 ask 时交给文献解析智能体探查
+// documentBlock 文件：按单次上下文预算分段取回原文，并在片段末尾给出续读锚点；带 ask 时交给文献解析智能体探查
 func documentBlock(handle string, entry resource.Resource, ask string, hooks Hooks) string {
 	if ask != "" {
 		answer := ""
@@ -194,16 +194,16 @@ func documentBlock(handle string, entry resource.Resource, ask string, hooks Hoo
 	if result.SectionTitle != "" {
 		sectionNote = "｜" + result.SectionTitle
 	}
-	truncated := ""
+	continuation := ""
 	if result.Truncated {
-		truncated = "\n" + truncatedHint(handle, result)
+		continuation = "\n" + continuationHint(handle, result)
 	}
-	return fmt.Sprintf("【%s%s%s｜共 %d 行】\n%s%s", handle, sectionNote, rangeNote, result.TotalLines, result.Content, truncated)
+	return fmt.Sprintf("【%s%s%s｜共 %d 行】\n%s%s", handle, sectionNote, rangeNote, result.TotalLines, result.Content, continuation)
 }
 
-// truncatedHint 截断时给出可执行的续读指引：明确本次实际返回的区间与下一页行锚点，
+// continuationHint 本次片段未覆盖全文时给出可执行的续读指引：明确本次实际返回的区间与下一页行锚点，
 // 避免模型以为已拿到全文而反复用同一参数重取。
-func truncatedHint(handle string, result resource.ReadResult) string {
+func continuationHint(handle string, result resource.ReadResult) string {
 	if result.TotalLines > 0 && result.LineEnd >= result.TotalLines {
 		return fmt.Sprintf("（本次返回第 %d-%d 行，共 %d 行；已到末尾）",
 			result.LineStart, result.LineEnd, result.TotalLines)
@@ -290,5 +290,5 @@ func resourceBlockHeader(handle string, entry resource.Resource) string {
 	if title == "" {
 		title = handle
 	}
-	return "【" + handle + "｜" + kindLabel(kind) + "｜" + title + "】\n"
+	return "【" + handle + "｜" + resource.KindLabel(kind) + "｜" + title + "】\n"
 }

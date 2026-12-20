@@ -2,8 +2,9 @@ package multimodal
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/sound"
+	"LunarSubsystem/LunarHarness/engine/taskprogress"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"bytes"
 	"encoding/base64"
@@ -93,6 +94,7 @@ func ProcessTask(task GenerateTask) {
 	TaskStatus[taskID] = &task
 	TaskStatusMu.Unlock()
 	logger.Info(LogModuleDraw, "开始处理任务: %s", taskID)
+	taskprogress.Begin(imageTaskKey(taskID), "绘画 · "+shortImageLabel(task.Prompt))
 
 	// 构建输出文件名
 	timestamp := time.Now().Format("20060102_150405")
@@ -136,7 +138,9 @@ func ProcessTask(task GenerateTask) {
 		finishImageTask(&task, fmt.Errorf("统一推理引擎未启用图像生成"), nil)
 		return
 	}
-	resultPaths, err := generateImageNative(task, width, height, steps, outputPath)
+	resultPaths, err := generateImageNative(task, width, height, steps, outputPath, func(step, total int) {
+		taskprogress.Report(imageTaskKey(taskID), "扩散生成", step, total)
+	})
 	finishImageTask(&task, err, resultPaths)
 }
 
@@ -171,6 +175,12 @@ func finishImageTask(task *GenerateTask, err error, resultPaths []string) {
 	}
 	TaskStatus[task.ID] = task
 	TaskStatusMu.Unlock()
+
+	if err != nil {
+		taskprogress.Fail(imageTaskKey(task.ID), err.Error())
+	} else {
+		taskprogress.End(imageTaskKey(task.ID))
+	}
 
 	// 图像产出完成：由 Go 层统一播放完成提示音（与前端无关，带节流）
 	if err == nil {

@@ -18,7 +18,8 @@ import (
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // SyncStorageHandles 扫描内容仓库并把全部实体纳入句柄映射（幂等）
@@ -138,7 +139,7 @@ func validateStorageFile(rel, abs string) error {
 	if cls.Kind != KindImage || cls.Ext == ".svg" {
 		return nil
 	}
-	if _, _, err := imageDimensions(abs); err != nil {
+	if _, _, err := imagefmt.Dimensions(abs); err != nil {
 		return err
 	}
 	return nil

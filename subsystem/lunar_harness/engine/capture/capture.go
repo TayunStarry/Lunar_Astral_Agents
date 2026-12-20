@@ -11,16 +11,6 @@ package capture
 
 import "image"
 
-// Mode 截图范围模式
-type Mode int
-
-const (
-	// ModeWindow 捕获整个窗口矩形（含标题栏、边框，与 GetWindowRect 一致）
-	ModeWindow Mode = iota
-	// ModeClient 捕获客户区（与 GetClientRect / ClientToScreen 一致，不含标题栏）
-	ModeClient
-)
-
 // IsUniform 判断图像是否整张只有一种颜色。
 //
 // 这是 PrintWindow 的兜底判据：部分 DWM/GPU 合成窗口（WebView2、Electron、

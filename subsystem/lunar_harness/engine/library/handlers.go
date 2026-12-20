@@ -3,6 +3,7 @@ package library
 // handlers.go 资源库 HTTP 端点：清单 / 状态 / 详情 / 重命名 / 移动 / 删除。
 
 import (
+	"LunarSubsystem/LunarHarness/internal/httpjson"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -15,7 +16,7 @@ func TreeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "只支持 GET", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, ListAll())
+	httpjson.Write(w, http.StatusOK, ListAll())
 }
 
 // EditsHandler GET /library/edits — 返回文件最近操作与视觉状态。
@@ -32,10 +33,10 @@ func EditsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	snapshot, err := Edits(query)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		httpjson.Write(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, snapshot)
+	httpjson.Write(w, http.StatusOK, snapshot)
 }
 
 // MetaHandler GET /library/meta?path=documents/x.png — 单文件详情字段。
@@ -47,10 +48,10 @@ func MetaHandler(w http.ResponseWriter, r *http.Request) {
 	rel := strings.TrimSpace(r.URL.Query().Get("path"))
 	meta, err := MetaOf(rel)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, MetaResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, MetaResponse{OK: false, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, MetaResponse{OK: true, Meta: meta})
+	httpjson.Write(w, http.StatusOK, MetaResponse{OK: true, Meta: meta})
 }
 
 // RenameHandler POST /library/rename — 同目录内重命名。
@@ -65,10 +66,10 @@ func RenameHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := Rename(req.Path, req.Name)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, OpResponse{OK: true, Path: target})
+	httpjson.Write(w, http.StatusOK, OpResponse{OK: true, Path: target})
 }
 
 // MoveHandler POST /library/move — 移动到指定目录。
@@ -83,10 +84,10 @@ func MoveHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := Move(req.Path, req.Target)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, OpResponse{OK: true, Path: target})
+	httpjson.Write(w, http.StatusOK, OpResponse{OK: true, Path: target})
 }
 
 // DeleteHandler POST /library/delete — 删除文件。
@@ -101,21 +102,21 @@ func DeleteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	target, err := Delete(req.Path)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
+		httpjson.Write(w, http.StatusBadRequest, OpResponse{OK: false, Error: err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, OpResponse{OK: true, Path: target})
+	httpjson.Write(w, http.StatusOK, OpResponse{OK: true, Path: target})
 }
 
 // decodeOp 解析管理操作请求体。
 func decodeOp(w http.ResponseWriter, r *http.Request) (OpRequest, bool) {
 	var req OpRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, OpResponse{OK: false, Error: "无效的请求体"})
+		httpjson.Write(w, http.StatusBadRequest, OpResponse{OK: false, Error: "无效的请求体"})
 		return OpRequest{}, false
 	}
 	if strings.TrimSpace(req.Path) == "" {
-		writeJSON(w, http.StatusBadRequest, OpResponse{OK: false, Error: "缺少 path"})
+		httpjson.Write(w, http.StatusBadRequest, OpResponse{OK: false, Error: "缺少 path"})
 		return OpRequest{}, false
 	}
 	return req, true
@@ -137,11 +138,4 @@ func queryInt(r *http.Request, key string) int {
 		return 0
 	}
 	return value
-}
-
-// writeJSON 输出 JSON 响应。
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

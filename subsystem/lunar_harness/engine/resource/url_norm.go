@@ -3,6 +3,7 @@ package resource
 // url_norm.go URL 规范化与分类：本地路由、B 站页面地址、外部链接去跟踪参数
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"net/url"
 	"strings"
 )
@@ -14,7 +15,7 @@ func normalizeLocalURL(raw string) string {
 		s = s[:cut]
 	}
 	rel := strings.TrimPrefix(strings.ReplaceAll(s, "\\", "/"), FileReadPrefix)
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" {
 		return ""
 	}
@@ -80,7 +81,7 @@ func NormalizeURL(raw string) string {
 
 // FileReadURL 由内容仓库相对路径生成本地目标 URL
 func FileReadURL(rel string) string {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" {
 		return ""
 	}
@@ -94,7 +95,7 @@ func RelFromURL(raw string) string {
 		return ""
 	}
 	rel := strings.TrimPrefix(nURL, FileReadPrefix)
-	return normalizeRel(rel)
+	return pathutil.NormalizeRel(rel)
 }
 
 // IsLocalURL 判断是否为本地资源路由

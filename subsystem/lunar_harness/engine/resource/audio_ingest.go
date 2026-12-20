@@ -8,9 +8,9 @@ package resource
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
-	"LunarSubsystem/LunarHarness/internal/textutil"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
@@ -72,7 +72,7 @@ func AdmitAudio(source, name, origin, declaredMIME, sourceKind string) (AdmitRes
 			logger.Warn(audioModule, "[语音] 转写写回句柄失败: %v", err)
 		}
 	}
-	logger.Info(audioModule, "[语音] 已落盘并转写音频句柄 %s（%s）", admitted.Handle, textutil.TruncateRunes(text, 512))
+	logger.Info(audioModule, "[语音] 已落盘并转写音频句柄 %s（%d 字）", admitted.Handle, utf8.RuneCountInString(text))
 	return admitted, text, nil
 }
 

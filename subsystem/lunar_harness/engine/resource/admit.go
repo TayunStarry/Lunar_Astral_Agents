@@ -17,7 +17,8 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
@@ -211,7 +212,7 @@ func refreshDocumentSections(res Resource, abs string) {
 func probeResourceMeta(res *Resource, abs string) {
 	switch res.Kind {
 	case KindImage, KindAnimated:
-		width, height, err := imageDimensions(abs)
+		width, height, err := imagefmt.Dimensions(abs)
 		if err != nil {
 			logger.Warn("FileManager", "图片尺寸探测失败(%s): %v", res.Handle, err)
 			return

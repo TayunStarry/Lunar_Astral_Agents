@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 )
 
 // AbsPathOfBlob 把内容仓库相对路径还原为本地绝对路径
@@ -34,7 +34,7 @@ func VerifyStored(kind, abs, declaredMIME string) error {
 		if kind == KindDocument {
 			return nil
 		}
-		return fmt.Errorf("内容字节无法识别为 %s", kindLabel(kind))
+		return fmt.Errorf("内容字节无法识别为 %s", KindLabel(kind))
 	}
 	switch kind {
 	case KindImage:
@@ -70,7 +70,7 @@ func isAnimatedMagic(head []byte, info magicInfo) bool {
 	case ".gif", ".apng":
 		return true
 	case ".webp":
-		return multimodal.IsAnimatedImage(head)
+		return imagefmt.IsAnimated(head)
 	default:
 		return false
 	}
@@ -100,24 +100,5 @@ func normalizeVerifyMIME(mimeType string) string {
 		return "video/quicktime"
 	default:
 		return mimeType
-	}
-}
-
-func kindLabel(kind string) string {
-	switch kind {
-	case KindImage:
-		return "静态图"
-	case KindAnimated:
-		return "动图"
-	case KindVideo:
-		return "视频"
-	case KindAudio:
-		return "音频"
-	case KindDocument:
-		return "文件"
-	case KindURL:
-		return "网页"
-	default:
-		return kind
 	}
 }

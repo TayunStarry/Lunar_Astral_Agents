@@ -2,7 +2,7 @@ package resource
 
 // classify_sniff.go 文件头魔数嗅探：只用于校验与存储层归位，不参与入站信封分类
 //
-// 图片格式复用 persistence.SniffImageFormat（与入库、记忆库同一套规则）；
+// 图片格式复用 engine/imagefmt.Sniff（与入库、记忆库同一套规则）；
 // 视频 / 音频 / 常见二进制文档在这里补齐。
 
 import (
@@ -10,7 +10,7 @@ import (
 	"io"
 	"os"
 
-	"LunarSubsystem/LunarHarness/engine/persistence"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 )
 
 // readHead 读取本地文件头若干字节（大文件不整读）
@@ -33,8 +33,8 @@ func sniffMagic(head []byte) (magicInfo, bool) {
 	if len(head) < 4 {
 		return magicInfo{}, false
 	}
-	if ext, mimeType := persistence.SniffImageFormat(head); mimeType != "" {
-		return magicInfo{Kind: KindImage, Ext: ext, MIME: mimeType}, true
+	if info := imagefmt.Sniff(head); info.MIME != "" {
+		return magicInfo{Kind: KindImage, Ext: info.Ext, MIME: info.MIME}, true
 	}
 	switch {
 	case bytes.HasPrefix(head, []byte("%PDF-")):

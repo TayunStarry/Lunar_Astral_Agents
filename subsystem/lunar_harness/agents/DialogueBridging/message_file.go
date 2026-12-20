@@ -4,9 +4,9 @@ package DialogueBridging
 
 import (
 	"LunarSubsystem/LunarHarness/clients/napcat"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
-	"LunarSubsystem/LunarHarness/engine/persistence"
+	"LunarSubsystem/LunarHarness/engine/imagefmt"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"bytes"
 	"encoding/base64"
@@ -161,18 +161,18 @@ func fileSizeText(raw json.RawMessage) string {
 // sniffImageBytes 通过文件头魔数嗅探真实图片类型与动画能力，非图片返回空 MIME。
 //
 // QQ 常把 GIF 数据存成 .jpg / .png 文件名，信封声明必须以字节为准：
-// PNG 复用 persistence.SniffImageFormat 的 acTL 判定识别 APNG，WebP 扫 ANIM 块识别动态 WebP，GIF 统一按动图声明。
+// PNG 复用 imagefmt.Sniff 的 acTL 判定识别 APNG，WebP 扫 ANIM 块识别动态 WebP，GIF 统一按动图声明。
 func sniffImageBytes(data []byte) (string, bool) {
 	switch {
 	case len(data) >= 8 && bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}):
-		_, mimeType := persistence.SniffImageFormat(data)
-		return mimeType, mimeType == "image/apng"
+		info := imagefmt.Sniff(data)
+		return info.MIME, info.MIME == "image/apng"
 	case len(data) >= 3 && bytes.HasPrefix(data, []byte{0xFF, 0xD8, 0xFF}):
 		return "image/jpeg", false
 	case len(data) >= 6 && (bytes.HasPrefix(data, []byte("GIF87a")) || bytes.HasPrefix(data, []byte("GIF89a"))):
 		return "image/gif", true
 	case len(data) >= 12 && bytes.HasPrefix(data, []byte("RIFF")) && bytes.Equal(data[8:12], []byte("WEBP")):
-		return "image/webp", persistence.IsAnimatedWebP(data)
+		return "image/webp", imagefmt.IsAnimatedWebP(data)
 	case len(data) >= 2 && bytes.HasPrefix(data, []byte("BM")):
 		return "image/bmp", false
 	default:

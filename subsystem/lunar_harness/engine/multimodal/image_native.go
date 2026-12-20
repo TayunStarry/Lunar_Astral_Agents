@@ -12,13 +12,14 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/taskprogress"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
 // generateImageNative 调用统一引擎完成一次文生图/图生图，返回逐张落盘的路径。
 // batch>1 时按顺序写入 outPath、outPath_2、outPath_3……；
 // 需要超分时对每张图调用 ht_image_upscale，不再启动外部进程。
-func generateImageNative(task GenerateTask, width, height, steps int, outPath string) ([]string, error) {
+func generateImageNative(task GenerateTask, width, height, steps int, outPath string, onProgress func(step, total int)) ([]string, error) {
 	batch := task.BatchSize
 	if batch < 1 {
 		batch = 1
@@ -47,11 +48,7 @@ func generateImageNative(task GenerateTask, width, height, steps int, outPath st
 		return nil, err
 	}
 
-	raw, err := agentbase.GenerateImage(context.Background(), string(body), func(step, total int) {
-		if config.DrawProgressHook != nil {
-			config.DrawProgressHook(step, total)
-		}
-	})
+	raw, err := agentbase.GenerateImage(context.Background(), string(body), onProgress)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +69,7 @@ func generateImageNative(task GenerateTask, width, height, steps int, outPath st
 			return nil, fmt.Errorf("解码图像失败: %w", err)
 		}
 		if task.AllowSuperResolution {
+			taskprogress.SetPercent(imageTaskKey(task.ID), "超分辨率重建", 96)
 			png, err = upscaleNative(png)
 			if err != nil {
 				return nil, err
@@ -120,4 +118,19 @@ func batchOutputPath(base string, i int) string {
 	}
 	ext := filepath.Ext(base)
 	return fmt.Sprintf("%s_%d%s", strings.TrimSuffix(base, ext), i+1, ext)
+}
+
+func imageTaskKey(taskID string) string { return "image:" + taskID }
+
+// shortImageLabel 为进度列表生成简短可读的绘画标题。
+func shortImageLabel(prompt string) string {
+	clean := strings.Join(strings.Fields(prompt), " ")
+	runes := []rune(clean)
+	if len(runes) == 0 {
+		return "等待提示词"
+	}
+	if len(runes) > 24 {
+		return string(runes[:24]) + "…"
+	}
+	return clean
 }

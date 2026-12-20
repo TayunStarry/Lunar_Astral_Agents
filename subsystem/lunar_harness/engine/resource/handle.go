@@ -6,6 +6,7 @@ package resource
 // 的判定都必须走这里，禁止在调用方另写一份正则或标签表。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/pathutil"
 	"path"
 	"strconv"
 	"strings"
@@ -166,7 +167,7 @@ func IsMediaExtension(ext string) bool {
 
 // IsStoragePath 判断相对路径是否位于三棵内容仓库树内
 func IsStoragePath(rel string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	for _, root := range StorageRoots {
 		if rel == root || strings.HasPrefix(rel, root+"/") {
 			return true
@@ -180,7 +181,7 @@ func IsStoragePath(rel string) bool {
 // 派生件已扁平到 local_data/cache/（不在这四棵树下，天然不入索引）；这里保留
 // 旧前缀判定，用于「启动删除旧目录失败」时兜底，避免残留文件被登记或判重。
 func IsDerivedStoragePath(rel string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	for _, root := range DerivedStorageRoots {
 		if rel == root || strings.HasPrefix(rel, root+"/") {
 			return true
@@ -195,7 +196,7 @@ func IsDerivedStoragePath(rel string) bool {
 // 历史派生缓存子树（插图缩影 / 视频抽帧 / 音频嵌入缓存，仅删除失败时兜底），
 // 以及 .tmp / .part / ~$ 前缀 / 点开头的隐藏文件等临时件。
 func IsIgnoredStoragePath(rel string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	if rel == "" {
 		return true
 	}
@@ -214,7 +215,7 @@ func IsIgnoredStoragePath(rel string) bool {
 // 不登记句柄、不参与哈希判重、启动扫描直接跳过，避免同一份内容与用户原图
 // 互相判重后被收敛掉。
 func IsOpaqueStoragePath(rel string) bool {
-	rel = normalizeRel(rel)
+	rel = pathutil.NormalizeRel(rel)
 	for _, root := range OpaqueStorageRoots {
 		if rel == root || strings.HasPrefix(rel, root+"/") {
 			return true
