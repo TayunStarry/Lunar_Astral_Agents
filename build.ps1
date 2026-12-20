@@ -145,6 +145,14 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
         Write-Warn "未找到随包 FFmpeg（$ffmpeg）；运行期将回落到 PATH，缺 ffmpeg 时音视频输入不可用"
     }
 
+    # 归档工具 7-Zip（版本管理器静默调用）：部署在引擎目录，不与主程序链接。
+    $sevenZip = Join-Path $ScriptRoot "local_data\engine\7zip\7z.exe"
+    if (Test-Path $sevenZip) {
+        Write-Ok "归档工具 7-Zip: $sevenZip"
+    } else {
+        Write-Warn "未找到随包 7-Zip（$sevenZip）；版本管理器可改用系统 7-Zip 或配置 paths.seven_zip"
+    }
+
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_version_manager" -Name "Lunar VersionManager"
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"
 

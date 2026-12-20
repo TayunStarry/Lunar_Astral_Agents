@@ -75,6 +75,8 @@ type ManagerConfig struct {
 	DownloadRetries     int      `yaml:"download_retries" json:"download_retries"`
 	RelaunchOnExit      bool     `yaml:"relaunch_on_exit" json:"relaunch_on_exit"`
 	RestartArgs         []string `yaml:"restart_args" json:"restart_args"`
+
+	Appearance Appearance `yaml:"appearance" json:"appearance"`
 }
 
 // ReleaseConfig 供事务/进程辅助沿用旧命名。
@@ -248,7 +250,7 @@ type UploadResult struct {
 	Cleanup    *CleanupReport `json:"cleanup,omitempty"`
 }
 
-// Ledger 本地构建账本（.publish/ledger.json）。
+// Ledger 本地构建账本（.update/ledger.json）。
 type Ledger struct {
 	Schema int           `json:"schema"`
 	Builds []BuildResult `json:"builds"`

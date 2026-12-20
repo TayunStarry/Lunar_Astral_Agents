@@ -112,7 +112,7 @@ var kindInfo = map[string]struct{ Slot, Label string }{
 	"align":    {"align", "歌词对齐"},
 	"asr":      {"align", "语音识别"},
 	"separate": {"separate", "人声分离"},
-	"tool":     {"tool", "先验路由 · 人声分离"},
+	"tool":     {"tool", "Priori Routing 先验路由"},
 	"runtime":  {"runtime", "推理引擎"},
 }
 

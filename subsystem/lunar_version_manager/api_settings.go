@@ -57,6 +57,8 @@ func (a *App) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "参数无效: "+err.Error())
 		return
 	}
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
 	if req.Channel != "" {
 		if a.cfg.channelByID(req.Channel) == nil {
 			writeError(w, http.StatusBadRequest, "未知通道")

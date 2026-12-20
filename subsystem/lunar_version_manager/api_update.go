@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func (a *App) releaseList(ctx context.Context, refresh bool) ([]*UpdateRelease, bool, string) {
+func (a *App) releaseList(ctx context.Context) ([]*UpdateRelease, bool, string) {
 	ch := a.cfg.effectiveChannel()
 	releases, err := fetchReleases(ctx, a.cfg, ch)
 	if err == nil {
@@ -35,10 +35,10 @@ func (a *App) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
 	defer cancel()
-	releases, cached, problem := a.releaseList(ctx, req.Refresh)
+	releases, cached, problem := a.releaseList(ctx)
 	ch := a.cfg.effectiveChannel()
 	cur := currentAppVersion(a.root)
-	rows := buildUpdateRows(releases, cur)
+	rows := buildUpdateRows(releases)
 	pkgs := make([]updatePackageDTO, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
@@ -97,13 +97,13 @@ func (a *App) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Hour)
-	releases, _, problem := a.releaseList(ctx, true)
+	releases, _, problem := a.releaseList(ctx)
 	if problem != "" && len(releases) == 0 {
 		cancel()
 		writeError(w, http.StatusBadGateway, problem)
 		return
 	}
-	rows := buildUpdateRows(releases, currentAppVersion(a.root))
+	rows := buildUpdateRows(releases)
 	var target *UpdateRow
 	for i := range rows {
 		row := &rows[i]

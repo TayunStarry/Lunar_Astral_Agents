@@ -10,341 +10,396 @@ schema: 1
 source: ModelScope · HuggingFace 镜像
 homepage: https://www.modelscope.cn/models/
 models:
-  - id: qwen-4
-    name: Qwen4 35B A3B 主力推理
-    vendor: Qwen
-    slot: primary_reasoning
-    slot_label: 主力推理
-    params: 35B（A3B 激活）
-    quant: UD-Q4_K_M
-    license: Apache-2.0
-    recommended: true
-    note: 完整主力模型，下载完成后即可作为当前主力推理配置使用。
-    files:
-      - role: 主模型（分片 1/2）
-        url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-        target: local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-        size: 23664328800
-        sha256: d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433
-      - role: 主模型（分片 2/2）
-        url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
-        target: local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
-        size: 11520258240
-        sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
-      - role: 视觉投影
-        url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/mmproj-BF16.gguf
-        target: local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
-        size: 902822144
-        sha256: db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e
+- id: qwen-4
+  name: Qwen4 35B A3B 主力推理
+  vendor: Qwen
+  slot: primary_reasoning
+  slot_label: 主力推理
+  params: 35B（A3B 激活）
+  quant: UD-Q4_K_M
+  license: Apache-2.0
+  recommended: true
+  note: 完整主力模型，下载完成后即可作为当前主力推理配置使用。
+  files:
+  - role: 主模型（分片 1/2）
+    url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+    target: local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+    size: 23664328800
+    sha256: d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433
+  - role: 主模型（分片 2/2）
+    url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+    target: local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+    size: 11520258240
+    sha256: 419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4
+  - role: 视觉投影
+    url: https://www.modelscope.cn/models/unsloth/Qwen4-35B-A3B-GGUF/resolve/master/mmproj-BF16.gguf
+    target: local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
+    size: 902822144
+    sha256: db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e
 
-  - id: qwen3.5-9b
-    name: Qwen3.5 9B 低配候选
-    vendor: Qwen
-    slot: primary_lite
-    slot_label: 低配候选
-    params: 9B · VLM
-    quant: Q4_K_M
-    license: Apache-2.0
-    recommended: false
-    note: 原生视觉语言模型（含文本与图像理解），适合显存较小的主机作为主力推理的低配候选；下载后可在主程序模型配置中切换。
-    files:
-      - role: 主模型
-        url: https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf
-        target: local_data/models/primary_reasoning/Qwen3.5-9B-Q4_K_M.gguf
-        size: 5680522464
-        sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
-      - role: 视觉投影
-        url: https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-F16.gguf
-        target: local_data/models/primary_reasoning/Qwen3.5-9B-mmproj-F16.gguf
-        size: 918166080
-        sha256: f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f
+- id: qwen3.5-9b
+  name: Qwen3.5 9B 低配候选
+  vendor: Qwen
+  slot: primary_lite
+  slot_label: 低配候选
+  params: 9B · VLM
+  quant: Q4_K_M
+  license: Apache-2.0
+  recommended: false
+  note: 原生视觉语言模型（含文本与图像理解），适合显存较小的主机作为主力推理的低配候选；下载后可在主程序模型配置中切换。
+  files:
+  - role: 主模型
+    url: https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf
+    target: local_data/models/primary_reasoning/Qwen3.5-9B-Q4_K_M.gguf
+    size: 5680522464
+    sha256: 03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8
+  - role: 视觉投影
+    url: https://hf-mirror.com/unsloth/Qwen3.5-9B-GGUF/resolve/main/mmproj-F16.gguf
+    target: local_data/models/primary_reasoning/Qwen3.5-9B-mmproj-F16.gguf
+    size: 918166080
+    sha256: f70dc3509053962b0d0d3ee8a7eacebf5d60aa560cad78254ae8698516ae029f
 
-  - id: qwen3.5-4b
-    name: Qwen3.5 4B 低配候选
-    vendor: Qwen
-    slot: primary_lite
-    slot_label: 低配候选
-    params: 4B · VLM
-    quant: Q4_K_M
-    license: Apache-2.0
-    recommended: false
-    note: 小体积原生视觉语言模型，含文本与图像理解；适合低显存或轻量部署场景，下载后可在主程序模型配置中切换。
-    files:
-      - role: 主模型
-        url: https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
-        target: local_data/models/primary_reasoning/Qwen3.5-4B-Q4_K_M.gguf
-        size: 2740937888
-        sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
-      - role: 视觉投影
-        url: https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/main/mmproj-F16.gguf
-        target: local_data/models/primary_reasoning/Qwen3.5-4B-mmproj-F16.gguf
-        size: 672423616
-        sha256: cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864
+- id: qwen3.5-4b
+  name: Qwen3.5 4B 低配候选
+  vendor: Qwen
+  slot: primary_lite
+  slot_label: 低配候选
+  params: 4B · VLM
+  quant: Q4_K_M
+  license: Apache-2.0
+  recommended: false
+  note: 小体积原生视觉语言模型，含文本与图像理解；适合低显存或轻量部署场景，下载后可在主程序模型配置中切换。
+  files:
+  - role: 主模型
+    url: https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf
+    target: local_data/models/primary_reasoning/Qwen3.5-4B-Q4_K_M.gguf
+    size: 2740937888
+    sha256: 00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4
+  - role: 视觉投影
+    url: https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/main/mmproj-F16.gguf
+    target: local_data/models/primary_reasoning/Qwen3.5-4B-mmproj-F16.gguf
+    size: 672423616
+    sha256: cd88edcf8d031894960bb0c9c5b9b7e1fea6ebee02b9f7ce925a00d12891f864
 
-  - id: qwen3-vl-8b-instruct
-    name: Qwen3-VL 8B 低配候选
-    vendor: Qwen
-    slot: primary_lite
-    slot_label: 低配候选
-    params: 8B · VLM
-    quant: Q4_K_M
-    license: Apache-2.0
-    recommended: false
-    note: 视觉语言模型，可作主力推理的低配候选，同时也是 Qwen-Image 2.1 的文本编码器；文件保存在图像生成目录供两处共用。
-    files:
-      - role: 视觉语言模型
-        url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
-        target: local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
-        size: 5027785568
-        sha256: 108e7ff92b78eefd3db4741885104acba514255c11b617d3c7b197a5f46efe89
-      - role: 视觉投影
-        url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/mmproj-F16.gguf
-        target: local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
-        size: 1159030336
-        sha256: d406d03ebabefdef86a2c86bf0c1b65f9e046f7a81c218f25de4931b46a07fc4
+- id: qwen3-vl-8b-instruct
+  name: Qwen3-VL 8B 低配候选
+  vendor: Qwen
+  slot: primary_lite
+  slot_label: 低配候选
+  params: 8B · VLM
+  quant: Q4_K_M
+  license: Apache-2.0
+  recommended: false
+  note: 视觉语言模型，可作主力推理的低配候选，同时也是 Qwen-Image 2.1 的文本编码器；文件保存在图像生成目录供两处共用。
+  files:
+  - role: 视觉语言模型
+    url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+    target: local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+    size: 5027785568
+    sha256: 108e7ff92b78eefd3db4741885104acba514255c11b617d3c7b197a5f46efe89
+  - role: 视觉投影
+    url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/mmproj-F16.gguf
+    target: local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+    size: 1159030336
+    sha256: d406d03ebabefdef86a2c86bf0c1b65f9e046f7a81c218f25de4931b46a07fc4
 
-  - id: qwen-image-2.1
-    name: Qwen-Image 2.1 图像生成
-    vendor: Qwen
-    slot: image_generation
-    slot_label: 图像生成
-    params: 图像扩散
-    quant: Q4_K_M
-    license: Apache-2.0
-    recommended: true
-    note: 文生图主模型，配套 Qwen3-VL 文本编码、BF16 VAE 与 4x-AnimeSharp 超分。
-    files:
-      - role: 扩散主模型
-        url: https://www.modelscope.cn/models/unsloth/Qwen-Image-2.1-GGUF/resolve/master/qwen-image-2.1-Q4_K_M.gguf
-        target: local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf
-        size: 4199565024
-        sha256: 631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe
-      - role: 文本编码器
-        url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
-        target: local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
-        size: 5027785568
-        sha256: 108e7ff92b78eefd3db4741885104acba514255c11b617d3c7b197a5f46efe89
-      - role: 视觉投影
-        url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/mmproj-F16.gguf
-        target: local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
-        size: 1159030336
-        sha256: d406d03ebabefdef86a2c86bf0c1b65f9e046f7a81c218f25de4931b46a07fc4
-      - role: VAE
-        url: https://www.modelscope.cn/models/alex191/qwen_image_2.1_vae_bf16.safetensors/resolve/master/qwen_image_2.1_vae_bf16.safetensors
-        target: local_data/models/image_generation/qwen_image_2.1_vae_bf16.safetensors
-        size: 675509688
-        sha256: bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9
-      - role: 超分模型
-        url: https://hf-mirror.com/Harvey6969/4x-AnimeSharp/resolve/main/4x-AnimeSharp.pth
-        target: local_data/models/image_generation/4x-AnimeSharp.pth
-        size: 67010245
-        sha256: e7a7de2dafd7331c1992862bbbcd9e9712a9f9f8e6303f0aaa59b4341d359bab
+- id: qwen-image-2.1
+  name: Qwen-Image 2.1 图像生成
+  vendor: Qwen
+  slot: image_generation
+  slot_label: 图像生成
+  params: 图像扩散
+  quant: Q4_K_M
+  license: Apache-2.0
+  recommended: true
+  note: 文生图主模型，配套 Qwen3-VL 文本编码、BF16 VAE 与 4x-AnimeSharp 超分。
+  files:
+  - role: 扩散主模型
+    url: https://www.modelscope.cn/models/unsloth/Qwen-Image-2.1-GGUF/resolve/master/qwen-image-2.1-Q4_K_M.gguf
+    target: local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf
+    size: 4199565024
+    sha256: 631d532e7ca71e8d90a87c71d3699761a812039d22e3370e87498d87754660fe
+  - role: 文本编码器
+    url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+    target: local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+    size: 5027785568
+    sha256: 108e7ff92b78eefd3db4741885104acba514255c11b617d3c7b197a5f46efe89
+  - role: 视觉投影
+    url: https://www.modelscope.cn/models/unsloth/Qwen3-VL-8B-Instruct-GGUF/resolve/master/mmproj-F16.gguf
+    target: local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+    size: 1159030336
+    sha256: d406d03ebabefdef86a2c86bf0c1b65f9e046f7a81c218f25de4931b46a07fc4
+  - role: VAE
+    url: https://www.modelscope.cn/models/alex191/qwen_image_2.1_vae_bf16.safetensors/resolve/master/qwen_image_2.1_vae_bf16.safetensors
+    target: local_data/models/image_generation/qwen_image_2.1_vae_bf16.safetensors
+    size: 675509688
+    sha256: bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9
+  - role: 超分模型
+    url: https://hf-mirror.com/Harvey6969/4x-AnimeSharp/resolve/main/4x-AnimeSharp.pth
+    target: local_data/models/image_generation/4x-AnimeSharp.pth
+    size: 67010245
+    sha256: e7a7de2dafd7331c1992862bbbcd9e9712a9f9f8e6303f0aaa59b4341d359bab
 
-  - id: qwen-tts-3
-    name: Qwen3 TTS 0.6B 声音克隆
-    vendor: Qwen
-    slot: speech
-    slot_label: 语音合成
-    params: 0.6B
-    quant: Q8_0
-    license: Apache-2.0
-    recommended: true
-    note: 默认语音克隆引擎；下载后与配套分词器一起放入「语音合成」目录。
-    files:
-      - role: 主模型
-        url: https://hf-mirror.com/Jahaz/Qwen3-tts-0.6b-gguf-for-koboldcpp/resolve/main/Qwen3-tts-0.6b-q8_0..gguf
-        target: local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
-        size: 986328160
-        sha256: ba8ef3c4baf106f5b4ff001977c4af8a27602934155d77907ea48a0275fd11d7
-      - role: 配套分词器
-        url: https://www.modelscope.cn/models/qwqpotato/qwen3-tts-gguf/resolve/master/qwen3-tts-tokenizer-f16.gguf
-        target: local_data/models/speech_generation/qwen3-tts-tokenizer-f16.gguf
-        size: 341157120
-        sha256: d1ad9660bd99343f4851d5a4b17e31f65648feb3559f6ea062ae6575e5cd9d90
+- id: qwen-tts-3
+  name: Qwen3 TTS 0.6B 声音克隆
+  vendor: Qwen
+  slot: speech
+  slot_label: 语音合成
+  params: 0.6B
+  quant: Q8_0
+  license: Apache-2.0
+  recommended: true
+  note: 默认语音克隆引擎；下载后与配套分词器一起放入「语音合成」目录。
+  files:
+  - role: 主模型
+    url: https://hf-mirror.com/Jahaz/Qwen3-tts-0.6b-gguf-for-koboldcpp/resolve/main/Qwen3-tts-0.6b-q8_0..gguf
+    target: local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
+    size: 986328160
+    sha256: ba8ef3c4baf106f5b4ff001977c4af8a27602934155d77907ea48a0275fd11d7
+  - role: 配套分词器
+    url: https://www.modelscope.cn/models/qwqpotato/qwen3-tts-gguf/resolve/master/qwen3-tts-tokenizer-f16.gguf
+    target: local_data/models/speech_generation/qwen3-tts-tokenizer-f16.gguf
+    size: 341157120
+    sha256: d1ad9660bd99343f4851d5a4b17e31f65648feb3559f6ea062ae6575e5cd9d90
 
-  - id: qwen-tts-voicedesign-3
-    name: Qwen3 TTS 1.7B 音色设计
-    vendor: Qwen
-    slot: speech
-    slot_label: 语音合成
-    params: 1.7B
-    quant: Q4_K_M
-    license: Apache-2.0
-    recommended: false
-    note: 用文字描述声音气质来设计音色；下载时按本地配置文件名保存为 Q4 量化版本。
-    files:
-      - role: 主模型（兼容本地 Q4_K）
-        url: https://hf-mirror.com/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
-        target: local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
-        size: 1182630816
-        sha256: 7605ed0cc5e72059f27468c27f70c070e05d1cc0c7b1c76bfb9cba717a59eee3
-        alt_sizes: [1083958080]
-      - role: 配套分词器
-        url: https://www.modelscope.cn/models/qwqpotato/qwen3-tts-gguf/resolve/master/qwen3-tts-tokenizer-f16.gguf
-        target: local_data/models/speech_generation/qwen3-tts-tokenizer-f16.gguf
-        size: 341157120
-        sha256: d1ad9660bd99343f4851d5a4b17e31f65648feb3559f6ea062ae6575e5cd9d90
+- id: qwen-tts-voicedesign-3
+  name: Qwen3 TTS 1.7B 音色设计
+  vendor: Qwen
+  slot: speech
+  slot_label: 语音合成
+  params: 1.7B
+  quant: Q4_K_M
+  license: Apache-2.0
+  recommended: false
+  note: 用文字描述声音气质来设计音色；下载时按本地配置文件名保存为 Q4 量化版本。
+  files:
+  - role: 主模型（兼容本地 Q4_K）
+    url: https://hf-mirror.com/Serveurperso/Qwen3-TTS-GGUF/resolve/main/qwen-talker-1.7b-voicedesign-Q4_K_M.gguf
+    target: local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
+    size: 1182630816
+    sha256: 7605ed0cc5e72059f27468c27f70c070e05d1cc0c7b1c76bfb9cba717a59eee3
+    alt_sizes: [ 1083958080 ]
+  - role: 配套分词器
+    url: https://www.modelscope.cn/models/qwqpotato/qwen3-tts-gguf/resolve/master/qwen3-tts-tokenizer-f16.gguf
+    target: local_data/models/speech_generation/qwen3-tts-tokenizer-f16.gguf
+    size: 341157120
+    sha256: d1ad9660bd99343f4851d5a4b17e31f65648feb3559f6ea062ae6575e5cd9d90
 
-  - id: omnivoice-base
-    name: OmniVoice Base 备用语音
-    vendor: OmniVoice
-    slot: speech
-    slot_label: 语音合成
-    params: Base
-    quant: Q8_0
-    license: Apache-2.0
-    recommended: false
-    note: 备用语音合成引擎，配套 F32 音频编码器，权重与编码器版本必须保持一致。
-    files:
-      - role: 主模型
-        url: https://hf-mirror.com/Serveurperso/OmniVoice-GGUF/resolve/main/omnivoice-base-Q8_0.gguf
-        target: local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
-        size: 656395008
-        sha256: 2882d887921798aea13d45236556bdf8012842ab6f8cd2690943eead6289f298
-      - role: 音频编码器
-        url: https://hf-mirror.com/Serveurperso/OmniVoice-GGUF/resolve/main/omnivoice-tokenizer-F32.gguf
-        target: local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
-        size: 734300704
-        sha256: 83820c6316da023076af7c1d06de5e38dcd09ae9f42203675bf8b3bd9a58e330
+- id: omnivoice-base
+  name: OmniVoice Base 备用语音
+  vendor: OmniVoice
+  slot: speech
+  slot_label: 语音合成
+  params: Base
+  quant: Q8_0
+  license: Apache-2.0
+  recommended: false
+  note: 备用语音合成引擎，配套 F32 音频编码器，权重与编码器版本必须保持一致。
+  files:
+  - role: 主模型
+    url: https://hf-mirror.com/Serveurperso/OmniVoice-GGUF/resolve/main/omnivoice-base-Q8_0.gguf
+    target: local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
+    size: 656395008
+    sha256: 2882d887921798aea13d45236556bdf8012842ab6f8cd2690943eead6289f298
+  - role: 音频编码器
+    url: https://hf-mirror.com/Serveurperso/OmniVoice-GGUF/resolve/main/omnivoice-tokenizer-F32.gguf
+    target: local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
+    size: 734300704
+    sha256: 83820c6316da023076af7c1d06de5e38dcd09ae9f42203675bf8b3bd9a58e330
 
-  - id: minimax-music-3
-    name: MiniMax Music 3 音乐生成
-    vendor: MiniMax
-    slot: music
-    slot_label: 音乐生成
-    params: 8B 主干 + DiT
-    quant: 混合量化
-    license: MiniMax Community License
-    recommended: false
-    note: 五件 GGUF 缺一不可：主干 LM、RVQ 深度解码、条件编码、扩散主干与声码器。
-    files:
-      - role: 主干语言模型
-        url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-language_model-Q5_K_M.gguf
-        target: local_data/models/minimax_music3/MiniMax-Music3-language_model-Q5_K_M.gguf
-        size: 6277696800
-        sha256: 6e34cc2be16c7f832198ca07837d026d8adc1f5b7914b76a95b9b4f7e5acd902
-      - role: RVQ 深度解码
-        url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
-        target: local_data/models/minimax_music3/MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
-        size: 686513600
-        sha256: 7da73a953747f3f40857ba266a53eeb5487adbe473d4e7a53c99d5eaf9e5c3d5
-      - role: 条件编码器
-        url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-condition_encoder-F32.gguf
-        target: local_data/models/minimax_music3/MiniMax-Music3-condition_encoder-F32.gguf
-        size: 100672192
-        sha256: ebb69ec6e6d730b4dcc48ba1b51da4f201514cbaaa7cae0c8d6259d3b178efb0
-      - role: 扩散主干
-        url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-transformer-Q4_K_M.gguf
-        target: local_data/models/minimax_music3/MiniMax-Music3-transformer-Q4_K_M.gguf
-        size: 1389592032
-        sha256: 4afc48e737c28788b4679f0303ed4d00f13c1f23cf9cc7ff408a2d8266ac6ba8
-      - role: 声码器
-        url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-vocoder-F32.gguf
-        target: local_data/models/minimax_music3/MiniMax-Music3-vocoder-F32.gguf
-        size: 306102784
-        sha256: 4eaa451e54fa755cfe7b0fd15b0bfe64458db35b822e1d250488d0a2a363507d
+- id: minimax-music-3
+  name: MiniMax Music 3 音乐生成
+  vendor: MiniMax
+  slot: music
+  slot_label: 音乐生成
+  params: 8B 主干 + DiT
+  quant: 混合量化
+  license: MiniMax Community License
+  recommended: false
+  note: 五件 GGUF 缺一不可：主干 LM、RVQ 深度解码、条件编码、扩散主干与声码器。
+  files:
+  - role: 主干语言模型
+    url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-language_model-Q5_K_M.gguf
+    target: local_data/models/minimax_music3/MiniMax-Music3-language_model-Q5_K_M.gguf
+    size: 6277696800
+    sha256: 6e34cc2be16c7f832198ca07837d026d8adc1f5b7914b76a95b9b4f7e5acd902
+  - role: RVQ 深度解码
+    url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
+    target: local_data/models/minimax_music3/MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
+    size: 686513600
+    sha256: 7da73a953747f3f40857ba266a53eeb5487adbe473d4e7a53c99d5eaf9e5c3d5
+  - role: 条件编码器
+    url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-condition_encoder-F32.gguf
+    target: local_data/models/minimax_music3/MiniMax-Music3-condition_encoder-F32.gguf
+    size: 100672192
+    sha256: ebb69ec6e6d730b4dcc48ba1b51da4f201514cbaaa7cae0c8d6259d3b178efb0
+  - role: 扩散主干
+    url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-transformer-Q4_K_M.gguf
+    target: local_data/models/minimax_music3/MiniMax-Music3-transformer-Q4_K_M.gguf
+    size: 1389592032
+    sha256: 4afc48e737c28788b4679f0303ed4d00f13c1f23cf9cc7ff408a2d8266ac6ba8
+  - role: 声码器
+    url: https://hf-mirror.com/Serveurperso/MiniMax-Music3-GGUF/resolve/main/MiniMax-Music3-vocoder-F32.gguf
+    target: local_data/models/minimax_music3/MiniMax-Music3-vocoder-F32.gguf
+    size: 306102784
+    sha256: 4eaa451e54fa755cfe7b0fd15b0bfe64458db35b822e1d250488d0a2a363507d
 
-  - id: qwen-aligner-3-0.6b
-    name: Qwen3 Forced Aligner 0.6B 歌词对齐
-    vendor: Qwen
-    slot: align
-    slot_label: 歌词对齐
-    params: 0.6B
-    quant: Q8_0
-    license: Apache-2.0
-    recommended: false
-    note: 把歌词文本对齐到音频时间轴，供音乐与翻唱场景使用。
-    files:
-      - role: 主模型
-        url: https://hf-mirror.com/OpenVoiceOS-Model-Exports/qwen3-forced-aligner-0.6b-q8-0/resolve/main/qwen3-forced-aligner-0.6b-q8_0.gguf
-        target: local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
-        size: 994404608
-        sha256: 5de69a8cfc49c95a6520f50f2f15cfce9af35bc4723a10c56fc64e51dc966b3a
-  - id: priori-routing-tool
-    name: Priori-Routing 1 · 0.8B 先验路由
-    vendor: TayunStarry
-    slot: tool
-    slot_label: 先验路由 · 人声分离
-    params: 0.8B · 十分区单文件
-    quant: GGUF
-    license: 随模型仓库声明
-    recommended: true
-    note: 单文件十分区模型，统一承接文本/视觉嵌入、ASR、搜索路由与人声分离（vocal_separate / spleeter）；由 ModelScope 官方仓库提供，落盘到 local_data/models/priori_routing_tool/。
-    files:
-      - role: 十分区工具模型
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Priori-Routing-1-0.8b-tool.gguf
-        target: local_data/models/priori_routing_tool/Priori-Routing-1-0.8b-tool.gguf
-        size: 1136645184
-        sha256: 2df1f176394ce7a1f8d6ebe264fc24b733105685697eb98c340fa887f50ed72e
+- id: qwen-aligner-3-0.6b
+  name: Qwen3 Forced Aligner 0.6B 歌词对齐
+  vendor: Qwen
+  slot: align
+  slot_label: 歌词对齐
+  params: 0.6B
+  quant: Q8_0
+  license: Apache-2.0
+  recommended: false
+  note: 把歌词文本对齐到音频时间轴，供音乐与翻唱场景使用。
+  files:
+  - role: 主模型
+    url: https://hf-mirror.com/OpenVoiceOS-Model-Exports/qwen3-forced-aligner-0.6b-q8-0/resolve/main/qwen3-forced-aligner-0.6b-q8_0.gguf
+    target: local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
+    size: 994404608
+    sha256: 5de69a8cfc49c95a6520f50f2f15cfce9af35bc4723a10c56fc64e51dc966b3a
+- id: priori-routing-tool
+  name: Priori-Routing 2 · 0.8B 先验路由
+  vendor: TayunStarry
+  slot: tool
+  slot_label: Priori Routing 先验路由
+  params: 0.8B · PR08v2 九模块单文件
+  quant: GGUF
+  license: 随模型仓库声明
+  recommended: true
+  note: PR08v2 单文件工具模型，统一承接文本/视觉嵌入、多语言 ASR、长文有损摘要与人声分离；落盘到 local_data/models/priori_routing_tool/。
+  files:
+  - role: PR08v2 单文件工具模型
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Priori-Routing-2-0.8b-tool.gguf
+    target: local_data/models/priori_routing_tool/Priori-Routing-2-0.8b-tool.gguf
+    size: 1092602688
+    sha256: 6c7889d325231fc9a8f65a226e8a9fe94e23adec78e5400c15ed88d9f4ce6ecc
 
-  - id: selenode-engine
-    name: Selenode 推理引擎运行库
-    vendor: Selenode
-    slot: runtime
-    slot_label: 推理引擎
-    params: 12 个运行库 DLL
-    quant: —
-    license: 随仓库许可证
-    recommended: true
-    note: Gitee 不再分发引擎 DLL；版本管理器、首次安装与在线更新会从 ModelScope 补齐或校验这些文件到 local_data/engine/。CUDA 运行库不在此仓库，随完整包本地分发。
-    files:
-      - role: 推理主库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_runtime.dll
-        target: local_data/engine/selenode_runtime.dll
-        size: 210868224
-        sha256: 4ee3e027e5bb74bfb47eb14f98ce682979fd3492d9d91c57668e5b24ec72b7de
-      - role: 内核入口
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel.dll
-        target: local_data/engine/selenode_kernel.dll
-        size: 62976
-        sha256: ea9cc0d38203bb47591fdd4cbef5dc63d934a649212a4bc32d761cb826f271e2
-      - role: 内核基础库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_base.dll
-        target: local_data/engine/selenode_kernel_base.dll
-        size: 730624
-        sha256: c76d60d232be31c87fa75d1ae3675dfe612e87268be701ad097b257ede4d9b90
-      - role: CPU 后端
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_cpu.dll
-        target: local_data/engine/selenode_kernel_cpu.dll
-        size: 1133568
-        sha256: 90345e9525a38e2abbe91dfb8cc31962035cc81d2218f97364c1ac09c8ffbc04
-      - role: CUDA 后端
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_cuda.dll
-        target: local_data/engine/selenode_kernel_cuda.dll
-        size: 202049536
-        sha256: 889b267c37e7b1502e53461b155b6ac46bf615a6ec90fc2d7dee05b187990917
-      - role: NVIDIA JIT 链接库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/nvJitLink_130_0.dll
-        target: local_data/engine/nvJitLink_130_0.dll
-        size: 88481904
-        sha256: c3c917c197bca99c4381755fe7d2dc1153a5431dab081a1975fa55a3d25eba45
-      - role: MSVC 运行库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140.dll
-        target: local_data/engine/msvcp140.dll
-        size: 642720
-        sha256: 639342ea9a67c0009122238ce070a8257e2e04d367d627509fec29f8442afb42
-      - role: MSVC 原子等待
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140_atomic_wait.dll
-        target: local_data/engine/msvcp140_atomic_wait.dll
-        size: 57936
-        sha256: d759dd381bdbd6142372de4cb57acc382e1b80c106b7414a408816564ee1eb6a
-      - role: MSVC 编码转换
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140_codecvt_ids.dll
-        target: local_data/engine/msvcp140_codecvt_ids.dll
-        size: 31312
-        sha256: f781e1e0133c397c3a2c73fd4dbcdb442378ba20fced56a2f7db5822436ddd2a
-      - role: VC++ 运行库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcruntime140.dll
-        target: local_data/engine/vcruntime140.dll
-        size: 178848
-        sha256: 19c293ac482fdb882cd29d2b0e6d807419efdcada04068f03e5723670895e17d
-      - role: VC++ 运行库扩展
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcruntime140_1.dll
-        target: local_data/engine/vcruntime140_1.dll
-        size: 50256
-        sha256: a253a12e4a8e9e23ebfe0ced829f7751e4f42c60066986bf20515ced8dcc68cd
-      - role: OpenMP 运行库
-        url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcomp140.dll
-        target: local_data/engine/vcomp140.dll
-        size: 213072
-        sha256: f96f3a14d88d8846f31f3ab38a490304ce7d6e4f70fae4304c63e59c7aea2d30
+- id: selenode-engine
+  name: Selenode 推理引擎运行库
+  vendor: Selenode
+  slot: runtime
+  slot_label: 推理引擎
+  params: 12 个运行库 DLL · FFmpeg · 7-Zip
+  quant: —
+  license: 随仓库许可证
+  recommended: true
+  note: Gitee 不再分发引擎运行组件；版本管理器、首次安装与在线更新会从 ModelScope 补齐或校验推理运行库 DLL、FFmpeg 与 7-Zip 运行文件到 local_data/engine/。CUDA 运行库不在此仓库，随完整包本地分发。
+  files:
+  - role: 推理主库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_runtime.dll
+    target: local_data/engine/selenode_runtime.dll
+    size: 211330048
+    sha256: b366f7071a72fefae3e14a6fbe39f71f2625ea3fcdc3edb5c964ef9008ae261b
+  - role: 内核入口
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel.dll
+    target: local_data/engine/selenode_kernel.dll
+    size: 62976
+    sha256: e4bab99f66044ee3de3a7d2d713527f7ab94738a6d0af79b9b5482b1c366e056
+  - role: 内核基础库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_base.dll
+    target: local_data/engine/selenode_kernel_base.dll
+    size: 730624
+    sha256: ca49afb0f28480244195f096c27f3ca8dec806d3af7d941f9b07f93914641202
+  - role: CPU 后端
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_cpu.dll
+    target: local_data/engine/selenode_kernel_cpu.dll
+    size: 1133568
+    sha256: bd40d31a6a95c8b3324414d6c303ed719912c0b039c8d48562ac6fb411e079dc
+  - role: CUDA 后端
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel_cuda.dll
+    target: local_data/engine/selenode_kernel_cuda.dll
+    size: 202048000
+    sha256: 8a27496e8c35b28799f96e6bc0b762058ed10ad094924d3e5817d20222f78ee4
+  - role: NVIDIA JIT 链接库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/nvJitLink_130_0.dll
+    target: local_data/engine/nvJitLink_130_0.dll
+    size: 88481904
+    sha256: c3c917c197bca99c4381755fe7d2dc1153a5431dab081a1975fa55a3d25eba45
+  - role: MSVC 运行库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140.dll
+    target: local_data/engine/msvcp140.dll
+    size: 642720
+    sha256: 639342ea9a67c0009122238ce070a8257e2e04d367d627509fec29f8442afb42
+  - role: MSVC 原子等待
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140_atomic_wait.dll
+    target: local_data/engine/msvcp140_atomic_wait.dll
+    size: 57936
+    sha256: d759dd381bdbd6142372de4cb57acc382e1b80c106b7414a408816564ee1eb6a
+  - role: MSVC 编码转换
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/msvcp140_codecvt_ids.dll
+    target: local_data/engine/msvcp140_codecvt_ids.dll
+    size: 31312
+    sha256: f781e1e0133c397c3a2c73fd4dbcdb442378ba20fced56a2f7db5822436ddd2a
+  - role: VC++ 运行库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcruntime140.dll
+    target: local_data/engine/vcruntime140.dll
+    size: 178848
+    sha256: 19c293ac482fdb882cd29d2b0e6d807419efdcada04068f03e5723670895e17d
+  - role: VC++ 运行库扩展
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcruntime140_1.dll
+    target: local_data/engine/vcruntime140_1.dll
+    size: 50256
+    sha256: a253a12e4a8e9e23ebfe0ced829f7751e4f42c60066986bf20515ced8dcc68cd
+  - role: OpenMP 运行库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/vcomp140.dll
+    target: local_data/engine/vcomp140.dll
+    size: 213072
+    sha256: f96f3a14d88d8846f31f3ab38a490304ce7d6e4f70fae4304c63e59c7aea2d30
+  - role: 媒体后端
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/ffmpeg.exe
+    target: local_data/engine/ffmpeg/ffmpeg.exe
+    size: 10638862
+    sha256: ba1faf9c2205a9c7f8c95c842b3f577c6dd1c6571d3554d7a2b7054f28ca6059
+  - role: 媒体探测
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/ffprobe.exe
+    target: local_data/engine/ffmpeg/ffprobe.exe
+    size: 10435598
+    sha256: 6f35769e1efd04f1d514a1c382712f8b4d7fd72b479ca489cd749e90414d4ff2
+  - role: FFmpeg LGPL 2.1 许可证
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/COPYING.LGPLv2.1
+    target: local_data/engine/ffmpeg/COPYING.LGPLv2.1
+    size: 26517
+    sha256: 246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30
+  - role: FFmpeg LGPL 3 许可证
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/COPYING.LGPLv3
+    target: local_data/engine/ffmpeg/COPYING.LGPLv3
+    size: 7651
+    sha256: da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768
+  - role: 许可证与构建说明
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/LICENSE.md
+    target: local_data/engine/ffmpeg/LICENSE.md
+    size: 4346
+    sha256: 2e1d16c72fd74e12063776371da757322f8b77589386532f4fd8634bde7de1af
+  - role: 源码获取说明
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/ffmpeg/SOURCE.txt
+    target: local_data/engine/ffmpeg/SOURCE.txt
+    size: 682
+    sha256: 949927ce4ea5ce839079df74d02cb9fc4e98973c387d6269089d13c8f748a3a7
+  - role: 7-Zip 归档程序
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/7zip/7z.exe
+    target: local_data/engine/7zip/7z.exe
+    size: 575488
+    sha256: 4cd7d776c686427226a151789d2d61f0b2ed2c392148cc4e69c0238362fafecf
+  - role: 7-Zip 归档库
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/7zip/7z.dll
+    target: local_data/engine/7zip/7z.dll
+    size: 1906176
+    sha256: 5bd20fb38499d95c39594f41d4781b6181b3304b7f1f4d06b0182f514e7eaa74
+  - role: 7-Zip 更新历史
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/7zip/History.txt
+    target: local_data/engine/7zip/History.txt
+    size: 9290
+    sha256: 7dd253c25d24279140479cb42b7885bfbfc967d05be1d3cb3af469131b22ed55
+  - role: 7-Zip 许可证
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/7zip/License.txt
+    target: local_data/engine/7zip/License.txt
+    size: 6031
+    sha256: 3a184aa13dc8ad30734e28ff901b478ccbcb5b41be52427a5e7609c8fd9e5ddb
+  - role: 7-Zip 说明
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/7zip/readme.txt
+    target: local_data/engine/7zip/readme.txt
+    size: 1714
+    sha256: 6c66bc773a93ff70ff0d4e88236681fa8733e752012aef0581b62febed0866dc

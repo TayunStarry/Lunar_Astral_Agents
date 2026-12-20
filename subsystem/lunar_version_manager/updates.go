@@ -8,7 +8,7 @@ import (
 )
 
 // buildUpdateRows 把发布索引展开成包级列表（新版本在前，包级按安装优先顺序）。
-func buildUpdateRows(releases []*UpdateRelease, current string) []UpdateRow {
+func buildUpdateRows(releases []*UpdateRelease) []UpdateRow {
 	var rows []UpdateRow
 	for _, rel := range releases {
 		if !rel.Valid || rel.Index == nil {

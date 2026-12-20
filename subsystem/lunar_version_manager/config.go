@@ -14,8 +14,9 @@ import (
 // 令牌只存在于本文件（0600）与环境变量，不进入任何包、不进入界面回显。
 const defaultManagerYAML = `# 星月智能 · 版本管理器配置
 # 负责版本更新（下载 / 校验 / 安装 / 回滚）与打包发布（分包 / 差分 / 上传）。
-# Gitee 只发布可执行文件（exe / apk）及包描述文件；推理引擎 DLL 与先验路由模型统一由 ModelScope 提供：
+# Gitee 只发布可执行文件（exe / apk）及包描述文件；推理引擎 DLL 与先验路由模型统一由 ModelScope 分发：
 # https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool
+# 模型文件名为 Priori-Routing-2-0.8b-tool.gguf（PR08v2）。
 # 本文件含发布令牌，已被 .gitignore 排除，禁止提交、禁止随包分发。
 schema: 3
 channel: stable
@@ -43,7 +44,7 @@ paths:
   models_dir: local_data/models
   docs_dir: local_data/references
   extensions_dir: local_data/package
-  output_dir: .publish/packages
+  output_dir: .update/packages
   seven_zip: null
 
 channels:
@@ -78,6 +79,12 @@ download_timeout_seconds: 1800
 download_retries: 3
 relaunch_on_exit: true
 restart_args: []
+
+# 界面外观偏好：主题 system / light / dark，背景 preset:<id> / custom:<file> / none
+appearance:
+  theme: system
+  background: preset:tree-water
+  onboarding_done: false
 `
 
 func managerConfigPath(root string) string {
@@ -95,6 +102,7 @@ func loadManagerConfig(root string) (*ManagerConfig, error) {
 		return nil, fmt.Errorf("解析 %s 失败: %w", path, err)
 	}
 	applyConfigDefaults(&cfg)
+	cfg.Appearance = normalizeAppearance(root, cfg.Appearance)
 	return &cfg, nil
 }
 
@@ -161,7 +169,7 @@ func applyConfigDefaults(cfg *ManagerConfig) {
 		cfg.Paths.ExtensionsDir = "local_data/package"
 	}
 	if cfg.Paths.OutputDir == "" {
-		cfg.Paths.OutputDir = ".publish/packages"
+		cfg.Paths.OutputDir = ".update/packages"
 	}
 	if cfg.Storage.VolumeMB <= 0 || cfg.Storage.VolumeMB > 95 {
 		cfg.Storage.VolumeMB = 95
@@ -186,6 +194,12 @@ func applyConfigDefaults(cfg *ManagerConfig) {
 	}
 	if cfg.DownloadRetries <= 0 {
 		cfg.DownloadRetries = 3
+	}
+	if cfg.Appearance.Theme == "" {
+		cfg.Appearance.Theme = "system"
+	}
+	if cfg.Appearance.Background == "" {
+		cfg.Appearance.Background = defaultBackground
 	}
 }
 

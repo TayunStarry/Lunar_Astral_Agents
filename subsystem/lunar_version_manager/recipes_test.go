@@ -26,7 +26,7 @@ func testConfig() *ManagerConfig {
 			Manager:   "Lunar_VersionManager.exe",
 			EngineDir: "local_data/engine", ModelsDir: "local_data/models",
 			DocsDir: "local_data/references", ExtensionsDir: "local_data/package",
-			OutputDir: ".publish/packages",
+			OutputDir: ".update/packages",
 		},
 		ProgramFiles:    []string{"Lunar_Harness.exe"},
 		Online:          OnlineConfig{LocalOnlyKinds: []string{"full"}, LocalOnlyOverMB: 300},
@@ -41,19 +41,24 @@ func seedRoot(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	files := map[string]string{
-		"Lunar_Harness.exe":                      "harness-exe",
-		"Lunar_Android.apk":                      "apk",
-		"Lunar_VersionManager.exe":               "manager",
-		"local_data/engine/selenode_runtime.dll": "dll-v1",
-		"local_data/engine/ffmpeg.exe":           "ffmpeg",
-		"local_data/engine/readme.txt":           "not included by engine filter",
-		"local_data/engine/cublas64_13.dll":      "cuda",
-		"local_data/models/qwen.gguf":            "gguf-model",
-		"local_data/references/guide.md":         "doc",
-		"local_data/config/version_manager.yaml": "token: secret",
-		"local_data/package/archive/7z.exe":      "7z",
-		"local_data/package/ext.md":              "ext",
-		"LICENSE":                                "license",
+		"Lunar_Harness.exe":                            "harness-exe",
+		"Lunar_Android.apk":                            "apk",
+		"Lunar_VersionManager.exe":                     "manager",
+		"local_data/engine/selenode_runtime.dll":       "dll-v1",
+		"local_data/engine/ffmpeg/ffmpeg.exe":          "ffmpeg",
+		"local_data/engine/ffmpeg/ffprobe.exe":         "ffprobe",
+		"local_data/engine/7zip/7z.exe":                "7z",
+		"local_data/engine/7zip/7z.dll":                "7z-dll",
+		"local_data/engine/7zip/License.txt":           "7z-license",
+		"local_data/engine/7zip/readme.txt":            "7z-readme",
+		"local_data/engine/readme.txt":                 "not included by engine filter",
+		"local_data/engine/cublas64_13.dll":            "cuda",
+		"local_data/models/qwen.gguf":                  "gguf-model",
+		"local_data/references/guide.md":               "doc",
+		"local_data/config/version_manager.yaml":       "token: secret",
+		"local_data/package/archive/lunar.export.ltpx": "exported-package",
+		"local_data/package/ext.md":                    "ext",
+		"LICENSE":                                      "license",
 	}
 	for rel, content := range files {
 		writeTestFile(t, root, rel, content)
@@ -66,9 +71,10 @@ func TestHardExcluded(t *testing.T) {
 		"local_data/config/version_manager.yaml",
 		"local_data/logs/manager/x.log",
 		".update/state.json",
-		".publish/ledger.json",
+		".update/ledger.json",
+		"environment/training/models/base",
 		".git/config",
-		"local_data/package/archive/7z.exe",
+		"local_data/package/archive/lunar.export.ltpx",
 		"local_data/models/qwen.gguf",
 		"somewhere/weights.gguf",
 		"local_data/models/vision.safetensors",
@@ -84,6 +90,7 @@ func TestHardExcluded(t *testing.T) {
 	for _, rel := range []string{
 		"Lunar_Harness.exe",
 		"local_data/engine/selenode_runtime.dll",
+		"local_data/engine/7zip/7z.exe",
 		"docs/a.md",
 	} {
 		if isHardExcludedRel(rel) {
@@ -117,7 +124,8 @@ func TestUpdatePresetRecipe(t *testing.T) {
 	for _, excluded := range []string{
 		"LICENSE",
 		"local_data/engine/selenode_runtime.dll",
-		"local_data/engine/ffmpeg.exe",
+		"local_data/engine/ffmpeg/ffmpeg.exe",
+		"local_data/engine/7zip/7z.exe",
 		"local_data/engine/cublas64_13.dll",
 		"local_data/engine/readme.txt",
 		"local_data/models/qwen.gguf",
@@ -147,16 +155,29 @@ func TestFullPresetAndExecutableLayer(t *testing.T) {
 	seen := map[string]bool{}
 	for _, e := range entries {
 		seen[e.Path] = true
-		if e.Path == "local_data/engine/readme.txt" {
-			t.Errorf("引擎过滤应排除 readme.txt")
+		if e.Path == "local_data/engine/readme.txt" || e.Path == "local_data/engine/7zip/readme.txt" {
+			t.Errorf("引擎过滤应排除 readme.txt: %s", e.Path)
 		}
 	}
-	for _, p := range []string{"local_data/engine/cublas64_13.dll", "local_data/package/ext.md"} {
+	for _, p := range []string{
+		"local_data/engine/cublas64_13.dll",
+		"local_data/engine/ffmpeg/ffmpeg.exe",
+		"local_data/engine/ffmpeg/ffprobe.exe",
+		"local_data/engine/7zip/7z.exe",
+		"local_data/engine/7zip/7z.dll",
+		"local_data/engine/7zip/License.txt",
+		"local_data/package/ext.md",
+	} {
 		if !seen[p] {
 			t.Errorf("full 预设应包含 %s", p)
 		}
 	}
-	for _, p := range []string{"LICENSE", "local_data/models/qwen.gguf", "local_data/config/version_manager.yaml"} {
+	for _, p := range []string{
+		"LICENSE",
+		"local_data/models/qwen.gguf",
+		"local_data/config/version_manager.yaml",
+		"local_data/package/archive/lunar.export.ltpx",
+	} {
 		if seen[p] {
 			t.Errorf("full 预设绝不能包含 %s", p)
 		}
@@ -202,10 +223,11 @@ func TestCustomComposition(t *testing.T) {
 	for _, e := range entries {
 		got[e.Path] = e.Group
 	}
-	if len(got) != 3 {
-		t.Fatalf("自定义组合应恰有 3 个文件，实际 %v", got)
+	if len(got) != 4 {
+		t.Fatalf("自定义组合应恰有 4 个文件，实际 %v", got)
 	}
 	if got["local_data/engine/selenode_runtime.dll"] != "engine" ||
+		got["local_data/engine/7zip/7z.dll"] != "engine" ||
 		got["local_data/references/guide.md"] != "docs" ||
 		got["Lunar_Harness.exe"] != "exe" {
 		t.Fatalf("分组不符: %v", got)

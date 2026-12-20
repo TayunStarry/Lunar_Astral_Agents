@@ -127,8 +127,9 @@ var groupOrder = []string{"exe", "manager", "apk", "engine", "docs", "extensions
 
 func engineInclude() []string {
 	return []string{
-		"*.dll", "ffmpeg.exe", "ffprobe.exe",
-		"copying.lgplv2.1", "copying.lgplv3", "license.md", "source.txt",
+		"*.dll", "ffmpeg.exe", "ffprobe.exe", "7z.exe",
+		"copying.lgplv2.1", "copying.lgplv3", "license.md", "license.txt",
+		"history.txt", "source.txt",
 	}
 }
 
@@ -271,7 +272,7 @@ func isHardExcludedRel(rel string) bool {
 	}
 	lower := strings.ToLower(strings.TrimPrefix(rel, "./"))
 	prefixes := []string{
-		"local_data/config/", "local_data/logs/", ".update/", ".publish/",
+		"local_data/config/", "local_data/logs/", ".update/", "environment/",
 		".backup/", ".git/", "local_data/package/archive/",
 	}
 	for _, p := range prefixes {
@@ -286,7 +287,7 @@ func isHardExcludedRel(rel string) bool {
 	}
 	switch base {
 	case "version.json", "release.yaml",
-		"version_manager.yaml", "version_manager_ui.json", "lunar_update_applier.exe":
+		"version_manager.yaml", "lunar_update_applier.exe":
 		return true
 	}
 	return false
@@ -429,7 +430,7 @@ func scopeOfEntries(entries []FileEntry) []string {
 }
 
 // needsRestart 包内若含 exe/dll（或主程序/引擎分组）则安装后需要重启主程序。
-func needsRestart(entries []FileEntry, kind string) bool {
+func needsRestart(entries []FileEntry) bool {
 	for _, e := range entries {
 		ext := strings.ToLower(filepath.Ext(e.Path))
 		if ext == ".exe" || ext == ".dll" {

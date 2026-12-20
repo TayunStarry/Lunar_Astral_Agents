@@ -256,7 +256,7 @@ func packPackage(root string, cfg *ManagerConfig, kind, version, baseVersion str
 		Recipe:      recipe,
 		Runtime:     defaultRuntimeRef(),
 		Install: InstallInfo{
-			Restart:            needsRestart(entries, kind),
+			Restart:            needsRestart(entries),
 			RequiresAppVersion: baseVersion,
 			RequiresRuntime:    kind != "full",
 		},

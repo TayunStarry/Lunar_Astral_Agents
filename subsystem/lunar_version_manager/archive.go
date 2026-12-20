@@ -20,7 +20,7 @@ func findSevenZip(root, configured string) (string, error) {
 		}
 	}
 	candidates = append(candidates,
-		filepath.Join(root, "local_data", "package", "archive", "7z.exe"),
+		filepath.Join(root, "local_data", "engine", "7zip", "7z.exe"),
 		`C:\Program Files\7-Zip\7z.exe`,
 		`C:\Program Files (x86)\7-Zip\7z.exe`,
 	)
@@ -32,12 +32,12 @@ func findSevenZip(root, configured string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("未找到 7z（请安装 7-Zip，或把 7z.exe 放到 local_data/package/archive/，或配置 paths.seven_zip）")
+	return "", fmt.Errorf("未找到 7z（请安装 7-Zip，或把 7z.exe 放到 local_data/engine/7zip/，或配置 paths.seven_zip）")
 }
 
 // testArchive 用 7z t 校验分卷完整性。
 func testArchive(sevenZip, firstVolume string) error {
-	out, err := exec.Command(sevenZip, "t", firstVolume).CombinedOutput()
+	out, err := newArchiveCommand(sevenZip, "t", firstVolume).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("7z 完整性测试失败: %v: %s", err, truncateText(string(out), 800))
 	}
@@ -49,7 +49,7 @@ func extractVolumes(sevenZip, firstVolume, dest string) error {
 	if err := ensureDir(dest); err != nil {
 		return err
 	}
-	out, err := exec.Command(sevenZip, "x", "-y", "-o"+dest, firstVolume).CombinedOutput()
+	out, err := newArchiveCommand(sevenZip, "x", "-y", "-o"+dest, firstVolume).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("7z 解压失败: %v: %s", err, truncateText(string(out), 800))
 	}
@@ -77,7 +77,7 @@ func packVolumes(sevenZip, root, outBase string, listFile string, volumeMB, leve
 		outBase + ".7z",
 		"@" + listFile,
 	}
-	cmd := exec.Command(sevenZip, args...)
+	cmd := newArchiveCommand(sevenZip, args...)
 	cmd.Dir = root
 	output, err := cmd.CombinedOutput()
 	if err != nil {

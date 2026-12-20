@@ -71,7 +71,7 @@ func TestResolveModelsShowsPrioriRoutingWithVocalSeparation(t *testing.T) {
 models:
   - id: priori-routing-tool
     kind: tool
-    model: ./local_data/models/priori_routing_tool/Priori-Routing-1-0.8b-tool.gguf
+    model: ./local_data/models/priori_routing_tool/Priori-Routing-2-0.8b-tool.gguf
 `
 	if err := os.WriteFile(filepath.Join(app.root, "local_data", "config", "models.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
@@ -85,7 +85,7 @@ models:
 	if tool == nil {
 		t.Fatal("缺少 Priori-Routing 卡片")
 	}
-	if tool.dto.SlotLabel != "先验路由 · 人声分离" {
+	if tool.dto.SlotLabel != "Priori Routing 先验路由" {
 		t.Fatalf("Priori-Routing 卡片应标明承接人声分离: %q", tool.dto.SlotLabel)
 	}
 	if strings.Contains(tool.dto.Note, "独立人声") {

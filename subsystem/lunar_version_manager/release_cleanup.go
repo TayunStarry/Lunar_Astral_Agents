@@ -488,7 +488,7 @@ func loadCleanupReleases(ctx context.Context, cfg *ReleaseConfig, all []giteeRel
 
 func deleteGiteeRelease(ctx context.Context, cfg *ReleaseConfig, releaseID int64) error {
 	endpoint := withTokenParam(fmt.Sprintf("%s/releases/%d", apiBase(cfg), releaseID), cfg.token())
-	if _, err := giteeRequest(ctx, cfg, http.MethodDelete, endpoint, nil, ""); err != nil {
+	if _, err := giteeRequest(ctx, http.MethodDelete, endpoint, nil, ""); err != nil {
 		return fmt.Errorf("删除旧发布 %d 失败: %w", releaseID, err)
 	}
 	return nil
@@ -496,7 +496,7 @@ func deleteGiteeRelease(ctx context.Context, cfg *ReleaseConfig, releaseID int64
 
 func deleteGiteeAsset(ctx context.Context, cfg *ReleaseConfig, releaseID, assetID int64, name string) error {
 	endpoint := withTokenParam(fmt.Sprintf("%s/releases/%d/attach_files/%d", apiBase(cfg), releaseID, assetID), cfg.token())
-	if _, err := giteeRequest(ctx, cfg, http.MethodDelete, endpoint, nil, ""); err != nil {
+	if _, err := giteeRequest(ctx, http.MethodDelete, endpoint, nil, ""); err != nil {
 		return fmt.Errorf("删除旧附件 %s 失败: %w", name, err)
 	}
 	return nil
@@ -518,7 +518,7 @@ func rewriteReleaseIndex(ctx context.Context, cfg *ReleaseConfig, releaseID int6
 	return uploadAttachFile(ctx, cfg, releaseID, filepath.Clean(name), "release.json", nil)
 }
 
-func executeCleanupPlan(ctx context.Context, cfg *ReleaseConfig, plan *cleanupPlan, report func(Progress)) error {
+func executeCleanupPlan(ctx context.Context, cfg *ReleaseConfig, plan *cleanupPlan) error {
 	if plan == nil {
 		return nil
 	}

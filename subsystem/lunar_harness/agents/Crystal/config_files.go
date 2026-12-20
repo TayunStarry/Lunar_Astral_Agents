@@ -4,7 +4,7 @@ package Crystal
 //
 // 只调控 local_data/config 下的现行配置文件：写回前按当前结构校验，
 // 校验通过才落盘，并先写一份可回退副本；version.json 是版本信标，
-// version.json 是版本信标，version_manager.yaml / version_manager_ui.json 属独立版本管理器（前者含令牌），
+// version_manager.yaml（含外观偏好与令牌）属独立版本管理器，
 // 均不在本工具的调控范围内。
 
 import (
@@ -314,7 +314,7 @@ func ConfigOverviewText() string {
 			lines = append(lines, "  - （无逐项说明，用 read 查看现行内容）")
 		}
 	}
-	lines = append(lines, "version.json 为只读版本信标，version_manager.yaml / version_manager_ui.json 属独立版本管理器（前者含令牌），"+
+	lines = append(lines, "version.json 为只读版本信标，version_manager.yaml（含外观偏好与令牌）属独立版本管理器，"+
 		"models.yaml 为引擎模型清单、remote.yaml 为设备桥接凭据，均不可调控。")
 	return strings.Join(lines, "\n")
 }

@@ -3,12 +3,11 @@ package main
 // ==== 外观：主题与背景 ====
 //
 // 主题跟随系统 / 浅色 / 深色；背景支持内置预设（随二进制嵌入）与用户导入图片。
-// 偏好写 local_data/config/version_manager_ui.json；导入图片存
-// local_data/config/backgrounds/，只保留当前使用的一张。
+// 外观偏好统一存放在 local_data/config/version_manager.yaml 的 appearance 节；
+// 导入图片存 local_data/config/backgrounds/，只保留当前使用的一张。
 
 import (
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -19,10 +18,9 @@ import (
 )
 
 type Appearance struct {
-	Schema         int    `json:"schema"`
-	Theme          string `json:"theme"`      // system | light | dark
-	Background     string `json:"background"` // preset:<id> | custom:<file> | none
-	OnboardingDone bool   `json:"onboardingDone"`
+	Theme          string `yaml:"theme" json:"theme"`                    // system | light | dark
+	Background     string `yaml:"background" json:"background"`          // preset:<id> | custom:<file> | none
+	OnboardingDone bool   `yaml:"onboarding_done" json:"onboardingDone"` // 首次引导是否已完成
 }
 
 type BackgroundPreset struct {
@@ -46,33 +44,19 @@ var backgroundPresets = []BackgroundPreset{
 
 const defaultBackground = "preset:tree-water"
 
-func appearancePath(root string) string {
-	return filepath.Join(root, "local_data", "config", "version_manager_ui.json")
-}
-
 func backgroundsDir(root string) string {
 	return filepath.Join(root, "local_data", "config", "backgrounds")
 }
 
 func defaultAppearance() Appearance {
-	return Appearance{Schema: 1, Theme: "system", Background: defaultBackground}
+	return Appearance{Theme: "system", Background: defaultBackground}
 }
 
-func loadAppearance(root string) Appearance {
-	a := defaultAppearance()
-	data, err := os.ReadFile(appearancePath(root))
-	if err != nil {
-		return a
-	}
-	if err := json.Unmarshal(data, &a); err != nil {
-		logf("[WARN] 外观配置损坏，使用默认值: %v", err)
-		return defaultAppearance()
-	}
+func normalizeAppearance(root string, a Appearance) Appearance {
 	if a.Theme != "system" && a.Theme != "light" && a.Theme != "dark" {
 		a.Theme = "system"
 	}
-	// 旧版本的默认背景是「晨雾」；升级后统一换到与主程序共用的月泉之树。
-	if a.Background == "preset:mist" {
+	if a.Background == "" {
 		a.Background = defaultBackground
 	}
 	if !validBackground(root, a.Background) {
@@ -81,9 +65,25 @@ func loadAppearance(root string) Appearance {
 	return a
 }
 
+func loadAppearance(root string) Appearance {
+	cfg, err := loadManagerConfig(root)
+	if err != nil {
+		return normalizeAppearance(root, defaultAppearance())
+	}
+	return normalizeAppearance(root, cfg.Appearance)
+}
+
 func saveAppearance(root string, a Appearance) error {
-	a.Schema = 1
-	return writeJSONAtomic(appearancePath(root), a)
+	cfg, err := loadManagerConfig(root)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		cfg = &ManagerConfig{}
+		applyConfigDefaults(cfg)
+	}
+	cfg.Appearance = normalizeAppearance(root, a)
+	return saveManagerConfig(root, cfg)
 }
 
 func validBackground(root, value string) bool {
@@ -115,7 +115,7 @@ func safeBackgroundName(name string) bool {
 }
 
 // backgroundURL 返回界面可直接使用的背景地址；none 返回空串。
-func backgroundURL(root string, a Appearance) string {
+func backgroundURL(a Appearance) string {
 	if strings.HasPrefix(a.Background, "preset:") {
 		id := strings.TrimPrefix(a.Background, "preset:")
 		for _, p := range backgroundPresets {

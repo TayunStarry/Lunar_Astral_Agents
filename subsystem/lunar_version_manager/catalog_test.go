@@ -72,6 +72,15 @@ func TestRuntimeAndPrioriRoutingOnModelScope(t *testing.T) {
 	if priori == nil || len(priori.Files) != 1 {
 		t.Fatalf("先验路由模型应由 ModelScope 目录提供: %+v", priori)
 	}
+	if priori.Files[0].Target != prioriModelTarget || !strings.HasSuffix(priori.Files[0].URL, "/"+prioriModelFileName) {
+		t.Fatalf("先验路由模型条目未对齐 PR08v2 文件: %+v", priori.Files[0])
+	}
+	if priori.Files[0].Size != 1092602688 || priori.Files[0].SHA256 != "6c7889d325231fc9a8f65a226e8a9fe94e23adec78e5400c15ed88d9f4ce6ecc" {
+		t.Fatalf("先验路由模型校验信息不是 PR08v2 部署权重: %+v", priori.Files[0])
+	}
+	if !strings.Contains(priori.Name, "2") || strings.Contains(priori.Note, "搜索") || strings.Contains(priori.Note, "vocal_separate") {
+		t.Fatalf("先验路由模型目录描述未对齐当前能力: %+v", priori)
+	}
 	wantRepo := "/models/" + runtimeModelRepo + "/resolve/" + runtimeModelRevision + "/"
 	for _, id := range []string{"priori-routing-tool", "selenode-engine"} {
 		m := cat.entry(id)
@@ -92,7 +101,14 @@ func TestRuntimeAndPrioriRoutingOnModelScope(t *testing.T) {
 	for _, f := range engine.Files {
 		targets[f.Target] = true
 	}
-	for _, want := range []string{"local_data/engine/selenode_runtime.dll", "local_data/engine/selenode_kernel_cuda.dll"} {
+	for _, want := range []string{
+		"local_data/engine/selenode_runtime.dll",
+		"local_data/engine/selenode_kernel_cuda.dll",
+		"local_data/engine/ffmpeg/ffmpeg.exe",
+		"local_data/engine/ffmpeg/ffprobe.exe",
+		"local_data/engine/7zip/7z.exe",
+		"local_data/engine/7zip/7z.dll",
+	} {
 		if !targets[want] {
 			t.Fatalf("推理引擎目录缺少目标 %s", want)
 		}

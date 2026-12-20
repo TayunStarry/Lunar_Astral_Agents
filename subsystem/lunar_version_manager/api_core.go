@@ -21,7 +21,7 @@ func (a *App) appearanceDTO() appearanceDTO {
 	ap := a.getAppearance()
 	return appearanceDTO{
 		Theme: ap.Theme, Background: ap.Background,
-		BackgroundURL: backgroundURL(a.root, ap), Presets: backgroundPresets,
+		BackgroundURL: backgroundURL(ap), Presets: backgroundPresets,
 		OnboardingDone: ap.OnboardingDone,
 	}
 }

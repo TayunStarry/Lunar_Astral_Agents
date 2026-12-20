@@ -12,7 +12,7 @@ import (
 
 // ==== 发布说明：手写 notes + git 变更 + 包信息表 ====
 
-func generateReleaseNotes(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildResult) string {
+func generateReleaseNotes(cfg *ReleaseConfig, root string, b *BuildResult) string {
 	var sb strings.Builder
 
 	manual := readManualNotes(root, cfg.NotesDir, b.Version)
@@ -22,7 +22,7 @@ func generateReleaseNotes(ctx context.Context, cfg *ReleaseConfig, root string, 
 	}
 
 	// git 变更
-	if changes := gitChangesSinceLastRelease(root, cfg, b.Version, cfg.Storage.KeepVersions); changes != "" {
+	if changes := gitChangesSinceLastRelease(root, cfg, b.Version); changes != "" {
 		sb.WriteString("### 变更\n\n")
 		sb.WriteString(changes)
 		sb.WriteString("\n\n")
@@ -38,7 +38,7 @@ func generateReleaseNotes(ctx context.Context, cfg *ReleaseConfig, root string, 
 	sb.WriteString("\n### 下载与运行库说明\n\n")
 	fmt.Fprintf(&sb, "- 分卷共 %d 个，请全部下载到同一目录后解压 `%s.7z.001`\n", len(b.Volumes), assetPrefix(b.Kind, b.Version))
 	sb.WriteString("- 版本管理器「版本更新」页可直接下载并安装\n")
-	sb.WriteString("- Gitee 仅分发可执行文件层；推理引擎 DLL 与 Priori-Routing 先验路由模型由 ModelScope 提供：\n")
+	sb.WriteString("- Gitee 仅分发可执行文件层；推理引擎 DLL 与 Priori-Routing 2（PR08v2）先验路由模型由 ModelScope 分发：\n")
 	fmt.Fprintf(&sb, "  %s\n", runtimeModelHomepage)
 	return sb.String()
 }
@@ -88,8 +88,8 @@ func readManualNotes(root, notesDir, version string) string {
 }
 
 // gitChangesSinceLastRelease 读取上一次同通道发布以来的提交摘要；失败返回空串。
-func gitChangesSinceLastRelease(root string, cfg *ReleaseConfig, version string, keepVersions int) string {
-	prev := previousTagForRelease(root, cfg, version, keepVersions)
+func gitChangesSinceLastRelease(root string, cfg *ReleaseConfig, version string) string {
+	prev := previousTagForRelease(root, cfg, version)
 	args := []string{"log", "--no-merges", "--pretty=format:- %s (%h)", "-n", "40"}
 	if prev != "" {
 		args = append(args, prev+"..HEAD")
@@ -114,7 +114,7 @@ func gitChangesSinceLastRelease(root string, cfg *ReleaseConfig, version string,
 	return strings.Join(keep, "\n")
 }
 
-func previousTagForRelease(root string, cfg *ReleaseConfig, version string, keepVersions int) string {
+func previousTagForRelease(root string, cfg *ReleaseConfig, version string) string {
 	ch := cfg.effectiveChannel()
 	ctx := context.Background()
 	releases, err := fetchReleases(ctx, cfg, ch)

@@ -33,7 +33,7 @@ type giteeAsset struct {
 	BrowserDownloadURL string `json:"browser_download_url"`
 }
 
-func giteeRequest(ctx context.Context, cfg *ReleaseConfig, method, endpoint string, body io.Reader, contentType string) ([]byte, error) {
+func giteeRequest(ctx context.Context, method, endpoint string, body io.Reader, contentType string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func preflightToken(ctx context.Context, cfg *ReleaseConfig) (*giteeRepoInfo, er
 		return nil, fmt.Errorf("未配置发布令牌（local_data/config/version_manager.yaml 的 repo.token，或环境变量 LUNAR_GITEE_TOKEN）")
 	}
 	endpoint := withTokenParam(apiBase(cfg), token)
-	data, err := giteeRequest(ctx, cfg, http.MethodGet, endpoint, nil, "")
+	data, err := giteeRequest(ctx, http.MethodGet, endpoint, nil, "")
 	if err != nil {
 		return nil, fmt.Errorf("校验仓库权限失败: %w", err)
 	}
@@ -93,18 +93,49 @@ type giteeReleaseLite struct {
 	Assets []giteeAsset `json:"assets"`
 }
 
+// fetchReleaseAttachments 读取 Release 的附件元数据。
+// 注意：`GET /releases` 与 `GET /releases/{id}` 返回的 assets 只有 name 与
+// browser_download_url，没有附件 id 与 size；删除附件、容量统计必须走本接口。
+func fetchReleaseAttachments(ctx context.Context, cfg *ReleaseConfig, releaseID int64) ([]giteeAsset, error) {
+	var all []giteeAsset
+	for page := 1; page <= 10; page++ {
+		endpoint := withTokenParam(fmt.Sprintf("%s/releases/%d/attach_files?per_page=100&page=%d",
+			apiBase(cfg), releaseID, page), cfg.token())
+		data, err := giteeRequest(ctx, http.MethodGet, endpoint, nil, "")
+		if err != nil {
+			return nil, err
+		}
+		var items []giteeAsset
+		if err := json.Unmarshal(data, &items); err != nil {
+			return nil, fmt.Errorf("解析 Release %d 附件列表失败: %w", releaseID, err)
+		}
+		all = append(all, items...)
+		if len(items) < 100 {
+			break
+		}
+	}
+	return all, nil
+}
+
 func listAllReleases(ctx context.Context, cfg *ReleaseConfig) ([]giteeReleaseLite, error) {
 	token := cfg.token()
 	var all []giteeReleaseLite
 	for page := 1; page <= 10; page++ {
 		endpoint := withTokenParam(fmt.Sprintf("%s/releases?per_page=100&page=%d", apiBase(cfg), page), token)
-		data, err := giteeRequest(ctx, cfg, http.MethodGet, endpoint, nil, "")
+		data, err := giteeRequest(ctx, http.MethodGet, endpoint, nil, "")
 		if err != nil {
 			return nil, fmt.Errorf("读取发布列表失败: %w", err)
 		}
 		var pageItems []giteeReleaseLite
 		if err := json.Unmarshal(data, &pageItems); err != nil {
 			return nil, fmt.Errorf("解析发布列表失败: %w", err)
+		}
+		for i := range pageItems {
+			assets, err := fetchReleaseAttachments(ctx, cfg, pageItems[i].ID)
+			if err != nil {
+				return nil, fmt.Errorf("读取发布 %s 的附件列表失败: %w", pageItems[i].Tag, err)
+			}
+			pageItems[i].Assets = assets
 		}
 		all = append(all, pageItems...)
 		if len(pageItems) < 100 {
@@ -152,7 +183,7 @@ func ensureRelease(ctx context.Context, cfg *ReleaseConfig, b *BuildResult, body
 	}
 	raw, _ := json.Marshal(payload)
 	endpoint := withTokenParam(apiBase(cfg)+"/releases", token)
-	data, err := giteeRequest(ctx, cfg, http.MethodPost, endpoint, bytes.NewReader(raw), "application/json")
+	data, err := giteeRequest(ctx, http.MethodPost, endpoint, bytes.NewReader(raw), "application/json")
 	if err != nil {
 		return 0, fmt.Errorf("创建 release %s 失败: %w", b.Version, err)
 	}
@@ -166,16 +197,7 @@ func ensureRelease(ctx context.Context, cfg *ReleaseConfig, b *BuildResult, body
 }
 
 func releaseAssetsRemote(ctx context.Context, cfg *ReleaseConfig, releaseID int64) ([]giteeAsset, error) {
-	endpoint := withTokenParam(fmt.Sprintf("%s/releases/%d", apiBase(cfg), releaseID), cfg.token())
-	data, err := giteeRequest(ctx, cfg, http.MethodGet, endpoint, nil, "")
-	if err != nil {
-		return nil, err
-	}
-	var r giteeReleaseLite
-	if err := json.Unmarshal(data, &r); err != nil {
-		return nil, err
-	}
-	return r.Assets, nil
+	return fetchReleaseAttachments(ctx, cfg, releaseID)
 }
 
 func deleteAssetIfExists(ctx context.Context, cfg *ReleaseConfig, releaseID int64, name string) error {
@@ -188,7 +210,7 @@ func deleteAssetIfExists(ctx context.Context, cfg *ReleaseConfig, releaseID int6
 			continue
 		}
 		endpoint := withTokenParam(fmt.Sprintf("%s/releases/%d/attach_files/%d", apiBase(cfg), releaseID, a.ID), cfg.token())
-		if _, err := giteeRequest(ctx, cfg, http.MethodDelete, endpoint, nil, ""); err != nil {
+		if _, err := giteeRequest(ctx, http.MethodDelete, endpoint, nil, ""); err != nil {
 			return fmt.Errorf("删除旧附件 %s 失败: %w", name, err)
 		}
 	}
@@ -322,7 +344,7 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 	}
 	report(Progress{Phase: "cleanup", Percent: 3, Message: fmt.Sprintf("清理旧版本 %d 个 · 清理不兼容包 %d 个 · 释放 %s",
 		len(plan.DeleteReleaseIDs), len(plan.RemovedPackages), humanBytes(plan.FreedBytes))})
-	if err := executeCleanupPlan(ctx, cfg, plan, report); err != nil {
+	if err := executeCleanupPlan(ctx, cfg, plan); err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error()}, fmt.Errorf("自动清理旧版本失败: %w", err)
 	}
 	cleanup := &CleanupReport{
@@ -336,7 +358,7 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 	}
 	report(Progress{Phase: "preflight", Percent: 4, Message: fmt.Sprintf("清理后占用 %s / %d MB", humanBytes(plan.ProjectedBytes), cfg.Storage.QuotaMB)})
 
-	body := generateReleaseNotes(ctx, cfg, root, b)
+	body := generateReleaseNotes(cfg, root, b)
 	report(Progress{Phase: "release", Percent: 5, Message: "创建/复用 Release " + b.Version})
 	releaseID, err := ensureRelease(ctx, cfg, b, body)
 	if err != nil {

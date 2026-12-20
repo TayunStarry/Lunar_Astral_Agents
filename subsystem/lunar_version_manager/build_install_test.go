@@ -10,7 +10,7 @@ import (
 func testSevenZip(t *testing.T) string {
 	t.Helper()
 	candidates := []string{
-		filepath.Join("..", "..", "local_data", "package", "archive", "7z.exe"),
+		filepath.Join("..", "..", "local_data", "engine", "7zip", "7z.exe"),
 		`C:\Program Files\7-Zip\7z.exe`,
 	}
 	for _, c := range candidates {

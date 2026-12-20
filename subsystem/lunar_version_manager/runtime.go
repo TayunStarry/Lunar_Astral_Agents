@@ -22,8 +22,8 @@ const (
 	downloadDirName   = "download"
 	trashDirName      = "trash"
 
-	publishDirName   = ".publish"
-	publishStateFile = "ledger.json"
+	packagesDirName = "packages"
+	ledgerFileName  = "ledger.json"
 
 	phasePrepared    = "prepared"
 	phaseBackup      = "backup"
@@ -108,9 +108,9 @@ func cachePath(root, channel string) string {
 	return filepath.Join(updateRoot(root), "cache", "releases", channel+".json")
 }
 
-// packagesRoot 构建产物根目录（与既有 .publish 账本一致）。
-func packagesRoot(root string) string { return filepath.Join(root, publishDirName, "packages") }
-func ledgerPath(root string) string   { return filepath.Join(root, publishDirName, publishStateFile) }
+// packagesRoot 构建产物根目录（与更新状态同属 .update）。
+func packagesRoot(root string) string { return filepath.Join(updateRoot(root), packagesDirName) }
+func ledgerPath(root string) string   { return filepath.Join(updateRoot(root), ledgerFileName) }
 
 // ==== 状态读写 ====
 

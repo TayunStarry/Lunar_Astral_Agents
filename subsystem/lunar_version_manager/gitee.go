@@ -50,8 +50,11 @@ func withAccessToken(raw, token string) string {
 	return u.String()
 }
 
+// giteeAPIBase 便于测试替换为本地假服务器；生产始终指向 Gitee OpenAPI v5。
+var giteeAPIBase = "https://gitee.com/api/v5/repos/"
+
 func apiBase(cfg *ReleaseConfig) string {
-	return "https://gitee.com/api/v5/repos/" + url.PathEscape(cfg.Repo.Owner) + "/" + url.PathEscape(cfg.Repo.Repo)
+	return giteeAPIBase + url.PathEscape(cfg.Repo.Owner) + "/" + url.PathEscape(cfg.Repo.Repo)
 }
 
 // fetchReleases 读取通道内最近发布并解析各自的 release.json。

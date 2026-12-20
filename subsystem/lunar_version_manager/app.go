@@ -17,11 +17,11 @@ type App struct {
 	cfg        *ManagerConfig
 	wasRunning bool
 
-	catalog    *ModelCatalog
-	jobs       *JobManager
-	appearance Appearance
+	catalog *ModelCatalog
+	jobs    *JobManager
 
 	mu       sync.Mutex
+	cfgMu    sync.Mutex
 	token    string
 	port     int
 	server   *http.Server
@@ -41,7 +41,6 @@ func newApp(root string, cfg *ManagerConfig, wasRunning bool) (*App, error) {
 		wasRunning: wasRunning,
 		catalog:    cat,
 		jobs:       NewJobManager(),
-		appearance: loadAppearance(root),
 		token:      randomToken(),
 		quitCh:     make(chan struct{}),
 		relaunch:   false,
@@ -84,18 +83,21 @@ func (a *App) relaunchRequested() bool {
 }
 
 func (a *App) getAppearance() Appearance {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.appearance
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	return a.cfg.Appearance
 }
 
 func (a *App) setAppearance(next Appearance) error {
-	if err := saveAppearance(a.root, next); err != nil {
+	a.cfgMu.Lock()
+	defer a.cfgMu.Unlock()
+	normalized := normalizeAppearance(a.root, next)
+	old := a.cfg.Appearance
+	a.cfg.Appearance = normalized
+	if err := saveManagerConfig(a.root, a.cfg); err != nil {
+		a.cfg.Appearance = old
 		return err
 	}
-	a.mu.Lock()
-	a.appearance = next
-	a.mu.Unlock()
 	return nil
 }
 
