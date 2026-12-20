@@ -5,19 +5,34 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// newManagedStore 构造隔离记忆库，并注入按正文长度生成向量的进程内嵌入。
+// newManagedStore 构造隔离记忆库，并注入按正文长度生成向量的进程内先验路由嵌入。
 func newManagedStore(t *testing.T) *Store {
 	t.Helper()
-	agentbase.SetNativeEmbed(func(_ context.Context, text string) ([]float64, error) {
-		return []float64{float64(len([]rune(text)))}, nil
+	agentbase.SetNativePriorInvoke(func(_ context.Context, reqJSON string) (string, error) {
+		var req struct {
+			Input struct {
+				Text string `json:"text"`
+			} `json:"input"`
+		}
+		if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
+			return "", err
+		}
+		vec := []float64{float64(len([]rune(req.Input.Text)))}
+		raw, _ := json.Marshal(map[string]any{
+			"ok":     true,
+			"type":   "embed",
+			"result": map[string]any{"embedding": vec},
+		})
+		return string(raw), nil
 	})
-	t.Cleanup(func() { agentbase.SetNativeEmbed(nil) })
+	t.Cleanup(func() { agentbase.SetNativePriorInvoke(nil) })
 
 	store := newStore(t.TempDir())
 	if err := store.EnsureReady(); err != nil {

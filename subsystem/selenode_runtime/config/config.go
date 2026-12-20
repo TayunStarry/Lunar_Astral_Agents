@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"sync"
 
@@ -67,6 +68,26 @@ const (
 	BackendCUDA = "cuda"
 	BackendCPU  = "cpu"
 )
+
+// DefaultCPUThreads 返回当前设备 CPU 推理默认线程数：取最大逻辑线程数的一半，
+// 同时不超过总核心数减 1，最低 1 核。显式配置 threads 时以配置为准。
+func DefaultCPUThreads() int {
+	return defaultCPUThreadsFor(goruntime.NumCPU())
+}
+
+func defaultCPUThreadsFor(logical int) int {
+	if logical <= 1 {
+		return 1
+	}
+	threads := logical / 2
+	if cap := logical - 1; threads > cap {
+		threads = cap
+	}
+	if threads < 1 {
+		return 1
+	}
+	return threads
+}
 
 // BackendForSlot 返回槽位隐含的执行后端：CPU 槽位固定 CPU，其余交给引擎按
 // ht_init 时的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
@@ -1029,7 +1050,10 @@ func validate(m *Model) error {
 		}
 	}
 	if m.Kind == KindAlign && m.Threads <= 0 {
-		m.Threads = 4
+		m.Threads = DefaultCPUThreads()
+	}
+	if m.Kind == KindTool && m.Threads <= 0 {
+		m.Threads = DefaultCPUThreads()
 	}
 	// CPU 槽位强制不走 GPU
 	if m.Slot == SlotCPUTool || m.Slot == SlotCPUAlign {

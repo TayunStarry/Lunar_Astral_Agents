@@ -22,28 +22,15 @@ type NativeChatFunc func(ctx context.Context, req StreamRequest, emit func(kind,
 var (
 	nativeMu        sync.RWMutex
 	nativeCall      NativeChatFunc
-	nativeEmbedFn   NativeEmbedFunc
-	nativeASRFn     NativeASRFunc
 	nativeImageFn   NativeImageFunc
 	nativeUpscaleFn NativeImageUpscaleFunc
 	nativeTokenFn   NativeTokenCompletionFunc
 	nativeAlignFn   NativeAlignFunc
-	nativeSepFn     NativeSeparateFunc
 	nativePriorFn   NativePriorInvokeFunc
-	nativeVisionFn  NativeVisionEmbedFunc
 )
 
-// NativePriorInvokeFunc 进程内先验路由工具调用：输入显式参数化 JSON，返回响应 JSON。
+// NativePriorInvokeFunc 进程内先验路由工具调用：输入统一协议 JSON，返回统一信封 JSON。
 type NativePriorInvokeFunc func(ctx context.Context, reqJSON string) (string, error)
-
-// NativeVisionEmbedFunc 进程内视觉嵌入：直接对图片本体编码为向量（不走转写中间步骤）。
-type NativeVisionEmbedFunc func(ctx context.Context, image []byte, mime string) ([]float32, error)
-
-// NativeEmbedFunc 进程内文本嵌入。
-type NativeEmbedFunc func(ctx context.Context, text string) ([]float64, error)
-
-// NativeASRFunc 进程内语音转写。
-type NativeASRFunc func(ctx context.Context, audioBase64, format string) (string, error)
 
 // NativeImageFunc 进程内图像生成：返回结果 JSON（含 base64 图片）。
 type NativeImageFunc func(ctx context.Context, reqJSON string, onProgress func(step, total int)) (string, error)
@@ -57,10 +44,6 @@ type NativeTokenCompletionFunc func(ctx context.Context, modelID, reqJSON string
 // NativeAlignFunc 进程内歌词强制对齐：输入 16kHz 单声道 float32 与逐字文本，
 // 返回词级时间戳 JSON。
 type NativeAlignFunc func(ctx context.Context, reqJSON string) (string, error)
-
-// NativeSeparateFunc 进程内人声分离：输入整曲 WAV 路径，返回 16kHz 单声道
-// float32 与采样数。
-type NativeSeparateFunc func(ctx context.Context, reqJSON string) (string, error)
 
 // SetNativeAlign 注入进程内歌词强制对齐实现。
 func SetNativeAlign(fn NativeAlignFunc) {
@@ -83,31 +66,6 @@ func AlignLyrics(ctx context.Context, reqJSON string) (string, error) {
 	nativeMu.RUnlock()
 	if fn == nil {
 		return "", fmt.Errorf("进程内歌词对齐未启用")
-	}
-	return fn(ctx, reqJSON)
-}
-
-// SetNativeSeparate 注入进程内人声分离实现。
-func SetNativeSeparate(fn NativeSeparateFunc) {
-	nativeMu.Lock()
-	nativeSepFn = fn
-	nativeMu.Unlock()
-}
-
-// NativeSeparateEnabled 报告进程内人声分离是否可用。
-func NativeSeparateEnabled() bool {
-	nativeMu.RLock()
-	defer nativeMu.RUnlock()
-	return nativeSepFn != nil
-}
-
-// SeparateVocals 进程内人声分离。
-func SeparateVocals(ctx context.Context, reqJSON string) (string, error) {
-	nativeMu.RLock()
-	fn := nativeSepFn
-	nativeMu.RUnlock()
-	if fn == nil {
-		return "", fmt.Errorf("进程内人声分离未启用")
 	}
 	return fn(ctx, reqJSON)
 }
@@ -187,13 +145,6 @@ func TokenCompletion(ctx context.Context, modelID, reqJSON string) (string, erro
 	return fn(ctx, modelID, reqJSON)
 }
 
-// SetNativeEmbed 注入进程内嵌入实现。
-func SetNativeEmbed(fn NativeEmbedFunc) {
-	nativeMu.Lock()
-	nativeEmbedFn = fn
-	nativeMu.Unlock()
-}
-
 // SetNativePriorInvoke 注入进程内先验路由工具实现。
 func SetNativePriorInvoke(fn NativePriorInvokeFunc) {
 	nativeMu.Lock()
@@ -208,7 +159,7 @@ func NativePriorInvokeEnabled() bool {
 	return nativePriorFn != nil
 }
 
-// PriorInvoke 进程内先验路由工具调用。
+// PriorInvoke 进程内先验路由工具调用（PR08v2 唯一统一协议入口）。
 func PriorInvoke(ctx context.Context, reqJSON string) (string, error) {
 	nativeMu.RLock()
 	fn := nativePriorFn
@@ -217,74 +168,6 @@ func PriorInvoke(ctx context.Context, reqJSON string) (string, error) {
 		return "", fmt.Errorf("进程内先验路由工具未启用")
 	}
 	return fn(ctx, reqJSON)
-}
-
-// SetNativeVisionEmbed 注入进程内视觉嵌入实现。
-func SetNativeVisionEmbed(fn NativeVisionEmbedFunc) {
-	nativeMu.Lock()
-	nativeVisionFn = fn
-	nativeMu.Unlock()
-}
-
-// NativeVisionEmbedEnabled 报告进程内视觉嵌入是否可用。
-func NativeVisionEmbedEnabled() bool {
-	nativeMu.RLock()
-	defer nativeMu.RUnlock()
-	return nativeVisionFn != nil
-}
-
-// EmbedImage 进程内视觉嵌入（直接由工具模型视觉投影输出向量）。
-func EmbedImage(ctx context.Context, image []byte, mime string) ([]float32, error) {
-	nativeMu.RLock()
-	fn := nativeVisionFn
-	nativeMu.RUnlock()
-	if fn == nil {
-		return nil, fmt.Errorf("进程内视觉嵌入未启用")
-	}
-	return fn(ctx, image, mime)
-}
-
-// SetNativeASR 注入进程内语音转写实现。
-func SetNativeASR(fn NativeASRFunc) {
-	nativeMu.Lock()
-	nativeASRFn = fn
-	nativeMu.Unlock()
-}
-
-// NativeEmbedEnabled 报告进程内嵌入是否可用。
-func NativeEmbedEnabled() bool {
-	nativeMu.RLock()
-	defer nativeMu.RUnlock()
-	return nativeEmbedFn != nil
-}
-
-// NativeASREnabled 报告进程内转写是否可用。
-func NativeASREnabled() bool {
-	nativeMu.RLock()
-	defer nativeMu.RUnlock()
-	return nativeASRFn != nil
-}
-
-// Embed 进程内文本嵌入。
-func Embed(ctx context.Context, text string) ([]float64, error) {
-	nativeMu.RLock()
-	fn := nativeEmbedFn
-	nativeMu.RUnlock()
-	if fn == nil {
-		return nil, fmt.Errorf("进程内嵌入未启用")
-	}
-	return fn(ctx, text)
-}
-
-// Transcribe 进程内语音转写。
-func Transcribe(ctx context.Context, audioBase64, format string) (string, error) {
-	nativeMu.RLock()
-	fn := nativeASRFn
-	nativeMu.RUnlock()
-	if fn == nil {
-		return "", fmt.Errorf("进程内转写未启用")
-	}
-	return fn(ctx, audioBase64, format)
 }
 
 // SetNativeChat 注入进程内模型调用实现；传 nil 表示恢复 HTTP 调用。

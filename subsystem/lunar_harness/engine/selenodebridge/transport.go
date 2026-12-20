@@ -8,21 +8,16 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	runtimechat "LunarSubsystem/SelenodeRuntime/chat"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
 // Install 注入进程内推理实现（统一引擎未就绪时不应调用）。
+// 工具模型能力统一经 PriorInvoke 进入 PR08v2 单一入口，不注册按能力拆分的旁路。
 func Install() {
 	agentbase.SetNativeChat(chat)
-	agentbase.SetNativeEmbed(func(_ context.Context, text string) ([]float64, error) {
-		return runtime.Embedding("", text)
-	})
-	agentbase.SetNativeASR(func(_ context.Context, audioBase64, format string) (string, error) {
-		return runtime.Transcribe("", audioBase64, format)
-	})
 	if runtime.ImageEnabled() {
 		agentbase.SetNativeImage(func(_ context.Context, reqJSON string, onProgress func(step, total int)) (string, error) {
 			return runtime.GenerateImage("", reqJSON, onProgress)
@@ -39,17 +34,9 @@ func Install() {
 			return runtime.Align("", reqJSON)
 		})
 	}
-	if runtime.SeparateEnabled() {
-		agentbase.SetNativeSeparate(func(_ context.Context, reqJSON string) (string, error) {
-			return runtime.Separate("", reqJSON)
-		})
-	}
 	if runtime.PriorEnabled() {
 		agentbase.SetNativePriorInvoke(func(ctx context.Context, reqJSON string) (string, error) {
 			return runtime.PriorInvoke(ctx, reqJSON)
-		})
-		agentbase.SetNativeVisionEmbed(func(ctx context.Context, image []byte, mime string) ([]float32, error) {
-			return runtime.EmbedImage(ctx, image, mime)
 		})
 	}
 }
@@ -57,29 +44,15 @@ func Install() {
 // Uninstall 恢复 HTTP 模型调用。
 func Uninstall() {
 	agentbase.SetNativeChat(nil)
-	agentbase.SetNativeEmbed(nil)
-	agentbase.SetNativeASR(nil)
 	agentbase.SetNativeImage(nil)
 	agentbase.SetNativeImageUpscale(nil)
 	agentbase.SetNativeTokenCompletion(nil)
 	agentbase.SetNativeAlign(nil)
-	agentbase.SetNativeSeparate(nil)
 	agentbase.SetNativePriorInvoke(nil)
-	agentbase.SetNativeVisionEmbed(nil)
 }
 
 func chat(ctx context.Context, req agentbase.StreamRequest, emit func(kind, text string)) (agentbase.Reply, error) {
 	model := strings.TrimSpace(req.Model)
-	// ASR 智能体：把音频消息转成原生转写调用。
-	if model == runtime.DefaultASRModel {
-		if b64, format := extractAudio(req.Messages); b64 != "" {
-			text, err := runtime.Transcribe(model, b64, format)
-			if err != nil {
-				return agentbase.Reply{}, err
-			}
-			return agentbase.Reply{Text: strings.TrimSpace(text)}, nil
-		}
-	}
 	if model == "" {
 		model = runtime.DefaultChatModel
 	}
@@ -306,38 +279,3 @@ func logChatCall(model string, reply agentbase.Reply, elapsed time.Duration) {
 		u.Completion, tps, u.DraftAccepted, u.DraftProposed, elapsed.Round(time.Millisecond))
 }
 
-// extractAudio 从消息数组中取出 input_audio 部件的 base64 与格式。
-func extractAudio(messages any) (string, string) {
-	raw, err := json.Marshal(messages)
-	if err != nil {
-		return "", ""
-	}
-	var msgs []struct {
-		Content json.RawMessage `json:"content"`
-	}
-	if err := json.Unmarshal(raw, &msgs); err != nil {
-		return "", ""
-	}
-	for _, m := range msgs {
-		var parts []struct {
-			Type       string `json:"type"`
-			InputAudio struct {
-				Data   string `json:"data"`
-				Format string `json:"format"`
-			} `json:"input_audio"`
-		}
-		if err := json.Unmarshal(m.Content, &parts); err != nil {
-			continue
-		}
-		for _, p := range parts {
-			if p.Type == "input_audio" && strings.TrimSpace(p.InputAudio.Data) != "" {
-				format := strings.TrimSpace(p.InputAudio.Format)
-				if format == "" {
-					format = "wav"
-				}
-				return p.InputAudio.Data, format
-			}
-		}
-	}
-	return "", ""
-}

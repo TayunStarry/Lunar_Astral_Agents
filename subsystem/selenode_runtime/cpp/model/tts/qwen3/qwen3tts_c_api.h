@@ -17,7 +17,7 @@ typedef struct Qwen3TtsParams {
     float   temperature;         /* default: 0.9, 0=greedy */
     float   top_p;               /* default: 1.0 */
     int32_t top_k;               /* default: 50, 0=disabled */
-    int32_t n_threads;           /* default: 4 */
+    int32_t n_threads;           /* default: half of logical threads (min 1) */
     float   repetition_penalty;  /* default: 1.05 */
     int32_t language_id;         /* 2050=en, 2058=ja, 2055=zh, etc. */
     /* 风格/情感指令（VoiceDesign 权重）：NUL 结尾 UTF-8，NULL 或空串表示不启用。

@@ -12,7 +12,8 @@ import (
 	"os"
 	"sort"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/vecmath"
 )
 
 // SampleChatEmbeddings 随机抽取记忆向量，优先使用对话记忆（非固定分组）。
@@ -75,7 +76,7 @@ func (d *Store) ScoreEmojiLibrary(samples [][]float32) []EmojiScore {
 				if len(vec) != len(rec.Embedding) {
 					continue
 				}
-				if cosine(vec, rec.Embedding) >= memeHitThreshold {
+				if float32(vecmath.Cosine(vec, rec.Embedding)) >= memeHitThreshold {
 					score.HitCount++
 				}
 			}

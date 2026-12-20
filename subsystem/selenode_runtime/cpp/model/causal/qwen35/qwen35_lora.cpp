@@ -1,5 +1,6 @@
 #include "model/qwen35_lora.h"
 
+#include "foundation/cpu_threads.h"
 #include "foundation/gguf_file.h"
 #include "foundation/graph.h"
 #include "operator/ops.h"
@@ -109,7 +110,7 @@ channel::Status Qwen35LoraAdapter::load_from_file(
                     "qwen35.lora_rank 必须为正数");
     }
     rank_ = declared_rank;
-    threads_ = threads > 0 ? threads : 4;
+    threads_ = threads > 0 ? threads : default_cpu_threads();
     size_t weight_bytes = 16ull << 20;
     for (const auto& info : file->tensors()) weight_bytes += info.size + 64;
     weight_ctx_ = std::make_unique<Context>(weight_bytes, false);

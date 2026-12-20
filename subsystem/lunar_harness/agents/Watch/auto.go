@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/bilibili"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/multimodal"
 )
 

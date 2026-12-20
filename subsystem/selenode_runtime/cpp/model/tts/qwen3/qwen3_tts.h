@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/bpe_tokenizer.h"
+#include "foundation/cpu_threads.h"
 #include "tts_transformer.h"
 #include "audio_tokenizer_encoder.h"
 #include "audio_tokenizer_decoder.h"
@@ -28,7 +29,7 @@ struct tts_params {
     int32_t top_k = 50;
     
     // Number of threads
-    int32_t n_threads = 4;
+    int32_t n_threads = selenode::default_cpu_threads();
     
     // Print progress during generation
     bool print_progress = false;

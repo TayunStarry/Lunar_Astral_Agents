@@ -124,6 +124,7 @@ type Manager struct {
 	interval          time.Duration
 	reconcileInterval time.Duration
 	logf              func(string, ...any)
+	policy            Policy
 
 	stop     chan struct{}
 	done     chan struct{}
@@ -168,6 +169,7 @@ func Start(obs Observer, opt Options) (*Manager, error) {
 		interval:          opt.Interval,
 		reconcileInterval: opt.ReconcileInterval,
 		logf:              opt.Logf,
+		policy:            opt.Policy,
 		stop:              make(chan struct{}),
 		done:              make(chan struct{}),
 	}
@@ -202,6 +204,14 @@ func (m *Manager) Stop() {
 			m.warnf("关闭 KV 目录失败: %v", err)
 		}
 	})
+}
+
+// Policy 返回当前下发给原生侧的 KV 快照策略。
+func (m *Manager) Policy() Policy {
+	if m == nil {
+		return DefaultPolicy()
+	}
+	return m.policy
 }
 
 // LastStats 最近一次汇总读数（尚未取到时 ok 为 false）。

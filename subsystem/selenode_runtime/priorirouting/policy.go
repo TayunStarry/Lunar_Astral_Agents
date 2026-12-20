@@ -2,101 +2,19 @@ package priorirouting
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 )
 
-// capabilityPolicy 一类任务的静态路由策略。
-type capabilityPolicy struct {
-	// Weight 使用的权重集合："tool"（工具模型基座）或 "spleeter"（内置人声提取）。
-	Weight string
-	// Adapter 需要挂载的投影/子能力："text" / "vision" / "audio" / "spleeter"。
-	Adapter string
-	// LoRAKey 该能力需要的专项 LoRA 别名（router / tool / search）；
-	// 为空表示直接走基座权重，路由层不启用 LoRA。
-	LoRAKey string
-	// RequireLoRA 为 true 时，缺少对应 LoRA 必须报错而不是回落基座。
-	RequireLoRA bool
-	// Engram 该能力默认是否启用 Engram 检索增强。
-	Engram bool
-	Reason string
-}
-
-var capabilityPolicies = map[Capability]capabilityPolicy{
-	CapVocalSeparate: {
-		Weight:  "spleeter",
-		Adapter: "spleeter",
-		Reason:  "人声提取由工具模型句柄内的 selenode_spleeter 子能力执行，不挂 LoRA",
-	},
-	CapTextEmbed: {
-		Weight:  "tool",
-		Adapter: "text",
-		Reason:  "文本嵌入复用文本主干 hidden 做 mean pooling，不挂 LoRA",
-	},
-	CapVisionEmbed: {
-		Weight:  "tool",
-		Adapter: "vision",
-		Reason:  "视觉投影直接进入同一文本主干输出向量，不挂 LoRA",
-	},
-	CapASRTranscribe: {
-		Weight:  "tool",
-		Adapter: "audio",
-		LoRAKey: "asr",
-		Engram:  false,
-		Reason:  "ASR mmproj 尾部经单层线性桥接直接映射为 Qwen3.5 token，按需挂载 asr LoRA；声学转写不启用文本 n-gram Engram",
-	},
-	CapVisionChat: {
-		Weight:  "tool",
-		Adapter: "vision",
-		Reason:  "图片内容转写与图片指令复用视觉投影与文本主干，不挂 LoRA",
-	},
-	CapEngramChat: {
-		Weight:  "tool",
-		Adapter: "text",
-		LoRAKey: "tool",
-		Engram:  true,
-		Reason:  "轻量生成启用 Engram 检索增强，并按需挂载工具专项 LoRA",
-	},
-	CapSearchRoute: {
-		Weight:  "tool",
-		Adapter: "text",
-		LoRAKey: "router",
-		Reason:  "搜索路由判定在规则低置信度时使用 router LoRA 复核",
-	},
-	CapSearchDigest: {
-		Weight:  "tool",
-		Adapter: "text",
-		LoRAKey: "search",
-		Reason:  "生成式摘要按需挂载 search LoRA；提取式摘要只使用嵌入向量",
-	},
-	CapWatchImpression: {
-		Weight:  "tool",
-		Adapter: "text",
-		LoRAKey: "tool",
-		Engram:  true,
-		Reason:  "视频印象使用工具模型文本主干与 tool LoRA，启用 Engram 增强",
-	},
-	CapWatchSelect: {
-		Weight:  "tool",
-		Adapter: "text",
-		Reason:  "观影选片使用工具模型基座权重输出结构化 JSON，不挂 tool LoRA，不启用 Engram",
-	},
-	CapWatchKeywords: {
-		Weight:  "tool",
-		Adapter: "text",
-		LoRAKey: "tool",
-		Reason:  "观影关键词使用工具模型生成短文本，不启用 Engram",
-	},
-}
-
 // Config 先验路由服务配置。
 type Config struct {
-	// Model 工具模型在 models.yaml 中的用途键（默认 priori_routing，即工具模型
-	// 占用原嵌入模型 CPU 槽位后的角色名）。
+	// Model 工具模型在 models.yaml 中的用途键（默认 priori_routing）。
 	Model string
-	// Loras 能力别名（router/tool/search）→ 已注册到工具模型的 LoRA ID。
+	// Loras 能力角色（asr / abstract / route）→ 已注册的 LoRA ID。
 	Loras map[string]string
 }
+
+// LoRARoles PR08v2 重置版标准适配器角色（与 GGUF 模块 adapter.<role> 一一对应）。
+var LoRARoles = []string{"asr", "abstract", "route"}
 
 func (c Config) normalized() Config {
 	if strings.TrimSpace(c.Model) == "" {
@@ -108,113 +26,159 @@ func (c Config) normalized() Config {
 	return c
 }
 
-// registeredLoRAIDs 返回可被 options.lora 显式指定的集合（别名与 ID 都接受）。
-func (c Config) resolveExplicitLoRA(name string) (string, bool) {
-	if id, ok := c.Loras[name]; ok && id != "" {
-		return id, true
+// validateBackend 工具模型只允许 CPU 推理。
+func validateBackend(options Options, stage string) error {
+	backend := strings.ToLower(strings.TrimSpace(options.Backend))
+	if backend != "" && backend != "cpu" {
+		return NewProtocolError(ErrorCodeCPUOnly, stage, ErrCPUOnly, nil,
+			map[string]any{"backend": options.Backend}, "先验路由工具只允许 CPU 推理，拒绝 backend=%q", options.Backend)
 	}
-	for _, id := range c.Loras {
-		if id == name && id != "" {
-			return id, true
-		}
-	}
-	return "", false
+	return nil
 }
 
-// Plan 根据任务类型与调用选项计算路由；任何非 CPU 后端请求都会被拒绝。
+// Plan 根据显式能力定义与调用选项计算路由；type=auto 须先经 resolveRequestType 解析。
 func (s *Service) Plan(req InvokeRequest) (RoutePlan, error) {
-	if !req.Task.Valid() {
-		return RoutePlan{}, fmt.Errorf("%w: %q", ErrUnsupportedTask, req.Task)
+	requested := RequestType(strings.TrimSpace(string(req.Type)))
+	if requested == TypeAuto {
+		return RoutePlan{}, InvalidRequest("plan", "type=auto 不能直接规划，必须先完成三级路由解析")
 	}
-	backend := strings.ToLower(strings.TrimSpace(req.Options.Backend))
-	if backend != "" && backend != "cpu" {
-		return RoutePlan{}, fmt.Errorf("%w: backend=%q", ErrCPUOnly, req.Options.Backend)
+	capability, ok := requested.Capability()
+	if !ok {
+		return RoutePlan{}, InvalidRequest("type", "缺少或非法 type（可选值：%s）", AllowedTypeList())
 	}
-	policy := capabilityPolicies[req.Task]
-	plan := RoutePlan{
-		Model:   s.cfg.Model,
-		Weight:  policy.Weight,
-		Adapter: policy.Adapter,
-		Engram:  policy.Engram,
-		Backend: "cpu",
-		Reason:  policy.Reason,
-	}
-	if req.Options.Engram != nil {
-		plan.Engram = *req.Options.Engram
-	}
+	return s.planCapability(req, capability)
+}
 
-	// 提取式搜索摘要只走嵌入向量，不需要专项 LoRA；规划阶段就应反映实际路径。
-	if req.Task == CapSearchDigest {
-		var params SearchDigestParams
-		if len(req.Params) > 0 {
-			if err := json.Unmarshal(req.Params, &params); err != nil {
-				return RoutePlan{}, fmt.Errorf("%w: params 解析失败: %v", ErrInvalidRequest, err)
-			}
-		}
-		strategy, err := ResolveDigestStrategy(params.Strategy, params.Origin)
-		if err != nil {
-			return RoutePlan{}, err
-		}
-		if strategy == DigestExtractive {
-			plan.LoRA = ""
-			plan.Reason = "提取式摘要：仅用嵌入向量选句，不挂 LoRA、不调用生成"
-			return plan, nil
+// planCapability 计算显式能力的模块组合、适配器、n-gram 门禁与引擎预处理。
+func (s *Service) planCapability(req InvokeRequest, capability Capability) (RoutePlan, error) {
+	spec, ok := capabilitySpecs[capability]
+	if !ok {
+		return RoutePlan{}, NewProtocolError(ErrorCodeUnsupportedType, "type", ErrUnsupportedType, nil,
+			map[string]any{"type": string(capability), "allowed": ValidTypes()},
+			"不支持的 type %q；可选值严格限定为 %s", capability, AllowedTypeList())
+	}
+	if err := validateBackend(req.Options, "plan"); err != nil {
+		return RoutePlan{}, err
+	}
+	modules := append([]ModuleID(nil), spec.Modules...)
+	preprocess := append([]string(nil), spec.Preprocess...)
+	reason := spec.Reason
+	// embed 按输入模态收敛模块组合：文本只挂 core，图片才挂 vision 与预处理契约。
+	if capability == CapEmbed {
+		if embedUsesImage(req) {
+			modules = []ModuleID{ModuleCore, ModuleVision}
+			preprocess = []string{PreprocessImageMaxEdgeTag}
+			reason = "图片嵌入：core + vision 输出与文本同一空间向量；引擎层先按 768 边长上限预处理图片，不启用 n-gram"
+		} else {
+			modules = []ModuleID{ModuleCore}
+			preprocess = nil
+			reason = "文本嵌入：core 主干 hidden mean pooling；不挂适配器、不启用 n-gram"
 		}
 	}
-	if plan.Weight == "spleeter" {
-		return plan, nil
+	if capability == CapReverse {
+		hasImage := strings.TrimSpace(req.Input.ImageBase64) != ""
+		hasEmbeddings := len(req.Input.Embedding) > 0 || len(req.Input.Embeddings) > 0
+		imageModality := reverseUsesImage(req)
+		if hasImage || (!hasEmbeddings && imageModality) {
+			modules = []ModuleID{ModuleCore, ModuleVision, ModuleAdapterAbstract, ModuleAdapterReverse}
+			preprocess = []string{PreprocessImageMaxEdgeTag}
+			reason = "图片反向理解：vision 输出图片嵌入 → adapter.reverse 跨模态对齐并投影为 soft token 前缀 → core + adapter.abstract 生成全局印象；不启用 n-gram"
+		} else {
+			modules = []ModuleID{ModuleCore, ModuleAdapterAbstract, ModuleAdapterReverse}
+			preprocess = nil
+			reason = "文本/向量反向理解：adapter.reverse 将窗口嵌入投影为 soft token 前缀 → core + adapter.abstract 生成粗粒度全局印象；不启用 n-gram"
+		}
+	}
+	plan := RoutePlan{
+		Model:      s.cfg.Model,
+		Tier:       "explicit",
+		Confidence: 1,
+		Modules:    moduleStrings(modules),
+		Ngram:      spec.Ngram == NgramAllowed && spec.DefaultNgram,
+		Backend:    "cpu",
+		Preprocess: preprocess,
+		Reason:     reason,
+	}
+	if req.Options.Ngram != nil {
+		if *req.Options.Ngram && spec.Ngram != NgramAllowed {
+			return RoutePlan{}, NewProtocolError(ErrorCodeNgramNotApplicable, "plan.ngram", ErrNgramNotApplicable, nil,
+				map[string]any{"type": string(capability), "ngram_allowed_for": []string{string(CapAbstract), "auto.route_module"}},
+				"n-gram 先验机制不适用于能力 %s（仅 abstract 与 auto 的 route 判定允许）", capability)
+		}
+		plan.Ngram = *req.Options.Ngram
 	}
 
 	choice := strings.TrimSpace(req.Options.LoRA)
-	switch strings.ToLower(choice) {
+	lower := strings.ToLower(choice)
+	if spec.LoRAKey == "" {
+		if lower != "" && lower != "auto" && lower != "none" {
+			return RoutePlan{}, NewProtocolError(ErrorCodeLoRANotAvailable, "plan.lora", ErrLoRANotAvailable, nil,
+				map[string]any{"type": string(capability), "lora": choice},
+				"能力 %s 不挂载适配器，拒绝跨模块指定 options.lora=%q", capability, choice)
+		}
+		return plan, nil
+	}
+
+	configuredID := strings.TrimSpace(s.cfg.Loras[spec.LoRAKey])
+	switch lower {
 	case "", "auto":
-		if policy.LoRAKey != "" {
-			if id, ok := s.cfg.Loras[policy.LoRAKey]; ok && id != "" {
-				plan.LoRA = id
-			} else if policy.RequireLoRA {
-				return RoutePlan{}, fmt.Errorf("%w: 需要 %s 专项 LoRA", ErrLoRANotAvailable, policy.LoRAKey)
-			} else {
-				plan.LoRA = ""
-				plan.Reason += "（未配置专项 LoRA，回落基座）"
+		if configuredID == "" {
+			if spec.RequireLoRA {
+				return RoutePlan{}, NewProtocolError(ErrorCodeLoRANotAvailable, "plan.lora", ErrLoRANotAvailable, nil,
+					map[string]any{"type": string(capability), "role": spec.LoRAKey},
+					"能力 %s 需要 %s 专项适配器，但未配置", capability, spec.LoRAKey)
 			}
+		} else {
+			plan.LoRA = configuredID
 		}
 	case "none":
-		if policy.RequireLoRA {
-			return RoutePlan{}, fmt.Errorf("%w: 任务 %s 必须使用专项 LoRA", ErrLoRANotAvailable, req.Task)
+		if spec.RequireLoRA {
+			return RoutePlan{}, NewProtocolError(ErrorCodeLoRANotAvailable, "plan.lora", ErrLoRANotAvailable, nil,
+				map[string]any{"type": string(capability), "role": spec.LoRAKey},
+				"能力 %s 必须使用 %s 专项适配器，不允许 options.lora=none", capability, spec.LoRAKey)
 		}
 		plan.LoRA = ""
-		plan.Reason = "调用方显式关闭 LoRA，使用基座权重"
+		plan.Reason = "调用方显式关闭适配器，使用基座主干"
 	default:
-		id, ok := s.cfg.resolveExplicitLoRA(choice)
-		if !ok {
-			return RoutePlan{}, fmt.Errorf("%w: %s", ErrLoRANotAvailable, choice)
+		if configuredID == "" || (choice != spec.LoRAKey && choice != configuredID) {
+			return RoutePlan{}, NewProtocolError(ErrorCodeLoRANotAvailable, "plan.lora", ErrLoRANotAvailable, nil,
+				map[string]any{"type": string(capability), "lora": choice, "expected_role": spec.LoRAKey},
+				"能力 %s 只能使用 %s 角色适配器，拒绝 options.lora=%q", capability, spec.LoRAKey, choice)
 		}
-		plan.LoRA = id
-		plan.Reason = "调用方显式指定 LoRA"
+		plan.LoRA = configuredID
+		plan.Reason = "调用方显式确认本能力适配器"
 	}
 	return plan, nil
 }
 
-// ResolveDigestStrategy 解析摘要策略：auto 时人格发起走提取式（速度优先），
-// 交互式请求走生成式（质量优先）。
-const (
-	DigestAuto        = "auto"
-	DigestExtractive  = "extractive"
-	DigestAbstractive = "abstractive"
-)
-
-func ResolveDigestStrategy(strategy, origin string) (string, error) {
-	s := strings.ToLower(strings.TrimSpace(strategy))
-	o := strings.ToLower(strings.TrimSpace(origin))
-	switch s {
-	case "", DigestAuto:
-		if o == "persona" {
-			return DigestExtractive, nil
-		}
-		return DigestAbstractive, nil
-	case DigestExtractive, DigestAbstractive:
-		return s, nil
-	default:
-		return "", fmt.Errorf("%w: 未知摘要策略 %q", ErrInvalidRequest, strategy)
+// reverseUsesImage 从输入字段或 params.modality 判断 reverse 是否按图片模态处理。
+func reverseUsesImage(req InvokeRequest) bool {
+	if strings.TrimSpace(req.Input.ImageBase64) != "" {
+		return true
 	}
+	if len(req.Params) > 0 {
+		var p struct {
+			Modality string `json:"modality"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil && strings.EqualFold(strings.TrimSpace(p.Modality), "image") {
+			return true
+		}
+	}
+	return false
+}
+
+// embedUsesImage 从输入字段或 params.modality 判断 embed 是否走视觉路径。
+func embedUsesImage(req InvokeRequest) bool {
+	if strings.TrimSpace(req.Input.ImageBase64) != "" {
+		return true
+	}
+	if len(req.Params) > 0 {
+		var p struct {
+			Modality string `json:"modality"`
+		}
+		if json.Unmarshal(req.Params, &p) == nil && strings.EqualFold(strings.TrimSpace(p.Modality), "image") {
+			return true
+		}
+	}
+	return false
 }

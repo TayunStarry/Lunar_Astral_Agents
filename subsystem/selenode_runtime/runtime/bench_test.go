@@ -210,8 +210,8 @@ func wavDurationSec(b []byte) float64 {
 
 func pickRefWAV(root string) ([]byte, string, error) {
 	cands := []string{
-		filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav"),
-		filepath.Join(root, ".scratch/tests/selenode/tts_samples/split_clone_again.wav"),
+		filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav"),
+		filepath.Join(root, "environment/test/tests/selenode/tts_samples/split_clone_again.wav"),
 	}
 	for _, p := range cands {
 		if b, err := os.ReadFile(p); err == nil && len(b) > 1024 {
@@ -237,7 +237,7 @@ func TestSelenodeBench(t *testing.T) {
 		t.Fatal(err)
 	}
 	benchLogf = t.Logf
-	outDir := filepath.Join(root, ".scratch/tests/selenode/bench")
+	outDir := filepath.Join(root, "environment/test/tests/selenode/bench")
 	_ = os.MkdirAll(outDir, 0o755)
 
 	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),

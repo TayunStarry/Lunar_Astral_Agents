@@ -9,6 +9,7 @@
 #include "backend.h"
 #include "selenode_kernel.h"
 #include "qwen3_tts_log.h"
+#include "foundation/cpu_threads.h"
 
 #ifdef __APPLE__
 #include <objc/objc.h>
@@ -51,7 +52,7 @@ static qwen3_tts::tts_params to_cpp_params(const Qwen3TtsParams * p) {
         params.repetition_penalty = p->repetition_penalty;
         params.language_id       = p->language_id;
     }
-    qwen3_tts::set_cpu_threads(p ? p->n_threads : 4);
+    qwen3_tts::set_cpu_threads(p ? p->n_threads : selenode::default_cpu_threads());
     return params;
 }
 
@@ -90,7 +91,7 @@ void qwen3_tts_default_params(Qwen3TtsParams * params) {
     params->temperature       = 0.9f;
     params->top_p             = 1.0f;
     params->top_k             = 50;
-    params->n_threads         = 4;
+    params->n_threads         = selenode::default_cpu_threads();
     params->repetition_penalty = 1.05f;
     params->language_id       = 2050; // en
     params->instruct          = nullptr;

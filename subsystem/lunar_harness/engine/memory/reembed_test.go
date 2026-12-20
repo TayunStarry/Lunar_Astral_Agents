@@ -2,19 +2,33 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// fakeEmbedding 注入进程内嵌入，返回固定向量并记录收到的文本。
+// fakeEmbedding 注入进程内先验路由嵌入，返回固定向量并记录收到的文本。
 func fakeEmbedding(t *testing.T, inputs *[]string) {
 	t.Helper()
-	agentbase.SetNativeEmbed(func(_ context.Context, text string) ([]float64, error) {
-		*inputs = append(*inputs, text)
-		return []float64{1, 2, 3}, nil
+	agentbase.SetNativePriorInvoke(func(_ context.Context, reqJSON string) (string, error) {
+		var req struct {
+			Input struct {
+				Text string `json:"text"`
+			} `json:"input"`
+		}
+		if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
+			return "", err
+		}
+		*inputs = append(*inputs, req.Input.Text)
+		raw, _ := json.Marshal(map[string]any{
+			"ok":     true,
+			"type":   "embed",
+			"result": map[string]any{"embedding": []float64{1, 2, 3}},
+		})
+		return string(raw), nil
 	})
-	t.Cleanup(func() { agentbase.SetNativeEmbed(nil) })
+	t.Cleanup(func() { agentbase.SetNativePriorInvoke(nil) })
 }
 
 // TestEnsureEmbeddingFreshRepairsOnlyMissing 标记匹配时只补缺向量的个别记录，

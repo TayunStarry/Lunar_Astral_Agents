@@ -42,7 +42,7 @@ var Routes = []Route{
 	{Path: "/agent/status", Handler: httpapi.StatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
 	{Path: "/agent/kv/caches", Handler: httpapi.KVCachesHandler, Method: "GET", Description: "HTTP 面 KV 缓存凭据观测（句柄数 / 覆盖 token / 命中次数），POST 释放单个或全部"},
 	{Path: "/agent/audio/transcriptions", Handler: httpapi.TranscriptionsHandler, Method: "POST", Description: "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio；可绑定 asr/tool 模型）"},
-	{Path: "/agent/tools/prior-routing", Handler: httpapi.PriorHandler, Method: "POST", Description: "先验路由工具参数化调用（JSON 显式指定 task：vocal_separate/text_embed/vision_embed/asr_transcribe/vision_chat/engram_chat/search_route/search_digest）"},
+	{Path: "/agent/tools/prior-routing", Handler: httpapi.PriorHandler, Method: "POST", Description: "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）"},
 	{Path: "/agent/audio/alignments", Handler: httpapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
 	{Path: "/agent/audio/separations", Handler: httpapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
 	{Path: "/agent/images/generations", Handler: httpapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},

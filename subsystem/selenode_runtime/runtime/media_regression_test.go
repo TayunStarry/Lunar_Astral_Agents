@@ -51,7 +51,7 @@ func TestMediaPipeline(t *testing.T) {
 	if err != nil {
 		t.Skipf("ffmpeg 不可用: %v", err)
 	}
-	work := filepath.Join(root, ".scratch/tests/selenode/bench/media_reg")
+	work := filepath.Join(root, "environment/test/tests/selenode/bench/media_reg")
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		t.Fatalf("创建媒体目录失败: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestMediaPipeline(t *testing.T) {
 
 	// mp3：用真实人声参考音频转码，媒体层再转 16k 单声道 WAV 交给 ASR。
 	mp3Path := filepath.Join(work, "reg_speech.mp3")
-	speechWav := filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav")
+	speechWav := filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav")
 	if _, err := os.Stat(speechWav); err != nil {
 		t.Skipf("人声参考音频缺失: %v", err)
 	}

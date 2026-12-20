@@ -36,25 +36,25 @@ func kvString(key, val string) []byte {
 func TestReadStringsFiltersPrefixAndSkipsArrays(t *testing.T) {
 	var all bytes.Buffer
 	// 字符串数组 KV：读取器应跳过该值，并继续解析后续键。
-	_ = binary.Write(&all, binary.LittleEndian, uint64(len("priori.parts")))
-	all.WriteString("priori.parts")
+	_ = binary.Write(&all, binary.LittleEndian, uint64(len("priori.modules")))
+	all.WriteString("priori.modules")
 	_ = binary.Write(&all, binary.LittleEndian, uint32(9)) // array
 	_ = binary.Write(&all, binary.LittleEndian, uint32(8)) // string element
 	_ = binary.Write(&all, binary.LittleEndian, uint64(2))
-	for _, s := range []string{"llm", "lora.router"} {
+	for _, s := range []string{"core", "adapter.asr"} {
 		_ = binary.Write(&all, binary.LittleEndian, uint64(len(s)))
 		all.WriteString(s)
 	}
-	all.Write(kvString("priori.routing.lora_id.router", "lunar-search-route-r16"))
-	all.Write(kvString("priori.routing.lora_id.search", "lunar-search-digest-r16"))
+	all.Write(kvString("priori.module.adapter.asr.lora_id", "pr08v2-asr-r16"))
+	all.Write(kvString("priori.module.adapter.summary.lora_id", "pr08v2-summary-r16"))
 	all.Write(kvString("general.architecture", "priori_routing"))
 
 	path := writeTestGGUF(t, all.Bytes(), 4)
-	got, err := ReadStrings(path, "priori.routing.lora_id.")
+	got, err := ReadStrings(path, "priori.module.adapter.")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["router"] != "lunar-search-route-r16" || got["search"] != "lunar-search-digest-r16" {
+	if len(got) != 2 || got["asr.lora_id"] != "pr08v2-asr-r16" || got["summary.lora_id"] != "pr08v2-summary-r16" {
 		t.Fatalf("读取结果异常: %+v", got)
 	}
 }

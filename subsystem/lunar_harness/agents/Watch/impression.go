@@ -13,7 +13,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/viewer/ViewerScreening"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // Impression 指定视频的直驱印象。
@@ -43,8 +43,7 @@ func Impression(rawURL, instruction string) (string, error) {
 	danmaku := bilibili.FetchDanmaku(info.Cid, impressionDanmakuMax)
 	material := digestMaterial(info, tags, comments, danmaku)
 
-	// 工具模型写印象（进程内先验路由可用时走 CPU 侧 watch_impression）；
-	// 工具不可用时回落到常驻主模型，不卸载主模型。
+	// 印象生成由宿主主模型完成（先验路由工具仅保留四项模型能力，不再提供观影文本生成）。
 	text, modelErr := ViewerScreening.DirectSummary(context.Background(), material, instruction, modelPrimary)
 	if modelErr != nil {
 		logger.Warn(Module, "印象生成失败，改用材料兜底: %v", modelErr)

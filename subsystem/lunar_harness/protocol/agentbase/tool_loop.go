@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrMaxRounds 工具循环达到轮次上限（调用方可据此保留各自的收尾文案）。
@@ -128,9 +129,12 @@ func (a *Agent) RunToolLoop(ctx context.Context, req ToolLoopRequest) (ToolLoopR
 			}
 			content, done, execErr := req.Execute(ctx, toolCall)
 			if execErr != nil {
+				ReportToolResult(contextRole, toolCall.Function.Name, ToolNotApplied, "执行失败："+execErr.Error())
 				contextAttachToolResult(contextAgent, contextRole, toolCall.ID, toolCall.Function.Name, content, done, execErr)
 				return loopResult, execErr
 			}
+			// 通用工具循环兜底上报结果摘要；工具内部已主动上报时由遥测层按工具名去重。
+			ReportToolResult(contextRole, toolCall.Function.Name, ToolApplied, toolResultSummary(content))
 			if req.Truncate != nil {
 				content = req.Truncate(content)
 			} else if resultRunes > 0 {
@@ -152,6 +156,16 @@ func (a *Agent) RunToolLoop(ctx context.Context, req ToolLoopRequest) (ToolLoopR
 
 	loopResult.Messages = messages
 	return loopResult, fmt.Errorf("%w（上限 %d 轮）", ErrMaxRounds, maxRounds)
+}
+
+// toolResultSummary 为实况页生成工具返回的单行全文摘要：只压缩空白，不截断内容。
+// 完整原文由界面详情按可滚动文本展示，避免查看详情时出现省略号。
+func toolResultSummary(content string) string {
+	text := strings.Join(strings.Fields(strings.TrimSpace(content)), " ")
+	if text == "" {
+		return "完成（无返回内容）"
+	}
+	return text
 }
 
 // toolPayload 把空工具数组转为 nil，避免向模型发送 "tools": []。

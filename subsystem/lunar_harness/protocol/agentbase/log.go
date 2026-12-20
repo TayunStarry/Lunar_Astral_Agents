@@ -2,7 +2,7 @@ package agentbase
 
 // log.go 协议层的日志注入面。
 //
-// protocol 层不直接依赖 engine/console/logger：这里只暴露无依赖的回调，
+// protocol 层不直接依赖 engine/logger：这里只暴露无依赖的回调，
 // 由装配层（app/create.go）把统一日志层接进来；未注入时退回标准库日志。
 
 import (

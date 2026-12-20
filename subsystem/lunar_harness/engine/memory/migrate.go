@@ -23,7 +23,7 @@ import (
 	"sort"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // MigrateLegacy 数据库升级主流程：只执行一次性磁盘布局升级。

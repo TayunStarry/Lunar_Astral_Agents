@@ -1,8 +1,10 @@
-// priori-gguf-pack 打包 Priori-Routing 1 Tool 特制 GGUF 单文件。
+// priori-gguf-pack 打包 Priori-Routing 2（PR08v2）Tool 特制 GGUF 单文件。
 //
-// 输入：打包清单 JSON（各分段源文件与角色）
-// 输出：标准 GGUF v3 单文件；所有子模型 KV / 张量名加 `<part>.` 前缀，
-//       张量字节原样流式复制，仅重算 64 字节对齐偏移，不做量化或格式转换。
+// 输入：PR08v2 打包清单 JSON（九个标准模块与各自源文件）
+// 输出：标准 GGUF v3 单文件；元数据统一为 priori.module.<id>.* 命名空间，
+//       每个模块的 KV / 张量名加 `<module>.` 前缀，张量字节原样流式复制，
+//       仅重算 64 字节对齐偏移，不做量化或格式转换。
+//       PR08v2 只接受 format_version=2，不再兼容 1.0 的 parts/routing 布局。
 package main
 
 import (
@@ -21,14 +23,17 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"LunarSubsystem/SelenodeRuntime/priorirouting"
 )
 
 const (
 	ggufMagic      = "GGUF"
 	ggufVersion    = 3
 	ggufAlignment  = 64
-	formatVersion  = 1
-	packerVersion  = "priori-gguf-pack/1"
+	formatVersion  = 2
+	packerVersion  = "priori-gguf-pack/2"
+	variantName    = "PR08v2"
 	ggufTypeU8     = 0
 	ggufTypeI8     = 1
 	ggufTypeU16    = 2
@@ -49,7 +54,7 @@ var scalarSize = map[uint32]uint64{
 	ggufTypeU16: 2, ggufTypeI16: 2,
 	ggufTypeU32: 4, ggufTypeI32: 4, ggufTypeF32: 4,
 	ggufTypeBool: 1,
-	ggufTypeU64: 8, ggufTypeI64: 8, ggufTypeF64: 8,
+	ggufTypeU64:  8, ggufTypeI64: 8, ggufTypeF64: 8,
 }
 
 type typeInfo struct {
@@ -90,19 +95,116 @@ var ggmlTypes = map[uint32]typeInfo{
 	30: {1, 2},     // BF16
 }
 
-type manifestPart struct {
-	Part   string `json:"part"`
-	Kind   string `json:"kind"` // llm|vision_mmproj|audio_mmproj|audio_adapter|lora|spleeter|engram_blob
-	Role   string `json:"role,omitempty"`
+// manifestModule PR08v2 标准模块清单项：模块 ID 唯一决定类别、角色与打包校验规则。
+type manifestModule struct {
+	Module string `json:"module"`
 	Source string `json:"source"`
 }
 
+// standardModule PR08v2 标准模块定义（与 priorirouting.StandardModules 一一对应）。
+type standardModule struct {
+	ID       string
+	Kind     string // 标准化归档类别：backbone|perception|bridge|adapter|tool
+	Role     string // adapter 角色：asr|abstract|route
+	Source   string // 源文件校验类型：llm|vision_mmproj|audio_mmproj|audio_bridge|lora|reverse_gguf|spleeter|ngram_blob
+	Contract string
+}
+
+var standardModules = []standardModule{
+	{ID: "core", Kind: "backbone", Source: "llm", Contract: "llm.qwen35"},
+	{ID: "vision", Kind: "perception", Source: "vision_mmproj", Contract: "clip.vision"},
+	{ID: "audio", Kind: "perception", Source: "audio_mmproj", Contract: "clip.audio"},
+	{ID: "bridge.audio", Kind: "bridge", Source: "audio_bridge", Contract: "audio_adapter.linear"},
+	{ID: "adapter.asr", Kind: "adapter", Role: "asr", Source: "lora", Contract: "lora.qwen35"},
+	{ID: "adapter.abstract", Kind: "adapter", Role: "abstract", Source: "lora", Contract: "lora.qwen35"},
+	{ID: "adapter.route", Kind: "adapter", Role: "route", Source: "lora", Contract: "lora.qwen35"},
+	{ID: "adapter.reverse", Kind: "adapter", Role: "reverse", Source: "reverse_gguf", Contract: "reverse.pr08v2"},
+	{ID: "tool.spleeter", Kind: "tool", Source: "spleeter", Contract: "spleeter.v1"},
+	{ID: "tool.ngram", Kind: "tool", Source: "ngram_blob", Contract: "ngram.q35eng1"},
+}
+
+func standardModuleOf(id string) (standardModule, bool) {
+	for _, m := range standardModules {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return standardModule{}, false
+}
+
+// capabilitySpec PR08v2 重置版能力目录声明：模块组合、专项适配器与 n-gram 许可。
+// 直接从运行时 priorirouting 包派生，保证 GGUF 元数据与运行时能力表只有一份事实来源。
+type capabilitySpec struct {
+	Type       string
+	Modules    []string
+	Adapter    string // 适配器角色（对应 adapter.<role>），空表示无适配器
+	Ngram      string // off | allowed
+	Preprocess string
+}
+
+var capabilitySpecs = buildCapabilitySpecs()
+
+func buildCapabilitySpecs() []capabilitySpec {
+	caps := priorirouting.Capabilities()
+	out := make([]capabilitySpec, 0, len(caps))
+	for _, capability := range caps {
+		spec, ok := priorirouting.CapabilitySpecOf(capability)
+		if !ok {
+			panic("priorirouting 缺少能力定义: " + string(capability))
+		}
+		cs := capabilitySpec{
+			Type:    string(capability),
+			Modules: make([]string, 0, len(spec.Modules)),
+		}
+		for _, m := range spec.Modules {
+			cs.Modules = append(cs.Modules, string(m))
+		}
+		cs.Adapter = spec.LoRAKey
+		if spec.Ngram == priorirouting.NgramAllowed {
+			cs.Ngram = "allowed"
+		} else {
+			cs.Ngram = "off"
+		}
+		if len(spec.Preprocess) > 0 {
+			cs.Preprocess = strings.Join(spec.Preprocess, ",")
+		}
+		out = append(out, cs)
+	}
+	return out
+}
+
+// validatePackerCatalogs 确保打包器的标准模块表与运行时标准模块表逐项一致。
+func validatePackerCatalogs() error {
+	runtimeModules := priorirouting.StandardModules
+	if len(runtimeModules) != len(standardModules) {
+		return fmt.Errorf("打包器标准模块数量 %d 与运行时 %d 不一致", len(standardModules), len(runtimeModules))
+	}
+	for i, rm := range runtimeModules {
+		pm := standardModules[i]
+		if pm.ID != string(rm.ID) || pm.Kind != string(rm.Kind) || pm.Role != rm.Role || pm.Contract != rm.Contract {
+			return fmt.Errorf("标准模块[%d] 不一致：打包器=%+v 运行时=%+v", i, pm, rm)
+		}
+	}
+	return nil
+}
+
+// regexRuleLines 把运行时内置正则匹配表序列化为 GGUF 可审计的字符串数组。
+func regexRuleLines() []string {
+	rules := priorirouting.RegexTable()
+	out := make([]string, 0, len(rules))
+	for _, r := range rules {
+		out = append(out, fmt.Sprintf("%d|%s|%s|%s|%s", r.Priority, r.ID, r.Capability, r.Pattern, r.Description))
+	}
+	return out
+}
+
 type manifest struct {
-	Architecture  string         `json:"architecture"`
-	FormatVersion uint32         `json:"format_version"`
-	GeneralName   string         `json:"general_name"`
-	Artifact      string         `json:"artifact"`
-	Parts         []manifestPart `json:"parts"`
+	Architecture        string           `json:"architecture"`
+	ArchitectureVariant string           `json:"architecture_variant"`
+	FormatVersion       uint32           `json:"format_version"`
+	GeneralName         string           `json:"general_name"`
+	Artifact            string           `json:"artifact"`
+	Modules             []manifestModule `json:"modules"`
 }
 
 type kv struct {
@@ -121,9 +223,10 @@ type tensorInfo struct {
 }
 
 type loadedPart struct {
-	spec      manifestPart
+	spec      manifestModule
+	std       standardModule
 	src       *ggufFile
-	engramRaw []byte
+	ngramRaw  []byte
 	sourceSHA string
 	payloadSH string
 	byteSize  uint64
@@ -147,8 +250,8 @@ type ggufFile struct {
 }
 
 type countingWriter struct {
-	w    io.Writer
-	pos  int64
+	w   io.Writer
+	pos int64
 }
 
 func (c *countingWriter) Write(p []byte) (int, error) {
@@ -193,8 +296,16 @@ func (b *bytesBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 func (b *bytesBuffer) WriteByte(c byte) error { b.data = append(b.data, c); return nil }
-func (b *bytesBuffer) WriteU32(v uint32)      { var x [4]byte; binary.LittleEndian.PutUint32(x[:], v); b.data = append(b.data, x[:]...) }
-func (b *bytesBuffer) WriteU64(v uint64)      { var x [8]byte; binary.LittleEndian.PutUint64(x[:], v); b.data = append(b.data, x[:]...) }
+func (b *bytesBuffer) WriteU32(v uint32) {
+	var x [4]byte
+	binary.LittleEndian.PutUint32(x[:], v)
+	b.data = append(b.data, x[:]...)
+}
+func (b *bytesBuffer) WriteU64(v uint64) {
+	var x [8]byte
+	binary.LittleEndian.PutUint64(x[:], v)
+	b.data = append(b.data, x[:]...)
+}
 
 func readExact(r io.Reader, n uint64) ([]byte, error) {
 	if n > 1<<31 {
@@ -621,26 +732,6 @@ func payloadHashFromOutput(g *ggufFile, prefix string) (string, int, uint64, err
 	return hex.EncodeToString(h.Sum(nil)), len(items), total, nil
 }
 
-func artKindRoute(kind, role string) string {
-	switch kind {
-	case "llm":
-		return "priori.routing.llm"
-	case "vision_mmproj":
-		return "priori.routing.vision"
-	case "audio_mmproj":
-		return "priori.routing.audio"
-	case "audio_adapter":
-		return "priori.routing.audio_adapter"
-	case "lora":
-		return "priori.routing.lora." + role
-	case "spleeter":
-		return "priori.routing.vocal_separator"
-	case "engram_blob":
-		return "priori.routing.engram"
-	}
-	return ""
-}
-
 func verboseFatal(msg string, args ...any) {
 	fmt.Fprintf(os.Stderr, "错误: "+msg+"\n", args...)
 	os.Exit(1)
@@ -650,7 +741,7 @@ func main() {
 	manifestPath := flag.String("manifest", "", "打包清单 JSON")
 	outPath := flag.String("out", "", "输出 GGUF 路径")
 	rootDir := flag.String("root", ".", "清单内相对路径的根目录")
-	verifyOnly := flag.Bool("verify", false, "打包后重新读取并逐分段校验")
+	verifyOnly := flag.Bool("verify", false, "打包后重新读取并逐模块校验")
 	flag.Parse()
 	if *manifestPath == "" || *outPath == "" {
 		verboseFatal("必须提供 --manifest 与 --out")
@@ -666,20 +757,32 @@ func main() {
 	if mf.Architecture == "" {
 		mf.Architecture = "priori_routing"
 	}
+	if mf.Architecture != "priori_routing" {
+		verboseFatal("清单 architecture 必须是 priori_routing，实得 %q", mf.Architecture)
+	}
+	if mf.ArchitectureVariant == "" {
+		mf.ArchitectureVariant = variantName
+	}
+	if mf.ArchitectureVariant != variantName {
+		verboseFatal("清单 architecture_variant=%q 与打包器 %q 不一致", mf.ArchitectureVariant, variantName)
+	}
 	if mf.FormatVersion == 0 {
 		mf.FormatVersion = formatVersion
 	}
 	if mf.FormatVersion != formatVersion {
-		verboseFatal("清单 format_version=%d 与打包器 %d 不一致", mf.FormatVersion, formatVersion)
+		verboseFatal("清单 format_version=%d 与打包器 %d 不一致（PR08v2 仅支持 format_version=2）", mf.FormatVersion, formatVersion)
+	}
+	if err := validatePackerCatalogs(); err != nil {
+		verboseFatal("打包器标准模块表与运行时不一致: %v", err)
 	}
 	if mf.GeneralName == "" {
-		mf.GeneralName = "Priori-Routing 1 0.8B Tool"
+		mf.GeneralName = "Priori-Routing 2 0.8B Tool (PR08v2)"
 	}
 	if mf.Artifact == "" {
-		mf.Artifact = "Priori-Routing 1 0.8b Tool"
+		mf.Artifact = "Priori-Routing 2 0.8b Tool"
 	}
-	if len(mf.Parts) == 0 {
-		verboseFatal("清单没有分段")
+	if len(mf.Modules) == 0 {
+		verboseFatal("清单没有模块")
 	}
 
 	resolve := func(p string) string {
@@ -689,44 +792,45 @@ func main() {
 		return filepath.Join(*rootDir, p)
 	}
 
-	parts := make([]loadedPart, 0, len(mf.Parts))
+	parts := make([]loadedPart, 0, len(mf.Modules))
 	seenParts := map[string]bool{}
-	for _, spec := range mf.Parts {
-		if spec.Part == "" || spec.Kind == "" || spec.Source == "" {
-			verboseFatal("分段定义缺失 part/kind/source: %+v", spec)
+	for _, spec := range mf.Modules {
+		if spec.Module == "" || spec.Source == "" {
+			verboseFatal("模块定义缺失 module/source: %+v", spec)
 		}
-		if strings.ContainsAny(spec.Part, " /\\") {
-			verboseFatal("分段名非法: %q", spec.Part)
+		std, ok := standardModuleOf(spec.Module)
+		if !ok {
+			verboseFatal("非 PR08v2 标准模块: %q", spec.Module)
 		}
-		if seenParts[spec.Part] {
-			verboseFatal("分段重复: %s", spec.Part)
+		if strings.ContainsAny(spec.Module, " /\\") {
+			verboseFatal("模块名非法: %q", spec.Module)
 		}
-		seenParts[spec.Part] = true
-		if (spec.Kind == "lora") != (spec.Role != "") {
-			verboseFatal("LoRA 分段必须且只能提供 role: %+v", spec)
+		if seenParts[spec.Module] {
+			verboseFatal("模块重复: %s", spec.Module)
 		}
+		seenParts[spec.Module] = true
 		path := resolve(spec.Source)
-		lp := loadedPart{spec: spec}
+		lp := loadedPart{spec: spec, std: std, contract: std.Contract}
 		sha, _, err := fileSHA256(path)
 		if err != nil {
 			verboseFatal("计算 %s SHA-256 失败: %v", path, err)
 		}
 		lp.sourceSHA = sha
-		if spec.Kind == "engram_blob" {
+		if std.Source == "ngram_blob" {
 			data, err := os.ReadFile(path)
 			if err != nil {
-				verboseFatal("读取 Engram 表失败: %v", err)
+				verboseFatal("读取 n-gram 先验表失败: %v", err)
 			}
 			if len(data) < 8 || string(data[:8]) != "Q35ENG1\x00" {
-				verboseFatal("Engram 表不是 Q35ENG1 格式: %s", path)
+				verboseFatal("n-gram 先验表不是 Q35ENG1 格式: %s", path)
 			}
-			lp.engramRaw = data
+			lp.ngramRaw = data
 			lp.payloadSH = hex.EncodeToString(func() []byte { h := sha256.Sum256(data); return h[:] }())
 			lp.byteSize = uint64(len(data))
 			lp.arch = "q35eng1"
-			lp.contract = "engram_v1"
 			lp.tcount = 0
 			parts = append(parts, lp)
+			fmt.Printf("[module] %-16s %-10s %-10s bytes=%d arch=%s\n", spec.Module, std.Kind, std.Role, lp.byteSize, lp.arch)
 			continue
 		}
 		src, err := parseGGUF(path)
@@ -736,51 +840,59 @@ func main() {
 		lp.src = src
 		arch, _ := src.kvString("general.architecture")
 		lp.arch = arch
-		switch spec.Kind {
+		switch std.Source {
 		case "llm":
 			if arch != "minilunar-gram-lora" && arch != "qwen35" {
-				verboseFatal("llm 分段架构不支持: %s (%s)", arch, path)
+				verboseFatal("core 模块架构不支持: %s (%s)", arch, path)
 			}
 		case "vision_mmproj":
 			if arch != "clip" {
-				verboseFatal("vision 分段不是 clip 架构: %s", path)
+				verboseFatal("vision 模块不是 clip 架构: %s", path)
 			}
 		case "audio_mmproj":
 			if arch != "clip" {
-				verboseFatal("audio 分段不是 clip 架构: %s", path)
+				verboseFatal("audio 模块不是 clip 架构: %s", path)
 			}
-		case "audio_adapter":
+		case "audio_bridge":
 			if arch != "qwen35_omni_audio" {
-				verboseFatal("adapter 分段不是 qwen35_omni_audio: %s", path)
+				verboseFatal("bridge.audio 模块不是 qwen35_omni_audio: %s", path)
 			}
 			if src.kvU32("qwen35.audio_contract_version", 0) != 2 {
-				verboseFatal("adapter 分段契约版本不是 v2: %s", path)
+				verboseFatal("bridge.audio 模块契约版本不是 v2: %s", path)
 			}
 			if activation, _ := src.kvString("qwen35.audio.activation"); activation != "linear" {
-				verboseFatal("adapter 分段不是单层线性桥接: %s", path)
+				verboseFatal("bridge.audio 模块不是单层线性桥接: %s", path)
 			}
-			lp.contract = "audio_contract=2"
 		case "lora":
 			if arch != "qwen35_lora" {
-				verboseFatal("LoRA 分段不是 qwen35_lora: %s", path)
+				verboseFatal("adapter 模块不是 qwen35_lora: %s", path)
 			}
 			if src.kvU32("qwen35.lora_contract_version", 0) != 1 {
-				verboseFatal("LoRA 分段契约版本不是 v1: %s", path)
+				verboseFatal("adapter 模块契约版本不是 v1: %s", path)
 			}
-			lp.contract = "lora_contract=1"
 			lp.loraID, _ = src.kvString("qwen35.lora_id")
 			lp.loraRank = src.kvU32("qwen35.lora_rank", 0)
 			lp.loraScale = src.kvF32("qwen35.lora_scale", 1.0)
 			if lp.loraID == "" || lp.loraRank == 0 {
-				verboseFatal("LoRA 缺少 lora_id/lora_rank: %s", path)
+				verboseFatal("adapter 模块缺少 lora_id/lora_rank: %s", path)
+			}
+		case "reverse_gguf":
+			if arch != "pr08v2_reverse" {
+				verboseFatal("adapter.reverse 模块不是 pr08v2_reverse: %s", path)
+			}
+			if src.kvU32("reverse.contract_version", 0) != 1 {
+				verboseFatal("adapter.reverse 模块契约版本不是 v1: %s", path)
+			}
+			if src.kvU32("reverse.dim", 0) == 0 || src.kvU32("reverse.k", 0) == 0 ||
+				src.kvU32("reverse.hidden", 0) == 0 {
+				verboseFatal("adapter.reverse 模块缺少 dim/k/hidden: %s", path)
 			}
 		case "spleeter":
 			if src.kvU32("spleeter.version", 0) != 1 {
-				verboseFatal("spleeter 分段不是 v1: %s", path)
+				verboseFatal("tool.spleeter 模块不是 v1: %s", path)
 			}
-			lp.contract = "spleeter_version=1"
 		default:
-			verboseFatal("未知分段 kind: %s", spec.Kind)
+			verboseFatal("未知模块源类型: %s", std.Source)
 		}
 		lp.tcount = uint32(len(src.tensors))
 		for _, t := range src.tensors {
@@ -788,14 +900,20 @@ func main() {
 		}
 		ph, err := payloadHashFromSource(src)
 		if err != nil {
-			verboseFatal("计算分段 %s 载荷哈希失败: %v", spec.Part, err)
+			verboseFatal("计算模块 %s 载荷哈希失败: %v", spec.Module, err)
 		}
 		lp.payloadSH = ph
 		parts = append(parts, lp)
-		fmt.Printf("[part] %-12s %-14s tensors=%4d bytes=%d arch=%s\n", spec.Part, spec.Kind, lp.tcount, lp.byteSize, lp.arch)
+		fmt.Printf("[module] %-16s %-10s %-10s tensors=%4d bytes=%d arch=%s\n", spec.Module, std.Kind, std.Role, lp.tcount, lp.byteSize, lp.arch)
+	}
+	for _, std := range standardModules {
+		if !seenParts[std.ID] {
+			verboseFatal("清单缺少 PR08v2 必需模块: %s", std.ID)
+		}
 	}
 
-	// 构建根元数据。
+	// 构建根元数据（PR08v2 重置版：priori.modules / priori.module.<id>.* /
+	// priori.capability.<type>.* / priori.router.* / priori.protocol.*）。
 	var rootKVs []kv
 	rootKVs = append(rootKVs,
 		encKVString("general.architecture", mf.Architecture),
@@ -805,81 +923,68 @@ func main() {
 		encKVU32("general.file_type", 0),
 		encKVU32("general.alignment", ggufAlignment),
 		encKVU32("priori.format_version", mf.FormatVersion),
-		encKVString("priori.model_version", "1"),
+		encKVString("priori.model_version", "2"),
+		encKVString("priori.architecture_variant", mf.ArchitectureVariant),
 		encKVString("priori.artifact", mf.Artifact),
+		encKVU32("priori.contract.image_max_edge", 768),
+		encKVString("priori.protocol.version", "pr08v2-unified-json-v1"),
+		encKVString("priori.protocol.entry", "type:asr|embed|abstract|spleeter|reverse|auto"),
+		encKVString("priori.router.regex_version", priorirouting.RegexTableVersion),
+		encKVU32("priori.router.regex_rule_count", uint32(len(priorirouting.RegexTable()))),
+		encKVF32("priori.router.route_threshold", float32(priorirouting.DefaultRouteConfidenceThreshold)),
+		encKVStrings("priori.router.regex_rules", regexRuleLines()),
 	)
-	partNames := make([]string, 0, len(parts))
+	moduleNames := make([]string, 0, len(parts))
 	for _, p := range parts {
-		partNames = append(partNames, p.spec.Part)
+		moduleNames = append(moduleNames, p.spec.Module)
 	}
-	rootKVs = append(rootKVs, encKVStrings("priori.parts", partNames))
+	rootKVs = append(rootKVs, encKVStrings("priori.modules", moduleNames))
 	for _, p := range parts {
-		prefix := "priori.part." + p.spec.Part + "."
+		prefix := "priori.module." + p.spec.Module + "."
 		rootKVs = append(rootKVs,
-			encKVString(prefix+"kind", p.spec.Kind),
+			encKVString(prefix+"partition", p.spec.Module),
+			encKVString(prefix+"kind", p.std.Kind),
 			encKVString(prefix+"architecture", p.arch),
+			encKVString(prefix+"contract", p.contract),
 			encKVString(prefix+"source_name", filepath.Base(p.spec.Source)),
 			encKVString(prefix+"source_sha256", p.sourceSHA),
 			encKVString(prefix+"payload_sha256", p.payloadSH),
 			encKVU32(prefix+"tensor_count", p.tcount),
 			encKVU64(prefix+"byte_size", p.byteSize),
 		)
-		if p.contract != "" {
-			rootKVs = append(rootKVs, encKVString(prefix+"contract", p.contract))
-		}
-		if p.spec.Kind == "lora" {
+		if p.std.Kind == "adapter" {
 			rootKVs = append(rootKVs,
-				encKVString(prefix+"role", p.spec.Role),
-				encKVString(prefix+"lora_id", p.loraID),
-				encKVU32(prefix+"rank", p.loraRank),
-				encKVF32(prefix+"scale", p.loraScale),
+				encKVString(prefix+"role", p.std.Role),
 			)
+			if p.std.Source == "lora" {
+				rootKVs = append(rootKVs,
+					encKVString(prefix+"lora_id", p.loraID),
+					encKVU32(prefix+"rank", p.loraRank),
+					encKVF32(prefix+"scale", p.loraScale),
+				)
+			}
 		}
 	}
-	// 路由键：各角色唯一。
-	routeKindRole := map[string]string{
-		"llm": "priori.routing.llm", "vision_mmproj": "priori.routing.vision",
-		"audio_mmproj": "priori.routing.audio", "audio_adapter": "priori.routing.audio_adapter",
-		"spleeter": "priori.routing.vocal_separator", "engram_blob": "priori.routing.engram",
-	}
-	gotRoute := map[string]bool{}
-	for _, p := range parts {
-		key := routeKindRole[p.spec.Kind]
-		if p.spec.Kind == "lora" {
-			key = "priori.routing.lora." + p.spec.Role
+	// 能力目录：模块组合、专项适配器、n-gram 许可与引擎预处理契约。
+	capNames := make([]string, 0, len(capabilitySpecs))
+	for _, c := range capabilitySpecs {
+		capNames = append(capNames, c.Type)
+		cp := "priori.capability." + c.Type + "."
+		rootKVs = append(rootKVs,
+			encKVStrings(cp+"modules", c.Modules),
+			encKVString(cp+"layer", "model"),
+			encKVString(cp+"ngram", c.Ngram),
+		)
+		if c.Adapter != "" {
+			rootKVs = append(rootKVs, encKVString(cp+"adapter", "adapter."+c.Adapter))
 		}
-		if key == "" {
-			verboseFatal("无法生成路由键: %s", p.spec.Kind)
-		}
-		if gotRoute[key] {
-			verboseFatal("路由键重复: %s", key)
-		}
-		gotRoute[key] = true
-		rootKVs = append(rootKVs, encKVString(key, p.spec.Part))
-		if p.spec.Kind == "lora" {
-			// 角色 → LoRA ID 直接随模型文件发布，运行期无需再在外部配置重复声明。
-			rootKVs = append(rootKVs, encKVString("priori.routing.lora_id."+p.spec.Role, p.loraID))
-		}
-	}
-	requiredRoutes := []string{
-		"priori.routing.llm", "priori.routing.vision", "priori.routing.audio",
-		"priori.routing.audio_adapter", "priori.routing.engram",
-		"priori.routing.lora.router", "priori.routing.lora.search", "priori.routing.lora.tool",
-		"priori.routing.lora.asr",
-		"priori.routing.vocal_separator",
-	}
-	for _, k := range requiredRoutes {
-		if !gotRoute[k] {
-			verboseFatal("清单缺少必需路由: %s", k)
+		if c.Preprocess != "" {
+			rootKVs = append(rootKVs, encKVString(cp+"preprocess", c.Preprocess))
 		}
 	}
 	rootKVs = append(rootKVs,
-		encKVStrings("priori.capabilities", []string{
-			"text_embed", "vision_embed", "vision_chat", "asr_transcribe",
-			"vocal_separate", "engram_chat", "search_route", "search_digest",
-			"watch_impression", "watch_select", "watch_keywords",
-		}),
-		encKVString("priori.engram.format", "Q35ENG1"),
+		encKVStrings("priori.capabilities", capNames),
+		encKVString("priori.module.tool.ngram.ngram.format", "Q35ENG1"),
 		encKVString("priori.build.tool", packerVersion),
 		encKVString("priori.build.created_utc", time.Now().UTC().Format(time.RFC3339)),
 		encKVString("priori.build.manifest_sha256", func() string {
@@ -906,15 +1011,15 @@ func main() {
 	var outTensors []outTensor
 	var cursor uint64
 	for _, p := range parts {
-		prefix := p.spec.Part + "."
-		if p.spec.Kind == "engram_blob" {
-			// Engram 原始二进制以 UINT8 数组存 KV；同时提供分区内元数据以便统一视图。
+		prefix := p.spec.Module + "."
+		if p.std.Source == "ngram_blob" {
+			// n-gram 先验表以 UINT8 数组存 KV（tool.ngram 模块分区视图内为 ngram.*）。
 			added := []kv{
 				encKVString(prefix+"general.architecture", p.arch),
-				encKVString(prefix+"engram.format", "Q35ENG1"),
-				encKVU32(prefix+"engram.vocab_size", 248320),
-				encKVU8Array(prefix+"engram.bytes", p.engramRaw),
-				encKVString(prefix+"engram.sha256", p.payloadSH),
+				encKVString(prefix+"ngram.format", "Q35ENG1"),
+				encKVU32(prefix+"ngram.vocab_size", 248320),
+				encKVU8Array(prefix+"ngram.bytes", p.ngramRaw),
+				encKVString(prefix+"ngram.sha256", p.payloadSH),
 			}
 			for _, k := range added {
 				if kvSeen[k.key] {
@@ -1050,7 +1155,7 @@ func main() {
 		if err := verifyOutput(*outPath, parts); err != nil {
 			verboseFatal("校验失败: %v", err)
 		}
-		fmt.Println("--verify 通过：分段、张量、字节哈希与源文件一致")
+		fmt.Println("--verify 通过：模块、张量、字节哈希与源文件一致")
 	}
 }
 
@@ -1059,127 +1164,224 @@ func verifyOutput(outPath string, parts []loadedPart) error {
 	if err != nil {
 		return fmt.Errorf("解析输出失败: %w", err)
 	}
-	arch, _ := out.kvString("general.architecture")
-	if arch != "priori_routing" {
+	if arch, _ := out.kvString("general.architecture"); arch != "priori_routing" {
 		return fmt.Errorf("输出架构错误: %q", arch)
 	}
 	if out.kvU32("priori.format_version", 0) != formatVersion {
-		return fmt.Errorf("输出 format_version 错误")
+		return fmt.Errorf("输出 format_version 错误: %d", out.kvU32("priori.format_version", 0))
+	}
+	if v, _ := out.kvString("priori.model_version"); v != "2" {
+		return fmt.Errorf("输出 model_version 错误: %q", v)
+	}
+	if v, _ := out.kvString("priori.architecture_variant"); v != variantName {
+		return fmt.Errorf("输出 architecture_variant 错误: %q", v)
+	}
+	if out.kvU32("priori.contract.image_max_edge", 0) != 768 {
+		return fmt.Errorf("输出图片预处理契约 image_max_edge 错误")
+	}
+	if v, _ := out.kvString("priori.protocol.version"); v != "pr08v2-unified-json-v1" {
+		return fmt.Errorf("输出协议版本错误: %q", v)
+	}
+	if v, _ := out.kvString("priori.router.regex_version"); v != priorirouting.RegexTableVersion {
+		return fmt.Errorf("输出正则表版本错误: %q, want %q", v, priorirouting.RegexTableVersion)
+	}
+	if out.kvU32("priori.router.regex_rule_count", 0) != uint32(len(priorirouting.RegexTable())) {
+		return fmt.Errorf("输出正则规则数量错误: %d", out.kvU32("priori.router.regex_rule_count", 0))
+	}
+	if got := out.kvF32("priori.router.route_threshold", 0); math.Abs(float64(got)-priorirouting.DefaultRouteConfidenceThreshold) > 1e-6 {
+		return fmt.Errorf("输出 route 阈值错误: %v", got)
+	}
+	gotRules, ok := out.arrStrings("priori.router.regex_rules")
+	if !ok || strings.Join(gotRules, "\n") != strings.Join(regexRuleLines(), "\n") {
+		return fmt.Errorf("输出正则规则表与运行时不一致")
 	}
 	if out.kvU32("general.alignment", 0) != ggufAlignment {
 		return fmt.Errorf("输出 alignment 错误: %d", out.kvU32("general.alignment", 0))
 	}
-	partNames := make([]string, 0, len(parts))
-	for _, p := range parts {
-		partNames = append(partNames, p.spec.Part)
-	}
-	gotParts, ok := out.arrStrings("priori.parts")
-	if !ok || len(gotParts) != len(partNames) {
-		return fmt.Errorf("priori.parts 数量不一致: got=%v want=%v", gotParts, partNames)
-	}
-	for i := range partNames {
-		if gotParts[i] != partNames[i] {
-			return fmt.Errorf("priori.parts[%d] = %q, want %q", i, gotParts[i], partNames[i])
+	// 1.0 的 parts/routing 元数据命名空间不得残留在 PR08v2 单文件中。
+	for _, k := range out.kvs {
+		if k.key == "priori.parts" || strings.HasPrefix(k.key, "priori.part.") || strings.HasPrefix(k.key, "priori.routing.") {
+			return fmt.Errorf("输出残留 1.0 元数据键: %s", k.key)
 		}
 	}
-	expectedRoutes := map[string]string{
-		"llm": "priori.routing.llm", "vision_mmproj": "priori.routing.vision",
-		"audio_mmproj": "priori.routing.audio", "audio_adapter": "priori.routing.audio_adapter",
-		"spleeter": "priori.routing.vocal_separator", "engram_blob": "priori.routing.engram",
-	}
+	moduleNames := make([]string, 0, len(parts))
 	for _, p := range parts {
-		part := p.spec.Part
-		meta := "priori.part." + part + "."
-		if v, _ := out.kvString(meta + "kind"); v != p.spec.Kind {
-			return fmt.Errorf("分段 %s kind 不匹配: %q", part, v)
+		moduleNames = append(moduleNames, p.spec.Module)
+	}
+	expectedModules := priorirouting.StandardModuleIDs()
+	if strings.Join(moduleNames, ",") != joinModuleIDs(expectedModules) {
+		return fmt.Errorf("输出模块顺序必须与 PR08v2 标准模块表一致: got=%v want=%v", moduleNames, expectedModules)
+	}
+	gotModules, ok := out.arrStrings("priori.modules")
+	if !ok || len(gotModules) != len(moduleNames) {
+		return fmt.Errorf("priori.modules 数量不一致: got=%v want=%v", gotModules, moduleNames)
+	}
+	for i := range moduleNames {
+		if gotModules[i] != moduleNames[i] {
+			return fmt.Errorf("priori.modules[%d] = %q, want %q", i, gotModules[i], moduleNames[i])
+		}
+	}
+	// 能力目录：模块组合、专项适配器、n-gram 许可与引擎预处理契约。
+	capTasks := make([]string, 0, len(capabilitySpecs))
+	for _, c := range capabilitySpecs {
+		capTasks = append(capTasks, c.Type)
+		cp := "priori.capability." + c.Type + "."
+		mods, ok := out.arrStrings(cp + "modules")
+		if !ok || strings.Join(mods, "+") != strings.Join(c.Modules, "+") {
+			return fmt.Errorf("能力 %s 模块组合不匹配: got=%v want=%v", c.Type, mods, c.Modules)
+		}
+		if v, _ := out.kvString(cp + "layer"); v != "model" {
+			return fmt.Errorf("能力 %s layer 不匹配: %q", c.Type, v)
+		}
+		if v, _ := out.kvString(cp + "ngram"); v != c.Ngram {
+			return fmt.Errorf("能力 %s ngram 许可不匹配: %q want %q", c.Type, v, c.Ngram)
+		}
+		if c.Adapter != "" {
+			if v, _ := out.kvString(cp + "adapter"); v != "adapter."+c.Adapter {
+				return fmt.Errorf("能力 %s adapter 不匹配: %q", c.Type, v)
+			}
+		}
+		if c.Preprocess != "" {
+			if v, _ := out.kvString(cp + "preprocess"); v != c.Preprocess {
+				return fmt.Errorf("能力 %s preprocess 不匹配: %q", c.Type, v)
+			}
+		}
+	}
+	gotCaps, ok := out.arrStrings("priori.capabilities")
+	if !ok || strings.Join(gotCaps, ",") != strings.Join(capTasks, ",") {
+		return fmt.Errorf("priori.capabilities 不匹配: got=%v want=%v", gotCaps, capTasks)
+	}
+	// 非目标能力与已移除模块不得残留任何元数据。
+	removedCapabilities := []string{
+		"vocal_separate", "text_embed", "vision_embed", "asr_transcribe", "vision_chat",
+		"long_doc_summarize", "route_match", "short_reply",
+		"watch_impression", "watch_select", "watch_keywords",
+		"weather", "search", "search_route", "search_digest", "engram_chat",
+	}
+	for _, removed := range removedCapabilities {
+		if _, ok := out.rawOf("priori.capability." + removed + ".layer"); ok {
+			return fmt.Errorf("输出残留非目标能力声明: %s", removed)
+		}
+	}
+	for _, removedMod := range []string{"adapter.tool", "adapter.summary"} {
+		for _, suffix := range []string{"partition", "kind", "role", "lora_id"} {
+			if _, ok := out.rawOf("priori.module." + removedMod + "." + suffix); ok {
+				return fmt.Errorf("输出残留已移除模块元数据: %s.%s", removedMod, suffix)
+			}
+		}
+	}
+	// 逐模块校验元数据、源 SHA、载荷哈希与张量。
+	for _, p := range parts {
+		mod := p.spec.Module
+		meta := "priori.module." + mod + "."
+		if v, _ := out.kvString(meta + "partition"); v != mod {
+			return fmt.Errorf("模块 %s partition = %q, want %q", mod, v, mod)
+		}
+		if v, _ := out.kvString(meta + "kind"); v != p.std.Kind {
+			return fmt.Errorf("模块 %s kind = %q, want %q", mod, v, p.std.Kind)
 		}
 		if v, _ := out.kvString(meta + "architecture"); v != p.arch {
-			return fmt.Errorf("分段 %s architecture 不匹配: %q", part, v)
+			return fmt.Errorf("模块 %s architecture = %q, want %q", mod, v, p.arch)
+		}
+		if v, _ := out.kvString(meta + "contract"); v != p.contract {
+			return fmt.Errorf("模块 %s contract = %q, want %q", mod, v, p.contract)
 		}
 		if v, _ := out.kvString(meta + "source_sha256"); v != p.sourceSHA {
-			return fmt.Errorf("分段 %s source_sha256 不匹配", part)
+			return fmt.Errorf("模块 %s source_sha256 不匹配", mod)
 		}
 		if v, _ := out.kvString(meta + "payload_sha256"); v != p.payloadSH {
-			return fmt.Errorf("分段 %s payload_sha256 不匹配", part)
+			return fmt.Errorf("模块 %s payload_sha256 不匹配", mod)
 		}
 		if out.kvU32(meta+"tensor_count", 0) != p.tcount {
-			return fmt.Errorf("分段 %s tensor_count 不匹配", part)
+			return fmt.Errorf("模块 %s tensor_count 不匹配", mod)
 		}
 		if v, ok := out.rawOf(meta + "byte_size"); !ok || len(v.raw) != 8 ||
 			binary.LittleEndian.Uint64(v.raw) != p.byteSize {
-			return fmt.Errorf("分段 %s byte_size 不匹配", part)
+			return fmt.Errorf("模块 %s byte_size 不匹配", mod)
 		}
-		rk := expectedRoutes[p.spec.Kind]
-		if p.spec.Kind == "lora" {
-			rk = "priori.routing.lora." + p.spec.Role
-			if v, _ := out.kvString("priori.routing.lora_id." + p.spec.Role); v != p.loraID {
-				return fmt.Errorf("LoRA 角色 %s 的 lora_id = %q, want %q", p.spec.Role, v, p.loraID)
+		if p.std.Kind == "adapter" {
+			if v, _ := out.kvString(meta + "role"); v != p.std.Role {
+				return fmt.Errorf("适配器 %s role = %q, want %q", mod, v, p.std.Role)
+			}
+			if p.std.Source == "lora" {
+				if v, _ := out.kvString(meta + "lora_id"); v != p.loraID {
+					return fmt.Errorf("适配器 %s lora_id = %q, want %q", mod, v, p.loraID)
+				}
+				if out.kvU32(meta+"rank", 0) != p.loraRank {
+					return fmt.Errorf("适配器 %s rank 不匹配", mod)
+				}
 			}
 		}
-		if v, _ := out.kvString(rk); v != part {
-			return fmt.Errorf("路由键 %s = %q, want %q", rk, v, part)
-		}
-		if p.spec.Kind == "engram_blob" {
-			if v, _ := out.kvString(part+".general.architecture"); v != p.arch {
-				return fmt.Errorf("Engram 分区架构不匹配: %q", v)
+		if p.std.Source == "ngram_blob" {
+			if v, _ := out.kvString(mod + ".general.architecture"); v != p.arch {
+				return fmt.Errorf("tool.ngram 分区架构不匹配: %q", v)
 			}
-			bytesKV, ok := out.rawOf(part + ".engram.bytes")
+			bytesKV, ok := out.rawOf(mod + ".ngram.bytes")
 			if !ok || bytesKV.typ != ggufTypeArray || len(bytesKV.raw) < 12 {
-				return fmt.Errorf("Engram 缺少 UINT8 bytes 数组")
+				return fmt.Errorf("tool.ngram 缺少 UINT8 ngram.bytes 数组")
 			}
 			if binary.LittleEndian.Uint32(bytesKV.raw[:4]) != ggufTypeU8 {
-				return fmt.Errorf("Engram bytes 数组元素不是 UINT8")
+				return fmt.Errorf("ngram.bytes 数组元素不是 UINT8")
 			}
 			n := binary.LittleEndian.Uint64(bytesKV.raw[4:12])
 			data := bytesKV.raw[12:]
 			if n != uint64(len(data)) || uint64(len(data)) != p.byteSize {
-				return fmt.Errorf("Engram bytes 长度不匹配: header=%d data=%d want=%d", n, len(data), p.byteSize)
+				return fmt.Errorf("ngram.bytes 长度不匹配: header=%d data=%d want=%d", n, len(data), p.byteSize)
 			}
 			h := sha256.Sum256(data)
 			if hex.EncodeToString(h[:]) != p.payloadSH {
-				return fmt.Errorf("Engram bytes 哈希不匹配")
+				return fmt.Errorf("ngram.bytes 哈希不匹配")
+			}
+			if v, _ := out.kvString(mod + ".ngram.sha256"); v != p.payloadSH {
+				return fmt.Errorf("ngram.sha256 不匹配")
 			}
 			continue
 		}
-		// 源 GGUF 元数据必须逐键保留（仅加前缀，类型与值字节一致）。
-		prefix := part + "."
+		// 源 GGUF 元数据必须逐键保留（仅加模块前缀，类型与值字节一致）。
+		prefix := mod + "."
 		for _, k := range p.src.kvs {
 			nk, ok := out.rawOf(prefix + k.key)
 			if !ok {
-				return fmt.Errorf("分段 %s 缺少元数据键: %s", part, prefix+k.key)
+				return fmt.Errorf("模块 %s 缺少元数据键: %s", mod, prefix+k.key)
 			}
 			if nk.typ != k.typ || !bytesEqual(nk.raw, k.raw) {
-				return fmt.Errorf("分段 %s 元数据不一致: %s", part, prefix+k.key)
+				return fmt.Errorf("模块 %s 元数据不一致: %s", mod, prefix+k.key)
 			}
 		}
-		// 源张量必须在输出中同名（加前缀）且维度/类型/字节数一致；数量不能多也不能少。
 		gotCount, gotBytes, gotHash, err := payloadStatsFromOutput(out, prefix)
 		if err != nil {
-			return fmt.Errorf("统计分段 %s 张量失败: %w", part, err)
+			return fmt.Errorf("统计模块 %s 张量失败: %w", mod, err)
 		}
 		if uint32(gotCount) != p.tcount || gotBytes != p.byteSize {
-			return fmt.Errorf("分段 %s 张量统计不一致: count=%d/%d bytes=%d/%d", part, gotCount, p.tcount, gotBytes, p.byteSize)
+			return fmt.Errorf("模块 %s 张量统计不一致: count=%d/%d bytes=%d/%d", mod, gotCount, p.tcount, gotBytes, p.byteSize)
 		}
 		if gotHash != p.payloadSH {
-			return fmt.Errorf("分段 %s 张量载荷哈希不一致", part)
+			return fmt.Errorf("模块 %s 张量载荷哈希不一致", mod)
 		}
 		for _, t := range p.src.tensors {
 			idx, ok := out.tensorMap[prefix+t.name]
 			if !ok {
-				return fmt.Errorf("分段 %s 缺少张量: %s", part, t.name)
+				return fmt.Errorf("模块 %s 缺少张量: %s", mod, t.name)
 			}
 			got := out.tensors[idx]
 			if got.typ != t.typ || got.size != t.size || len(got.dims) != len(t.dims) {
-				return fmt.Errorf("分段 %s 张量 %s 类型/大小/维度数不一致", part, t.name)
+				return fmt.Errorf("模块 %s 张量 %s 类型/大小/维度数不一致", mod, t.name)
 			}
 			for d := range t.dims {
 				if got.dims[d] != t.dims[d] {
-					return fmt.Errorf("分段 %s 张量 %s 维度不一致", part, t.name)
+					return fmt.Errorf("模块 %s 张量 %s 维度不一致", mod, t.name)
 				}
 			}
 		}
 	}
 	return nil
+}
+func joinModuleIDs(ids []priorirouting.ModuleID) string {
+	parts := make([]string, 0, len(ids))
+	for _, id := range ids {
+		parts = append(parts, string(id))
+	}
+	return strings.Join(parts, ",")
 }
 
 func bytesEqual(a, b []byte) bool {

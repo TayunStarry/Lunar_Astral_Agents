@@ -14,6 +14,7 @@
 #include "model/qwen3vl_vision.h"
 #include "model/qwen3asr_audio.h"
 #include "model/qwen35_audio_adapter.h"
+#include "model/qwen35_reverse.h"
 #include "model/qwen35_lora.h"
 #include "model/qwen35_engram.h"
 
@@ -94,6 +95,13 @@ public:
     channel::Status media_tokens(channel::MediaTokens* out) const override;
 
     bool supports_audio() const override { return audio_ != nullptr && audio_adapter_ != nullptr; }
+    bool supports_reverse() const override { return reverse_projector_ != nullptr && reverse_projector_->loaded(); }
+    int reverse_dim() const override { return reverse_projector_ != nullptr ? reverse_projector_->dim() : 0; }
+    int reverse_soft_tokens_per_vector() const override {
+        return reverse_projector_ != nullptr ? reverse_projector_->k() : 0;
+    }
+    channel::Status encode_reverse_prefix(const std::vector<float>& vectors, int n_vectors,
+                                          bool image, std::vector<float>* soft_tokens) const override;
     channel::Status encode_audio(const channel::AudioInput& audio,
                                  channel::MediaEmbedding* out) override;
     channel::Status audio_tokens(channel::MediaTokens* out) const override;
@@ -250,6 +258,7 @@ private:
     std::unique_ptr<Qwen3VLVisionEncoder> vision_;
     std::unique_ptr<Qwen3ASRAudioEncoder> audio_;
     std::unique_ptr<Qwen35AudioAdapter> audio_adapter_;
+    std::unique_ptr<Qwen35ReverseProjector> reverse_projector_;
     std::map<std::string, std::unique_ptr<Qwen35LoraAdapter>> lora_adapters_;
     const Qwen35LoraAdapter* active_lora_ = nullptr;
     Qwen35Engram engram_;

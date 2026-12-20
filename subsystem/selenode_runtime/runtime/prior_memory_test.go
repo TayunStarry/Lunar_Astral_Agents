@@ -50,7 +50,7 @@ func TestPriorMemoryMeasurement(t *testing.T) {
 	} {
 		_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	probeAudio := envOr("HT_PRIOR_AUDIO", filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav"))
+	probeAudio := envOr("HT_PRIOR_AUDIO", filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav"))
 	imagePath := envOr("HT_PRIOR_IMAGE", filepath.Join(root, "local_data/multimedia/generated/20261018_022645.png"))
 	songPath := envOr("HT_PRIOR_SONG", filepath.Join(root, "local_data/multimedia/generated/星月守望/星月守望.wav"))
 	audioB64, err := fileB64(probeAudio)
@@ -133,13 +133,21 @@ func TestPriorMemoryMeasurement(t *testing.T) {
 		runStep("asr", runASR)
 		sample("after_tool_asr")
 		runStep("vision_embed", func() {
-			if _, callErr := EmbedImage(context.Background(), imageRaw, "image/png"); callErr != nil {
+			payload, _ := json.Marshal(map[string]any{
+				"type": "embed",
+				"input": map[string]any{
+					"image_base64": base64.StdEncoding.EncodeToString(imageRaw),
+					"image_mime":   "image/png",
+				},
+				"params": map[string]any{"modality": "image"},
+			})
+			if _, callErr := PriorInvoke(context.Background(), string(payload)); callErr != nil {
 				recordErr("vision_embed", callErr)
 			}
 		})
 		sample("after_vision_embed")
 		runStep("text_embed", func() {
-			if _, callErr := PriorInvoke(context.Background(), `{"task":"text_embed","input":{"text":"南京的秋天很适合散步"}}`); callErr != nil {
+			if _, callErr := PriorInvoke(context.Background(), `{"type":"embed","input":{"text":"南京的秋天很适合散步"}}`); callErr != nil {
 				recordErr("prior text_embed", callErr)
 			}
 		})

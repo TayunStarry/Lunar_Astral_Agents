@@ -8,12 +8,13 @@ package persona
 
 import (
 	"LunarSubsystem/LunarHarness/agents/Crystal"
-	proxy "LunarSubsystem/LunarHarness/engine/console/proxy"
+	proxy "LunarSubsystem/LunarHarness/engine/proxy"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/remote"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
+	hconfig "LunarSubsystem/SelenodeRuntime/config"
 )
 
 // ttsConsumerOnline 是否存在可能消费 TTS 的终端：
@@ -58,6 +59,6 @@ func synthesizeWithVoice(persona, text string, refAudio []byte) (string, error) 
 		TopK:              50,
 		TopP:              0.9,
 		RepetitionPenalty: 1.1,
-		Threads:           4,
+		Threads:           int32(hconfig.DefaultCPUThreads()),
 	})
 }

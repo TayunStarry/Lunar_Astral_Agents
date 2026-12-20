@@ -5,12 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 )
 
-// Service 先验路由工具的服务层：规划路由并分派到 Backend。
+// Service 先验路由工具的唯一服务层入口：类型解析、能力规划与统一分派。
 type Service struct {
 	backend Backend
 	cfg     Config
@@ -24,11 +23,13 @@ func New(backend Backend, cfg Config) (*Service, error) {
 	return &Service{backend: backend, cfg: cfg.normalized()}, nil
 }
 
-// EmbedResult 嵌入结果（文本嵌入与视觉嵌入共用同一向量空间与维度）。
+// EmbedResult 嵌入结果（文本与图片共用同一 1024 维向量空间）。
 type EmbedResult struct {
-	Embedding  []float64 `json:"embedding"`
-	Dim        int       `json:"dim"`
-	Normalized bool      `json:"normalized"`
+	Modality        string               `json:"modality"`
+	Embedding       []float64            `json:"embedding"`
+	Dim             int                  `json:"dim"`
+	Normalized      bool                 `json:"normalized"`
+	ImagePreprocess *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
 }
 
 // TranscribeResult 语音转写结果。
@@ -37,75 +38,134 @@ type TranscribeResult struct {
 	VocalsPath string `json:"vocals_path,omitempty"`
 }
 
-// ChatResult 轻量生成结果。
-type ChatResult struct {
-	Text              string  `json:"text"`
-	EngramHits        int     `json:"engram_hits,omitempty"`
-	EngramEntries     int     `json:"engram_entries,omitempty"`
-	EngramGateMean    float64 `json:"engram_gate_mean,omitempty"`
-	EngramTop1Changed uint64  `json:"engram_top1_changed,omitempty"`
+// ReverseResult 嵌入向量反向理解结果：对输入向量对应内容的粗粒度全局印象。
+type ReverseResult struct {
+	Impression      string               `json:"impression"`
+	Modality        string               `json:"modality"`
+	VectorCount     int                  `json:"vector_count"`
+	TotalWindows    int                  `json:"total_windows,omitempty"`
+	SoftTokens      int                  `json:"soft_tokens"`
+	AlignerApplied  bool                 `json:"aligner_applied"`
+	NgramUsed       bool                 `json:"ngram_used"`
+	NgramBlocked    bool                 `json:"ngram_blocked,omitempty"`
+	ImagePreprocess *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
 }
 
-// Invoke 执行一次显式参数化调用（原始 JSON 请求）。
+// Invoke 执行一次统一入口调用（原始 JSON 请求）。无论成功或失败，返回的 Response
+// 都已填充统一信封所需的 ok/type/requested_type/route/error/elapsed_ms 字段。
 func (s *Service) Invoke(ctx context.Context, raw []byte) (Response, error) {
+	start := time.Now()
+	resp := Response{
+		OK:    false,
+		Route: RoutePlan{Backend: "cpu", Tier: "explicit"},
+	}
+	if s != nil {
+		resp.Route.Model = s.cfg.Model
+	}
+	fail := func(err error) (Response, error) {
+		resp.OK = false
+		resp.Error = ErrorInfoOf(err)
+		resp.ElapsedMS = time.Since(start).Milliseconds()
+		return resp, err
+	}
 	if s == nil || s.backend == nil {
-		return Response{}, errors.New("priorirouting: 服务未初始化")
+		return fail(NewProtocolError(ErrorCodeInternal, "service", nil, errors.New("priorirouting: 服务未初始化"), nil, "先验路由服务未初始化"))
 	}
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if !json.Valid(raw) {
+		return fail(NewProtocolError(ErrorCodeInvalidJSON, "decode", ErrInvalidJSON, nil, nil, "请求不是合法 JSON"))
 	}
 	var req InvokeRequest
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return Response{}, fmt.Errorf("%w: %v", ErrInvalidRequest, err)
+		return fail(NewProtocolError(ErrorCodeInvalidRequest, "decode", ErrInvalidRequest, err, nil, "请求字段不符合统一协议: %v", err))
 	}
-	plan, err := s.Plan(req)
+	resp.RequestedType = RequestType(strings.TrimSpace(string(req.Type)))
+	resp.Type = strings.TrimSpace(string(req.Type))
+	if resp.RequestedType == "" {
+		return fail(InvalidRequest("type", "缺少必填字段 type（可选值：%s）", AllowedTypeList()))
+	}
+	if !resp.RequestedType.Valid() {
+		return fail(NewProtocolError(ErrorCodeUnsupportedType, "type", ErrUnsupportedType, nil,
+			map[string]any{"type": string(req.Type), "allowed": ValidTypes()},
+			"不支持的 type %q；可选值严格限定为 %s", req.Type, AllowedTypeList()))
+	}
+
+	capability, decision, err := s.resolveRequestType(ctx, req)
+	resp.Route.Tier = decision.Tier
+	resp.Route.Confidence = decision.Confidence
+	resp.Route.MatchedRule = decision.MatchedRule
+	resp.Route.Threshold = decision.Threshold
+	resp.Route.Reason = decision.Reason
 	if err != nil {
-		return Response{}, err
+		return fail(err)
 	}
-	start := time.Now()
+	if resp.RequestedType == TypeAuto {
+		req.Params = sanitizeAutoParams(req.Params, capability)
+	}
+	plan, err := s.planCapability(req, capability)
+	if err != nil {
+		return fail(err)
+	}
+	plan.Tier = decision.Tier
+	plan.Confidence = decision.Confidence
+	plan.MatchedRule = decision.MatchedRule
+	plan.Threshold = decision.Threshold
+	if decision.Tier != "explicit" {
+		if decision.Reason != "" {
+			plan.Reason = "auto(" + decision.Tier + ")：" + decision.Reason + "；" + plan.Reason
+		} else {
+			plan.Reason = "auto(" + decision.Tier + ")：" + plan.Reason
+		}
+	}
+	resp.Type = string(capability)
+	resp.Route = plan
+
 	var result any
-	switch req.Task {
-	case CapTextEmbed:
-		result, err = s.handleTextEmbed(ctx, req, plan)
-	case CapVisionEmbed:
-		result, err = s.handleVisionEmbed(ctx, req, plan)
-	case CapASRTranscribe:
-		result, err = s.handleTranscribe(ctx, req, plan)
-	case CapVisionChat:
-		result, err = s.handleVisionChat(ctx, req, plan)
-	case CapEngramChat, CapWatchImpression, CapWatchSelect, CapWatchKeywords:
-		result, err = s.handleEngramChat(ctx, req, plan)
-	case CapVocalSeparate:
-		result, err = s.handleVocalSeparate(ctx, req, plan)
-	case CapSearchRoute:
-		result, err = s.handleSearchRoute(ctx, req, plan)
-	case CapSearchDigest:
-		result, err = s.handleSearchDigest(ctx, req, plan)
+	switch capability {
+	case CapEmbed:
+		result, err = s.handleEmbed(ctx, req, plan)
+	case CapASR:
+		result, err = s.handleASR(ctx, req, plan)
+	case CapAbstract:
+		result, err = s.handleAbstract(ctx, req, plan)
+	case CapSpleeter:
+		result, err = s.handleSpleeter(ctx, req, plan)
+	case CapReverse:
+		result, err = s.handleReverse(ctx, req, plan)
 	default:
-		err = fmt.Errorf("%w: %q", ErrUnsupportedTask, req.Task)
+		err = NewProtocolError(ErrorCodeUnsupportedType, "dispatch", ErrUnsupportedType, nil,
+			map[string]any{"type": string(capability)}, "未注册的能力: %s", capability)
 	}
 	if err != nil {
-		return Response{}, err
+		return fail(err)
 	}
-	return Response{
-		Task:      req.Task,
-		Route:     plan,
-		Result:    result,
-		ElapsedMS: time.Since(start).Milliseconds(),
-	}, nil
+	resp.OK = true
+	resp.Result = result
+	resp.ElapsedMS = time.Since(start).Milliseconds()
+	return resp, nil
 }
 
-// InvokeJSON 与 Invoke 相同，但返回 JSON 编码后的响应（便于 HTTP / 原生桥接）。
+// InvokeJSON 是统一出口：始终返回合法 JSON 响应信封（包括所有业务/协议错误），
+// 仅当 JSON 编码本身异常时才返回 error。
 func (s *Service) InvokeJSON(ctx context.Context, raw []byte) (string, error) {
-	resp, err := s.Invoke(ctx, raw)
-	if err != nil {
-		return "", err
-	}
+	resp, _ := s.Invoke(ctx, raw)
 	out, err := json.Marshal(resp)
 	if err != nil {
-		return "", err
+		fallback := Response{
+			OK: false,
+			Route: RoutePlan{
+				Backend: "cpu",
+			},
+			Error: &ErrorInfo{Code: ErrorCodeInternal, Message: err.Error()},
+		}
+		if b, mErr := json.Marshal(fallback); mErr == nil {
+			return string(b), nil
+		}
+		return "{}", err
 	}
 	return string(out), nil
 }
@@ -117,7 +177,7 @@ func decodeParams(raw json.RawMessage, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return fmt.Errorf("%w: params 解析失败: %v", ErrInvalidRequest, err)
+		return NewProtocolError(ErrorCodeInvalidRequest, "params", ErrInvalidRequest, err, nil, "params 解析失败: %v", err)
 	}
 	return nil
 }
@@ -129,62 +189,107 @@ func boolOr(v *bool, def bool) bool {
 	return *v
 }
 
-func floatOr(v *float64, def float64) float64 {
-	if v == nil {
-		return def
+// prepareImage 走引擎层 Backend.PrepareImage 做图片尺寸预处理（>768 自动缩放）。
+func (s *Service) prepareImage(ctx context.Context, plan RoutePlan, imageBase64, imageMime string) (PreparedImage, error) {
+	prepared, err := s.backend.PrepareImage(ctx, plan.Model, ImagePrepareRequest{
+		ImageBase64: imageBase64,
+		ImageMime:   imageMime,
+		MaxEdge:     PreprocessImageMaxEdge,
+	})
+	if err != nil {
+		return PreparedImage{}, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess, err,
+			nil, "图片预处理失败: %v", err)
 	}
-	return *v
+	if strings.TrimSpace(prepared.ImageBase64) == "" {
+		return PreparedImage{}, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess,
+			errors.New("图片预处理返回空数据"), nil, "图片预处理返回空数据")
+	}
+	if strings.TrimSpace(prepared.ImageMime) == "" {
+		prepared.ImageMime = strings.TrimSpace(imageMime)
+		if prepared.ImageMime == "" {
+			prepared.ImageMime = "image/png"
+		}
+	}
+	if prepared.Info.MaxEdge == 0 {
+		prepared.Info.MaxEdge = PreprocessImageMaxEdge
+	}
+	return prepared, nil
 }
 
-func (s *Service) handleTextEmbed(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
-	text := strings.TrimSpace(req.Input.Text)
-	if text == "" {
-		return nil, fmt.Errorf("%w: text_embed 缺少 input.text", ErrInvalidRequest)
-	}
-	var params TextEmbedParams
+// handleEmbed 统一 embed 能力：按模态分派到文本或图片向量化，返回同一 EmbedResult。
+func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
+	var params EmbedParams
 	if err := decodeParams(req.Params, &params); err != nil {
 		return nil, err
+	}
+	modality := strings.ToLower(strings.TrimSpace(params.Modality))
+	if modality == "" {
+		modality = "auto"
+	}
+	if modality != "auto" && modality != "text" && modality != "image" {
+		return nil, InvalidRequest("embed.params", "params.modality 只能是 auto/text/image，实际: %q", params.Modality)
+	}
+	hasText := strings.TrimSpace(req.Input.Text) != ""
+	hasImage := strings.TrimSpace(req.Input.ImageBase64) != ""
+	if hasText && hasImage {
+		return nil, NewProtocolError(ErrorCodeModalityAmbiguous, "embed", ErrModalityAmbiguous, nil,
+			map[string]any{"hint": "一次 embed 调用只接受 input.text 或 input.image_base64 其中一种"},
+			"embed 输入同时包含文本与图片，无法确定模态")
+	}
+	if modality == "auto" {
+		switch {
+		case hasImage:
+			modality = "image"
+		case hasText:
+			modality = "text"
+		default:
+			return nil, InvalidRequest("embed", "embed 缺少 input.text 或 input.image_base64")
+		}
 	}
 	normalize := boolOr(params.Normalize, true)
-	vec, err := s.backend.EmbedText(ctx, plan.Model, text, normalize)
-	if err != nil {
-		return nil, fmt.Errorf("文本嵌入失败: %w", err)
+	if modality == "text" {
+		if !hasText {
+			return nil, InvalidRequest("embed.text", "embed 文本模态缺少 input.text")
+		}
+		vec, err := s.backend.EmbedText(ctx, plan.Model, strings.TrimSpace(req.Input.Text), normalize)
+		if err != nil {
+			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, err, nil, "文本嵌入失败: %v", err)
+		}
+		if len(vec) == 0 {
+			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, errors.New("返回空向量"), nil, "文本嵌入返回空向量")
+		}
+		return EmbedResult{Modality: "text", Embedding: vec, Dim: len(vec), Normalized: normalize}, nil
 	}
-	if len(vec) == 0 {
-		return nil, errors.New("文本嵌入返回空向量")
-	}
-	return EmbedResult{Embedding: vec, Dim: len(vec), Normalized: normalize}, nil
-}
-
-func (s *Service) handleVisionEmbed(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
-	if strings.TrimSpace(req.Input.ImageBase64) == "" {
-		return nil, fmt.Errorf("%w: vision_embed 缺少 input.image_base64", ErrInvalidRequest)
-	}
-	var params VisionEmbedParams
-	if err := decodeParams(req.Params, &params); err != nil {
-		return nil, err
+	if !hasImage {
+		return nil, InvalidRequest("embed.image", "embed 图片模态缺少 input.image_base64")
 	}
 	prompt := strings.TrimSpace(params.Prompt)
 	if prompt == "" {
 		prompt = "描述这张图片"
 	}
-	normalize := boolOr(params.Normalize, true)
+	prepared, err := s.prepareImage(ctx, plan, req.Input.ImageBase64, req.Input.ImageMime)
+	if err != nil {
+		return nil, err
+	}
 	vec, err := s.backend.EmbedVision(ctx, plan.Model, VisionEmbedRequest{
-		ImageBase64: req.Input.ImageBase64,
-		ImageMime:   req.Input.ImageMime,
+		ImageBase64: prepared.ImageBase64,
+		ImageMime:   prepared.ImageMime,
 		Prompt:      prompt,
 		Normalize:   normalize,
+		Preprocess:  &prepared.Info,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("视觉嵌入失败: %w", err)
+		return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, err, nil, "图片嵌入失败: %v", err)
 	}
 	if len(vec) == 0 {
-		return nil, errors.New("视觉嵌入返回空向量")
+		return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, errors.New("返回空向量"), nil, "图片嵌入返回空向量")
 	}
-	return EmbedResult{Embedding: vec, Dim: len(vec), Normalized: normalize}, nil
+	info := prepared.Info
+	return EmbedResult{Modality: "image", Embedding: vec, Dim: len(vec), Normalized: normalize, ImagePreprocess: &info}, nil
 }
 
-func (s *Service) handleTranscribe(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
+// handleASR 统一 asr 能力：可选前置 spleeter 提取人声，但转写请求本身不携带 n-gram。
+func (s *Service) handleASR(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
 	var params TranscribeParams
 	if err := decodeParams(req.Params, &params); err != nil {
 		return nil, err
@@ -192,7 +297,7 @@ func (s *Service) handleTranscribe(ctx context.Context, req InvokeRequest, plan 
 	audioB64 := strings.TrimSpace(req.Input.AudioBase64)
 	wavPath := strings.TrimSpace(req.Input.WAVPath)
 	if audioB64 == "" && wavPath == "" {
-		return nil, fmt.Errorf("%w: asr_transcribe 需要 input.audio_base64 或 input.wav_path", ErrInvalidRequest)
+		return nil, InvalidRequest("asr", "asr 需要 input.audio_base64 或 input.wav_path")
 	}
 	format := strings.TrimSpace(req.Input.AudioFormat)
 	if format == "" {
@@ -201,18 +306,15 @@ func (s *Service) handleTranscribe(ctx context.Context, req InvokeRequest, plan 
 	vocalsPath := ""
 	if params.VocalsOnly {
 		if wavPath == "" {
-			return nil, fmt.Errorf("%w: vocals_only 需要 input.wav_path", ErrInvalidRequest)
+			return nil, InvalidRequest("asr.vocals_only", "asr 的 vocals_only 需要 input.wav_path")
 		}
-		sep, err := s.backend.Separate(ctx, plan.Model, SeparateRequest{
-			WAVPath: wavPath,
-			Stems:   "vocals",
-		})
+		sep, err := s.backend.Separate(ctx, plan.Model, SeparateRequest{WAVPath: wavPath, Stems: "vocals"})
 		if err != nil {
-			return nil, fmt.Errorf("前置人声提取失败: %w", err)
+			return nil, NewProtocolError(ErrorCodeSpleeterFailed, "asr.vocals_only", ErrSpleeterFailed, err, nil, "前置人声提取失败: %v", err)
 		}
 		vocalsPath = sep.VocalsPath
 		if vocalsPath == "" {
-			return nil, errors.New("人声提取未返回 vocals_path")
+			return nil, NewProtocolError(ErrorCodeSpleeterFailed, "asr.vocals_only", ErrSpleeterFailed, errors.New("未返回 vocals_path"), nil, "人声提取未返回 vocals_path")
 		}
 		wavPath = vocalsPath
 		audioB64 = ""
@@ -224,80 +326,40 @@ func (s *Service) handleTranscribe(ctx context.Context, req InvokeRequest, plan 
 		Language:    params.Language,
 		Prompt:      params.Prompt,
 		LoRA:        plan.LoRA,
-		Engram:      plan.Engram,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("语音转写失败: %w", err)
+		return nil, NewProtocolError(ErrorCodeASRFailed, "asr", ErrASRFailed, err, nil, "语音转写失败: %v", err)
 	}
 	return TranscribeResult{Text: text, VocalsPath: vocalsPath}, nil
 }
 
-func defaultVisionPrompt(prompt string) string {
-	if p := strings.TrimSpace(prompt); p != "" {
-		return p
-	}
-	return "用简洁的中文描述这张图片的内容。"
-}
-
-func (s *Service) handleVisionChat(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
-	var params VisionChatParams
+// handleSpleeter 统一 spleeter 能力：人声提取。
+func (s *Service) handleSpleeter(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
+	var params SpleeterParams
 	if err := decodeParams(req.Params, &params); err != nil {
 		return nil, err
 	}
-	messages := make([]Message, 0, 3)
-	if strings.TrimSpace(params.System) != "" {
-		messages = append(messages, Message{Role: "system", Content: params.System})
+	wavPath := strings.TrimSpace(req.Input.WAVPath)
+	if wavPath == "" {
+		return nil, InvalidRequest("spleeter", "spleeter 缺少 input.wav_path")
 	}
-	if len(req.Input.Messages) > 0 {
-		messages = append(messages, req.Input.Messages...)
-	} else {
-		if strings.TrimSpace(req.Input.ImageBase64) == "" {
-			return nil, fmt.Errorf("%w: vision_chat 缺少 input.image_base64", ErrInvalidRequest)
-		}
-		messages = append(messages, Message{
-			Role:        "user",
-			Content:     defaultVisionPrompt(req.Input.Prompt),
-			ImageBase64: req.Input.ImageBase64,
-			ImageMime:   req.Input.ImageMime,
-			AudioBase64: req.Input.AudioBase64,
-			AudioFormat: req.Input.AudioFormat,
-		})
+	stems := strings.TrimSpace(params.Stems)
+	if stems == "" {
+		stems = "vocals"
 	}
-	hasImage := false
-	for _, m := range messages {
-		if strings.TrimSpace(m.ImageBase64) != "" {
-			hasImage = true
-			break
-		}
+	if stems != "vocals" {
+		return nil, InvalidRequest("spleeter.params", "未知 stems %q（仅支持 vocals）", stems)
 	}
-	if !hasImage {
-		return nil, fmt.Errorf("%w: vision_chat 消息中缺少图片", ErrInvalidRequest)
-	}
-	maxTokens := req.Options.MaxTokens
-	if params.MaxTokens > 0 {
-		maxTokens = params.MaxTokens
-	}
-	if maxTokens <= 0 {
-		maxTokens = 128
-	}
-	temperature := 0.0
-	if params.Temperature != nil {
-		temperature = *params.Temperature
-	} else if req.Options.Temperature != nil {
-		temperature = *req.Options.Temperature
-	}
-	out, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
-		Messages:    messages,
-		LoRA:        plan.LoRA,
-		Engram:      plan.Engram,
-		MaxTokens:   maxTokens,
-		Temperature: temperature,
-		Thinking:    false,
+	res, err := s.backend.Separate(ctx, plan.Model, SeparateRequest{
+		WAVPath:   wavPath,
+		OutputDir: params.OutputDir,
+		Stems:     stems,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("图片指令失败: %w", err)
+		return nil, NewProtocolError(ErrorCodeSpleeterFailed, "spleeter", ErrSpleeterFailed, err, nil, "人声提取失败: %v", err)
 	}
-	return ChatResult{Text: out.Text}, nil
+	res.Stems = stems
+	return res, nil
 }
 
 func buildTextMessages(system, user string) []Message {
@@ -307,78 +369,4 @@ func buildTextMessages(system, user string) []Message {
 	}
 	messages = append(messages, Message{Role: "user", Content: user})
 	return messages
-}
-
-func (s *Service) handleEngramChat(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
-	var params EngramChatParams
-	if err := decodeParams(req.Params, &params); err != nil {
-		return nil, err
-	}
-	messages := req.Input.Messages
-	if len(messages) == 0 {
-		text := strings.TrimSpace(req.Input.Text)
-		if text == "" {
-			return nil, fmt.Errorf("%w: engram_chat 缺少 input.text 或 input.messages", ErrInvalidRequest)
-		}
-		messages = buildTextMessages(params.System, text)
-	}
-	maxTokens := req.Options.MaxTokens
-	if params.MaxTokens > 0 {
-		maxTokens = params.MaxTokens
-	}
-	if maxTokens <= 0 {
-		maxTokens = 256
-	}
-	temperature := 0.0
-	if params.Temperature != nil {
-		temperature = *params.Temperature
-	} else if req.Options.Temperature != nil {
-		temperature = *req.Options.Temperature
-	}
-	out, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
-		Messages:    messages,
-		LoRA:        plan.LoRA,
-		Engram:      plan.Engram,
-		MaxTokens:   maxTokens,
-		Temperature: temperature,
-		Thinking:    false,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("Engram 生成失败: %w", err)
-	}
-	return ChatResult{
-		Text:              out.Text,
-		EngramHits:        out.EngramHits,
-		EngramEntries:     out.EngramEntries,
-		EngramGateMean:    out.EngramGateMean,
-		EngramTop1Changed: out.EngramTop1Changed,
-	}, nil
-}
-
-func (s *Service) handleVocalSeparate(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
-	var params VocalSeparateParams
-	if err := decodeParams(req.Params, &params); err != nil {
-		return nil, err
-	}
-	wavPath := strings.TrimSpace(req.Input.WAVPath)
-	if wavPath == "" {
-		return nil, fmt.Errorf("%w: vocal_separate 缺少 input.wav_path", ErrInvalidRequest)
-	}
-	stems := strings.TrimSpace(params.Stems)
-	if stems == "" {
-		stems = "vocals"
-	}
-	if stems != "vocals" {
-		return nil, fmt.Errorf("%w: 未知 stems %q（仅支持 vocals）", ErrInvalidRequest, stems)
-	}
-	res, err := s.backend.Separate(ctx, plan.Model, SeparateRequest{
-		WAVPath:   wavPath,
-		OutputDir: params.OutputDir,
-		Stems:     stems,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("人声提取失败: %w", err)
-	}
-	res.Stems = stems
-	return res, nil
 }

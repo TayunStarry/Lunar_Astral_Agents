@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
@@ -55,8 +55,9 @@ func Digest(ctx context.Context, instruction, query string, sources []Source) (o
 	return out, nil
 }
 
-// priorDigest 通过先验路由工具做搜索摘要（origin=persona → 提取式，速度优先）。
-// 返回 false 表示工具不可用或结果为空，由调用方回落原有生成式摘要。
+// priorDigest 通过先验路由工具模型的 abstract 能力做长文有损摘要
+// （模型内部分窗嵌入 → TopK 筛选 → LLM + n-gram 先验生成）。
+// 返回 false 表示工具不可用、响应不合法或结果为空，由调用方回落原有生成式摘要。
 func priorDigest(ctx context.Context, instruction, query string, sources []Source) (string, bool) {
 	docs := make([]string, 0, len(sources))
 	for _, src := range sources {
@@ -76,16 +77,14 @@ func priorDigest(ctx context.Context, instruction, query string, sources []Sourc
 		return "", false
 	}
 	payload, err := json.Marshal(map[string]any{
-		"task": "search_digest",
+		"type": "abstract",
 		"input": map[string]any{
-			"texts":  docs,
-			"prompt": query,
+			"texts": docs,
 		},
 		"params": map[string]any{
 			"query":       query,
 			"instruction": instruction,
-			"strategy":    "auto",
-			"origin":      "persona",
+			"top_k":       6,
 		},
 	})
 	if err != nil {
@@ -94,17 +93,35 @@ func priorDigest(ctx context.Context, instruction, query string, sources []Sourc
 	raw, err := agentbase.PriorInvoke(ctx, string(payload))
 	if err != nil {
 		logger.SubWarn("CrystalAstral", "SearchSummarizer", "先验路由摘要失败，回落生成式摘要: %v", err)
+	}
+	if strings.TrimSpace(raw) == "" {
 		return "", false
 	}
 	var out struct {
+		OK    bool `json:"ok"`
+		Error *struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
 		Result struct {
 			Strategy string `json:"strategy"`
 			Text     string `json:"text"`
+			Windows  int    `json:"windows"`
+			Selected int    `json:"selected"`
+			Dropped  int    `json:"dropped"`
 			Fallback bool   `json:"fallback"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		logger.SubWarn("CrystalAstral", "SearchSummarizer", "先验路由摘要响应解析失败，回落生成式摘要: %v", err)
+		return "", false
+	}
+	if !out.OK {
+		code, message := "UNKNOWN", ""
+		if out.Error != nil {
+			code, message = out.Error.Code, out.Error.Message
+		}
+		logger.SubWarn("CrystalAstral", "SearchSummarizer", "先验路由摘要返回错误（%s: %s），回落生成式摘要", code, message)
 		return "", false
 	}
 	text := strings.TrimSpace(out.Result.Text)

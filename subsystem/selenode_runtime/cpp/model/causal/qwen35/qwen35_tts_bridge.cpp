@@ -1,5 +1,6 @@
 #include "model/qwen35_tts_bridge.h"
 
+#include "foundation/cpu_threads.h"
 #include "foundation/gguf_file.h"
 #include "foundation/graph.h"
 #include "operator/ops.h"
@@ -101,7 +102,7 @@ channel::Status Qwen35TtsBridge::load(const std::string& path, int expected_inpu
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(hash));
     fingerprint_ = buf;
-    threads_ = threads > 0 ? threads : 4;
+    threads_ = threads > 0 ? threads : default_cpu_threads();
     loaded_ = true;
     return channel::Status::success();
 }

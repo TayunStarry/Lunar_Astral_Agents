@@ -25,7 +25,7 @@ func TestTTSPreview(t *testing.T) {
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
-	outDir := filepath.Join(root, ".scratch/tests/selenode/bench/tts_preview")
+	outDir := filepath.Join(root, "environment/test/tests/selenode/bench/tts_preview")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestTTSPreview(t *testing.T) {
 
 	benchLogf = t.Logf
 
-	refWAV, err := os.ReadFile(filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav"))
+	refWAV, err := os.ReadFile(filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav"))
 	if err != nil {
 		t.Fatal(err)
 	}

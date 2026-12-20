@@ -1,17 +1,17 @@
 package httpapi
 
-// prior.go 先验路由工具的参数化 HTTP 入口。
+// prior.go 先验路由工具的唯一 HTTP 入口。
 //
-// 调用方在能力路由执行前用 JSON 显式指定 task（vocal_separate / text_embed /
-// vision_embed / asr_transcribe / vision_chat / engram_chat / search_route /
-// search_digest），由同一个 CPU 槽位的工具模型完成推理。
+// 所有能力（asr / embed / abstract / spleeter / auto）统一 POST 同一端点，只通过
+// JSON 请求体的 type 字段显式指定；返回统一 JSON 信封（ok/type/route/result/error），
+// 错误也使用同一信封与标准错误码，禁止按能力拆分独立接口。
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"LunarSubsystem/SelenodeRuntime/host"
 	"LunarSubsystem/SelenodeRuntime/priorirouting"
@@ -21,47 +21,116 @@ import (
 // priorInvokeFn 供单测替换 runtime.PriorInvoke。
 var priorInvokeFn = runtime.PriorInvoke
 
-// PriorHandler 显式参数化调用先验路由工具（POST JSON）。
+func priorStatusForErrorCode(code string) int {
+	switch strings.ToUpper(strings.TrimSpace(code)) {
+	case priorirouting.ErrorCodeInvalidJSON,
+		priorirouting.ErrorCodeInvalidRequest,
+		priorirouting.ErrorCodeUnsupportedType,
+		priorirouting.ErrorCodeCPUOnly,
+		priorirouting.ErrorCodeLoRANotAvailable,
+		priorirouting.ErrorCodeNgramNotApplicable,
+		priorirouting.ErrorCodeAutoSignalMissing,
+		priorirouting.ErrorCodeRouteUnrecognized,
+		priorirouting.ErrorCodeRouteLowConfidence,
+		priorirouting.ErrorCodeRouteOutputInvalid,
+		priorirouting.ErrorCodeModalityAmbiguous:
+		return http.StatusBadRequest
+	case priorirouting.ErrorCodeImagePreprocess:
+		return http.StatusUnprocessableEntity
+	default:
+		return http.StatusBadGateway
+	}
+}
+
+func parsePriorRequestType(raw []byte) priorirouting.RequestType {
+	var probe struct {
+		Type priorirouting.RequestType `json:"type"`
+	}
+	_ = json.Unmarshal(raw, &probe)
+	return probe.Type
+}
+
+func writePriorEnvelope(w http.ResponseWriter, status int, body string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
+func writePriorFallbackError(w http.ResponseWriter, status int, requested priorirouting.RequestType, code string, err error) {
+	perr := priorirouting.NewProtocolError(code, "http", nil, err, nil, "%v", err)
+	resp := priorirouting.ErrorResponse(requested, "", perr)
+	if body, mErr := json.Marshal(resp); mErr == nil {
+		writePriorEnvelope(w, status, string(body))
+		return
+	}
+	writeEnvelopeFallback(w, status, code, err.Error())
+}
+
+func writeEnvelopeFallback(w http.ResponseWriter, status int, code, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"ok":   false,
+		"type": "",
+		"route": map[string]any{
+			"backend": "cpu",
+		},
+		"error": map[string]any{
+			"code":    code,
+			"message": message,
+			"stage":   "http",
+		},
+		"elapsed_ms": 0,
+	})
+}
+
+// PriorHandler 先验路由工具唯一统一入口（POST JSON，type 字段指定能力或 auto）。
 func PriorHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		methodNotAllowed(w)
+		w.Header().Set("Allow", http.MethodPost)
+		writePriorFallbackError(w, http.StatusMethodNotAllowed, "", priorirouting.ErrorCodeInvalidRequest,
+			errors.New("先验路由入口只接受 POST"))
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "读取请求体失败: "+err.Error())
+		writePriorFallbackError(w, http.StatusBadRequest, "", priorirouting.ErrorCodeInvalidRequest,
+			errors.New("读取请求体失败: "+err.Error()))
 		return
 	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		writeErrorParam(w, http.StatusBadRequest, "task", "请求体必须是 JSON 对象")
+	out, callErr := priorInvokeFn(r.Context(), string(raw))
+	if strings.TrimSpace(out) == "" {
+		if callErr != nil {
+			host.Warn(module, "先验路由调用失败: %v", callErr)
+			writePriorFallbackError(w, http.StatusBadGateway, parsePriorRequestType(raw),
+				priorirouting.ErrorCodeBackendUnavailable, callErr)
+			return
+		}
+		writePriorFallbackError(w, http.StatusInternalServerError, parsePriorRequestType(raw),
+			priorirouting.ErrorCodeInternal, errors.New("先验路由返回空响应"))
 		return
 	}
+	// 统一信封：状态码按标准错误码映射，响应体始终是完整 JSON 信封。
+	status := http.StatusOK
 	var probe struct {
-		Task string `json:"task"`
+		OK    bool                     `json:"ok"`
+		Error *priorirouting.ErrorInfo `json:"error"`
 	}
-	if err := json.Unmarshal(trimmed, &probe); err != nil {
-		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON: "+err.Error())
+	if err := json.Unmarshal([]byte(out), &probe); err != nil {
+		host.Warn(module, "先验路由返回非 JSON 信封: %v", err)
+		writePriorFallbackError(w, http.StatusBadGateway, parsePriorRequestType(raw),
+			priorirouting.ErrorCodeInternal, errors.New("先验路由返回非 JSON 信封"))
 		return
 	}
-	if probe.Task == "" {
-		writeErrorParam(w, http.StatusBadRequest, "task", "task 不能为空")
-		return
-	}
-	out, err := priorInvokeFn(r.Context(), string(trimmed))
-	if err != nil {
-		host.Warn(module, "先验路由调用失败: %v", err)
-		if errors.Is(err, priorirouting.ErrInvalidRequest) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
+	if !probe.OK {
+		code := priorirouting.ErrorCodeInternal
+		if probe.Error != nil && probe.Error.Code != "" {
+			code = probe.Error.Code
 		}
-		if errors.Is(err, priorirouting.ErrUnsupportedTask) {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
+		status = priorStatusForErrorCode(code)
+		if callErr != nil {
+			host.Warn(module, "先验路由失败 [%s]: %v", code, callErr)
 		}
-		writeError(w, http.StatusBadGateway, "先验路由执行失败: "+err.Error())
-		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(out))
+	writePriorEnvelope(w, status, out)
 }

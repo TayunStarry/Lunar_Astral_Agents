@@ -6,7 +6,10 @@ package httpapi
 // 不依赖任何外部模型服务。
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +17,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -155,6 +159,7 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		InitImage      string  `json:"init_image"`
 		Strength       float64 `json:"strength"`
 		Sampler        string  `json:"sampler"`
+		ResponseFormat string  `json:"response_format"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -162,6 +167,15 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(body.Prompt) == "" {
 		writeError(w, http.StatusBadRequest, "prompt 不能为空")
+		return
+	}
+	responseFormat := strings.ToLower(strings.TrimSpace(body.ResponseFormat))
+	if responseFormat == "" {
+		responseFormat = "b64_json"
+	}
+	if responseFormat != "b64_json" && responseFormat != "url" {
+		writeAPIError(w, paramsFail("invalid_value", "response_format",
+			"response_format 只支持 url 或 b64_json"))
 		return
 	}
 	if body.Width == 0 || body.Height == 0 {
@@ -223,6 +237,16 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	data := make([]map[string]any, 0, len(images))
 	for _, b64 := range images {
+		if responseFormat == "url" {
+			url, saveErr := persistGeneratedImage(r, b64)
+			if saveErr != nil {
+				host.Warn(module, "图像落盘失败: %v", saveErr)
+				writeError(w, http.StatusInternalServerError, saveErr.Error())
+				return
+			}
+			data = append(data, map[string]any{"url": url})
+			continue
+		}
 		data = append(data, map[string]any{"b64_json": b64})
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -233,28 +257,85 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// TranscriptionsHandler 语音转写（JSON：{"audio_b64","format"}）。
+// persistGeneratedImage 把生成图的 base64 按内容哈希写入多媒体目录，返回可供客户端读取的绝对 URL。
+func persistGeneratedImage(r *http.Request, b64 string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
+	if err != nil || len(raw) == 0 {
+		return "", fmt.Errorf("图像数据不是合法 base64")
+	}
+	ext := ".png"
+	switch {
+	case len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF:
+		ext = ".jpg"
+	case len(raw) >= 12 && string(raw[0:4]) == "RIFF" && string(raw[8:12]) == "WEBP":
+		ext = ".webp"
+	}
+	sum := sha256.Sum256(raw)
+	rel := "multimedia/generated/images/" + hex.EncodeToString(sum[:16]) + ext
+	if err := host.WriteFileAtomic(rel, raw); err != nil {
+		return "", fmt.Errorf("图像落盘失败: %w", err)
+	}
+	base := strings.TrimRight(host.LocalBaseURL(), "/")
+	if base == "" {
+		scheme := "http"
+		if r.TLS != nil {
+			scheme = "https"
+		}
+		base = scheme + "://" + r.Host
+	}
+	return base + "/file/read/" + rel, nil
+}
+
+type transcriptionInput struct {
+	Audio          string
+	Format         string
+	ResponseFormat string
+	Model          string
+	Language       string
+	Prompt         string
+	Temperature    *float64
+}
+
 // TranscriptionsHandler 语音转写。
 //
-// 两种请求体都接受：OpenAI v1 标准的 multipart/form-data（file + model + response_format）
-// 与本引擎原有的 JSON（audio_b64 / input_audio.data）。响应按 response_format 给：
-// text 直接回纯文本正文，其余回 {"text": "..."}。
+// 两种请求体都接受：OpenAI v1 标准的 multipart/form-data（file + model +
+// response_format + language + prompt + temperature）与本引擎原有的 JSON
+// （audio_b64 / input_audio.data，字段同名）。响应按 response_format 给：
+// text 直接回纯文本正文；json 回 {"text": "..."}；verbose_json 回带
+// task/language/duration/text/segments 的对象。srt / vtt 需要逐句时间轴，
+// 本引擎不伪造，明确 400。
 func TranscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
 		return
 	}
-	audio, format, responseFormat, modelName, err := readTranscriptionInput(w, r)
+	input, err := readTranscriptionInput(w, r)
 	if err != nil {
 		writeErrorParam(w, http.StatusBadRequest, "file", err.Error())
 		return
 	}
+	audio, format, responseFormat, modelName := input.Audio, input.Format, input.ResponseFormat, input.Model
 	if audio == "" {
 		writeErrorParam(w, http.StatusBadRequest, "file", "audio 不能为空")
 		return
 	}
 	if format == "" {
 		format = "wav"
+	}
+	responseFormat = strings.ToLower(strings.TrimSpace(responseFormat))
+	if responseFormat == "" {
+		responseFormat = "json"
+	}
+	switch responseFormat {
+	case "json", "text", "verbose_json":
+	default:
+		writeAPIError(w, paramsFail("invalid_value", "response_format",
+			"response_format 只支持 json / text / verbose_json（本引擎不生成 srt/vtt 逐句时间轴）"))
+		return
+	}
+	if input.Temperature != nil && (*input.Temperature < 0 || *input.Temperature > 1) {
+		writeAPIError(w, paramsFail("invalid_value", "temperature", "temperature 必须在 [0,1] 区间"))
+		return
 	}
 	modelID := ""
 	if name := strings.TrimSpace(modelName); name != "" {
@@ -263,46 +344,82 @@ func TranscriptionsHandler(w http.ResponseWriter, r *http.Request) {
 			writeErrorParam(w, http.StatusNotFound, "model", "模型不存在: "+name)
 			return
 		}
-		if m.Kind != "" && m.Kind != "tool" {
+		if m.Kind != "" && m.Kind != "tool" && m.Kind != "asr" {
 			writeErrorParam(w, http.StatusNotFound, "model",
 				"模型 "+m.ID+" 的类型是 "+m.Kind+"，不提供语音转写")
 			return
 		}
 		modelID = m.ID
 	}
-	text, err := runtime.Transcribe(modelID, audio, format)
+	text, err := runtime.TranscribeWithOptions(modelID, audio, format, runtime.TranscribeOptions{
+		Language: strings.TrimSpace(input.Language),
+		Prompt:   strings.TrimSpace(input.Prompt),
+	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if strings.EqualFold(responseFormat, "text") {
+	switch responseFormat {
+	case "text":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte(text))
-		return
+	case "verbose_json":
+		duration := wavDurationSeconds(audio)
+		language := strings.TrimSpace(input.Language)
+		if language == "" {
+			language = "unknown"
+		}
+		segments := []map[string]any{}
+		if strings.TrimSpace(text) != "" {
+			segments = append(segments, map[string]any{
+				"id": 0, "start": 0.0, "end": duration, "text": text,
+			})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"task":     "transcribe",
+			"language": language,
+			"duration": duration,
+			"text":     text,
+			"segments": segments,
+		})
+	default:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": text})
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"text": text})
 }
 
 // readTranscriptionInput 读取转写输入：multipart 走标准字段 file，否则按 JSON 取 base64。
-func readTranscriptionInput(w http.ResponseWriter, r *http.Request) (audio, format, responseFormat, model string, err error) {
+func readTranscriptionInput(w http.ResponseWriter, r *http.Request) (transcriptionInput, error) {
+	var input transcriptionInput
 	if strings.HasPrefix(strings.ToLower(r.Header.Get("Content-Type")), "multipart/form-data") {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 		if parseErr := r.ParseMultipartForm(maxBodyBytes); parseErr != nil {
-			return "", "", "", "", fmt.Errorf("multipart 解析失败: %w", parseErr)
+			return input, fmt.Errorf("multipart 解析失败: %w", parseErr)
 		}
 		file, header, fileErr := r.FormFile("file")
 		if fileErr != nil {
-			return "", "", "", "", fmt.Errorf("缺少 file 字段")
+			return input, fmt.Errorf("缺少 file 字段")
 		}
 		defer file.Close()
 		data, readErr := io.ReadAll(io.LimitReader(file, maxBodyBytes))
 		if readErr != nil {
-			return "", "", "", "", fmt.Errorf("读取 file 失败: %w", readErr)
+			return input, fmt.Errorf("读取 file 失败: %w", readErr)
 		}
-		format = strings.TrimPrefix(strings.ToLower(filepath.Ext(header.Filename)), ".")
-		return base64.StdEncoding.EncodeToString(data), format,
-			r.FormValue("response_format"), r.FormValue("model"), nil
+		input.Audio = base64.StdEncoding.EncodeToString(data)
+		input.Format = strings.TrimPrefix(strings.ToLower(filepath.Ext(header.Filename)), ".")
+		input.ResponseFormat = r.FormValue("response_format")
+		input.Model = r.FormValue("model")
+		input.Language = r.FormValue("language")
+		input.Prompt = r.FormValue("prompt")
+		if raw := strings.TrimSpace(r.FormValue("temperature")); raw != "" {
+			value, convErr := strconv.ParseFloat(raw, 64)
+			if convErr != nil {
+				return input, fmt.Errorf("temperature 必须是数字")
+			}
+			input.Temperature = &value
+		}
+		return input, nil
 	}
 	var body struct {
 		AudioB64 string `json:"audio_b64"`
@@ -311,19 +428,63 @@ func readTranscriptionInput(w http.ResponseWriter, r *http.Request) (audio, form
 			Data   string `json:"data"`
 			Format string `json:"format"`
 		} `json:"input_audio"`
-		Model          string `json:"model"`
-		ResponseFormat string `json:"response_format"`
+		Model          string   `json:"model"`
+		ResponseFormat string   `json:"response_format"`
+		Language       string   `json:"language"`
+		Prompt         string   `json:"prompt"`
+		Temperature    *float64 `json:"temperature"`
 	}
 	if decodeErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); decodeErr != nil {
-		return "", "", "", "", fmt.Errorf("请求体不是有效 JSON")
+		return input, fmt.Errorf("请求体不是有效 JSON")
 	}
-	audio = strings.TrimSpace(body.AudioB64)
-	format = strings.TrimSpace(body.Format)
-	if audio == "" && body.Input.Data != "" {
-		audio = strings.TrimSpace(body.Input.Data)
-		format = strings.TrimSpace(body.Input.Format)
+	input.Audio = strings.TrimSpace(body.AudioB64)
+	input.Format = strings.TrimSpace(body.Format)
+	if input.Audio == "" && body.Input.Data != "" {
+		input.Audio = strings.TrimSpace(body.Input.Data)
+		input.Format = strings.TrimSpace(body.Input.Format)
 	}
-	return audio, format, body.ResponseFormat, body.Model, nil
+	input.ResponseFormat = body.ResponseFormat
+	input.Model = body.Model
+	input.Language = body.Language
+	input.Prompt = body.Prompt
+	input.Temperature = body.Temperature
+	return input, nil
+}
+
+// wavDurationSeconds 从 WAV 头的 fmt/data 块计算时长；非 WAV 或头部不完整时返回 0。
+func wavDurationSeconds(audioB64 string) float64 {
+	text := strings.TrimSpace(audioB64)
+	if strings.HasPrefix(text, "data:") {
+		if idx := strings.Index(text, ","); idx >= 0 {
+			text = text[idx+1:]
+		}
+	}
+	data, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" {
+		return 0
+	}
+	var byteRate uint32
+	for pos := 12; pos+8 <= len(data); {
+		id := string(data[pos : pos+4])
+		size := binary.LittleEndian.Uint32(data[pos+4 : pos+8])
+		body := pos + 8
+		if id == "fmt " && body+12 <= len(data) {
+			byteRate = binary.LittleEndian.Uint32(data[body+8 : body+12])
+		}
+		if id == "data" && byteRate > 0 {
+			end := body + int(size)
+			if end > len(data) || end < body {
+				end = len(data)
+			}
+			return float64(end-body) / float64(byteRate)
+		}
+		next := body + int(size) + int(size&1)
+		if next <= pos || next > len(data) {
+			return 0
+		}
+		pos = next
+	}
+	return 0
 }
 
 // slotStatus 槽位状态（读后台快照，永不等待推理）。

@@ -46,7 +46,7 @@ var (
 
 	// logMu 保护日志钩子
 	logMu sync.Mutex
-	// logHook 日志回调（由装配层注入，避免 protocol 依赖 engine/console/logger）
+	// logHook 日志回调（由装配层注入，避免 protocol 依赖 engine/logger）
 	logHook func(level, message string)
 
 	// promptMu 保护提示词缓存

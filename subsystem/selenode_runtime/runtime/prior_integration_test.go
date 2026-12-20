@@ -15,11 +15,12 @@ import (
 )
 
 // TestPriorAllCapabilitiesIntegration 真实模型联测：用默认 models.yaml 的先验路由
-// 工具绑定依次验证 8 项能力，另验证 text_embedding / audio_transcriber 角色已接通。
+// 工具绑定依次验证 PR08v2 五类能力（asr / embed / abstract / spleeter / reverse）、
+// auto 三级路由与非目标能力边界，另验证 text_embedding / audio_transcriber 角色已接通。
 // 需设置 HT_PRIOR_INTEGRATION=1；可选环境变量：
 //
 //	HT_PRIOR_AUDIO   转写用 WAV
-//	HT_PRIOR_IMAGE   视觉能力用图片
+//	HT_PRIOR_IMAGE   嵌入用图片
 //	HT_PRIOR_SONG    人声分离用音频
 //	HT_PRIOR_EVIDENCE 结果 JSON 输出路径
 func TestPriorAllCapabilitiesIntegration(t *testing.T) {
@@ -47,7 +48,7 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 	if !PriorEnabled() {
 		t.Fatal("默认 models.yaml 未启用先验路由工具（PriorEnabled=false）")
 	}
-	audioPath := envOr("HT_PRIOR_AUDIO", filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav"))
+	audioPath := envOr("HT_PRIOR_AUDIO", filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav"))
 	imagePath := envOr("HT_PRIOR_IMAGE", filepath.Join(root, "local_data/multimedia/generated/20261018_022645.png"))
 	songPath := envOr("HT_PRIOR_SONG", filepath.Join(root, "local_data/multimedia/generated/星月守望/星月守望.wav"))
 	audioB64, err := fileB64(audioPath)
@@ -87,26 +88,65 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &out); err != nil {
 			return nil, fmt.Errorf("响应不是合法 JSON: %w; raw=%s", err, raw)
 		}
+		if out["ok"] != true {
+			return nil, fmt.Errorf("调用失败: %s", raw)
+		}
 		return out, nil
+	}
+	expectError := func(payload, wantCode string) (any, error) {
+		raw, err := PriorInvoke(t.Context(), payload)
+		if err != nil {
+			return nil, fmt.Errorf("业务错误应以 JSON 信封返回而不是调用错误: %v; raw=%s", err, raw)
+		}
+		var out map[string]any
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			return nil, fmt.Errorf("错误响应不是合法 JSON: %w; raw=%s", err, raw)
+		}
+		if out["ok"] != false {
+			return nil, fmt.Errorf("期望 ok=false，实得: %s", raw)
+		}
+		errObj, _ := out["error"].(map[string]any)
+		code, _ := errObj["code"].(string)
+		if code != wantCode {
+			return nil, fmt.Errorf("错误码=%q, want %s; raw=%s", code, wantCode, raw)
+		}
+		return map[string]any{"code": code, "envelope": out}, nil
+	}
+	routeObj := func(out map[string]any) map[string]any {
+		r, _ := out["route"].(map[string]any)
+		return r
+	}
+	hasModule := func(route map[string]any, want string) bool {
+		mods, _ := route["modules"].([]any)
+		for _, m := range mods {
+			if m == want {
+				return true
+			}
+		}
+		return false
 	}
 
 	record("text_embed", func() (any, error) {
-		out, err := invoke(`{"task":"text_embed","input":{"text":"南京的秋天很适合散步"}}`)
+		out, err := invoke(`{"type":"embed","input":{"text":"南京的秋天很适合散步"}}`)
 		if err != nil {
 			return nil, err
 		}
 		res := out["result"].(map[string]any)
 		emb, _ := res["embedding"].([]any)
-		if len(emb) != 1024 {
-			return nil, fmt.Errorf("text_embed 维度=%d, want 1024", len(emb))
+		if len(emb) != 1024 || res["modality"] != "text" {
+			return nil, fmt.Errorf("text embed 结果异常: modality=%v dim=%d", res["modality"], len(emb))
 		}
-		return map[string]any{"dim": len(emb)}, nil
+		route := routeObj(out)
+		if route["ngram"] != false || route["lora"] != nil || !hasModule(route, "core") || hasModule(route, "vision") {
+			return nil, fmt.Errorf("text embed 路由异常: %v", route)
+		}
+		return map[string]any{"dim": len(emb), "route": route}, nil
 	})
 
-	record("vision_embed", func() (any, error) {
+	record("image_embed", func() (any, error) {
 		payload, _ := json.Marshal(map[string]any{
-			"task":  "vision_embed",
-			"input": map[string]any{"image_base64": imageB64, "image_mime": "image/png", "prompt": "描述这张图片"},
+			"type":  "embed",
+			"input": map[string]any{"image_base64": imageB64, "image_mime": "image/png"},
 		})
 		out, err := invoke(string(payload))
 		if err != nil {
@@ -114,15 +154,26 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 		}
 		res := out["result"].(map[string]any)
 		emb, _ := res["embedding"].([]any)
-		if len(emb) != 1024 {
-			return nil, fmt.Errorf("vision_embed 维度=%d, want 1024", len(emb))
+		if len(emb) != 1024 || res["modality"] != "image" {
+			return nil, fmt.Errorf("image embed 结果异常: modality=%v dim=%d", res["modality"], len(emb))
 		}
-		return map[string]any{"dim": len(emb)}, nil
+		route := routeObj(out)
+		if route["ngram"] != false || route["lora"] != nil || !hasModule(route, "core") || !hasModule(route, "vision") {
+			return nil, fmt.Errorf("image embed 路由异常: %v", route)
+		}
+		pre, _ := route["preprocess"].([]any)
+		if len(pre) == 0 || pre[0] != "image_max_edge=768" {
+			return nil, fmt.Errorf("image embed 缺少 768 预处理契约: %v", route)
+		}
+		if _, ok := res["image_preprocess"].(map[string]any); !ok {
+			return nil, fmt.Errorf("image embed 缺少 image_preprocess 观测信息: %v", res)
+		}
+		return map[string]any{"dim": len(emb), "route": route, "image_preprocess": res["image_preprocess"]}, nil
 	})
 
-	record("asr_transcribe", func() (any, error) {
+	record("asr", func() (any, error) {
 		payload, _ := json.Marshal(map[string]any{
-			"task":   "asr_transcribe",
+			"type":   "asr",
 			"input":  map[string]any{"audio_base64": audioB64, "audio_format": "wav"},
 			"params": map[string]any{"language": "zh"},
 		})
@@ -134,55 +185,19 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 		text, _ := res["text"].(string)
 		text = strings.TrimSpace(text)
 		if text == "" {
-			return nil, fmt.Errorf("asr_transcribe 返回空文本")
+			return nil, fmt.Errorf("asr 返回空文本")
 		}
-		return map[string]any{"text": text}, nil
+		route := routeObj(out)
+		if route["ngram"] != false || !hasModule(route, "audio") || !hasModule(route, "adapter.asr") || route["lora"] == nil {
+			return nil, fmt.Errorf("asr 路由异常: %v", route)
+		}
+		return map[string]any{"text": text, "route": route}, nil
 	})
 
-	record("vision_chat", func() (any, error) {
-		payload, _ := json.Marshal(map[string]any{
-			"task":   "vision_chat",
-			"input":  map[string]any{"image_base64": imageB64, "image_mime": "image/png", "prompt": "请用一句中文描述这张图片。"},
-			"params": map[string]any{"max_tokens": 64},
-		})
-		out, err := invoke(string(payload))
-		if err != nil {
-			return nil, err
-		}
-		res := out["result"].(map[string]any)
-		text, _ := res["text"].(string)
-		text = strings.TrimSpace(text)
-		if text == "" {
-			return nil, fmt.Errorf("vision_chat 返回空文本")
-		}
-		return map[string]any{"text": text}, nil
-	})
-
-	record("engram_chat", func() (any, error) {
-		payload, _ := json.Marshal(map[string]any{
-			"task":   "engram_chat",
-			"input":  map[string]any{"text": "请用一句话说明南京现在的季节特点。"},
-			"params": map[string]any{"max_tokens": 64},
-		})
-		out, err := invoke(string(payload))
-		if err != nil {
-			return nil, err
-		}
-		res := out["result"].(map[string]any)
-		text, _ := res["text"].(string)
-		text = strings.TrimSpace(text)
-		if text == "" {
-			return nil, fmt.Errorf("engram_chat 返回空文本")
-		}
-		return map[string]any{
-			"text": text, "engram_hits": res["engram_hits"], "engram_entries": res["engram_entries"],
-		}, nil
-	})
-
-	record("vocal_separate", func() (any, error) {
+	record("spleeter", func() (any, error) {
 		outDir := t.TempDir()
 		payload, _ := json.Marshal(map[string]any{
-			"task":   "vocal_separate",
+			"type":   "spleeter",
 			"input":  map[string]any{"wav_path": songPath},
 			"params": map[string]any{"output_dir": outDir},
 		})
@@ -196,72 +211,225 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 		if statErr != nil || st.Size() <= 44 {
 			return nil, fmt.Errorf("vocals_path 无效: %q err=%v", path, statErr)
 		}
-		return map[string]any{"vocals_path": path, "bytes": st.Size()}, nil
+		route := routeObj(out)
+		if route["ngram"] != false || route["lora"] != nil || !hasModule(route, "tool.spleeter") {
+			return nil, fmt.Errorf("spleeter 路由异常: %v", route)
+		}
+		return map[string]any{"vocals_path": path, "bytes": st.Size(), "route": route}, nil
 	})
 
-	record("search_route", func() (any, error) {
-		out, err := invoke(`{"task":"search_route","input":{"text":"南京今天天气怎么样"},"params":{"use_model":true}}`)
+	abstractTexts := []string{
+		"南京今天多云转晴，最高气温二十二度，适合户外散步。",
+		"地铁一号线运行正常，首班车六点发车。",
+		"周末景区人流量较大，建议错峰出行。",
+		"玄武湖周末有花展，门票免费。",
+	}
+	record("abstract", func() (any, error) {
+		payload, _ := json.Marshal(map[string]any{
+			"type":  "abstract",
+			"input": map[string]any{"texts": abstractTexts},
+			"params": map[string]any{
+				"query":       "南京周末天气与出行",
+				"instruction": "整理南京周末出行建议",
+				"top_k":       2,
+				"max_tokens":  64,
+			},
+		})
+		out, err := invoke(string(payload))
 		if err != nil {
 			return nil, err
 		}
 		res := out["result"].(map[string]any)
-		if res["pipeline"] != "weather" {
-			return nil, fmt.Errorf("search_route 判定异常: %v", res)
+		text, _ := res["text"].(string)
+		if strings.TrimSpace(text) == "" {
+			return nil, fmt.Errorf("abstract 返回空结果: %v", res)
 		}
-		web, err := invoke(`{"task":"search_route","input":{"text":"请介绍一下人工智能的发展历史"},"params":{"use_model":true}}`)
-		if err != nil {
-			return nil, err
+		if res["strategy"] != "lossy_window_topk" {
+			return nil, fmt.Errorf("abstract 策略异常: %v", res["strategy"])
 		}
-		webRes := web["result"].(map[string]any)
-		if webRes["pipeline"] == "weather" {
-			return nil, fmt.Errorf("search_route 非天气查询误判为天气: %v", webRes)
+		if res["windows"].(float64) < 4 || res["selected"].(float64) != 2 {
+			return nil, fmt.Errorf("abstract 分窗/TopK 异常: %v", res)
 		}
-		return map[string]any{"weather": res, "web": webRes, "route": out["route"]}, nil
+		if res["query_embedded"] != true {
+			return nil, fmt.Errorf("abstract 应完成查询嵌入: %v", res)
+		}
+		route := routeObj(out)
+		if route["ngram"] != true || route["lora"] == nil || !hasModule(route, "adapter.abstract") || !hasModule(route, "tool.ngram") {
+			return nil, fmt.Errorf("abstract 路由异常: %v", route)
+		}
+		return map[string]any{"result": res, "route": route}, nil
 	})
 
-	record("search_digest", func() (any, error) {
-		extractive, err := invoke(`{"task":"search_digest","input":{"texts":["南京今天多云转晴，最高气温二十二度，适合户外散步。","地铁一号线运行正常，首班车六点发车。","周末景区人流量较大，建议错峰出行。"]},"params":{"query":"南京天气 出行","strategy":"extractive"}}`)
+	record("auto_regex_abstract", func() (any, error) {
+		payload, _ := json.Marshal(map[string]any{
+			"type":  "auto",
+			"input": map[string]any{"texts": abstractTexts},
+			"params": map[string]any{
+				"route_text": "帮我总结这篇长文",
+				"query":      "南京周末天气与出行",
+				"top_k":      2,
+				"max_tokens": 64,
+			},
+		})
+		out, err := invoke(string(payload))
 		if err != nil {
 			return nil, err
 		}
-		abstractive, err := invoke(`{"task":"search_digest","input":{"texts":["南京今天多云转晴，最高气温二十二度，适合户外散步。地铁一号线运行正常。周末景区人流量较大，建议错峰出行。"]},"params":{"query":"南京周末出行","strategy":"abstractive","max_tokens":64}}`)
-		if err != nil {
-			return nil, err
+		if out["type"] != "abstract" || out["requested_type"] != "auto" {
+			return nil, fmt.Errorf("auto_regex 类型解析异常: %v / %v", out["type"], out["requested_type"])
 		}
-		extRes := extractive["result"].(map[string]any)
-		absRes := abstractive["result"].(map[string]any)
-		if len(extRes) == 0 || len(absRes) == 0 {
-			return nil, fmt.Errorf("search_digest 返回空结果")
+		route := routeObj(out)
+		if route["tier"] != "regex" || route["matched_rule"] != "abstract_zh" || route["confidence"] != 0.99 || route["ngram"] != true {
+			return nil, fmt.Errorf("auto_regex 路由元信息异常: %v", route)
 		}
-		return map[string]any{"extractive": extRes, "abstractive": absRes,
-			"route_extractive": extractive["route"], "route_abstractive": abstractive["route"]}, nil
+		return map[string]any{"type": out["type"], "route": route}, nil
 	})
 
-	record("watch_tasks", func() (any, error) {
-		impression, err := invoke(`{"task":"watch_impression","input":{"text":"标题：猫猫的一天 简介：橘猫早上晒太阳，中午偷吃小鱼干，晚上霸占键盘。"},"params":{"system":"用第一人称写一句简短的观影印象。","temperature":0.2},"options":{"max_tokens":48}}`)
+	record("auto_route_module", func() (any, error) {
+		payload, _ := json.Marshal(map[string]any{
+			"type":  "auto",
+			"input": map[string]any{"texts": abstractTexts},
+			"params": map[string]any{
+				// 不命中内置正则、但属于 abstract 能力的自然请求：验证二级 route 模块。
+				// 天气/常规搜索等非目标意图必须由宿主独立处理，不进入本工具模型。
+				"route_text": "给这段长文本写个精炼的概述",
+				"query":      "整理核心信息",
+				"top_k":      2,
+				"max_tokens": 64,
+			},
+		})
+		out, err := invoke(string(payload))
 		if err != nil {
 			return nil, err
 		}
-		selectRes, err := invoke(`{"task":"watch_select","input":{"text":"条件：想看猫\n候选：\n- BV1cat 《猫猫的一天》 UP主：某UP 时长：1 分 0 秒"},"params":{"system":"从候选里挑一条视频，输出 JSON，包含 bvid 字段和 reason 字段。reason 用第一人称写为什么想看这条视频。例如 {\"bvid\":\"BV1cat\",\"reason\":\"橘猫晒太阳太可爱了，想看看它一天都在干什么\"}","temperature":0},"options":{"max_tokens":128}}`)
+		typ, _ := out["type"].(string)
+		switch typ {
+		case "asr", "embed", "abstract", "spleeter", "reverse":
+		default:
+			return nil, fmt.Errorf("route 模块返回了非目标类型: %q", typ)
+		}
+		route := routeObj(out)
+		if route["tier"] != "route_module" || route["threshold"] == nil || route["confidence"] == nil {
+			return nil, fmt.Errorf("auto_route_module 路由元信息异常: %v", route)
+		}
+		return map[string]any{"type": typ, "route": route}, nil
+	})
+
+	record("reverse_text", func() (any, error) {
+		longText := strings.Join(abstractTexts, "") + "南京博物院周末举办特展，吸引不少市民前往参观。"
+		payload, _ := json.Marshal(map[string]any{
+			"type":   "reverse",
+			"input":  map[string]any{"text": longText},
+			"params": map[string]any{"max_tokens": 64},
+		})
+		out, err := invoke(string(payload))
 		if err != nil {
 			return nil, err
 		}
-		keywords, err := invoke(`{"task":"watch_keywords","input":{"text":"标题：猫猫的一天 简介：橘猫的日常。"},"params":{"system":"给出三个选片关键词，用顿号分隔。","temperature":0.2},"options":{"max_tokens":32}}`)
+		res := out["result"].(map[string]any)
+		imp, _ := res["impression"].(string)
+		if strings.TrimSpace(imp) == "" {
+			return nil, fmt.Errorf("reverse_text 返回空印象: %v", res)
+		}
+		route := routeObj(out)
+		if route["ngram"] != false || route["lora"] == nil || !hasModule(route, "adapter.reverse") || !hasModule(route, "adapter.abstract") {
+			return nil, fmt.Errorf("reverse_text 路由异常: %v", route)
+		}
+		if res["ngram_used"] != false || res["soft_tokens"].(float64) <= 0 || res["vector_count"].(float64) < 1 {
+			return nil, fmt.Errorf("reverse_text 结果元数据异常: %v", res)
+		}
+		return map[string]any{"impression": imp, "result": res, "route": route}, nil
+	})
+
+	record("reverse_image", func() (any, error) {
+		payload, _ := json.Marshal(map[string]any{
+			"type":   "reverse",
+			"input":  map[string]any{"image_base64": imageB64, "image_mime": "image/png"},
+			"params": map[string]any{"max_tokens": 64},
+		})
+		out, err := invoke(string(payload))
 		if err != nil {
 			return nil, err
 		}
-		impRes := impression["result"].(map[string]any)
-		selRes := selectRes["result"].(map[string]any)
-		kwRes := keywords["result"].(map[string]any)
-		if strings.TrimSpace(impRes["text"].(string)) == "" || strings.TrimSpace(kwRes["text"].(string)) == "" {
-			return nil, fmt.Errorf("watch 任务返回空文本: %v / %v", impRes, kwRes)
+		res := out["result"].(map[string]any)
+		imp, _ := res["impression"].(string)
+		if strings.TrimSpace(imp) == "" {
+			return nil, fmt.Errorf("reverse_image 返回空印象: %v", res)
 		}
-		selText := selRes["text"].(string)
-		if !strings.Contains(selText, "bvid") || !strings.Contains(selText, "reason") || strings.Contains(selText, "tool_call") {
-			return nil, fmt.Errorf("watch_select 未返回合法选片 JSON: %s", selText)
+		route := routeObj(out)
+		if route["ngram"] != false || !hasModule(route, "vision") || !hasModule(route, "adapter.reverse") {
+			return nil, fmt.Errorf("reverse_image 路由异常: %v", route)
 		}
-		return map[string]any{"impression": impRes, "select": selRes, "keywords": kwRes,
-			"route": impression["route"]}, nil
+		pre, _ := route["preprocess"].([]any)
+		if len(pre) == 0 || pre[0] != "image_max_edge=768" || res["modality"] != "image" || res["aligner_applied"] != true {
+			return nil, fmt.Errorf("reverse_image 预处理/对齐器元数据异常: route=%v res=%v", route, res)
+		}
+		return map[string]any{"impression": imp, "result": res, "route": route}, nil
+	})
+
+	record("reverse_explicit_embedding", func() (any, error) {
+		embOut, err := invoke(`{"type":"embed","input":{"text":"郑州社区食堂推出助餐服务，方便老年人就近用餐。"}}`)
+		if err != nil {
+			return nil, err
+		}
+		emb := embOut["result"].(map[string]any)["embedding"]
+		payload, _ := json.Marshal(map[string]any{
+			"type":   "reverse",
+			"input":  map[string]any{"embedding": emb},
+			"params": map[string]any{"max_tokens": 64},
+		})
+		out, err := invoke(string(payload))
+		if err != nil {
+			return nil, err
+		}
+		res := out["result"].(map[string]any)
+		imp, _ := res["impression"].(string)
+		if strings.TrimSpace(imp) == "" || res["aligner_applied"] != false || res["vector_count"].(float64) != 1 {
+			return nil, fmt.Errorf("reverse_explicit_embedding 结果异常: %v", res)
+		}
+		route := routeObj(out)
+		if route["ngram"] != false || hasModule(route, "vision") || !hasModule(route, "adapter.reverse") {
+			return nil, fmt.Errorf("reverse_explicit_embedding 路由异常: %v", route)
+		}
+		return map[string]any{"impression": imp, "result": res, "route": route}, nil
+	})
+
+	record("reverse_ngram_isolation", func() (any, error) {
+		return expectError(`{"type":"reverse","input":{"text":"测试文本。"},"options":{"ngram":true}}`, "ERR_NGRAM_NOT_APPLICABLE")
+	})
+
+	record("asr_ngram_isolation", func() (any, error) {
+		payload := `{"type":"asr","input":{"audio_base64":"` + audioB64 + `","audio_format":"wav"},"options":{"ngram":true}}`
+		return expectError(payload, "ERR_NGRAM_NOT_APPLICABLE")
+	})
+
+	record("embed_modality_ambiguous", func() (any, error) {
+		payload, _ := json.Marshal(map[string]any{
+			"type":  "embed",
+			"input": map[string]any{"text": "x", "image_base64": imageB64, "image_mime": "image/png"},
+		})
+		return expectError(string(payload), "ERR_MODALITY_AMBIGUOUS")
+	})
+
+	record("auto_signal_missing", func() (any, error) {
+		return expectError(`{"type":"auto","input":{}}`, "ERR_AUTO_SIGNAL_MISSING")
+	})
+
+	record("non_target_capabilities_rejected", func() (any, error) {
+		var rejected []string
+		for _, typ := range []string{"weather", "search", "route_match", "long_doc_summarize", "short_reply", "watch_impression", "vision_chat"} {
+			payload := `{"type":"` + typ + `","input":{"text":"南京今天天气怎么样"}}`
+			res, err := expectError(payload, "ERR_UNSUPPORTED_TYPE")
+			if err != nil {
+				return nil, fmt.Errorf("type=%s: %w", typ, err)
+			}
+			rejected = append(rejected, typ)
+			_ = res
+		}
+		if _, err := expectError(`{"task":"text_embed","input":{"text":"x"}}`, "ERR_INVALID_REQUEST"); err != nil {
+			return nil, fmt.Errorf("旧 task 字段应被拒绝: %w", err)
+		}
+		return map[string]any{"rejected_types": rejected, "legacy_task_rejected": true}, nil
 	})
 
 	// 默认角色绑定：嵌入与转写统一由 priori_routing 工具角色承接。

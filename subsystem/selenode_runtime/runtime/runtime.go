@@ -3,8 +3,12 @@ package runtime
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -496,8 +500,40 @@ func Chat(modelID, reqJSON string, onDelta func(kind, text string) bool) (string
 	})
 }
 
-// Embedding 计算单条文本嵌入。
+// Embedding 计算单条文本嵌入。工具模型（kind=tool）必须经唯一统一入口 PriorInvoke 调用。
 func Embedding(modelID, text string) ([]float64, error) {
+	if modelID == "" {
+		modelID = DefaultEmbedModel
+	}
+	mu.RLock()
+	resolvedKind := ""
+	if cfg != nil {
+		if m, ok := cfg.Resolve(modelID); ok {
+			resolvedKind = m.Kind
+		}
+	}
+	mu.RUnlock()
+	if resolvedKind == hconfig.KindTool {
+		var out struct {
+			Embedding []float64 `json:"embedding"`
+		}
+		if err := priorInvokeDecode(context.Background(), map[string]any{
+			"type":   "embed",
+			"input":  map[string]any{"text": text},
+			"params": map[string]any{"modality": "text"},
+		}, &out); err != nil {
+			return nil, err
+		}
+		if len(out.Embedding) == 0 {
+			return nil, fmt.Errorf("先验路由 embed 返回空向量")
+		}
+		return out.Embedding, nil
+	}
+	return embedNative(modelID, text)
+}
+
+// embedNative 直接调用原生文本嵌入后端（工具模型 backend 与独立嵌入模型共用底层）。
+func embedNative(modelID, text string) ([]float64, error) {
 	s, l, ok := pinEngine()
 	if !ok {
 		return nil, fmt.Errorf("统一推理引擎未初始化")
@@ -528,8 +564,47 @@ func Embedding(modelID, text string) ([]float64, error) {
 	return out.Embedding, nil
 }
 
+// TokenCount 用模型分词器统计文本 token 数（用于 OpenAI usage 口径）。
+func TokenCount(modelID, text string) (int, error) {
+	s, l, ok := pinEngine()
+	if !ok {
+		return 0, fmt.Errorf("统一推理引擎未初始化")
+	}
+	defer leaveEngine()
+	if modelID == "" {
+		modelID = DefaultEmbedModel
+	}
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	raw, err := l.Tokenize(h, text)
+	if err != nil {
+		return 0, err
+	}
+	var out struct {
+		Tokens []json.RawMessage `json:"tokens"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return 0, fmt.Errorf("解析分词结果失败: %w", err)
+	}
+	return len(out.Tokens), nil
+}
+
+// TranscribeOptions OpenAI 语音转写可选项（language / prompt）。
+type TranscribeOptions struct {
+	Language string
+	Prompt   string
+}
+
 // Transcribe 语音转写（WAV base64）。
 func Transcribe(modelID, wavBase64, format string) (string, error) {
+	return TranscribeWithOptions(modelID, wavBase64, format, TranscribeOptions{})
+}
+
+// TranscribeWithOptions 语音转写，支持语言提示与提示词。
+func TranscribeWithOptions(modelID, wavBase64, format string, opts TranscribeOptions) (string, error) {
 	s, l, ok := pinEngine()
 	if !ok {
 		return "", fmt.Errorf("统一推理引擎未初始化")
@@ -549,14 +624,42 @@ func Transcribe(modelID, wavBase64, format string) (string, error) {
 	}
 	mu.RUnlock()
 	if resolvedKind == hconfig.KindTool {
-		return transcribePriorModel(modelID, wavBase64, format)
+		var out struct {
+			Text string `json:"text"`
+		}
+		params := map[string]any{}
+		if lang := strings.TrimSpace(opts.Language); lang != "" {
+			params["language"] = lang
+		}
+		if prompt := strings.TrimSpace(opts.Prompt); prompt != "" {
+			params["prompt"] = prompt
+		}
+		reqPayload := map[string]any{
+			"type": "asr",
+			"input": map[string]any{
+				"audio_base64": wavBase64,
+				"audio_format": format,
+			},
+		}
+		if len(params) > 0 {
+			reqPayload["params"] = params
+		}
+		if err := priorInvokeDecode(context.Background(), reqPayload, &out); err != nil {
+			return "", err
+		}
+		return strings.TrimSpace(out.Text), nil
 	}
 	h, release, err := s.Acquire(modelID)
 	if err != nil {
 		return "", err
 	}
 	defer release()
-	req, err := json.Marshal(map[string]any{"audio": wavBase64, "format": format})
+	req, err := json.Marshal(map[string]any{
+		"audio":    wavBase64,
+		"format":   format,
+		"language": strings.TrimSpace(opts.Language),
+		"prompt":   strings.TrimSpace(opts.Prompt),
+	})
 	if err != nil {
 		return "", err
 	}
@@ -613,7 +716,103 @@ func Align(modelID, reqJSON string) (string, error) {
 }
 
 // Separate 执行人声分离；reqJSON 需含整曲 WAV 路径。
+// 工具模型（kind=tool）统一经 PriorInvoke type=spleeter 提取人声，再按原协议返回
+// 16kHz 单声道 PCM16 样本；独立 spleeter 模型直接调用原生分离后端。
 func Separate(modelID, reqJSON string) (string, error) {
+	if modelID == "" {
+		modelID = DefaultSeparatorModel
+	}
+	mu.RLock()
+	resolvedKind := ""
+	if cfg != nil {
+		if m, ok := cfg.Resolve(modelID); ok {
+			resolvedKind = m.Kind
+		}
+	}
+	mu.RUnlock()
+	if resolvedKind == hconfig.KindTool {
+		var req struct {
+			AudioPath string `json:"audio_path"`
+		}
+		if err := json.Unmarshal([]byte(reqJSON), &req); err != nil || strings.TrimSpace(req.AudioPath) == "" {
+			return "", fmt.Errorf("人声分离缺少 audio_path")
+		}
+		var out struct {
+			VocalsPath string `json:"vocals_path"`
+		}
+		if err := priorInvokeDecode(context.Background(), map[string]any{
+			"type":   "spleeter",
+			"input":  map[string]any{"wav_path": req.AudioPath},
+			"params": map[string]any{"stems": "vocals"},
+		}, &out); err != nil {
+			return "", err
+		}
+		if strings.TrimSpace(out.VocalsPath) == "" {
+			return "", fmt.Errorf("人声提取未返回 vocals_path")
+		}
+		return vocalsWAVToLegacyJSON(out.VocalsPath)
+	}
+	return separateNative(modelID, reqJSON)
+}
+
+// vocalsWAVToLegacyJSON 读取 16kHz 单声道 PCM16 人声 WAV，并编码为宿主既有
+// {sample_rate,n_samples,samples_b64} 响应（samples_b64 为小端 float32）。
+func vocalsWAVToLegacyJSON(wavPath string) (string, error) {
+	raw, err := os.ReadFile(wavPath)
+	if err != nil {
+		return "", fmt.Errorf("读取人声 WAV 失败: %w", err)
+	}
+	if len(raw) < 44 || string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+		return "", fmt.Errorf("人声文件不是有效 WAV")
+	}
+	sampleRate, channels, bits := 0, 0, 0
+	var pcm []byte
+	for offset := 12; offset+8 <= len(raw); {
+		id := string(raw[offset : offset+4])
+		size := int(binary.LittleEndian.Uint32(raw[offset+4 : offset+8]))
+		body := offset + 8
+		end := body + size
+		if size < 0 || end > len(raw) {
+			end = len(raw)
+		}
+		switch id {
+		case "fmt ":
+			if end-body >= 16 {
+				channels = int(binary.LittleEndian.Uint16(raw[body+2 : body+4]))
+				sampleRate = int(binary.LittleEndian.Uint32(raw[body+4 : body+8]))
+				bits = int(binary.LittleEndian.Uint16(raw[body+14 : body+16]))
+			}
+		case "data":
+			pcm = raw[body:end]
+		}
+		if size%2 == 1 {
+			size++
+		}
+		offset = body + size
+	}
+	if sampleRate != 16000 || channels != 1 || bits != 16 || len(pcm)%2 != 0 {
+		return "", fmt.Errorf("人声 WAV 格式异常: rate=%d channels=%d bits=%d", sampleRate, channels, bits)
+	}
+	n := len(pcm) / 2
+	samples := make([]byte, n*4)
+	for i := 0; i < n; i++ {
+		v := int16(binary.LittleEndian.Uint16(pcm[i*2 : i*2+2]))
+		binary.LittleEndian.PutUint32(samples[i*4:], math.Float32bits(float32(v)/32768.0))
+	}
+	_ = os.Remove(wavPath)
+	body, err := json.Marshal(map[string]any{
+		"sample_rate": 16000,
+		"n_samples":   n,
+		"samples_b64": base64.StdEncoding.EncodeToString(samples),
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(body), nil
+}
+
+// separateNative 直接调用原生人声分离后端。
+func separateNative(modelID, reqJSON string) (string, error) {
 	s, l, ok := pinEngine()
 	if !ok {
 		return "", fmt.Errorf("人声分离引擎未启用")

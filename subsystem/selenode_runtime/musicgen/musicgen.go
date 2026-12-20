@@ -123,6 +123,17 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	// TUI 与链上日志共用同一份 taskprogress 快照。
 	taskKey := "music:" + outBase
 	host.BeginTask(taskKey, "音乐创作 · "+outBase)
+	stageName := func(stage string) string {
+		switch stage {
+		case "ar":
+			return "旋律生成 AR"
+		case "dit":
+			return "音色渲染 DiT"
+		case "vae":
+			return "声码解码 VAE"
+		}
+		return stage
+	}
 	stagePercent := func(stage string, index, total int) int {
 		if total <= 0 {
 			return 0
@@ -140,7 +151,6 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		defer host.EndTask(taskKey)
 		out, genErr := runtime.GenerateMusic("", string(raw), func(stage string, index, total int) {
 			switch stage {
 			case "start":
@@ -149,10 +159,15 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 				host.Info(module, "整曲生成进度：%d/%d", index+1, total)
 			default:
 				if pct := stagePercent(stage, index, total); pct > 0 {
-					host.ReportTask(taskKey, stage, pct, 100)
+					host.ReportTask(taskKey, stageName(stage), pct, 100)
 				}
 			}
 		})
+		if genErr != nil {
+			host.FailTask(taskKey, genErr.Error())
+		} else {
+			host.EndTask(taskKey)
+		}
 		done <- outcome{raw: out, err: genErr}
 	}()
 

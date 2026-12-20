@@ -8,10 +8,11 @@ package memory
 import (
 	"context"
 	"fmt"
-	"math"
 	"math/rand"
 	"sort"
 	"strings"
+
+	"LunarSubsystem/LunarHarness/engine/vecmath"
 )
 
 // SpeakerMemoryStat 返回某位发言人在记忆库里的累计情况。
@@ -172,7 +173,7 @@ func rankHybrid(candidates []partitionedRecord, vector []float32, query string, 
 	for _, item := range candidates {
 		vecScore := float32(0)
 		if len(item.Record.Embedding) == len(vector) && len(vector) > 0 {
-			if sim := cosine(vector, item.Record.Embedding); sim >= MinSimilarity {
+			if sim := float32(vecmath.Cosine(vector, item.Record.Embedding)); sim >= MinSimilarity {
 				vecScore = sim
 			}
 		}
@@ -266,21 +267,4 @@ func (d *Store) allCandidates() []partitionedRecord {
 		out = append(out, partitionCandidates(name, records)...)
 	}
 	return out
-}
-
-// cosine 余弦相似度。
-func cosine(a, b []float32) float32 {
-	if len(a) == 0 || len(a) != len(b) {
-		return 0
-	}
-	var dot, normA, normB float64
-	for index := range a {
-		dot += float64(a[index]) * float64(b[index])
-		normA += float64(a[index]) * float64(a[index])
-		normB += float64(b[index]) * float64(b[index])
-	}
-	if normA == 0 || normB == 0 {
-		return 0
-	}
-	return float32(dot / (math.Sqrt(normA) * math.Sqrt(normB)))
 }

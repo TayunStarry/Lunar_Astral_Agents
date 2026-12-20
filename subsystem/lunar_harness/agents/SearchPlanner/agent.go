@@ -5,12 +5,11 @@ package SearchPlanner
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
@@ -22,14 +21,21 @@ func Plan(ctx context.Context, instruction string) (decision Decision, err error
 	}
 	fallback := Decision{Pipeline: PipelineSearch, Query: instruction}
 
-	// 先验路由工具优先：规则/轻量模型完成天气与网页检索判定，无需卸载主模型。
-	if agentbase.NativePriorInvokeEnabled() {
-		if decision, ok := priorPlan(ctx, instruction); ok {
-			recordLastPlan(instruction, decision)
-			return decision, nil
+	// 宿主层确定性规则（PR08v2）：搜索判定完全属于宿主层，高置信度时不经过模型。
+	rule := classifySearchIntent(instruction, "")
+	if !shouldReviewWithModel(rule) {
+		decision := rulePlan(instruction)
+		if rule.Confidence < routeConfidenceMin {
+			decision.Pipeline = PipelineSearch
+			if strings.TrimSpace(decision.Query) == "" {
+				decision.Query = instruction
+			}
 		}
+		recordLastPlan(instruction, decision)
+		return decision, nil
 	}
 
+	// 规则置信度不足时：完全在宿主层内由主模型规划复核；模型层不再提供任何搜索/路由能力。
 	system := loadPrompt(promptName)
 	if system == "" {
 		return fallback, fmt.Errorf("读取规划提示词失败")
@@ -56,61 +62,6 @@ func Plan(ctx context.Context, instruction string) (decision Decision, err error
 	}
 	recordLastPlan(instruction, decision)
 	return decision, nil
-}
-
-// priorPlan 通过先验路由工具判定搜索管线；输出不可用/非法时返回 false 交由模型规划兜底。
-func priorPlan(ctx context.Context, instruction string) (Decision, bool) {
-	payload, err := json.Marshal(map[string]any{
-		"task":  "search_route",
-		"input": map[string]any{"text": instruction},
-		"params": map[string]any{
-			"instruction": instruction,
-			// 规则高置信度直接返回；弱关键词再让 model 复核。
-			"use_model": true,
-		},
-	})
-	if err != nil {
-		return Decision{}, false
-	}
-	raw, err := agentbase.PriorInvoke(ctx, string(payload))
-	if err != nil {
-		logger.SubWarn("CrystalAstral", "SearchPlanner", "先验路由工具判定失败，回落模型规划: %v", err)
-		return Decision{}, false
-	}
-	var out struct {
-		Result struct {
-			Pipeline   string  `json:"pipeline"`
-			Query      string  `json:"query"`
-			City       string  `json:"city"`
-			Confidence float64 `json:"confidence"`
-			Source     string  `json:"source"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		logger.SubWarn("CrystalAstral", "SearchPlanner", "先验路由响应解析失败，回落模型规划: %v", err)
-		return Decision{}, false
-	}
-	pipeline := strings.ToLower(strings.TrimSpace(out.Result.Pipeline))
-	if !knownPipeline(pipeline) {
-		return Decision{}, false
-	}
-	// 把握不足时与模型规划保持同一语义：回落联网检索。
-	conf := out.Result.Confidence
-	if conf <= 0 || conf > 1 {
-		conf = 0.8
-	}
-	if conf < routeConfidenceMin {
-		pipeline = PipelineSearch
-	}
-	query := strings.TrimSpace(out.Result.Query)
-	if query == "" {
-		query = instruction
-	}
-	decision := Decision{Pipeline: pipeline, Query: query, Confidence: &conf}
-	if city := strings.TrimSpace(out.Result.City); city != "" {
-		decision.Args = map[string]any{"city": city}
-	}
-	return decision, true
 }
 
 // chat 规划模型单次工具调用：回落主模型，默认请求模型名由引擎解析。

@@ -24,7 +24,7 @@ func TestRuntimeReinit(t *testing.T) {
 	}
 	modelsPath := filepath.Join(root, "local_data/config/models.yaml")
 	dllPath := filepath.Join(root, "local_data/engine/selenode_runtime.dll")
-	asrWav := filepath.Join(root, ".scratch/tests/selenode/tts_samples/clone_verify.wav")
+	asrWav := filepath.Join(root, "environment/test/tests/selenode/tts_samples/clone_verify.wav")
 	songPath := filepath.Join(root, "local_data/multimedia/generated/星月之歌/星月之歌.wav")
 
 	wav, err := os.ReadFile(asrWav)

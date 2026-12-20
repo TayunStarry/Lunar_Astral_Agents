@@ -17,7 +17,8 @@ import (
 	"strings"
 	"unicode"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/vecmath"
 )
 
 const (
@@ -41,11 +42,8 @@ type TopicCentroid struct {
 	UpdatedAt int64     `json:"updated_at"`
 }
 
-// PartitionTopics 单个分区的话题统计状态。
+// PartitionTopics 单个分区的话题统计状态（分区名是 Partitions 映射的键）。
 type PartitionTopics struct {
-	Partition      string          `json:"partition"`
-	Model          string          `json:"model"`
-	Dim            int             `json:"dim"`
 	ComputedBucket int             `json:"computed_bucket"`
 	UpdatedAt      int64           `json:"updated_at"`
 	Topics         []TopicCentroid `json:"topics,omitempty"`
@@ -73,9 +71,6 @@ func (d *Store) GetTopicProfile(partition string) (*PartitionTopics, bool) {
 		return nil, false
 	}
 	copied := &PartitionTopics{
-		Partition:      pt.Partition,
-		Model:          pt.Model,
-		Dim:            pt.Dim,
 		ComputedBucket: pt.ComputedBucket,
 		UpdatedAt:      pt.UpdatedAt,
 		Topics:         make([]TopicCentroid, len(pt.Topics)),
@@ -107,6 +102,11 @@ func (d *Store) loadTopicsLocked() {
 	}
 	if state.Partitions == nil {
 		state.Partitions = make(map[string]*PartitionTopics)
+	}
+	for name, pt := range state.Partitions {
+		if pt == nil || len(pt.Topics) == 0 {
+			delete(state.Partitions, name)
+		}
 	}
 	if state.Model != model {
 		logger.Info("LunarHarness", "[记忆] 嵌入模型已切换（%s → %s），话题质心将重建", state.Model, model)
@@ -143,11 +143,11 @@ func (d *Store) refreshTopicsLocked(partition string) {
 	}
 	bucket := len(embedded) / TopicWindowSize
 	pt := d.topics.Partitions[partition]
-	if pt == nil {
-		pt = &PartitionTopics{Partition: partition, Model: currentEmbeddingModel()}
-		d.topics.Partitions[partition] = pt
+	computed := 0
+	if pt != nil {
+		computed = pt.ComputedBucket
 	}
-	if bucket <= pt.ComputedBucket {
+	if bucket <= computed {
 		return
 	}
 	window := embedded[len(embedded)-TopicWindowSize:]
@@ -155,8 +155,10 @@ func (d *Store) refreshTopicsLocked(partition string) {
 	if dim == 0 {
 		return
 	}
-	pt.Dim = dim
-	pt.Model = currentEmbeddingModel()
+	if pt == nil {
+		pt = &PartitionTopics{}
+		d.topics.Partitions[partition] = pt
+	}
 	pt.ComputedBucket = bucket
 	pt.UpdatedAt = nowUnix()
 	pt.mergeWindow(centroid, window)
@@ -174,7 +176,7 @@ func (p *PartitionTopics) mergeWindow(centroid []float32, window []Record) {
 		if len(p.Topics[i].Centroid) != len(centroid) {
 			continue
 		}
-		if sim := cosine(centroid, p.Topics[i].Centroid); sim > bestSim {
+		if sim := float32(vecmath.Cosine(centroid, p.Topics[i].Centroid)); sim > bestSim {
 			bestSim = sim
 			best = i
 		}
@@ -190,7 +192,7 @@ func (p *PartitionTopics) mergeWindow(centroid []float32, window []Record) {
 		for i := range centroid {
 			merged[i] = topic.Centroid[i]*float32(oldWeight) + centroid[i]*float32(len(window))
 		}
-		normalizeVec(merged)
+		vecmath.NormalizeInPlace(merged)
 		topic.Centroid = merged
 		topic.Samples += len(window)
 		topic.Keywords = mergeKeywords(topic.Keywords, keywords, TopicKeywordTop)
@@ -251,25 +253,10 @@ func meanNormalized(records []Record) ([]float32, int) {
 	for i, v := range sum {
 		out[i] = float32(v)
 	}
-	if !normalizeVec(out) {
+	if !vecmath.NormalizeInPlace(out) {
 		return nil, 0
 	}
 	return out, dim
-}
-
-func normalizeVec(v []float32) bool {
-	var sum float64
-	for _, x := range v {
-		sum += float64(x) * float64(x)
-	}
-	if sum <= 1e-12 {
-		return false
-	}
-	inv := float32(1 / math.Sqrt(sum))
-	for i := range v {
-		v[i] *= inv
-	}
-	return true
 }
 
 func mergeKeywords(old, fresh []string, limit int) []string {
@@ -406,5 +393,5 @@ func (d *Store) rebuildTopicsLocked() error {
 
 // String 供调试输出分区话题摘要。
 func (p *PartitionTopics) String() string {
-	return fmt.Sprintf("%s(%d topics, bucket=%d)", p.Partition, len(p.Topics), p.ComputedBucket)
+	return fmt.Sprintf("topics=%d, bucket=%d", len(p.Topics), p.ComputedBucket)
 }

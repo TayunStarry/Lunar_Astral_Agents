@@ -63,6 +63,11 @@ type state struct {
 	handle   native.Handle
 	loadedAt time.Time
 	lastUsed time.Time
+	// vramMiB 装载瞬间的显存增量；loadFreeMiB 为装载前驱动空闲显存。
+	// 图像/音乐等模型在首次推理时才懒加载权重，单次装载增量会是 0，
+	// 因此槽位状态还会用 loadFreeMiB 与当前空闲显存的差值持续校正。
+	vramMiB     int
+	loadFreeMiB int
 }
 
 // slot 一个槽位的执行通道与状态快照。
@@ -291,6 +296,7 @@ func (s *Scheduler) acquire(modelID string, wait time.Duration) (native.Handle, 
 			sl.releaseGate()
 			return 0, nil, err
 		}
+		beforeFree, _ := s.gpuFreeMiB()
 		h, err := s.loadWithTimeout(modelID, params)
 		if err != nil {
 			if errors.Is(err, errLoadTimeout) {
@@ -301,7 +307,12 @@ func (s *Scheduler) acquire(modelID string, wait time.Duration) (native.Handle, 
 			sl.releaseGate()
 			return 0, nil, fmt.Errorf("加载模型 %s 失败: %w", modelID, err)
 		}
-		st = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now()}
+		afterFree, _ := s.gpuFreeMiB()
+		vramMiB := 0
+		if beforeFree >= 0 && afterFree >= 0 && beforeFree > afterFree {
+			vramMiB = beforeFree - afterFree
+		}
+		st = state{modelID: modelID, handle: h, loadedAt: time.Now(), lastUsed: time.Now(), vramMiB: vramMiB, loadFreeMiB: beforeFree}
 		sl.setState(st)
 		if m.Slot == hconfig.SlotGPUGenerate {
 			s.reportVRAM(modelID)
@@ -554,6 +565,7 @@ type SlotStatus struct {
 	Slot     string `json:"slot"`
 	Model    string `json:"model"`
 	Loaded   bool   `json:"loaded"`
+	VRAMMiB  int    `json:"vram_mib,omitempty"`
 	LoadedAt string `json:"loaded_at,omitempty"`
 	LastUsed string `json:"last_used,omitempty"`
 }
@@ -566,10 +578,26 @@ func (s *Scheduler) Status() []SlotStatus {
 	names := []string{hconfig.SlotGPUGenerate, hconfig.SlotCPUTool,
 		hconfig.SlotTTS, hconfig.SlotCPUAlign}
 	out := make([]SlotStatus, 0, len(names))
+	currentFree := -1
+	currentFreeRead := false
 	for _, name := range names {
 		sl := s.slotFor(name)
 		st, _ := sl.snapshot()
-		item := SlotStatus{Slot: name, Model: st.modelID, Loaded: st.handle != 0}
+		vramMiB := st.vramMiB
+		// gpu_generate / tts 模型的权重可能在首次推理时懒加载：
+		// 用「装载前空闲显存 - 当前空闲显存」动态补足，空闲/CPU 槽位保持 0。
+		if st.handle != 0 && st.loadFreeMiB >= 0 && (name == hconfig.SlotGPUGenerate || name == hconfig.SlotTTS) {
+			if !currentFreeRead {
+				currentFree, _ = s.gpuFreeMiB()
+				currentFreeRead = true
+			}
+			if currentFree >= 0 && st.loadFreeMiB > currentFree {
+				if dynamic := st.loadFreeMiB - currentFree; dynamic > vramMiB {
+					vramMiB = dynamic
+				}
+			}
+		}
+		item := SlotStatus{Slot: name, Model: st.modelID, Loaded: st.handle != 0, VRAMMiB: vramMiB}
 		if !st.loadedAt.IsZero() {
 			item.LoadedAt = st.loadedAt.Format(time.RFC3339)
 		}

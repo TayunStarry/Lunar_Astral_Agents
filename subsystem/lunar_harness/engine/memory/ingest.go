@@ -6,7 +6,7 @@ import (
 	"context"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // chatIngest 一条通过校验、等待落库的聊天记录。

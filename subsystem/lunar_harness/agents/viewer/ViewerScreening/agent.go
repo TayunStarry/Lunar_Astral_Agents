@@ -19,16 +19,6 @@ func Impress(ctx context.Context, material, model string) (impression Impression
 	if system == "" {
 		return Impression{}, fmt.Errorf("读取阅片提示词失败")
 	}
-	if agentbase.NativePriorInvokeEnabled() {
-		systemJSON := system + "\n\n输出格式改为：只输出一个 JSON 对象，字段为 summary（字符串）、topics（2-5 个字符串的数组）、tone（字符串）；不要代码块、不要解释。"
-		if text, priorErr := agentbase.PriorText(ctx, "watch_impression", systemJSON, material, summaryMaxRunes, nil); priorErr == nil {
-			if parsed, parseErr := parseImpressionArgs(text); parseErr == nil {
-				recordImpression(parsed)
-				return parsed, nil
-			}
-			// 文本不是合法 JSON 时继续走原有工具提交链路。
-		}
-	}
 	call, err := viewer.Submit(ctx, viewer.SubmitRequest{
 		Agent: AgentID, Role: Role, Model: model, System: system, User: material,
 		Tool: impressionTool, Attempts: impressAttempts,
@@ -55,11 +45,6 @@ func QuickSummary(ctx context.Context, material, instruction, model string) (tex
 	if focus := strings.TrimSpace(instruction); focus != "" {
 		system += "本次特别关注：" + agentbase.TruncateRunes(focus, instructionMaxRunes) + "。"
 	}
-	if agentbase.NativePriorInvokeEnabled() {
-		if text, priorErr := agentbase.PriorText(ctx, "watch_impression", system, material, 256, nil); priorErr == nil {
-			return text, nil
-		}
-	}
 	return viewer.Chat(ctx, viewer.ChatRequest{
 		Agent: AgentID, Role: Role, Model: model, System: system, User: material, Attempts: impressAttempts,
 	})
@@ -73,11 +58,6 @@ func DirectSummary(ctx context.Context, material, instruction, model string) (te
 	}
 	if focus := strings.TrimSpace(instruction); focus != "" {
 		system += "本次特别关注：" + agentbase.TruncateRunes(focus, instructionMaxRunes) + "。"
-	}
-	if agentbase.NativePriorInvokeEnabled() {
-		if text, priorErr := agentbase.PriorText(ctx, "watch_impression", system, material, 256, nil); priorErr == nil {
-			return text, nil
-		}
 	}
 	return viewer.Chat(ctx, viewer.ChatRequest{
 		Agent: AgentID, Role: Role, Model: model, System: system, User: material, Attempts: impressAttempts,
@@ -110,12 +90,6 @@ func Keywords(ctx context.Context, in KeywordInput, model string) (text string, 
 	prompt := strings.TrimSpace(in.Instruction)
 	if prompt == "" {
 		prompt = "这一轮没有特别要求，按我自己的兴趣和心情挑。"
-	}
-	if agentbase.NativePriorInvokeEnabled() {
-		temp := 0.2
-		if text, priorErr := agentbase.PriorText(ctx, "watch_keywords", system, prompt, 64, &temp); priorErr == nil {
-			return text, nil
-		}
 	}
 	return viewer.Chat(ctx, viewer.ChatRequest{
 		Agent: AgentID, Role: Role, Model: model, System: system, User: prompt, Attempts: impressAttempts,

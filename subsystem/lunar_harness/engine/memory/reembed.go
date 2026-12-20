@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // rebuildEmbeddings 全量重建或只补缺失向量。

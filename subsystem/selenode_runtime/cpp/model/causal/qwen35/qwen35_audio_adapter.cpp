@@ -1,5 +1,6 @@
 #include "model/qwen35_audio_adapter.h"
 
+#include "foundation/cpu_threads.h"
 #include "foundation/gguf_file.h"
 #include "foundation/graph.h"
 #include "operator/ops.h"
@@ -29,7 +30,7 @@ void Qwen35AudioAdapter::unload() {
     cpu_ = Backend();
     source_dim_ = 0;
     target_dim_ = 0;
-    threads_ = 4;
+    threads_ = default_cpu_threads();
     loaded_ = false;
 }
 
@@ -69,7 +70,7 @@ channel::Status Qwen35AudioAdapter::load_from_file(const GgufFile* file,
                     "Qwen3.5 audio adapter dimensions do not match the ASR tower and backbone");
     }
 
-    threads_ = threads > 0 ? threads : 4;
+    threads_ = threads > 0 ? threads : default_cpu_threads();
     cpu_ = Backend::cpu(threads_);
     if (!cpu_.valid()) return fail(channel::StatusCode::Backend, "CPU backend unavailable");
     weights_ = std::make_unique<Context>(64ull << 20, false);

@@ -50,27 +50,33 @@ func PriorEnabled() bool {
 	return ok
 }
 
-// loraRolesFromModel 从单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
-// 映射由模型文件自身发布（priori.routing.lora_id.<role>），不依赖外部配置。
+// loraRolesFromModel 从 PR08v2 单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
+// 映射由模型文件自身发布（priori.module.adapter.<role>.lora_id），不依赖外部配置；
+// 三个标准适配器角色（asr/abstract/route）缺一不可（fail-closed）。
 func loraRolesFromModel(modelPath string) (map[string]string, error) {
 	path := strings.TrimSpace(modelPath)
 	if path == "" {
 		return nil, fmt.Errorf("先验路由工具缺少模型路径")
 	}
-	raw, err := ggufmeta.ReadStrings(path, "priori.routing.lora_id.")
+	raw, err := ggufmeta.ReadStrings(path, "priori.module.adapter.")
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]string, len(raw))
-	for role, id := range raw {
-		role = strings.ToLower(strings.TrimSpace(role))
+	out := make(map[string]string, len(priorirouting.LoRARoles))
+	for suffix, id := range raw {
+		if !strings.HasSuffix(suffix, ".lora_id") {
+			continue
+		}
+		role := strings.ToLower(strings.TrimSpace(strings.TrimSuffix(suffix, ".lora_id")))
 		id = strings.TrimSpace(id)
 		if role != "" && id != "" {
 			out[role] = id
 		}
 	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("模型 %s 缺少 priori.routing.lora_id.* 元数据", path)
+	for _, role := range priorirouting.LoRARoles {
+		if out[role] == "" {
+			return nil, fmt.Errorf("模型 %s 缺少 PR08v2 适配器元数据 priori.module.adapter.%s.lora_id", path, role)
+		}
 	}
 	return out, nil
 }
@@ -146,29 +152,27 @@ func priorServiceLocked() (*priorirouting.Service, error) {
 	return svc, nil
 }
 
-// PriorInvoke 以显式参数化 JSON 调用先验路由工具（任务类型在路由前显式指定）。
-// 返回 JSON 响应；工具模型只运行在 CPU 槽位，不会卸载 GPU 主模型。
+// PriorInvoke 通过统一 type 协议调用先验路由工具（唯一入口）。
+// 返回统一 JSON 信封；工具模型只运行在 CPU 槽位，不会卸载 GPU 主模型。
+// 服务不可用时也返回携带 ERR_BACKEND_UNAVAILABLE 的标准 JSON 错误信封。
 func PriorInvoke(ctx context.Context, rawJSON string) (string, error) {
 	mu.RLock()
 	svc, err := priorServiceLocked()
 	mu.RUnlock()
 	if err != nil {
+		var probe struct {
+			Type priorirouting.RequestType `json:"type"`
+		}
+		_ = json.Unmarshal([]byte(rawJSON), &probe)
+		perr := priorirouting.NewProtocolError(priorirouting.ErrorCodeBackendUnavailable, "service",
+			priorirouting.ErrBackendUnavailable, err, nil, "先验路由服务不可用: %v", err)
+		resp := priorirouting.ErrorResponse(probe.Type, "", perr)
+		if body, mErr := json.Marshal(resp); mErr == nil {
+			return string(body), err
+		}
 		return "", err
 	}
 	return svc.InvokeJSON(ctx, []byte(rawJSON))
-}
-
-// EmbedImage 用先验路由工具的视觉投影直接生成视觉嵌入（[]float32）。
-// 记忆库中表情包等视觉内容入库时调用；要求工具模型配置了视觉 mmproj。
-func EmbedImage(ctx context.Context, image []byte, mime string) ([]float32, error) {
-	mu.RLock()
-	svc, err := priorServiceLocked()
-	mu.RUnlock()
-	if err != nil {
-		return nil, err
-	}
-	mv := &priorirouting.MemoryVectorizer{Service: svc}
-	return mv.EmbedImage(ctx, image, mime)
 }
 
 // runtimePriorBackend 把 priorirouting.Backend 接到 Selenode 原生调用。
@@ -182,7 +186,7 @@ func EmbedImage(ctx context.Context, image []byte, mime string) ([]float32, erro
 type runtimePriorBackend struct{}
 
 func (runtimePriorBackend) EmbedText(_ context.Context, model, text string, normalize bool) ([]float64, error) {
-	vec, err := Embedding(model, text)
+	vec, err := embedNative(model, text)
 	if err != nil {
 		return nil, err
 	}
@@ -277,15 +281,37 @@ func (runtimePriorBackend) EmbedVision(_ context.Context, model string, req prio
 	return vec, nil
 }
 
-// transcribePriorModel 把公开的 runtime.Transcribe 调用接到先验路由工具：
-// 走 ht_chat + input_audio 直接音频投影，而不是只支持纯 ASR 句柄的 ht_transcribe。
-func transcribePriorModel(modelID, wavBase64, format string) (string, error) {
-	text, err := (runtimePriorBackend{}).Transcribe(context.Background(), modelID,
-		priorirouting.TranscribeRequest{AudioBase64: wavBase64, AudioFormat: format})
+// priorInvokeDecode 通过唯一统一入口 PriorInvoke 调用能力并提取标准信封中的 result。
+func priorInvokeDecode(ctx context.Context, payload map[string]any, result any) error {
+	rawReq, err := json.Marshal(payload)
 	if err != nil {
-		return "", err
+		return err
 	}
-	return strings.TrimSpace(text), nil
+	rawResp, err := PriorInvoke(ctx, string(rawReq))
+	if err != nil {
+		return err
+	}
+	var env struct {
+		OK     bool                     `json:"ok"`
+		Error  *priorirouting.ErrorInfo `json:"error"`
+		Result json.RawMessage          `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(rawResp), &env); err != nil {
+		return fmt.Errorf("解析统一协议响应失败: %w", err)
+	}
+	if !env.OK {
+		if env.Error != nil && strings.TrimSpace(env.Error.Message) != "" {
+			return fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
+		}
+		return fmt.Errorf("先验路由调用失败")
+	}
+	if result == nil || len(env.Result) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(env.Result, result); err != nil {
+		return fmt.Errorf("解析先验路由结果失败: %w", err)
+	}
+	return nil
 }
 
 func (runtimePriorBackend) Transcribe(_ context.Context, model string, req priorirouting.TranscribeRequest) (string, error) {
@@ -345,9 +371,7 @@ func (runtimePriorBackend) Transcribe(_ context.Context, model string, req prior
 	if loraID != "" {
 		body["lora_id"] = loraID
 	}
-	if req.Engram {
-		body["engram"] = true
-	}
+	// PR08v2：转写请求结构上不携带 n-gram 开关，绝不下发 engram 字段。
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -372,41 +396,7 @@ func buildPriorMessages(messages []priorirouting.Message) []any {
 		if role == "" {
 			role = "user"
 		}
-		hasMedia := msg.ImageBase64 != "" || msg.AudioBase64 != ""
-		if !hasMedia {
-			out = append(out, map[string]any{"role": role, "content": msg.Content})
-			continue
-		}
-		parts := make([]any, 0, 2)
-		if msg.Content != "" {
-			parts = append(parts, map[string]any{"type": "text", "text": msg.Content})
-		}
-		if msg.ImageBase64 != "" {
-			mime := msg.ImageMime
-			if mime == "" {
-				mime = "image/png"
-			}
-			parts = append(parts, map[string]any{
-				"type": "image_url",
-				"image_url": map[string]any{
-					"url": "data:" + mime + ";base64," + msg.ImageBase64,
-				},
-			})
-		}
-		if msg.AudioBase64 != "" {
-			format := msg.AudioFormat
-			if format == "" {
-				format = "wav"
-			}
-			parts = append(parts, map[string]any{
-				"type": "input_audio",
-				"input_audio": map[string]any{
-					"data":   msg.AudioBase64,
-					"format": format,
-				},
-			})
-		}
-		out = append(out, map[string]any{"role": role, "content": parts})
+		out = append(out, map[string]any{"role": role, "content": msg.Content})
 	}
 	return out
 }
@@ -427,10 +417,33 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 		"cache_key":      priorChatCacheKey,
 		"cache_priority": 1,
 	}
+	if req.Reverse != nil {
+		if req.Reverse.Count <= 0 || len(req.Reverse.Vectors) == 0 ||
+			len(req.Reverse.Vectors)%req.Reverse.Count != 0 {
+			return priorirouting.ChatResponse{}, fmt.Errorf("reverse 向量数量与长度不匹配")
+		}
+		dim := len(req.Reverse.Vectors) / req.Reverse.Count
+		raw := make([]byte, 0, len(req.Reverse.Vectors)*4)
+		var buf [4]byte
+		for _, v := range req.Reverse.Vectors {
+			binary.LittleEndian.PutUint32(buf[:], math.Float32bits(float32(v)))
+			raw = append(raw, buf[:]...)
+		}
+		body["reverse_embedding_b64"] = base64.StdEncoding.EncodeToString(raw)
+		body["reverse_vector_count"] = req.Reverse.Count
+		body["reverse_modality"] = req.Reverse.Modality
+		body["reverse_vector_dim"] = dim
+		// reverse 不使用跨请求 KV 快照，且强制关闭 n-gram；repeat_penalty 设为 1.0
+		// 与训练评估的贪心解码口径一致。
+		delete(body, "cache_key")
+		delete(body, "cache_priority")
+		delete(body, "engram")
+		body["repeat_penalty"] = 1.0
+	}
 	if strings.TrimSpace(req.LoRA) != "" {
 		body["lora_id"] = req.LoRA
 	}
-	if req.Engram {
+	if req.Ngram && req.Reverse == nil {
 		body["engram"] = true
 	}
 	payload, err := json.Marshal(body)
@@ -442,21 +455,29 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 		return priorirouting.ChatResponse{}, err
 	}
 	var out struct {
-		Text              string  `json:"text"`
-		EngramHits        int     `json:"engram_hits"`
-		EngramEntries     int     `json:"engram_entries"`
-		EngramGateMean    float64 `json:"engram_gate_mean"`
-		EngramTop1Changed uint64  `json:"engram_top1_changed"`
+		Text                string  `json:"text"`
+		EngramHits          int     `json:"engram_hits"`
+		EngramEntries       int     `json:"engram_entries"`
+		EngramGateMean      float64 `json:"engram_gate_mean"`
+		EngramTop1Changed   uint64  `json:"engram_top1_changed"`
+		ReverseUsed         bool    `json:"reverse_used"`
+		ReverseSoftTokens   int     `json:"reverse_soft_tokens"`
+		ReverseModality     string  `json:"reverse_modality"`
+		ReverseNgramBlocked bool    `json:"reverse_ngram_blocked"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return priorirouting.ChatResponse{}, fmt.Errorf("解析生成响应失败: %w", err)
 	}
 	return priorirouting.ChatResponse{
-		Text:              out.Text,
-		EngramHits:        out.EngramHits,
-		EngramEntries:     out.EngramEntries,
-		EngramGateMean:    out.EngramGateMean,
-		EngramTop1Changed: out.EngramTop1Changed,
+		Text:                out.Text,
+		NgramHits:           out.EngramHits,
+		NgramEntries:        out.EngramEntries,
+		NgramGateMean:       out.EngramGateMean,
+		NgramTop1Changed:    out.EngramTop1Changed,
+		ReverseUsed:         out.ReverseUsed,
+		ReverseSoftTokens:   out.ReverseSoftTokens,
+		ReverseModality:     out.ReverseModality,
+		ReverseNgramBlocked: out.ReverseNgramBlocked,
 	}, nil
 }
 
@@ -471,7 +492,7 @@ func (runtimePriorBackend) Separate(_ context.Context, model string, req priorir
 	if err != nil {
 		return priorirouting.SeparateResult{}, err
 	}
-	raw, err := Separate(model, string(reqJSON))
+	raw, err := separateNative(model, string(reqJSON))
 	if err != nil {
 		return priorirouting.SeparateResult{}, err
 	}

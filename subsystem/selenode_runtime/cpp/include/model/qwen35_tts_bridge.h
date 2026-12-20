@@ -3,6 +3,7 @@
 #pragma once
 
 #include "channel/text_channel.h"
+#include "foundation/cpu_threads.h"
 #include "foundation/context.h"
 #include "foundation/tensor.h"
 
@@ -40,7 +41,7 @@ private:
     int input_dim_ = 0;
     int hidden_dim_ = 0;
     int output_dim_ = 0;
-    int threads_ = 4;
+    int threads_ = default_cpu_threads();
     std::string fingerprint_;
     bool loaded_ = false;
 };

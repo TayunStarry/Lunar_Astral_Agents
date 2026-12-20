@@ -1,0 +1,45 @@
+{
+  "architecture": "priori_routing",
+  "architecture_variant": "PR08v2",
+  "format_version": 2,
+  "general_name": "Priori-Routing 2 0.8B Tool (PR08v2)",
+  "artifact": "Priori-Routing 2 0.8b Tool",
+  "modules": [
+    {
+      "module": "core",
+      "source": "environment/training/models/base/qwen35-0.8b-experimental/MiniLunar-0.8B-GramLoRA.gguf"
+    },
+    {
+      "module": "vision",
+      "source": "environment/training/models/base/qwen35-0.8b-experimental/mmproj-F16.gguf"
+    },
+    {
+      "module": "audio",
+      "source": "environment/training/projects/priori_routing/export_preview/pr08v2/audio_mmproj.gguf"
+    },
+    {
+      "module": "bridge.audio",
+      "source": "environment/training/projects/priori_routing/export_preview/pr08v2/audio_adapter.gguf"
+    },
+    {
+      "module": "adapter.asr",
+      "source": "environment/training/projects/priori_routing/export_preview/pr08v2/lora_asr.gguf"
+    },
+    {
+      "module": "adapter.abstract",
+      "source": "environment/training/projects/priori_routing/rebuild/train/prior-abstract-r16-v2/pr08v2-abstract-r16.gguf"
+    },
+    {
+      "module": "adapter.route",
+      "source": "environment/training/projects/priori_routing/rebuild/train/prior-route-v2-r16/pr08v2-route-r16.gguf"
+    },
+    {
+      "module": "tool.spleeter",
+      "source": "local_data/models/vocal_separator/selenode_spleeter-f16.gguf"
+    },
+    {
+      "module": "tool.ngram",
+      "source": "environment/training/projects/priori_routing/rebuild/train/pr08v2-reset/ngram_abstract_route.bin"
+    }
+  ]
+}

@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/vecmath"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
@@ -249,7 +250,7 @@ func (d *Store) AdmitEmojiCandidate(ctx context.Context, id, description string,
 			if len(sample) != len(vector) {
 				continue
 			}
-			if sim := cosine(sample, vector); sim > best {
+			if sim := float32(vecmath.Cosine(sample, vector)); sim > best {
 				best = sim
 			}
 		}
@@ -284,10 +285,10 @@ func (d *Store) AdmitEmojiCandidate(ctx context.Context, id, description string,
 
 // emojiVector 优先用先验路由工具对表情包本体做视觉嵌入；不可用时退回描述文本嵌入。
 func (d *Store) emojiVector(ctx context.Context, cand EmojiCandidate, description string) ([]float32, error) {
-	if agentbase.NativeVisionEmbedEnabled() && strings.TrimSpace(cand.Rel) != "" {
+	if agentbase.NativePriorInvokeEnabled() && strings.TrimSpace(cand.Rel) != "" {
 		abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(cand.Rel))
 		if raw, err := os.ReadFile(abs); err == nil && len(raw) > 0 {
-			vec, embedErr := agentbase.EmbedImage(ctx, raw, imageMimeByExt(filepath.Ext(abs)))
+			vec, embedErr := agentbase.PriorEmbedImage(ctx, raw, imageMimeByExt(filepath.Ext(abs)))
 			if embedErr == nil && len(vec) > 0 {
 				return vec, nil
 			}

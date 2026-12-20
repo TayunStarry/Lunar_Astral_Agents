@@ -5,6 +5,7 @@
 // 基础 W 分支，不能套到新训练的 A/B 上。
 #pragma once
 
+#include "foundation/cpu_threads.h"
 #include "channel/text_channel.h"
 #include "foundation/context.h"
 #include "foundation/tensor.h"
@@ -76,7 +77,7 @@ private:
     float scale_ = 1.0f;
     int rank_ = 0;
     int64_t activation_width_ = 0;
-    int threads_ = 4;
+    int threads_ = default_cpu_threads();
     bool loaded_ = false;
 };
 

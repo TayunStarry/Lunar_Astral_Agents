@@ -14,6 +14,7 @@
 #include "selenode_backend.h"
 #include "selenode_gguf.h"
 #include "selenode_kernel.h"
+#include "foundation/cpu_threads.h"
 
 #include <cmath>
 #include <cstdio>
@@ -277,8 +278,8 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         *err = "解析 GGUF 失败: " + gguf_path;
         return false;
     }
-    // 特制 Priori-Routing 单文件：解析 priori.routing.vocal_separator 指向的分区，
-    // 其后的元数据键与张量名都带 `<part>.` 前缀，偏移仍相对根文件数据区。
+    // PR08v2 单文件：解析 priori.module.tool.spleeter.partition 指向的模块分区，
+    // 模块内元数据键与张量名都带 `<module>.` 前缀，偏移仍相对根文件数据区。
     std::string key_prefix;
     const int64_t arch_key = gguf_find_key(m.gguf, "general.architecture");
     if (arch_key >= 0 && gguf_get_kv_type(m.gguf, arch_key) == GGUF_TYPE_STRING) {
@@ -286,19 +287,19 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         const std::string arch = arch_raw != nullptr ? arch_raw : "";
         if (arch == "priori_routing") {
             const int64_t fv = gguf_find_key(m.gguf, "priori.format_version");
-            if (fv < 0 || gguf_get_val_u32(m.gguf, fv) != 1) {
-                *err = "不支持的 Priori-Routing 格式版本: " + gguf_path;
+            if (fv < 0 || gguf_get_val_u32(m.gguf, fv) != 2) {
+                *err = "不支持的 Priori-Routing 格式版本（要求 PR08v2 / format_version=2）: " + gguf_path;
                 return false;
             }
-            const int64_t rk = gguf_find_key(m.gguf, "priori.routing.vocal_separator");
+            const int64_t rk = gguf_find_key(m.gguf, "priori.module.tool.spleeter.partition");
             if (rk < 0 || gguf_get_kv_type(m.gguf, rk) != GGUF_TYPE_STRING) {
-                *err = "Priori-Routing 单文件缺少 vocal_separator 分区路由: " + gguf_path;
+                *err = "PR08v2 单文件缺少 tool.spleeter 模块分区: " + gguf_path;
                 return false;
             }
             const char* part_raw = gguf_get_val_str(m.gguf, rk);
             const std::string part = part_raw != nullptr ? part_raw : "";
             if (part.empty()) {
-                *err = "Priori-Routing vocal_separator 分区名为空: " + gguf_path;
+                *err = "tool.spleeter 模块分区名为空: " + gguf_path;
                 return false;
             }
             key_prefix = part + ".";
@@ -353,7 +354,7 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         st.out_b = sn_new_tensor_1d(m.weight_ctx, SN_TYPE_F32, 2);
     }
 
-    m.backend = cpu_backend_new(threads > 0 ? threads : 4);
+    m.backend = cpu_backend_new(threads > 0 ? threads : selenode::default_cpu_threads());
     if (!m.backend) {
         *err = "初始化 CPU 后端失败";
         return false;
@@ -457,7 +458,7 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
 
     fprintf(stderr, "[Separate] Spleeter 2stems 已装载：%d 节点，权重 %.1f MB，线程 %d\n",
             sn_graph_n_nodes(m.graph), (double) sn_backend_buffer_get_size(m.wbuf) / (1024.0 * 1024.0),
-            threads > 0 ? threads : 4);
+            threads > 0 ? threads : selenode::default_cpu_threads());
     m.ready = true;
     return true;
 }

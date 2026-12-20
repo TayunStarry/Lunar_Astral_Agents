@@ -20,13 +20,17 @@ package httpapi
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"LunarSubsystem/SelenodeRuntime/chat"
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
@@ -276,6 +280,10 @@ func EmbeddingHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // embedding 在统一推理引擎内完成嵌入并写出响应。
+//
+// 对齐 OpenAI v1 的 embeddings 机制：input 文本/文本数组、model、encoding_format
+// （float / base64）、dimensions（校验与模型实际维度一致）、usage（prompt_tokens /
+// total_tokens，按模型分词器实测；分词不可用时退回字符数估计并仍在 usage 中给出）。
 func embedding(w http.ResponseWriter, payload map[string]json.RawMessage) {
 	if !runtime.Enabled() {
 		writeError(w, http.StatusServiceUnavailable, "统一推理引擎未启用嵌入")
@@ -285,6 +293,27 @@ func embedding(w http.ResponseWriter, payload map[string]json.RawMessage) {
 	if !ok {
 		writeErrorParam(w, http.StatusBadRequest, "input", "input 必须是非空字符串或非空字符串数组")
 		return
+	}
+	encodingFormat := "float"
+	if raw, exists := payload["encoding_format"]; exists && strings.TrimSpace(string(raw)) != "" && strings.TrimSpace(string(raw)) != "null" {
+		value := strings.ToLower(strings.TrimSpace(jsonString(raw)))
+		switch value {
+		case "float", "base64":
+			encodingFormat = value
+		default:
+			writeAPIError(w, paramsFail("invalid_value", "encoding_format",
+				"encoding_format 只支持 float 或 base64"))
+			return
+		}
+	}
+	var dimensions *int
+	if raw, exists := payload["dimensions"]; exists && strings.TrimSpace(string(raw)) != "" && strings.TrimSpace(string(raw)) != "null" {
+		var dim int
+		if err := json.Unmarshal(raw, &dim); err != nil || dim <= 0 {
+			writeAPIError(w, paramsFail("invalid_value", "dimensions", "dimensions 必须是正整数"))
+			return
+		}
+		dimensions = &dim
 	}
 	modelID := runtime.DefaultEmbedModel
 	if name := strings.TrimSpace(jsonString(payload["model"])); name != "" {
@@ -301,6 +330,7 @@ func embedding(w http.ResponseWriter, payload map[string]json.RawMessage) {
 		modelID = m.ID
 	}
 	data := make([]map[string]any, 0, len(inputs))
+	promptTokens := 0
 	for index, text := range inputs {
 		vec, err := runtime.Embedding(modelID, text)
 		if err != nil {
@@ -312,18 +342,47 @@ func embedding(w http.ResponseWriter, payload map[string]json.RawMessage) {
 			writeError(w, http.StatusBadGateway, "嵌入推理失败: "+err.Error())
 			return
 		}
+		if dimensions != nil && *dimensions != len(vec) {
+			writeAPIError(w, paramsFail("unsupported_parameter", "dimensions",
+				fmt.Sprintf("该嵌入模型固定输出 %d 维，dimensions=%d 无法裁剪", len(vec), *dimensions)))
+			return
+		}
+		var encoded any
+		if encodingFormat == "base64" {
+			encoded = encodeEmbeddingBase64(vec)
+		} else {
+			encoded = vec
+		}
 		data = append(data, map[string]any{
 			"object":    "embedding",
 			"index":     index,
-			"embedding": vec,
+			"embedding": encoded,
 		})
+		if count, countErr := runtime.TokenCount(modelID, text); countErr == nil {
+			promptTokens += count
+		} else {
+			promptTokens += utf8.RuneCountInString(text)
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"object": "list",
 		"model":  modelID,
 		"data":   data,
+		"usage": map[string]any{
+			"prompt_tokens": promptTokens,
+			"total_tokens":  promptTokens,
+		},
 	})
+}
+
+// encodeEmbeddingBase64 把 float64 向量编码成 OpenAI 的 base64 形态（小端 float32）。
+func encodeEmbeddingBase64(vec []float64) string {
+	raw := make([]byte, len(vec)*4)
+	for i, value := range vec {
+		binary.LittleEndian.PutUint32(raw[i*4:], math.Float32bits(float32(value)))
+	}
+	return base64.StdEncoding.EncodeToString(raw)
 }
 
 // embeddingInputs 展开 OpenAI 的 input：字符串 → 单条；字符串数组 → 多条（保序）。
@@ -566,12 +625,7 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 // writeErrorFull 输出 OpenAI v1 形状的错误体：{"error":{message,type,param,code}}。
 func writeErrorFull(w http.ResponseWriter, status int, code, param, message string) {
 	writeJSON(w, status, chatResponse{
-		Error: &chatError{
-			Message: message,
-			Type:    errorTypeOf(status),
-			Param:   param,
-			Code:    code,
-		},
+		Error: &chatError{Message: message, Type: errorTypeOf(status), Param: param, Code: code},
 	})
 }
 

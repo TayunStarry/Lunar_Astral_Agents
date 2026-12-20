@@ -119,6 +119,7 @@ add_library(selenode_core STATIC
     ../model/causal/qwen3/qwen3asr_audio.cpp
     ../model/causal/qwen35/qwen35.cpp
     ../model/causal/qwen35/qwen35_audio_adapter.cpp
+    ../model/causal/qwen35/qwen35_reverse.cpp
     ../model/causal/qwen35/qwen35_lora.cpp
     ../model/causal/qwen35/qwen35_engram.cpp
     ../model/causal/qwen35/qwen35_tts_bridge.cpp

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "channel/text_channel.h"
+#include "foundation/cpu_threads.h"
 #include "foundation/backend.h"
 #include "foundation/context.h"
 #include "foundation/tensor.h"
@@ -50,7 +51,7 @@ private:
     Backend cpu_;
     int source_dim_ = 0;
     int target_dim_ = 0;
-    int threads_ = 4;
+    int threads_ = default_cpu_threads();
     bool loaded_ = false;
 };
 

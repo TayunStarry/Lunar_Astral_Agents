@@ -6,7 +6,7 @@ package runtime
 // 显存与内存占用、五类任务的输出速度与首 token、智能体切换后命中、卸载重载后命中。
 //
 // 需要真机权重与显存：HT_BENCH_MOE=1。默认跳过（四个模型合计要装载 ≈ 40 GB 权重）。
-// 结果同时进 .scratch/tests/selenode/bench/ 的 json 与 md（与 TestSelenodeBench 同一套产物）。
+// 结果同时进 environment/test/tests/selenode/bench/ 的 json 与 md（与 TestSelenodeBench 同一套产物）。
 
 import (
 	"encoding/json"
@@ -227,7 +227,7 @@ func TestMoEBench(t *testing.T) {
 		t.Fatal(err)
 	}
 	benchLogf = t.Logf
-	outDir := filepath.Join(root, ".scratch/tests/selenode/bench")
+	outDir := filepath.Join(root, "environment/test/tests/selenode/bench")
 	_ = os.MkdirAll(outDir, 0o755)
 	imgPath := writeCaptionImage(t, filepath.Join(outDir, "caption_input.png"))
 

@@ -236,11 +236,11 @@ std::shared_ptr<GgufFile> GgufFile::open_part_view(std::shared_ptr<GgufFile> roo
     if (part.empty()) {
         return root;
     }
-    // 只接受根元数据 priori.parts 明确登记过的分区，避免拼错分区名时读成空视图。
+    // 只接受根元数据 priori.modules 登记过的 PR08v2 标准模块，避免拼错模块名时读成空视图。
     bool listed = false;
-    const size_t n_parts = root->arr_n("priori.parts");
-    for (size_t i = 0; i < n_parts; ++i) {
-        const char* name = root->arr_str("priori.parts", i);
+    const size_t n_modules = root->arr_n("priori.modules");
+    for (size_t i = 0; i < n_modules; ++i) {
+        const char* name = root->arr_str("priori.modules", i);
         if (name != nullptr && part == name) {
             listed = true;
             break;
@@ -248,14 +248,14 @@ std::shared_ptr<GgufFile> GgufFile::open_part_view(std::shared_ptr<GgufFile> roo
     }
     if (!listed) {
         if (error != nullptr) {
-            *error = "GGUF 分区未登记: " + part;
+            *error = "GGUF 模块未登记: " + part;
         }
         return nullptr;
     }
     const std::string prefix = part + ".";
     if (!root->has_key((prefix + "general.architecture").c_str())) {
         if (error != nullptr) {
-            *error = "GGUF 分区缺少元数据: " + part;
+            *error = "GGUF 模块缺少元数据: " + part;
         }
         return nullptr;
     }

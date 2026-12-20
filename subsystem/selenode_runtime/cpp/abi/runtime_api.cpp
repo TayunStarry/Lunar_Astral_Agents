@@ -1798,6 +1798,7 @@ int32_t ht_load_model(const char *id, const char *params_json,
   get_string(params, "experts_path", cfg.experts_path);
   get_string(params, "mtp_path", cfg.mtp_path);
   get_string(params, "audio_adapter_path", cfg.audio_adapter_path);
+  get_string(params, "reverse_projector_path", cfg.reverse_projector_path);
   get_string(params, "audio_mmproj_path", cfg.audio_mmproj_path);
   get_string(params, "engram_path", cfg.engram_path);
   if (params.contains("lora_adapters")) {
@@ -2382,6 +2383,12 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   } audio_chat_log;
   audio_chat_log.audio_parts = audio_part_count;
 
+  // PR08v2 机制隔离：n-gram 先验仅允许文本摘要生成与路由匹配；
+  // 任何携带图片/音频的多模态请求一律拒绝，避免声学转写被 n-gram 干扰。
+  if (!media_parts.empty() && generate.engram) {
+    set_error("ht_chat: n-gram 先验机制仅用于文本摘要与路由匹配，不得用于多模态输入");
+    return HT_ERR_ARG;
+  }
   if (media_parts.empty()) {
     const selenode::channel::Status tok = h->model->tokenize_ex(
         prompt, add_special, true, &generate.prompt_tokens);
@@ -2627,6 +2634,88 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     }
   }
 
+  // PR08v2 reverse：外部嵌入向量 -> adapter.reverse 投影为 soft token 前缀。
+  // 前缀以 MediaEmbedding 覆盖 prompt 起始占位 token 的输入嵌入，与训练侧
+  // [soft tokens][prompt tokens] 的拼接顺序完全一致；n-gram 在本路径强制关闭。
+  bool reverse_used = false;
+  bool reverse_engram_blocked = false;
+  int reverse_soft_tokens = 0;
+  std::string reverse_modality = "text";
+  {
+    std::string reverse_b64;
+    if (get_string(req, "reverse_embedding_b64", reverse_b64) && !reverse_b64.empty()) {
+      if (!h->model->supports_reverse()) {
+        set_error("ht_chat: 模型未装载 adapter.reverse 投影器，无法执行 reverse 前缀注入");
+        return HT_ERR_UNSUPPORTED;
+      }
+      std::string modality;
+      if (get_string(req, "reverse_modality", modality) && !modality.empty()) {
+        reverse_modality = modality;
+      }
+      if (reverse_modality != "text" && reverse_modality != "image") {
+        set_error("ht_chat: reverse_modality 只能是 text 或 image，实际: %s",
+                  reverse_modality.c_str());
+        return HT_ERR_ARG;
+      }
+      const int n_vectors = get_int(req, "reverse_vector_count", 0);
+      if (n_vectors <= 0) {
+        set_error("ht_chat: reverse_vector_count 必须为正整数");
+        return HT_ERR_ARG;
+      }
+      std::vector<uint8_t> raw;
+      if (!base64_decode(reverse_b64, &raw)) {
+        set_error("ht_chat: reverse_embedding_b64 不是合法 base64");
+        return HT_ERR_ARG;
+      }
+      const int dim = h->model->reverse_dim();
+      const size_t expect_bytes = static_cast<size_t>(n_vectors) *
+                                  static_cast<size_t>(dim) * sizeof(float);
+      if (dim <= 0 || raw.size() != expect_bytes) {
+        set_error("ht_chat: reverse 向量字节数 %zu 与 n=%d dim=%d 不匹配",
+                  raw.size(), n_vectors, dim);
+        return HT_ERR_ARG;
+      }
+      std::vector<float> vectors(static_cast<size_t>(n_vectors) * static_cast<size_t>(dim));
+      std::memcpy(vectors.data(), raw.data(), expect_bytes);
+      std::vector<float> soft;
+      const selenode::channel::Status rst = h->model->encode_reverse_prefix(
+          vectors, n_vectors, reverse_modality == "image", &soft);
+      if (!rst.ok()) {
+        set_error("ht_chat: reverse 前缀投影失败: %s", rst.message.c_str());
+        return to_rc(rst.code);
+      }
+      const int k = h->model->reverse_soft_tokens_per_vector();
+      reverse_soft_tokens = n_vectors * k;
+      if (reverse_soft_tokens <= 0 ||
+          soft.size() != static_cast<size_t>(reverse_soft_tokens) *
+                            static_cast<size_t>(dim)) {
+        set_error("ht_chat: reverse 投影输出尺寸异常");
+        return HT_ERR_INTERNAL;
+      }
+      // 前缀占位 token 用 0 号 token，其 token embedding 会被 MediaEmbedding 整段覆盖。
+      generate.prompt_tokens.insert(generate.prompt_tokens.begin(), reverse_soft_tokens, 0);
+      for (auto &item : generate.media) {
+        item.token_offset += reverse_soft_tokens;
+      }
+      selenode::channel::MediaEmbedding prefix;
+      prefix.token_offset = 0;
+      prefix.n_tokens = reverse_soft_tokens;
+      prefix.linear_positions = true;
+      uint64_t h = 1469598103934665603ull;
+      const uint8_t *soft_bytes = reinterpret_cast<const uint8_t *>(soft.data());
+      for (size_t bi = 0; bi < soft.size() * sizeof(float); ++bi) {
+        h ^= soft_bytes[bi];
+        h *= 1099511628211ull;
+      }
+      prefix.content_hash = h ^ (static_cast<uint64_t>(reverse_modality == "image") << 63);
+      prefix.values = std::move(soft);
+      generate.media.insert(generate.media.begin(), std::move(prefix));
+      reverse_engram_blocked = generate.engram;
+      generate.engram = false;
+      reverse_used = true;
+    }
+  }
+
   ChatStreamer streamer(cb, ctx_id, user, stops, h->model->thinking_markers(),
                         prompt_in_thinking);
   generate.cancel = &h->cancel;
@@ -2710,6 +2799,12 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     out["lora_id"] = result.lora_id;
     out["lora_fingerprint"] = result.lora_fingerprint;
     out["lora_targets"] = result.lora_targets;
+  }
+  if (reverse_used) {
+    out["reverse_used"] = true;
+    out["reverse_soft_tokens"] = reverse_soft_tokens;
+    out["reverse_modality"] = reverse_modality;
+    out["reverse_ngram_blocked"] = reverse_engram_blocked;
   }
   if (generate.engram) {
     out["engram_hits"] = result.engram_hits;

@@ -35,8 +35,6 @@ const (
 	autoWatchAttempts = 3
 	// selectPromptFile 选片提示词
 	selectPromptFile = "watchSelect.md"
-	// selectJSONPromptFile 选片 JSON 提示词（先验路由工具文本生成）
-	selectJSONPromptFile = "watchSelectJSON.md"
 	// selectToolName 选片结果的唯一提交通道
 	selectToolName = "submit_watch_choice"
 	// selectTimeout 单次选片调用超时

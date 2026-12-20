@@ -15,7 +15,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -23,7 +22,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/AudioAligner"
 	"LunarSubsystem/LunarHarness/agents/AudioTranscriber"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
@@ -87,7 +86,7 @@ func sliceSpeech(res resource.Resource, start, end float64) string {
 // 分离不可用或失败时退回原始音轨（wav 与 sliceSamples 原样返回）。
 func separateSlice(wav []byte, sliceSamples []float32) (string, []float32) {
 	fallback := base64.StdEncoding.EncodeToString(wav)
-	if !agentbase.NativeSeparateEnabled() {
+	if !agentbase.NativePriorInvokeEnabled() {
 		return fallback, sliceSamples
 	}
 	path, err := writeTempWav(wav)
@@ -96,26 +95,23 @@ func separateSlice(wav []byte, sliceSamples []float32) (string, []float32) {
 	}
 	defer os.Remove(path)
 
-	payload := fmt.Sprintf(`{"audio_path":%q}`, path)
-	raw, err := agentbase.SeparateVocals(context.Background(), payload)
+	vocalsPath, err := agentbase.PriorSeparate(context.Background(), path, "")
 	if err != nil {
 		logger.Warn("CrystalAstral", "语音理解：人声分离失败，改用原始音轨: %v", err)
 		return fallback, sliceSamples
 	}
-	var result struct {
-		SampleRate int    `json:"sample_rate"`
-		SamplesB64 string `json:"samples_b64"`
+	defer os.Remove(vocalsPath)
+	vocalsRaw, err := os.ReadFile(vocalsPath)
+	if err != nil {
+		logger.Warn("CrystalAstral", "语音理解：读取人声文件失败，改用原始音轨: %v", err)
+		return fallback, sliceSamples
 	}
-	if err := json.Unmarshal([]byte(raw), &result); err != nil || result.SampleRate <= 0 ||
-		result.SampleRate != separationResultRate {
+	samples := decodePCM16Wav(vocalsRaw)
+	if len(samples) == 0 {
 		logger.Warn("CrystalAstral", "语音理解：人声分离结果不可用，改用原始音轨")
 		return fallback, sliceSamples
 	}
-	samples, err := decodeSamples(result.SamplesB64)
-	if err != nil || len(samples) == 0 {
-		return fallback, sliceSamples
-	}
-	return base64.StdEncoding.EncodeToString(encodePCM16Wav(samples)), samples
+	return base64.StdEncoding.EncodeToString(vocalsRaw), samples
 }
 
 // transcribeSlice 用 ASR 模型识别一段 16kHz 单声道 WAV（base64）。
@@ -252,20 +248,4 @@ func wavPayload(data []byte, bits int) []byte {
 		}
 	}
 	return nil
-}
-
-// decodeSamples 解码小端 base64 的 float32 音频（人声分离的返回格式）。
-func decodeSamples(text string) ([]float32, error) {
-	raw, err := base64.StdEncoding.DecodeString(text)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw)%4 != 0 {
-		return nil, fmt.Errorf("音频字节数不是 4 的倍数")
-	}
-	out := make([]float32, len(raw)/4)
-	for i := range out {
-		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:]))
-	}
-	return out, nil
 }

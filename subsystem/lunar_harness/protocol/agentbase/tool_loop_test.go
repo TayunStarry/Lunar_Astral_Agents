@@ -59,6 +59,33 @@ func TestRunToolLoopExecutesAndReturns(t *testing.T) {
 	}
 }
 
+func TestRunToolLoopReportsToolResultToObserver(t *testing.T) {
+	type reported struct {
+		role, name string
+		state      ToolResultState
+		summary    string
+	}
+	var got []reported
+	SetObserver(Observer{ToolResult: func(role, name string, state ToolResultState, summary string) {
+		got = append(got, reported{role, name, state, summary})
+	}})
+	defer SetObserver(Observer{})
+
+	agent := NewAgent(AgentConfig{Label: "测试", MaxRounds: 3, MaxToolResultRunes: -1})
+	_, err := agent.RunToolLoop(context.Background(), ToolLoopRequest{
+		Call: fakeCall(toolReply("调用工具", "ping"), Reply{Text: "完成"}),
+		Execute: func(context.Context, ToolCall) (string, bool, error) {
+			return "读取成功，共 3 行", false, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("工具循环失败: %v", err)
+	}
+	if len(got) != 1 || got[0].role != "测试" || got[0].name != "ping" || got[0].state != ToolApplied || got[0].summary != "读取成功，共 3 行" {
+		t.Fatalf("expected tool result reported to observer, got %#v", got)
+	}
+}
+
 // TestRunToolLoopRepeatedCallsNotInterrupted 相同工具调用不按签名提前拦截，
 // 只在轮次额度耗尽时结束。
 func TestRunToolLoopRepeatedCallsNotInterrupted(t *testing.T) {

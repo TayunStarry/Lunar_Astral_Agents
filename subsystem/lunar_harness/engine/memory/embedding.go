@@ -17,12 +17,12 @@ func (d *Store) embedTexts(ctx context.Context, texts []string) ([][]float32, er
 	if len(texts) == 0 {
 		return nil, nil
 	}
-	if !agentbase.NativeEmbedEnabled() {
-		return nil, fmt.Errorf("统一推理引擎未启用嵌入")
+	if !agentbase.NativePriorInvokeEnabled() {
+		return nil, fmt.Errorf("统一推理引擎未启用先验路由")
 	}
 	result := make([][]float32, len(texts))
 	for i, text := range texts {
-		vec, err := agentbase.Embed(ctx, text)
+		vec, err := agentbase.PriorEmbed(ctx, text)
 		if err != nil {
 			return nil, fmt.Errorf("进程内嵌入失败: %w", err)
 		}

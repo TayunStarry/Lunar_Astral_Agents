@@ -195,6 +195,8 @@ type TaskProgress interface {
 	Report(key, stage string, done, total int)
 	// End 标记任务结束
 	End(key string)
+	// Fail 标记任务失败并保留原因
+	Fail(key, reason string)
 }
 
 var (
@@ -227,6 +229,13 @@ func ReportTask(key, stage string, done, total int) {
 func EndTask(key string) {
 	if p := currentProgress(); p != nil {
 		p.End(key)
+	}
+}
+
+// FailTask 标记任务失败并保留原因（未注入进度接收端时为空操作）。
+func FailTask(key, reason string) {
+	if p := currentProgress(); p != nil {
+		p.Fail(key, reason)
 	}
 }
 

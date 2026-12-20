@@ -26,6 +26,11 @@ func (nopLogger) Error(string, string, ...any)           {}
 // discardProgress 最简进度接收端。
 type discardProgress struct{}
 
+// Fail implements [TaskProgress].
+func (d discardProgress) Fail(key string, reason string) {
+	panic("unimplemented")
+}
+
 func (discardProgress) Begin(string, string)            {}
 func (discardProgress) Report(string, string, int, int) {}
 func (discardProgress) End(string)                      {}
@@ -33,8 +38,8 @@ func (discardProgress) End(string)                      {}
 // BenchmarkHostInfo 端口日志转发开销（已注入接收端）。
 func BenchmarkHostInfo(b *testing.B) {
 	SetLogger(nopLogger{})
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
+
+	for i := 0; b.Loop(); i++ {
 		Info("bench", "token %d", i)
 	}
 }
