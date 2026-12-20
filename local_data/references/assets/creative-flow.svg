@@ -1,78 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="520" viewBox="0 0 1120 520" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="590" viewBox="0 0 1120 590" role="img" aria-label="创作流水线：图像与音乐">
+  <title>创作流水线：图像与音乐</title>
+  <desc>从人格调用 paint / sing 到图像或音乐产物登记句柄的完整流程。</desc>
   <defs>
-    <marker id="ar6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fa8bf"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1120" height="520" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">一张图 / 一首歌 是怎么做出来的</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">中间过程都在子智能体内部消化，你只看到回执和最后的句柄</text>
-
-  <!-- 图像lane -->
-  <text x="36" y="112" font-size="14" font-weight="700" fill="#3b5b7a">图像</text>
-  <g font-size="11" fill="#1f2933">
-    <rect x="36" y="126" width="180" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="52" y="150" font-size="12" font-weight="700">描述画面</text>
-    <text x="52" y="170" fill="#6b7280">风格 / 比例 / 氛围</text>
-    <path d="M 220 155 L 240 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="246" y="126" width="180" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="262" y="150" font-size="12" font-weight="700">解析参考图</text>
-    <text x="262" y="170" fill="#6b7280">句柄 → 本地路径 / 描述</text>
-    <path d="M 430 155 L 450 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="456" y="126" width="180" height="58" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="472" y="150" font-size="12" font-weight="700">申请生成槽</text>
-    <text x="472" y="170" fill="#6b7280">可能换出聊天模型</text>
-    <path d="M 640 155 L 660 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="666" y="126" width="180" height="58" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="682" y="150" font-size="12" font-weight="700">扩散 40 步</text>
-    <text x="682" y="170" fill="#6b7280">CFG 1.0 · euler · 超分</text>
-    <path d="M 850 155 L 870 155" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="876" y="126" width="208" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="892" y="150" font-size="12" font-weight="700">登记句柄 @I</text>
-    <text x="892" y="170" fill="#6b7280">落盘 → 回消息</text>
-  </g>
-  <text x="36" y="210" font-size="11" fill="#6b7280">小显存机器上这一步要等几秒到几十秒；画完自动把聊天模型换回来。</text>
-
-  <!-- 音乐lane -->
-  <text x="36" y="268" font-size="14" font-weight="700" fill="#3b5b7a">音乐</text>
-  <g font-size="11" fill="#1f2933">
-    <rect x="36" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="52" y="306" font-size="12" font-weight="700">定曲式</text>
-    <text x="52" y="326" fill="#6b7280">段落 / 时长</text>
-    <path d="M 190 311 L 206 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="212" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="228" y="306" font-size="12" font-weight="700">写歌词</text>
-    <text x="228" y="326" fill="#6b7280">带结构标签</text>
-    <path d="M 366 311 L 382 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="388" y="282" width="150" height="58" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="404" y="306" font-size="12" font-weight="700">定演唱者</text>
-    <text x="404" y="326" fill="#6b7280">音色 / 角色</text>
-    <path d="M 542 311 L 558 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="564" y="282" width="150" height="58" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="580" y="306" font-size="12" font-weight="700">分镜 / MV</text>
-    <text x="580" y="326" fill="#6b7280">逐镜出图</text>
-    <path d="M 718 311 L 734 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="740" y="282" width="150" height="58" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="756" y="306" font-size="12" font-weight="700">音乐模型</text>
-    <text x="756" y="326" fill="#6b7280">30 步 · 最长 300s</text>
-    <path d="M 894 311 L 910 311" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar6)"/>
-
-    <rect x="916" y="282" width="168" height="58" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="932" y="306" font-size="12" font-weight="700">人声分离 + 对齐</text>
-    <text x="932" y="326" fill="#6b7280">逐行时间轴</text>
-  </g>
-  <text x="36" y="368" font-size="11" fill="#6b7280">分镜图批量出完再统一配音：整批任务只在绘图与语音模型之间各切换一次，不是每镜切一轮。</text>
-
-  <rect x="36" y="396" width="1048" height="86" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
-  <text x="54" y="422" font-size="13" font-weight="700" fill="#1f2933">三条共同规矩</text>
-  <text x="54" y="446" font-size="11" fill="#1f2933">① 长任务先回执「已受理」，不占住对话　② 产物先登记句柄再下发，正文不进上下文　③ 失败原样透出，由人格决定换路</text>
-  <text x="54" y="468" font-size="11" fill="#6b7280">因此「画一张图」在人格上下文里只留一行摘要和一个句柄，提示词、重试、显存切换都留在子智能体内部。</text>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1120" height="590" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">创作流水线 · 图像与音乐</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">人格只发自然语言任务与参考句柄；子智能体编排模型与引擎槽位；产物统一登记为句柄</text>
+  <rect x="971.6" y="24" width="112.4" height="28" rx="14.0" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="1027.8" y="41.78" font-size="10.5" font-weight="600" fill="#1F6F78" text-anchor="middle">paint · sing</text>
+  <rect x="36" y="92" width="1048" height="188" rx="12" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.5"/>
+  <text x="54" y="121" font-size="13.5" font-weight="700" fill="#2C5C96" text-anchor="start">图像创作 · paint → Painter</text>
+  <text x="54" y="141" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">同步接力：等结果并进入本轮上下文；画图时主模型 KV 快照保留</text>
+  <rect x="54" y="158" width="195" height="100" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="64" y="180" font-size="10.4" font-weight="700" fill="#2C5C96" text-anchor="start">① 意图</text>
+  <text x="64" y="199.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">自然语言描述</text>
+  <text x="64" y="212.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">可带 @I 参考图</text>
+  <line x1="250" y1="200" x2="258" y2="200" stroke="#2C5C96" stroke-width="1.2" marker-end="url(#arr-2C5C96)"/>
+  <rect x="259" y="158" width="195" height="100" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="269" y="180" font-size="10.4" font-weight="700" fill="#2C5C96" text-anchor="start">② Painter</text>
+  <text x="269" y="199.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">解析画面 / 风格</text>
+  <text x="269" y="212.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">整理提示词与用途</text>
+  <line x1="455" y1="200" x2="463" y2="200" stroke="#2C5C96" stroke-width="1.2" marker-end="url(#arr-2C5C96)"/>
+  <rect x="464" y="158" width="195" height="100" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="474" y="180" font-size="10.4" font-weight="700" fill="#2C5C96" text-anchor="start">③ gpu_generate</text>
+  <text x="474" y="199.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">等待在位调用结束</text>
+  <text x="474" y="212.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">换出主推理模型</text>
+  <line x1="660" y1="200" x2="668" y2="200" stroke="#2C5C96" stroke-width="1.2" marker-end="url(#arr-2C5C96)"/>
+  <rect x="669" y="158" width="195" height="100" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="679" y="180" font-size="10.4" font-weight="700" fill="#2C5C96" text-anchor="start">④ qwen-image-2.1</text>
+  <text x="679" y="199.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">40 步 · CFG 1.0</text>
+  <text x="679" y="212.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">euler · 可选 4x 超分</text>
+  <line x1="865" y1="200" x2="873" y2="200" stroke="#2C5C96" stroke-width="1.2" marker-end="url(#arr-2C5C96)"/>
+  <rect x="874" y="158" width="195" height="100" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="884" y="180" font-size="10.4" font-weight="700" fill="#2C5C96" text-anchor="start">⑤ 结果登记</text>
+  <text x="884" y="199.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">生成图像存入</text>
+  <text x="884" y="212.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">multimedia/ → @I</text>
+  <rect x="36" y="302" width="1048" height="188" rx="12" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.5"/>
+  <text x="54" y="331" font-size="13.5" font-weight="700" fill="#1F6F78" text-anchor="start">音乐创作 · sing → Musician</text>
+  <text x="54" y="351" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">异步受理：先回执，后台流水线推进；完成后回填句柄与播放入口</text>
+  <rect x="54" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="64" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">① 意图</text>
+  <text x="64" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">歌曲 / 纯音乐 / MV</text>
+  <text x="64" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">主题与形式</text>
+  <line x1="218" y1="410" x2="226" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
+  <rect x="227" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="237" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">② MusicArchitect</text>
+  <text x="237" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">曲式结构与段落</text>
+  <text x="237" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">时长与节拍</text>
+  <line x1="391" y1="410" x2="399" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
+  <rect x="400" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="410" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">③ Lyricist</text>
+  <text x="410" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">按结构写歌词</text>
+  <text x="410" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">（纯音乐跳过）</text>
+  <line x1="564" y1="410" x2="572" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
+  <rect x="573" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="583" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">④ Cast / Shot</text>
+  <text x="583" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">选择音色 / 声线</text>
+  <text x="583" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">MV 才拆镜</text>
+  <line x1="737" y1="410" x2="745" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
+  <rect x="746" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="756" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">⑤ minimax-music-3</text>
+  <text x="756" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">30 步 · 时长 ≤300s</text>
+  <text x="756" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">keep_loaded=false</text>
+  <line x1="910" y1="410" x2="918" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
+  <rect x="919" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="929" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">⑥ 后处理</text>
+  <text x="929" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">人声分离 / 对齐</text>
+  <text x="929" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">登记 @A 或 MV 页</text>
+  <rect x="36" y="510" width="1048" height="52" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.0"/>
+  <text x="54" y="532" font-size="10.2" font-weight="600" fill="#142132" text-anchor="start">静默接力：演绎逐镜 / MV 分镜只登记句柄，不推送、不写近期记忆，由最终页面统一引用。</text>
+  <text x="54" y="550" font-size="9.6" font-weight="500" fill="#5F6E82" text-anchor="start">长任务运行期间，4 个引擎槽位按空闲回收；不并发加载多个生成模型。</text>
 </svg>

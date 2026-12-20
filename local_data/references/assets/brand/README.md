@@ -16,8 +16,8 @@ README 用 `<picture>` 按深浅色主题切换字标：
 
 ```html
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-lockup-dark.svg">
-  <img src="assets/brand/logo-lockup-light.svg" alt="星月智能" width="480">
+  <source media="(prefers-color-scheme: dark)" srcset="local_data/references/assets/brand/logo-lockup-dark.svg">
+  <img src="local_data/references/assets/brand/logo-lockup-light.svg" alt="星月智能" width="480">
 </picture>
 ```
 

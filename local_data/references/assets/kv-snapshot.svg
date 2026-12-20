@@ -1,119 +1,93 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="780" viewBox="0 0 1160 780" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="850" viewBox="0 0 1160 850" role="img" aria-label="KV 上下文快照">
+  <title>KV 上下文快照</title>
+  <desc>KV 快照的键、命中与保存路径、内存与 SSD 内容寻址仓库、预算与优先级淘汰。</desc>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b5b7a"/>
-    </marker>
-    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1160" height="780" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">KV 缓存快照的生命周期</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">按「模型指纹 + 智能体标识」保存完整上下文；命中即续算，卸载只释放显存，重载即恢复，必要时落盘</text>
-
-  <!-- 请求 -->
-  <rect x="36" y="92" width="250" height="76" rx="9" fill="#f7f5f0" stroke="#cfc8b8"/>
-  <text x="54" y="118" font-size="14" font-weight="700" fill="#1f2933">一次模型调用</text>
-  <text x="54" y="140" font-size="12" fill="#4b5563">cache_key = 智能体标识</text>
-  <text x="54" y="157" font-size="11" fill="#6b7280">lunar / crystal / painter / …</text>
-  <line x1="286" y1="130" x2="330" y2="130" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 查表 -->
-  <rect x="330" y="86" width="250" height="88" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="348" y="112" font-size="14" font-weight="700" fill="#1f2933">查仓库（kvstore）</text>
-  <text x="348" y="134" font-size="12" fill="#4b5563">键：模型指纹 + 智能体标识</text>
-  <text x="348" y="152" font-size="11" fill="#6b7280">指纹 = 权重 + ctx + KV 量化 + FA</text>
-  <text x="348" y="168" font-size="11" fill="#6b7280">带图请求再比媒体指纹</text>
-
-  <!-- 三条分支 -->
-  <line x1="580" y1="112" x2="640" y2="112" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="640" y="86" width="230" height="52" rx="8" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="656" y="108" font-size="13" font-weight="700" fill="#2f6f73">① 现场命中（零拷贝）</text>
-  <text x="656" y="126" font-size="11" fill="#6b7280">同键连续调用，seq 原地续用</text>
-
-  <line x1="580" y1="140" x2="640" y2="170" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="640" y="150" width="230" height="52" rx="8" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="656" y="172" font-size="13" font-weight="700" fill="#2f6f73">② 从快照恢复</text>
-  <text x="656" y="190" font-size="11" fill="#6b7280">搬运已用 KV 字节，从公共前缀续算</text>
-
-  <line x1="580" y1="162" x2="640" y2="226" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="640" y="214" width="230" height="52" rx="8" fill="#fdf4f2" stroke="#c98b7a"/>
-  <text x="656" y="236" font-size="13" font-weight="700" fill="#9a4b36">③ 全量 prefill</text>
-  <text x="656" y="254" font-size="11" fill="#6b7280">没有快照 / 前缀太短 / 指纹不兼容</text>
-
-  <!-- 汇合推理 -->
-  <line x1="870" y1="112" x2="910" y2="112" stroke="#3b5b7a" stroke-width="1.5"/>
-  <line x1="870" y1="176" x2="910" y2="176" stroke="#3b5b7a" stroke-width="1.5"/>
-  <line x1="870" y1="240" x2="910" y2="240" stroke="#3b5b7a" stroke-width="1.5"/>
-  <line x1="910" y1="112" x2="910" y2="240" stroke="#3b5b7a" stroke-width="1.5"/>
-  <line x1="910" y1="176" x2="940" y2="176" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="940" y="132" width="184" height="88" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="956" y="158" font-size="13" font-weight="700" fill="#1f2933">生成并增长上下文</text>
-  <text x="956" y="180" font-size="11" fill="#6b7280">提示词 + 回复 + 工具结果</text>
-  <text x="956" y="198" font-size="11" fill="#6b7280">KV 只按已用 token 计费</text>
-  <text x="956" y="214" font-size="11" fill="#6b7280">工作区在句柄内复用</text>
-
-  <!-- 保存决策 -->
-  <line x1="1032" y1="220" x2="1032" y2="268" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#b)"/>
-  <rect x="820" y="268" width="304" height="120" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="838" y="294" font-size="14" font-weight="700" fill="#8a6d3b">保存决策（惰性保存）</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="838" y="316">· 单份超预算 → 丢弃（skip_oversize）</text>
-    <text x="838" y="336">· 优先保留：人格 2 &gt; 热点 1 &gt; 一次性 0</text>
-    <text x="838" y="356">· 预算不足 → 按 LRU 换出最久未用</text>
-    <text x="838" y="376">· 只存已用部分，不按 n_ctx 空跑</text>
-  </g>
-
-  <!-- 三类框 -->
-  <rect x="36" y="210" width="330" height="100" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="54" y="236" font-size="13" font-weight="700" fill="#6b4c8a">保留档位</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="258">2 · 人格：月华 / 琉璃，最后换出</text>
-    <text x="54" y="278">1 · 热点：Top-5 非人格智能体</text>
-    <text x="54" y="298">0 · 一次性：仅同一轮连续调用内复用</text>
-  </g>
-
-  <rect x="36" y="330" width="330" height="132" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="54" y="356" font-size="13" font-weight="700" fill="#2f6f73">热点名单怎么来</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="378">· 每 100 次模型调用重排一次</text>
-    <text x="54" y="398">· 按调用频次取 Top-5 非人格</text>
-    <text x="54" y="418">· 人格固定保留，不占名额</text>
-    <text x="54" y="438">· 运行时推送 ht_set_kv_hot_agents</text>
-    <text x="54" y="456" fill="#6b7280">yaml 名单只是重排前的兜底</text>
-  </g>
-
-  <!-- 卸载不搬表 -->
-  <rect x="36" y="498" width="520" height="118" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="54" y="524" font-size="14" font-weight="700" fill="#3b5b7a">模型卸载：只释放显存</text>
-  <text x="54" y="548" font-size="12" fill="#4b5563">切到图像 / 音乐 / 其他模型时，条目原地不动 —— 表本来就不在模型句柄里。</text>
-  <text x="54" y="570" font-size="12" fill="#4b5563">键是「模型指纹 + 智能体标识」；同指纹再次装载时直接命中，没有第二张寄存表。</text>
-  <text x="54" y="592" font-size="11" fill="#6b7280">禁止在卸载路径清空条目；只有 ht_shutdown 才清空进程内仓库。</text>
-
-  <rect x="580" y="498" width="544" height="118" rx="9" fill="#fbfaf7" stroke="#cfc8b8"/>
-  <text x="598" y="524" font-size="14" font-weight="700" fill="#6b5b3e">最长公共前缀，不是整段前缀</text>
-  <text x="598" y="548" font-size="12" fill="#4b5563">快照覆盖「上一轮请求 + 已生成 token」，下一次请求通常只到提示词末尾。</text>
-  <text x="598" y="570" font-size="12" fill="#4b5563">因此不能要求快照整体是请求的前缀；公共前缀之前的 KV 都能直接复用。</text>
-  <text x="598" y="592" font-size="11" fill="#6b7280">从分叉处续算，而不是从头 prefill。</text>
-
-  <!-- 恢复与关闭 -->
-  <rect x="36" y="646" width="520" height="96" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="54" y="672" font-size="14" font-weight="700" fill="#8a6d3b">重载恢复</text>
-  <text x="54" y="694" font-size="12" fill="#4b5563">同指纹模型重新装载 → 从仓库命中（必要时从盘上还原）→ 校验兼容性 → 续算</text>
-  <text x="54" y="716" font-size="11" fill="#6b7280">不兼容（上下文长度 / KV 量化 / FA 变了）→ 丢弃并全量 prefill</text>
-
-  <rect x="580" y="646" width="544" height="96" rx="9" fill="#fdf4f2" stroke="#c98b7a"/>
-  <text x="598" y="672" font-size="14" font-weight="700" fill="#9a4b36">进程退出</text>
-  <text x="598" y="694" font-size="12" fill="#4b5563">ht_shutdown 清空进程内仓库与热点名单；manifest 保留在盘上</text>
-  <text x="598" y="716" font-size="11" fill="#6b7280">下次 Init 必须从冷状态开始，不允许把上一轮的 KV 带进新实例</text>
-
-  <!-- 统计 -->
-  <rect x="580" y="276" width="220" height="112" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="596" y="300" font-size="13" font-weight="700" fill="#1f2933">控制台可见的计数</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="596" y="320">live_hits / saved / restored</text>
-    <text x="596" y="338">skip_oversize / skip_short</text>
-    <text x="596" y="356">skip_missing / dropped_bad</text>
-    <text x="596" y="374">evicted / resident_mb / disk_mb</text>
-  </g>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1160" height="850" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">KV 上下文快照 · 让下一句接着生成</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">键 = 模型指纹 + 智能体标识 + 媒体指纹；快照只有一份仓库 cpp/kvstore；卸载只释放显存，不丢条目</text>
+  <rect x="1018.8" y="24" width="105.2" height="28" rx="14.0" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="1071.3999999999999" y="41.78" font-size="10.5" font-weight="600" fill="#2C5C96" text-anchor="middle">cpp/kvstore</text>
+  <rect x="36" y="92" width="212" height="128" rx="9" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="48" y="116" font-size="11.4" font-weight="700" fill="#2C5C96" text-anchor="start">① 发起请求</text>
+  <text x="48" y="139" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">稳定 AgentID 写成 cache_key</text>
+  <text x="48" y="155" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">cache_priority：2 / 1 / 0</text>
+  <text x="48" y="171" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">带图请求带媒体嵌入指纹 FNV-1a</text>
+  <line x1="249" y1="156" x2="255" y2="156" stroke="#2C5C96" stroke-width="1.3" marker-end="url(#arr-2C5C96)"/>
+  <rect x="256" y="92" width="212" height="128" rx="9" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="268" y="116" font-size="11.4" font-weight="700" fill="#2C5C96" text-anchor="start">② 查找快照</text>
+  <text x="268" y="139" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">模型指纹：模型 / ctx / KV 量化 / FA</text>
+  <text x="268" y="155" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">最长公共前缀；混合递归仅快照边界</text>
+  <text x="268" y="171" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">媒体指纹不一致 → 不同上下文</text>
+  <line x1="469" y1="156" x2="475" y2="156" stroke="#2C5C96" stroke-width="1.3" marker-end="url(#arr-2C5C96)"/>
+  <rect x="476" y="92" width="212" height="128" rx="9" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="488" y="116" font-size="11.4" font-weight="700" fill="#2C5C96" text-anchor="start">③ 命中 / 未命中</text>
+  <text x="488" y="139" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">命中共用前缀：恢复 KV 跳过 prefill</text>
+  <text x="488" y="155" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">未命中：全量 prefill</text>
+  <text x="488" y="171" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">工具循环与回合续算沿用同前缀</text>
+  <line x1="689" y1="156" x2="695" y2="156" stroke="#2C5C96" stroke-width="1.3" marker-end="url(#arr-2C5C96)"/>
+  <rect x="696" y="92" width="212" height="128" rx="9" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="708" y="116" font-size="11.4" font-weight="700" fill="#2C5C96" text-anchor="start">④ 生成与请求结束</text>
+  <text x="708" y="139" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">正常 token 解码</text>
+  <text x="708" y="155" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">每轮结束后惰性保存</text>
+  <text x="708" y="171" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">不阻塞主推理路径</text>
+  <line x1="909" y1="156" x2="915" y2="156" stroke="#2C5C96" stroke-width="1.3" marker-end="url(#arr-2C5C96)"/>
+  <rect x="916" y="92" width="212" height="128" rx="9" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="928" y="116" font-size="11.4" font-weight="700" fill="#2C5C96" text-anchor="start">⑤ 仓库保存</text>
+  <text x="928" y="139" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">条目：owner + key + 优先级</text>
+  <text x="928" y="155" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">RAM 超预算按优先级 → LRU 淘汰</text>
+  <text x="928" y="171" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">被挤出的会话经 SpillStore 落 SSD</text>
+  <rect x="36" y="242" width="552" height="326" rx="12" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.5"/>
+  <text x="54" y="272" font-size="14" font-weight="700" fill="#624589" text-anchor="start">内存仓库 · RAM</text>
+  <text x="54" y="292" font-size="9.7" font-weight="500" fill="#5F6E82" text-anchor="start">预算只有一处：kvstore 策略 ram_mib（默认 4096 MiB；0 关闭快照）</text>
+  <rect x="54" y="310" width="516" height="66" rx="8" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="68" y="332" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start">档位 2 · 固定保留</text>
+  <text x="190" y="332" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">月华 / 琉璃</text>
+  <text x="68" y="356" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">预算耗尽时最后换出；人格连续性优先</text>
+  <rect x="54" y="384" width="516" height="66" rx="8" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="68" y="406" font-size="10.5" font-weight="700" fill="#2C5C96" text-anchor="start">档位 1 · 热点名单</text>
+  <text x="190" y="406" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">Top-5 非人格智能体</text>
+  <text x="68" y="430" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">每 100 次模型调用按频次重排；动态推送 ht_set_kv_hot_agents</text>
+  <rect x="54" y="458" width="516" height="66" rx="8" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="68" y="480" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">档位 0 · 其它智能体</text>
+  <text x="190" y="480" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">同一标识连续调用才复用</text>
+  <text x="68" y="504" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">换键即丢；不占全局仓库长期条目</text>
+  <text x="54" y="552" font-size="9.6" font-weight="600" fill="#624589" text-anchor="start">预算按字节；全库范围按「优先级 → LRU」选受害者，不按模型各自为政。</text>
+  <rect x="608" y="242" width="516" height="326" rx="12" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.5"/>
+  <text x="626" y="272" font-size="14" font-weight="700" fill="#1F6F78" text-anchor="start">SSD 内容寻址仓库</text>
+  <text x="626" y="292" font-size="9.7" font-weight="500" fill="#5F6E82" text-anchor="start">ssd_dir = local_data/database/kv · ssd_mib 默认 8192 MiB</text>
+  <rect x="626" y="310" width="480" height="192" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="642" y="336" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">local_data/database/kv/</text>
+  <text x="642" y="358" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">├─ blocks/&lt;sha 前两位&gt;/&lt;sha&gt;       内容寻址块</text>
+  <text x="642" y="380" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">└─ entries/&lt;owner&gt;-&lt;key&gt;.man       每份快照一份 manifest</text>
+  <text x="642" y="410" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 写入：临时文件 → 切块入 CAS → 删除临时文件 → 原子 rename</text>
+  <text x="642" y="430" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 原子提交：临时文件 + rename；无旁挂索引文件</text>
+  <text x="642" y="450" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 目录本身就是索引：blocks / entries 目录结构即元数据</text>
+  <text x="642" y="470" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 启动 sweep 回收孤儿块；与目录对账由 kvcache 负责</text>
+  <text x="626" y="552" font-size="9.6" font-weight="600" fill="#1F6F78" text-anchor="start">引擎会话缓存也复用同一仓库：kernel 只认 SpillStore 端口。</text>
+  <rect x="36" y="586" width="1088" height="182" rx="12" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.4"/>
+  <text x="54" y="613" font-size="13.5" font-weight="700" fill="#142132" text-anchor="start">四条关键约束</text>
+  <rect x="54" y="628" width="508" height="60" rx="7" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="66" y="649" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">唯一仓库</text>
+  <text x="66" y="666.0" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">cpp/kvstore 是快照唯一仓库；kernel 只认 SpillStore 端口；</text>
+  <text x="66" y="679.5" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">通道不得自建目录或预算。</text>
+  <rect x="578" y="628" width="508" height="60" rx="7" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="590" y="649" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">内存预算</text>
+  <text x="590" y="666.0" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">ram_mib 全机一份（默认 4096 MiB）；</text>
+  <text x="590" y="679.5" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">按模型 KV 上限统一由 kvstore 策略管理。</text>
+  <rect x="54" y="696" width="508" height="60" rx="7" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="66" y="717" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">媒体指纹</text>
+  <text x="66" y="734.0" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">带图/视频请求按媒体嵌入内容做 FNV-1a；</text>
+  <text x="66" y="747.5" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">指纹不一致走全量 prefill。</text>
+  <rect x="578" y="696" width="508" height="60" rx="7" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="590" y="717" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">观测面</text>
+  <text x="590" y="734.0" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">ht_kv_stats / ht_kv_inventory / ht_kv_policy_*；Go 侧 200ms 轮询</text>
+  <text x="590" y="747.5" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">与 kv_catalog.db 对账，目录不可用只丢观测。</text>
+  <text x="36" y="794" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">卸载与恢复：模型卸载只释放显存，KV 表与仓库条目原地保留；切回原模型后从快照前缀末尾直接续算。</text>
+  <text x="36" y="816" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">ht_shutdown 清空仓库与热点名单；重新 Init 从冷状态开始。</text>
 </svg>

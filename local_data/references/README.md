@@ -24,7 +24,7 @@
 
 ## 我是维护者，想改代码
 
-开发文档在 [dev/](dev/README.md)，按"引擎 → 主程序 → 调度 → 智能体 → 资源 → 记忆 → 扩展"分层组织，共 14 篇加一份参数附录。入口与阅读路径见 [dev/README.md](dev/README.md)。
+开发文档在 [dev/](dev/README.md)，按"引擎 → 主程序 → 调度 → 智能体 → 资源 → 记忆 → 扩展"分层组织，共 12 篇加一份参数附录。入口与阅读路径见 [dev/README.md](dev/README.md)；Priori-Routing 1 项目文档归入 `environment/training/docs/priori_routing/`。
 
 两套文档的边界很清楚：
 

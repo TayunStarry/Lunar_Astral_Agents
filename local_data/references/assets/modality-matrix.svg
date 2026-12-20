@@ -1,61 +1,79 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
-  <rect width="1120" height="560" fill="#ffffff"/>
-  <text x="36" y="44" font-size="22" font-weight="700" fill="#1f2933">全模态能力矩阵</text>
-  <text x="36" y="68" font-size="12" fill="#6b7280">输入 → 理解 → 行动 → 表达，全部在本机完成</text>
-
-  <g font-size="12">
-    <!-- 表头 -->
-    <rect x="36" y="90" width="104" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
-    <text x="58" y="115" font-weight="700" fill="#1f2933">模态</text>
-    <rect x="140" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
-    <text x="162" y="115" font-weight="700" fill="#1f2933">输入</text>
-    <rect x="370" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
-    <text x="392" y="115" font-weight="700" fill="#1f2933">理解 / 行动</text>
-    <rect x="600" y="90" width="230" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
-    <text x="622" y="115" font-weight="700" fill="#1f2933">输出</text>
-    <rect x="830" y="90" width="254" height="40" fill="#f3efe6" stroke="#d9cdb4"/>
-    <text x="852" y="115" font-weight="700" fill="#1f2933">承载</text>
-
-    <!-- 文本 -->
-    <rect x="36" y="130" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="168" font-weight="700">文本</text>
-    <rect x="140" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="158">键盘 / 文件 / 网页</text><text x="156" y="178" fill="#6b7280">QQ / 剪贴板</text>
-    <rect x="370" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="158">对话、检索、解析</text><text x="386" y="178" fill="#6b7280">任务规划与工具调度</text>
-    <rect x="600" y="130" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="158">流式回复 / 推送</text><text x="616" y="178" fill="#6b7280">日记 / 故事 / 分镜稿</text>
-    <rect x="830" y="130" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="158">主推理模型（Gemma 4 / Qwen4）</text><text x="846" y="178" fill="#6b7280">+ 轻推理模型</text>
-
-    <!-- 图像 -->
-    <rect x="36" y="194" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="232" font-weight="700">图像</text>
-    <rect x="140" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="222">截图 / 上传 / 网页图</text><text x="156" y="242" fill="#6b7280">视频抽帧</text>
-    <rect x="370" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="222">视觉理解、文字识别</text><text x="386" y="242" fill="#6b7280">画面描述与比对</text>
-    <rect x="600" y="194" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="222">生成图 / 超分 / 表情包</text><text x="616" y="242" fill="#6b7280">分镜图 / 海报</text>
-    <rect x="830" y="194" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="222">Qwen-Image 2.1 + VAE</text><text x="846" y="242" fill="#6b7280">4x-AnimeSharp 超分</text>
-
-    <!-- 音频 -->
-    <rect x="36" y="258" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="296" font-weight="700">音频</text>
-    <rect x="140" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="286">录音 / 语音消息</text><text x="156" y="306" fill="#6b7280">参考音频 / 歌曲</text>
-    <rect x="370" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="286">语音转写、音色克隆</text><text x="386" y="306" fill="#6b7280">歌词对齐、人声分离</text>
-    <rect x="600" y="258" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="286">语音播报（流式）</text><text x="616" y="306" fill="#6b7280">带情绪的朗读</text>
-    <rect x="830" y="258" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="286">Qwen3-ASR / Qwen TTS</text><text x="846" y="306" fill="#6b7280">OmniVoice / 强制对齐</text>
-
-    <!-- 音乐 -->
-    <rect x="36" y="322" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="360" font-weight="700">音乐</text>
-    <rect x="140" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="350">主题 / 歌词 / 曲式</text><text x="156" y="370" fill="#6b7280">MV 分镜要求</text>
-    <rect x="370" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="350">曲式设计、歌词书写</text><text x="386" y="370" fill="#6b7280">人设与分镜设计</text>
-    <rect x="600" y="322" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="350">整曲 WAV / MV 页面</text><text x="616" y="370" fill="#6b7280">逐行歌词时间轴</text>
-    <rect x="830" y="322" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="350">MiniMax Music 3</text><text x="846" y="370" fill="#6b7280">+ Qwen3-ForcedAligner</text>
-
-    <!-- 视频 -->
-    <rect x="36" y="386" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="424" font-weight="700">视频</text>
-    <rect x="140" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="414">B 站链接 / 本地视频</text><text x="156" y="434" fill="#6b7280">屏幕录制</text>
-    <rect x="370" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="414">选片、分段观看</text><text x="386" y="434" fill="#6b7280">抽帧与观感描述</text>
-    <rect x="600" y="386" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="414">观后感 / 片段引用</text><text x="616" y="434" fill="#6b7280">视频句柄与时间区间</text>
-    <rect x="830" y="386" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="414">原生媒体解码（ffmpeg）</text><text x="846" y="434" fill="#6b7280">+ 视觉理解</text>
-
-    <!-- 文件 -->
-    <rect x="36" y="450" width="104" height="64" fill="#fbfaf7" stroke="#e5ded0"/><text x="56" y="488" font-weight="700">文件</text>
-    <rect x="140" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="156" y="478">文档 / 表格 / 代码</text><text x="156" y="498" fill="#6b7280">压缩包 / 二进制</text>
-    <rect x="370" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="386" y="478">目录扫描、章节解析</text><text x="386" y="498" fill="#6b7280">归档、编辑、整理</text>
-    <rect x="600" y="450" width="230" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="616" y="478">摘要 / 结构说明</text><text x="616" y="498" fill="#6b7280">改写后的文件与句柄</text>
-    <rect x="830" y="450" width="254" height="64" fill="#ffffff" stroke="#e5ded0"/><text x="846" y="478">文献解析 / 归档 / 文件编辑</text><text x="846" y="498" fill="#6b7280">内容仓库 + 句柄库</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="690" viewBox="0 0 1160 690" role="img" aria-label="全模态矩阵">
+  <title>全模态矩阵</title>
+  <desc>文本、图像、音频、音乐、视频与文件六类模态的输入、处理、输出与承载模型。</desc>
+  <defs>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
+  </defs>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1160" height="690" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">全模态矩阵 · 6 类模态，一个引擎</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">输入先登记为句柄；理解、生成与向量化按模态路由到对应模型或 PR08v2 能力</text>
+  <rect x="1011.6" y="24" width="112.4" height="28" rx="14.0" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="1067.8" y="41.78" font-size="10.5" font-weight="600" fill="#2C5C96" text-anchor="middle">6 modalities</text>
+  <rect x="36" y="92" width="1088" height="36" rx="8" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.0"/>
+  <text x="54" y="115" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">模态</text>
+  <text x="166" y="115" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">输入</text>
+  <text x="382" y="115" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">理解 / 行动</text>
+  <text x="720" y="115" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">输出</text>
+  <text x="910" y="115" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">承载</text>
+  <rect x="36" y="138" width="1088" height="78" rx="8" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="152" width="86" height="50" rx="7" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="89" y="184" font-size="13" font-weight="700" fill="#9A6A1F" text-anchor="middle">文本</text>
+  <text x="166" y="169" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">消息 / 网页 / 文档 / 代码</text>
+  <text x="382" y="169" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">人格推理 · 子智能体接力</text>
+  <text x="382" y="184" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">长文摘要 · 检索规划</text>
+  <text x="720" y="169" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">回复 / 计划 / 工具调用</text>
+  <text x="720" y="184" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">摘要</text>
+  <text x="910" y="168" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">qwen-4 · PR08v2 embed</text>
+  <text x="910" y="182" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">abstract（长文有损摘要）</text>
+  <rect x="36" y="224" width="1088" height="78" rx="8" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="238" width="86" height="50" rx="7" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="89" y="270" font-size="13" font-weight="700" fill="#2C5C96" text-anchor="middle">图像</text>
+  <text x="166" y="255" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">截图 / 照片 / 表情包 / 生成图</text>
+  <text x="382" y="255" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">视觉理解 · 情绪描述</text>
+  <text x="382" y="270" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">参考图 · 图片向量</text>
+  <text x="720" y="255" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">描述 / @I 句柄 / 记忆向量</text>
+  <text x="910" y="254" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">qwen-4 VLM · PR08v2 embed(image)</text>
+  <text x="910" y="268" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">图片生成 · qwen-image-2.1</text>
+  <rect x="36" y="310" width="1088" height="78" rx="8" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="324" width="86" height="50" rx="7" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="89" y="356" font-size="13" font-weight="700" fill="#1F6F78" text-anchor="middle">音频</text>
+  <text x="166" y="341" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">语音 / 歌曲 / 环境声</text>
+  <text x="382" y="341" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">语音转写 · 人声分离 · 歌词对齐</text>
+  <text x="382" y="356" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">语音合成</text>
+  <text x="720" y="341" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">文字 / 人声 / 时间轴 / @A</text>
+  <text x="910" y="340" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">PR08v2 asr</text>
+  <text x="910" y="354" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">/ spleeter · qwen-aligner</text>
+  <text x="910" y="368" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">qwen-tts-3</text>
+  <rect x="36" y="396" width="1088" height="78" rx="8" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="410" width="86" height="50" rx="7" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.1"/>
+  <text x="89" y="442" font-size="13" font-weight="700" fill="#624589" text-anchor="middle">音乐</text>
+  <text x="166" y="427" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">主题 / 歌词 / 风格</text>
+  <text x="382" y="427" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">Musician 创作流水线：</text>
+  <text x="382" y="442" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">结构 / 歌词 / 音色 / 分镜</text>
+  <text x="720" y="427" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">歌曲 / 纯音乐 / MV 页面</text>
+  <text x="910" y="426" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">minimax-music-3 · 30 步 · ≤300s</text>
+  <rect x="36" y="482" width="1088" height="78" rx="8" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="496" width="86" height="50" rx="7" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.1"/>
+  <text x="89" y="528" font-size="13" font-weight="700" fill="#9A4B36" text-anchor="middle">视频</text>
+  <text x="166" y="513" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">B 站 / 本地视频</text>
+  <text x="382" y="513" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">抽帧 · 选片 · 观看片段</text>
+  <text x="382" y="528" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">摘要与筛选</text>
+  <text x="720" y="513" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">选片理由 / 观感 / @V 句柄</text>
+  <text x="910" y="512" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">FFmpeg 抽帧 · qwen-4 VLM</text>
+  <text x="910" y="526" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">PR08v2 abstract（可选摘要）</text>
+  <rect x="36" y="568" width="1088" height="78" rx="8" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="1.0"/>
+  <rect x="46" y="582" width="86" height="50" rx="7" fill="#ECF6F0" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="89" y="614" font-size="13" font-weight="700" fill="#236B4E" text-anchor="middle">文件</text>
+  <text x="166" y="599" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">PDF / DOCX / 表格 / 归档</text>
+  <text x="166" y="614" font-size="9.4" font-weight="600" fill="#142132" text-anchor="start">二进制</text>
+  <text x="382" y="599" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">章节与表格解析 · 归档展开</text>
+  <text x="382" y="614" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">正文按需取回</text>
+  <text x="720" y="599" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">章节 / 摘要 / @D 句柄</text>
+  <text x="910" y="598" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">DocumentReader · ArchiveReader</text>
+  <text x="910" y="612" font-size="8.7" font-weight="500" fill="#5F6E82" text-anchor="start">PR08v2 abstract</text>
+  <text x="36" y="666" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">句柄类型：@D 文件（含表格）· @I 静态图片 · @V 视频 · @A 音频 · @G 动图 · @U 网页。</text>
 </svg>

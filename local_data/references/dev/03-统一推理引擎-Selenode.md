@@ -30,7 +30,9 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 |---|---|
 | `selenode_runtime.dll` | 主库。LLM / VLM / 嵌入 / ASR / 图像 / 音乐 / 三套 TTS / 歌词对齐 / 人声分离 / 媒体转码 |
 | `selenode_kernel.dll` + `_cuda` / `_cpu` / `_base` | 内核：张量、图、后端、量化、GGUF 读取 |
-| CUDA 运行库、`ffmpeg` | 运行依赖，随 `local_data/engine/` 分发 |
+| CUDA 运行库 | 运行依赖，随 `local_data/engine/` 分发 |
+| `ffmpeg/`（`ffmpeg.exe`、`ffprobe.exe`） | 媒体后端工具，随 `local_data/engine/ffmpeg/` 分发；媒体层通过独立子进程调用，不链接进主库 |
+| `7zip/`（`7z.exe`、`7z.dll`） | 归档工具模块，部署在 `local_data/engine/7zip/`；版本管理器通过静默子进程调用，用于分卷校验、解压与打包；由 ModelScope 模型仓库分发 |
 
 主库是唯一入口，所有能力都走它，没有第二个运行时侧车。这样"卸载模型"只需要对一个库发指令，显存回收路径只有一条。
 
@@ -322,7 +324,7 @@ Spleeter 2stems 是纯卷积 U-Net，两个 stem 装在同一份 F16 GGUF 里，
 | `kv_cache.k/v` | KV 量化 | `q8_0` 省显存，质量损失可接受；`f16` 更准 |
 | `flash_attn` | FlashAttention | 支持就开 |
 | `batch.n_batch/n_ubatch` | 批处理 | 影响 prefill 速度与峰值显存 |
-| `threads` | CPU 线程 | 与物理核数匹配，不要超过 |
+| `threads` | CPU 线程 | 缺省动态（逻辑线程数一半，上限总核心数−1，最低 1 核）；显式配置优先，不要超过物理核数 |
 | `keep_loaded` | 音乐两组常驻 | 16GB 以上再开，否则严格轮换 |
 | `idle_unload_seconds` | 空闲卸载 | 越短越省显存，越频繁重载 |
 | `kv_cache_hot_agents` | 跨调用保留快照的子智能体名单 | 主推理 6 个子智能体 |

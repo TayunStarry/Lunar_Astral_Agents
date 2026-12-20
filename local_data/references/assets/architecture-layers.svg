@@ -1,118 +1,159 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-label="星月智能 · 分层架构">
+  <title>星月智能 · 分层架构</title>
+  <desc>Lunar Astral Agents 从接入层、Lunar Harness 宿主、Selenode 统一推理引擎到本地数据的完整分层架构。</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-
-  <rect width="1200" height="820" fill="#ffffff"/>
-  <text x="40" y="46" font-size="24" font-weight="700" fill="#1f2933">星月智能 · 分层架构</text>
-  <text x="40" y="72" font-size="13" fill="#6b7280">全模态桌面人格模拟智能体 / 家用小显存 Windows 台式机 / Go + CGO + C++</text>
-
-  <!-- 接入层 -->
-  <rect x="40" y="96" width="1120" height="84" rx="10" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="60" y="122" font-size="15" font-weight="700" fill="#2f6f73">接入层</text>
-  <g font-size="13" fill="#1f2933">
-    <rect x="60" y="134" width="152" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="78" y="154">桌面窗口 / 桌宠</text>
-    <rect x="228" y="134" width="132" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="246" y="154">手机 / 局域网</text>
-    <rect x="376" y="134" width="152" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="394" y="154">HTTP / WebSocket</text>
-    <rect x="544" y="134" width="152" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="562" y="154">扩展包 / LTPX</text>
-    <rect x="712" y="134" width="130" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="730" y="154">命令行 TUI</text>
-    <rect x="858" y="134" width="152" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="876" y="154">QQ 等外部渠道</text>
-    <rect x="1026" y="134" width="114" height="30" rx="6" fill="#ffffff" stroke="#9fc3c4"/><text x="1044" y="154">更新 / 发布</text>
-  </g>
-
-  <!-- Harness 容器 -->
-  <rect x="40" y="202" width="1120" height="440" rx="12" fill="#fdfaf3" stroke="#8a6d3b" stroke-width="1.6"/>
-  <text x="60" y="230" font-size="16" font-weight="700" fill="#8a6d3b">核心主程序 Lunar Harness · Flash</text>
-  <text x="330" y="230" font-size="12" fill="#8a6d3b">单链调度 + 人格回合 + 引擎直驱</text>
-
-  <!-- 人格回合 -->
-  <rect x="60" y="244" width="788" height="100" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="76" y="268" font-size="14" font-weight="700" fill="#1f2933">人格回合层（chain/persona）</text>
-  <rect x="76" y="280" width="360" height="50" rx="7" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="92" y="301" font-size="14" font-weight="700">月华 · lunar</text>
-  <text x="92" y="319" font-size="11" fill="#6b7280">聊天 / 绘画 / 音乐 / 演绎 / 观影 / 论坛 / 主动推送</text>
-  <rect x="456" y="280" width="376" height="50" rx="7" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="472" y="301" font-size="14" font-weight="700">琉璃 · crystal</text>
-  <text x="472" y="319" font-size="11" fill="#6b7280">文件 / 配置 / 故事 / 桌面操作 / 扩展应用</text>
-
-  <!-- 智能体阵列 -->
-  <rect x="60" y="360" width="788" height="156" rx="9" fill="#f7f5f0" stroke="#b9b2a3"/>
-  <text x="76" y="384" font-size="14" font-weight="700" fill="#4b5563">智能体阵列 Agent Matrix</text>
-  <text x="250" y="384" font-size="11" fill="#6b7280">agents/&lt;Name&gt; · 唯一模型入口 protocol/agentbase · 统一四输入三输出</text>
-  <g font-size="12" fill="#1f2933">
-    <rect x="76" y="396" width="108" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="90" y="417">对话 / 人格</text>
-    <rect x="196" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="210" y="417">视觉理解</text>
-    <rect x="304" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="318" y="417">文献解析</text>
-    <rect x="412" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="426" y="417">图像绘制</text>
-    <rect x="520" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="534" y="417">音乐创作</text>
-    <rect x="628" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="642" y="417">分镜演绎</text>
-    <rect x="736" y="396" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="750" y="417">检索 / 观影</text>
-    <rect x="76" y="438" width="108" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="90" y="459">互助论坛</text>
-    <rect x="196" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="210" y="459">通讯桥接</text>
-    <rect x="304" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="318" y="459">桌面操作</text>
-    <rect x="412" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="426" y="459">文件编辑</text>
-    <rect x="520" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="534" y="459">记忆标签</text>
-    <rect x="628" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="642" y="459">日记书写</text>
-    <rect x="736" y="438" width="96" height="32" rx="6" fill="#fff" stroke="#cfc8b8"/><text x="750" y="459">音频对齐</text>
-    <rect x="76" y="480" width="756" height="26" rx="5" fill="#fff" stroke="#cfc8b8"/>
-    <text x="90" y="498" fill="#6b7280">聚合工具按 type 分支：绘画 / 音乐 / 截图 / 演绎 / 论坛 / 检索 / 观影 / 愿望 / 日记 / 推送 / 文件 / 桌面 / 配置 / 扩展应用</text>
-  </g>
-
-  <!-- 侧栏：资源句柄 -->
-  <rect x="864" y="244" width="132" height="156" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="880" y="270" font-size="14" font-weight="700" fill="#2f6f73">资源句柄</text>
-  <text x="880" y="292" font-size="12" fill="#1f2933">@D / @I / @V</text>
-  <text x="880" y="312" font-size="12" fill="#1f2933">@A / @G / @U</text>
-  <text x="880" y="340" font-size="11" fill="#6b7280">正文不进上下文</text>
-  <text x="880" y="358" font-size="11" fill="#6b7280">按需取回与解析</text>
-  <text x="880" y="384" font-size="11" fill="#6b7280">一条 URL 一个句柄</text>
-
-  <!-- 侧栏：远期记忆 -->
-  <rect x="1012" y="244" width="128" height="156" rx="9" fill="#f4eef7" stroke="#6b4c8a"/>
-  <text x="1028" y="270" font-size="14" font-weight="700" fill="#6b4c8a">远期记忆</text>
-  <text x="1028" y="292" font-size="12" fill="#1f2933">分区 + 向量</text>
-  <text x="1028" y="312" font-size="12" fill="#1f2933">主动检索</text>
-  <text x="1028" y="340" font-size="11" fill="#6b7280">双人格共享</text>
-  <text x="1028" y="358" font-size="11" fill="#6b7280">跨会话留存</text>
-  <text x="1028" y="384" font-size="11" fill="#6b7280">日记 / 表情包</text>
-
-  <!-- 调度与服务 -->
-  <rect x="60" y="528" width="940" height="96" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="76" y="552" font-size="14" font-weight="700" fill="#1f2933">调度与服务（app/ + server/）</text>
-  <g font-size="12" fill="#1f2933">
-    <rect x="76" y="562" width="172" height="48" rx="6" fill="#fbf7ee" stroke="#e0d5bf"/>
-    <text x="88" y="582" font-weight="700">单 Tick 调度</text><text x="88" y="599" fill="#6b7280">200ms；300/200/100</text>
-    <rect x="260" y="562" width="172" height="48" rx="6" fill="#fbf7ee" stroke="#e0d5bf"/>
-    <text x="272" y="582" font-weight="700">工具循环</text><text x="272" y="599" fill="#6b7280">调用 → 回填 → 续算</text>
-    <rect x="444" y="562" width="172" height="48" rx="6" fill="#fbf7ee" stroke="#e0d5bf"/>
-    <text x="456" y="582" font-weight="700">输出出口</text><text x="456" y="599" fill="#6b7280">文本 + TTS + 媒体</text>
-    <rect x="628" y="562" width="172" height="48" rx="6" fill="#fbf7ee" stroke="#e0d5bf"/>
-    <text x="640" y="582" font-weight="700">HTTP / WS</text><text x="640" y="599" fill="#6b7280">路由只透传</text>
-    <rect x="812" y="562" width="172" height="48" rx="6" fill="#fbf7ee" stroke="#e0d5bf"/>
-    <text x="824" y="582" font-weight="700">生命周期</text><text x="824" y="599" fill="#6b7280">单实例 / 优雅退出</text>
-  </g>
-
-  <!-- Selenode -->
-  <rect x="40" y="662" width="1120" height="118" rx="12" fill="#eef2f7" stroke="#3b5b7a" stroke-width="1.6"/>
-  <text x="60" y="690" font-size="16" font-weight="700" fill="#3b5b7a">统一推理引擎 Selenode Unified Inference Runtime</text>
-  <text x="430" y="690" font-size="12" fill="#3b5b7a">一个进程内后端承载全部模态</text>
-  <g font-size="12" fill="#1f2933">
-    <rect x="60" y="704" width="168" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="74" y="726" font-weight="700">槽位调度</text><text x="74" y="744" fill="#6b7280">gpu / embed / asr / tts / align</text>
-    <rect x="240" y="704" width="168" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="254" y="726" font-weight="700">KV 快照</text><text x="254" y="744" fill="#6b7280">复用 / 落盘 / 恢复</text>
-    <rect x="420" y="704" width="168" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="434" y="726" font-weight="700">C ABI</text><text x="434" y="744" fill="#6b7280">ht_chat / speech / image / music</text>
-    <rect x="600" y="704" width="168" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="614" y="726" font-weight="700">C++ 分层</text><text x="614" y="744" fill="#6b7280">kernel / model / media / abi</text>
-    <rect x="780" y="704" width="168" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="794" y="726" font-weight="700">后端</text><text x="794" y="744" fill="#6b7280">CUDA 优先，回落 CPU</text>
-    <rect x="960" y="704" width="180" height="56" rx="7" fill="#fff" stroke="#b7c6d6"/>
-    <text x="974" y="726" font-weight="700">本地数据</text><text x="974" y="744" fill="#6b7280">GGUF / SQLite / 内容仓库</text>
-  </g>
-
-  <line x1="600" y1="180" x2="600" y2="202" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="600" y1="642" x2="600" y2="662" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1200" height="880" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">星月智能 · 分层架构</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">全模态桌面人格模拟智能体 · 家用小显存 Windows 台式机 · Go + CGO + C++ · 单进程、单引擎、按需装载</text>
+  <rect x="1001.2" y="24" width="162.8" height="28" rx="14.0" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="1082.6000000000001" y="41.78" font-size="10.5" font-weight="600" fill="#9A6A1F" text-anchor="middle">Lunar Astral Agents</text>
+  <rect x="36" y="88" width="1128" height="82" rx="12" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.4"/>
+  <text x="54" y="122" font-size="13.5" font-weight="700" fill="#142132" text-anchor="start">接入层</text>
+  <text x="54" y="141" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">多端入口与外部桥接</text>
+  <rect x="166" y="114" width="128" height="32" rx="8" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="230.0" y="135" font-size="10.3" font-weight="600" fill="#2C5C96" text-anchor="middle">桌面窗口 / 桌宠</text>
+  <rect x="302" y="114" width="120" height="32" rx="8" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="362.0" y="135" font-size="10.3" font-weight="600" fill="#2C5C96" text-anchor="middle">手机 / 局域网</text>
+  <rect x="430" y="114" width="132" height="32" rx="8" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.1"/>
+  <text x="496.0" y="135" font-size="10.3" font-weight="600" fill="#1F6F78" text-anchor="middle">HTTP / WebSocket</text>
+  <rect x="570" y="114" width="128" height="32" rx="8" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="634.0" y="135" font-size="10.3" font-weight="600" fill="#9A6A1F" text-anchor="middle">Astral Deck</text>
+  <rect x="706" y="114" width="120" height="32" rx="8" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.1"/>
+  <text x="766.0" y="135" font-size="10.3" font-weight="600" fill="#624589" text-anchor="middle">扩展包 / LTPX</text>
+  <rect x="834" y="114" width="140" height="32" rx="8" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.1"/>
+  <text x="904.0" y="135" font-size="10.3" font-weight="600" fill="#9A4B36" text-anchor="middle">QQ 等外部渠道</text>
+  <rect x="982" y="114" width="112" height="32" rx="8" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="1038.0" y="135" font-size="10.3" font-weight="600" fill="#5F6E82" text-anchor="middle">更新 / 发布</text>
+  <rect x="36" y="182" width="1128" height="418" rx="14" fill="#FBF8F1" stroke="#E3C78F" stroke-width="1.6"/>
+  <text x="54" y="211" font-size="15.5" font-weight="700" fill="#9A6A1F" text-anchor="start">宿主层 · Lunar Harness（Flash）</text>
+  <text x="306" y="211" font-size="10.8" font-weight="500" fill="#5F6E82" text-anchor="start">唯一宿主：调度、人格回合、HTTP/WS、资源库、控制台、工具与前端承载</text>
+  <rect x="1012" y="193" width="134" height="26" rx="13.0" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="1079.0" y="209.672" font-size="10.2" font-weight="600" fill="#9A6A1F" text-anchor="middle">Go + CGO 宿主</text>
+  <rect x="52" y="226" width="394" height="84" rx="9" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="68" y="252" font-size="13.5" font-weight="700" fill="#9A6A1F" text-anchor="start">月华 · lunar</text>
+  <text x="68" y="274" font-size="10.4" font-weight="500" fill="#142132" text-anchor="start">对话者 ｜ 聊天 / 创作 / 观影 / 论坛 / 主动</text>
+  <text x="68" y="294" font-size="9.8" font-weight="500" fill="#5F6E82" text-anchor="start">工具 11 个（含条件可用 qq_send） · KV 快照档位 2</text>
+  <rect x="458" y="226" width="394" height="84" rx="9" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
+  <text x="474" y="252" font-size="13.5" font-weight="700" fill="#624589" text-anchor="start">琉璃 · crystal</text>
+  <text x="474" y="274" font-size="10.4" font-weight="500" fill="#142132" text-anchor="start">对话者 ｜ 文件 / 配置 / 故事 / 桌面 / 扩展应用</text>
+  <text x="474" y="294" font-size="9.8" font-weight="500" fill="#5F6E82" text-anchor="start">工具 7 个（含 LTPX use_the_program） · KV 快照档位 2</text>
+  <rect x="52" y="322" width="800" height="168" rx="10" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.2"/>
+  <text x="68" y="347" font-size="13.2" font-weight="700" fill="#9A6A1F" text-anchor="start">智能体阵列 · agents/&lt;Name&gt;</text>
+  <text x="286" y="347" font-size="9.7" font-weight="500" fill="#5F6E82" text-anchor="start">唯一模型入口 protocol/agentbase · 统一四输入三输出契约</text>
+  <rect x="64" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.0"/>
+  <text x="74" y="380" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">对话与理解</text>
+  <text x="74" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Dialogue · Crystal · Vision · DocumentReader</text>
+  <text x="74" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">AudioTranscriber · AudioAligner</text>
+  <rect x="322" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.0"/>
+  <text x="332" y="380" font-size="10.3" font-weight="700" fill="#1F6F78" text-anchor="start">创作</text>
+  <text x="332" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Painter · Musician · Storyboard</text>
+  <text x="332" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Planner / Research · StoryWriter</text>
+  <rect x="580" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.0"/>
+  <text x="590" y="380" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">检索与外部</text>
+  <text x="590" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner（宿主独立规则）</text>
+  <text x="590" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer · Watch · Forum · QQ 桥</text>
+  <rect x="64" y="422" width="250" height="54" rx="7" fill="#F6F8FB" stroke="#CBB8DF" stroke-width="1.0"/>
+  <text x="74" y="440" font-size="10.3" font-weight="700" fill="#624589" text-anchor="start">记忆与生活</text>
+  <text x="74" y="454.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">MemoryTagger · MemoryOrganizer</text>
+  <text x="74" y="466.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">DiaryWriter · WishManager</text>
+  <rect x="322" y="422" width="250" height="54" rx="7" fill="#F6F8FB" stroke="#A7CFB9" stroke-width="1.0"/>
+  <text x="332" y="440" font-size="10.3" font-weight="700" fill="#236B4E" text-anchor="start">文件与系统</text>
+  <text x="332" y="454.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">FileOperations / ManipulateFiles / Archive</text>
+  <text x="332" y="466.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">CodeExecution · ContentRollback · Screenshoter</text>
+  <rect x="580" y="422" width="250" height="54" rx="7" fill="#F6F8FB" stroke="#E0B7AA" stroke-width="1.0"/>
+  <text x="590" y="440" font-size="10.3" font-weight="700" fill="#9A4B36" text-anchor="start">桌面与通讯</text>
+  <text x="590" y="454.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">desktop：perceive / plan / execute</text>
+  <text x="590" y="466.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">LTPX 扩展应用 · DialogueBridging 通讯桥</text>
+  <rect x="52" y="500" width="800" height="86" rx="10" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.2"/>
+  <text x="68" y="521" font-size="12.5" font-weight="700" fill="#9A6A1F" text-anchor="start">调度 · 输出 · 观测</text>
+  <rect x="68" y="532" width="183" height="42" rx="6" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="77" y="549" font-size="10.1" font-weight="700" fill="#142132" text-anchor="start">单 Tick 200ms</text>
+  <text x="77" y="565" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">对话 300 / 分镜 200 / 生活 100</text>
+  <rect x="259" y="532" width="183" height="42" rx="6" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="268" y="549" font-size="10.1" font-weight="700" fill="#142132" text-anchor="start">回合与接力</text>
+  <text x="268" y="565" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">批次收敛 · 回合内并发 · 五类接力</text>
+  <rect x="450" y="532" width="183" height="42" rx="6" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="459" y="549" font-size="10.1" font-weight="700" fill="#142132" text-anchor="start">统一出口</text>
+  <text x="459" y="565" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">文本 + 分句 TTS · 媒体句柄 · WS</text>
+  <rect x="641" y="532" width="183" height="42" rx="6" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="650" y="549" font-size="10.1" font-weight="700" fill="#142132" text-anchor="start">Astral Deck</text>
+  <text x="650" y="565" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">实况 / 资源 / 执行 / 工具目录</text>
+  <rect x="872" y="226" width="276" height="100" rx="10" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="888" y="250" font-size="12.3" font-weight="700" fill="#2C5C96" text-anchor="start">资源句柄</text>
+  <text x="888" y="270" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start" class="mono">统一编址：@D @I @V @A @G @U</text>
+  <text x="888" y="288.0" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">模型只搬句柄，不搬正文；正文按需取回</text>
+  <text x="888" y="302.5" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">章节 / 行段 / 时间区间锚点只读一段</text>
+  <rect x="872" y="336" width="276" height="100" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.2"/>
+  <text x="888" y="360" font-size="12.3" font-weight="700" fill="#624589" text-anchor="start">远期记忆 v5</text>
+  <text x="888" y="380" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">Priori-Routing 2 PR08v2 向量</text>
+  <text x="888" y="398.0" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">embed（文本 / 图片）· 1024 维</text>
+  <text x="888" y="412.5" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">运行时只带索引；原句按需召回</text>
+  <rect x="872" y="446" width="276" height="140" rx="10" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="888" y="470" font-size="12.3" font-weight="700" fill="#9A6A1F" text-anchor="start">先验路由工具 · PR08v2</text>
+  <text x="888" y="490" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start" class="mono">Priori-Routing-2-0.8b-tool</text>
+  <text x="888" y="509" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">单文件 1.11 GiB · 10 模块 · 5 能力</text>
+  <text x="888" y="525" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">CPU 常驻（0 显存）· 动态线程</text>
+  <text x="888" y="541" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">引擎 &gt;768 图片缩放 · n-gram 隔离</text>
+  <text x="888" y="557" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">统一入口显式 type · auto 三级路由</text>
+  <rect x="36" y="614" width="1128" height="186" rx="14" fill="#ECF6F0" stroke="#A7CFB9" stroke-width="1.6"/>
+  <text x="54" y="643" font-size="15.5" font-weight="700" fill="#236B4E" text-anchor="start">统一推理引擎 · Selenode Unified Inference Runtime</text>
+  <text x="502" y="643" font-size="10.6" font-weight="500" fill="#5F6E82" text-anchor="start">独立 Go 模块 + C++ 原生库 · 单一进程内 DLL 承载 LLM / VLM / 图像 / 音乐 / TTS / 工具模型 / 对齐</text>
+  <rect x="1008" y="625" width="138" height="26" rx="13.0" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="1077.0" y="641.6" font-size="10.0" font-weight="600" fill="#236B4E" text-anchor="middle">C ABI · CUDA → CPU</text>
+  <rect x="52" y="662" width="212" height="122" rx="8" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="64" y="684" font-size="11.4" font-weight="700" fill="#236B4E" text-anchor="start">四槽位调度</text>
+  <text x="64" y="705" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">gpu_generate · tts</text>
+  <text x="64" y="721" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">cpu_tool · cpu_align</text>
+  <text x="64" y="737" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">互斥装载，空闲返回</text>
+  <text x="64" y="753" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">显存归还最长等 30s</text>
+  <rect x="274" y="662" width="212" height="122" rx="8" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="286" y="684" font-size="11.4" font-weight="700" fill="#236B4E" text-anchor="start">上下文 KV 快照</text>
+  <text x="286" y="705" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">键：模型指纹 + AgentID</text>
+  <text x="286" y="721" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">RAM 4096 MiB · SSD 8192 MiB</text>
+  <text x="286" y="737" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">优先级 → LRU 全库淘汰</text>
+  <text x="286" y="753" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">内容寻址块 + manifest</text>
+  <rect x="496" y="662" width="212" height="122" rx="8" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="508" y="684" font-size="11.4" font-weight="700" fill="#236B4E" text-anchor="start">统一 C ABI / 端点</text>
+  <text x="508" y="705" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">ht_chat · ht_embedding</text>
+  <text x="508" y="721" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">ht_transcribe · ht_speech</text>
+  <text x="508" y="737" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">ht_image · ht_music · ht_media</text>
+  <text x="508" y="753" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">routes.go 统一登记</text>
+  <rect x="718" y="662" width="212" height="122" rx="8" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="730" y="684" font-size="11.4" font-weight="700" fill="#236B4E" text-anchor="start">原生内核分层</text>
+  <text x="730" y="705" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">kernel · foundation · operator</text>
+  <text x="730" y="721" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">channel · model · image</text>
+  <text x="730" y="737" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">media · kvstore · abi</text>
+  <text x="730" y="753" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">shared selenode_kernel*.dll</text>
+  <rect x="940" y="662" width="212" height="122" rx="8" fill="#FFFFFF" stroke="#A7CFB9" stroke-width="1.1"/>
+  <text x="952" y="684" font-size="11.4" font-weight="700" fill="#236B4E" text-anchor="start">媒体与工具</text>
+  <text x="952" y="705" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">FFmpeg：解码 / 抽帧</text>
+  <text x="952" y="721" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">图片任一边 &gt; 768 缩放</text>
+  <text x="952" y="737" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">7zip · Spleeter（模型内）</text>
+  <text x="952" y="753" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">不缓存 / 不猜显存数字</text>
+  <rect x="36" y="818" width="1128" height="44" rx="10" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.4"/>
+  <text x="54" y="845" font-size="11" font-weight="700" fill="#142132" text-anchor="start">本地数据 · local_data/</text>
+  <rect x="236" y="828" width="88.8" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="280.4" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">config</text>
+  <rect x="332.8" y="828" width="88.8" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="377.2" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">models</text>
+  <rect x="429.6" y="828" width="88.8" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="474.0" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">engine</text>
+  <rect x="526.4" y="828" width="98.4" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="575.6" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">database</text>
+  <rect x="632.8" y="828" width="103.19999999999999" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="684.4" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">documents</text>
+  <rect x="744.0" y="828" width="108.0" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="798.0" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">multimedia</text>
+  <rect x="860.0" y="828" width="84.0" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="902.0" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">cache</text>
+  <rect x="952.0" y="828" width="79.2" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="991.6" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">logs</text>
+  <rect x="1039.2" y="828" width="93.6" height="24" rx="12.0" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="1086.0" y="843.384" font-size="9.4" font-weight="600" fill="#5F6E82" text-anchor="middle" class="mono">package</text>
 </svg>

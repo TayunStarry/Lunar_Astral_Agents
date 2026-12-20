@@ -1,101 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="700" viewBox="0 0 1140 700" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="780" viewBox="0 0 1160 780" role="img" aria-label="远期记忆与主动检索">
+  <title>远期记忆与主动检索</title>
+  <desc>v5 磁盘布局、写入与向量化路径、运行时索引与主动召回，以及远期记忆与 KV 快照的区别。</desc>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6b4c8a"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1140" height="700" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">远期记忆与主动检索</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">跨会话的语义记忆：分区落盘、向量检索、运行时只给索引，正文由人格按需查询</text>
-
-  <rect x="36" y="96" width="240" height="130" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="54" y="122" font-size="14" font-weight="700" fill="#6b4c8a">写入</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="146">每条发言 → 分区目录</text>
-    <text x="54" y="166">发言人 = 分区名</text>
-    <text x="54" y="186">图片 → 表情包候选</text>
-    <text x="54" y="206">日记 / 演绎按分组写</text>
-  </g>
-  <line x1="276" y1="161" x2="300" y2="161" stroke="#6b4c8a" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <rect x="304" y="96" width="230" height="130" rx="9" fill="#ffffff" stroke="#c9b6d8"/>
-  <text x="322" y="122" font-size="14" font-weight="700" fill="#1f2933">向量化</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="322" y="146">Qwen3-Embedding-0.6B</text>
-    <text x="322" y="166">CPU 槽位，不抢显存</text>
-    <text x="322" y="186">每批 32 条，L2 归一化</text>
-    <text x="322" y="206">缺失向量启动后补建</text>
-  </g>
-  <line x1="534" y1="161" x2="558" y2="161" stroke="#6b4c8a" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <rect x="562" y="96" width="240" height="130" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="580" y="122" font-size="14" font-weight="700" fill="#8a6d3b">运行时索引（每轮一次）</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="580" y="146">当前对话者：昵称</text>
-    <text x="580" y="166">之前有多少条对话记录</text>
-    <text x="580" y="186">最近一条发言时间</text>
-    <text x="580" y="206">对真实用户的态度</text>
-  </g>
-  <line x1="802" y1="161" x2="826" y2="161" stroke="#6b4c8a" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <rect x="830" y="96" width="274" height="130" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="848" y="122" font-size="14" font-weight="700" fill="#2f6f73">主动检索（人格发起）</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="848" y="146">fetch_resources · memory</text>
-    <text x="848" y="166">按关键词查正文</text>
-    <text x="848" y="186">分区 + 向量／关键词排序</text>
-    <text x="848" y="206">查不到就说记不清</text>
-  </g>
-
-  <rect x="36" y="262" width="520" height="158" rx="9" fill="#fbfaf7" stroke="#cfc8b8"/>
-  <text x="54" y="288" font-size="14" font-weight="700" fill="#6b5b3e">上下文里的位置（稳定 → 易变）</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="314">1. 系统提示词（人格 + 规则 + 工具约定）</text>
-    <text x="54" y="336">2. 持久历史（只追加不改写，稳定前缀，KV 从末尾续算）</text>
-    <text x="54" y="358" fill="#8a6d3b">3. 运行时消息（时间 / 心情 / 愿望 / 对话者记忆索引）</text>
-    <text x="54" y="380">4. 本轮批次（文本 + 图片 + 文件引用）</text>
-    <text x="54" y="404" fill="#6b7280">前两组稳定命中；索引每轮变化，只从历史末尾分叉</text>
-  </g>
-
-  <rect x="576" y="262" width="528" height="158" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="594" y="288" font-size="14" font-weight="700" fill="#6b4c8a">运行时消息里的索引</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="594" y="314" fill="#6b4c8a">## 与当前对话者</text>
-    <text x="594" y="336">- 当前对话者: 阿澈</text>
-    <text x="594" y="356">- 记忆索引: 之前与对方有 137 条对话记录，最近一条发言在 12-08 22:10</text>
-    <text x="594" y="376">- 你对对方的感觉: 喜欢他/她</text>
-    <text x="594" y="398" fill="#6b7280">- 人格之间不显示态度；具体内容用 memory 检索</text>
-  </g>
-
-  <rect x="36" y="444" width="520" height="118" rx="9" fill="#ffffff" stroke="#c9b6d8"/>
-  <text x="54" y="470" font-size="14" font-weight="700" fill="#6b4c8a">近期窗口：128 / 80 / 48</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="494">· 历史上限 128 条，只追加不改写</text>
-    <text x="54" y="514">· 触顶一次淘汰最早 80 条，保留最新 48 条继续累加</text>
-    <text x="54" y="534">· 淘汰的消息写入记忆库；批量退窗让快照多轮可续算</text>
-    <text x="54" y="552" fill="#6b7280">· 运行时消息不进持久化，也不进记忆归档</text>
-  </g>
-
-  <rect x="576" y="444" width="528" height="118" rx="9" fill="#fdf4f2" stroke="#d9b1a4"/>
-  <text x="594" y="470" font-size="14" font-weight="700" fill="#9a4b36">表情包：记忆的另一种表达</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="594" y="494">· 图片进 EMOTIONAL_EXPRESSION 分区，作为候选</text>
-    <text x="594" y="514">· 命中阈值 0.62；与既有记忆相似度低于 0.45 不入库</text>
-    <text x="594" y="534">· 库小于 60 只增不删；单次最多淘汰 30%</text>
-    <text x="594" y="552" fill="#6b7280">· 画幅与体积：静态 640/1280，多帧 960/1600</text>
-  </g>
-
-  <rect x="36" y="586" width="520" height="86" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="54" y="610" font-size="13" font-weight="700" fill="#1f2933">磁盘布局（v4）</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="632">memory/&lt;分区&gt;/records.json　每个分区一个记录文件</text>
-    <text x="54" y="652" fill="#6b7280">memory_layout.json　一次性迁移标记，不保留兼容分支</text>
-  </g>
-
-  <rect x="576" y="586" width="528" height="86" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="594" y="610" font-size="13" font-weight="700" fill="#3b5b7a">和 KV 快照的分工</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="594" y="632">记忆 = 语义：说过什么、发生过什么，跨会话、可检索</text>
-    <text x="594" y="652" fill="#6b7280">KV = 操作状态：这一轮算到哪，进程内、退出即失</text>
-  </g>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1160" height="780" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">远期记忆与主动检索 · 记得你，但不占满上下文</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">跨会话的语义记忆：说过什么、发生过什么、谁说过、什么时候；它与 KV 快照分工明确</text>
+  <rect x="1018.8" y="24" width="105.2" height="28" rx="14.0" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.1"/>
+  <text x="1071.3999999999999" y="41.78" font-size="10.5" font-weight="600" fill="#624589" text-anchor="middle">memory · v5</text>
+  <rect x="36" y="96" width="208" height="148" rx="10" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.3"/>
+  <text x="50" y="123" font-size="11.5" font-weight="700" fill="#2C5C96" text-anchor="start">① 产生记忆</text>
+  <text x="50" y="146" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">窗口吃紧时整批轮转</text>
+  <text x="50" y="163" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">日记 / 作品 / 表情包 / 聊天</text>
+  <text x="50" y="180" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">正文完整保存</text>
+  <text x="50" y="197" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">不逐条写入</text>
+  <line x1="245" y1="168" x2="251" y2="168" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="254" y="96" width="208" height="148" rx="10" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.3"/>
+  <text x="268" y="123" font-size="11.5" font-weight="700" fill="#1F6F78" text-anchor="start">② 向量化</text>
+  <text x="268" y="146" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Priori-Routing 2 PR08v2</text>
+  <text x="268" y="163" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">embed（文本 / 图片）</text>
+  <text x="268" y="180" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">1024 维 L2 · cpu_tool</text>
+  <text x="268" y="197" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">批量补向量</text>
+  <line x1="463" y1="168" x2="469" y2="168" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="472" y="96" width="208" height="148" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
+  <text x="486" y="123" font-size="11.5" font-weight="700" fill="#624589" text-anchor="start">③ 存入 v5</text>
+  <text x="486" y="146" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">&lt;用户名&gt;.bin / 表情包分区</text>
+  <text x="486" y="163" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">扁平二进制：32B 头 + 记录</text>
+  <text x="486" y="180" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">布局标记 memory_layout.json</text>
+  <text x="486" y="197" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">一次性迁移 v4</text>
+  <line x1="681" y1="168" x2="687" y2="168" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="690" y="96" width="208" height="148" rx="10" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="704" y="123" font-size="11.5" font-weight="700" fill="#9A6A1F" text-anchor="start">④ 运行时索引</text>
+  <text x="704" y="146" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">本轮只带：对话条数 /</text>
+  <text x="704" y="163" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">最近发言时间 / 对用户态度</text>
+  <text x="704" y="180" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">不携带最近活动状态</text>
+  <text x="704" y="197" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">旧对话不无条件入上下文</text>
+  <line x1="899" y1="168" x2="905" y2="168" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="908" y="96" width="208" height="148" rx="10" fill="#ECF6F0" stroke="#A7CFB9" stroke-width="1.3"/>
+  <text x="922" y="123" font-size="11.5" font-weight="700" fill="#236B4E" text-anchor="start">⑤ 主动召回</text>
+  <text x="922" y="146" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">人格调 fetch_resources memory</text>
+  <text x="922" y="163" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">余弦 ≥ 0.35 · 关键词 · 分区</text>
+  <text x="922" y="180" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">取回原句 / 日记片段</text>
+  <text x="922" y="197" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">需要才取，不常驻窗口</text>
+  <rect x="36" y="266" width="552" height="276" rx="11" fill="#FFFFFF" stroke="#CBB8DF" stroke-width="1.2"/>
+  <text x="54" y="294" font-size="12.5" font-weight="700" fill="#624589" text-anchor="start">磁盘布局 · local_data/database/memory/</text>
+  <text x="54" y="320" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_layout.json        布局迁移完成标记（v5）</text>
+  <text x="54" y="341" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_embedding.json     向量重建完成标记</text>
+  <text x="54" y="362" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_topics.json        语义质心与话题画像（每 100 条有效向量）</text>
+  <text x="54" y="383" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">emoji_candidates.json     表情包候选队列（运行状态）</text>
+  <text x="54" y="404" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">rotation_queue.json       窗口轮转队列（运行状态）</text>
+  <text x="54" y="425" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">&lt;用户名&gt;.bin               每个聊天 / 分组分区一个扁平文件</text>
+  <text x="54" y="446" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">EMOTIONAL_EXPRESSION.bin  表情包分区</text>
+  <text x="54" y="467" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">月华·观影.bin / 月华·创作.bin / 月华·演绎.bin / …</text>
+  <text x="54" y="512" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">二进制头 32B（magic / 版本 / CRC32 / createdAt / 记录数）+ 顺序记录；UTF-8 + float32 小端。</text>
+  <text x="54" y="530" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">分区名避开 Windows 保留设备名（CON / PRN / AUX / NUL / COM1…）。</text>
+  <rect x="608" y="266" width="516" height="276" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.2"/>
+  <text x="626" y="294" font-size="12.5" font-weight="700" fill="#142132" text-anchor="start">写入、治理与召回规则</text>
+  <text x="626" y="320" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">写入路径（窗口轮转）：</text>
+  <text x="626" y="338" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">清除工具回执 → 单条超长消息压成开头 + 句柄</text>
+  <text x="626" y="356" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">→ 仍吃紧则移出最早历史 → 后台摘要 / 价值过滤 /</text>
+  <text x="626" y="374" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">  记忆整理智能体标准化 → AppendRotationRecords → 向量化</text>
+  <text x="626" y="406" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">表情包：图像 embed 与文本同空间；命中阈值 0.62；</text>
+  <text x="626" y="425" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">入库准入相似度 0.45；裁剪分数下限 0.45。</text>
+  <text x="626" y="444" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">话题画像：每 100 条有效向量触发；质心合并阈值 0.72。</text>
+  <text x="626" y="463" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">上下文顺序：提示词 → 持久历史 → 当前窗口 → 本轮批次。</text>
+  <text x="626" y="506" font-size="9.2" font-weight="600" fill="#5F6E82" text-anchor="start">运行时消息不写活动状态；活动状态只留在链的操作性存储。</text>
+  <rect x="36" y="562" width="1088" height="138" rx="11" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="54" y="590" font-size="13" font-weight="700" fill="#142132" text-anchor="start">远期记忆 vs KV 快照：一个记得你，一个接着算</text>
+  <rect x="54" y="604" width="512" height="78" rx="8" fill="#FFFFFF" stroke="#CBB8DF" stroke-width="1.1"/>
+  <text x="68" y="626" font-size="11" font-weight="700" fill="#624589" text-anchor="start">远期记忆</text>
+  <text x="68" y="646" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">语义：对话、事件、日记、图片 ｜ 跨会话，落盘</text>
+  <text x="68" y="662" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">检索：向量 + 关键词 + 分区 ｜ 位置 engine/memory</text>
+  <rect x="582" y="604" width="524" height="78" rx="8" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="596" y="626" font-size="11" font-weight="700" fill="#2C5C96" text-anchor="start">KV 快照</text>
+  <text x="596" y="646" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">操作状态：token 与 KV 字节 ｜ 进程内，退出即失</text>
+  <text x="596" y="662" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">检索：模型指纹 + AgentID + 媒体指纹 ｜ 位置 cpp/kvstore</text>
+  <text x="36" y="730" font-size="9.6" font-weight="500" fill="#8A97A8" text-anchor="start">向量服务：Priori-Routing 2 PR08v2 的 embed（文本 / 图片）共享同一个 1024 维空间；模型层不参与召回阈值与分区策略。</text>
 </svg>

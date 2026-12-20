@@ -1,91 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="640" viewBox="0 0 1160 640" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" role="img" aria-label="模型映射：角色 → 物理模型 → 槽位">
+  <title>模型映射：角色 → 物理模型 → 槽位</title>
+  <desc>models.yaml 中的 mapping 与默认用途解析：priori_routing 承担 embed 与 asr，统一映射到 priori-routing-tool。</desc>
   <defs>
-    <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7b8ea3"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1160" height="640" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">用途 → 模型（mapping）</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">用途是系统的能力位，值是物理模型 id；换模型只改这一行，不动代码</text>
-
-  <text x="40" y="106" font-size="12" font-weight="700" fill="#6b7280">用途键</text>
-  <text x="560" y="106" font-size="12" font-weight="700" fill="#6b7280">物理模型</text>
-  <text x="900" y="106" font-size="12" font-weight="700" fill="#6b7280">落到的槽位</text>
-
-  <g font-size="12" fill="#1f2933">
-    <!-- 1 -->
-    <rect x="40" y="119" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="141">primary_reasoning</text>
-    <path d="M 292 136 L 553 136" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="119" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="576" y="141">qwen-4</text>
-    <text x="900" y="141" fill="#6b7280">gpu_generate</text>
-
-    <!-- 2 -->
-    <rect x="40" y="169" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="191">image_generation</text>
-    <path d="M 292 186 L 553 186" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="169" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="576" y="191">qwen-image-2.1</text>
-    <text x="900" y="191" fill="#6b7280">gpu_generate</text>
-
-    <!-- 3 -->
-    <rect x="40" y="219" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="241">voice_cloning</text>
-    <path d="M 292 236 L 553 236" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="219" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="576" y="241">qwen-tts-3</text>
-    <text x="900" y="241" fill="#6b7280">tts</text>
-
-    <!-- 4 -->
-    <rect x="40" y="269" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="291">voice_design</text>
-    <path d="M 292 286 L 553 286" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="269" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="576" y="291">qwen-tts-voicedesign-3</text>
-    <text x="900" y="291" fill="#6b7280">tts</text>
-
-    <!-- 5 -->
-    <rect x="40" y="319" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="341">voice_fallback</text>
-    <path d="M 292 336 L 553 336" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="319" width="300" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="576" y="341">omnivoice-base</text>
-    <text x="900" y="341" fill="#6b7280">tts</text>
-
-    <!-- 6 -->
-    <rect x="40" y="369" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="391">music_generation</text>
-    <path d="M 292 386 L 553 386" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="369" width="300" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="576" y="391">minimax-music-3</text>
-    <text x="900" y="391" fill="#6b7280">gpu_generate</text>
-
-    <!-- 7 -->
-    <rect x="40" y="419" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="441">lyrics_aligner</text>
-    <path d="M 292 436 L 553 436" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="419" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="576" y="441">qwen-aligner-3-0.6b</text>
-    <text x="900" y="441" fill="#6b7280">cpu_align</text>
-
-    <!-- 8 -->
-    <rect x="40" y="469" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="491">人声分离（spleeter）</text>
-    <path d="M 292 486 L 553 486" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="469" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="576" y="491">priori-routing-tool（分区）</text>
-    <text x="900" y="491" fill="#6b7280">cpu_tool</text>
-
-    <!-- 9 -->
-    <rect x="40" y="519" width="250" height="34" rx="6" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="56" y="541">priori_routing</text>
-    <path d="M 292 536 L 553 536" stroke="#7b8ea3" stroke-width="1.4" fill="none" marker-end="url(#ar2)"/>
-    <rect x="560" y="519" width="300" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="576" y="541">priori-routing-tool</text>
-    <text x="900" y="541" fill="#6b7280">cpu_tool</text>
-  </g>
-
-  <text x="40" y="590" font-size="11" fill="#6b7280">用途只接受对应 kind：primary_reasoning 收 llm/vlm，image_generation 收 image，voice_cloning 收 tts（不能是音色设计模型），</text>
-  <text x="40" y="610" font-size="11" fill="#6b7280">voice_design 要求 voice_design: true，voice_fallback 要求 engine: omnivoice，priori_routing 要求 kind: tool。绑定不合法会在加载时报错。</text>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1160" height="720" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">模型映射 · 角色 → 物理模型 → 槽位</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">mapping 角色由用途键解析；文本向量与 ASR 默认都落到 priori_routing → priori-routing-tool</text>
+  <rect x="1018.8" y="24" width="105.2" height="28" rx="14.0" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="1071.3999999999999" y="41.78" font-size="10.5" font-weight="600" fill="#9A6A1F" text-anchor="middle">models.yaml</text>
+  <rect x="36" y="96" width="660" height="520" rx="12" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <text x="54" y="124" font-size="13.8" font-weight="700" fill="#142132" text-anchor="start">mapping 角色映射（当前配置）</text>
+  <rect x="54" y="140" width="624" height="32" rx="6" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="0.9"/>
+  <text x="68" y="161" font-size="9.7" font-weight="700" fill="#5F6E82" text-anchor="start">用途键</text>
+  <text x="246" y="161" font-size="9.7" font-weight="700" fill="#5F6E82" text-anchor="start">物理模型</text>
+  <text x="468" y="161" font-size="9.7" font-weight="700" fill="#5F6E82" text-anchor="start">槽位 / kind</text>
+  <rect x="54" y="180" width="624" height="38" rx="5" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="204" font-size="9.7" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">primary_reasoning</text>
+  <text x="246" y="204" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">qwen-4</text>
+  <text x="468" y="204" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">gpu_generate · vlm</text>
+  <rect x="54" y="224" width="624" height="38" rx="5" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="248" font-size="9.7" font-weight="700" fill="#1F6F78" text-anchor="start" class="mono">priori_routing</text>
+  <text x="246" y="248" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">priori-routing-tool</text>
+  <text x="468" y="248" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">cpu_tool · tool</text>
+  <rect x="54" y="268" width="624" height="38" rx="5" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="292" font-size="9.7" font-weight="700" fill="#624589" text-anchor="start" class="mono">image_generation</text>
+  <text x="246" y="292" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">qwen-image-2.1</text>
+  <text x="468" y="292" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">gpu_generate · image</text>
+  <rect x="54" y="312" width="624" height="38" rx="5" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="336" font-size="9.7" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">voice_cloning</text>
+  <text x="246" y="336" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">qwen-tts-3</text>
+  <text x="468" y="336" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">tts · tts</text>
+  <rect x="54" y="356" width="624" height="38" rx="5" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="380" font-size="9.7" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">voice_design</text>
+  <text x="246" y="380" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">qwen-tts-voicedesign-3</text>
+  <text x="468" y="380" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">tts · tts</text>
+  <rect x="54" y="400" width="624" height="38" rx="5" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="424" font-size="9.7" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">voice_fallback</text>
+  <text x="246" y="424" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">omnivoice-base</text>
+  <text x="468" y="424" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">tts · tts</text>
+  <rect x="54" y="444" width="624" height="38" rx="5" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="468" font-size="9.7" font-weight="700" fill="#1F6F78" text-anchor="start" class="mono">music_generation</text>
+  <text x="246" y="468" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">minimax-music-3</text>
+  <text x="468" y="468" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">gpu_generate · music</text>
+  <rect x="54" y="488" width="624" height="38" rx="5" fill="#FAFBFD" stroke="#D5DEE8" stroke-width="0.8"/>
+  <text x="68" y="512" font-size="9.7" font-weight="700" fill="#2C5C96" text-anchor="start" class="mono">lyrics_aligner</text>
+  <text x="246" y="512" font-size="9.7" font-weight="500" fill="#142132" text-anchor="start" class="mono">qwen-aligner-3-0.6b</text>
+  <text x="468" y="512" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">cpu_align · align</text>
+  <text x="54" y="564" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">另有备用 VLM：gemma-4 · qwen-3.6 · ternary-bonsai-2.5（kind=vlm，gpu_generate）</text>
+  <text x="54" y="584" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">primary_reasoning 支持对象写法：model / kv_cache_hot_agents_top_k / hot_agents / idle_unload_seconds</text>
+  <text x="54" y="604" font-size="9.0" font-weight="500" fill="#8A97A8" text-anchor="start">voice_fallback 仅在克隆主引擎不可用时兜底；不改变 kind→slot 推导。</text>
+  <rect x="720" y="96" width="404" height="282" rx="12" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.4"/>
+  <text x="738" y="124" font-size="13.5" font-weight="700" fill="#1F6F78" text-anchor="start">priori_routing 能力与统一协议</text>
+  <text x="738" y="150" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">默认嵌入：DefaultEmbedModel = priori_routing</text>
+  <text x="738" y="168" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">默认语音识别：DefaultASRModel = priori_routing</text>
+  <text x="738" y="186" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">→ 解析到 priori-routing-tool · cpu_tool</text>
+  <rect x="738" y="214" width="38" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="757" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">asr</text>
+  <rect x="782" y="214" width="50" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="807" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">embed</text>
+  <rect x="838" y="214" width="66" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="871" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">abstract</text>
+  <rect x="910" y="214" width="66" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="943" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">spleeter</text>
+  <rect x="982" y="214" width="64" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="1014" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">reverse</text>
+  <rect x="1052" y="214" width="50" height="24" rx="6" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="0.9"/>
+  <text x="1077" y="230" font-size="8.6" font-weight="600" fill="#1F6F78" text-anchor="middle" class="mono">auto</text>
+  <text x="738" y="264" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">五项能力统一走 type：asr / embed / abstract / spleeter / reverse</text>
+  <text x="738" y="284" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">type=auto：内置正则 → route 模块 → 标准错误 JSON</text>
+  <text x="738" y="304" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">embed：文本与图片共用 1024 维；图片 &gt;768 由 ffmpeg 缩放</text>
+  <text x="738" y="324" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">n-gram 仅 abstract 与 auto.route；reverse 全程关闭</text>
+  <text x="738" y="352" font-size="9.4" font-weight="600" fill="#9A4B36" text-anchor="start">天气 / 通用搜索由宿主独立判定，不属于模型能力。</text>
+  <rect x="720" y="394" width="404" height="238" rx="12" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.2"/>
+  <text x="738" y="422" font-size="13.5" font-weight="700" fill="#142132" text-anchor="start">解析与校验规则</text>
+  <text x="738" y="448" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">• 角色键按表解析：纯字符串或带 model 的对象</text>
+  <text x="738" y="469" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">• mapping 角色校验模型 kind 匹配：</text>
+  <text x="738" y="490" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">  LLM/VLM 角色 → 接受 llm 或 vlm</text>
+  <text x="738" y="511" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">  工具角色 → 必须是 tool</text>
+  <text x="738" y="532" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">  图像 / 音乐 / 对齐 / TTS 角色 → 对应 kind</text>
+  <text x="738" y="553" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">• slot 由 kind 推导，models.yaml 不声明 slot</text>
+  <text x="738" y="574" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">• 自定义 tool 模型只能落到 cpu_tool</text>
+  <text x="738" y="595" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">• 路径相对于仓库根目录；缺失报可读错误</text>
+  <rect x="36" y="650" width="1088" height="44" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.4"/>
+  <text x="54" y="678" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">配置文件：local_data/config/models.yaml（运行时）· 模板嵌在 subsystem/assets_embed/assets/config/；首次启动写出，缺键补齐。</text>
 </svg>

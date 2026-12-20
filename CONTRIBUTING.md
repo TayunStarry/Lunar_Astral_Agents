@@ -98,7 +98,7 @@ import (
 
 | 规则 | 说明 |
 |------|------|
-| 技术栈 | HTML5 + CSS3 + Vanilla JS (ES6+)，**禁止使用 Python** |
+| 技术栈 | HTML5 + CSS3 + Vanilla JS (ES6+)；产品目录禁止 Python，Python 仅限 `environment/training/` |
 | 模块 | ES Modules (`type="module"`) |
 | 依赖管控 | 仅限引用 `local_data/package/` 下的正式包（经 `/file/read/package/` 加载），**按需引用**标准依赖清单中的库，禁止从 CDN 引入外部资源；清单见 [07 外部工具与扩展包 §扩展包](local_data/references/dev/07-外部工具与扩展包.md#扩展包) |
 | 设计风格 | 玻璃拟态 (Glassmorphism)，CSS 变量驱动主题 |

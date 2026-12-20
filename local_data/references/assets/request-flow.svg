@@ -1,114 +1,108 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="860" viewBox="0 0 1200 860" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-label="一条消息的完整旅程">
+  <title>一条消息的完整旅程</title>
+  <desc>从消息进入、批次收敛、记忆索引、上下文组装、推理与工具接力，到输出和异步后台的八步流程。</desc>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
-    </marker>
-    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#3b5b7a"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1200" height="860" fill="#ffffff"/>
-  <text x="40" y="44" font-size="23" font-weight="700" fill="#1f2933">一条消息的完整旅程</text>
-  <text x="40" y="70" font-size="12" fill="#6b7280">从输入到出声：批次收敛、记忆索引、工具接力、流式输出、异步写库</text>
-
-  <!-- 阶段编号列 -->
-  <g font-size="12" fill="#8a6d3b" font-weight="700">
-    <text x="52" y="118">01</text><text x="52" y="200">02</text><text x="52" y="282">03</text>
-    <text x="52" y="364">04</text><text x="52" y="470">05</text><text x="52" y="576">06</text>
-    <text x="52" y="682">07</text><text x="52" y="790">08</text>
-  </g>
-
-  <!-- 01 接入 -->
-  <rect x="86" y="94" width="520" height="72" rx="9" fill="#f7f5f0" stroke="#cfc8b8"/>
-  <text x="104" y="120" font-size="14" font-weight="700" fill="#1f2933">消息进入</text>
-  <text x="104" y="142" font-size="12" fill="#4b5563">前端群聊 / 手机 / QQ 桥接 → /ws 或 /chat → 统一 PostMessage</text>
-  <text x="104" y="160" font-size="11" fill="#6b7280">图片与文件先登记为句柄，消息体只带引用</text>
-  <line x1="346" y1="166" x2="346" y2="188" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 02 批次 -->
-  <rect x="86" y="188" width="520" height="72" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="104" y="214" font-size="14" font-weight="700" fill="#1f2933">批次收敛（人格回合）</text>
-  <text x="104" y="236" font-size="12" fill="#4b5563">一段时间内的多条消息合成一批，只交给一个月华或琉璃回合</text>
-  <text x="104" y="254" font-size="11" fill="#6b7280">回合串行：上一回合结束才会开启下一回合</text>
-  <line x1="346" y1="260" x2="346" y2="282" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 03 记忆 -->
-  <rect x="86" y="282" width="520" height="72" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="104" y="308" font-size="14" font-weight="700" fill="#1f2933">对话者记忆索引</text>
-  <text x="104" y="330" font-size="12" fill="#4b5563">运行时只给条数 / 最近发言时间 / 态度（仅真实用户），正文按需检索</text>
-  <text x="104" y="348" font-size="11" fill="#6b7280">不做被动召回，不自动注入记忆正文</text>
-  <line x1="346" y1="354" x2="346" y2="376" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 04 组装 -->
-  <rect x="86" y="376" width="520" height="80" rx="9" fill="#ffffff" stroke="#cfc8b8"/>
-  <text x="104" y="402" font-size="14" font-weight="700" fill="#1f2933">上下文组装（chain/persona/model.go）</text>
-  <text x="104" y="424" font-size="12" fill="#4b5563">系统提示词 → 持久历史 → 运行时消息 → 本轮批次（图/文件用句柄）</text>
-  <text x="104" y="444" font-size="11" fill="#6b7280">同一人格的系统提示词与工具 Schema 保持稳定，便于 KV 快照复用</text>
-  <line x1="346" y1="456" x2="346" y2="478" stroke="#3b5b7a" stroke-width="1.5" marker-end="url(#b)"/>
-
-  <!-- 05 推理 + 工具 -->
-  <rect x="86" y="478" width="520" height="184" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="104" y="504" font-size="14" font-weight="700" fill="#1f2933">推理与工具接力</text>
-  <text x="104" y="526" font-size="12" fill="#4b5563">protocol/agentbase → 原生引擎（cache_key = 人格标识）</text>
-  <g font-size="11">
-    <rect x="104" y="538" width="220" height="44" rx="6" fill="#fff" stroke="#b7c6d6"/>
-    <text x="116" y="556" fill="#1f2933" font-weight="700">流式输出</text>
-    <text x="116" y="573" fill="#6b7280">token / 思考 / 进度 回调</text>
-    <rect x="340" y="538" width="248" height="44" rx="6" fill="#fff" stroke="#b7c6d6"/>
-    <text x="352" y="556" fill="#1f2933" font-weight="700">工具调用</text>
-    <text x="352" y="573" fill="#6b7280">type / instruction / handle / details</text>
-    <rect x="104" y="592" width="220" height="44" rx="6" fill="#fff" stroke="#b7c6d6"/>
-    <text x="116" y="610" fill="#1f2933" font-weight="700">子智能体执行</text>
-    <text x="116" y="627" fill="#6b7280">各自持有一份 KV 快照</text>
-    <rect x="340" y="592" width="248" height="44" rx="6" fill="#fff" stroke="#b7c6d6"/>
-    <text x="352" y="610" fill="#1f2933" font-weight="700">结果回填</text>
-    <text x="352" y="627" fill="#6b7280">result / handle / error → 续算</text>
-    <rect x="104" y="646" width="484" height="2" fill="#b7c6d6"/>
-    <text x="104" y="662" fill="#6b7280" font-size="11">循环直到模型不再请求工具，或达到轮次上限</text>
-  </g>
-  <line x1="346" y1="662" x2="346" y2="684" stroke="#8a6d3b" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 06 输出 -->
-  <rect x="86" y="684" width="520" height="76" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="104" y="710" font-size="14" font-weight="700" fill="#1f2933">统一输出出口</text>
-  <text x="104" y="732" font-size="12" fill="#4b5563">正文分句 → 语音合成（可并行）→ 名字前缀 → WebSocket 结构化广播</text>
-  <text x="104" y="750" font-size="11" fill="#6b7280">图片 / 音频 / 视频先登记句柄，再随消息下发引用</text>
-
-  <!-- 右侧：异步支路 -->
-  <rect x="660" y="94" width="500" height="300" rx="10" fill="#fbfaf7" stroke="#e0d5bf"/>
-  <text x="680" y="122" font-size="14" font-weight="700" fill="#8a6d3b">同时发生的三件异步事</text>
-  <g font-size="12">
-    <rect x="680" y="138" width="460" height="62" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="696" y="160" font-weight="700" fill="#1f2933">记忆入库</text>
-    <text x="696" y="180" fill="#4b5563">每条消息落分区、抽向量；图片登记为表情包候选</text>
-    <rect x="680" y="212" width="460" height="62" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="696" y="234" font-weight="700" fill="#1f2933">实况上报</text>
-    <text x="696" y="254" fill="#4b5563">文本推理逐段进入「运行实况」，供控制台与导出查看</text>
-    <rect x="680" y="286" width="460" height="92" rx="7" fill="#fff" stroke="#e0d5bf"/>
-    <text x="696" y="308" font-weight="700" fill="#1f2933">后台任务</text>
-    <text x="696" y="328" fill="#4b5563">绘画 / 音乐 / 演绎 / 观影：受理后立即回执，</text>
-    <text x="696" y="348" fill="#4b5563">进度经任务通道推送，完成后以句柄回填</text>
-    <text x="696" y="368" fill="#6b7280">人格回合不阻塞等待长任务</text>
-  </g>
-
-  <!-- 右侧：失败 -->
-  <rect x="660" y="414" width="500" height="172" rx="10" fill="#fdf4f2" stroke="#c98b7a"/>
-  <text x="680" y="442" font-size="14" font-weight="700" fill="#9a4b36">失败怎么处理</text>
-  <g font-size="12" fill="#4b5563">
-    <text x="680" y="466">· 工具失败：错误文本回填给模型，由人格决定换路或说明</text>
-    <text x="680" y="490">· 模型请求失败：返回错误给调用方，链不静默吞掉</text>
-    <text x="680" y="514">· 输出重复：循环检测中断本次生成并重试一次</text>
-    <text x="680" y="538">· 引擎忙：按槽位等待，不并发抢显存</text>
-    <text x="680" y="562">· 句子合成失败：正文照常下发，语音缺省</text>
-  </g>
-
-  <!-- 右侧：延迟 -->
-  <rect x="660" y="606" width="500" height="154" rx="10" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="680" y="634" font-size="14" font-weight="700" fill="#2f6f73">感知延迟的构成</text>
-  <g font-size="12" fill="#4b5563">
-    <text x="680" y="658">首 token ≈ prefill（快照命中后只剩新消息部分）</text>
-    <text x="680" y="682">+ 首句生成 + 首句 TTS 合成</text>
-    <text x="680" y="706">长任务不占回合：先回执，再在后台推进</text>
-    <text x="680" y="730" fill="#6b7280">回合内不做无谓等待，是「快交接」的核心</text>
-  </g>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1200" height="720" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">一条消息的完整旅程</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">12 篇文章的主线图：消息从接入到人格回复、工具接力、记忆入库与遥测的八步</text>
+  <rect x="986.8" y="24" width="177.20000000000002" height="28" rx="14.0" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="1075.3999999999999" y="41.78" font-size="10.5" font-weight="600" fill="#9A6A1F" text-anchor="middle">Lunar Harness · Flash</text>
+  <rect x="36" y="96" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="36" y="96" width="264" height="5" rx="2.5" fill="#2C5C96" stroke="#2C5C96" stroke-width="0"/>
+  <text x="52" y="130" font-size="12" font-weight="700" fill="#2C5C96" text-anchor="start" class="mono">01</text>
+  <text x="82" y="130" font-size="13" font-weight="700" fill="#142132" text-anchor="start">消息进入</text>
+  <text x="52" y="160" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">前端 / 手机 / QQ → /ws 或 /chat</text>
+  <text x="52" y="181" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">PostMessage 统一入口</text>
+  <text x="52" y="202" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">图片、文件、语音先登记句柄；语音先转写</text>
+  <text x="52" y="223" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">消息体只带 @ 引用，不搬正文</text>
+  <line x1="302" y1="184" x2="322" y2="184" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="324" y="96" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="324" y="96" width="264" height="5" rx="2.5" fill="#1F6F78" stroke="#1F6F78" stroke-width="0"/>
+  <text x="340" y="130" font-size="12" font-weight="700" fill="#1F6F78" text-anchor="start" class="mono">02</text>
+  <text x="370" y="130" font-size="13" font-weight="700" fill="#142132" text-anchor="start">批次收敛</text>
+  <text x="340" y="160" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">短时间内的多条消息合成一批</text>
+  <text x="340" y="181" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">附发言人、时间、附件句柄、来源渠道</text>
+  <text x="340" y="202" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">一批只交一个月华或琉璃回合</text>
+  <text x="340" y="223" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">回合之间串行，避免争抢上下文</text>
+  <line x1="590" y1="184" x2="610" y2="184" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="612" y="96" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="612" y="96" width="264" height="5" rx="2.5" fill="#624589" stroke="#624589" stroke-width="0"/>
+  <text x="628" y="130" font-size="12" font-weight="700" fill="#624589" text-anchor="start" class="mono">03</text>
+  <text x="658" y="130" font-size="13" font-weight="700" fill="#142132" text-anchor="start">对话者记忆索引</text>
+  <text x="628" y="160" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">不把旧对话无条件塞进上下文</text>
+  <text x="628" y="181" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">运行时只给：对话条数 / 最近时间 / 态度</text>
+  <text x="628" y="202" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">具体回忆由人格调 fetch_resources memory</text>
+  <text x="628" y="223" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">索引与正文分离，随时按需检索</text>
+  <line x1="878" y1="184" x2="898" y2="184" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="900" y="96" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="900" y="96" width="264" height="5" rx="2.5" fill="#9A6A1F" stroke="#9A6A1F" stroke-width="0"/>
+  <text x="916" y="130" font-size="12" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">04</text>
+  <text x="946" y="130" font-size="13" font-weight="700" fill="#142132" text-anchor="start">上下文组装</text>
+  <text x="916" y="160" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">按「稳定 → 易变」分组组装模型消息</text>
+  <text x="916" y="181" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">系统提示词 → 持久历史 → 运行时消息</text>
+  <text x="916" y="202" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">→ 当前批次与工具回执</text>
+  <text x="916" y="223" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">稳定前缀命中 KV 快照，省去重复 prefill</text>
+  <rect x="36" y="300" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="36" y="300" width="264" height="5" rx="2.5" fill="#236B4E" stroke="#236B4E" stroke-width="0"/>
+  <text x="52" y="334" font-size="12" font-weight="700" fill="#236B4E" text-anchor="start" class="mono">05</text>
+  <text x="82" y="334" font-size="13" font-weight="700" fill="#142132" text-anchor="start">推理与工具接力</text>
+  <text x="52" y="364" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">protocol/agentbase 统一发模型请求</text>
+  <text x="52" y="385" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">cache_key = AgentID，按需挂工具循环</text>
+  <text x="52" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">四输入：type / instruction / handle / details</text>
+  <text x="52" y="427" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">输出：result / handle / error</text>
+  <text x="52" y="448" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">子智能体中间过程不进入人格上下文</text>
+  <line x1="302" y1="388" x2="322" y2="388" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="324" y="300" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="324" y="300" width="264" height="5" rx="2.5" fill="#9A6A1F" stroke="#9A6A1F" stroke-width="0"/>
+  <text x="340" y="334" font-size="12" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">06</text>
+  <text x="370" y="334" font-size="13" font-weight="700" fill="#142132" text-anchor="start">先验工具 PR08v2</text>
+  <text x="340" y="364" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">宿主规则先判定搜索 / 天气；模型不参与</text>
+  <text x="340" y="385" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">type 显式：asr / embed / abstract / spleeter / reverse</text>
+  <text x="340" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">type=auto：正则 → route 模块 → 错误 JSON</text>
+  <text x="340" y="427" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">embed（文本 / 图片）显式直达，不走路由</text>
+  <line x1="590" y1="388" x2="610" y2="388" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="612" y="300" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="612" y="300" width="264" height="5" rx="2.5" fill="#2C5C96" stroke="#2C5C96" stroke-width="0"/>
+  <text x="628" y="334" font-size="12" font-weight="700" fill="#2C5C96" text-anchor="start" class="mono">07</text>
+  <text x="658" y="334" font-size="13" font-weight="700" fill="#142132" text-anchor="start">统一输出出口</text>
+  <text x="628" y="364" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">回复文本 + 分句流式 TTS</text>
+  <text x="628" y="385" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">WebSocket 推前端；产物先登记句柄</text>
+  <text x="628" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">图片 @I / 音频 @A / 视频 @V / 文档 @D</text>
+  <text x="628" y="427" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">工具调用与思考可进实况（Astral Deck）</text>
+  <line x1="878" y1="388" x2="898" y2="388" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="900" y="300" width="264" height="176" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.3"/>
+  <rect x="900" y="300" width="264" height="5" rx="2.5" fill="#9A4B36" stroke="#9A4B36" stroke-width="0"/>
+  <text x="916" y="334" font-size="12" font-weight="700" fill="#9A4B36" text-anchor="start" class="mono">08</text>
+  <text x="946" y="334" font-size="13" font-weight="700" fill="#142132" text-anchor="start">异步与后台</text>
+  <text x="916" y="364" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">记忆写入：embed（文本 / 图片）向量化</text>
+  <text x="916" y="385" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">日记 / 愿望 / 生活事件按 Tick 推进</text>
+  <text x="916" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">遥测、日志与资源回收在后台完成</text>
+  <text x="916" y="427" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">长任务异步回填，不阻塞当前回合</text>
+  <path d="M 1128 278 C 1140 278 1140 294 1128 294" fill="none" stroke="#7A8CA0" stroke-width="1.3"/>
+  <line x1="1128" y1="290" x2="1128" y2="298" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="36" y="506" width="368" height="150" rx="10" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="50" y="532" font-size="12" font-weight="700" fill="#1F6F78" text-anchor="start">延迟构成</text>
+  <text x="50" y="554" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">前端 → WS / HTTP → 批次汇聚（200ms 节拍）</text>
+  <text x="50" y="573" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">→ 上下文组装 → 主推理 prefill + decode</text>
+  <text x="50" y="592" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">→ 工具接力（按需）→ 输出与 TTS</text>
+  <text x="50" y="611" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">KV 快照命中时跳过重复 prefill</text>
+  <rect x="420" y="506" width="368" height="150" rx="10" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="434" y="532" font-size="12" font-weight="700" fill="#9A4B36" text-anchor="start">失败与边界</text>
+  <text x="434" y="554" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">工具失败返回 error，不静默吞掉</text>
+  <text x="434" y="573" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">子智能体失败向上返回；中间消息隔离</text>
+  <text x="434" y="592" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">引擎直驱 /agent/chat/completions 不走 Tick</text>
+  <text x="434" y="611" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">也不产生工具循环，直接进引擎</text>
+  <rect x="804" y="506" width="368" height="150" rx="10" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="818" y="532" font-size="12" font-weight="700" fill="#624589" text-anchor="start">架构红线</text>
+  <text x="818" y="554" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">只有 protocol/agentbase 发起模型推理</text>
+  <text x="818" y="573" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">chain / engine / server / executors 不拼模型请求</text>
+  <text x="818" y="592" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">资源句柄唯一权威在 engine/resource</text>
+  <text x="818" y="611" font-size="9.4" font-weight="500" fill="#5F6E82" text-anchor="start">新增能力先注册工具 / 智能体与目录</text>
+  <text x="36" y="690" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">单链 + 单引擎 + 单进程：并发收敛到回合内，上下文与显存始终只有少量活跃使用者。</text>
 </svg>

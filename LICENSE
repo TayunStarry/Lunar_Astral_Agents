@@ -104,7 +104,7 @@ The Project includes or depends upon the following third-party components, each 
 | highlight.js | BSD 3-Clause | `subsystem/assets_embed/assets/highlight/` |
 | Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/assets_embed/assets/fontAwesome/` |
 | KaTeX | MIT | `subsystem/assets_embed/assets/katex/` |
-| 7-Zip | GNU LGPL 2.1+ | `local_data/package/archive/` |
+| 7-Zip | GNU LGPL 2.1+ | `local_data/engine/7zip/` |
 | marked.js | MIT | `subsystem/assets_embed/assets/frontend/marked.min.js` |
 | Mermaid.js | MIT | `subsystem/assets_embed/assets/frontend/mermaid.min.js` |
 | Apache ECharts | Apache 2.0 | `subsystem/assets_embed/assets/frontend/echarts.min.js` |
@@ -224,7 +224,7 @@ The Project includes or depends upon the following third-party components, each 
 | highlight.js | BSD 3-Clause | `subsystem/assets_embed/assets/highlight/` |
 | Font Awesome Free | CC BY 4.0 / SIL OFL 1.1 / MIT | `subsystem/assets_embed/assets/fontAwesome/` |
 | KaTeX | MIT | `subsystem/assets_embed/assets/katex/` |
-| 7-Zip | GNU LGPL 2.1+ | `local_data/package/archive/` |
+| 7-Zip | GNU LGPL 2.1+ | `local_data/engine/7zip/` |
 | marked.js | MIT | `subsystem/assets_embed/assets/frontend/marked.min.js` |
 | Mermaid.js | MIT | `subsystem/assets_embed/assets/frontend/mermaid.min.js` |
 | Apache ECharts | Apache 2.0 | `subsystem/assets_embed/assets/frontend/echarts.min.js` |

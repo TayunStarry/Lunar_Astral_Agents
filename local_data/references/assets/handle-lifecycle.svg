@@ -1,120 +1,96 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="720" viewBox="0 0 1160 720" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="730" viewBox="0 0 1160 730" role="img" aria-label="资源句柄生命周期">
+  <title>资源句柄生命周期</title>
+  <desc>文件、图片、音频、视频、动图、网页统一编址为句柄，包含文法、索引、内容仓库与回收。</desc>
   <defs>
-    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2f6f73"/>
-    </marker>
-    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8a6d3b"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1160" height="720" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">资源句柄的生命周期</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">文件、图片、音频、视频、动图、网页统一编址；一条 URL 只属于一个句柄</text>
-
-  <!-- 入库 -->
-  <rect x="36" y="94" width="220" height="96" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="54" y="120" font-size="14" font-weight="700" fill="#2f6f73">进入</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="142">前端上传 / 工具产出</text>
-    <text x="54" y="160">QQ 渠道 / 网页链接</text>
-    <text x="54" y="178">启动扫描 / 工作区收录</text>
-  </g>
-  <line x1="256" y1="142" x2="292" y2="142" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 分类 -->
-  <rect x="292" y="94" width="220" height="96" rx="9" fill="#ffffff" stroke="#9fc3c4"/>
-  <text x="310" y="120" font-size="14" font-weight="700" fill="#1f2933">分类与归位</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="310" y="142">显式类型 / MIME</text>
-    <text x="310" y="160">文件头魔数 / 扩展名</text>
-    <text x="310" y="178">documents · multimedia · unknown</text>
-  </g>
-  <line x1="512" y1="142" x2="548" y2="142" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
-
-  <!-- 去重 -->
-  <rect x="548" y="86" width="250" height="112" rx="9" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="566" y="112" font-size="14" font-weight="700" fill="#8a6d3b">判重</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="566" y="134">键 = 内容哈希 + 扩展名</text>
-    <text x="566" y="152">文件名不参与判定</text>
-    <text x="566" y="170">同内容收敛到既有实体</text>
-    <text x="566" y="188" fill="#6b7280">不同文件名 → 同一个句柄</text>
-  </g>
-
-  <!-- 分支 -->
-  <line x1="798" y1="120" x2="840" y2="102" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="840" y="78" width="284" height="52" rx="8" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="856" y="100" font-size="13" font-weight="700" fill="#2f6f73">已存在 → 复用句柄</text>
-  <text x="856" y="118" font-size="11" fill="#6b7280">刷新使用时间与保留等级</text>
-
-  <line x1="798" y1="158" x2="840" y2="176" stroke="#2f6f73" stroke-width="1.5" marker-end="url(#a)"/>
-  <rect x="840" y="152" width="284" height="52" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="856" y="174" font-size="13" font-weight="700" fill="#8a6d3b">新实体 → 分配序号</text>
-  <text x="856" y="192" font-size="11" fill="#6b7280">@D.001 / @I.001 … 序号永不复用</text>
-
-  <!-- 句柄表 -->
-  <rect x="840" y="228" width="284" height="96" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="858" y="254" font-size="13" font-weight="700" fill="#1f2933">统一句柄库 handles.db</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="858" y="276">url_master：URL / 解析文本 / 元数据</text>
-    <text x="858" y="294">六张映射表：D / I / A / V / G / U</text>
-    <text x="858" y="312">doc_sections：章节结构</text>
-  </g>
-
-  <!-- 使用 -->
-  <rect x="36" y="232" width="476" height="152" rx="9" fill="#eef2f7" stroke="#3b5b7a"/>
-  <text x="54" y="258" font-size="14" font-weight="700" fill="#3b5b7a">使用：只传引用，不传正文</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="282">模型看到「@D.012 一份文档」，需要时再取：</text>
-    <text x="54" y="304">fetch_resources · handle → 取正文 / 章节 / 摘要</text>
-    <text x="54" y="326">fetch_resources · path → 按文件名解析并登记</text>
-    <text x="54" y="348">fetch_resources · list → 列出句柄与文件夹</text>
-    <text x="54" y="370" fill="#6b7280">单次取回上限 256KiB；长文按章节给</text>
-  </g>
-
-  <!-- 解析 -->
-  <rect x="548" y="232" width="250" height="152" rx="9" fill="#f4eef7" stroke="#9b7fb8"/>
-  <text x="566" y="258" font-size="14" font-weight="700" fill="#6b4c8a">解析缓存</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="566" y="282">none → 未解析</text>
-    <text x="566" y="302">ready → 有解析文本</text>
-    <text x="566" y="322">failed → 保留失败标记</text>
-    <text x="566" y="344">网页 7 天 · B 站 30 天</text>
-    <text x="566" y="364">本地资源不设 TTL</text>
-  </g>
-
-  <!-- 锚点 -->
-  <rect x="36" y="410" width="476" height="96" rx="9" fill="#fbfaf7" stroke="#cfc8b8"/>
-  <text x="54" y="436" font-size="14" font-weight="700" fill="#6b5b3e">锚点：引用一段而不是整篇</text>
-  <g font-size="12" fill="#4b5563">
-    <text x="54" y="460">@D.003|§4 → 第 4 个章节</text>
-    <text x="54" y="482">@D.003|L120-180 → 第 120–180 行</text>
-  </g>
-
-  <!-- GC -->
-  <rect x="548" y="410" width="576" height="200" rx="9" fill="#fdf4f2" stroke="#c98b7a"/>
-  <text x="566" y="436" font-size="14" font-weight="700" fill="#9a4b36">回收：按保留等级与调用积分</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="566" y="460">· normal（用户主动提供）：永久保留</text>
-    <text x="566" y="480">· soft（引擎产出）：可回收，回收后降级为描述</text>
-    <text x="566" y="500">· ephemeral（临时参考）：最优先回收</text>
-    <text x="566" y="524">· 积分区间 -20..20：本轮用过 +1，没用 -1，触底删除实体</text>
-    <text x="566" y="546">· 每 12 小时结算一次，不再依赖重启</text>
-    <text x="566" y="568" fill="#6b7280">媒体目录只清「根目录媒体」；documents / unknown 中的文件按句柄状态处理</text>
-    <text x="566" y="590" fill="#6b7280">孤儿句柄进入空闲池，新资源优先复用序号，不制造空洞</text>
-  </g>
-
-  <!-- 失效 -->
-  <rect x="36" y="530" width="476" height="80" rx="9" fill="#ffffff" stroke="#d9cdb4"/>
-  <text x="54" y="556" font-size="13" font-weight="700" fill="#1f2933">失效语义</text>
-  <g font-size="11" fill="#4b5563">
-    <text x="54" y="578">句柄无效,文件不存在 → 语法错 / 查无此号</text>
-    <text x="54" y="596">文件损毁或丢失,请更换句柄 → 实体没了</text>
-  </g>
-
-  <!-- 取回路径 -->
-  <rect x="36" y="636" width="1088" height="56" rx="9" fill="#eef4f4" stroke="#2f6f73"/>
-  <text x="54" y="660" font-size="13" font-weight="700" fill="#2f6f73">取回路径</text>
-  <text x="140" y="660" font-size="12" fill="#4b5563">本地实体 → /file/read/&lt;相对路径&gt;（内容仓库内自动续期）　|　纯链接 → @U 句柄，解析文本按 TTL 缓存　|　不可读二进制 → base64 返回</text>
-  <text x="54" y="680" font-size="11" fill="#6b7280">前端、智能体、后台任务看到的是同一个地址；句柄是唯一稳定的名字。</text>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1160" height="730" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">资源句柄 · 统一编址，模型只搬引用</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">文件 / 图片 / 音频 / 视频 / 动图 / 网页统一 @&lt;类型码&gt;.&lt;序号&gt;[|&lt;锚点&gt;]；正文按需取回</text>
+  <rect x="990.0" y="24" width="134.0" height="28" rx="14.0" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
+  <text x="1057.0" y="41.78" font-size="10.5" font-weight="600" fill="#2C5C96" text-anchor="middle">engine/resource</text>
+  <rect x="36" y="96" width="164" height="158" rx="9" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.2"/>
+  <text x="48" y="124" font-size="11.2" font-weight="700" fill="#2C5C96" text-anchor="start">01 进入</text>
+  <text x="48" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">上传 / 发送 / 生成 / 网页</text>
+  <text x="48" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">音频先转写，原字节保留</text>
+  <text x="48" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">网页绑定 URL 与解析文本</text>
+  <line x1="201" y1="175" x2="215" y2="175" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="217" y="96" width="164" height="158" rx="9" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.2"/>
+  <text x="229" y="124" font-size="11.2" font-weight="700" fill="#1F6F78" text-anchor="start">02 归类</text>
+  <text x="229" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">内容哈希判重</text>
+  <text x="229" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">documents/ · multimedia/</text>
+  <text x="229" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">unknown/ 三棵内容树</text>
+  <line x1="382" y1="175" x2="396" y2="175" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="398" y="96" width="164" height="158" rx="9" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.2"/>
+  <text x="410" y="124" font-size="11.2" font-weight="700" fill="#9A6A1F" text-anchor="start">03 分配句柄</text>
+  <text x="410" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">@D @I @V @A @G @U</text>
+  <text x="410" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">序号最小三位，超出自然变宽</text>
+  <text x="410" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">永不复用；优先填孤儿池</text>
+  <line x1="563" y1="175" x2="577" y2="175" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="579" y="96" width="164" height="158" rx="9" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.2"/>
+  <text x="591" y="124" font-size="11.2" font-weight="700" fill="#624589" text-anchor="start">04 索引</text>
+  <text x="591" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">handles.db 统一句柄库</text>
+  <text x="591" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">url_master + 6 张映射表</text>
+  <text x="591" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">doc_sections 章节索引</text>
+  <line x1="744" y1="175" x2="758" y2="175" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="760" y="96" width="164" height="158" rx="9" fill="#ECF6F0" stroke="#A7CFB9" stroke-width="1.2"/>
+  <text x="772" y="124" font-size="11.2" font-weight="700" fill="#236B4E" text-anchor="start">05 使用</text>
+  <text x="772" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">模型只搬句柄，不搬正文</text>
+  <text x="772" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">锚点：@D.003|§4 / L120-180</text>
+  <text x="772" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">fetch_resources 按需取回</text>
+  <line x1="925" y1="175" x2="939" y2="175" stroke="#7A8CA0" stroke-width="1.3" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="941" y="96" width="164" height="158" rx="9" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.2"/>
+  <text x="953" y="124" font-size="11.2" font-weight="700" fill="#9A4B36" text-anchor="start">06 回收</text>
+  <text x="953" y="150" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">每 12h 结算 GC</text>
+  <text x="953" y="168" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">媒体积分 -20..20</text>
+  <text x="953" y="186" font-size="9.0" font-weight="500" fill="#5F6E82" text-anchor="start">孤儿句柄池复用；物理删除</text>
+  <rect x="36" y="274" width="470" height="236" rx="11" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="54" y="302" font-size="13.2" font-weight="700" fill="#9A6A1F" text-anchor="start">句柄文法</text>
+  <rect x="54" y="316" width="434" height="48" rx="8" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.1"/>
+  <text x="271" y="347" font-size="15" font-weight="700" fill="#142132" text-anchor="middle" class="mono">@&lt;类型码&gt;.&lt;序号&gt;[|&lt;锚点&gt;]</text>
+  <rect x="54" y="382" width="138" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="64" y="405" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@D</text>
+  <text x="84" y="405" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">文件 / 表格 / 归档 / 二进制</text>
+  <rect x="198" y="382" width="82" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="208" y="405" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@I</text>
+  <text x="228" y="405" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">静态图片</text>
+  <rect x="286" y="382" width="62" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="296" y="405" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@V</text>
+  <text x="316" y="405" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">视频</text>
+  <rect x="354" y="382" width="62" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="364" y="405" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@A</text>
+  <text x="384" y="405" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">音频</text>
+  <rect x="54" y="428" width="114" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="64" y="451" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@G</text>
+  <text x="84" y="451" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">动图（多帧）</text>
+  <rect x="174" y="428" width="172" height="36" rx="6" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.0"/>
+  <text x="184" y="451" font-size="10.5" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">@U</text>
+  <text x="204" y="451" font-size="8.6" font-weight="500" fill="#5F6E82" text-anchor="start">网页（URL + 解析文本）</text>
+  <text x="54" y="492" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">锚点让模型只读一段：章节、行号区间、视频毫秒区间。</text>
+  <rect x="522" y="274" width="602" height="236" rx="11" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
+  <text x="540" y="302" font-size="13.2" font-weight="700" fill="#624589" text-anchor="start">唯一权威实现 · handles.db</text>
+  <text x="540" y="328" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start">url_master       URL 主表：URL ⇄ 解析文本唯一绑定，兼作检索缓存</text>
+  <text x="540" y="348" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start">handle_file / _image / _audio / _video / _animated / _web</text>
+  <text x="540" y="368" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start">doc_sections     文档章节：层级、标题、起止行、字符数</text>
+  <text x="540" y="388" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start">gc_orphan_handle 孤儿句柄池（实体丢失但句柄可复用）</text>
+  <text x="540" y="408" font-size="9.3" font-weight="500" fill="#142132" text-anchor="start">gc_media_score   媒体回收积分：-20..20，本轮是否调用</text>
+  <text x="540" y="446" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">三条数据库约束：① url_master.url 唯一；② bound_handle 偏唯一索引（一 URL 最多一句柄）；</text>
+  <text x="540" y="464" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">③ 各句柄表 handle 与 url 各自唯一。序号按各类型 MAX(seq) 重建。</text>
+  <rect x="36" y="532" width="560" height="138" rx="11" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.2"/>
+  <text x="54" y="560" font-size="13" font-weight="700" fill="#1F6F78" text-anchor="start">三棵内容树</text>
+  <text x="54" y="586" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">documents/   文本、源码、配置、表格、可解析文档</text>
+  <text x="54" y="606" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">multimedia/  图片 / 动图 / 视频 / 音频；作品目录也在这里</text>
+  <text x="54" y="626" font-size="9.5" font-weight="500" fill="#142132" text-anchor="start" class="mono">unknown/     不可读二进制（zip、exe、dll、gguf、onnx…）</text>
+  <text x="54" y="652" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">例外：multimedia/memory/ 由记忆库管理，不登记句柄、不参与哈希判重、启动跳过。</text>
+  <rect x="610" y="532" width="514" height="138" rx="11" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="628" y="560" font-size="13" font-weight="700" fill="#142132" text-anchor="start">缓存与 GC 边界</text>
+  <text x="628" y="586" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 派生缓存（缩略图 / 抽帧 / 视觉缓存）在 local_data/cache/</text>
+  <text x="628" y="605" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">  不进三棵树、不入句柄索引、不参与容量统计</text>
+  <text x="628" y="624" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 媒体回收按积分；每 12h 结算，不依赖重启</text>
+  <text x="628" y="643" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 删除是物理的：GC 触底或用户主动删除都删实体</text>
+  <text x="36" y="704" font-size="9.6" font-weight="500" fill="#8A97A8" text-anchor="start">所有智能体与前端只引用 engine/resource 导出的接口，不各自维护第二份判定。</text>
 </svg>

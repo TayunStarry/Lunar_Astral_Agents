@@ -1,65 +1,49 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="420" viewBox="0 0 1120 420" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="450" viewBox="0 0 1120 450" role="img" aria-label="一次画图请求的显存时间线">
+  <title>一次画图请求的显存时间线</title>
+  <desc>主推理模型与图像模型在单一 gpu_generate 槽位中的换出、卸载、等待归还与从 KV 快照续算。</desc>
   <defs>
-    <marker id="ar7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fa8bf"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1120" height="420" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">换入换出：画一张图前后发生了什么</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">同一块显卡只有一个生成槽，画图时聊天模型必须让位；画完再换回来</text>
-
-  <g font-size="11" fill="#1f2933">
-    <rect x="36" y="104" width="130" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="50" y="128" font-size="12" font-weight="700">你在聊天</text>
-    <text x="50" y="148" fill="#6b7280">主模型在位</text>
-
-    <path d="M 168 135 L 176 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="178" y="104" width="130" height="62" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="192" y="128" font-size="12" font-weight="700">请求画图</text>
-    <text x="192" y="148" fill="#6b7280">工具受理</text>
-
-    <path d="M 310 135 L 318 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="320" y="104" width="130" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="334" y="128" font-size="12" font-weight="700">换出主模型</text>
-    <text x="334" y="148" fill="#6b7280">释放显存</text>
-
-    <path d="M 452 135 L 460 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="462" y="104" width="130" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="476" y="128" font-size="12" font-weight="700">装载图像模型</text>
-    <text x="476" y="148" fill="#6b7280">上限 10GB</text>
-
-    <path d="M 594 135 L 602 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="604" y="104" width="130" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="618" y="128" font-size="12" font-weight="700">40 步 + 超分</text>
-    <text x="618" y="148" fill="#6b7280">逐帧去噪</text>
-
-    <path d="M 736 135 L 744 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="746" y="104" width="130" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="760" y="128" font-size="12" font-weight="700">卸载图像模型</text>
-    <text x="760" y="148" fill="#6b7280">登记句柄 @I</text>
-
-    <path d="M 878 135 L 886 135" stroke="#8fa8bf" stroke-width="1.4" fill="none" marker-end="url(#ar7)"/>
-    <rect x="888" y="104" width="196" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="902" y="128" font-size="12" font-weight="700">重载主模型 · 续聊</text>
-    <text x="902" y="148" fill="#6b7280">从 KV 快照接着算</text>
-  </g>
-
-  <!-- 显存占用条 -->
-  <text x="36" y="206" font-size="11" font-weight="700" fill="#6b7280">显卡里此刻是谁</text>
-  <rect x="36" y="216" width="130" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="50" y="238" font-size="11">主模型</text>
-  <rect x="178" y="216" width="272" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
-  <text x="192" y="238" font-size="11">空档：卸载 → 装载（这段就是等待）</text>
-  <rect x="462" y="216" width="272" height="34" rx="6" fill="#eef4f4" stroke="#8fb8b9"/>
-  <text x="476" y="238" font-size="11">图像模型独占</text>
-  <rect x="746" y="216" width="130" height="34" rx="6" fill="#f4eef7" stroke="#b39ac9"/>
-  <text x="760" y="238" font-size="11">空档</text>
-  <rect x="888" y="216" width="196" height="34" rx="6" fill="#fdf8ec" stroke="#c9a96a"/>
-  <text x="902" y="238" font-size="11">主模型回来了</text>
-
-  <rect x="36" y="276" width="1048" height="106" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
-  <text x="54" y="302" font-size="13" font-weight="700" fill="#1f2933">为什么会卡，以及卡多久</text>
-  <text x="54" y="326" font-size="11" fill="#1f2933">卡的是两次"空档"：卸载旧模型、装载新模型。12GB 卡上通常是几秒，模型越大越久；这是设计代价，不是故障。</text>
-  <text x="54" y="348" font-size="11" fill="#1f2933">重载后不用把系统提示词重算一遍：KV 快照按「模型指纹 + 智能体标识」存着，接着上次的位置继续。</text>
-  <text x="54" y="370" font-size="11" fill="#6b7280">想少等：减少「画一张、聊两句」的来回；或把图像模型的 max_gib 调小，让它更快装完。</text>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1120" height="450" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">一次画图请求的显存时间线</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">单槽互斥：主推理让位给图像模型，画完再让位回来；KV 快照不随模型卸载丢失</text>
+  <rect x="971.6" y="24" width="112.4" height="28" rx="14.0" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.1"/>
+  <text x="1027.8" y="41.78" font-size="10.5" font-weight="600" fill="#624589" text-anchor="middle">gpu_generate</text>
+  <rect x="36" y="110" width="160" height="180" rx="10" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="50" y="140" font-size="12.4" font-weight="700" fill="#9A6A1F" text-anchor="start">① 正在对话</text>
+  <text x="50" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">qwen-4 在位</text>
+  <text x="50" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">KV 快照持续保存</text>
+  <line x1="198" y1="200" x2="210" y2="200" stroke="#7A8CA0" stroke-width="1.4" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="213" y="110" width="160" height="180" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
+  <text x="227" y="140" font-size="12.4" font-weight="700" fill="#624589" text-anchor="start">② 收到画图</text>
+  <text x="227" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">月华调用 paint</text>
+  <text x="227" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">Painter 提交提示词</text>
+  <line x1="375" y1="200" x2="387" y2="200" stroke="#7A8CA0" stroke-width="1.4" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="390" y="110" width="160" height="180" rx="10" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.3"/>
+  <text x="404" y="140" font-size="12.4" font-weight="700" fill="#2C5C96" text-anchor="start">③ 换出主推理</text>
+  <text x="404" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">等在位调用结束 → 卸载 qwen-4</text>
+  <text x="404" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">等显存归还</text>
+  <line x1="552" y1="200" x2="564" y2="200" stroke="#7A8CA0" stroke-width="1.4" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="567" y="110" width="160" height="180" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
+  <text x="581" y="140" font-size="12.4" font-weight="700" fill="#624589" text-anchor="start">④ 图像生成</text>
+  <text x="581" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">qwen-image-2.1：</text>
+  <text x="581" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">40 步 · CFG 1.0 · euler</text>
+  <line x1="729" y1="200" x2="741" y2="200" stroke="#7A8CA0" stroke-width="1.4" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="744" y="110" width="160" height="180" rx="10" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.3"/>
+  <text x="758" y="140" font-size="12.4" font-weight="700" fill="#2C5C96" text-anchor="start">⑤ 画完卸载</text>
+  <text x="758" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">生成结束登记 @I 句柄</text>
+  <text x="758" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">图像模型按策略卸载</text>
+  <line x1="906" y1="200" x2="918" y2="200" stroke="#7A8CA0" stroke-width="1.4" marker-end="url(#arr-7A8CA0)"/>
+  <rect x="921" y="110" width="160" height="180" rx="10" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
+  <text x="935" y="140" font-size="12.4" font-weight="700" fill="#9A6A1F" text-anchor="start">⑥ 继续说话</text>
+  <text x="935" y="172" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">重载 qwen-4</text>
+  <text x="935" y="189" font-size="9.6" font-weight="500" fill="#142132" text-anchor="start">从 KV 快照续算，不重复前文</text>
+  <rect x="36" y="324" width="1048" height="86" rx="11" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.4"/>
+  <text x="54" y="353" font-size="12.3" font-weight="700" fill="#142132" text-anchor="start">关键点</text>
+  <text x="54" y="376" font-size="10.1" font-weight="500" fill="#5F6E82" text-anchor="start">• 切换不丢上下文：卸载只释放显存，KV 条目留在全局仓库；重载后从已有前缀末尾继续生成。</text>
+  <text x="54" y="394" font-size="10.1" font-weight="500" fill="#5F6E82" text-anchor="start">• 显存归还保护：每 100ms 采样、最多等 30s；有 max_gib（图像 10 GiB）按预算，无预算按增长停滞判定。</text>
 </svg>

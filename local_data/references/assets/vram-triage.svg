@@ -1,61 +1,57 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="560" viewBox="0 0 1100 560" font-family="'Microsoft YaHei','Noto Sans CJK SC',sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-label="显存问题排查">
+  <title>显存问题排查</title>
+  <desc>显存不足、共享内存变慢、图像与音乐 OOM、语音中断的预检与处理。</desc>
   <defs>
-    <marker id="ar5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 0 L 10 5 L 0 10 z" fill="#7b8ea3"/>
-    </marker>
+    <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
-  <rect width="1100" height="560" fill="#ffffff"/>
-  <text x="36" y="42" font-size="22" font-weight="700" fill="#1f2933">显存问题排查顺序</text>
-  <text x="36" y="66" font-size="12" fill="#6b7280">先分清「装不下」还是「换得勤」：前者改模型与量化，后者改使用习惯</text>
-
-  <g font-size="12" fill="#1f2933">
-    <!-- 1 -->
-    <rect x="36" y="98" width="400" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="54" y="124" font-size="13" font-weight="700">启动就报显存不足 / 装载失败</text>
-    <text x="54" y="146" font-size="11" fill="#6b7280">主模型太大，或上下文开太长</text>
-    <path d="M 440 129 L 496 129" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
-    <rect x="502" y="98" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
-    <text x="520" y="124">降 ngl（上卡层数）→ 缩 ctx → KV 量化 q8_0 → 换 gemma-4</text>
-    <text x="520" y="146" font-size="11" fill="#6b7280">先动一个，跑通再动下一个；别一次改三项</text>
-
-    <!-- 2 -->
-    <rect x="36" y="170" width="400" height="62" rx="8" fill="#fdf8ec" stroke="#c9a96a"/>
-    <text x="54" y="196" font-size="13" font-weight="700">聊天慢、显存频繁换页</text>
-    <text x="54" y="218" font-size="11" fill="#6b7280">多个生成模型在抢同一个槽</text>
-    <path d="M 440 201 L 496 201" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
-    <rect x="502" y="170" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
-    <text x="520" y="196">确认只有一个生成任务在跑；降图像模型 max_gib；关闭常驻</text>
-    <text x="520" y="218" font-size="11" fill="#6b7280">控制台「运行实况」能看到当前是谁占着槽位</text>
-
-    <!-- 3 -->
-    <rect x="36" y="242" width="400" height="62" rx="8" fill="#eef2f7" stroke="#8fa8bf"/>
-    <text x="54" y="268" font-size="13" font-weight="700">画完图回来聊天卡</text>
-    <text x="54" y="290" font-size="11" fill="#6b7280">这是换入换出，不是故障</text>
-    <path d="M 440 273 L 496 273" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
-    <rect x="502" y="242" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
-    <text x="520" y="268">减少图文交替；换小一点的图像模型；耐心等一次装载</text>
-    <text x="520" y="290" font-size="11" fill="#6b7280">12GB 卡上首句多等 3~10 秒属正常</text>
-
-    <!-- 4 -->
-    <rect x="36" y="314" width="400" height="62" rx="8" fill="#f4eef7" stroke="#b39ac9"/>
-    <text x="54" y="340" font-size="13" font-weight="700">音乐生成报显存不足</text>
-    <text x="54" y="362" font-size="11" fill="#6b7280">时长与步数直接决定占用</text>
-    <path d="M 440 345 L 496 345" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
-    <rect x="502" y="314" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
-    <text x="520" y="340">keep_loaded: false → 缩短 duration → 降 steps</text>
-    <text x="520" y="362" font-size="11" fill="#6b7280">16GB 以上才建议开常驻</text>
-
-    <!-- 5 -->
-    <rect x="36" y="386" width="400" height="62" rx="8" fill="#eef4f4" stroke="#8fb8b9"/>
-    <text x="54" y="412" font-size="13" font-weight="700">语音断续 / 只有文字</text>
-    <text x="54" y="434" font-size="11" fill="#6b7280">TTS 是单载槽，且需要接收端</text>
-    <path d="M 440 417 L 496 417" stroke="#7b8ea3" stroke-width="1.6" fill="none" marker-end="url(#ar5)"/>
-    <rect x="502" y="386" width="562" height="62" rx="8" fill="#fff" stroke="#b7c6d6"/>
-    <text x="520" y="412">减小单句长度；等生成任务结束；确认聊天窗口 / 手机端在线</text>
-    <text x="520" y="434" font-size="11" fill="#6b7280">没有接收端时只发文字，这是设计行为</text>
-  </g>
-
-  <rect x="36" y="464" width="1028" height="62" rx="10" fill="#f7f9fb" stroke="#b7c6d6"/>
-  <text x="54" y="490" font-size="13" font-weight="700" fill="#1f2933">动手前先做三件事</text>
-  <text x="54" y="512" font-size="11" fill="#1f2933">① 确认只有一个生成任务在跑　② 看控制台实况里谁占着槽位　③ 一次只改一个参数，记下改前改后</text>
+  <style>
+    text { font-family: 'Microsoft YaHei','Noto Sans CJK SC','PingFang SC',sans-serif; }
+    .mono { font-family: 'Cascadia Mono','Consolas','SFMono-Regular',monospace; }
+  </style>
+  <rect width="1120" height="640" fill="#FFFFFF"/>
+  <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">显存问题排查 · 先看预检，再看现象</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">12GB 级家用卡上 4 个槽位协作；宁可让本次装载失败，也不把模型挤进共享内存拖慢整机</text>
+  <rect x="950.0" y="24" width="134.0" height="28" rx="14.0" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.1"/>
+  <text x="1017.0" y="41.78" font-size="10.5" font-weight="600" fill="#9A4B36" text-anchor="middle">troubleshooting</text>
+  <rect x="36" y="92" width="340" height="72" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="50" y="116" font-size="11.4" font-weight="700" fill="#1F6F78" text-anchor="start">① 看槽位</text>
+  <text x="50" y="138" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">Astral Deck 资源页 / 引擎观测：当前 gpu_generate、tts 装载情况</text>
+  <rect x="394" y="92" width="340" height="72" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="408" y="116" font-size="11.4" font-weight="700" fill="#1F6F78" text-anchor="start">② 看显存</text>
+  <text x="408" y="138" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">实时读空闲显存，不用启动时缓存值；留出系统与桌面余量</text>
+  <rect x="752" y="92" width="340" height="72" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.1"/>
+  <text x="766" y="116" font-size="11.4" font-weight="700" fill="#1F6F78" text-anchor="start">③ 看进程</text>
+  <text x="766" y="138" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">关闭占卡游戏 / 浏览器硬件加速 / 其他推理程序</text>
+  <rect x="36" y="182" width="1048" height="72" rx="9" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <rect x="36" y="182" width="5" height="72" rx="2.5" fill="#9A4B36" stroke="#9A4B36" stroke-width="0"/>
+  <text x="54" y="207" font-size="11.6" font-weight="700" fill="#9A4B36" text-anchor="start">开机 / 第一次对话失败</text>
+  <text x="54" y="230" font-size="9.5" font-weight="500" fill="#5F6E82" text-anchor="start">显存被占或模型放不下</text>
+  <text x="358" y="207" font-size="9.6" font-weight="700" fill="#8A97A8" text-anchor="start">处理</text>
+  <text x="358" y="230" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">换 Q4 / 更小 ctx / 备用 VLM（gemma-4 · qwen-3.6 · ternary-bonsai-2.5）；确认 models.yaml 路径</text>
+  <rect x="36" y="262" width="1048" height="72" rx="9" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <rect x="36" y="262" width="5" height="72" rx="2.5" fill="#9A6A1F" stroke="#9A6A1F" stroke-width="0"/>
+  <text x="54" y="287" font-size="11.6" font-weight="700" fill="#9A6A1F" text-anchor="start">对话变慢、显存像不够</text>
+  <text x="54" y="310" font-size="9.5" font-weight="500" fill="#5F6E82" text-anchor="start">模型被 WDDM 搬到共享内存</text>
+  <text x="358" y="287" font-size="9.6" font-weight="700" fill="#8A97A8" text-anchor="start">处理</text>
+  <text x="358" y="310" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">立即看槽位与空闲显存；关闭占卡程序后重新 Acquire；不要把共享内存当常态</text>
+  <rect x="36" y="342" width="1048" height="72" rx="9" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <rect x="36" y="342" width="5" height="72" rx="2.5" fill="#624589" stroke="#624589" stroke-width="0"/>
+  <text x="54" y="367" font-size="11.6" font-weight="700" fill="#624589" text-anchor="start">画图 OOM 或报显存不足</text>
+  <text x="54" y="390" font-size="9.5" font-weight="500" fill="#5F6E82" text-anchor="start">qwen-image-2.1 需要 max_gib 10 GiB</text>
+  <text x="358" y="367" font-size="9.6" font-weight="700" fill="#8A97A8" text-anchor="start">处理</text>
+  <text x="358" y="390" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">30s 等待归还超时会明确失败；关闭占卡应用、避免并发画图，或降低分辨率</text>
+  <rect x="36" y="422" width="1048" height="72" rx="9" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <rect x="36" y="422" width="5" height="72" rx="2.5" fill="#1F6F78" stroke="#1F6F78" stroke-width="0"/>
+  <text x="54" y="447" font-size="11.6" font-weight="700" fill="#1F6F78" text-anchor="start">音乐生成 OOM</text>
+  <text x="54" y="470" font-size="9.5" font-weight="500" fill="#5F6E82" text-anchor="start">30 步 / 300s 长片段占显存</text>
+  <text x="358" y="447" font-size="9.6" font-weight="700" fill="#8A97A8" text-anchor="start">处理</text>
+  <text x="358" y="470" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">缩短时长；keep_loaded=false 用后释放；一次只生成一首</text>
+  <rect x="36" y="502" width="1048" height="72" rx="9" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
+  <rect x="36" y="502" width="5" height="72" rx="2.5" fill="#2C5C96" stroke="#2C5C96" stroke-width="0"/>
+  <text x="54" y="527" font-size="11.6" font-weight="700" fill="#2C5C96" text-anchor="start">语音断流 / 首次响应慢</text>
+  <text x="54" y="550" font-size="9.5" font-weight="500" fill="#5F6E82" text-anchor="start">TTS 被生成槽抢占或首次装载</text>
+  <text x="358" y="527" font-size="9.6" font-weight="700" fill="#8A97A8" text-anchor="start">处理</text>
+  <text x="358" y="550" font-size="9.8" font-weight="500" fill="#142132" text-anchor="start">等当前合成完成；首次试音属正常装载成本；检查 tts 槽是否刚被换出</text>
+  <rect x="36" y="588" width="1048" height="34" rx="8" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.0"/>
+  <text x="54" y="610" font-size="9.8" font-weight="500" fill="#9A4B36" text-anchor="start">安全线：拿不到实测显存数字就不做判定；超时失败只影响本次调用，引擎进程保持可用。</text>
 </svg>

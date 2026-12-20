@@ -22,9 +22,9 @@
 | 10 | [创作与演绎](10-创作与演绎.md) | 绘画、音乐、MV、演绎、日记 |
 | 11 | [运行配置与构建部署](11-运行配置与构建部署.md) | 端口、配置、构建、部署、排障 |
 | 12 | [生活事件系统](12-生活事件系统.md) | 触发条件、内容边界、与人格回合的关系 |
-| 13 | [先验路由工具](13-先验路由工具-PrioriRoutingTool.md) | 常驻 CPU 的双模态工具模型：嵌入、ASR、搜索路由与摘要 |
-| 14 | [Priori-Routing 1 单文件格式](14-Priori-Routing-1-Tool-GGUF格式规范.md) | 特制 GGUF 的分段命名空间、打包与分区装载 |
 | 附录 A | [模型与参数参考](附录A-模型与参数参考.md) | 用途映射、模型清单、槽位推导、字段与默认值、常量速查（含 3 张图） |
+
+> Priori-Routing 1 的工具模型与单文件 GGUF 格式规范属于模型项目文档，位于 `environment/training/docs/priori_routing/`。
 
 用户向的配置速查在 [../附录-配置参考.md](../附录-配置参考.md)，两边的默认值同源，冲突以配置与代码为准。
 
@@ -47,8 +47,7 @@
 - 动文件、图片、音频的存取 → 05
 - 动记忆索引、主动检索与写库 → 08
 - 动生活事件、饭点、场景与随机内容 → 12
-- 动工具模型路由、嵌入 / ASR / 搜索摘要统一链路 → 13
-- 动 Priori-Routing 单文件权重格式、打包与分区装载 → 14
+- 动 Priori-Routing 模型开发、训练与单文件权重格式 → `environment/training/docs/priori_routing/`
 - 动绘画、音乐、演绎、日记 → 10
 - 动扩展包、检索、观影、论坛、QQ → 07
 
@@ -82,7 +81,7 @@
 - 文档只写**当前实现**。不写"曾经如何"、不写兼容分支、不写未来计划。
 - 参数、默认值、上限一律从代码常量与 `local_data/config/*.yaml` 取；文档与代码冲突时以代码为准，并应当修正文档。
 - 新增机制时先改代码，再改本目录对应文档。
-- 硬性规范在 `.trae/rules/`：`agent-chain-boundary.md`（谁可以调模型）、`development-constraints.md`（截断 / 记忆 / 迁移）、`life-chain-memory.md`（记忆写入与窗口轮转）、`life-events.md`（生活事件触发与内容边界）。
+- 硬性规范在 `.trae/rules/`：`development-constraints.md`（全局硬约束）、`agent-chain-boundary.md`（谁可以调模型）、`life-chain-memory.md`（记忆与窗口轮转）、`life-events.md`（生活事件）、`backend-development-guide.md`（Go 后端）、`frontend-development-guide.md`（前端）、`prompt-authoring.md`（提示词）、`git-commit-message.md`（提交与推送）。
 
 ---
 

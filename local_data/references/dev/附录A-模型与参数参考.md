@@ -172,7 +172,7 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 |---|---|
 | `model` | 单文件权重：llm / vision / audio / adapter / lora.* / spleeter / engram 九个分区 |
 | `audio_mmproj` + `audio_adapter` | 音频直接投影链路，不经过"token 转文本再转 token" |
-| `threads` | 固定 4；全程 CPU，不占显存 |
+| `threads` | 缺省动态：逻辑线程数一半（上限总核心数−1，最低 1 核）；显式配置优先；全程 CPU，不占显存 |
 
 ---
 
