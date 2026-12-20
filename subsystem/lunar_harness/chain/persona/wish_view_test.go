@@ -69,8 +69,9 @@ func TestObsessionTextAggregatesOverdueWishes(t *testing.T) {
 	}
 }
 
-// TestDueWishEnqueuesAsCrystal 到期愿望以琉璃的名义进入未读队列与近期记忆。
-func TestDueWishEnqueuesAsCrystal(t *testing.T) {
+// TestDueWishEnqueuesAsInternalCrystalMessage 到期愿望以琉璃身份作为内部消息入队：
+// 只进入本轮模型上下文，不写近期记忆、不广播给前端。
+func TestDueWishEnqueuesAsInternalCrystalMessage(t *testing.T) {
 	testenv.Isolate(t)
 	wishchain.Reset()
 
@@ -119,14 +120,20 @@ func TestDueWishEnqueuesAsCrystal(t *testing.T) {
 	if text := messageText(messages[0]); text != want {
 		t.Fatalf("正文应为 %q，实得 %q", want, text)
 	}
-	if broadcasts != 1 {
-		t.Fatalf("应向前端广播 1 条 user_message，实得 %d", broadcasts)
+	if !messages[0].ContextOnly {
+		t.Errorf("到期愿望提醒应标记为仅上下文消息")
+	}
+	if messages[0].Source != wishDueSource || messages[0].Persona != PersonaLunar {
+		t.Errorf("到期愿望应以内部调度来源路由给月华，实得 source=%q persona=%q", messages[0].Source, messages[0].Persona)
+	}
+	if broadcasts != 0 {
+		t.Fatalf("到期愿望不应广播给前端，实际广播 %d 次", broadcasts)
 	}
 
 	cacheMu.Lock()
 	records := append([]CachedMessage(nil), cachedMessages...)
 	cacheMu.Unlock()
-	if len(records) != 1 || records[0].Sender != "琉璃" || records[0].Content != want {
-		t.Fatalf("近期记忆应以琉璃名义入库: %#v", records)
+	if len(records) != 0 {
+		t.Fatalf("到期愿望不应写入近期记忆: %#v", records)
 	}
 }

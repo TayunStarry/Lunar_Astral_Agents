@@ -55,7 +55,6 @@ func exportContext(includeImages bool) (any, error) {
 			agentinfo.PersonaLunar:   wishchain.SnapshotMood(agentinfo.PersonaLunar).Label,
 			agentinfo.PersonaCrystal: wishchain.SnapshotMood(agentinfo.PersonaCrystal).Label,
 		},
-		"links": wishchain.RecentLinks(20),
 	}
 	if record == nil {
 		out["note"] = "本次进程内还没有执行过愿望管理"

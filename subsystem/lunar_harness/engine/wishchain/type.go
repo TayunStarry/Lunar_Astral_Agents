@@ -90,23 +90,11 @@ type Settlement struct {
 	Removed []string `json:"removed,omitempty"`
 }
 
-// LinkRecord 观影 / 创作等既有机制接入心愿链路后留下的联动记录。
-type LinkRecord struct {
-	// Kind 联动类型（观影列表变更 / 观影反馈 / 创作选题 / 创作完成）
-	Kind string `json:"kind"`
-	// Summary 联动摘要
-	Summary string `json:"summary"`
-	// At 记录时间（Unix 秒）
-	At int64 `json:"at"`
-}
-
-// MoodState 心情状态：基础情绪锚点向量、当前多维心情与权重。
+// MoodState 心情状态：当前多维心情与权重。
 type MoodState struct {
-	Base      map[string][]float32 `json:"base_vectors"`
-	Vector    []float32            `json:"vector"`
-	Weights   map[string]float64   `json:"weights"`
-	Label     string               `json:"label"`
-	UpdatedAt int64                `json:"updated_at"`
+	Vector    []float32          `json:"vector"`
+	Weights   map[string]float64 `json:"weights"`
+	UpdatedAt int64              `json:"updated_at"`
 }
 
 // MoodSnapshot 供对话运行时消息读取的只读快照。
@@ -116,12 +104,10 @@ type MoodSnapshot struct {
 	Vector  []float32
 }
 
-// UserAffection 月华对单个用户的态度积分与情感标签。
+// UserAffection 月华对单个用户的态度积分与情感认知。
 type UserAffection struct {
 	// Points 态度积分，范围 [-50, 50]，新对话者默认 20
 	Points int `json:"points"`
-	// Label 情感标签
-	Label string `json:"label"`
 	// Samples 已执行的态度评估次数
 	Samples int `json:"samples"`
 	// WindowRounds 本次评估使用的新增轮数
@@ -144,12 +130,13 @@ type State struct {
 	Version int    `json:"version"`
 	Model   string `json:"model"`
 	Dim     int    `json:"dim"`
+	// BaseVectors 全库共享的基础情绪锚点：同一嵌入模型下各人格共用一份。
+	BaseVectors map[string][]float32 `json:"base_vectors,omitempty"`
 	// Moods 按人格保存的心情（key 为 agentinfo.PersonaLunar / PersonaCrystal）。
-	// 愿望、态度与联动记录是全库共享的一份，只有心情按人格各自演化。
+	// 愿望与态度是全库共享的一份，只有心情按人格各自演化。
 	Moods     map[string]*MoodState `json:"moods"`
 	Attitude  AttitudeState         `json:"attitude"`
 	Wishes    []Wish                `json:"wishes"`
-	Links     []LinkRecord          `json:"links,omitempty"`
 	UpdatedAt int64                 `json:"updated_at"`
 }
 
@@ -161,4 +148,11 @@ type Round struct {
 	ReplyText string
 	// Persona 作出回应的人格标识（心情按它归属，态度评估不分人格）
 	Persona string
+}
+
+// errCapacity 待实现愿望已达容量上限的错误类型（哨兵值见 ErrCapacity）。
+type errCapacity struct{}
+
+func (errCapacity) Error() string {
+	return "待实现愿望已达上限（最多 16 条）"
 }

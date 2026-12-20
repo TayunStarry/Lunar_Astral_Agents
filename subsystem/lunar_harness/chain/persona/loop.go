@@ -10,7 +10,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
@@ -345,6 +345,11 @@ func EnqueueMessage(messages ...PostMessage) {
 			if message.ID == "" {
 				message.ID = newID()
 			}
+			// 内部调度消息（空闲唤醒 / 人格转发 / 生活事件 / 桌面提醒）只进模型上下文：
+			// 不写近期记忆、不广播给前端，避免把系统调度内容当成用户发言展示。
+			if isInternalSource(message.Source) {
+				message.ContextOnly = true
+			}
 			// 同一 ID 已在队列或本回合缓冲里就不再重复入队（重投/重连的幂等保护）
 			if containsMessageID(unreadContext, message.ID) || containsMessageID(turnContext, message.ID) {
 				continue
@@ -368,7 +373,7 @@ func EnqueueMessage(messages ...PostMessage) {
 	}
 
 	for _, message := range accepted {
-		if message.Role != RoleUser {
+		if message.Role != RoleUser || isInternalSource(message.Source) {
 			continue
 		}
 		record := buildUserRecordWithID(message.ID, message.Content)

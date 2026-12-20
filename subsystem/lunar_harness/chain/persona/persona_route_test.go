@@ -296,3 +296,58 @@ func TestLunarReplyCarriesSpeakerPrefixIntoContext(t *testing.T) {
 		t.Fatalf("月华的上下文应带着前缀原样回放，实得 %#v", message)
 	}
 }
+
+// 桌面提醒内部消息只进入模型上下文：不写近期记忆、不广播给前端，并路由到月华。
+func TestPetReminderIsInternalContextMessage(t *testing.T) {
+	testenv.Isolate(t)
+	unreadMu.Lock()
+	unreadContext = nil
+	turnContext = nil
+	unreadMu.Unlock()
+	t.Cleanup(func() {
+		unreadMu.Lock()
+		unreadContext = nil
+		turnContext = nil
+		unreadMu.Unlock()
+	})
+
+	pushed := 0
+	previousPush := PushMessageFunc
+	PushMessageFunc = func(string, any) { pushed++ }
+	t.Cleanup(func() { PushMessageFunc = previousPush })
+
+	if !isInternalSource(petReminderSource) || !isInternalSource(petInteractionSource) || !isInternalSource(wishDueSource) {
+		t.Fatalf("pet_reminder / pet_interaction / wish_due 都应属于内部调度来源")
+	}
+	prompt := "（桌面提醒调度：现在是午餐时间，请以琉璃的身份生成一句关心提示）"
+	EnqueueMessage(PostMessage{
+		Role:    RoleUser,
+		Content: prompt,
+		Source:  petReminderSource,
+		Persona: "lunar",
+	})
+
+	if pushed != 0 {
+		t.Fatalf("内部提醒消息不应广播给前端，实际广播 %d 次", pushed)
+	}
+	incoming := TakeUnreadContext()
+	if len(incoming) != 1 {
+		t.Fatalf("应入队 1 条提醒消息，实得 %d", len(incoming))
+	}
+	if !incoming[0].ContextOnly {
+		t.Errorf("内部提醒消息应标记为 ContextOnly")
+	}
+	if !isIdleBatch(incoming) {
+		t.Errorf("内部提醒批次应走空闲人格路由（按 Persona 字段路由）")
+	}
+	if incoming[0].Persona != "lunar" {
+		t.Errorf("提醒消息应指定给月华，实得 %q", incoming[0].Persona)
+	}
+
+	// 对比：真实用户消息仍会广播
+	EnqueueMessage(PostMessage{Role: RoleUser, Content: "@月华 你好"})
+	if pushed != 1 {
+		t.Fatalf("真实用户消息应广播一次，实际 %d", pushed)
+	}
+	TakeUnreadContext()
+}

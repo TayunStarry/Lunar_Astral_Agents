@@ -39,8 +39,6 @@ const (
 	ToolWish = "wish"
 	// ToolDiary 双人格共享日记
 	ToolDiary = "diary"
-	// ToolPushMessage 主动向前端推送消息
-	ToolPushMessage = "push_message"
 	// ToolWatch 观影（B 站挑片、看一段再聊观感）
 	ToolWatch = "watch"
 )
@@ -61,8 +59,6 @@ const (
 	webType = "search"
 	// qqSendType 通讯桥接发送
 	qqSendType = "send"
-	// pushTypeMessage 主动推送一条文本消息
-	pushTypeMessage = "message"
 	// watchType 观影
 	watchType = "watch"
 

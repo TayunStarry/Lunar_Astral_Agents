@@ -17,7 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/vecmath"
 )
 
 // UpdateAttitudeWindows 用每个用户最近若干轮成对语义中的新增轮次更新态度积分。
@@ -90,7 +91,6 @@ func UpdateAttitudeWindows(ctx context.Context, rounds []Round) (int, error) {
 		label := attitudeLabelFor(points)
 		state.Attitude.Users[userName] = UserAffection{
 			Points:       points,
-			Label:        label,
 			Samples:      previous.Samples + 1,
 			WindowRounds: len(pending),
 			LastKey:      attitudeRoundKey(pending[len(pending)-1]),
@@ -114,10 +114,10 @@ func AttitudeLabel(userName string) (string, bool) {
 	defer mu.Unlock()
 	ensureLoadedLocked()
 	affection, ok := state.Attitude.Users[userName]
-	if !ok || affection.Label == "" {
+	if !ok || affection.Samples == 0 {
 		return "", false
 	}
-	return affection.Label, true
+	return attitudeLabelFor(affection.Points), true
 }
 
 // AttitudeScore 返回月华对指定用户的态度积分（[-50, 50]）。
@@ -186,10 +186,10 @@ func attitudeRoundKey(round Round) string {
 func attitudePosture(vec []float32, anchors map[string][]float32) float64 {
 	sims := make([]float64, 0, len(positiveLabels)+len(negativeLabels))
 	for _, name := range positiveLabels {
-		sims = append(sims, cosine(vec, anchors[name]))
+		sims = append(sims, vecmath.Cosine(vec, anchors[name]))
 	}
 	for _, name := range negativeLabels {
-		sims = append(sims, cosine(vec, anchors[name]))
+		sims = append(sims, vecmath.Cosine(vec, anchors[name]))
 	}
 	probs := softmax(sims, currentAttitudeTemperature, attitudeTemperature)
 	var positive, negative float64

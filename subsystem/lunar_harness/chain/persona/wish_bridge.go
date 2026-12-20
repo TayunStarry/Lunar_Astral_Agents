@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/Crystal"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
@@ -21,15 +21,17 @@ func initWishes() {
 
 // pushDueWishItems 消费到期愿望并以琉璃的名义写入未读队列，返回入队条数。
 //
-// 正文自带 `[用户: 琉璃]: ` 前缀、记录 Sender 为琉璃：前端按普通消息展示，
-// 月华下一轮在上下文里收到「XX愿望到期」提醒，不需要任何隐藏逻辑。
-// 前缀生成复用 agents/Crystal 的唯一实现，链不另写拼接。
+// 与桌面提醒 / 摸摸头互动一致：正文仍是琉璃口吻的「XX愿望到期」，但来源标记为
+// 内部调度（wish_due），只进入月华本轮模型上下文，不写近期记忆、不广播前端，
+// 由月华自然地对这份来自琉璃的提醒做出反应。
 func pushDueWishItems() int {
 	notices := wishchain.ConsumeDue(time.Now())
 	for _, notice := range notices {
 		EnqueueMessage(PostMessage{
 			Role:    RoleUser,
 			Content: Crystal.WithSpeakerPrefix(dueWishMessage(notice)),
+			Source:  wishDueSource,
+			Persona: PersonaLunar,
 		})
 	}
 	if len(notices) > 0 {

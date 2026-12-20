@@ -129,29 +129,6 @@ func TestWatchToolIsAvailable(t *testing.T) {
 	}
 }
 
-// TestPushMessageCallsHostOutlet 主动推送走宿主出口，正文原样传入。
-func TestPushMessageCallsHostOutlet(t *testing.T) {
-	var pushed string
-	previous := Dialogue.PushMessage
-	Dialogue.PushMessage = func(text string) error {
-		pushed = text
-		return nil
-	}
-	t.Cleanup(func() { Dialogue.PushMessage = previous })
-
-	result := decodeExploreResult(t, Dialogue.ExecutePushMessage(map[string]any{
-		"type":        "message",
-		"instruction": "记得十分钟后关火",
-		"handle":      []any{},
-	}))
-	if result.Error != "" {
-		t.Fatalf("推送不应报错: %s", result.Error)
-	}
-	if pushed != "记得十分钟后关火" {
-		t.Fatalf("正文应原样交给宿主出口，实际 %q", pushed)
-	}
-}
-
 // decodeExploreResult 解析统一输出原语（本文件的别名）。
 func decodeExploreResult(t *testing.T, result Dialogue.ToolResult) agentdispatch.Result {
 	t.Helper()

@@ -4,42 +4,6 @@ package wishchain
 
 import "math"
 
-// cosine 余弦相似度；零向量返回 0。
-func cosine(a, b []float32) float64 {
-	if len(a) == 0 || len(a) != len(b) {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		av := float64(a[i])
-		bv := float64(b[i])
-		dot += av * bv
-		normA += av * av
-		normB += bv * bv
-	}
-	if normA == 0 || normB == 0 {
-		return 0
-	}
-	return dot / (math.Sqrt(normA) * math.Sqrt(normB))
-}
-
-// normalize 归一化向量；零向量原样返回。
-func normalize(vec []float32) []float32 {
-	var norm float64
-	for _, v := range vec {
-		norm += float64(v) * float64(v)
-	}
-	if norm == 0 {
-		return vec
-	}
-	inv := float32(1 / math.Sqrt(norm))
-	out := make([]float32, len(vec))
-	for i, v := range vec {
-		out[i] = v * inv
-	}
-	return out
-}
-
 // softmax 把相似度转成分布。
 func softmax(values []float64, temp, fallback float64) []float64 {
 	if temp <= 0 {

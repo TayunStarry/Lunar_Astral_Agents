@@ -42,8 +42,6 @@ var (
 	ResolveImageRef func(raw string) (handle, source, desc string, ok bool)
 	// SaveImage 落盘图片并返回可读地址（月华宿主）
 	SaveImage func(name string, data []byte) (string, error)
-	// PushMessage 以月华名义主动向前端推送一条正式消息（带语音与名字前缀）
-	PushMessage func(text string) error
 )
 
 // toolJSON 把统一输出原语序列化为工具返回文本。

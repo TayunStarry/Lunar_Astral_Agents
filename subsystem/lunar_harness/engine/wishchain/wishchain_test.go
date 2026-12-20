@@ -365,7 +365,13 @@ func TestUnifiedPersistenceFile(t *testing.T) {
 	if len(saved.Wishes) != 1 || saved.Wishes[0].ID != item.ID {
 		t.Fatalf("愿望未写入统一文件: %+v", saved.Wishes)
 	}
-	if saved.Moods[agentinfo.PersonaLunar] == nil || saved.Moods[agentinfo.PersonaLunar].Label == "" || len(saved.Attitude.Users) == 0 {
+	if len(saved.BaseVectors) != len(labels) {
+		t.Fatalf("共享基础情绪向量应只存一份: %d", len(saved.BaseVectors))
+	}
+	if strings.Count(string(raw), `"base_vectors"`) != 1 {
+		t.Fatalf("base_vectors 不应按人格重复持久化")
+	}
+	if saved.Moods[agentinfo.PersonaLunar] == nil || len(saved.Moods[agentinfo.PersonaLunar].Weights) == 0 || len(saved.Attitude.Users) == 0 {
 		t.Fatalf("心情与态度应写入同一文件: moods=%v users=%d", saved.Moods, len(saved.Attitude.Users))
 	}
 }

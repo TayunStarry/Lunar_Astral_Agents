@@ -2,14 +2,14 @@ package wishchain
 
 // state.go 心愿链路单一持久化文件的读写。
 //
-// 所有愿望、心情、态度与联动记录都写在同一个文件里，避免数据碎片化。
+// 所有愿望、心情与态度记录都写在同一个文件里，避免数据碎片化。
 
 import (
 	"encoding/json"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/persistence"
 )
 
@@ -65,25 +65,12 @@ func ensureLoadedLocked() {
 	if saved.Attitude.Users == nil {
 		saved.Attitude.Users = map[string]UserAffection{}
 	}
-	for name, affection := range saved.Attitude.Users {
-		if affection.Samples > 0 {
-			affection.Label = attitudeLabelFor(affection.Points)
-		}
-		saved.Attitude.Users[name] = affection
-	}
-	// 标签与权重不一致时按权重校准，避免旧文件把错误标签带进来。
 	if saved.Moods == nil {
 		saved.Moods = map[string]*MoodState{}
 	}
 	for persona, mood := range saved.Moods {
 		if mood == nil {
 			delete(saved.Moods, persona)
-			continue
-		}
-		if len(mood.Weights) > 0 {
-			if corrected := dominantLabel(mood.Weights, labels, defaultLabel); corrected != mood.Label {
-				mood.Label = corrected
-			}
 		}
 	}
 	state = saved
@@ -97,15 +84,15 @@ func anchorsReady(saved State) bool {
 	if saved.Model != config.AgentEmbeddingModel || saved.Dim <= 0 {
 		return false
 	}
+	for _, label := range labels {
+		if len(saved.BaseVectors[label]) != saved.Dim {
+			return false
+		}
+	}
 	for _, persona := range moodOwners {
 		mood := saved.Moods[persona]
 		if mood == nil || len(mood.Vector) != saved.Dim {
 			return false
-		}
-		for _, label := range labels {
-			if len(mood.Base[label]) != saved.Dim {
-				return false
-			}
 		}
 	}
 	for _, name := range attitudeAnchorNames() {

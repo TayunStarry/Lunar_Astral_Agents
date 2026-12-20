@@ -20,8 +20,6 @@ const (
 	stateVersion = 1
 	// initTimeoutSeconds 初始化嵌入的总超时
 	initTimeoutSeconds = 20
-	// linkLimit 联动记录保留条数
-	linkLimit = 128
 )
 
 // labels 心情基础情绪词表：顺序固定，用于嵌入锚点、标签匹配与兜底。
@@ -154,9 +152,3 @@ var (
 
 // ErrCapacity 待实现愿望已达容量上限。
 var ErrCapacity = errCapacity{}
-
-type errCapacity struct{}
-
-func (errCapacity) Error() string {
-	return "待实现愿望已达上限（最多 16 条）"
-}

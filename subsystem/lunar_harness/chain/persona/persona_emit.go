@@ -2,30 +2,19 @@ package persona
 
 // persona_emit.go 人格统一输出出口。
 //
-// 双人格的所有对外文本都从这里出去：人格终稿、快速应答、主动推送、
+// 双人格的所有对外文本都从这里出去：人格终稿、快速应答、
 // 愿望到期、后台任务回执、群聊代发回执、B 站回帖。
 //
 // 顺序固定：剥离旧前缀 → 语音合成（不念名字）→ 补 `[用户: 人格名]: ` → 推送。
 // 先合成后标注，保证 TTS 念不到名字标签；补前缀前先剥旧前缀，保证只有一份。
 
 import (
-	"errors"
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 )
-
-// EmitProactiveText 人格在回合中主动向前端补发一条正式消息。
-//
-// 出口与人格终稿完全一致：先合成语音、再补说话人前缀；正文为空时不推送。
-func EmitProactiveText(persona, text string) error {
-	if !emitPersonaText(persona, "text", text, false) {
-		return errors.New("消息正文为空")
-	}
-	return nil
-}
 
 // emitPersonaText 以指定人格名义输出一段文本。
 func emitPersonaText(persona, kind, text string, auto bool) bool {

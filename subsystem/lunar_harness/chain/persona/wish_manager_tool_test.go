@@ -90,7 +90,7 @@ func TestDialogueCatalogSplitsCapabilities(t *testing.T) {
 		Dialogue.ToolFetchResources, Dialogue.ToolPaint, Dialogue.ToolSing,
 		Dialogue.ToolScreenshot, Dialogue.ToolPerform, Dialogue.ToolForum,
 		Dialogue.ToolWeb, Dialogue.ToolWish,
-		Dialogue.ToolDiary, Dialogue.ToolPushMessage,
+		Dialogue.ToolDiary,
 	} {
 		if !names[want] {
 			t.Fatalf("对话者工具目录缺少 %s: %v", want, tools)
@@ -112,11 +112,14 @@ func TestDialoguePromptUsesCapabilityTools(t *testing.T) {
 	prompt := string(raw)
 	for _, tool := range []string{
 		"`paint`", "`sing`", "`screenshot`", "`perform`", "`forum`",
-		"`web`", "`wish`", "`diary`", "`push_message`", "`watch`",
+		"`web`", "`wish`", "`diary`", "`watch`",
 	} {
 		if !strings.Contains(prompt, tool) {
 			t.Fatalf("提示词缺少工具 %s", tool)
 		}
+	}
+	if strings.Contains(prompt, "push_message") {
+		t.Fatalf("主动推送不应再作为工具出现在人格提示词中")
 	}
 	for _, description := range []string{
 		"用自然语言描述你的愿望或什么时候想去做什么事",

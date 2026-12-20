@@ -26,7 +26,6 @@ const (
 	forumScope      = "互助论坛：按自然语言逛论坛、发帖、回帖或评论，结果同步回填；有具体帖子时把对应句柄放进 handle。"
 	webScope        = "网页检索子智能体：联网搜索并用自然语言返回摘要与来源。"
 	qqSendScope     = "通讯桥接子智能体：向指定 QQ 群或好友发送文本、图片或文件；handle 传待发送的图片 / 文件句柄。"
-	pushScope       = "主动向前端推送一条消息：正文会带上你的名字与语音，用于提醒、通知或补充说明。"
 	watchScope      = "观影：打开 B 站挑一条视频看一段，把片子、句柄、观看区间与观感带回来说给对方听；" +
 		"看完之后可以用 fetch_resources 取回同一段观感，不必重看。"
 )
@@ -120,16 +119,6 @@ func init() {
 			),
 		},
 		toolreg.Schema{
-			Name:        ToolPushMessage,
-			Description: "主动向前端推送一条消息（带名字与语音），用于提醒或通知。",
-			Parameters: agentdispatch.Schema(
-				pushTypeMessage+"=立即向前端推送一条正式消息",
-				[]string{pushTypeMessage},
-				"要推送的正文；写成你可以直接说出口的一句话",
-				"该工具不接收句柄，固定传空数组。",
-			),
-		},
-		toolreg.Schema{
 			Name:        ToolWatch,
 			Description: "观影：打开 B 站挑一条视频看其中一段，返回片名、链接、视频句柄、观看区间与观感。",
 			Parameters: agentdispatch.Schema(
@@ -175,9 +164,6 @@ func registerExecutors() {
 	})
 	toolreg.RegisterExecutor(ToolDiary, func(ctx context.Context, args map[string]any) (any, error) {
 		return ExecuteDiary(ctx, args), nil
-	})
-	toolreg.RegisterExecutor(ToolPushMessage, func(_ context.Context, args map[string]any) (any, error) {
-		return ExecutePushMessage(args), nil
 	})
 	toolreg.RegisterExecutor(ToolWatch, func(ctx context.Context, args map[string]any) (any, error) {
 		return ExecuteWatch(ctx, args), nil
