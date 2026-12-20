@@ -84,6 +84,30 @@ func captureAndSendScreenshot() error {
 	return postMessages([]any{map[string]any{"role": "user", "content": content}})
 }
 
+// postInternalPrompt 写入一条只进入模型上下文的内部调度消息（不写前端用户记录）。
+func postInternalPrompt(source, content string) error {
+	value := strings.TrimSpace(content)
+	if value == "" {
+		return nil
+	}
+	return postMessages([]any{map[string]any{
+		"role":    "user",
+		"content": value,
+		"source":  source,
+		"persona": "lunar",
+	}})
+}
+
+// sendReminderMessage 发送桌面时间提醒的内部调度消息（琉璃身份提示月华做出关心反应）。
+func sendReminderMessage(prompt string) error {
+	return postInternalPrompt(petReminderSource, prompt)
+}
+
+// sendInteractionMessage 发送「摸摸头」等亲近互动的内部提示消息（琉璃身份请月华自然回应）。
+func sendInteractionMessage(prompt string) error {
+	return postInternalPrompt(petInteractionSource, prompt)
+}
+
 // postMessages 写入消息队列。
 func postMessages(messages []any) error {
 	body, err := json.Marshal(map[string]any{"messages": messages})

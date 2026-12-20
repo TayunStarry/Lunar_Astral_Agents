@@ -108,7 +108,7 @@ func (e *petEffectSystem) trigger(kind petEffectKind, nowMS int64, petPx int) {
 			speed := (58 + rand01()*80) * unit
 			shape := 0
 			switch i % 3 {
-case 0:
+			case 0:
 				shape = 2
 			case 1:
 				shape = 1

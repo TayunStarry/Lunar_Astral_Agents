@@ -1,8 +1,13 @@
 package desktoppet
 
 // type.go 桌面悬浮精灵的类型定义。
+//
+// petWindow 按职责拆成若干内嵌子结构（绘制表面 / 拖拽 / 状态胶囊 / 输入条 /
+// 尺寸面板 / 键帽叠加层），行为状态收敛到 petBrain，展示状态收敛到
+// displayController，避免旧版由一个大结构体混装全部状态的问题。
 
 import (
+	"image"
 	"sync"
 	"time"
 	"unsafe"
@@ -16,17 +21,19 @@ type Options struct {
 	OnOpenChat func()
 }
 
-// petWindow 一个原生分层窗口实例（透明背景，仅绘制人物序列帧）。
-type petWindow struct {
-	// hwnd 窗口句柄
-	hwnd uintptr
-	// size 当前精灵边长
-	size int
-	// x/y 窗口左上角屏幕坐标
-	x int
-	y int
+// windowSurface 分层窗口绘制表面。
+type windowSurface struct {
+	// 内存 DC / DIB 位图
+	hdcMem    uintptr
+	hbmp      uintptr
+	bits      unsafe.Pointer
+	oldBitmap uintptr
+	// currentFrame 当前帧名（避免重复重绘）
+	currentFrame string
+}
 
-	// 拖动状态
+// dragState 桌面拖拽状态。
+type dragState struct {
 	dragging    bool
 	dragMoved   bool
 	dragStartX  int
@@ -34,60 +41,33 @@ type petWindow struct {
 	dragCursorX int
 	dragCursorY int
 	lastClickAt time.Time
+}
 
-	// 分层窗口绘制表面
-	hdcMem    uintptr
-	hbmp      uintptr
-	bits      unsafe.Pointer
-	oldBitmap uintptr
-
-	// 当前帧名（避免重复重绘）
-	currentFrame string
-	// 覆盖帧：非空时优先显示（语音等待 / 截图反馈 / 智能体状态），到期后恢复
-	overrideFrame string
-	overrideUntil time.Time
-	// overrideAgent 当前覆盖帧是否由智能体状态驱动（本地状态优先）
-	overrideAgent bool
-	// dragPrevFrame 拖动前的帧，松手后原样恢复
-	dragPrevFrame string
-
-	// 智能体运行状态
-	agentState string
-	agentFrame string
-	agentUntil time.Time
-	// voiceLabel 语音对话状态文字（聆听中 / 录音中 / 等待回应），优先于智能体状态
-	voiceLabel string
-	// agent 状态长连接（随悬浮精灵启停）
-	agent *agentChannel
-	// ttsQueue 前端关闭时由悬浮窗播放的 TTS 地址队列
-	ttsQueue chan string
-	// ttsStop TTS 播放协程停止信号
-	ttsStop chan struct{}
-
-	// 状态文字窗口（分层圆角胶囊）
+// statusUIState 状态文字胶囊窗口。
+type statusUIState struct {
 	statusHwnd    uintptr
 	statusLabel   uintptr
 	statusText    string
 	statusWidth   int
 	statusHeight  int
 	statusPainted string
+}
 
-	// 输入条窗口（首次打开文本对话时创建，随宠物窗口销毁）
-	inputBgHwnd uintptr
-	inputHwnd   uintptr
-	inputEdit   uintptr
-	// inputX / inputY 输入条左上角屏幕坐标
-	inputX int
-	inputY int
-	// inputPressed 发送键是否按下
-	inputPressed bool
-	// inputGlassW / inputGlassPressed 背景位图缓存键（尺寸或按下态变化时才重绘）
+// inputBarState 文本输入条窗口（首次打开文本对话时创建）。
+type inputBarState struct {
+	inputBgHwnd       uintptr
+	inputHwnd         uintptr
+	inputEdit         uintptr
+	inputX            int
+	inputY            int
+	inputPressed      bool
 	inputGlassW       int
 	inputGlassPressed bool
-	// inputWasVisible 截图前输入条是否可见（截图结束后恢复）
-	inputWasVisible bool
+	inputWasVisible   bool
+}
 
-	// 尺寸滑块面板（右键「调整大小」时创建，自绘分层圆角面板）
+// sizePanelState 尺寸滑块面板。
+type sizePanelState struct {
 	sizeHwnd        uintptr
 	sizeTrack       uintptr
 	sizeW           int
@@ -98,19 +78,61 @@ type petWindow struct {
 	sizeDoneHover   bool
 	sizeDonePressed bool
 	sizeHoverTrack  bool
+}
 
-	// 随机行为（按键回显 / 追逐鼠标）与键帽叠加层
-	behavior      *petBehaviorController
-	keycapOverlay *keycapOverlay
-	keycapHwnd    uintptr
-	keycapW       int
-	keycapH       int
-	keycapX       int
-	keycapY       int
-	chasing       bool
-	chaseFrameIdx int
-	chaseFrameAt  time.Time
-	chaseDirIdx   int
+// keycapUIState 按键展示状态。按键展示与朝向 / 状态展示并列，是本体的一种
+// 外观状态：进入 modeKeyEcho 时本体图片直接切换为键帽图像，不创建任何额外
+// 窗口或角色。
+type keycapUIState struct {
+	// keycapDisplay 按键展示队列（一次一个，2 秒切换）
+	keycapDisplay *keycapDisplay
+	// keycapShown 本体当前是否正在直接显示键帽图像
+	keycapShown bool
+	// keycapImage 本体当前键帽图像（透明画布，居中键帽）
+	keycapImage *image.RGBA
+	// keycapEntry 当前显示的按键
+	keycapEntry keycapEntry
+}
+
+// petWindow 一个原生分层窗口实例（透明背景，仅绘制人物序列帧）。
+type petWindow struct {
+	// hwnd 窗口句柄
+	hwnd uintptr
+	// size 当前精灵边长
+	size int
+	// x/y 窗口左上角屏幕坐标
+	x int
+	y int
+
+	windowSurface
+	dragState
+	statusUIState
+	inputBarState
+	sizePanelState
+	keycapUIState
+
+	// 行为大脑与外观动画
+	brain    *petBrain
+	animator *idleAnimator
+
+	// 展示层（智能体状态 / 提醒 / 进食反馈 / 截图 / 语音）
+	display *displayController
+
+	// 点击互动、心情值、时间提醒
+	clicks              *clickTracker
+	mood                *moodState
+	reminders           *reminderScheduler
+	reminderLastCheckMS int64
+
+	// 地面物品窗口（物品 ID → 窗口）
+	items map[int64]*itemWindow
+
+	// agent 状态长连接（随悬浮精灵启停）
+	agent *agentChannel
+	// ttsQueue 前端关闭时由悬浮窗播放的 TTS 地址队列
+	ttsQueue chan string
+	// ttsStop TTS 播放协程停止信号
+	ttsStop chan struct{}
 
 	// 交互动效（点击星屑 / 放下尘雾 / 回复星屑 / 语音音符）
 	effects           *petEffectSystem
@@ -119,25 +141,8 @@ type petWindow struct {
 	// 动态节拍间隔（毫秒）
 	tickIntervalMS int
 
-	// 动画状态
-	lastTick      time.Time
-	idleView      int
-	blinkUntil    time.Time
-	activityUntil time.Time
-	activityFrame string
-	nextBlink     time.Time
-	nextView      time.Time
-	nextActivity  time.Time
-	nextWalk      time.Time
-
-	walking    bool
-	walkFrames []string
-	walkStart  time.Time
-	walkDur    time.Duration
-	walkFromX  int
-	walkFromY  int
-	walkToX    int
-	walkToY    int
+	// 帧节拍
+	lastTick time.Time
 
 	onOpenChat func()
 }

@@ -71,7 +71,10 @@ func TestSizePanelAndStatusChipRenderSmoke(t *testing.T) {
 		t.Errorf("尺寸面板疑似空白")
 	}
 	// 拖动 / 悬停状态也应正常绘制
-	panelActive := renderSizePanelPixels(&petWindow{size: 400, sizeTracking: true, sizeDoneHover: true})
+	activePanel := &petWindow{size: 400}
+	activePanel.sizeTracking = true
+	activePanel.sizeDoneHover = true
+	panelActive := renderSizePanelPixels(activePanel)
 	if len(panelActive) != len(panel) || countNonZeroAlpha(panelActive) < sizePanelWidth*sizePanelHeight/2 {
 		t.Errorf("激活态尺寸面板绘制异常")
 	}

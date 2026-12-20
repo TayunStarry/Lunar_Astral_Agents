@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/bilibili"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // biliFallbackUser 取不到昵称时的兜底发言人：只在消息中心没给 user 字段时使用。

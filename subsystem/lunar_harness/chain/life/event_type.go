@@ -127,8 +127,10 @@ type EventState struct {
 	Scene        string               `json:"scene,omitempty"`
 	History      []string             `json:"history,omitempty"`
 	Slots        map[string]EventSlot `json:"slots,omitempty"`
-	SnackDay     string               `json:"snack_day,omitempty"`
-	SnackTimes   []string             `json:"snack_times,omitempty"`
+	// PetReminderMarks 桌面时间提醒已占用的时段（键：归属日期|时段，值：占用时间 Unix 秒）。
+	PetReminderMarks map[string]int64 `json:"pet_reminder_marks,omitempty"`
+	SnackDay         string           `json:"snack_day,omitempty"`
+	SnackTimes       []string         `json:"snack_times,omitempty"`
 	// LastTitle / LastLead 最近一条生活事件的标题与由头，供「话题延续」引用。
 	LastTitle string `json:"last_title,omitempty"`
 	LastLead  string `json:"last_lead,omitempty"`

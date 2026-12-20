@@ -2,23 +2,18 @@
 
 package desktoppet
 
-// keycap_windows.go 键帽渲染器：使用内嵌的举牌底图 + keymap.geometry 由 GDI+ 矢量叠字，
-// 沿用既定键帽外观，并带原始帧 / 缩略帧两级 LRU 缓存。
+// keycap_windows.go 键帽渲染器：加载内嵌底图与 keymap、GDI+ 矢量叠字与原始帧缓存。
 
 import (
+	"LunarSubsystem/AssetsEmbed"
 	"bytes"
 	"fmt"
-	"image"
 	"image/png"
 	"io/fs"
 	"math"
 	"sync"
 	"unicode/utf8"
 	"unsafe"
-
-	"LunarSubsystem/AssetsEmbed"
-
-	xdraw "golang.org/x/image/draw"
 )
 
 const keycapAssetDir = "lunar.desktoppet/keycap"
@@ -279,84 +274,4 @@ func (r *keycapRenderer) hasVK(vk uint32) bool {
 		return false
 	}
 	return r.keymap.assetForVK(vk) != ""
-}
-
-// frameFor 获取指定缩略尺寸的预乘键帽帧（两级 LRU 缓存）。
-func (r *keycapRenderer) frameFor(vk, modifiers uint32, thumb int) *keycapFrame {
-	if thumb <= 0 {
-		thumb = 72
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if err := r.initLocked(); err != nil {
-		return nil
-	}
-	if r.keymap.assetForVK(vk) == "" {
-		return nil
-	}
-	thumbKey := keycapThumbKey{vk: vk, modifiers: modifiers, thumb: thumb}
-	if frame, ok := r.thumbCache[thumbKey]; ok {
-		return frame
-	}
-	rawKey := keycapCacheKey{vk: vk, modifiers: modifiers}
-	raw, ok := r.rawCache[rawKey]
-	if !ok {
-		var err error
-		raw, err = r.renderVK(vk, modifiers)
-		if err != nil {
-			return nil
-		}
-		r.rawCache[rawKey] = raw
-		r.rawOrder = append(r.rawOrder, rawKey)
-		for len(r.rawOrder) > keycapRawCacheCap {
-			oldest := r.rawOrder[0]
-			r.rawOrder = r.rawOrder[1:]
-			delete(r.rawCache, oldest)
-		}
-	}
-	frame := resizeKeycapFrame(raw, thumb)
-	if frame == nil {
-		return nil
-	}
-	r.thumbCache[thumbKey] = frame
-	r.thumbOrder = append(r.thumbOrder, thumbKey)
-	for len(r.thumbOrder) > keycapThumbCacheCap {
-		oldest := r.thumbOrder[0]
-		r.thumbOrder = r.thumbOrder[1:]
-		delete(r.thumbCache, oldest)
-	}
-	return frame
-}
-
-// resizeKeycapFrame 把原始键帽帧缩放到缩略尺寸并转成预乘 BGRA。
-func resizeKeycapFrame(raw *keycapRawFrame, thumb int) *keycapFrame {
-	src := image.NewRGBA(image.Rect(0, 0, raw.width, raw.height))
-	copy(src.Pix, raw.rgba)
-	dst := image.NewRGBA(image.Rect(0, 0, thumb, thumb))
-	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Over, nil)
-	pixels := make([]byte, thumb*thumb*4)
-	for y := 0; y < thumb; y++ {
-		for x := 0; x < thumb; x++ {
-			si := y*dst.Stride + x*4
-			a := uint32(dst.Pix[si+3])
-			off := (y*thumb + x) * 4
-			pixels[off+0] = byte(uint32(dst.Pix[si+2]) * a / 255)
-			pixels[off+1] = byte(uint32(dst.Pix[si+1]) * a / 255)
-			pixels[off+2] = byte(uint32(dst.Pix[si+0]) * a / 255)
-			pixels[off+3] = byte(a)
-		}
-	}
-	return &keycapFrame{width: thumb, height: thumb, pixels: pixels}
-}
-
-// keycapThumbForPet 按桌宠当前尺寸选取键帽缩略尺寸（随桌宠缩放，限制在合理区间）。
-func keycapThumbForPet(size int) int {
-	thumb := int(math.Round(float64(size) * 0.46))
-	if thumb < 56 {
-		thumb = 56
-	}
-	if thumb > 128 {
-		thumb = 128
-	}
-	return thumb
 }

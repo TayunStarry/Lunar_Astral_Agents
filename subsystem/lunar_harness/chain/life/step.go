@@ -10,7 +10,7 @@ import (
 	"context"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // Step 由 Tick 调度器调用：执行固定维护，然后唤醒一个人格。

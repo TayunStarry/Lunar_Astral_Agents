@@ -145,12 +145,14 @@ var idleViews = []idleViewSpec{
 	{frame: "idle_E/default.webp", blink: "idle_E/blink.webp", weight: 0.13},
 }
 
-// idleActivities 待机小动作
+// idleActivities 待机小动作。
+//
+// 吃东西 / 喝饮料类贴图已全部移出随机动作池，改为移动时在地面生成物品，
+// 由投喂或自动追踪物品触发对应状态图。
 var idleActivities = []string{
-	"idle_event/music.webp", "idle_event/cake.webp", "idle_event/burger.webp",
-	"idle_event/drink.webp", "idle_event/sing.webp", "idle_event/watermelon.webp",
-	"idle_event/chess.webp", "idle_event/fruit_tea.webp", "idle_event/hopscotch.webp",
-	"idle_event/mahjong.webp", "idle_event/noodles.webp", "idle_event/playing_cards.webp",
+	"idle_event/music.webp", "idle_event/sing.webp",
+	"idle_event/chess.webp", "idle_event/hopscotch.webp",
+	"idle_event/mahjong.webp", "idle_event/playing_cards.webp",
 	"idle_event/string_figure.webp", "idle_event/swing.webp",
 }
 
@@ -226,3 +228,6 @@ var (
 	// uploadClient 文件上传（体积较大，单独放宽超时）
 	uploadClient = &http.Client{Timeout: 60 * time.Second}
 )
+
+// userDisplayName 由窗口层覆盖注入（读取用户配置中的实例名）。
+var userDisplayName = func() string { return "" }
