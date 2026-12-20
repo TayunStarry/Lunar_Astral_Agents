@@ -92,7 +92,7 @@ async function copyMessage(msg) {
     showToast(ok ? '已复制' : '复制失败', ok ? 'success' : 'error');
 }
 
-function addMessage(msg) {
+function addMessage(msg, options = {}) {
     // 同一条消息（同一 id / clientId）只保留一个节点：
     // 服务端 user_message 广播与本地临时气泡共用同一 id，到达时就地替换
     if (msg) {
@@ -108,6 +108,24 @@ function addMessage(msg) {
             scrollToBottom(true);
             applyFilters();
             return;
+        }
+        // 没有服务端稳定 id 的实时消息按内容兜底去重（重复推送 / 历史已先落库）
+        if (options.fallbackDedup) {
+            const key = historyMessageKey(msg);
+            const timestamp = Number(msg.timestamp) || 0;
+            const duplicate = messages.findIndex(item => item && key
+                && historyMessageKey(item) === key
+                && Math.abs((Number(item.timestamp) || 0) - timestamp) <= 120000);
+            if (duplicate >= 0) {
+                const previous = messages[duplicate];
+                const merged = Object.assign({}, previous, msg, { id: previous.id });
+                messages[duplicate] = merged;
+                replaceMessageElement(previous.id, merged);
+                updateEmptyState();
+                scrollToBottom(true);
+                applyFilters();
+                return;
+            }
         }
     }
     messages.push(msg);

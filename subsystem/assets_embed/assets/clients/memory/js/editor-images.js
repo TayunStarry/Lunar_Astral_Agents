@@ -245,11 +245,11 @@ export function createImageEditor({ container, mode, entry, getGuidance, onValid
                     </div>
                     <div class="limit-warning${over ? '' : ' hidden'}" data-role="limit">
                         <p>描述超过 ${CONTENT_LIMIT} 字符。可以自行修改为简短版本，或交给通用应答自动精简。</p>
-                        <button class="btn sm" type="button" data-role="focus">自行修改</button>
-                        <button class="btn sm danger" type="button" data-role="condense">智能精简</button>
+                        <button class="qq-btn sm" type="button" data-role="focus">自行修改</button>
+                        <button class="qq-btn sm danger" type="button" data-role="condense">智能精简</button>
                     </div>
                 </div>
-                <button class="image-remove" type="button" data-role="remove" title="移除图片">
+                <button class="qq-iconbtn danger image-remove" type="button" data-role="remove" title="移除图片" aria-label="移除图片">
                     <i class="fas fa-xmark"></i>
                 </button>
             </div>

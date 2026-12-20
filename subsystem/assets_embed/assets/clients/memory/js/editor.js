@@ -23,12 +23,12 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
 
     const body = document.createElement('div');
     body.innerHTML = `
-        <div class="editor-tabs" role="tablist" aria-label="内容类型">
-            <button class="editor-tab" type="button" role="tab" data-type="text">
-                <i class="fas fa-align-left"></i>文本
+        <div class="qq-seg editor-tabs" role="tablist" aria-label="内容类型">
+            <button type="button" role="tab" data-type="text">
+                <i class="fas fa-align-left"></i> 文本
             </button>
-            <button class="editor-tab" type="button" role="tab" data-type="image">
-                <i class="fas fa-image"></i>图片
+            <button type="button" role="tab" data-type="image">
+                <i class="fas fa-image"></i> 图片
             </button>
         </div>
         <div class="editor-pane" data-pane="text">
@@ -38,12 +38,11 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
                     placeholder="输入一条记忆文本…"></textarea>
                 <div class="field-meta">
                     <span class="counter" data-role="text-counter">0 / ${CONTENT_LIMIT}</span>
-                    <span class="field-hint">单条内容最多 ${CONTENT_LIMIT} 字符</span>
                 </div>
                 <div class="limit-warning hidden" data-role="text-limit">
                     <p>内容超过 ${CONTENT_LIMIT} 字符。可以自行修改为简短版本，或交给通用应答自动精简。</p>
-                    <button class="btn sm" type="button" data-role="text-focus">自行修改</button>
-                    <button class="btn sm danger" type="button" data-role="text-condense">智能精简</button>
+                    <button class="qq-btn sm" type="button" data-role="text-focus">自行修改</button>
+                    <button class="qq-btn sm danger" type="button" data-role="text-condense">智能精简</button>
                 </div>
             </div>
         </div>
@@ -57,8 +56,8 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
         title: mode === 'create' ? '新增条目' : '编辑条目',
         body,
         footer: `
-            <button class="btn" type="button" data-role="cancel">取消</button>
-            <button class="btn primary" type="button" data-role="save">
+            <button class="qq-btn" type="button" data-role="cancel">取消</button>
+            <button class="qq-btn primary" type="button" data-role="save">
                 <i class="fas fa-check"></i><span>保存</span>
             </button>
         `,

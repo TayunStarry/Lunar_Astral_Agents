@@ -93,6 +93,28 @@ class MultimediaPreview {
 		this.lastTapX = 0;
 		this.lastTapY = 0;
 		/**
+		 * 当前输入模式：'mouse'（鼠标/触控板/触控笔）或 'touch'（手指）
+		 * 由 pointerType 自动判定：触控才启用下滑关闭与双指缩放，鼠标始终是拖拽平移
+		 * @type {'mouse'|'touch'}
+		 */
+		this.inputMode = 'mouse';
+		/**
+		 * 绑定到 window 的拖拽移动 / 抬起处理函数（松手与关闭时移除）
+		 * @type {function(PointerEvent): void}
+		 */
+		this.boundPointerMove = e => this.onPointerMove(e);
+		this.boundPointerUp = e => this.onPointerUp(e);
+		/**
+		 * 阻止图片被浏览器原生拖拽（否则鼠标拖动会中途触发 dragstart 被取消）
+		 * @type {function(DragEvent): void}
+		 */
+		this.boundDragStart = e => e.preventDefault();
+		/**
+		 * 滚轮 / 触控板缩放
+		 * @type {function(WheelEvent): void}
+		 */
+		this.boundWheel = e => this.onWheel(e);
+		/**
 		 * 键盘按键事件处理函数
 		 * @type {function(KeyboardEvent): void}
 		 */
@@ -180,6 +202,9 @@ class MultimediaPreview {
 		this.pointers.clear();
 		this.gesture = null;
 		this.lastTap = 0;
+		this.inputMode = window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse';
+		// 禁用图片原生拖拽与文本选择，保证鼠标拖动全过程由预览器接管
+		if (this.img) this.img.draggable = false;
 		/** 视频模式隐藏缩放控制 */
 		const zoomGroup = this.modal.querySelector('.control-group');
 		/** 视频模式隐藏重置按钮 */
@@ -251,22 +276,16 @@ class MultimediaPreview {
 	bindEvents() {
 		// 只在图片模式下绑定拖拽和缩放事件
 		if (this.mediaType === 'image' && this.img && this.imgContainer) {
-			// 指针事件同时覆盖鼠标与手指：拖动、双指缩放、双击缩放、下滑关闭
+			// 指针事件统一覆盖鼠标 / 触控板 / 触控笔 / 手指，具体手势由 pointerType 自动判定
 			this.imgContainer.addEventListener('pointerdown', e => this.onPointerDown(e));
-			this.imgContainer.addEventListener('pointermove', e => this.onPointerMove(e));
-			this.imgContainer.addEventListener('pointerup', e => this.onPointerUp(e));
-			this.imgContainer.addEventListener('pointercancel', e => this.onPointerUp(e));
-			// 滚轮缩放
-			this.modal.addEventListener('wheel',
-				e => {
-					// 阻止默认滚轮行为
-					e.preventDefault();
-					/** 计算缩放因子，根据滚轮方向 */
-					const scaleFactor = e.deltaY > 0 ? 0.9 : 1.1;
-					// 调用缩放函数
-					this.zoom(scaleFactor, e.clientX, e.clientY);
-				}
-			);
+			// 实时移动与抬起挂到 window，鼠标拖出图片/容器范围也不会断流
+			window.addEventListener('pointermove', this.boundPointerMove, { passive: false });
+			window.addEventListener('pointerup', this.boundPointerUp);
+			window.addEventListener('pointercancel', this.boundPointerUp);
+			// 阻止浏览器原生图片拖拽
+			this.img.addEventListener('dragstart', this.boundDragStart);
+			// 滚轮 / 触控板缩放（非 passive，必须 preventDefault 阻止页面缩放）
+			this.modal.addEventListener('wheel', this.boundWheel, { passive: false });
 		}
 		// 图片模式绑定缩放按钮事件
 		this.modal.querySelector('.zoom-in-btn').addEventListener('click', () => this.zoom(1.2));
@@ -315,16 +334,53 @@ class MultimediaPreview {
 		}
 	};
 	/**
+	 * 自动判定当前输入方式：手指触控 → touch，鼠标/触控笔 → mouse。
+	 * 同一会话里可在两种输入间无缝切换。
+	 * @param {PointerEvent} event - 指针事件
+	 * @returns {'mouse'|'touch'} 判定后的输入模式
+	 */
+	detectInputMode(event) {
+		const mode = event.pointerType === 'touch' ? 'touch' : 'mouse';
+		if (this.inputMode !== mode) {
+			this.inputMode = mode;
+			if (this.modal) this.modal.dataset.inputMode = mode;
+		}
+		return mode;
+	}
+
+	/**
+	 * 滚轮 / 触控板缩放：
+	 * - 鼠标滚轮：每格 0.9 / 1.1 倍
+	 * - 触控板双指捏合（浏览器以 ctrlKey + wheel 上报）：按 deltaY 连续缩放
+	 * @param {WheelEvent} event - 滚轮事件
+	 * @returns {void}
+	 */
+	onWheel(event) {
+		if (!this.img || this.mediaType !== 'image') return;
+		// 阻止默认滚轮行为（页面滚动 / 浏览器缩放）
+		event.preventDefault();
+		const rect = this.img.getBoundingClientRect();
+		const centerX = Number.isFinite(event.clientX) ? event.clientX : rect.left + rect.width / 2;
+		const centerY = Number.isFinite(event.clientY) ? event.clientY : rect.top + rect.height / 2;
+		const scaleFactor = event.ctrlKey
+			? Math.exp(-event.deltaY * 0.01)
+			: (event.deltaY > 0 ? 0.9 : 1.1);
+		this.zoom(scaleFactor, centerX, centerY);
+	}
+
+	/**
 	 * 按下：开始拖拽，或与已按下的手指组成双指缩放
 	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
 	onPointerDown(event) {
 		if (!this.img || this.mediaType !== 'image') return;
+		const mode = this.detectInputMode(event);
 		// 只响应鼠标左键；触屏没有 button 概念
 		if (event.pointerType === 'mouse' && event.button !== 0) return;
 		if (this.pointers.size >= 2) return;
 		event.preventDefault();
+		event.stopPropagation();
 		this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 		try {
 			this.imgContainer.setPointerCapture(event.pointerId);
@@ -337,6 +393,7 @@ class MultimediaPreview {
 		if (this.pointers.size === 1) {
 			this.gesture = {
 				mode: 'drag',
+				pointerType: event.pointerType || mode,
 				startX: event.clientX,
 				startY: event.clientY,
 				baseX: this.currentX,
@@ -349,19 +406,26 @@ class MultimediaPreview {
 			return;
 		}
 
-		// 第二根手指落下：切成双指缩放
+		// 第二根手指落下：切成双指缩放（同时支持双指平移）
 		const [first, second] = [...this.pointers.values()];
 		this.gesture = {
 			mode: 'pinch',
+			pointerType: event.pointerType || mode,
 			startDist: Math.max(1, Math.hypot(first.x - second.x, first.y - second.y)),
 			startScale: this.currentScale,
+			startCenterX: (first.x + second.x) / 2,
+			startCenterY: (first.y + second.y) / 2,
+			baseX: this.currentX,
+			baseY: this.currentY,
 			moved: true,
 			dismiss: 0
 		};
 	}
 
 	/**
-	 * 移动：单指拖动（未放大时向下拖可关闭预览），双指缩放
+	 * 移动：
+	 * - mouse/pen：任意缩放比例都可跟手拖拽平移，松开后在适应屏幕比例下回弹居中
+	 * - touch：放大后单指平移；未放大时向下拖动可关闭预览；双指缩放并平移
 	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
@@ -376,32 +440,48 @@ class MultimediaPreview {
 			const distance = Math.max(1, Math.hypot(first.x - second.x, first.y - second.y));
 			const centerX = (first.x + second.x) / 2;
 			const centerY = (first.y + second.y) / 2;
-			this.setScale(this.gesture.startScale * (distance / this.gesture.startDist), centerX, centerY);
+			const nextScale = Math.min(10, Math.max(0.5,
+				this.gesture.startScale * (distance / this.gesture.startDist)));
+			const scaleChanged = Math.abs(nextScale - this.currentScale) >= 0.0001;
+			this.currentX = this.gesture.baseX + (centerX - this.gesture.startCenterX);
+			this.currentY = this.gesture.baseY + (centerY - this.gesture.startCenterY);
+			if (scaleChanged) {
+				// 先把平移落到节点上，setScale 读取的 rect 才与当前位移一致
+				this.img.style.transform = `translate3d(${this.currentX}px, ${this.currentY}px, 0) scale(${this.currentScale})`;
+				this.setScale(nextScale, centerX, centerY, false);
+			} else {
+				// 只发生双指平移时 setScale 会提前返回，这里补写位移
+				this.img.style.transform = `translate3d(${this.currentX}px, ${this.currentY}px, 0) scale(${this.currentScale})`;
+			}
 			return;
 		}
 
 		if (this.gesture.mode !== 'drag') return;
 		const deltaX = event.clientX - this.gesture.startX;
 		const deltaY = event.clientY - this.gesture.startY;
-		if (!this.gesture.moved && Math.hypot(deltaX, deltaY) > 8) this.gesture.moved = true;
+		const threshold = this.gesture.pointerType === 'mouse' ? 4 : 8;
+		if (!this.gesture.moved && Math.hypot(deltaX, deltaY) > threshold) this.gesture.moved = true;
 
-		// 未放大时向下拖动：跟手位移并淡出遮罩，松手决定是否关闭
-		if (this.currentScale <= 1.01 && deltaY > 0 && Math.abs(deltaY) > Math.abs(deltaX)) {
-			this.gesture.dismiss = deltaY;
-			this.img.style.transform = `translate3d(0, ${deltaY}px, 0) scale(1)`;
-			this.modal.style.opacity = String(Math.max(0.35, 1 - deltaY / 420));
+		// 仅手指触控且未放大时：向下滑动跟手位移并淡出遮罩，松手决定是否关闭。
+		// 鼠标拖拽永远走平移，避免垂直拖动被误判成下滑关闭。
+		const isTouch = this.gesture.pointerType === 'touch';
+		if (isTouch && this.currentScale <= 1.01) {
+			if (deltaY > 0 && Math.abs(deltaY) > Math.abs(deltaX)) {
+				this.gesture.dismiss = deltaY;
+				this.img.style.transform = `translate3d(0, ${deltaY}px, 0) scale(1)`;
+				this.modal.style.opacity = String(Math.max(0.35, 1 - deltaY / 420));
+			}
 			return;
 		}
 
-		if (this.currentScale > 1.01) {
-			this.currentX = this.gesture.baseX + deltaX;
-			this.currentY = this.gesture.baseY + deltaY;
-			this.applyTransform();
-		}
+		this.currentX = this.gesture.baseX + deltaX;
+		this.currentY = this.gesture.baseY + deltaY;
+		// 拖拽期间直接写 transform，不触碰 transition，保证鼠标/触控都跟手
+		this.img.style.transform = `translate3d(${this.currentX}px, ${this.currentY}px, 0) scale(${this.currentScale})`;
 	}
 
 	/**
-	 * 抬起：结束手势，处理下滑关闭与双击缩放
+	 * 抬起：结束手势，处理下滑关闭、回弹与双击缩放
 	 * @param {PointerEvent} event - 指针事件
 	 * @returns {void}
 	 */
@@ -416,6 +496,7 @@ class MultimediaPreview {
 			const [remaining] = [...this.pointers.values()];
 			this.gesture = {
 				mode: 'drag',
+				pointerType: gesture.pointerType,
 				startX: remaining.x,
 				startY: remaining.y,
 				baseX: this.currentX,
@@ -452,22 +533,28 @@ class MultimediaPreview {
 			this.handleTap(gesture.startX, gesture.startY);
 			return;
 		}
-		this.settleScale();
+		// 适应屏幕比例下的鼠标/触控笔拖拽：松手平滑回弹居中
+		const snapBack = this.currentScale <= 1.01
+			&& (Math.abs(this.currentX) > 0.5 || Math.abs(this.currentY) > 0.5);
+		this.settleScale(snapBack);
 	}
 
-	/** 手势结束后把位移与缩放写回记录，并清理过渡 */
-	settleScale() {
+	/** 手势结束后把位移与缩放写回记录，并清理过渡；animate 用于回弹居中 */
+	settleScale(animate = false) {
 		if (!this.img) return;
 		// 回到适应屏幕时归零位移，避免「缩回原大小但图仍偏在一边」
 		if (this.currentScale <= 1.01) {
 			this.currentX = 0;
 			this.currentY = 0;
 		}
-		this.applyTransform();
+		this.applyTransform(animate ? 'transform 0.2s ease' : '');
 		this.img.setAttribute('data-scale', String(this.currentScale));
 		this.img.setAttribute('data-x', String(this.currentX));
 		this.img.setAttribute('data-y', String(this.currentY));
 		this.updateScaleInfo();
+		if (animate) setTimeout(() => {
+			if (this.img) this.img.style.transition = 'none';
+		}, 220);
 	}
 
 	/**
@@ -736,8 +823,9 @@ class MultimediaPreview {
 			document.removeEventListener('keydown', this.handleKeyDown);
 			return;
 		}
-		// 禁用默认行为
-		e.preventDefault();
+		// 不拦截浏览器/系统快捷键（Ctrl / Cmd / Alt 组合）
+		if (e.ctrlKey || e.metaKey || e.altKey) return;
+		let handled = true;
 		// 视频/音频模式下，空格键控制播放/暂停
 		const mediaEl = this.mediaType === 'video' ? this.video : this.audio;
 		if ((this.mediaType === 'video' || this.mediaType === 'audio') && mediaEl) switch (e.key) {
@@ -748,20 +836,22 @@ class MultimediaPreview {
 				break;
 			// 关闭预览
 			case 'Escape': this.close(); break;
-
-			default: break;
+			default: handled = false; break;
 		}
-		// 通用快捷键
+		// 图片模式快捷键：Esc 关闭、↑/+/= 放大、↓/-/_ 缩小、0 重置、Shift 重置
 		if (this.mediaType === 'image' && this.img) switch (e.key) {
-			// 关闭预览
 			case 'Escape': this.close(); break;
-			// 放大图片
-			case 'ArrowUp': this.zoom(1.2); break;
-			// 缩小图片
-			case 'ArrowDown': this.zoom(0.8); break;
-			// 重置图片状态
+			case 'ArrowUp':
+			case '+':
+			case '=': this.zoom(1.2); break;
+			case 'ArrowDown':
+			case '-':
+			case '_': this.zoom(0.8); break;
+			case '0': this.reset(); break;
 			case 'Shift': this.reset(); break;
+			default: handled = false; break;
 		}
+		if (handled) e.preventDefault();
 	}
 	/**
 	 * 关闭预览
@@ -780,8 +870,12 @@ class MultimediaPreview {
 				cancelAnimationFrame(this.waveformLoop);
 				this.waveformLoop = 0;
 			}
-			// 移除事件监听器（指针事件绑在容器上，随节点移除一起释放）
+			// 移除事件监听器（容器/模态框节点随模态框移除一起释放，window 监听需手动移除）
 			document.removeEventListener('keydown', this.handleKeyDown);
+			window.removeEventListener('pointermove', this.boundPointerMove);
+			window.removeEventListener('pointerup', this.boundPointerUp);
+			window.removeEventListener('pointercancel', this.boundPointerUp);
+			if (this.img) this.img.removeEventListener('dragstart', this.boundDragStart);
 			this.pointers.clear();
 			this.gesture = null;
 			this.lastTap = 0;

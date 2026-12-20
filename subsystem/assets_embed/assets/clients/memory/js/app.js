@@ -18,18 +18,20 @@ import {
 const state = { collection: '' };
 
 const collectionsView = new CollectionsView({
-    grid: document.getElementById('collection-grid'),
+    list: document.getElementById('collection-list'),
     empty: document.getElementById('collection-empty'),
     loading: document.getElementById('collection-loading'),
+    pager: document.getElementById('collection-pager'),
     countEl: document.getElementById('collection-count'),
     onOpen: openCollection,
     onDelete: deleteCollection,
 });
 
 const entriesView = new EntriesView({
-    grid: document.getElementById('entry-grid'),
+    list: document.getElementById('entry-list'),
     empty: document.getElementById('entry-empty'),
     loading: document.getElementById('entry-loading'),
+    pager: document.getElementById('entry-pager'),
     titleEl: document.getElementById('entries-title'),
     countEl: document.getElementById('entry-count'),
     onEdit: editEntry,
@@ -79,8 +81,8 @@ function openCreateCollection() {
         narrow: true,
         body,
         footer: `
-            <button class="btn" type="button" data-role="cancel">取消</button>
-            <button class="btn primary" type="button" data-role="save">
+            <button class="qq-btn" type="button" data-role="cancel">取消</button>
+            <button class="qq-btn primary" type="button" data-role="save">
                 <i class="fas fa-plus"></i><span>创建</span>
             </button>
         `,

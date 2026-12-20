@@ -7,16 +7,16 @@
     <title>『 星月智能 』数据库</title>
     <link rel="icon" type="image/x-icon" href="/assets/icon/icon.ico">
     <link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
-    <link rel="stylesheet" href="styles/tokens.css">
+    <link rel="stylesheet" href="/assets/styles/tokens.css">
+    <link rel="stylesheet" href="/assets/styles/qqnt.css">
     <link rel="stylesheet" href="styles/base.css">
-    <link rel="stylesheet" href="styles/cards.css">
+    <link rel="stylesheet" href="styles/list.css">
     <link rel="stylesheet" href="styles/editor.css">
     <script type="module" src="js/app.js"></script>
 </head>
 
 <body>
     <div class="background"></div>
-    <div class="glass-effect"></div>
 
     <div class="app-shell">
         <!-- ==== 顶栏 ==== -->
@@ -29,7 +29,10 @@
                 </div>
             </div>
             <div class="header-actions">
-                <button id="theme-btn" class="icon-btn" type="button" title="切换深色模式">
+                <button id="refresh-btn" class="qq-iconbtn" type="button" title="刷新" aria-label="刷新">
+                    <i class="fas fa-rotate"></i>
+                </button>
+                <button id="theme-btn" class="qq-iconbtn" type="button" title="切换深色模式" aria-label="切换主题">
                     <i class="fas fa-circle-half-stroke"></i>
                 </button>
             </div>
@@ -42,82 +45,74 @@
                     <h1>数据库文件</h1>
                     <span id="database-count" class="count-badge">0</span>
                 </div>
-                <button id="refresh-databases" class="btn primary" type="button">
-                    <i class="fas fa-rotate"></i><span>刷新</span>
-                </button>
             </header>
             <div class="panel-body">
                 <div id="database-loading" class="loading-state">
                     <span class="spinner"></span><span>正在读取数据库目录…</span>
                 </div>
-                <div id="database-grid" class="database-grid hidden"></div>
-                <div id="database-empty" class="empty-state hidden">
+                <div id="database-list" class="data-list database-list hidden" role="list"></div>
+                <div id="database-empty" class="qq-empty empty-state hidden">
                     <i class="fas fa-database"></i>
                     <p>还没有数据库文件</p>
                     <span>把 .db / .sqlite / .sqlite3 文件放进 local_data/database 后点击刷新。</span>
                 </div>
             </div>
+            <footer id="database-pager" class="pager hidden" aria-label="数据库分页"></footer>
         </main>
 
         <!-- ==== 二级界面：表与数据 ==== -->
         <main id="view-workspace" class="panel view">
             <header class="panel-header">
                 <div class="panel-title">
-                    <button id="back-btn" class="icon-btn" type="button" title="返回数据库列表">
+                    <button id="back-btn" class="qq-iconbtn" type="button" title="返回数据库列表" aria-label="返回数据库列表">
                         <i class="fas fa-arrow-left"></i>
                     </button>
                     <h1 id="workspace-title">数据库</h1>
                     <span id="workspace-path" class="path-chip"></span>
                 </div>
                 <div class="header-actions workspace-actions">
-                    <button id="add-row-btn" class="btn primary" type="button">
+                    <button id="add-row-btn" class="qq-btn primary" type="button">
                         <i class="fas fa-plus"></i><span>新增行</span>
                     </button>
-                    <button id="sql-console-btn" class="btn" type="button">
+                    <button id="sql-console-btn" class="qq-btn" type="button">
                         <i class="fas fa-terminal"></i><span>SQL 控制台</span>
                     </button>
                 </div>
             </header>
             <div class="panel-body workspace-body">
                 <aside class="table-sidebar">
-                    <div class="sidebar-head">
-                        <span>表与视图</span>
-                        <span id="table-count" class="count-badge">0</span>
-                    </div>
-                    <div id="table-list" class="table-list"></div>
-                    <div id="schema-panel" class="schema-panel">
-                        <div class="sidebar-placeholder">选择一张表查看结构</div>
-                    </div>
+                    <section class="sidebar-section tables-section">
+                        <div class="sidebar-head">
+                            <span>表与视图</span>
+                            <span id="table-count" class="count-badge">0</span>
+                        </div>
+                        <div id="table-list" class="table-list"></div>
+                        <div id="table-pager" class="mini-pager hidden" aria-label="表分页"></div>
+                    </section>
+                    <section class="sidebar-section schema-section">
+                        <div class="sidebar-head schema-head">
+                            <span class="schema-title"><i class="fas fa-sitemap"></i>表结构</span>
+                            <span id="schema-table-name" class="schema-table-name"></span>
+                            <span id="schema-writable" class="schema-tag hidden"></span>
+                        </div>
+                        <div id="schema-note" class="schema-note"></div>
+                        <div id="schema-list" class="schema-list"></div>
+                        <div id="schema-pager" class="mini-pager hidden" aria-label="字段分页"></div>
+                    </section>
                 </aside>
 
-                <section class="data-area">
+                <section id="data-area" class="data-area">
                     <div class="data-toolbar">
                         <div class="data-summary">
                             <strong id="table-title">—</strong>
                             <span id="table-meta"></span>
                         </div>
-                        <label class="page-size">
-                            每页
-                            <select id="page-size">
-                                <option value="25">25 行</option>
-                                <option value="50">50 行</option>
-                                <option value="100" selected>100 行</option>
-                                <option value="200">200 行</option>
-                            </select>
-                        </label>
                     </div>
-                    <div id="data-loading" class="loading-state hidden">
-                        <span class="spinner"></span><span>正在读取表数据…</span>
-                    </div>
-                    <div id="data-empty" class="empty-state hidden">
-                        <i class="fas fa-table"></i>
-                        <p>这张表没有数据</p>
-                        <span>可以点击「新增行」录入第一条记录。</span>
-                    </div>
-                    <div id="data-table-wrap" class="data-table-wrap hidden">
+                    <div id="data-table-wrap" class="data-table-wrap qq-scroll">
                         <table id="data-table" class="data-table"></table>
+                        <div id="data-state" class="data-state hidden"></div>
                     </div>
-                    <div id="data-pager" class="pager hidden"></div>
+                    <footer id="data-pager" class="pager hidden" aria-label="数据分页"></footer>
                 </section>
             </div>
         </main>

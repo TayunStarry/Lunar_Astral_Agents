@@ -1,0 +1,189 @@
+/* ============================================================
+ *  星月智能 · 记忆库 — 集合与条目扁平列表
+ *  行高由 --row-h 统一控制，JS 按容器高度计算每页条数（不滚动）
+ * ============================================================ */
+
+.data-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.collection-list {
+    --row-h: 62px;
+}
+
+.entry-list {
+    --row-h: 76px;
+}
+
+.list-row {
+    flex: 0 0 var(--row-h);
+    height: var(--row-h);
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 16px;
+    cursor: pointer;
+    transition: background var(--qq-dur) var(--qq-ease);
+}
+
+.list-row + .list-row {
+    border-top: 1px solid var(--qq-line);
+}
+
+.list-row:hover {
+    background: var(--qq-bg-hover);
+}
+
+.list-row:focus-visible {
+    outline: 2px solid var(--qq-accent);
+    outline-offset: -2px;
+}
+
+.row-icon {
+    flex: 0 0 auto;
+    width: var(--qq-control-h);
+    height: var(--qq-control-h);
+    display: grid;
+    place-items: center;
+    border-radius: var(--qq-r-md);
+    background: var(--qq-accent-soft);
+    color: var(--qq-accent);
+    font-size: 13px;
+}
+
+.row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.row-title-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.row-title {
+    margin: 0;
+    min-width: 0;
+    font-size: var(--qq-fs-body);
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--qq-text-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.row-badge {
+    flex: 0 0 auto;
+    padding: 1px 8px;
+    border-radius: var(--qq-r-pill);
+    background: var(--qq-bg-field);
+    color: var(--qq-text-2);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.row-sub {
+    font-size: var(--qq-fs-caption);
+    color: var(--qq-text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.row-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.row-chevron {
+    flex: 0 0 auto;
+    color: var(--qq-text-3);
+    font-size: 11px;
+}
+
+/* ===== 条目行 ===== */
+.entry-thumb {
+    flex: 0 0 auto;
+    width: 52px;
+    height: 52px;
+    display: block;
+    border-radius: var(--qq-r-md);
+    overflow: hidden;
+    background: var(--qq-bg-field);
+}
+
+.entry-thumb img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+}
+
+.entry-thumb.icon {
+    display: grid;
+    place-items: center;
+    color: var(--qq-text-3);
+    font-size: 15px;
+}
+
+.entry-row {
+    cursor: default;
+}
+
+.kind-tag {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border-radius: var(--qq-r-xs);
+    background: var(--qq-accent-soft);
+    color: var(--qq-accent);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.kind-tag.image {
+    background: var(--qq-bg-field);
+    color: var(--qq-text-2);
+}
+
+.row-meta {
+    font-size: var(--qq-fs-caption);
+    color: var(--qq-text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+
+.entry-text {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--qq-text-2);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+    .list-row {
+        padding: 0 10px;
+        gap: 10px;
+    }
+}

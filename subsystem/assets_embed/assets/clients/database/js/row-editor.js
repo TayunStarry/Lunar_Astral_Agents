@@ -61,8 +61,8 @@ export function openRowEditor({ database, schema, mode, row = null, onSaved }) {
         body,
         wide: true,
         footer: `
-            <button class="btn" type="button" data-role="cancel">取消</button>
-            <button class="btn primary" type="button" data-role="save">
+            <button class="qq-btn" type="button" data-role="cancel">取消</button>
+            <button class="qq-btn primary" type="button" data-role="save">
                 <i class="fas fa-check"></i><span>${isEdit ? '保存修改' : '新增行'}</span>
             </button>
         `,

@@ -376,13 +376,15 @@ class LunarCoreApp {
 				const data = message.data || {};
 				const images = data.images || [];
 				const label = data.sticker ? '表情包' : '图片';
-				for (const image of images) {
+				for (let index = 0; index < images.length; index += 1) {
+					const image = images[index];
 					// 图片统一以 URL 传递：/file/read/... 与 http(s):// 直接使用；其余走服务读取端点
 					const imageUrl = (image.startsWith('data:') || image.startsWith('http') || image.startsWith('/'))
 						? image
 						: '/file/read/' + image.replace(/^\.?\//, '');
 					// 先进入历史列表，再弹预览
 					this.historyView?.appendLive({
+						id: Array.isArray(data.ids) ? data.ids[index] || undefined : undefined,
 						role: 'assistant', categories: ['image'], content: '',
 						sender: data.sender || '',
 						imageSrc: imageUrl, imageLabel: label, timestamp: Date.now()
@@ -457,6 +459,7 @@ class LunarCoreApp {
 		// 音乐创作消息：只进消息记录，由历史视图渲染唯一的音乐卡
 		if (subType === 'music') {
 			this.historyView?.appendLive({
+				id: data.id || undefined,
 				role: 'assistant', categories: ['music'], content: '', audio,
 				sender: data.sender || '',
 				musicTitle: data.title || '', musicSummary: data.summary || '',
@@ -473,6 +476,7 @@ class LunarCoreApp {
 		// 文本先落到历史视图（与桌面端 addMessage 同序），再按桌宠模式决定是否播报
 		if (content) {
 			this.historyView?.appendLive({
+				id: data.id || undefined,
 				role: 'assistant',
 				categories: audio ? ['text', 'voice'] : ['text'],
 				content,

@@ -1,5 +1,5 @@
 /**
- * 星月智能 · 记忆库 — 轻提示 / 弹窗 / 主题等通用交互
+ * 星月智能 · 记忆库 — 轻提示 / 弹窗 / 分页 / 主题等通用交互
  */
 
 const TOAST_LIFE_MS = 2800;
@@ -83,42 +83,61 @@ export function setButtonBusy(button, busy, busyText = '处理中…') {
     }
 }
 
-// ===== 弹窗 =====
+/** 分页条：上一页 / 页码 / 下一页 */
+export function renderPager(container, page, pageCount) {
+    if (!container) return;
+    container.innerHTML = `
+        <span class="pager-info">第 ${page} / ${pageCount} 页</span>
+        <div class="pager-actions">
+            <button class="qq-iconbtn" type="button" data-page-action="prev"
+                title="上一页" aria-label="上一页" ${page <= 1 ? 'disabled' : ''}>
+                <i class="fas fa-chevron-left"></i>
+            </button>
+            <button class="qq-iconbtn" type="button" data-page-action="next"
+                title="下一页" aria-label="下一页" ${page >= pageCount ? 'disabled' : ''}>
+                <i class="fas fa-chevron-right"></i>
+            </button>
+        </div>
+    `;
+}
+
+// ===== 弹窗（骨架复用 qqnt.css 的 .qq-modal-*） =====
 const modalStack = [];
 
 /**
  * 打开弹窗。
- * @param {{title:string, body?:string|Node, footer?:string|Node, narrow?:boolean, onClose?:Function}} options
+ * @param {{title:string, body?:string|Node, footer?:string|Node, narrow?:boolean, wide?:boolean, onClose?:Function}} options
  * @returns {{close:Function, modal:HTMLElement, bodyEl:HTMLElement, footerEl:HTMLElement}}
  */
-export function openModal({ title, body = '', footer = '', narrow = false, onClose } = {}) {
+export function openModal({ title, body = '', footer = '', narrow = false, wide = false, onClose } = {}) {
     const root = document.getElementById('modal-root');
-    const backdrop = document.createElement('div');
-    backdrop.className = 'modal-backdrop';
+    const mask = document.createElement('div');
+    mask.className = 'qq-modal-mask';
 
     const modal = document.createElement('section');
-    modal.className = `modal${narrow ? ' narrow' : ''}`;
+    modal.className = `qq-modal${narrow ? ' narrow' : ''}${wide ? ' wide' : ''}`;
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.innerHTML = `
-        <header class="modal-header">
+        <header class="qq-modal-head">
             <h2></h2>
-            <button class="icon-btn" type="button" data-modal-close title="关闭">
+            <button class="qq-iconbtn" type="button" data-modal-close title="关闭" aria-label="关闭">
                 <i class="fas fa-xmark"></i>
             </button>
         </header>
-        <div class="modal-body"></div>
-        <footer class="modal-footer"></footer>
+        <div class="qq-modal-body qq-scroll"></div>
+        <footer class="qq-modal-foot"></footer>
     `;
     modal.querySelector('h2').textContent = String(title || '');
-    const bodyEl = modal.querySelector('.modal-body');
-    const footerEl = modal.querySelector('.modal-footer');
+    const bodyEl = modal.querySelector('.qq-modal-body');
+    const footerEl = modal.querySelector('.qq-modal-foot');
     mountContent(bodyEl, body);
     mountContent(footerEl, footer);
     if (!footerEl.childElementCount) footerEl.classList.add('hidden');
 
-    backdrop.append(modal);
-    root.append(backdrop);
+    mask.append(modal);
+    root.append(mask);
+    requestAnimationFrame(() => mask.classList.add('visible'));
 
     let closed = false;
     const close = () => {
@@ -126,17 +145,16 @@ export function openModal({ title, body = '', footer = '', narrow = false, onClo
         closed = true;
         const index = modalStack.indexOf(close);
         if (index >= 0) modalStack.splice(index, 1);
-        backdrop.remove();
+        mask.remove();
         if (typeof onClose === 'function') onClose();
     };
     modalStack.push(close);
-    backdrop.addEventListener('click', (event) => {
-        if (event.target === backdrop) close();
+    mask.addEventListener('click', (event) => {
+        if (event.target === mask) close();
     });
     modal.querySelector('[data-modal-close]').addEventListener('click', close);
     requestAnimationFrame(() => {
-        const focusable = modal.querySelector('input, textarea, button.primary, button');
-        focusable?.focus();
+        modal.querySelector('.qq-modal-body input, .qq-modal-body textarea, .qq-modal-foot .qq-btn.primary, .qq-modal-foot .qq-btn')?.focus();
     });
     return { close, modal, bodyEl, footerEl };
 }
@@ -171,8 +189,8 @@ export function confirmDialog({ title, message, confirmText = '确认', cancelTe
             narrow: true,
             body: `<p class="modal-message">${escapeHtml(message)}</p>`,
             footer: `
-                <button class="btn" type="button" data-confirm-cancel>${escapeHtml(cancelText)}</button>
-                <button class="btn ${danger ? 'danger' : 'primary'}" type="button" data-confirm-ok>${escapeHtml(confirmText)}</button>
+                <button class="qq-btn" type="button" data-confirm-cancel>${escapeHtml(cancelText)}</button>
+                <button class="qq-btn ${danger ? 'danger' : 'primary'}" type="button" data-confirm-ok>${escapeHtml(confirmText)}</button>
             `,
             onClose: () => finish(false),
         });

@@ -52,6 +52,10 @@
     -webkit-font-smoothing: antialiased;
 }
 
+.image-preview-modal[data-input-mode="touch"] .image-drag-container {
+    cursor: default;
+}
+
 /* 视频容器样式 */
 .video-preview {
     display: none;

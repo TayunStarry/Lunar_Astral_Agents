@@ -38,6 +38,8 @@ const PAGE_SIZE = 20;
 const MAX_RENDER = 48;
 // 距顶部多远开始加载更早的消息
 const LOAD_MORE_THRESHOLD = 48;
+// 同一内容在时间窗内视为同一条消息（实时推送与历史增量共用口径）
+const DEDUP_WINDOW_MS = 120000;
 
 /** 去掉群聊/用户前缀、助手自称前缀与思考块，只保留可展示正文 */
 function stripContentPrefixes(text, role) {
@@ -94,6 +96,28 @@ export class HistoryView {
 		this.scrollEl?.addEventListener('scroll', () => this.scheduleScrollCheck(), { passive: true });
 	}
 
+	/** 同一发言内容且时间相近：用于实时消息与服务端记录的兜底去重 */
+	sameContent(left, right) {
+		if (!left || !right) return false;
+		const key = recordKey(left);
+		if (!key || recordKey(right) !== key) return false;
+		return Math.abs(
+			(Number(left.timestamp) || 0) - (Number(right.timestamp) || 0)
+		) <= DEDUP_WINDOW_MS;
+	}
+
+	/** 实时消息是否已渲染在列表里 */
+	isRendered(id) {
+		return Boolean(id && this.listEl?.querySelector(`.history-item[data-id="${id}"]`));
+	}
+
+	/** 是否已有同内容的实时消息渲染在界面上（服务端记录可能带不同 id） */
+	hasRenderedLiveCopy(record) {
+		return this.live.some(item => item
+			&& this.sameContent(item, record)
+			&& this.isRendered(item.id));
+	}
+
 	/** 进入历史视图：首次加载并渲染最新一页，之后仅在数据过期时静默刷新 */
 	async open() {
 		if (!this.records) {
@@ -141,7 +165,7 @@ export class HistoryView {
 			const existing = this.records.findIndex(record => record && (
 				(item.id && record.id === item.id)
 				|| (key && recordKey(record) === key
-					&& Math.abs((Number(record.timestamp) || 0) - timestamp) <= 120000)
+					&& Math.abs((Number(record.timestamp) || 0) - timestamp) <= DEDUP_WINDOW_MS)
 			));
 			if (existing >= 0) {
 				// 游标边界上的同一条消息会重复返回，替换但不算新增
@@ -196,13 +220,10 @@ export class HistoryView {
 		let cursor = server.length - 1;
 		for (let index = this.live.length - 1; index >= 0 && cursor >= 0; index -= 1) {
 			const item = this.live[index];
-			const key = recordKey(item);
-			const timestamp = Number(item.timestamp) || 0;
 			// 从服务端记录尾部往前找同一条消息：内容一致且时间相差不超过 2 分钟
 			for (let probe = cursor; probe >= 0; probe -= 1) {
 				const record = server[probe];
-				if (recordKey(record) !== key) continue;
-				if (Math.abs((Number(record.timestamp) || 0) - timestamp) > 120000) continue;
+				if (!this.sameContent(record, item)) continue;
 				consumed.add(index);
 				cursor = probe - 1;
 				break;
@@ -222,6 +243,7 @@ export class HistoryView {
 	 */
 	appendLive(record) {
 		if (!record) return;
+		const hasStableId = Boolean(record.id);
 		if (!record.id) record.id = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 		// 同一 id 的正式记录到达时就地替换本地临时气泡，避免同一条消息出现两次
 		const existingIndex = this.live.findIndex(item => item && item.id === record.id);
@@ -230,6 +252,26 @@ export class HistoryView {
 			const oldItem = this.listEl?.querySelector(`.history-item[data-id="${record.id}"]`);
 			if (oldItem) oldItem.replaceWith(this.buildItem(record));
 			return;
+		}
+		// 没有稳定 id 的推送（如助手 context）按内容兜底去重：
+		// 同一条消息被重复推送、或服务端历史已先一步落库渲染时不再追加第二份。
+		const duplicate = this.live.findIndex(item => item
+			&& item.id !== record.id
+			&& this.sameContent(item, record)
+			&& this.isRendered(item.id)
+			&& (!hasStableId || item.id.startsWith('live-')));
+		if (duplicate >= 0) {
+			const merged = Object.assign(
+				{}, this.live[duplicate], record, { id: this.live[duplicate].id }
+			);
+			this.live[duplicate] = merged;
+			const oldItem = this.listEl?.querySelector(`.history-item[data-id="${merged.id}"]`);
+			if (oldItem) oldItem.replaceWith(this.buildItem(merged));
+			return;
+		}
+		if (!hasStableId && this.records) {
+			const known = this.records.find(item => item && this.sameContent(item, record));
+			if (known) return;
 		}
 		this.live.push(record);
 		// 长驻页面兜底：实时记录只保留最近 50 条，避免 base64 音频长期驻留内存

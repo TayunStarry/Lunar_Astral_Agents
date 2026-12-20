@@ -44,7 +44,7 @@ function handleWebSocketMessage(msg) {
             // 后端已渲染演奏音频：统一携带音频地址与标题 / 描述 / 时长
             // mvUrl 等 MV 字段只在完整 MV 的音乐消息上出现，带进消息对象供音乐卡渲染入口
             addMessage({
-                id: generateId(), role: 'assistant', categories: ['music'], content: '',
+                id: data.id || generateId(), role: 'assistant', categories: ['music'], content: '',
                 sender: data.sender || '',
                 musicAudio: audio, musicTitle: data.title || '', musicSummary: data.summary || '',
                 musicDuration: Number(data.duration) || 0,
@@ -52,7 +52,7 @@ function handleWebSocketMessage(msg) {
                 musicLyrics: Array.isArray(data.lyrics) ? data.lyrics : [],
                 mvUrl: data.mvUrl || '', mvHandle: data.mvHandle || '', mvPath: data.mvPath || '',
                 timestamp: Date.now()
-            });
+            }, { fallbackDedup: !data.id });
             return;
         }
 
@@ -63,21 +63,21 @@ function handleWebSocketMessage(msg) {
         const fileNotice = /^\[已收录\]\s*(@[DIVAGTU]\.\d{3,})\s*(.*)$/.exec(body.trim());
         if (fileNotice) {
             addMessage({
-                id: generateId(), role: 'assistant', categories: ['text', 'file'],
+                id: data.id || generateId(), role: 'assistant', categories: ['text', 'file'],
                 content: fileNotice[0], fileRef: fileNotice[1], fileLabel: fileNotice[2] || fileNotice[1],
                 timestamp: Date.now()
-            });
+            }, { fallbackDedup: !data.id });
             return;
         }
         // 文本 / 思考 / 代码等上下文消息（可能携带 TTS 音频，也可能挂一张视频卡片）
         const categories = ['text'];
         if (audio) categories.push('voice');
         addMessage({
-            id: generateId(), role: 'assistant', categories, sender: data.sender || '',
+            id: data.id || generateId(), role: 'assistant', categories, sender: data.sender || '',
             content, audio: audio || '',
             biliUrl: data.biliUrl || '', biliTitle: data.biliTitle || '',
             timestamp: Date.now()
-        });
+        }, { fallbackDedup: !data.id });
         // TTS 自动朗读只属于悬浮窗；聊天页仅保留音频地址供用户手动重播
         return;
     }
@@ -88,12 +88,14 @@ function handleWebSocketMessage(msg) {
         // 终稿由 context(auto=false) 统一负责恢复。
         const images = data.images || [];
         const isSticker = !!data.sticker;
-        images.forEach(img => {
+        images.forEach((img, index) => {
             // 图片统一以 URL 传递：/file/read/... 与 http(s):// 直接使用；data: 仅兼容历史消息
             const src = (img.startsWith('data:') || img.startsWith('http') || img.startsWith('/'))
                 ? img
                 : ('/file/read/' + img.replace(/^\.?\//, ''));
-            addMessage({ id: generateId(), role: 'assistant', categories: ['image'], content: '', sender: data.sender || '', imageSrc: src, imageLabel: isSticker ? '表情包' : '图片', timestamp: Date.now() });
+            const id = Array.isArray(data.ids) && data.ids[index] ? data.ids[index] : generateId();
+            addMessage({ id, role: 'assistant', categories: ['image'], content: '', sender: data.sender || '', imageSrc: src, imageLabel: isSticker ? '表情包' : '图片', timestamp: Date.now() },
+                { fallbackDedup: !(Array.isArray(data.ids) && data.ids[index]) });
         });
         return;
     }

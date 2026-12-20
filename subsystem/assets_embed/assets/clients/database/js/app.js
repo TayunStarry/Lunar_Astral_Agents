@@ -20,9 +20,10 @@ const state = {
 };
 
 const databasesView = new DatabasesView({
-    grid: document.getElementById('database-grid'),
+    list: document.getElementById('database-list'),
     empty: document.getElementById('database-empty'),
     loading: document.getElementById('database-loading'),
+    pager: document.getElementById('database-pager'),
     countEl: document.getElementById('database-count'),
     onOpen: openDatabase,
 });
@@ -32,13 +33,17 @@ const workspace = new WorkspaceView({
     pathEl: document.getElementById('workspace-path'),
     tableCountEl: document.getElementById('table-count'),
     tableListEl: document.getElementById('table-list'),
-    schemaPanelEl: document.getElementById('schema-panel'),
-    dataLoadingEl: document.getElementById('data-loading'),
-    dataEmptyEl: document.getElementById('data-empty'),
+    tablePagerEl: document.getElementById('table-pager'),
+    schemaTableNameEl: document.getElementById('schema-table-name'),
+    schemaWritableEl: document.getElementById('schema-writable'),
+    schemaNoteEl: document.getElementById('schema-note'),
+    schemaListEl: document.getElementById('schema-list'),
+    schemaPagerEl: document.getElementById('schema-pager'),
+    dataAreaEl: document.getElementById('data-area'),
     dataTableWrapEl: document.getElementById('data-table-wrap'),
     dataTableEl: document.getElementById('data-table'),
+    dataStateEl: document.getElementById('data-state'),
     pagerEl: document.getElementById('data-pager'),
-    pageSizeEl: document.getElementById('page-size'),
     tableTitleEl: document.getElementById('table-title'),
     tableMetaEl: document.getElementById('table-meta'),
     addRowBtn: document.getElementById('add-row-btn'),
@@ -161,7 +166,7 @@ function openConsole() {
 applyTheme();
 
 document.getElementById('theme-btn').addEventListener('click', toggleTheme);
-document.getElementById('refresh-databases').addEventListener('click', refreshCurrentView);
+document.getElementById('refresh-btn').addEventListener('click', refreshCurrentView);
 document.getElementById('back-btn').addEventListener('click', backToDatabases);
 document.getElementById('add-row-btn').addEventListener('click', addRow);
 document.getElementById('sql-console-btn').addEventListener('click', openConsole);

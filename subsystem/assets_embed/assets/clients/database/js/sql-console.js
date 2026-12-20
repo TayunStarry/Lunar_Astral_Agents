@@ -24,9 +24,9 @@ export function openSQLConsole({ database, getSchemas, onExecuted }) {
 
     const body = document.createElement('div');
     body.innerHTML = `
-        <div class="sql-tabs">
-            <button class="sql-tab active" type="button" data-mode="sql"><i class="fas fa-code"></i>SQL</button>
-            <button class="sql-tab" type="button" data-mode="nl"><i class="fas fa-wand-magic-sparkles"></i>自然语言</button>
+        <div class="qq-seg sql-tabs" role="tablist" aria-label="SQL 模式">
+            <button class="active" type="button" role="tab" data-mode="sql"><i class="fas fa-code"></i> SQL</button>
+            <button type="button" role="tab" data-mode="nl"><i class="fas fa-wand-magic-sparkles"></i> 自然语言</button>
         </div>
         <p class="sql-hint" data-role="hint"></p>
         <textarea class="sql-input" data-role="input" spellcheck="false"></textarea>
@@ -35,8 +35,8 @@ export function openSQLConsole({ database, getSchemas, onExecuted }) {
                 <span class="sql-status" data-role="status"></span>
             </div>
             <div class="sql-actions-right">
-                <button class="btn" type="button" data-role="generate"><i class="fas fa-wand-magic-sparkles"></i><span>生成 SQL</span></button>
-                <button class="btn primary" type="button" data-role="execute"><i class="fas fa-play"></i><span>执行</span></button>
+                <button class="qq-btn" type="button" data-role="generate"><i class="fas fa-wand-magic-sparkles"></i><span>生成 SQL</span></button>
+                <button class="qq-btn primary" type="button" data-role="execute"><i class="fas fa-play"></i><span>执行</span></button>
             </div>
         </div>
         <div class="sql-warning">写操作只允许单条 INSERT / UPDATE / DELETE；DDL、事务控制与多语句会被后端拒绝。</div>
@@ -48,7 +48,7 @@ export function openSQLConsole({ database, getSchemas, onExecuted }) {
         title: `SQL 控制台 · ${database.name}`,
         body,
         wide: true,
-        footer: '<button class="btn" type="button" data-role="close">关闭</button>',
+        footer: '<button class="qq-btn" type="button" data-role="close">关闭</button>',
     });
 
     const input = body.querySelector('[data-role="input"]');

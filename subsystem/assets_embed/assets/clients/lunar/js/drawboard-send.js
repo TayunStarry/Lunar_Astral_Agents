@@ -61,7 +61,7 @@ async function sendDrawboardMessage() {
                 ...textSplit.envelopes,
                 imagePart
             ];
-            await sendMessages([{ role: 'user', content }]);
+            await sendMessages([{ id: userMsg.id, role: 'user', content }]);
         } else {
             showToast('离线模式：画板消息仅本地展示', 'info');
         }
