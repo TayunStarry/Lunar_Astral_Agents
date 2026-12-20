@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
@@ -25,7 +25,7 @@ import (
 // 把 topK 个非人格智能体写进引擎的跨调用保留白名单。
 func refreshHotAgents() {
 	topK := hconfig.DefaultKVCacheHotAgentsTopK
-	agents, changed := console.RebalanceHotAgents(topK, agentinfo.IsPersonaAgent)
+	agents, changed := logbuf.RebalanceHotAgents(topK, agentinfo.IsPersonaAgent)
 	if !changed {
 		return
 	}
@@ -68,9 +68,9 @@ func sameAgents(a, b []string) bool {
 	return true
 }
 
-// toConsoleKV 把协议层的 KV 统计转成控制台的呈现结构。
-func toConsoleKV(stats agentbase.KVCacheStats) console.KVCacheStats {
-	return console.KVCacheStats{
+// toTelemetryKV 把协议层的 KV 统计转成控制台的呈现结构。
+func toTelemetryKV(stats agentbase.KVCacheStats) logbuf.KVStats {
+	return logbuf.KVStats{
 		Tier:         stats.Tier,
 		LiveHits:     stats.LiveHits,
 		Saved:        stats.Saved,

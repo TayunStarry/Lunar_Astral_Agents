@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // modelSkeletonDirs 模型目录骨架：与程序实际读取的路径保持一致。

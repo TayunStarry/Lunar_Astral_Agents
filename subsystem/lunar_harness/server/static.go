@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/AssetsEmbed"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // 前端静态挂载路径

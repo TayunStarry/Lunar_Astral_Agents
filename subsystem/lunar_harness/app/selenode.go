@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/selenodebridge"
 	"LunarSubsystem/LunarHarness/protocol/modellease"
 	selenode "LunarSubsystem/SelenodeRuntime/runtime"

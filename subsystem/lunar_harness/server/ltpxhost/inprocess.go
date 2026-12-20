@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // ==== 进程内端点调用适配器 ====

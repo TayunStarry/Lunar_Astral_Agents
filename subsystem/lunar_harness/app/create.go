@@ -21,12 +21,12 @@ import (
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logbuf"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
 	"LunarSubsystem/LunarHarness/engine/debugsnap"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/knowledge"
 	"LunarSubsystem/LunarHarness/engine/library"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	module "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/protocolwire"
@@ -37,6 +37,7 @@ import (
 	"LunarSubsystem/LunarHarness/server"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
 	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
+	hconfig "LunarSubsystem/SelenodeRuntime/config"
 )
 
 // Assemble 装配各子系统：引导与计量 → protocol 配置注入 → 跨层能力注入 →
@@ -68,7 +69,7 @@ func Assemble() {
 	// 晚注入会丢掉装配期的日志与首个产物的句柄登记。
 	wireRuntimeHostPorts()
 	// protocol/agentbase 的日志同样经注入：默认走标准库日志，这里改接统一日志层，
-	// 保证 protocol 层既不直接 import engine/console/logger，又能留下同样的日志。
+	// 保证 protocol 层既不直接 import engine/logger，又能留下同样的日志。
 	agentbase.SetLogHook(func(level, message string) {
 		switch level {
 		case "warn":
@@ -135,7 +136,7 @@ func Assemble() {
 				TopK:              50,
 				TopP:              0.9,
 				RepetitionPenalty: 1.1,
-				Threads:           4,
+				Threads:           int32(hconfig.DefaultCPUThreads()),
 			})
 			done <- outcome{audio: encoded, err: err}
 		}()
@@ -173,6 +174,8 @@ func Assemble() {
 	// ==== 开发者模式告警快照：日志钩子装配 ====
 	// 必须在其他子系统之前接上：装配期出现的警告也应留下调试快照。
 	wireDebugSnapshot()
+	// 告警提示音与调试快照同批装配：警告及以上级别由宿主钩子负责播放音效。
+	wireAlertSound()
 
 	// ==== 传输层：统一 WebSocket 集线器 ====
 	websocket.Instance = websocket.NewHub()
@@ -536,8 +539,6 @@ func GracefulShutdown(reason string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		// 控制台运行时状态缓存：界面已退出，刷新协程没有存在的意义
-		stopRuntimeStatusCache()
 		// 模型调用计量：先落盘再关子系统，后续关闭即便卡住也不会丢掉累计值
 		if err := logbuf.SaveModelStats(); err != nil {
 			logger.Warn("LunarHarness", "保存模型调用计量失败: %v", err)

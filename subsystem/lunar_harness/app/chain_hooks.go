@@ -10,8 +10,11 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/chain/persona"
+	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
+	"LunarSubsystem/LunarHarness/engine/wishchain"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // wireChainHooks 注入对话者工具执行器与统一资源基座需要的能力。
@@ -41,10 +44,6 @@ func wireChainHooks() {
 	Dialogue.ResolveImageRef = persona.ResolveImageRef
 	Dialogue.SaveImage = persona.SaveImage
 	Dialogue.WebSearch = Search.Run
-	// 主动推送：与人格终稿共用同一出口（先 TTS、再补名字前缀）。
-	Dialogue.PushMessage = func(text string) error {
-		return persona.EmitProactiveText(persona.PersonaLunar, text)
-	}
 
 	// 观影 / 论坛 / 演绎：全部是月华的主动工具，由她自己的回合受理。
 	// 观影结果只回到她的工具结果里，再由她在聊天里说给琉璃，不向群聊外发。
@@ -54,4 +53,14 @@ func wireChainHooks() {
 	life.SetIdleHook(persona.EnqueueIdleTurn)
 	// B 站消息投递：固定交给月华，只带消息本体与回帖坐标。
 	life.SetBiliHook(persona.EnqueueBilibiliMessage)
+
+	// 桌面悬浮精灵：时间提醒先与生活系统占用同一时段（避免重复关心），
+	// 投喂食物增加的心情值同步推进月华的心愿心情体系。
+	// 提醒内容生成走 desktoppet 内置的内部消息通道（source=pet_reminder → 月华回合）。
+	desktoppet.SetReminderBridge(desktoppet.ReminderBridge{
+		ClaimSlot: life.ClaimReminderSlot,
+	})
+	desktoppet.SetMoodNudgeHook(func(label string, strength float64) {
+		wishchain.NudgeMood(agentinfo.PersonaLunar, label, strength)
+	})
 }

@@ -2,7 +2,7 @@ package ltpxhost
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/netsource"
 	module "LunarSubsystem/LunarHarness/engine/persistence"
 	"archive/zip"

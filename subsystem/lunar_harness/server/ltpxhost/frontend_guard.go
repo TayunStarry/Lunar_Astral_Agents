@@ -17,7 +17,7 @@ package ltpxhost
 import (
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // SetFrontendReadyProbe 注入琉璃前端就绪探针（缺省频道存在总线订阅者即视为在线）

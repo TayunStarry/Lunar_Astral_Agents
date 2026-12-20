@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/internal/testenv"
 )
 
@@ -51,19 +51,22 @@ func readDump(t *testing.T, path string) string {
 
 // 覆盖：`/debug/dump/logs` 导出的 JSONL 里**不得残留终端控制序列**。
 //
-// 这是「导出原始日志时应剔除颜色代码」的直接验收。历史实现只在写 console.log 时做
+// 这是「导出原始日志时应剔除颜色代码」的直接验收。历史实现只在写 logbuf.log 时做
 // ansi.Strip，**入缓冲与导出仍带转义码**，导出的 .log 里混着 `\u001b[32m` 与裸 `\r`。
 //
 // 本测试走真实链路：TuiSystem 日志管线入缓冲 → 导出端点读缓冲 → 落盘 → 读回断言。
 func TestDataDumpLogsStripsEscapeCodes(t *testing.T) {
+	prevLogDir := logbuf.LogDir()
+	logbuf.SetLogDir(t.TempDir())
+	t.Cleanup(func() { logbuf.SetLogDir(prevLogDir) })
 	testenv.Isolate(t)
-	console.Install() // 幂等；确保环形缓冲可用
+	logbuf.Install() // 幂等；确保环形缓冲可用
 	cleanupDumps(t, "*-raw-logs.log")
 
 	// 经管线入口投递带颜色与回车的日志：清理成多行后应各自成为一条 JSONL 记录
-	console.PushTaskLog("\x1b[31m[ERROR]\x1b[0m 模型加载失败")
-	console.PushTaskLog("采样 40%\r采样 100%")
-	console.PushTaskLog("\x1b]0;窗口标题\x07完成标记")
+	logbuf.PushTaskLog("\x1b[31m[ERROR]\x1b[0m 模型加载失败")
+	logbuf.PushTaskLog("采样 40%\r采样 100%")
+	logbuf.PushTaskLog("\x1b]0;窗口标题\x07完成标记")
 
 	resp := doDump(t, DataDumpLogsHandler, "/debug/dump/logs")
 	if !resp.OK {
@@ -126,12 +129,15 @@ func TestDataDumpLogsStripsEscapeCodes(t *testing.T) {
 // `->`、`=>`、`&&` 极常见——实测用户导出 261 行日志里几乎每条都带 `\u003e`，
 // 肉眼扫读与 grep `->` 全部失效。导出文件只落本地磁盘，故用 Encoder 关闭转义。
 func TestDataDumpLogsKeepsHtmlSensitiveCharsReadable(t *testing.T) {
+	prevLogDir := logbuf.LogDir()
+	logbuf.SetLogDir(t.TempDir())
+	t.Cleanup(func() { logbuf.SetLogDir(prevLogDir) })
 	testenv.Isolate(t)
-	console.Install()
+	logbuf.Install()
 	cleanupDumps(t, "*-raw-logs.log")
 
-	console.PushTaskLog("[LunarHarness] -> 统一 WebSocket 集线器已启动")
-	console.PushTaskLog(`路径 D:\a\b 且 "引号" & <标签> 都在`)
+	logbuf.PushTaskLog("[LunarHarness] -> 统一 WebSocket 集线器已启动")
+	logbuf.PushTaskLog(`路径 D:\a\b 且 "引号" & <标签> 都在`)
 
 	resp := doDump(t, DataDumpLogsHandler, "/debug/dump/logs")
 	if !resp.OK {
@@ -182,11 +188,11 @@ func TestDataDumpTranscriptExportsLiveTurns(t *testing.T) {
 	cleanupDumps(t, "*-transcript.md")
 
 	// 走真实管道：向实况轮次缓冲投递一轮，再经端点导出
-	console.StreamBegin("对话者")
-	console.StreamDelta("对话者", console.KindThink, "先看图再回答")
-	console.StreamDelta("对话者", console.KindContent, "这是回答 a -> b")
-	console.StreamTool("对话者", "list_images", `{"limit":5}`)
-	console.StreamEnd("对话者")
+	logbuf.StreamBegin("对话者")
+	logbuf.StreamDelta("对话者", logbuf.KindThink, "先看图再回答")
+	logbuf.StreamDelta("对话者", logbuf.KindContent, "这是回答 a -> b")
+	logbuf.StreamTool("对话者", "list_images", `{"limit":5}`)
+	logbuf.StreamEnd("对话者")
 
 	resp := doDump(t, DataDumpTranscriptHandler, "/debug/dump/transcript")
 	if !resp.OK {

@@ -8,9 +8,9 @@ import (
 
 	"LunarSubsystem/LunarHarness/app"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/sound"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/internal/instance"
 	"LunarSubsystem/LunarHarness/internal/version"
 	"LunarSubsystem/LunarHarness/server"
@@ -18,8 +18,9 @@ import (
 
 // main 程序唯一入口（Windows 上只有控制台形态）：
 // 先做单实例闸门，再接管 stdout 日志管线，随后走标准装配流程，
-// 最后以全屏 TUI 控制台承载日志视图、运行状态、智能体实况与运维功能，
-// 并由控制台代为打开前端群聊窗口（开发者模式下不自动弹出，窗口全关不退出控制台）。
+// 最后以全屏 Astral Deck 终端控制台承载运行状态监控、执行流程、智能体实况、
+// 参数配置与日志查看/导出（旧 Bubble Tea 控制台不再作为主界面），
+// 并由宿主导入前自动打开前端群聊窗口（开发者模式下不自动弹出，窗口全关不退出控制台）。
 //
 // 框架定位是 Lunar Harness Flash：轻量上下文密度 + 快速上下文交接。统一推理引擎
 // 按「模型指纹 + 智能体标识」保存完整上下文 KV 快照，模型卸载时寄存、重新装载时
@@ -55,10 +56,10 @@ func main() {
 		}
 	}
 	// 日志管线安装必须最早期：接管 stdout/stderr，启动期日志不逃逸到终端
-	console.Install()
+	logbuf.Install()
 
 	// 构建版本号注入控制台：运行实况屏显示本次编译产物的版本。
-	console.SetBuildVersion(version.Tag())
+	logbuf.SetBuildVersion(version.Tag())
 
 	// 纯 AI 服务模式：同一个可执行文件，只装载统一推理引擎与模型服务端点。
 	// 人格层、生活系统、分镜与前端一律不装配——这是「把 Selenode 当 AI 服务器用」
@@ -81,43 +82,23 @@ func main() {
 		logger.Warn("LunarHarness", "版本信标写入失败（版本管理器将退回安装状态记录）：%v", err)
 	}
 
-	// 端口基准注入 TUI：代理屏的提示值必须来自真实配置。
-	console.SetProxyDefaults(config.BasicPort, config.ProxyPort, map[int]string{
-		config.BasicPort: "Web 服务（前端与 API）",
-	})
-
-	// HTTPS 桥接自动启动：由 system.auto_https_proxy 控制（默认关闭）。
-	// 开启后控制台首帧即用默认参数（BasicPort / ProxyPort / 首个本机 IP）启动代理，
-	// 代理屏仍可随时手动停止或改参数重启。
-	console.SetAutoProxyStart(config.AutoHTTPSProxy)
-
-	// 装配各子系统（传输层 / 人格层 / 引擎层 / HTTP 服务；日志经管线进入 TUI 视图）
+	// 装配各子系统（传输层 / 人格层 / 引擎层 / HTTP 服务；日志经管线进入遥测与 Astral Deck）
 	app.Assemble()
 
-	// 前端管理钩子：在线探针与窗口唤起器注入 TUI 管理屏
-	app.WireTUIFrontendHooks()
-
-	// 数据导出钩子：控制台「数据导出」屏据此把原始日志 / 智能体上下文落盘
-	app.WireTUIDataDumpHooks()
-
-	// 控制台观测与人工入口钩子：工具列表、核心智能实况计量、桌面操纵入口
-	app.WireTUIEngineHooks()
-
-	// 统一推理运行时状态钩子：控制台「推理实况」屏展示引擎就绪、后端与槽位在位
-	app.WireTUIRuntimeHooks()
+	// 可观测性与人工中断钩子：流式实况、模型计量、KV 统计与取消运行入口
+	app.WireObservabilityHooks()
 
 	// 打开前端群聊窗口（/）。资源库与琉璃应用界面由前端按需打开。
-	// 开发者模式（system.developer 或 --developer）下**不主动弹出前端**：
-	// 调试时只看控制台即可，避免窗口抢占焦点、遮挡日志；
-	// 需要看页面时仍可在「运行实况」屏的前端窗口区块手动唤起（入口键 1）。
+	// 开发者模式（system.developer 或 --developer）下不主动弹出前端，避免抢占焦点。
 	if config.Developer {
-		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口（可在控制台「运行实况」按 1 手动唤起）")
+		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口")
 	} else {
 		app.OpenFrontendChat()
 	}
 
-	// TUI 全屏控制台：阻塞直至用户退出（主菜单 x / Ctrl+C / 中断信号）
-	if err := console.Run(); err != nil {
+	// Astral Deck 全屏控制台（tcell）：阻塞直至用户退出（Ctrl+C / q / 退出确认）
+	// HTTPS 共享代理由控制台宿主后端按 system.auto_https_proxy 接管启停。
+	if err := app.RunAstralDeck(app.AstralOptionsFromConfig()); err != nil {
 		logger.Error("LunarHarness", "TUI 控制台异常退出: %v", err)
 	}
 
@@ -135,7 +116,7 @@ func main() {
 // exitVisible 打印启动期致命错误并退出。
 //
 // 两条硬要求：
-//  1. 必须在 console.Install() **之前**调用——此后 stdout/stderr 会被日志管线接管，
+//  1. 必须在 logbuf.Install() **之前**调用——此后 stdout/stderr 会被日志管线接管，
 //     写出去的内容只会进 TUI 的环形缓冲，在控制台界面上永远看不到（这正是"窗口一闪
 //     就没了、完全不知道发生了什么"的成因）；
 //  2. 双击启动时控制台会随进程退出而关闭，因此要留出阅读时间，否则再清楚的原因也读不到。

@@ -7,8 +7,8 @@ import "flag"
 // 配置值统一以普通变量保存：flag 仅负责把命令行覆盖写回变量，
 // 运行期读取不再需要解引用指针。必须在 flag.Parse 之前调用。
 func RegisterFlags() {
+	registerAstralFlags()
 	// ==== 运行开关 ====
-	flag.BoolVar(&AllowBrowser, "allow-browser", AllowBrowser, "是否允许使用浏览器, 默认允许")
 	flag.BoolVar(&AIServerMode, "ai-server", AIServerMode, "以纯 AI 服务模式启动：只提供 Selenode 模型服务，不启动人格与生活系统")
 
 	// ==== 客户端显示 ====

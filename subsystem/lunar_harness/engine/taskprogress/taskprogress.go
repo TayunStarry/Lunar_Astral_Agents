@@ -8,46 +8,15 @@ package taskprogress
 
 import (
 	"sort"
-	"sync"
 	"time"
-)
-
-// keepDone 是任务结束后仍在快照里保留的时长：让「刚完成」在界面停留一会儿，
-// 而不是最后一帧直接消失。
-const keepDone = 8 * time.Second
-
-// staleAfter 是任务超过多久没有上报就视为已停止（进程内任务卡死/被取消时兜底）。
-const staleAfter = 3 * time.Minute
-
-// Entry 是一个后台任务的进度快照。
-type Entry struct {
-	Key      string
-	Label    string
-	Stage    string
-	Percent  int
-	Updated  time.Time
-	Finished bool
-}
-
-type task struct {
-	label    string
-	stage    string
-	percent  int
-	updated  time.Time
-	finished bool
-	finishAt time.Time
-}
-
-var (
-	mu    sync.Mutex
-	tasks = map[string]*task{}
 )
 
 // Begin 登记一个后台任务（同 key 重复调用会重置进度）。
 func Begin(key, label string) {
+	now := time.Now()
 	mu.Lock()
 	defer mu.Unlock()
-	tasks[key] = &task{label: label, updated: time.Now()}
+	tasks[key] = &task{label: label, started: now, updated: now}
 }
 
 // Report 按「已完成 / 总数」上报阶段进度；百分比只增不减，避免多阶段任务
@@ -67,7 +36,7 @@ func SetPercent(key, stage string, percent int) {
 	defer mu.Unlock()
 	t := tasks[key]
 	if t == nil {
-		tasks[key] = &task{label: key, updated: now}
+		tasks[key] = &task{label: key, started: now, updated: now}
 		t = tasks[key]
 	}
 	if percent < 0 {
@@ -82,6 +51,7 @@ func SetPercent(key, stage string, percent int) {
 	t.stage = stage
 	t.updated = now
 	t.finished = false
+	t.errorMsg = ""
 }
 
 // End 标记任务结束（进度补到 100%），随后由快照按 keepDone 自动清理。
@@ -95,6 +65,22 @@ func End(key string) {
 	}
 	t.percent = 100
 	t.finished = true
+	t.errorMsg = ""
+	t.finishAt = now
+	t.updated = now
+}
+
+// Fail 标记任务失败并保留原因，让界面短暂展示失败态而不是直接消失。
+func Fail(key, reason string) {
+	now := time.Now()
+	mu.Lock()
+	defer mu.Unlock()
+	t := tasks[key]
+	if t == nil {
+		return
+	}
+	t.finished = true
+	t.errorMsg = reason
 	t.finishAt = now
 	t.updated = now
 }
@@ -119,8 +105,10 @@ func List() []Entry {
 			Label:    t.label,
 			Stage:    t.stage,
 			Percent:  t.percent,
+			Started:  t.started,
 			Updated:  t.updated,
 			Finished: t.finished,
+			Error:    t.errorMsg,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -3,7 +3,7 @@ package ltpxhost
 import (
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"encoding/json"
 	"fmt"
 	"net/http"

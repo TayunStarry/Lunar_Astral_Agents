@@ -25,13 +25,13 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	persistencehttp "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	selenodeapi "LunarSubsystem/SelenodeRuntime/httpapi"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	runtimechat "LunarSubsystem/SelenodeRuntime/chat"
 	"LunarSubsystem/SelenodeRuntime/host"
+	selenodeapi "LunarSubsystem/SelenodeRuntime/httpapi"
 	"LunarSubsystem/SelenodeRuntime/httpserve"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
@@ -67,11 +67,11 @@ func RunAIServer(ln net.Listener) error {
 	}()
 	logger.Info("Selenode", "纯 AI 服务模式已启动：%s（模型服务端点 /agent/*）", aiServerURL())
 
-	runErr := console.RunAIServer()
-	if errors.Is(runErr, console.ErrNoTerminal) {
+	runErr := RunAstralDeck(AstralOptionsFromConfig())
+	if runErr != nil {
 		// 无控制台环境（服务 / 计划任务）：界面不可用不代表服务要停。
-		// 这里不退化成另一套参数，而是明确降级为「只服务、不画界面」。
-		logger.Warn("Selenode", "控制台不可用：模型服务继续无界面运行，按 Ctrl+C 停止")
+		// 明确降级为「只服务、不画界面」，监控照常通过 HTTP 指标端点完成。
+		logger.Warn("Selenode", "Astral Deck 控制台不可用：模型服务继续无界面运行，按 Ctrl+C 停止（%v）", runErr)
 		runErr = nil
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		<-ctx.Done()
@@ -175,7 +175,7 @@ func meteredDirectStream(ctx context.Context, req host.DirectRequest, onDelta ho
 // aiServerMeter 纯服务模式的模型调用计量
 type aiServerMeter struct {
 	mu    sync.Mutex
-	stats console.ModelCallStats
+	stats logbuf.ModelCallStats
 }
 
 // aiServerMeterState 进程级计量实例
@@ -221,7 +221,7 @@ func (m *aiServerMeter) record(result host.DirectResult, prefill, generation tim
 }
 
 // snapshot 返回计量副本（渲染路径只读副本）
-func (m *aiServerMeter) snapshot() console.ModelCallStats {
+func (m *aiServerMeter) snapshot() logbuf.ModelCallStats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.stats
@@ -231,7 +231,7 @@ func (m *aiServerMeter) snapshot() console.ModelCallStats {
 
 var (
 	// aiServerStatusCache 最近一次刷新的服务状态（渲染路径只读它）
-	aiServerStatusCache atomic.Pointer[console.AIServerStatus]
+	aiServerStatusCache atomic.Pointer[logbuf.AIServerStatus]
 	// aiServerStatusMu 保护刷新协程的启停
 	aiServerStatusMu sync.Mutex
 	// aiServerStatusStop 停止刷新协程的通道（未启动时为 nil）
@@ -250,11 +250,11 @@ func startAIServerStatus() {
 	// 先同步落一份：控制台首帧就有内容，而不是先显示一屏「未知」。
 	initial := readAIServerStatus()
 	aiServerStatusCache.Store(&initial)
-	console.SetAIServerStatusHook(func() console.AIServerStatus {
+	logbuf.SetAIServerStatusHook(func() logbuf.AIServerStatus {
 		if p := aiServerStatusCache.Load(); p != nil {
 			return *p
 		}
-		return console.AIServerStatus{}
+		return logbuf.AIServerStatus{}
 	})
 	go func() {
 		ticker := time.NewTicker(aiServerStatusInterval)
@@ -279,12 +279,12 @@ func stopAIServerStatus() {
 		close(aiServerStatusStop)
 		aiServerStatusStop = nil
 	}
-	console.SetAIServerStatusHook(nil)
+	logbuf.SetAIServerStatusHook(nil)
 }
 
 // readAIServerStatus 实时组装一次服务状态（只在刷新协程与首帧里调用）。
-func readAIServerStatus() console.AIServerStatus {
-	status := console.AIServerStatus{
+func readAIServerStatus() logbuf.AIServerStatus {
+	status := logbuf.AIServerStatus{
 		Addr:   aiServerURL(),
 		Models: len(runtime.Models()),
 		Stats:  aiServerMeterState.snapshot(),
@@ -298,7 +298,7 @@ func readAIServerStatus() console.AIServerStatus {
 		}
 	}
 	for _, slot := range runtime.SlotSnapshot() {
-		status.Slots = append(status.Slots, console.RuntimeSlot{
+		status.Slots = append(status.Slots, logbuf.RuntimeSlot{
 			Slot:   slot.Slot,
 			Model:  slot.Model,
 			Loaded: slot.Loaded,

@@ -24,6 +24,29 @@ func TestReportMonotonicAndEnd(t *testing.T) {
 	}
 }
 
+func TestFailKeepsReasonAndStarted(t *testing.T) {
+	Begin("t3", "失败任务")
+	SetPercent("t3", "生成", 30)
+	if e := List()[0]; e.Started.IsZero() || e.Finished || e.Error != "" {
+		t.Fatalf("开始后应记录 Started 且未失败：%+v", e)
+	}
+	Fail("t3", "超时")
+	list := List()
+	for _, e := range list {
+		if e.Key != "t3" {
+			continue
+		}
+		if !e.Finished || e.Error != "超时" || e.Percent != 30 {
+			t.Fatalf("Fail 应保留失败原因且不伪造 100%%：%+v", e)
+		}
+		if e.Started.IsZero() {
+			t.Fatalf("Started 不应丢失：%+v", e)
+		}
+		return
+	}
+	t.Fatalf("未找到失败任务：%+v", list)
+}
+
 func TestReportCreatesMissingTask(t *testing.T) {
 	Report("t2", "vae", 1, 2)
 	defer End("t2")

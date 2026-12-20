@@ -16,6 +16,7 @@ import (
 	"LunarSubsystem/LunarHarness/agents/file/FileOperations"
 	"LunarSubsystem/LunarHarness/agents/file/StoryWriter"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/taskprogress"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/server"
 )
@@ -79,6 +80,12 @@ func submitLibraryCreation(req server.LibraryCreationRequest) (server.LibraryCre
 		UpdatedAt: now.Format(time.RFC3339),
 	}
 	creationTasks.put(task)
+	label := "故事创作 · " + task.TaskID
+	if domain == creationDomainEdit {
+		label = "文件创作 · " + task.TaskID
+	}
+	taskprogress.Begin("creation:"+task.TaskID, label)
+	taskprogress.SetPercent("creation:"+task.TaskID, task.Stage, task.Progress)
 	go runLibraryCreation(task.TaskID, domain, instruction, handles)
 	return task, nil
 }
@@ -152,10 +159,12 @@ func runLibraryCreation(taskID, domain, instruction string, handles []string) {
 		if err != nil {
 			task.Status = "failed"
 			task.Error = err.Error()
+			taskprogress.Fail("creation:"+task.TaskID, err.Error())
 		} else {
 			task.Status = "completed"
 			task.Summary = summary
 			task.Handles = append([]string(nil), out...)
+			taskprogress.End("creation:" + task.TaskID)
 		}
 		creationTasks.put(task)
 		broadcastCreationTask(task)
