@@ -10,7 +10,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/chain/persona/tickloop"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // newTickScheduler 创建月华 Tick 调度器并恢复上次持久化状态。

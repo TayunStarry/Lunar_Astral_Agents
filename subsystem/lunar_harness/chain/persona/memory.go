@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 )
 

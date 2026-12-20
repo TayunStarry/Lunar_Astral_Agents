@@ -12,7 +12,7 @@ import (
 	"math"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )

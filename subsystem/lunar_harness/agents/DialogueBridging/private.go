@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/clients/napcat"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // privateTriggerProbability 私聊触发概率：未配置时默认 1（每条都答）

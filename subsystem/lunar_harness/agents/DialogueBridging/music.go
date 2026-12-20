@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/clients/napcat"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // deliverMusic 把演奏音频投递到 QQ：语音条 → 文字 + 文件 → 文字 + 链接。

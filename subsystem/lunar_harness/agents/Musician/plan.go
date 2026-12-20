@@ -18,7 +18,7 @@ import (
 	"strings"
 	"unicode"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 )
 

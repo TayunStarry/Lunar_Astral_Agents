@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // paintedShot 已绘制完成的一幅分镜。

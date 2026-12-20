@@ -12,7 +12,7 @@ package napcat
 
 import (
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"image"
 	"image/draw"
 	"image/jpeg"

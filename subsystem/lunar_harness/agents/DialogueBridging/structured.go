@@ -3,7 +3,7 @@ package DialogueBridging
 import (
 	"encoding/json"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 )
 

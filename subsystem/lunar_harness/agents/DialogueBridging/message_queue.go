@@ -3,7 +3,7 @@ package DialogueBridging
 // 消息解析与单线程收发流程（按职责拆分）
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 func enqueueRequest(req BridgeRequest) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )

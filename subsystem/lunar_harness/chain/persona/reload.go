@@ -8,7 +8,7 @@ package persona
 import (
 	"sync/atomic"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // consecutiveReplyFailures 连续应答失败次数（仅用于日志）

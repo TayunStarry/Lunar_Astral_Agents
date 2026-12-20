@@ -4,7 +4,7 @@ package WebCrawler
 // 文本裁剪统一由 internal/textutil 提供，本包直接调用，不保留转发包装。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // DomainOf 导出包装，供链路层标注来源域名

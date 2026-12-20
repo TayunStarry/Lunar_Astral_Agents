@@ -15,7 +15,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"

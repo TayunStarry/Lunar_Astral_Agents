@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	memory "LunarSubsystem/LunarHarness/engine/memory"

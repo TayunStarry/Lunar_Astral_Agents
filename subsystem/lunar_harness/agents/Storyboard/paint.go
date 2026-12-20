@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // previousShotContext 上一镜的画面规划；第一镜或规划为空时返回空串。

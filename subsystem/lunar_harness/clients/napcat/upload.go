@@ -3,7 +3,7 @@ package napcat
 // upload.go 主动投递：纯文本与文件上传发送。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"fmt"
 	"os"
 	"path/filepath"

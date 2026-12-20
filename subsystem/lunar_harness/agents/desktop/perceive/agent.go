@@ -12,7 +12,7 @@ import (
 	"errors"
 
 	"LunarSubsystem/LunarHarness/agents/desktop"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	desktopos "LunarSubsystem/LunarHarness/engine/desktop"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"

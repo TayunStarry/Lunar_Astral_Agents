@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/clients/napcat"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // ==================== 目标目录 ====================

@@ -7,7 +7,7 @@ package WebCrawler
 //   - URL 规范化与去重：协议/主机大小写、尾部斜杠、#fragment 差异视为同一页面。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 	"net/url"
 	"strings"

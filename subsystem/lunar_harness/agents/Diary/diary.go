@@ -15,7 +15,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/DiaryWriter"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 )

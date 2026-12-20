@@ -3,7 +3,7 @@ package Screenshoter
 // prompts.go 截图者提示词读取。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/prompts"
 )
 

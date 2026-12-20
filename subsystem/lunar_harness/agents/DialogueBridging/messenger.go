@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // Ready 主动投递是否可用：QQ 桥接器已连接且能解析群/好友信息。

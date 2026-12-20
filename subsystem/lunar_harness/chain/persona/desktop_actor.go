@@ -6,7 +6,7 @@ package persona
 
 import (
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // SetDesktopActorStopHook 注入外部桌面智能体中断器（宿主在启动时调用；nil 表示不接入）。

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/StoryboardResearch"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 

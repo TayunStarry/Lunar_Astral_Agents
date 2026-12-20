@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/desktop"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // RunState 桌面操纵当前/最近一次运行状态（供控制台「运行实况」屏展示）。

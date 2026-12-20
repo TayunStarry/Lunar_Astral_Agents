@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	engineforum "LunarSubsystem/LunarHarness/engine/forum"
 )
 

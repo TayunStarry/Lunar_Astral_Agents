@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 

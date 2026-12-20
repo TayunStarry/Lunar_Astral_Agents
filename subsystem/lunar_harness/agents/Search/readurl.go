@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/executors/WebCrawler"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )

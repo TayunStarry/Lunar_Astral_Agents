@@ -16,7 +16,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // Current 返回当前密钥与解锁状态（尚未生成时先生成并落盘）。

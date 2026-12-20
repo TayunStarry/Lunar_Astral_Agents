@@ -8,7 +8,7 @@ package WebCrawler
 
 import (
 	"LunarSubsystem/LunarHarness/engine/browser"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"encoding/json"
 	"fmt"
 	"net/url"

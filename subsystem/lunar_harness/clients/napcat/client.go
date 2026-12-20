@@ -3,7 +3,7 @@ package napcat
 // client.go 传输客户端构造、默认实例注入与 WebSocket 连接。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"bytes"
 	"encoding/json"
 	"fmt"

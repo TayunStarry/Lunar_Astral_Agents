@@ -19,7 +19,7 @@ import (
 	desktopperceive "LunarSubsystem/LunarHarness/agents/desktop/perceive"
 	desktopplan "LunarSubsystem/LunarHarness/agents/desktop/plan"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	desktopos "LunarSubsystem/LunarHarness/engine/desktop"
 )
 

@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/browser"
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 

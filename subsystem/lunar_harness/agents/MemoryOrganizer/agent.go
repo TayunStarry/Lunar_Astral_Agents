@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/prompts"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )

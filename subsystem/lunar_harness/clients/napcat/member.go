@@ -3,7 +3,7 @@ package napcat
 // member.go 群成员名称缓存：双向 @ 解析与成员列表预热。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
 // CacheMemberName 记录群成员显示名（群名片优先），供双向 @ 解析。

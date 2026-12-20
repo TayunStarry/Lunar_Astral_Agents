@@ -3,7 +3,7 @@ package napcat
 // identity.go 登录账号、群名称与 @ 可读名称的解析与缓存。
 
 import (
-	"LunarSubsystem/LunarHarness/engine/console/logger"
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"encoding/json"
 	"strconv"
 	"strings"
