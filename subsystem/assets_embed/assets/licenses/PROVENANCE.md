@@ -38,6 +38,7 @@ Niko1221 and the Strata contributors`）。
 |---|---|---|
 | CUDA Runtime / cuBLAS / nvJitLink | NVIDIA EULA | 由 `lunar_build/runtime-kernel.ps1` 从本机 CUDA Toolkit 复制到 `local_data/engine`；仅作为 CUDA 后端的运行库 |
 | FFmpeg / FFprobe | LGPL-2.1-or-later（本项目自编译，未启用 GPL / nonfree） | 随包分发独立可执行文件 `local_data/engine/ffmpeg/{ffmpeg,ffprobe}.exe`；媒体层通过子进程调用（`media/src/ffmpeg.cpp`），**不与任何本项目 DLL 链接**。PATH 优先，缺失时回落到该目录。构建见 `lunar_build/runtime-ffmpeg.ps1`（禁用全部 GPL 组件与 x86 汇编，PNG 所需 zlib 静态并入；HTTPS 由 Windows SChannel 提供，不引入 OpenSSL/GnuTLS）。许可证与源码获取说明见 `local_data/engine/ffmpeg/` 下的 `COPYING.LGPLv2.1` / `COPYING.LGPLv3` / `LICENSE.md` / `SOURCE.txt` |
+| 7-Zip / 7z.dll | GNU LGPL-2.1-or-later（含 unRAR license restriction 与 BSD 组件） | 随包或 ModelScope 模型仓库部署独立程序 `local_data/engine/7zip/{7z.exe,7z.dll}`；版本管理器通过子进程调用 7z 做分卷校验、解压与打包（`archive.go`），**不与任何本项目 DLL 链接**。许可证与说明见 `local_data/engine/7zip/` 下的 `License.txt` / `readme.txt` / `History.txt`；内嵌副本为 `7zip.LICENSE.txt` |
 | zlib | zlib License（`zlib.LICENSE.txt`） | 仅静态链接进随包 `ffmpeg.exe` / `ffprobe.exe`（PNG 编解码所需），不进入 `selenode_runtime.dll` |
 
 ## 3. 许可证分发义务与落地
@@ -61,6 +62,12 @@ Niko1221 and the Strata contributors`）。
    FFmpeg 重新链接该 DLL（提供目标文件或改用动态 DLL）。当前实现明确不采用该方式。
 4. `--enable-gpl`、`--enable-nonfree` 与 GPL 外部库（x264/x265 等）一律不启用；发布脚本
    （`lunar_build/runtime-ffmpeg.ps1`）就是唯一构建入口。
+
+### LGPL（7-Zip）
+
+1. **本项目只以子进程方式调用** `7z.exe` / `7z.dll`，没有链接进 `selenode_runtime.dll` 或版本管理器二进制；版本管理器只负责分卷校验、解压与打包。
+2. 随分发目录保留 `local_data/engine/7zip/License.txt`、`readme.txt` 与 `History.txt`，并在内嵌许可证资源中保留 `7zip.LICENSE.txt`；不得移除上游版权与许可证声明。
+3. Gitee 不承载引擎运行组件；7-Zip 运行文件位于 `local_data/engine/7zip/`，由 ModelScope 模型仓库分发或随完整包本地分发。
 
 ## 4. 自查
 

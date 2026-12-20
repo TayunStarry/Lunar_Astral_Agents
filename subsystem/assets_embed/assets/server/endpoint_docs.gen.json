@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1219.1337",
+    "version": "26.1220.2234",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -227,8 +227,8 @@
     },
     "/agent/tools/prior-routing": {
       "post": {
-        "summary": "先验路由工具参数化调用（JSON 显式指定 task：vocal_separate/text_embed/vision_embed/asr_transcribe/vision_chat/engram_chat/search_route/search_digest）",
-        "description": "先验路由工具参数化调用（JSON 显式指定 task：vocal_separate/text_embed/vision_embed/asr_transcribe/vision_chat/engram_chat/search_route/search_digest）",
+        "summary": "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "description": "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
         "operationId": "httpapi.PriorHandler",
         "x-handler": "httpapi.PriorHandler",
         "responses": {

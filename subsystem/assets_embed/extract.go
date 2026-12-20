@@ -131,7 +131,7 @@ func RandomBackground() (string, []byte, string, error) {
 	}
 
 	name := files[rand.Intn(len(files))]
-	data, err := ReadFile(path.Join(DomainFrontend, backgroundDir), name)
+	data, err := readEmbedded(frontendAssets, path.Join(DomainFrontend, backgroundDir), name)
 	if err != nil {
 		return "", nil, "", fmt.Errorf("读取内嵌背景图 %s 失败: %w", name, err)
 	}

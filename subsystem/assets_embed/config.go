@@ -96,7 +96,7 @@ func ConfigTemplate(name string) ([]byte, error) {
 	if !ok {
 		return nil, fmt.Errorf("assets_embed: 未知配置 %q", name)
 	}
-	data, err := ReadFile(DomainConfig, spec.configTemplateName())
+	data, err := readEmbedded(configAssets, DomainConfig, spec.configTemplateName())
 	if err != nil {
 		return nil, err
 	}

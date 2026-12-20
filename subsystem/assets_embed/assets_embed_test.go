@@ -140,6 +140,26 @@ func TestBinaryAccessors(t *testing.T) {
 	}
 }
 
+// TestAllDomainsFS 跨域视图必须能列出全部资源域并读取域内文件。
+func TestAllDomainsFS(t *testing.T) {
+	entries, err := fs.ReadDir(FS(), ".")
+	if err != nil {
+		t.Fatalf("读取资源域根目录失败: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		seen[e.Name()] = true
+	}
+	for _, d := range allDomainOrder {
+		if !seen[d] {
+			t.Fatalf("FS() 缺少资源域 %s", d)
+		}
+	}
+	if data, err := fs.ReadFile(FS(), "version_manager/catalog/models.yaml"); err != nil || len(data) == 0 {
+		t.Fatalf("FS() 读取 version_manager 文件失败: %v", err)
+	}
+}
+
 // TestLicensesEmbedded 项目许可证与第三方许可证全文必须随二进制内嵌，并与仓库根 LICENSE 一致。
 func TestLicensesEmbedded(t *testing.T) {
 	names := []string{
@@ -151,6 +171,7 @@ func TestLicensesEmbedded(t *testing.T) {
 		"oniguruma.LICENSE.txt", "qwen3-asr.cpp.LICENSE.txt", "qwen3-tts.cpp.LICENSE.txt",
 		"stable-diffusion.cpp.LICENSE.txt", "stb.LICENSE.txt", "strata.LICENSE.txt",
 		"utf8proc.LICENSE.txt", "yyjson.LICENSE.txt", "zip.LICENSE.txt", "zlib.LICENSE.txt",
+		"7zip.LICENSE.txt",
 	}
 	for _, name := range names {
 		data, err := ReadLicense(name)

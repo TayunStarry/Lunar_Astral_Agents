@@ -1,22 +1,22 @@
 // Package assets_embed 是全部子系统共用的**唯一**内嵌资源入口。
 //
 // 定位：内嵌资源（随可执行文件发布的静态前端、图标、音频、提示词、注入脚本、
-// 端点文档、默认模型配置）在本模块的 assets/ 目录下统一收纳，并由本文件里的
-// 一条 go:embed 指令打进二进制。其他子系统不再各自声明 go:embed，只通过本包
-// 的接口取资源。
+// 端点文档、默认模型配置、版本管理器界面与许可证）在本模块的 assets/ 目录下统一收纳，
+// 并按资源域分别声明 go:embed 打入二进制。其他子系统不再各自声明 go:embed，
+// 只通过本包的接口取资源。
 //
-// 为什么集中：
-//   - go:embed 只能嵌入**本包目录之下**的文件，一旦"资源在哪、嵌入代码在哪"
-//     分散到各子系统，就会出现同一份资源被两个包各嵌一遍、或者资源搬家后
-//     嵌入指令忘记同步、启动才炸的问题；
-//   - 发布版不含源码目录，资源必须随二进制走，资源布局因此属于程序契约的一部分，
-//     集中一处才能被一处测试守住。
+// 为什么分域嵌入：
+//   - go:embed 只能嵌入**本包目录之下**的文件，资源集中一处才能被一处测试守住；
+//   - 每个资源域使用独立的 embed 变量，访问器直接引用对应变量。Go 链接器会裁剪
+//     未被引用的变量，因此只使用少量域的二进制（例如版本管理器）不会携带整套前端、
+//     提示词与音频资源；如果它们共用一个全量变量，则任何依赖本包的二进制都会背满全量资源；
+//   - 需要跨域访问时仍可用 Sub / ReadFile / FS，但调用这些通用入口会引入全量域。
 //
 // 调用规范（任何子系统都适用）：
 //  1. 需要内嵌资源时，import 本包，按下表的域取子树或读文件，不要自行 go:embed；
-//  2. 需要"某个域内的某个文件"时用 ReadFile / ReadString，需要挂到 http 上时用
-//     Sub 或 FS 交给 http.FS；
-//  3. 新增资源域时，在 constants 里登记域常量、补一个域访问器，
+//  2. 优先使用具体域访问器，链接器才能按域裁剪；需要"某个域内的某个文件"时用
+//     ReadFile / ReadString（仅限确需跨域通用的场景），挂到 http 上用域 FS 或 Sub；
+//  3. 新增资源域时，在 constants 里登记域常量、补一个域访问器和独立 embed 变量，
 //     并在 assets_embed_test.go 的域清单里加一条——测试会校验每个域都存在且非空。
 //
 // 资源域布局（assets/ 之下）：
@@ -37,20 +37,54 @@ package assets_embed
 import (
 	"embed"
 	"fmt"
+	"io"
 	"io/fs"
 	"path"
+	"strings"
+	"time"
 )
 
-// assets 是唯一的内嵌资源树，编译期打进所有依赖本模块的二进制。
+// 每个资源域一个独立 embed 变量：只有被访问器实际引用的变量才会留在最终二进制里。
+// all: 前缀保留嵌入以 "." 或 "_" 开头的资源文件，避免"仓库里有、二进制里没有"。
 //
-// 用 all: 前缀是为了把将来可能出现的、以 "." 或 "_" 开头的资源文件也纳入，
-// 避免"文件在仓库里、二进制里没有"这类只能靠运行期才暴露的缺口。
-//
-//go:embed all:assets
-var assets embed.FS
+//go:embed all:assets/frontend
+var frontendAssets embed.FS
 
-// root 是 assets/ 这一层的子文件系统，所有对外接口都以它为根。
-var root = mustSub(assets, "assets")
+// 两张主推树背景是主程序与版本管理器共用的公共图库文件；
+// 单独嵌入同一路径，版本管理器只取这两张时不会连带整个 frontend 域。
+//
+//go:embed assets/frontend/background/tree-water.webp assets/frontend/background/tree-fire.webp
+var frontendTreeAssets embed.FS
+
+//go:embed all:assets/clients
+var clientsAssets embed.FS
+
+//go:embed all:assets/icons
+var iconsAssets embed.FS
+
+//go:embed all:assets/voice
+var voiceAssets embed.FS
+
+//go:embed all:assets/guide
+var guideAssets embed.FS
+
+//go:embed all:assets/prompts
+var promptsAssets embed.FS
+
+//go:embed all:assets/ltpxhost
+var ltpxAssets embed.FS
+
+//go:embed all:assets/server
+var serverAssets embed.FS
+
+//go:embed all:assets/config
+var configAssets embed.FS
+
+//go:embed all:assets/licenses
+var licensesAssets embed.FS
+
+//go:embed all:assets/version_manager
+var versionManagerAssets embed.FS
 
 // 资源域常量。取子树、读文件都以此为准，不要在调用方硬编码目录名。
 const (
@@ -67,20 +101,55 @@ const (
 	DomainVersionManager = "version_manager"
 )
 
-// FS 返回全量内嵌资源树（以 assets/ 为根）。
+// domainEmbed 返回资源域对应的 embed 变量与它在包目录下的路径前缀。
+// 注意：只有通用入口使用它；具体域访问器必须直接引用对应变量，避免拖入其他域。
+func domainEmbed(domain string) (embed.FS, string, error) {
+	switch domain {
+	case DomainFrontend:
+		return frontendAssets, "assets/frontend", nil
+	case DomainClients:
+		return clientsAssets, "assets/clients", nil
+	case DomainIcons:
+		return iconsAssets, "assets/icons", nil
+	case DomainVoice:
+		return voiceAssets, "assets/voice", nil
+	case DomainGuide:
+		return guideAssets, "assets/guide", nil
+	case DomainPrompts:
+		return promptsAssets, "assets/prompts", nil
+	case DomainLtpx:
+		return ltpxAssets, "assets/ltpxhost", nil
+	case DomainServer:
+		return serverAssets, "assets/server", nil
+	case DomainConfig:
+		return configAssets, "assets/config", nil
+	case DomainLicenses:
+		return licensesAssets, "assets/licenses", nil
+	case DomainVersionManager:
+		return versionManagerAssets, "assets/version_manager", nil
+	}
+	return embed.FS{}, "", fmt.Errorf("assets_embed: 资源域 %s 不存在", domain)
+}
+
+// FS 返回跨全部资源域的只读视图（以资源域名为第一层目录）。
 //
-// 只有确实需要跨域遍历时才用它；单域读取请用 Sub 或具体域的访问器。
-func FS() fs.FS { return root }
+// 只有确实需要跨域遍历时才用它；单域读取请用具体域访问器或 Sub。
+// 调用 FS 会引入全部资源域，轻量二进制不要使用。
+func FS() fs.FS { return allDomainsFS{} }
 
 // Sub 返回某个资源域的子树。
 //
 // 域不存在时返回错误而不是空树——空树会让 http.FS 静默 404，
-// 比启动即失败难排查得多。
+// 比启动即失败难排查得多。调用 Sub 会引入全部资源域；已知域名时优先用具体域访问器。
 func Sub(domain string) (fs.FS, error) {
 	if !fs.ValidPath(domain) || domain == "." {
 		return nil, fmt.Errorf("assets_embed: 资源域名非法: %q", domain)
 	}
-	sub, err := fs.Sub(root, domain)
+	src, root, err := domainEmbed(domain)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := fs.Sub(src, root)
 	if err != nil {
 		return nil, fmt.Errorf("assets_embed: 资源域 %s 不存在: %w", domain, err)
 	}
@@ -97,12 +166,16 @@ func MustSub(domain string) fs.FS {
 }
 
 // ReadFile 读取某个资源域内的文件（name 相对域根，如 icons/icon.ico 取
-// ReadFile(DomainIcons, "icon.ico")）。
+// ReadFile(DomainIcons, "icon.ico")）。调用它同样会引入全部资源域。
 func ReadFile(domain, name string) ([]byte, error) {
 	if name == "" || !fs.ValidPath(name) {
 		return nil, fmt.Errorf("assets_embed: 资源路径非法: %q", name)
 	}
-	data, err := fs.ReadFile(root, path.Join(domain, name))
+	src, root, err := domainEmbed(domain)
+	if err != nil {
+		return nil, err
+	}
+	data, err := fs.ReadFile(src, path.Join(root, name))
 	if err != nil {
 		return nil, fmt.Errorf("assets_embed: 资源 %s/%s 不存在: %w", domain, name, err)
 	}
@@ -118,11 +191,115 @@ func ReadString(domain, name string) (string, error) {
 	return string(data), nil
 }
 
-// mustSub 只在包初始化时使用：目录名与嵌入指令同处一文件，写错应当在启动瞬间炸掉。
-func mustSub(fsys fs.FS, dir string) fs.FS {
-	sub, err := fs.Sub(fsys, dir)
+// mustSubEmbed 把单个域 embed 变量切成子目录，供具体域访问器使用。
+func mustSubEmbed(src embed.FS, dir string) fs.FS {
+	sub, err := fs.Sub(src, dir)
 	if err != nil {
-		panic("assets_embed: 内嵌资源根 " + dir + " 不存在（检查 assets_embed.go 的 go:embed 指令）: " + err.Error())
+		panic("assets_embed: 内嵌资源目录不存在（检查 assets_embed.go 的分域 go:embed 指令）: " + err.Error())
 	}
 	return sub
 }
+
+// readEmbedded 从单个域 embed 变量读取文件；该函数只接收调用方传入的变量，
+// 自身不会引用其他域。
+func readEmbedded(src embed.FS, domain, name string) ([]byte, error) {
+	if name == "" || !fs.ValidPath(name) {
+		return nil, fmt.Errorf("assets_embed: 资源路径非法: %q", name)
+	}
+	full := "assets/" + domain + "/" + name
+	data, err := fs.ReadFile(src, full)
+	if err != nil {
+		return nil, fmt.Errorf("assets_embed: 资源 %s/%s 不存在: %w", domain, name, err)
+	}
+	return data, nil
+}
+
+// allDomainsFS 把各资源域拼成一个只读文件系统，供 FS() 使用。
+type allDomainsFS struct{}
+
+var allDomainOrder = []string{
+	DomainFrontend, DomainClients, DomainIcons, DomainVoice,
+	DomainGuide, DomainPrompts, DomainLtpx, DomainServer, DomainConfig,
+	DomainLicenses, DomainVersionManager,
+}
+
+func (allDomainsFS) Open(name string) (fs.File, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	if name == "." {
+		return &allDomainsDir{}, nil
+	}
+	domain, rest, _ := strings.Cut(name, "/")
+	sub, err := Sub(domain)
+	if err != nil {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	if rest == "" {
+		return sub.Open(".")
+	}
+	return sub.Open(rest)
+}
+
+func (allDomainsFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrInvalid}
+	}
+	if name == "." {
+		entries := make([]fs.DirEntry, 0, len(allDomainOrder))
+		for _, domain := range allDomainOrder {
+			entries = append(entries, allDomainEntry(domain))
+		}
+		return entries, nil
+	}
+	domain, rest, _ := strings.Cut(name, "/")
+	sub, err := Sub(domain)
+	if err != nil {
+		return nil, &fs.PathError{Op: "readdir", Path: name, Err: fs.ErrNotExist}
+	}
+	if rest == "" {
+		return fs.ReadDir(sub, ".")
+	}
+	return fs.ReadDir(sub, rest)
+}
+
+func (allDomainsFS) ReadFile(name string) ([]byte, error) {
+	if !fs.ValidPath(name) {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
+	}
+	domain, rest, _ := strings.Cut(name, "/")
+	if rest == "" {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrInvalid}
+	}
+	sub, err := Sub(domain)
+	if err != nil {
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
+	}
+	return fs.ReadFile(sub, rest)
+}
+
+type allDomainsDir struct{}
+
+func (*allDomainsDir) Stat() (fs.FileInfo, error) { return allDomainInfo{name: "."}, nil }
+func (*allDomainsDir) Read([]byte) (int, error)   { return 0, io.EOF }
+func (*allDomainsDir) Close() error               { return nil }
+func (*allDomainsDir) ReadDir(int) ([]fs.DirEntry, error) {
+	entries, _ := (allDomainsFS{}).ReadDir(".")
+	return entries, nil
+}
+
+type allDomainEntry string
+
+func (e allDomainEntry) Name() string               { return string(e) }
+func (allDomainEntry) IsDir() bool                  { return true }
+func (allDomainEntry) Type() fs.FileMode            { return fs.ModeDir }
+func (e allDomainEntry) Info() (fs.FileInfo, error) { return allDomainInfo{name: string(e)}, nil }
+
+type allDomainInfo struct{ name string }
+
+func (i allDomainInfo) Name() string     { return i.name }
+func (allDomainInfo) Size() int64        { return 0 }
+func (allDomainInfo) Mode() fs.FileMode  { return fs.ModeDir | 0o555 }
+func (allDomainInfo) ModTime() time.Time { return time.Time{} }
+func (allDomainInfo) IsDir() bool        { return true }
+func (allDomainInfo) Sys() any           { return nil }
