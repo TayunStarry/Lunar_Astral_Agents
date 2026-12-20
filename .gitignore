@@ -1,6 +1,11 @@
 # Lunar-Astral-Agents
 #
 # 说明：本文件按「环境 → 敏感数据 → 依赖 → 构建产物 → 资产 → 临时文件」分组。
+# 目录追踪边界：
+#   subsystem/          产品源码追踪，编译产物禁止追踪
+#   local_data/         用户资源不追踪，config/ 与 references/ 保留追踪
+#   environment/        整体不追踪（test 禁止 Python，training 为唯一 Python 目录）
+#   .update/            版本管理器唯一专属数据目录，不追踪
 # 新增规则请放到对应分组，避免同类规则散落。
 
 # ──────────────────────────────────────────────
@@ -50,29 +55,35 @@ docs/plans/cookies*.txt
 .env.*
 lunar_config.json
 config.yaml
+# Python 仅允许存在于 environment/training（该目录已整体忽略）；其余位置不得提交 Python
 *.pyc
 *.py
 
 # ──────────────────────────────────────────────
-# 四、本地运行时数据（启动后生成）
+# 四、本地运行时数据与用户资源（用户资源不追踪）
 # ──────────────────────────────────────────────
 embedded_data/
 status.json
 local_data/multimedia/
 local_data/documents/
 local_data/models/
+local_data/package/
+local_data/engine/
 local_data/cache/
 local_data/avatars/
 local_data/database/
 local_data/audios/
 local_data/unknown/
 subsystem/**/local_data/
+# 版本管理器唯一专属数据目录：更新状态、缓存、分卷、打包产物与账本统一于此
 .update/
-.publish/
 deepdemos.*
 icon/
 run_tts.ps1
 kv_snapshots/
+
+# 测试专属环境与训练环境整体不纳入版本追踪
+/environment/
 
 # ──────────────────────────────────────────────
 # 五、依赖、包管理器与通用缓存
@@ -196,12 +207,32 @@ logs/
 *.mkv
 *.flac
 *.m4a
-# 本地训练数据集（不随仓库分发）
-datasets/Priori-Routing-1-Dataset/
+# 本地训练数据集统一放入 environment/training/datasets（整体不追踪）
 
 # ──────────────────────────────────────────────
 # 十四、子系统专项
 # ──────────────────────────────────────────────
+# 产品发布核心源码目录（subsystem）：任何编译产物禁止版本追踪。
+subsystem/**/out/
+subsystem/**/build/
+subsystem/**/bin/
+subsystem/**/dist/
+subsystem/**/CMakeFiles/
+subsystem/**/*.exe
+subsystem/**/*.dll
+subsystem/**/*.so
+subsystem/**/*.dylib
+subsystem/**/*.a
+subsystem/**/*.lib
+subsystem/**/*.o
+subsystem/**/*.obj
+subsystem/**/*.pdb
+subsystem/**/*.syso
+subsystem/**/*.apk
+subsystem/**/*.class
+subsystem/**/*.jar
+# Gradle Wrapper 发行包属于构建工具依赖，不是编译产物
+!subsystem/lunar_android/gradle/wrapper/gradle-wrapper.jar
 # C++ / Android 统一构建中枢：脚本入库，输出与本地备份不入库。
 subsystem/lunar_build/out/
 subsystem/lunar_build/backup/
@@ -211,7 +242,6 @@ local_data/engine/ffmpeg/
 # 编译它们所需的全部文件都在 cpp/ 内并被跟踪；这里不再忽略任何构建输入。
 
 # 本地临时 / 手工调试残留
-.scratch/
 .backup/
 *.tmp
 *.temp
