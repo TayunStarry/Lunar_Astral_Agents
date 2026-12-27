@@ -21,9 +21,9 @@
 //   - 边界自查命令与新增智能体清单：.trae/rules/agent-chain-boundary.md
 //
 // 跨多个智能体的流程编排不在本目录：调度只有 chain/persona 一条链（Tick、批次、
-// 人格回合、统一输出），chain/life 只做固定维护、空闲唤醒与 B 站消息投递。
-// 观影、检索、演绎、桌面、论坛的编排分别在各智能体包内（Watch、Search、Storyboard、
-// desktop、MutualForum），由人格工具或既有编排调用。页面注入型智能体脚本
+// 人格回合、统一输出），chain/life 只做固定维护与空闲唤醒。
+// 观影、检索、桌面的编排分别在各智能体包内（Watch、Search、
+// desktop），由人格工具或既有编排调用。页面注入型智能体脚本
 // （Mini-LTP / Self-LTP / SharedInput）由 server/ltpxhost 经 go:embed 内嵌在
 // scripts/*.js 中单独下发，源码与下发方同包，随二进制一起发布。
 package agents

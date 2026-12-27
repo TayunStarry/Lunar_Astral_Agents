@@ -41,11 +41,7 @@ local_data/config/backgrounds/
 local_data/config/version.json
 local_data/config/remote.yaml
 local_data/config/user.yaml
-local_data/config/bilibili_config.json
-local_data/config/bilibili_account.json
-local_data/config/bilibili.yaml
 local_data/config/napcat.yaml
-local_data/config/forum.yaml
 local_data/config/layout.yaml
 docs/plans/cookies*.txt
 *.pem
