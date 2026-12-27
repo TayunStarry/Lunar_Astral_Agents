@@ -8,9 +8,10 @@ import (
 
 	"LunarSubsystem/LunarHarness/app"
 	"LunarSubsystem/LunarHarness/engine/config"
-	"LunarSubsystem/LunarHarness/engine/logger"
-	"LunarSubsystem/LunarHarness/engine/sound"
 	"LunarSubsystem/LunarHarness/engine/logbuf"
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/sound"
 	"LunarSubsystem/LunarHarness/internal/instance"
 	"LunarSubsystem/LunarHarness/internal/version"
 	"LunarSubsystem/LunarHarness/server"
@@ -35,7 +36,8 @@ func main() {
 	}
 
 	// 崩溃输出必须最早期接管：此后任何 goroutine 的未恢复 panic 都会写进
-	// local_data/logs/crash.log，而不是只落在被管道接走、随进程一起消失的 stderr。
+	// local_data/logs/app-YYYYMMDD.log（与常规日志同一文件，扁平落盘），
+	// 而不是只落在被管道接走、随进程一起消失的 stderr。
 	installCrashOutput()
 
 	// 单实例闸门：必须在装配任何子系统之前。
@@ -61,17 +63,6 @@ func main() {
 	// 构建版本号注入控制台：运行实况屏显示本次编译产物的版本。
 	logbuf.SetBuildVersion(version.Tag())
 
-	// 纯 AI 服务模式：同一个可执行文件，只装载统一推理引擎与模型服务端点。
-	// 人格层、生活系统、分镜与前端一律不装配——这是「把 Selenode 当 AI 服务器用」
-	// 的唯一形态，不再单独编译第二个 exe。
-	if config.AIServerMode {
-		if err := app.RunAIServer(ln); err != nil {
-			logger.Error("LunarHarness", "纯 AI 服务模式异常退出: %v", err)
-		}
-		instance.ReleaseConsole()
-		os.Exit(0)
-	}
-
 	// 预绑定监听器交由 HTTP 服务复用（避免预检与正式绑定之间的竞态窗口）
 	server.SetPreboundListener(ln)
 
@@ -82,16 +73,23 @@ func main() {
 		logger.Warn("LunarHarness", "版本信标写入失败（版本管理器将退回安装状态记录）：%v", err)
 	}
 
+	// 运行模式同步：纯服务器模式走完整装配 + 门控（见 app/pure_server_mode.go），
+	// 不再为 -ai-server 保留独立的轻量启动路径。
+	app.InitPureServerMode()
+
 	// 装配各子系统（传输层 / 人格层 / 引擎层 / HTTP 服务；日志经管线进入遥测与 Astral Deck）
 	app.Assemble()
 
 	// 可观测性与人工中断钩子：流式实况、模型计量、KV 统计与取消运行入口
 	app.WireObservabilityHooks()
 
-	// 打开前端群聊窗口（/）。资源库与琉璃应用界面由前端按需打开。
-	// 开发者模式（system.developer 或 --developer）下不主动弹出前端，避免抢占焦点。
-	if config.Developer {
-		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口")
+	// 打开前端群聊窗口（/）。记忆库、数据库与琉璃应用界面由前端按需打开。
+	// 开发诊断模式（system.developer 或 --developer）下不主动弹出前端，避免抢占焦点。
+	// 纯服务器模式下前端暂停，不自动打开；关闭开关后由切换入口恢复。
+	if runmode.PureServerMode() {
+		logger.Info("LunarHarness", "纯服务器模式：跳过自动打开前端群聊窗口")
+	} else if config.Developer {
+		logger.Info("LunarHarness", "开发诊断模式：跳过自动打开前端群聊窗口")
 	} else {
 		app.OpenFrontendChat()
 	}
