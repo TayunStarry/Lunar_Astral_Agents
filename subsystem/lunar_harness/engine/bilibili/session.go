@@ -6,12 +6,13 @@ package bilibili
 // 任何需要浏览器的操作都先 EnsureOpen——存活就复用，未打开就打开，
 // 需要具体页面时 Navigate 跳转过去。
 //
-// 页面内的 fetch 会自动携带 HttpOnly 登录 cookie，因此消息中心、评论发布
-// 都走页面上下文请求，不依赖 Go 侧读取 cookie。
+// 页面内的 fetch 会自动携带 HttpOnly 登录 cookie，因此评论发布
+// 走页面上下文请求，不依赖 Go 侧读取 cookie。
 
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,20 +24,18 @@ import (
 const (
 	// biliHome B 站首页
 	biliHome = "https://www.bilibili.com/"
-	// biliLoginURL 登录页（二维码由页面自己渲染）
-	biliLoginURL = "https://passport.bilibili.com/login"
 	// sessionWindowTitle 常驻窗口标题
 	sessionWindowTitle = "哔哩哔哩"
 	// sessionWindowWidth 常驻窗口宽
 	sessionWindowWidth = 1280
 	// sessionWindowHeight 常驻窗口高
 	sessionWindowHeight = 900
-	// loginPollInterval 登录检测间隔
-	loginPollInterval = 10 * time.Second
-	// loginTimeout 等待扫码登录的总时长
-	loginTimeout = 60 * time.Second
 	// pageReadyTimeout 页面跳转后的就绪等待
 	pageReadyTimeout = 25 * time.Second
+	// playReadyTimeout 等待页面播放器就绪并开始播放的总时长
+	playReadyTimeout = 25 * time.Second
+	// playPollInterval 播放器就绪轮询间隔
+	playPollInterval = 500 * time.Millisecond
 	// sessionModule 日志模块名
 	sessionModule = "BilibiliSession"
 )
@@ -48,9 +47,8 @@ type Session struct {
 }
 
 var (
-	sessionMu   sync.Mutex
-	sharedBili  *Session
-	loginWarned bool
+	sessionMu  sync.Mutex
+	sharedBili *Session
 )
 
 // Default 返回进程级常驻会话。
@@ -103,31 +101,6 @@ func (s *Session) Close() {
 	}
 }
 
-// EnsureLogin 保证账号已登录；未登录时进入登录页并等待扫码。
-func (s *Session) EnsureLogin() error {
-	if state, err := s.loginState(); err == nil && state.LoggedIn {
-		return nil
-	}
-	if err := s.openLoginPage(); err != nil {
-		return err
-	}
-	deadline := time.Now().Add(loginTimeout)
-	for time.Now().Before(deadline) {
-		time.Sleep(loginPollInterval)
-		if !s.Alive() {
-			return fmt.Errorf("登录等待期间页面被关闭")
-		}
-		state, err := s.loginState()
-		if err == nil && state.LoggedIn {
-			logger.Info(sessionModule, "B 站登录成功")
-			_ = s.Navigate(biliHome, pageReadyTimeout)
-			return nil
-		}
-		logger.Info(sessionModule, "等待扫码登录…（剩余 %s）", time.Until(deadline).Truncate(time.Second))
-	}
-	return fmt.Errorf("60 秒内未完成 B 站登录")
-}
-
 // Navigate 跳转到指定地址并等待页面就绪。
 func (s *Session) Navigate(target string, timeout time.Duration) error {
 	if err := s.EnsureOpen(); err != nil {
@@ -147,6 +120,75 @@ func (s *Session) Navigate(target string, timeout time.Duration) error {
 		logger.Warn(sessionModule, "页面就绪等待超时（继续）: %v", err)
 	}
 	return nil
+}
+
+// PlayVideo 自动打开 B 站视频页面并从 startSeconds 秒处开始播放。
+//
+// 只负责打开、定位与触发播放；未登录时页面照常播放（游客可看），
+// 是否需要登录由调用方通过 LoggedIn 判断。
+func (s *Session) PlayVideo(link string, startSeconds int) error {
+	target := strings.TrimSpace(link)
+	if target == "" {
+		return fmt.Errorf("视频地址为空")
+	}
+	if startSeconds < 0 {
+		startSeconds = 0
+	}
+	if startSeconds > 0 {
+		sep := "?"
+		if strings.Contains(target, "?") {
+			sep = "&"
+		}
+		target += sep + "t=" + strconv.Itoa(startSeconds)
+	}
+	if err := s.Navigate(target, pageReadyTimeout); err != nil {
+		return fmt.Errorf("打开视频页面失败: %w", err)
+	}
+	startJSON := strconv.Itoa(startSeconds)
+	script := fmt.Sprintf(`return (function(){
+		var v = document.querySelector('video');
+		if (!v) return 'wait';
+		try {
+			v.muted = false;
+			if (%s > 0) v.currentTime = %s;
+			var p = v.play();
+			if (p && p.catch) {
+				p.catch(function(){
+					try {
+						v.muted = true;
+						var q = v.play();
+						if (q && q.catch) q.catch(function(){});
+					} catch (e) {}
+				});
+			}
+			return 'ok';
+		} catch (e) {
+			return 'error';
+		}
+	})();`, startJSON, startJSON)
+	deadline := time.Now().Add(playReadyTimeout)
+	for time.Now().Before(deadline) {
+		raw, err := s.eval(script, 5*time.Second)
+		if err == nil {
+			if strings.Contains(raw, `"ok"`) {
+				return nil
+			}
+			if strings.Contains(raw, `"error"`) {
+				return fmt.Errorf("页面播放器拒绝播放")
+			}
+		}
+		time.Sleep(playPollInterval)
+	}
+	return fmt.Errorf("等待页面播放器就绪超时")
+}
+
+// LoggedIn 报告当前页面是否已登录（只读检测，不弹出登录页）。
+func (s *Session) LoggedIn() bool {
+	if !s.Alive() {
+		return false
+	}
+	state, err := s.loginState()
+	return err == nil && state.LoggedIn
 }
 
 // loginState 读取页面登录状态。
@@ -186,18 +228,6 @@ type pageLoginState struct {
 	URL        string `json:"url"`
 	Title      string `json:"title"`
 	CookieAuth bool   `json:"cookieLogin"`
-}
-
-// openLoginPage 打开登录页，保证二维码可见。
-func (s *Session) openLoginPage() error {
-	if err := s.EnsureOpen(); err != nil {
-		return err
-	}
-	if err := s.Navigate(biliLoginURL, pageReadyTimeout); err != nil {
-		return fmt.Errorf("打开 B 站登录页失败: %w", err)
-	}
-	time.Sleep(2 * time.Second)
-	return nil
 }
 
 // eval 在页面上下文执行脚本并取回结果。
@@ -244,35 +274,6 @@ func (s *Session) FetchText(method, target, contentType, body string, timeout ti
 	return s.pollWindowValue(string(keyJSON), timeout, "页面请求")
 }
 
-// FetchForm 让 Session 满足 Fetcher（表单 POST，B 站动态接口只认表单）。
-func (s *Session) FetchForm(target string, fields map[string]string, timeout time.Duration) (string, error) {
-	if err := s.EnsureOpen(); err != nil {
-		return "", err
-	}
-	if timeout <= 0 {
-		timeout = 25 * time.Second
-	}
-	key := fmt.Sprintf("__lunarForm_%d", time.Now().UnixNano())
-	targetJSON, _ := json.Marshal(target)
-	fieldsJSON, _ := json.Marshal(fields)
-	keyJSON, _ := json.Marshal(key)
-	script := fmt.Sprintf(`(function(){
-		window[%s] = null;
-		var fd = new FormData();
-		var fields = %s;
-		Object.keys(fields).forEach(function(k){ if (fields[k] !== '') fd.append(k, fields[k]); });
-		fetch(%s, {method:'POST', credentials:'include', body:fd})
-			.then(function(r){ return r.text(); })
-			.then(function(t){ window[%s] = t; })
-			.catch(function(e){ window[%s] = JSON.stringify({__error:String(e)}); });
-		return true;
-	})();`, keyJSON, fieldsJSON, targetJSON, keyJSON, keyJSON)
-	if _, err := s.eval(script, 8*time.Second); err != nil {
-		return "", err
-	}
-	return s.pollWindowValue(string(keyJSON), timeout, "页面表单请求")
-}
-
 // pollWindowValue 轮询页面里异步请求写回的结果。
 func (s *Session) pollWindowValue(keyJSON string, timeout time.Duration, label string) (string, error) {
 	deadline := time.Now().Add(timeout)
@@ -305,26 +306,4 @@ func (s *Session) CSRFToken() string {
 		cookie = raw
 	}
 	return CSRFToken(cookie)
-}
-
-// warnLoginOnce 只在首次未登录时提示一次，避免每轮刷日志。
-func (s *Session) warnLoginOnce(err error) {
-	if loginWarned {
-		return
-	}
-	loginWarned = true
-	logger.Warn(sessionModule, "B 站账号未登录，跳过本次操作: %v", err)
-}
-
-// EnsureLoggedInOrWarn 组合「打开 + 登录」，失败时只提示一次。
-func (s *Session) EnsureLoggedInOrWarn() bool {
-	if err := s.EnsureOpen(); err != nil {
-		logger.Warn(sessionModule, "B 站页面不可用: %v", err)
-		return false
-	}
-	if err := s.EnsureLogin(); err != nil {
-		s.warnLoginOnce(err)
-		return false
-	}
-	return true
 }
