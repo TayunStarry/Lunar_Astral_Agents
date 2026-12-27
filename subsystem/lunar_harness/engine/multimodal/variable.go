@@ -41,12 +41,12 @@ const (
 
 // ==== 日志模块标签 ====
 //
-// 控制台按模块名路由：绘图屏只接收绘图编排链路。视频抽帧、关键帧与
-// 图片缩放属于「视觉处理」，混用同一个模块名会把切片消息打进绘图日志。
+// 控制台按模块名路由：绘图屏只接收绘图编排链路。视频抽帧与关键帧
+// 属于「视觉处理」，混用同一个模块名会把切片消息打进绘图日志。
 const (
 	// LogModuleDraw 绘图编排日志（统一推理引擎出图）
 	LogModuleDraw = "MultimodalAnalysis"
-	// LogModuleMedia 视频抽帧 / 关键帧 / 图片缩放等视觉处理日志（只进原始日志）
+	// LogModuleMedia 视频抽帧 / 关键帧等视觉处理日志（只进原始日志）
 	LogModuleMedia = "MediaAnalysis"
 )
 
@@ -56,8 +56,8 @@ var (
 	// generatedRegisterMu 保护生成产物登记钩子的并发读写
 	generatedRegisterMu sync.RWMutex
 	// generatedRegisterHook 生成产物登记钩子：入参为产物的绝对路径，
-	// 返回实际存活的相对路径与句柄（产物被判重收回时指向既有实体）。
+	// 返回实际存活的相对路径、句柄与错误（产物被判重收回时指向既有实体）。
 	// 由装配层注入句柄体系的登记入口；engine/resource 依赖本包，
 	// 反向 import 会形成循环，故以函数钩子衔接。
-	generatedRegisterHook func(absPath string) (relPath, handle string)
+	generatedRegisterHook func(absPath string) (relPath, handle string, err error)
 )

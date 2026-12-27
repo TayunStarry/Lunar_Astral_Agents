@@ -8,9 +8,10 @@
 #
 # 构建目标（build 模式）：
 #   1. subsystem/lunar_harness  星月智能主程序（月华 + 琉璃）→ Lunar_Harness.exe
-#   2. subsystem/lunar_version_manager 版本管理器（更新与发布）→ Lunar_VersionManager.exe
-#   3. subsystem/lunar_launcher  月枢启动器 → Lunar_Launcher.exe（仓库根目录，与主程序同层）
-#   4. subsystem/lunar_android   安卓版 → Lunar_Android.apk（-SkipAndroid 可跳过）
+#   2. subsystem/art_studio     星月艺术工坊（独立节点式应用）→ Lunar_ArtStudio.exe
+#   3. subsystem/lunar_version_manager 版本管理器（更新与发布）→ Lunar_VersionManager.exe
+#   4. subsystem/lunar_launcher  月枢启动器 → Lunar_Launcher.exe（仓库根目录，与主程序同层）
+#   5. subsystem/lunar_android   安卓版 → Lunar_Android.apk（-SkipAndroid 可跳过）
 #
 # 各子构建脚本自身向上查找仓库根，可被本脚本或手工从任意目录调用。
 #
@@ -109,6 +110,7 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
         # 统一资源嵌入模块是纯库：先跑它的资源契约与 go:embed 规范守卫测试
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\assets_embed" -Name "Lunar Assets Embed"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_launcher" -Name "Lunar Launcher"
+        Invoke-SubBuild -Path "$ScriptRoot\subsystem\art_studio" -Name "Lunar ArtStudio"
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_version_manager" -Name "Lunar VersionManager"
         # 统一推理运行时是独立模块：先跑它自己的单测，再跑依赖它的主程序
         Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Selenode Runtime" -Script "runtime-go.ps1"
@@ -136,6 +138,9 @@ Invoke-BuildScript -Name "Lunar 统一构建" -Body {
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_build" -Name "Selenode Runtime" -Script "runtime-go.ps1"
 
     Invoke-SubBuild -Path "$ScriptRoot\subsystem\lunar_harness" -Name "Lunar Harness" -ExtraArgs @{ Version = $buildVersion }
+
+    # 星月艺术工坊：与主程序平行的独立应用，使用同一发布版本号，纳入版本管理器安装包可执行层
+    Invoke-SubBuild -Path "$ScriptRoot\subsystem\art_studio" -Name "Lunar ArtStudio" -ExtraArgs @{ Version = $buildVersion }
 
     # 媒体层随包 FFmpeg（LGPL，独立子进程）：由 lunar_harness 的引擎构建阶段部署。
     $ffmpeg = Join-Path $ScriptRoot "local_data\engine\ffmpeg\ffmpeg.exe"

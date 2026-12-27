@@ -9,7 +9,6 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"image/png"
-	"strconv"
 	"strings"
 	"time"
 
@@ -116,49 +115,10 @@ func ToRGBA(img image.Image) *image.RGBA {
 	return rgba
 }
 
-// 缩放图片
-func resizeImage(img *image.RGBA, scaleStr string) (*image.RGBA, error) {
-	// 如果包含逗号，表示指定宽高
-	if strings.Contains(scaleStr, ",") {
-		parts := strings.Split(scaleStr, ",")
-		if len(parts) != 2 {
-			return nil, fmt.Errorf("缩放格式应为 'width,height' 或 '0.5'")
-		}
-		width, _ := strconv.Atoi(parts[0])
-		height, _ := strconv.Atoi(parts[1])
-
-		if width <= 0 || height <= 0 {
-			return nil, fmt.Errorf("缩放宽高必须大于0")
-		}
-
-		resized := imaging.Resize(img, width, height, imaging.Lanczos)
-		return ToRGBA(resized), nil
-	}
-
-	// 否则是比例
-	scale, err := strconv.ParseFloat(scaleStr, 64)
-	if err != nil {
-		return nil, fmt.Errorf("无效的缩放比例: %v", err)
-	}
-
-	if scale <= 0 {
-		return nil, fmt.Errorf("缩放比例必须大于0")
-	}
-
-	newWidth := int(float64(img.Bounds().Dx()) * scale)
-	newHeight := int(float64(img.Bounds().Dy()) * scale)
-
-	// 限制最小尺寸
-	if newWidth < 1 || newHeight < 1 {
-		newWidth = 1
-		newHeight = 1
-	}
-
-	resized := imaging.Resize(img, newWidth, newHeight, imaging.Lanczos)
-	return ToRGBA(resized), nil
-}
-
-// ResizeToFit 缩放到合适大小
+// ResizeToFit 等比缩小到给定边界内。
+//
+// 只用于本机像素级对比（如桌面操作前后画面差异检测的缩略图）；送模前的图片缩放
+// 统一由原生媒体层定档完成，不得在宿主侧对送模图片调用本函数。
 func ResizeToFit(img *image.RGBA, maxWidth, maxHeight int) *image.RGBA {
 	width := img.Bounds().Dx()
 	height := img.Bounds().Dy()
@@ -188,16 +148,6 @@ func ResizeToFit(img *image.RGBA, maxWidth, maxHeight int) *image.RGBA {
 
 	resized := imaging.Resize(img, width, height, imaging.Lanczos)
 	return ToRGBA(resized)
-}
-
-// 应用缩放处理
-func applyScale(img *image.RGBA, scaleStr string) (*image.RGBA, error) {
-	if scaleStr != "" {
-		return resizeImage(img, scaleStr)
-	}
-
-	// 使用配置的最大尺寸限制
-	return ResizeToFit(img, config.MaxWidth, config.MaxHeight), nil
 }
 
 // 编码图片

@@ -151,6 +151,12 @@ if ($configureNeeded) {
     Write-Host "[2/5] 复用已有构建目录（ccache=$useCcache；如需重配请加 -Clean）"
 }
 
+$clPath = (Get-Command cl.exe).Source
+Sync-MsvcShowIncludesPrefix -BuildDir $outDir -ClPath $clPath
+if (-not (Test-MsvcShowIncludesPrefix -BuildDir $outDir -ClPath $clPath)) {
+    throw "构建目录 $outDir 的 Ninja 头文件依赖前缀已损坏（msvc_deps_prefix 与 cl.exe 输出编码不一致）：ninja 不会记录头文件依赖，头文件改动后的增量构建会混用旧对象并导致运行期堆损坏。请使用 -Clean 重新构建，或删除 $outDir 后重试。"
+}
+
 Write-Host "[3/5] 构建内核（parallel=$Jobs, ccache=$useCcache）"
 $buildStarted = [Diagnostics.Stopwatch]::StartNew()
 $prevEap = $ErrorActionPreference

@@ -1,7 +1,7 @@
 // Package taskprogress 是进程内的后台任务进度表：生成侧只登记阶段与完成度，
 // TUI 直接读快照渲染，不需要在链里反向依赖 console。
 //
-// 为什么单独成包：音乐（原生 C++ 回调）、演绎链、观影链都在 engine/chain 下产生
+// 为什么单独成包：音乐（原生 C++ 回调）、资源库创作都在 engine/chain 下产生
 // 进度，而 console 只做展示；若进度状态挂在 console 上，链就要 import UI 包，
 // 形成 engine → console 的反向依赖。这里只保留「key → 阶段 + 百分比」的极小状态。
 package taskprogress

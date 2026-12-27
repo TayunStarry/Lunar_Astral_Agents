@@ -26,11 +26,11 @@ func TestRegisterGeneratedOutput(t *testing.T) {
 	}
 
 	// 注入钩子：重复件让位，返回钩子给出的实际存活路径与句柄
-	SetGeneratedRegisterHook(func(absPath string) (string, string) {
+	SetGeneratedRegisterHook(func(absPath string) (string, string, error) {
 		if absPath != original {
 			t.Errorf("钩子应收到产物的绝对路径: %s", absPath)
 		}
-		return "multimedia/3f2a9c11d4e5b6a7.png", "@I.099"
+		return "multimedia/3f2a9c11d4e5b6a7.png", "@I.099", nil
 	})
 	want := filepath.Join(config.LocalDir, filepath.FromSlash("multimedia/3f2a9c11d4e5b6a7.png"))
 	got, handle := registerGeneratedOutput(original)
@@ -39,7 +39,7 @@ func TestRegisterGeneratedOutput(t *testing.T) {
 	}
 
 	// 钩子判定不归资源库管（空路径）：保留原路径
-	SetGeneratedRegisterHook(func(string) (string, string) { return "", "" })
+	SetGeneratedRegisterHook(func(string) (string, string, error) { return "", "", nil })
 	if got, _ := registerGeneratedOutput(original); got != original {
 		t.Errorf("钩子未接管时应保留原路径: %s", got)
 	}

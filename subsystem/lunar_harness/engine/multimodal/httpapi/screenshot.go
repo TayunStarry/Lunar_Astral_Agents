@@ -38,7 +38,6 @@ func HandleCapture(w http.ResponseWriter, r *http.Request) {
 		req.RegionH, _ = strconv.Atoi(q.Get("region_h"))
 		req.Format = q.Get("format")
 		req.Quality, _ = strconv.Atoi(q.Get("quality"))
-		req.Scale = q.Get("scale")
 	}
 
 	result, err := module.Capture(req)

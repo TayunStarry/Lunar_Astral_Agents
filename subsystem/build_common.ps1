@@ -810,3 +810,126 @@ function Update-IconSyso {
     Write-Ok "已生成图标: $sysoFull"
     return $true
 }
+
+# ---------- Ninja / MSVC 头文件依赖前缀校验 ----------
+# Windows PowerShell 5.1（.NET Framework）没有 Encoding.Latin1，用 ISO-8859-1 代码页做字节级等价表示
+function Get-MsvcLatin1Encoding {
+    return [System.Text.Encoding]::GetEncoding(28591)
+}
+
+<#
+.SYNOPSIS
+    探测 cl.exe 实际输出的 /showIncludes 提示前缀字节。
+.DESCRIPTION
+    MSVC 提示行编码跟随控制台输出代码页；CMake 生成 rules.ninja 时按系统 ANSI
+    代码页处理，两者不一致就会把前缀写成乱码。这里直接用当前控制台环境运行
+    cl.exe 取得真实前缀字节，作为校验与修正的依据。
+#>
+function Get-MsvcShowIncludesPrefixBytes {
+    param(
+        [Parameter(Mandatory = $true)][string]$BuildDir,
+        [Parameter(Mandatory = $true)][string]$ClPath
+    )
+
+    $latin1 = Get-MsvcLatin1Encoding
+    $probeDir = Join-Path $BuildDir 'CMakeFiles\showincludes-probe'
+    try {
+        New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+        $src = Join-Path $probeDir 'probe.cpp'
+        $obj = Join-Path $probeDir 'probe.obj'
+        $out = Join-Path $probeDir 'out.txt'
+        [System.IO.File]::WriteAllText($src, "#include <cstdio>`r`n", (New-Object System.Text.UTF8Encoding($false)))
+        if (Test-Path $out) { Remove-Item -Force $out }
+        & cmd.exe /d /c "`"$ClPath`" /nologo /showIncludes /c `"$src`" /Fo`"$obj`" > `"$out`" 2>&1"
+        if (-not (Test-Path $out)) { return $null }
+        $probeText = $latin1.GetString([System.IO.File]::ReadAllBytes($out))
+        foreach ($line in ($probeText -split "`n")) {
+            $pathMatch = [regex]::Match($line, '[A-Za-z]:\\')
+            if ($pathMatch.Success) { return $latin1.GetBytes($line.Substring(0, $pathMatch.Index)) }
+        }
+        return $null
+    }
+    catch {
+        Write-Warn "MSVC showIncludes 前缀探测失败: $($_.Exception.Message)"
+        return $null
+    }
+    finally {
+        if (Test-Path $probeDir) { Remove-Item -Recurse -Force $probeDir -ErrorAction SilentlyContinue }
+    }
+}
+
+<#
+.SYNOPSIS
+    校验 Ninja 构建目录记录的 MSVC /showIncludes 前缀是否与 cl.exe 实际输出一致。
+.DESCRIPTION
+    CMake 在非 UTF-8 代码页下探测前缀时，会把中文提示行按错误编码写进
+    CMakeFiles/rules.ninja（如「注意: 包含文件:」被写成乱码）。ninja 的 msvc
+    依赖解析因此永远匹配不到 include 行，所有对象记录 0 个头文件依赖：此后改动
+    头文件不会触发重编，增量产物里会同时存在按旧/新头文件布局编译的对象，运行期
+    表现为堆损坏或访问冲突。每次构建前校验，前缀不一致即拒绝复用构建目录。
+#>
+function Test-MsvcShowIncludesPrefix {
+    param(
+        [Parameter(Mandatory = $true)][string]$BuildDir,
+        [Parameter(Mandatory = $true)][string]$ClPath
+    )
+
+    $latin1 = Get-MsvcLatin1Encoding
+    $rules = Join-Path $BuildDir 'CMakeFiles\rules.ninja'
+    if (-not (Test-Path $rules)) { return $true }
+    $text = $latin1.GetString([System.IO.File]::ReadAllBytes($rules))
+    $m = [regex]::Match($text, 'msvc_deps_prefix = ([^\r\n]+)')
+    if (-not $m.Success) { return $true }
+    $recorded = $latin1.GetBytes($m.Groups[1].Value)
+
+    $actual = Get-MsvcShowIncludesPrefixBytes -BuildDir $BuildDir -ClPath $ClPath
+    if (-not $actual) { return $true }
+    if ($actual.Length -ne $recorded.Length) { return $false }
+    for ($i = 0; $i -lt $actual.Length; $i++) {
+        if ($actual[$i] -ne $recorded[$i]) { return $false }
+    }
+    return $true
+}
+
+<#
+.SYNOPSIS
+    把 Ninja 构建目录 rules.ninja 里的 msvc_deps_prefix 修正为 cl.exe 实际输出字节。
+.DESCRIPTION
+    CMake 生成 rules.ninja 时对 msvc_deps_prefix 的编码取决于探测时的控制台代码页，
+    与构建时 cl.exe 的实际输出可能不一致。构建前按当前环境探测到的真实前缀字节
+    重写该行，保证 ninja 能正确解析 /showIncludes 并记录头文件依赖。
+#>
+function Sync-MsvcShowIncludesPrefix {
+    param(
+        [Parameter(Mandatory = $true)][string]$BuildDir,
+        [Parameter(Mandatory = $true)][string]$ClPath
+    )
+
+    $rules = Join-Path $BuildDir 'CMakeFiles\rules.ninja'
+    if (-not (Test-Path $rules)) { return }
+    $latin1 = Get-MsvcLatin1Encoding
+    $raw = [System.IO.File]::ReadAllBytes($rules)
+    $m = [regex]::Match($latin1.GetString($raw), 'msvc_deps_prefix = ([^\r\n]+)')
+    if (-not $m.Success) { return }
+    $recorded = $latin1.GetBytes($m.Groups[1].Value)
+
+    $actual = Get-MsvcShowIncludesPrefixBytes -BuildDir $BuildDir -ClPath $ClPath
+    if (-not $actual) { return }
+    if ($actual.Length -eq $recorded.Length) {
+        $same = $true
+        for ($i = 0; $i -lt $actual.Length; $i++) {
+            if ($actual[$i] -ne $recorded[$i]) { $same = $false; break }
+        }
+        if ($same) { return }
+    }
+
+    $start = $m.Groups[1].Index
+    $end = $start + $m.Groups[1].Length
+    $tailLen = $raw.Length - $end
+    $patched = New-Object byte[] ($start + $actual.Length + $tailLen)
+    [System.Array]::Copy($raw, 0, $patched, 0, $start)
+    [System.Array]::Copy($actual, 0, $patched, $start, $actual.Length)
+    [System.Array]::Copy($raw, $end, $patched, $start + $actual.Length, $tailLen)
+    [System.IO.File]::WriteAllBytes($rules, $patched)
+    Write-Host "已修正 Ninja 头文件依赖前缀编码: $rules"
+}

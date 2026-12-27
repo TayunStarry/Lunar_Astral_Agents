@@ -29,6 +29,15 @@ import (
 // audioMaxBodyBytes 音频请求体上限：96 MiB base64 约合 10 分钟 44.1kHz 立体声 WAV。
 const audioMaxBodyBytes = 96 << 20
 
+// artTaskKey 把前端创作任务 id 归一为宿主进度表 key；空 id 表示不登记进度。
+func artTaskKey(taskID string) string {
+	id := strings.TrimSpace(taskID)
+	if id == "" {
+		return ""
+	}
+	return "art:" + id
+}
+
 // MusicHandler 整曲生成（POST /agent/music/generations）。
 func MusicHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -36,6 +45,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		Model    string  `json:"model"`
 		Caption  string  `json:"caption"`
 		Lyrics   string  `json:"lyrics"`
 		Duration float64 `json:"duration"`
@@ -47,6 +57,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		DitCfg   float64 `json:"dit_cfg"`
 		PeakClip int     `json:"peak_clip"`
 		Name     string  `json:"name"`
+		TaskID   string  `json:"task_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -98,6 +109,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	result, err := musicgen.Generate(r.Context(), musicgen.Request{
+		Model:    strings.TrimSpace(body.Model),
 		Caption:  strings.TrimSpace(body.Caption),
 		Lyrics:   body.Lyrics,
 		Duration: body.Duration,
@@ -108,6 +120,7 @@ func MusicHandler(w http.ResponseWriter, r *http.Request) {
 		DitCfg:   body.DitCfg,
 		PeakClip: body.PeakClip,
 		Name:     name,
+		TaskID:   strings.TrimSpace(body.TaskID),
 	})
 	if err != nil {
 		host.Warn(module, "整曲生成失败: %v", err)
@@ -145,6 +158,7 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 		AudioB64 string `json:"audio_b64"`
 		Format   string `json:"format"`
 		Text     string `json:"text"`
+		TaskID   string `json:"task_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, audioMaxBodyBytes)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -163,6 +177,10 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 	lines := make([]lyricLine, 0, len(rawLines))
 	for _, raw := range rawLines {
 		display := strings.TrimSpace(raw)
+		// [verse] / [chorus] / 【副歌】 这类结构标签只用于歌词编排，不参与演唱，也不送进对齐器。
+		if isLyricStructureTag(display) {
+			continue
+		}
 		norm := normalizeLyric(display)
 		if norm == "" {
 			continue
@@ -182,8 +200,20 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	taskKey := artTaskKey(body.TaskID)
+	failTask := func(reason string) {
+		if taskKey != "" {
+			host.FailTask(taskKey, reason)
+		}
+	}
+	if taskKey != "" {
+		host.BeginTask(taskKey, "歌词对齐")
+		host.ReportTask(taskKey, "读取并解码音频", 12, 100)
+	}
+
 	path, cleanup, err := writeTempAudio(body.AudioB64, "align")
 	if err != nil {
+		failTask(err.Error())
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -199,11 +229,18 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 		"text":       strings.Join(splitLineChars(norms), " "),
 		"audio_path": path,
 	})
+	if taskKey != "" {
+		host.ReportTask(taskKey, "强制对齐人声与歌词", 35, 100)
+	}
 	raw, err := runtime.Align("", string(payload))
 	if err != nil {
+		failTask(err.Error())
 		host.Warn(module, "歌词对齐失败: %v", err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	if taskKey != "" {
+		host.ReportTask(taskKey, "整理时间轴", 90, 100)
 	}
 
 	var result struct {
@@ -215,12 +252,14 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 		TotalMS float64 `json:"total_ms"`
 	}
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		failTask("解析对齐结果失败")
 		writeError(w, http.StatusBadGateway, "解析对齐结果失败")
 		return
 	}
 	if len(result.Words) != chars {
-		writeError(w, http.StatusBadGateway,
-			fmt.Sprintf("对齐结果与歌词字数不一致（%d / %d）", len(result.Words), chars))
+		reason := fmt.Sprintf("对齐结果与歌词字数不一致（%d / %d）", len(result.Words), chars)
+		failTask(reason)
+		writeError(w, http.StatusBadGateway, reason)
 		return
 	}
 
@@ -256,11 +295,65 @@ func AlignmentsHandler(w http.ResponseWriter, r *http.Request) {
 	if len(result.Words) > 0 {
 		duration = result.Words[len(result.Words)-1].End
 	}
+	// 对齐模型在纯伴奏/人声不清或歌词与演唱内容不符时仍会返回 success，
+	// 但所有时间戳为 0（或尾部出现零时长行）。这类结果不能作为时间轴交给
+	// 前端保存，否则会看到整篇 0:00 的假关联；直接明确报错让用户换曲重试。
+	// 对齐模型对演唱音频偶尔会给个别行分配零时长（例如重复段、伴奏间隙或漏唱行），
+	// 但其余行仍有有效时间轴。只过滤这些零时长行，不能因为个别行把整首歌判成失败；
+	// 演唱曲目的人声段落常比朗读稀疏，只要至少三分之一的行得到有效时间轴、且时间跨度与
+	// 覆盖时长足够，就返回有效行（前端会提示跳过的行数）；完全没有正值或只对齐到个别行
+	// 时才视为对齐失败并明确报错。
+	validLines := make([]map[string]any, 0, len(linesOut))
+	skippedLines := 0
+	covered := 0.0
+	firstValid, lastValid := math.Inf(1), 0.0
+	for _, line := range linesOut {
+		start, _ := line["start"].(float64)
+		end, _ := line["end"].(float64)
+		if math.IsNaN(start) || math.IsNaN(end) || !(end > start) {
+			skippedLines++
+			continue
+		}
+		validLines = append(validLines, line)
+		covered += end - start
+		if start < firstValid {
+			firstValid = start
+		}
+		if end > lastValid {
+			lastValid = end
+		}
+	}
+	validSpan := 0.0
+	if len(validLines) > 0 {
+		validSpan = lastValid - firstValid
+	}
+	validTimeline := duration > 0 && len(validLines) > 0
+	if validTimeline {
+		timelineSpan := lastValid - firstValid
+		validTimeline = len(validLines)*3 >= len(linesOut) &&
+			timelineSpan >= duration*0.35 &&
+			covered >= duration*0.15
+	}
+	if !validTimeline {
+		failTask("未能从音频中识别出与歌词匹配的人声（时间轴无效）")
+		host.Warn(module, "歌词对齐未产生有效时间轴（末尾 %.2fs，%d 字/%d 行，有效行 %d，跳过行 %d，有效跨度 %.2fs，覆盖 %.2fs）",
+			duration, chars, len(linesOut), len(validLines), skippedLines, validSpan, covered)
+		writeError(w, http.StatusUnprocessableEntity,
+			"未能从音频中识别出与歌词匹配的人声（时间轴无效）；请确认曲目包含清晰的人声演唱或朗读，且歌词内容与演唱一致。")
+		return
+	}
+	if skippedLines > 0 {
+		host.Info(module, "歌词对齐完成：%d 字 / %d 行有效（跳过 %d 行零时长），有效跨度 %.2fs，覆盖 %.2fs",
+			chars, len(validLines), skippedLines, validSpan, covered)
+	}
+	if taskKey != "" {
+		host.EndTask(taskKey)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"success":  true,
 		"words":    words,
-		"lines":    linesOut,
+		"lines":    validLines,
 		"total_ms": result.TotalMS,
 		"duration": duration,
 	})
@@ -355,6 +448,15 @@ func SeparationsHandler(w http.ResponseWriter, r *http.Request) {
 
 // normalizeLyric 只保留文字与数字并转小写，供强制对齐的逐字文本使用。
 // 与 engine/lyricsync 的归一化口径一致；放在运行时模块内避免推理实现反向依赖编排模块。
+func isLyricStructureTag(line string) bool {
+	for _, pair := range [][2]string{{"[", "]"}, {"【", "】"}} {
+		if len(line) > len(pair[0])+len(pair[1]) && strings.HasPrefix(line, pair[0]) && strings.HasSuffix(line, pair[1]) {
+			return true
+		}
+	}
+	return false
+}
+
 func normalizeLyric(text string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(text) {

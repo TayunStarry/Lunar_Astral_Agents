@@ -136,6 +136,10 @@ func StatusHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // ImagesHandler 图像生成（OpenAI images 兼容 + 扩展参数）。
+//
+// model 可以是模型清单里的任一图像模型（角色 id 如 default_render，或备用档物理 id
+// 如 z-image-turbo）；留空时走引擎默认渲染模型。init_image 传原始 base64（不含 data: 前缀）
+// 的 PNG / JPEG：Qwen Image 系列按参考图指令编辑通道执行，其余模型按 strength 做图生图。
 func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		methodNotAllowed(w)
@@ -160,6 +164,7 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		Strength       float64 `json:"strength"`
 		Sampler        string  `json:"sampler"`
 		ResponseFormat string  `json:"response_format"`
+		TaskID         string  `json:"task_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -210,8 +215,33 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请求序列化失败")
 		return
 	}
-	raw, err := runtime.GenerateImage("", string(reqJSON), nil)
+	// 可选任务进度：前端带 task_id 时把扩散步进写入宿主 taskprogress，
+	// 由 /art/api/tasks 按 key 回传给节点界面；未带 task_id 时保持无副作用。
+	taskKey := artTaskKey(body.TaskID)
+	if taskKey != "" {
+		host.BeginTask(taskKey, "图像生成")
+		host.ReportTask(taskKey, "准备模型与提示词", 2, 100)
+	}
+	raw, err := runtime.GenerateImage(strings.TrimSpace(body.Model), string(reqJSON), func(step, total int) {
+		if taskKey == "" {
+			return
+		}
+		if total <= 0 {
+			total = 30
+		}
+		if step < 0 {
+			step = 0
+		}
+		if step > total {
+			step = total
+		}
+		percent := 5 + step*90/total
+		host.ReportTask(taskKey, fmt.Sprintf("扩散生成 %d/%d 步", step, total), percent, 100)
+	})
 	if err != nil {
+		if taskKey != "" {
+			host.FailTask(taskKey, err.Error())
+		}
 		host.Warn(module, "图像生成失败: %v", err)
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -226,6 +256,9 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		Seed      int64    `json:"seed"`
 	}
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
+		if taskKey != "" {
+			host.FailTask(taskKey, "解析图像结果失败")
+		}
 		writeError(w, http.StatusBadGateway, "解析图像结果失败")
 		return
 	}
@@ -238,8 +271,14 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	data := make([]map[string]any, 0, len(images))
 	for _, b64 := range images {
 		if responseFormat == "url" {
+			if taskKey != "" {
+				host.ReportTask(taskKey, "保存图像到资源库", 98, 100)
+			}
 			url, saveErr := persistGeneratedImage(r, b64)
 			if saveErr != nil {
+				if taskKey != "" {
+					host.FailTask(taskKey, saveErr.Error())
+				}
 				host.Warn(module, "图像落盘失败: %v", saveErr)
 				writeError(w, http.StatusInternalServerError, saveErr.Error())
 				return
@@ -248,6 +287,9 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		data = append(data, map[string]any{"b64_json": b64})
+	}
+	if taskKey != "" {
+		host.EndTask(taskKey)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{

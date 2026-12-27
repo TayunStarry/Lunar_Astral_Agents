@@ -14,6 +14,9 @@ import (
 
 // Capture 统一截图入口：按 CaptureRequest 的 mode 执行截图并返回结构化结果
 //
+// 输出始终是截图原始像素，不做任何缩放；图片进入模型前的缩放、压白底与
+// 句柄叠印统一由原生媒体层完成。
+//
 // 优先级路由规则：
 //   - auto：目标窗口（显式句柄/标题，缺省为焦点窗口）优先；识别失败降级为多屏拼接全屏
 //   - window：强制目标窗口，识别失败直接报错
@@ -88,12 +91,6 @@ func Capture(req CaptureRequest) (CaptureResult, error) {
 
 	if err != nil {
 		return CaptureResult{}, err
-	}
-
-	// 缩放处理
-	img, err = applyScale(img, req.Scale)
-	if err != nil {
-		return CaptureResult{}, fmt.Errorf("缩放失败: %v", err)
 	}
 
 	// 编码图片

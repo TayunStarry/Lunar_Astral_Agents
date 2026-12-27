@@ -23,14 +23,14 @@ import (
 )
 
 // SetGeneratedRegisterHook 注入生成产物登记钩子（装配层调用；传 nil 注销）
-func SetGeneratedRegisterHook(hook func(absPath string) (relPath, handle string)) {
+func SetGeneratedRegisterHook(hook func(absPath string) (relPath, handle string, err error)) {
 	generatedRegisterMu.Lock()
 	generatedRegisterHook = hook
 	generatedRegisterMu.Unlock()
 }
 
 // currentGeneratedRegisterHook 读取当前登记钩子
-func currentGeneratedRegisterHook() func(absPath string) (relPath, handle string) {
+func currentGeneratedRegisterHook() func(absPath string) (relPath, handle string, err error) {
 	generatedRegisterMu.RLock()
 	defer generatedRegisterMu.RUnlock()
 	return generatedRegisterHook
@@ -49,9 +49,10 @@ func registerGeneratedOutput(absPath string) (string, string) {
 	// 登记要读句柄库（SQLite），高峰期偶发写锁冲突会让句柄落空。句柄不是
 	// 交付前置条件，但重试一次能把「图片在、编号丢」的概率压到很低。
 	var rel, handle string
+	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
-		rel, handle = hook(absPath)
-		if strings.TrimSpace(handle) != "" {
+		rel, handle, lastErr = hook(absPath)
+		if strings.TrimSpace(handle) != "" || lastErr == nil {
 			break
 		}
 		if attempt == 0 {
@@ -62,7 +63,11 @@ func registerGeneratedOutput(absPath string) (string, string) {
 		return absPath, handle
 	}
 	if strings.TrimSpace(handle) == "" {
-		logger.Warn(LogModuleDraw, "生成产物句柄登记未返回句柄（图片仍会正常交付）: %s", absPath)
+		if lastErr != nil {
+			logger.Warn(LogModuleDraw, "生成产物句柄登记失败（图片仍会正常交付）: %s: %v", absPath, lastErr)
+		} else {
+			logger.Warn(LogModuleDraw, "生成产物句柄登记未返回句柄（图片仍会正常交付）: %s", absPath)
+		}
 	}
 	return filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(rel)), handle
 }

@@ -94,7 +94,7 @@ func ProcessTask(task GenerateTask) {
 	TaskStatus[taskID] = &task
 	TaskStatusMu.Unlock()
 	logger.Info(LogModuleDraw, "开始处理任务: %s", taskID)
-	taskprogress.Begin(imageTaskKey(taskID), "绘画 · "+shortImageLabel(task.Prompt))
+	taskprogress.Begin(imageTaskKey(taskID), imageTaskLabel(task.Prompt))
 
 	// 构建输出文件名
 	timestamp := time.Now().Format("20060102_150405")

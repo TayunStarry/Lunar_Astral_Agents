@@ -67,9 +67,8 @@ type CaptureRequest struct {
 	RegionH int `json:"region_h"`
 
 	// 输出参数
-	Format  string `json:"format"`  // png / jpeg，默认取 general_config
-	Quality int    `json:"quality"` // JPEG 质量 1-100，默认取 general_config
-	Scale   string `json:"scale"`   // 可选缩放：比例（0.5）或指定宽高（800,600），仅 HTTP 直出路径使用
+	Format  string `json:"format"`  // png / jpeg，默认取 config 包默认格式
+	Quality int    `json:"quality"` // JPEG 质量 1-100，默认取 config 包默认质量
 }
 
 // CaptureResult 统一截图结果
@@ -77,8 +76,8 @@ type CaptureResult struct {
 	Image        []byte      `json:"-"`            // 原始图像字节（HTTP 直出）
 	Format       string      `json:"format"`       // png / jpeg
 	ContentType  string      `json:"content_type"` // image/png / image/jpeg
-	Width        int         `json:"width"`        // 最终宽度（缩放后）
-	Height       int         `json:"height"`       // 最终高度（缩放后）
+	Width        int         `json:"width"`        // 输出宽度（原始截图像素）
+	Height       int         `json:"height"`       // 输出高度（原始截图像素）
 	Mode         CaptureMode `json:"mode"`         // 实际采用的模式（含降级后）
 	DisplayIndex int         `json:"display_index,omitempty"`
 	WindowTitle  string      `json:"window_title,omitempty"`  // 实际捕获的窗口标题（window 模式）

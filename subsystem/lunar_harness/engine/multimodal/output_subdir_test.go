@@ -7,7 +7,7 @@ import (
 
 func TestNormalizeOutputSubdir(t *testing.T) {
 	cases := map[string]string{
-		"我的演绎":      "我的演绎",
+		"我的分镜":      "我的分镜",
 		" 星月/项目 ":   "星月项目",
 		"../escape": "escape",
 		"a\\b:c":    "abc",

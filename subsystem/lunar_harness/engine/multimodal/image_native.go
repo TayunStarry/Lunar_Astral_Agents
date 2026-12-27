@@ -122,15 +122,12 @@ func batchOutputPath(base string, i int) string {
 
 func imageTaskKey(taskID string) string { return "image:" + taskID }
 
-// shortImageLabel 为进度列表生成简短可读的绘画标题。
-func shortImageLabel(prompt string) string {
+// imageTaskLabel 返回完整、可读的绘画标题：只压缩空白，不截断提示词；
+// 列表单行显示由界面负责，详情与导出始终保留全文。
+func imageTaskLabel(prompt string) string {
 	clean := strings.Join(strings.Fields(prompt), " ")
-	runes := []rune(clean)
-	if len(runes) == 0 {
+	if clean == "" {
 		return "等待提示词"
-	}
-	if len(runes) > 24 {
-		return string(runes[:24]) + "…"
 	}
 	return clean
 }

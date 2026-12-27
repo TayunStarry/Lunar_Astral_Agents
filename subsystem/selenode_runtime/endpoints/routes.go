@@ -32,7 +32,7 @@ type Route struct {
 // 这里是引擎 HTTP 面的唯一登记处：新增端点只改这一份，宿主与独立引擎同时生效。
 var Routes = []Route{
 	// ==================== 推理端点 ====================
-	{Path: "/agent/chat/completions", Handler: httpapi.ChatHandler, Method: "POST", Description: "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 primary_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）"},
+	{Path: "/agent/chat/completions", Handler: httpapi.ChatHandler, Method: "POST", Description: "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 default_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）"},
 	{Path: "/agent/completions", Handler: httpapi.CompletionsHandler, Method: "POST", Description: "文本补全（OpenAI completions 兼容层：prompt 作为一条 user 消息走聊天模板，正文回 choices[].text；echo / suffix / best_of>1 / prompt 数组与 token 数组明确 400，thinking 缺省关闭）"},
 	{Path: "/agent/embeddings", Handler: httpapi.EmbeddingHandler, Method: "POST", Description: "文本嵌入（OpenAI v1 形状；input 支持字符串与字符串数组；model 不填走 text_embedding，可绑定 embedding/tool 模型）"},
 	{Path: "/agent/models", Handler: httpapi.ModelsHandler, Method: "GET", Description: "模型清单（OpenAI v1 list 形状 object:list + data[{id,object,created,owned_by}]，每条附 kind/slot/backend，顶层附 enabled/slots）"},
@@ -45,8 +45,9 @@ var Routes = []Route{
 	{Path: "/agent/tools/prior-routing", Handler: httpapi.PriorHandler, Method: "POST", Description: "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）"},
 	{Path: "/agent/audio/alignments", Handler: httpapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
 	{Path: "/agent/audio/separations", Handler: httpapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
-	{Path: "/agent/images/generations", Handler: httpapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）"},
-	{Path: "/agent/music/generations", Handler: httpapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）"},
+	{Path: "/agent/images/generations", Handler: httpapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 model/negative_prompt/steps/cfg_scale/seed/init_image/strength；init_image 传原始 base64 PNG/JPEG）"},
+	{Path: "/agent/images/upscales", Handler: httpapi.ImageUpscalesHandler, Method: "POST", Description: "图像超分放大（JSON：model/image 或 init_image；使用模型配置的 ESRGAN 放大链，返回文件 URL、输出尺寸与耗时）"},
+	{Path: "/agent/music/generations", Handler: httpapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：model/caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）"},
 	// /agent/* 的兜底 404：静态前端挂在 "/" 上，不显式兜住这里，客户端打错路径会拿到 HTML。
 	{Path: "/agent/", Handler: httpapi.APINotFoundHandler, Method: "GET", Description: "未知的 /agent/* 路径（JSON 404：error.type=invalid_request_error，code=unknown_url）"},
 
