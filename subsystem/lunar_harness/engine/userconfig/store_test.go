@@ -17,6 +17,18 @@ func useTempLocalData(t *testing.T) {
 	t.Cleanup(func() { config.LocalDir = old })
 }
 
+func TestSetProfileNameRejectsInvalidUserName(t *testing.T) {
+	useTempLocalData(t)
+	for _, bad := range []string{"", "   ", "a]b", "a:b", "a/b", "a\nb", ".."} {
+		if err := SetProfileName(bad); err == nil {
+			t.Fatalf("非法用户名 %q 不应保存成功", bad)
+		}
+	}
+	if err := SetProfileName("合法称呼"); err != nil {
+		t.Fatalf("合法用户名保存失败: %v", err)
+	}
+}
+
 func TestSectionsAreIndependent(t *testing.T) {
 	useTempLocalData(t)
 

@@ -17,6 +17,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // Path 返回统一用户配置的完整路径。
@@ -69,6 +70,9 @@ func SetProfileName(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return fmt.Errorf("用户名不能为空")
+	}
+	if !textutil.ValidUserName(name) {
+		return fmt.Errorf("用户名包含非法字符或过长")
 	}
 	return Update(func(doc *Document) error {
 		doc.Profile.Name = name

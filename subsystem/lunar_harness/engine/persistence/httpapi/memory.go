@@ -181,13 +181,15 @@ func handleMemoryEntries(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// validateMemoryEntryRequest 校验条目请求：集合必填、正文非空且不超过 512 字符。
+// validateMemoryEntryRequest 校验条目请求：集合必填；文本条目正文非空，
+// 图片条目的正文可选；正文存在时不得超过 512 字符。
 func validateMemoryEntryRequest(req memoryEntryRequest) error {
 	if strings.TrimSpace(req.Collection) == "" {
 		return fmt.Errorf("缺少集合名称")
 	}
 	text := strings.TrimSpace(req.Content)
-	if text == "" {
+	imageURL := strings.TrimSpace(req.URL)
+	if text == "" && imageURL == "" {
 		return fmt.Errorf("条目内容不能为空")
 	}
 	if count := len([]rune(text)); count > memory.MaxManagedContentRunes {

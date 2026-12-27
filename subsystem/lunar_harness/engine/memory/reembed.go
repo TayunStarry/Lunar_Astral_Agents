@@ -2,9 +2,8 @@ package memory
 
 // reembed.go 全量重建记忆向量。
 //
-// 迁移过来的旧记录，其向量是按带 `[群聊: …] [用户: …]: ` 前缀的文本算出来的，
-// 而落盘正文已经剥掉前缀，两者对不上。这里以当前落盘正文为准重算向量，
-// 保证每条记录的向量与它现在的文本最匹配。
+// 文本条目按落盘正文重算向量；图片条目直接读取图片本体生成视觉嵌入向量。
+// 启动时根据模型与图片向量化版本决定全量重建、图片分区重建或只补缺失向量。
 
 import (
 	"context"
@@ -17,11 +16,11 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
-// rebuildEmbeddings 全量重建或只补缺失向量。
+// rebuildEmbeddings 重建记忆向量。
 //
-// onlyMissing=true 时只处理「有正文但没有向量」的记录：标记已匹配、仅个别记录
-// 因写入时嵌入失败而缺向量时，不再为一条记录重算整库。
-func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing bool) (RebuildReport, error) {
+// onlyMissing=true 时只处理缺向量的记录；imagesOnly=true 时只重算图片条目。
+// 单条图片记录嵌入失败时保留旧向量并计入 Failed，不阻断其它记录。
+func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing, imagesOnly bool) (RebuildReport, error) {
 	report := RebuildReport{Model: currentEmbeddingModel()}
 	if !d.Ready() {
 		return report, fmt.Errorf("记忆库未初始化")
@@ -29,36 +28,67 @@ func (d *Store) rebuildEmbeddings(ctx context.Context, onlyMissing bool) (Rebuil
 	for _, name := range d.partitionNames() {
 		snapshot := d.partitionSnapshot(name)
 		vectors := make(map[string][]float32, len(snapshot))
-		for start := 0; start < len(snapshot); start += embeddingBatchSize {
-			end := start + embeddingBatchSize
-			if end > len(snapshot) {
-				end = len(snapshot)
-			}
+
+		if !imagesOnly {
 			texts := make([]string, 0, embeddingBatchSize)
 			ids := make([]string, 0, embeddingBatchSize)
-			for _, rec := range snapshot[start:end] {
+			flush := func() {
+				if len(texts) == 0 {
+					return
+				}
+				batchTexts, batchIDs := texts, ids
+				texts, ids = make([]string, 0, embeddingBatchSize), make([]string, 0, embeddingBatchSize)
+				embedded, err := d.embedTexts(ctx, batchTexts)
+				if err != nil {
+					report.Failed += len(batchTexts)
+					logger.Warn("FileManager", "[记忆] 分区 %s 向量重建失败（保留旧向量）: %v", name, err)
+					return
+				}
+				for index, id := range batchIDs {
+					vectors[id] = embedded[index]
+				}
+			}
+			for _, rec := range snapshot {
+				if isImageRecord(rec) {
+					continue
+				}
 				text := strings.TrimSpace(rec.Content)
-				if text == "" || (onlyMissing && len(rec.Embedding) > 0) {
+				if text == "" {
+					report.Skipped++
+					continue
+				}
+				if onlyMissing && len(rec.Embedding) > 0 {
 					report.Skipped++
 					continue
 				}
 				report.Total++
 				texts = append(texts, text)
 				ids = append(ids, rec.ID)
+				if len(texts) >= embeddingBatchSize {
+					flush()
+				}
 			}
-			if len(texts) == 0 {
-				continue
-			}
-			embedded, err := d.embedTexts(ctx, texts)
-			if err != nil {
-				report.Failed += len(texts)
-				logger.Warn("FileManager", "[记忆] 分区 %s 向量重建失败（保留旧向量）: %v", name, err)
-				continue
-			}
-			for index, id := range ids {
-				vectors[id] = embedded[index]
-			}
+			flush()
 		}
+
+		for _, rec := range snapshot {
+			if !isImageRecord(rec) {
+				continue
+			}
+			if onlyMissing && len(rec.Embedding) > 0 {
+				report.Skipped++
+				continue
+			}
+			report.Total++
+			vector, err := embedImageURL(ctx, rec.URL)
+			if err != nil {
+				report.Failed++
+				logger.Warn("FileManager", "[记忆] 分区 %s 图片记录 %s 向量生成失败（保留旧向量）: %v", name, rec.ID, err)
+				continue
+			}
+			vectors[rec.ID] = vector
+		}
+
 		if len(vectors) == 0 {
 			continue
 		}
@@ -93,57 +123,93 @@ func (d *Store) rebuildTopicsAfterReembed() error {
 	return d.rebuildTopicsLocked()
 }
 
-// EnsureEmbeddingFresh 启动时保证向量与当前模型、当前正文一致。
+// EnsureEmbeddingFresh 启动时保证向量与当前模型、当前内容形态一致。
 //
-// 标记缺失或模型变化时全量重建；标记匹配时只补「有正文却没有向量」的个别记录，
-// 避免一条缺向量触发整库重算。全部成功才写标记；失败时保留标记缺失状态，下次启动继续重试。
+//   - 标记缺失或模型变化：全量重建文本与图片向量；
+//   - 图片向量化版本变化：只重算图片条目向量（一次性切换为图片本体嵌入）；
+//   - 其余情况：只补「有正文/有图片却没有向量」的个别记录，不重算整库。
+//
+// 全部成功才写标记；失败时保留旧标记，下次启动继续重试。
 func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, error) {
 	model := currentEmbeddingModel()
 	marker, marked := readEmbeddingMarker(d.baseDir)
-	if marked && marker.Model == model {
-		if !d.hasMissingEmbeddings() {
-			return RebuildReport{Model: model}, false, nil
-		}
-		report, err := d.rebuildEmbeddings(ctx, true)
+	if !marked || marker.Model != model {
+		report, err := d.rebuildEmbeddings(ctx, false, false)
 		if err != nil {
 			return report, true, err
 		}
 		if report.Failed > 0 {
-			return report, true, fmt.Errorf("%d 条记录向量补全失败", report.Failed)
+			return report, true, fmt.Errorf("%d 条记录向量重建失败", report.Failed)
 		}
 		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
-			Model:       model,
-			UpdatedAt:   nowUnix(),
-			RecordCount: report.Updated,
+			Model:        model,
+			ImageVersion: imageEmbeddingVersion,
+			UpdatedAt:    nowUnix(),
+			RecordCount:  report.Updated,
 		}); err != nil {
 			return report, true, err
 		}
 		return report, true, nil
 	}
-	report, err := d.rebuildEmbeddings(ctx, false)
-	if err != nil {
-		return report, true, err
+
+	report := RebuildReport{Model: model}
+	changed := false
+	if marker.ImageVersion != imageEmbeddingVersion {
+		imageReport, err := d.rebuildEmbeddings(ctx, false, true)
+		mergeRebuildReport(&report, imageReport)
+		if err != nil {
+			return report, true, err
+		}
+		if imageReport.Failed > 0 {
+			return report, true, fmt.Errorf("%d 条图片记录向量重建失败", imageReport.Failed)
+		}
+		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+			Model:        model,
+			ImageVersion: imageEmbeddingVersion,
+			UpdatedAt:    nowUnix(),
+			RecordCount:  imageReport.Updated,
+		}); err != nil {
+			return report, true, err
+		}
+		changed = true
 	}
-	if report.Failed > 0 {
-		return report, true, fmt.Errorf("%d 条记录向量重建失败", report.Failed)
+	if d.hasMissingEmbeddings() {
+		repairReport, err := d.rebuildEmbeddings(ctx, true, false)
+		mergeRebuildReport(&report, repairReport)
+		if err != nil {
+			return report, true, err
+		}
+		if repairReport.Failed > 0 {
+			return report, true, fmt.Errorf("%d 条记录向量补全失败", repairReport.Failed)
+		}
+		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+			Model:        model,
+			ImageVersion: imageEmbeddingVersion,
+			UpdatedAt:    nowUnix(),
+			RecordCount:  repairReport.Updated,
+		}); err != nil {
+			return report, true, err
+		}
+		changed = true
 	}
-	if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
-		Model:       model,
-		UpdatedAt:   nowUnix(),
-		RecordCount: report.Updated,
-	}); err != nil {
-		return report, true, err
-	}
-	return report, true, nil
+	return report, changed, nil
 }
 
-// hasMissingEmbeddings 是否存在「有正文却没有向量」的记录。
+// mergeRebuildReport 把一次重建的统计累加到总报告。
+func mergeRebuildReport(target *RebuildReport, source RebuildReport) {
+	target.Total += source.Total
+	target.Updated += source.Updated
+	target.Skipped += source.Skipped
+	target.Failed += source.Failed
+}
+
+// hasMissingEmbeddings 是否存在「有正文或有图片地址却没有向量」的记录。
 func (d *Store) hasMissingEmbeddings() bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	for _, records := range d.records {
 		for _, rec := range records {
-			if strings.TrimSpace(rec.Content) != "" && len(rec.Embedding) == 0 {
+			if len(rec.Embedding) == 0 && (strings.TrimSpace(rec.Content) != "" || isImageRecord(rec)) {
 				return true
 			}
 		}

@@ -15,7 +15,6 @@ func ToolCatalog() []agentinfo.Agent {
 		Tools: []agentinfo.Tool{
 			{Name: batchToolName, Description: "提交一批记忆标准化后的最终条目"},
 			{Name: fitToolName, Description: "提交超长记忆处理结果：精简成一条或拆成多条"},
-			{Name: summaryToolName, Description: "提交一段无用户标识的上下文压缩摘要"},
 		},
 	}}
 }

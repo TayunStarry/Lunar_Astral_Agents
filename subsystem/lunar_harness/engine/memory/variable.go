@@ -3,56 +3,12 @@ package memory
 // variable.go 记忆库常量与全局实例。
 
 import (
-	"errors"
 	"sync"
 )
 
 const (
-	// EmojiFolderRel 表情包本体目录（相对 LocalDir）。
-	EmojiFolderRel = "multimedia/memory/表情包"
-	// emojiCandidateFile 候选队列文件名（记忆库根目录下的运行状态，不属于任何分区）。
-	emojiCandidateFile = "emoji_candidates.json"
-
-	// MemeTrimSampleSize 每轮模因剪裁随机抽取的记忆向量数。
-	MemeTrimSampleSize = 1000
-	// MemeTrimMinLibrary 表情包库低于此规模时只处理新增入库、不执行清理。
-	MemeTrimMinLibrary = 60
-	// MemeTrimMaxRemoveRatio 单次淘汰数量上限（占整体表情包库比例）。
-	MemeTrimMaxRemoveRatio = 0.30
-	// MemeTrimScoreFloor 低于该分数才具备淘汰资格（命中率过低 / 体积或画幅过大）。
-	MemeTrimScoreFloor = 0.45
-	// MemeTrimGapRatio 末尾淘汰所需的评分断档比例：断档后的分数至少高出这么多。
-	MemeTrimGapRatio = 0.25
-)
-
-const (
-	// memeHitThreshold 记忆向量与该表情包向量视为「命中」的余弦阈值。
-	memeHitThreshold = 0.62
-	// memeHitSaturation 命中数达到该值即视为满命中率。
-	memeHitSaturation = 3
-	// memeAdmitSimilarity 新候选与既有记忆的最近邻相似度下限；更低视为无价值不入库。
-	memeAdmitSimilarity = 0.45
-)
-
-// 静态图与多帧图的两套判定标准（画幅、体积）。多帧图不套用静态图标准。
-const (
-	// staticWarnSide 静态图长边警戒值（像素）
-	staticWarnSide = 640
-	// staticHardSide 静态图长边硬上限（像素）
-	staticHardSide = 1280
-	// staticWarnBytes 静态图体积警戒值
-	staticWarnBytes = 512 << 10
-	// staticHardBytes 静态图体积硬上限
-	staticHardBytes = 2 << 20
-
-	// animatedWarnSide 多帧图长边警戒值
-	animatedWarnSide = 960
-	// animatedHardSide 多帧图长边硬上限
-	animatedHardSide = 1600
-	// animatedWarnBytes 多帧图体积警戒值
-	animatedWarnBytes = 3 << 20
-	// animatedHardBytes 多帧图体积硬上限
-	animatedHardBytes = 12 << 20
+	// EmojiFolderRel 表情包本体目录（相对 LocalDir，目录内不再分子目录）。
+	EmojiFolderRel = "multimedia/memory"
 )
 
 const (
@@ -67,8 +23,8 @@ const (
 	TopKDefault = 32
 	// SingleUserTopKDefault 单角色上下文查询的默认条数。
 	SingleUserTopKDefault = 5
-	// EmojiCandidateTopK 表情包匹配参与随机挑选的候选数。
-	EmojiCandidateTopK = 5
+	// EmojiMatchTopK 表情包匹配参与随机挑选的候选数。
+	EmojiMatchTopK = 5
 
 	// MinSimilarity 向量检索的最低余弦相似度；低于该值的记录不返回。
 	MinSimilarity = 0.35
@@ -78,14 +34,10 @@ const (
 	// UnclassifiedPartition 无归属分区目录名。
 	UnclassifiedPartition = "UNCLASSIFIED_BACKBONE"
 
-	// GroupWatch 观影链（看视频、评论、动态、B 站消息）的记忆分组。
+	// GroupWatch 观影链（搜索、观看视频与评论）的记忆分组。
 	GroupWatch = "月华·观影"
 	// GroupCreative 创作链的记忆分组。
 	GroupCreative = "月华·创作"
-	// GroupStoryboard 演绎链的记忆分组。
-	GroupStoryboard = "月华·演绎"
-	// GroupForum 互助论坛链的记忆分组。
-	GroupForum = "月华·论坛"
 	// GroupDiary 日记的记忆分组（月华与琉璃共享同一份，写入完整一篇正文）。
 	GroupDiary = "月华·日记"
 
@@ -112,6 +64,9 @@ const (
 	embeddingMarkerFile = "memory_embedding.json"
 	// embeddingBatchSize 向量重建时单次请求的文本条数。
 	embeddingBatchSize = 32
+	// imageEmbeddingVersion 图片记忆向量化版本。
+	// 版本变化时只重算图片条目向量，不重算文本分区。
+	imageEmbeddingVersion = 1
 	// layoutVersion 当前磁盘布局版本（5：扁平二进制分区）。
 	layoutVersion = 5
 	// legacyStoreDir 旧版总库目录名。
@@ -152,6 +107,3 @@ var (
 	globalStore *Store
 	globalMu    sync.Mutex
 )
-
-// ErrEmojiIrrelevant 候选描述与既有记忆毫无关联，判定为无价值、不入库。
-var ErrEmojiIrrelevant = errors.New("表情包候选与既有记忆无关")

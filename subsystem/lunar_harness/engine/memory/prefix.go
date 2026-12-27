@@ -5,6 +5,8 @@ package memory
 import (
 	"regexp"
 	"strings"
+
+	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 var (
@@ -44,8 +46,9 @@ func SplitConversationPrefix(content string) ConversationParts {
 }
 
 // SpeakerPrefix 构造统一的用户说话人前缀。
+// 缺失或不合规的用户名统一回落到默认用户名（子幽），保证前缀语法始终完整。
 func SpeakerPrefix(name string) string {
-	return "[用户: " + strings.TrimSpace(name) + "]: "
+	return "[用户: " + textutil.NormalizeUserName(name) + "]: "
 }
 
 // WithSpeakerPrefix 给正文补说话人前缀。

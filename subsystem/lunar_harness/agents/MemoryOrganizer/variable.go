@@ -20,8 +20,6 @@ const (
 	batchToolName = "submit_memory_batch"
 	// fitToolName 超长正文处理结果的提交工具
 	fitToolName = "submit_memory_fit"
-	// summaryToolName 轮转摘要的提交工具
-	summaryToolName = "submit_memory_summary"
 
 	// modelTimeout 单次调用超时
 	modelTimeout = 3 * time.Minute

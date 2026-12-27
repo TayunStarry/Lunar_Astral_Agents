@@ -1,30 +1,47 @@
 package memory
 
 // manage_test.go 记忆库内容管理的核心路径：
-// 集合创建 / 删除、条目新增 / 改写 / 删除，以及改写后向量必须随正文重新生成。
+// 集合创建 / 删除、条目新增 / 改写 / 删除；文本条目按正文重算向量，
+// 图片条目直接按图片本体生成向量。
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// newManagedStore 构造隔离记忆库，并注入按正文长度生成向量的进程内先验路由嵌入。
+// newManagedStore 构造隔离记忆库，并注入进程内先验路由嵌入：
+// 文本按正文长度返回向量，图片按图片字节数返回向量。
 func newManagedStore(t *testing.T) *Store {
 	t.Helper()
 	agentbase.SetNativePriorInvoke(func(_ context.Context, reqJSON string) (string, error) {
 		var req struct {
 			Input struct {
-				Text string `json:"text"`
+				Text        string `json:"text"`
+				ImageBase64 string `json:"image_base64"`
 			} `json:"input"`
+			Params struct {
+				Modality string `json:"modality"`
+			} `json:"params"`
 		}
 		if err := json.Unmarshal([]byte(reqJSON), &req); err != nil {
 			return "", err
 		}
 		vec := []float64{float64(len([]rune(req.Input.Text)))}
+		if req.Params.Modality == "image" {
+			raw, err := base64.StdEncoding.DecodeString(req.Input.ImageBase64)
+			if err != nil {
+				return "", err
+			}
+			vec = []float64{float64(len(raw))}
+		}
 		raw, _ := json.Marshal(map[string]any{
 			"ok":     true,
 			"type":   "embed",
@@ -110,11 +127,11 @@ func TestUpdateManagedRecordReembeds(t *testing.T) {
 		t.Fatalf("新增时应按正文长度生成向量，实际 %+v", before.Embedding)
 	}
 
-	if err := store.UpdateManagedRecord(context.Background(), "读书笔记", id, "第二版正文", "http://example.com/a.png"); err != nil {
+	if err := store.UpdateManagedRecord(context.Background(), "读书笔记", id, "第二版正文", ""); err != nil {
 		t.Fatalf("改写条目失败: %v", err)
 	}
 	updated := findRecord(t, store, "读书笔记", id)
-	if updated.Content != "第二版正文" || updated.URL != "http://example.com/a.png" {
+	if updated.Content != "第二版正文" || updated.URL != "" {
 		t.Fatalf("改写后的正文或图片地址不符: %+v", updated)
 	}
 	if len(updated.Embedding) == 0 || updated.Embedding[0] != 5 {
@@ -146,6 +163,75 @@ func TestManagedRecordContentLimit(t *testing.T) {
 	}
 	if len(records) != 0 {
 		t.Fatalf("拒绝后不应写入任何条目，实际 %d 条", len(records))
+	}
+}
+
+func TestManagedImageRecordEmbedsImageBody(t *testing.T) {
+	oldLocal := config.LocalDir
+	config.LocalDir = t.TempDir()
+	t.Cleanup(func() { config.LocalDir = oldLocal })
+
+	store := newManagedStore(t)
+	if err := store.CreateCollection(EmojiPartition); err != nil {
+		t.Fatalf("创建集合失败: %v", err)
+	}
+	dir := filepath.Join(config.LocalDir, filepath.FromSlash(EmojiFolderRel))
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("创建记忆图片目录失败: %v", err)
+	}
+	first := []byte{0x89, 0x50, 0x4e, 0x47, 1, 2, 3}
+	if err := os.WriteFile(filepath.Join(dir, "first.png"), first, 0644); err != nil {
+		t.Fatalf("写入第一张图片失败: %v", err)
+	}
+	second := []byte{0x89, 0x50, 0x4e, 0x47, 4, 5, 6, 7, 8, 9}
+	if err := os.WriteFile(filepath.Join(dir, "second.png"), second, 0644); err != nil {
+		t.Fatalf("写入第二张图片失败: %v", err)
+	}
+	firstURL := "/file/read/" + EmojiFolderRel + "/first.png"
+	secondURL := "/file/read/" + EmojiFolderRel + "/second.png"
+
+	id, err := store.AddManagedRecord(context.Background(), EmojiPartition, "", firstURL)
+	if err != nil {
+		t.Fatalf("新增图片条目失败: %v", err)
+	}
+	added := findRecord(t, store, EmojiPartition, id)
+	if added.Content != "" || added.URL != firstURL {
+		t.Fatalf("图片条目的内容或地址不符: %+v", added)
+	}
+	if len(added.Embedding) != 1 || added.Embedding[0] != float32(len(first)) {
+		t.Fatalf("图片条目向量应来自图片本体，实得 %v", added.Embedding)
+	}
+
+	if err := store.UpdateManagedRecord(context.Background(), EmojiPartition, id, "", secondURL); err != nil {
+		t.Fatalf("更新图片条目失败: %v", err)
+	}
+	updated := findRecord(t, store, EmojiPartition, id)
+	if updated.URL != secondURL || len(updated.Embedding) != 1 || updated.Embedding[0] != float32(len(second)) {
+		t.Fatalf("更新后向量应重新来自新图片本体，实得 %+v", updated)
+	}
+
+	// 本机完整 URL 同样能还原到本地图片。
+	fullURL := "http://127.0.0.1:36789" + secondURL
+	if err := store.UpdateManagedRecord(context.Background(), EmojiPartition, id, "", fullURL); err != nil {
+		t.Fatalf("完整本机 URL 应允许更新: %v", err)
+	}
+
+	// 缺失图片或远程图片必须拒绝，且不破坏已有记录。
+	if err := store.UpdateManagedRecord(context.Background(), EmojiPartition, id, "", "/file/read/"+EmojiFolderRel+"/missing.png"); err == nil {
+		t.Fatal("图片文件缺失时不应允许保存")
+	}
+	if _, err := store.AddManagedRecord(context.Background(), EmojiPartition, "", "http://example.com/a.png"); err == nil {
+		t.Fatal("远程图片地址不应允许入库")
+	}
+	if _, err := store.AddManagedRecord(context.Background(), EmojiPartition, "", "/file/read/documents/nested.png"); err == nil {
+		t.Fatal("表情包目录之外的图片不应允许入库")
+	}
+	if _, err := store.AddManagedRecord(context.Background(), EmojiPartition, "", "/file/read/"+EmojiFolderRel+"/sub/first.png"); err == nil {
+		t.Fatal("表情包目录内不允许子文件夹")
+	}
+	kept := findRecord(t, store, EmojiPartition, id)
+	if kept.URL != fullURL || len(kept.Embedding) != 1 || kept.Embedding[0] != float32(len(second)) {
+		t.Fatalf("失败的更新不应改动旧记录，实得 %+v", kept)
 	}
 }
 

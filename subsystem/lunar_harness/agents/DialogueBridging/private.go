@@ -16,6 +16,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/clients/napcat"
 	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/memory"
 )
 
 // privateTriggerProbability 私聊触发概率：未配置时默认 1（每条都答）
@@ -116,11 +117,7 @@ func flushPrivatePool(userID int64, trigger TriggerKind) {
 func buildPrivateMessages(entries []GroupPoolEntry) []map[string]any {
 	messages := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
-		prefix := ""
-		if name := strings.TrimSpace(entry.Nickname); name != "" {
-			prefix = "[用户: " + name + "]: "
-		}
-		messages = append(messages, buildUserMessage(prefix, entry.Content, entry.HasMedia))
+		messages = append(messages, buildUserMessage(memory.SpeakerPrefix(entry.Nickname), entry.Content, entry.HasMedia))
 	}
 	return messages
 }

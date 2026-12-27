@@ -2,12 +2,14 @@ package MemoryOrganizer
 
 // agent.go 记忆整理：批量标准化、超长兜底与轮转摘要。
 //
-// 三次调用共用同一份人设提示词，靠工具区分任务：
+// 两次结构化调用共用同一份人设提示词，靠工具区分任务：
 //   - submit_memory_batch：一个用户分区的一批记忆 → 合并压缩、丢弃低价值条目；
-//   - submit_memory_fit：一条超长正文 → 压缩成主干、少量拆句或直接丢弃；
-//   - submit_memory_summary：本次移出近期窗口的全部内容 → 一段无用户标识的压缩摘要。
+//   - submit_memory_fit：一条超长正文 → 压缩成主干、少量拆句或直接丢弃。
 //
-// 结果只认工具参数，正文不予采纳；本地再做一次结构与长度校验。
+// 轮转摘要直接输出正文，不再包一层工具调用：摘要本身就是一段连续文本，
+// 强绑工具会在模型没有按格式发起调用时把一段有效摘要整批丢掉；空响应或
+// 长度失控由统一重试机制再试，仍失败才由调用方保留旧摘要并记警告。
+// 结构化结果只认工具参数，正文不予采纳；本地再做一次结构与长度校验。
 
 import (
 	"context"
@@ -60,7 +62,7 @@ func Standardize(ctx context.Context, contents []string, limit int) (BatchResult
 	builder.WriteString("\n只通过 ")
 	builder.WriteString(batchToolName)
 	builder.WriteString(" 提交最终条目，并用 dropped 报告被丢弃的输入条目数。")
-	reply, err := complete(ctx, builder.String(), batchToolSchema())
+	reply, err := completeTool(ctx, builder.String(), batchToolSchema())
 	if err != nil {
 		return BatchResult{}, err
 	}
@@ -92,7 +94,7 @@ func Fit(ctx context.Context, text string, limit int) ([]string, error) {
 	builder.WriteString("\n\n只通过 ")
 	builder.WriteString(fitToolName)
 	builder.WriteString(" 提交。")
-	reply, err := complete(ctx, builder.String(), fitToolSchema())
+	reply, err := completeTool(ctx, builder.String(), fitToolSchema())
 	if err != nil {
 		return nil, err
 	}
@@ -148,18 +150,29 @@ func Summarize(ctx context.Context, previous string, items []SummaryInput, limit
 		builder.WriteString(line)
 		builder.WriteString("\n")
 	}
-	builder.WriteString("\n只通过 ")
-	builder.WriteString(summaryToolName)
-	builder.WriteString(" 提交。")
-	reply, err := complete(ctx, builder.String(), summaryToolSchema())
+	builder.WriteString("\n只输出摘要正文，不要标题、前言、解释或工具调用。")
+	reply, err := completeText(ctx, builder.String(), func(reply agentbase.Reply) error {
+		_, err := summaryFromReply(reply, limit)
+		return err
+	})
 	if err != nil {
 		return "", err
 	}
 	return summaryFromReply(reply, limit)
 }
 
-// complete 发起一次工具提交式调用。
-func complete(ctx context.Context, user string, tool agentbase.ToolDefinition) (agentbase.Reply, error) {
+// completeTool 发起一次工具提交式调用。
+func completeTool(ctx context.Context, user string, tool agentbase.ToolDefinition) (agentbase.Reply, error) {
+	return completeStream(ctx, user, []agentbase.ToolDefinition{tool}, "required", nil)
+}
+
+// completeText 发起一次纯文本调用；accept 校验失败时由统一重试机制继续尝试。
+func completeText(ctx context.Context, user string, accept func(agentbase.Reply) error) (agentbase.Reply, error) {
+	return completeStream(ctx, user, nil, "", accept)
+}
+
+// completeStream 发起一次统一模型调用。
+func completeStream(ctx context.Context, user string, tools []agentbase.ToolDefinition, toolChoice string, accept func(agentbase.Reply) error) (agentbase.Reply, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -168,20 +181,24 @@ func complete(ctx context.Context, user string, tool agentbase.ToolDefinition) (
 		return agentbase.Reply{}, fmt.Errorf("读取记忆整理提示词失败: %w", err)
 	}
 	temperature := 0.2
-	reply, err := base.StreamWithRetry(ctx, agentbase.StreamRequest{
+	req := agentbase.StreamRequest{
 		Messages: []agentbase.Message{
 			{Role: "system", Content: string(system)},
 			{Role: "user", Content: user},
 		},
-		Tools:       []agentbase.ToolDefinition{tool},
-		ToolChoice:  "required",
-		ReportTools: true,
 		Temperature: &temperature,
-	}, agentbase.RetryOptions{
+		ReportTools: len(tools) > 0,
+	}
+	if len(tools) > 0 {
+		req.Tools = tools
+		req.ToolChoice = toolChoice
+	}
+	reply, err := base.StreamWithRetry(ctx, req, agentbase.RetryOptions{
 		MaxAttempts:  attempts,
 		RetryLoop:    true,
 		RetryStatus:  true,
 		RetryNetwork: true,
+		Accept:       accept,
 	})
 	if err != nil {
 		logger.Warn(RoleName, "调用失败: %v", err)
@@ -244,28 +261,6 @@ func fitToolSchema() agentbase.ToolDefinition {
 	}
 }
 
-// summaryToolSchema 轮转摘要工具。
-func summaryToolSchema() agentbase.ToolDefinition {
-	return agentbase.ToolDefinition{
-		Type: "function",
-		Function: agentbase.ToolFunctionDef{
-			Name:        summaryToolName,
-			Description: "提交一段上下文压缩摘要。不得包含任何昵称、账号或用户标识。",
-			Parameters: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"summary": map[string]any{
-						"type":        "string",
-						"description": "一段连续、简短、保留主干的摘要",
-					},
-				},
-				"required":             []string{"summary"},
-				"additionalProperties": false,
-			},
-		},
-	}
-}
-
 // batchResultFromReply 解析并校验批量标准化结果。
 func batchResultFromReply(reply agentbase.Reply) (BatchResult, error) {
 	call, err := pickCall(reply, batchToolName)
@@ -317,22 +312,12 @@ func fitResultFromReply(reply agentbase.Reply, limit int) ([]string, error) {
 
 // summaryFromReply 解析并校验摘要结果。
 func summaryFromReply(reply agentbase.Reply, limit int) (string, error) {
-	call, err := pickCall(reply, summaryToolName)
-	if err != nil {
-		return "", err
-	}
-	var args struct {
-		Summary string `json:"summary"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(call.Function.Arguments)), &args); err != nil {
-		return "", fmt.Errorf("摘要工具参数不是合法 JSON: %w", err)
-	}
-	summary := strings.TrimSpace(args.Summary)
+	summary := strings.TrimSpace(reply.Text)
 	if summary == "" {
 		return "", fmt.Errorf("摘要结果为空")
 	}
 	// 摘要只是上下文压缩参考：允许略超建议长度，但拒绝把整段原文抄回来。
-	if len([]rune(summary)) > limit*2 {
+	if limit > 0 && len([]rune(summary)) > limit*2 {
 		return "", fmt.Errorf("摘要长度失控（%d 字）", len([]rune(summary)))
 	}
 	return summary, nil

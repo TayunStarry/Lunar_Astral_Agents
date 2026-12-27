@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
+	"LunarSubsystem/LunarHarness/engine/memory"
 )
 
 func snapshotGroupPool(groupID int64) []GroupPoolEntry {
@@ -47,7 +48,7 @@ func clearGroupPool(groupID int64) {
 func buildGroupMessages(groupName string, entries []GroupPoolEntry) []map[string]any {
 	messages := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
-		prefix := fmt.Sprintf("[群聊: %s][用户: %s]: ", groupName, e.Nickname)
+		prefix := fmt.Sprintf("[群聊: %s]", groupName) + memory.SpeakerPrefix(e.Nickname)
 		messages = append(messages, buildUserMessage(prefix, e.Content, e.HasMedia))
 	}
 	return messages

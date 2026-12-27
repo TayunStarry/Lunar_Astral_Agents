@@ -3,6 +3,7 @@ package memory
 // manage.go 记忆库内容管理：集合（分区目录）与集合内条目的增删改查。
 //
 // 管理面只处理正文、图片地址与时间；向量仍由 Store 的嵌入通道生成并随记录落盘。
+// 图片条目用图片本体视觉嵌入，正文只作为可选备注；文本条目用正文文本嵌入。
 // 所有写操作都先算向量、再整分区落盘：落盘失败时内存回滚，避免正文与向量不一致。
 
 import (
@@ -131,8 +132,9 @@ func (d *Store) CollectionRecords(name string) ([]ManagedRecord, error) {
 }
 
 // AddManagedRecord 向已有集合写入一条记忆，返回记录 ID。
+// 图片条目直接以图片本体生成嵌入向量；文本条目以正文生成嵌入向量。
 func (d *Store) AddManagedRecord(ctx context.Context, collection, content, imageURL string) (string, error) {
-	text, err := validateManagedContent(content)
+	text, url, err := validateManagedRecord(content, imageURL)
 	if err != nil {
 		return "", err
 	}
@@ -140,14 +142,14 @@ func (d *Store) AddManagedRecord(ctx context.Context, collection, content, image
 	if !d.collectionExists(collection) {
 		return "", fmt.Errorf("集合不存在: %s", collection)
 	}
-	vector, err := d.embedText(ctx, text)
+	vector, err := d.embedRecordVector(ctx, text, url)
 	if err != nil {
 		return "", fmt.Errorf("生成嵌入向量失败: %w", err)
 	}
 	rec := Record{
 		ID:        newRecordID(),
 		Content:   text,
-		URL:       strings.TrimSpace(imageURL),
+		URL:       url,
 		Timestamp: nowUnix(),
 		Embedding: vector,
 	}
@@ -169,9 +171,10 @@ func (d *Store) AddManagedRecord(ctx context.Context, collection, content, image
 	return rec.ID, nil
 }
 
-// UpdateManagedRecord 改写一条记忆，并按新正文重新生成嵌入向量。
+// UpdateManagedRecord 改写一条记忆，并按新内容重新生成嵌入向量。
+// 图片条目重新读取图片本体生成向量；文本条目按正文重算。
 func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content, imageURL string) error {
-	text, err := validateManagedContent(content)
+	text, url, err := validateManagedRecord(content, imageURL)
 	if err != nil {
 		return err
 	}
@@ -180,7 +183,7 @@ func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content
 		return fmt.Errorf("集合不存在: %s", collection)
 	}
 	// 先算向量：嵌入失败时正文与旧向量都保持原样，不产生「正文已变、向量没变」的记录。
-	vector, err := d.embedText(ctx, text)
+	vector, err := d.embedRecordVector(ctx, text, url)
 	if err != nil {
 		return fmt.Errorf("重新生成嵌入向量失败: %w", err)
 	}
@@ -205,7 +208,7 @@ func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content
 	}
 	original := records[index]
 	d.records[collection][index].Content = text
-	d.records[collection][index].URL = strings.TrimSpace(imageURL)
+	d.records[collection][index].URL = url
 	d.records[collection][index].Embedding = vector
 	if err := d.savePartitionLocked(collection); err != nil {
 		d.records[collection][index] = original
@@ -260,16 +263,23 @@ func (d *Store) collectionExists(name string) bool {
 	return exists
 }
 
-// validateManagedContent 校验并归一单条正文：非空且不超过 512 字符。
-func validateManagedContent(content string) (string, error) {
+// validateManagedRecord 校验并归一单条条目：
+// 图片条目允许无正文（正文仅作可选备注），文本条目正文必须非空；正文不超过 512 字符。
+func validateManagedRecord(content, imageURL string) (string, string, error) {
 	text := strings.TrimSpace(content)
-	if text == "" {
-		return "", fmt.Errorf("条目内容不能为空")
-	}
+	url := strings.TrimSpace(imageURL)
 	if count := len([]rune(text)); count > MaxManagedContentRunes {
-		return "", fmt.Errorf("条目内容超过 %d 字符（当前 %d 字符）", MaxManagedContentRunes, count)
+		return "", "", fmt.Errorf("条目内容超过 %d 字符（当前 %d 字符）", MaxManagedContentRunes, count)
 	}
-	return text, nil
+	if url == "" && text == "" {
+		return "", "", fmt.Errorf("条目内容不能为空")
+	}
+	if url != "" {
+		if _, _, err := resolveImagePath(url); err != nil {
+			return "", "", fmt.Errorf("图片地址无效: %w", err)
+		}
+	}
+	return text, url, nil
 }
 
 // writeJSONFile 原子写入 JSON 文件（与分区落盘同一套 tmp + rename 语义）。

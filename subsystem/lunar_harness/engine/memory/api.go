@@ -82,7 +82,7 @@ func MatchEmotionToEmoji(ctx context.Context, emotion string) (EmojiMatch, error
 	return globalStore.MatchEmotionToEmoji(ctx, emotion)
 }
 
-// SearchEmoji 全局表情包候选查询。
+// SearchEmoji 全局表情包检索。
 func SearchEmoji(ctx context.Context, query string, topK int) ([]Entry, error) {
 	if globalStore == nil {
 		return nil, fmt.Errorf("全局记忆库未初始化")
@@ -139,7 +139,8 @@ func AddManagedRecord(ctx context.Context, collection, content, imageURL string)
 	return globalStore.AddManagedRecord(ctx, collection, content, imageURL)
 }
 
-// UpdateManagedRecord 全局改写一条记忆并重新生成向量（内容管理界面使用）。
+// UpdateManagedRecord 全局改写一条记忆并重新生成向量（内容管理界面使用）：
+// 图片条目按图片本体嵌入，文本条目按正文嵌入。
 func UpdateManagedRecord(ctx context.Context, collection, id, content, imageURL string) error {
 	if globalStore == nil {
 		return fmt.Errorf("全局记忆库未初始化")

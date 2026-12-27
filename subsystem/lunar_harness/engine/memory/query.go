@@ -97,18 +97,18 @@ func (d *Store) MatchEmotionToEmoji(ctx context.Context, emotion string) (EmojiM
 	if len(records) == 0 {
 		return EmojiMatch{}, nil
 	}
-	entries := d.rank(ctx, partitionCandidates(EmojiPartition, records), text, EmojiCandidateTopK)
+	entries := d.rank(ctx, partitionCandidates(EmojiPartition, records), text, EmojiMatchTopK)
 	if len(entries) == 0 {
 		return EmojiMatch{}, nil
 	}
 	picked := entries[rand.Intn(len(entries))]
-	return EmojiMatch{URL: picked.URL, Description: picked.Content, Similarity: picked.Similarity}, nil
+	return EmojiMatch{URL: picked.URL, Similarity: picked.Similarity}, nil
 }
 
-// SearchEmoji 按查询文本返回表情包候选（前端图片选择器使用）。
+// SearchEmoji 按查询文本返回表情包结果（前端图片选择器使用）。
 func (d *Store) SearchEmoji(ctx context.Context, query string, topK int) ([]Entry, error) {
 	if topK <= 0 {
-		topK = EmojiCandidateTopK
+		topK = EmojiMatchTopK
 	}
 	records := d.partitionSnapshot(EmojiPartition)
 	if len(records) == 0 {
