@@ -18,68 +18,50 @@ import (
 
 var cudaRuntime = []string{"cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.dll"}
 
-// presetOrder 五种正式包类型 + 自定义。每种类型的边界：
+// presetOrder 三种正式包类型，与发布策略一一对应：
 //
-//	install 安装包  首次安装/修复：可执行层全量（主程序/管理器/APK/文档），不含引擎 DLL
-//	update  更新包  基于上一版本的安装包或完整包，只收录可执行层新增/变化的文件
-//	diff    差分包  基于指定完整包逐文件比较，可包含全部差异分组（引擎等非可执行内容仅本地）
-//	patch   补丁包  仅主程序 exe 的紧急热修
-//	full    完整包  离线完整交付（安装包 + 引擎含 CUDA + 扩展包），仅本地，同时作为更新/差分基准
-//	custom  自定义组合
+//	install 安装包  仅可执行层（主程序/艺术工坊/管理器/APK/文档），不含引擎与扩展；用于首次安装、修复与在线发布
+//	backup  备份包  可执行层 + 推理引擎（含 CUDA）+ 扩展包；用于离线完整交付、换机迁移与本地备份，仅本地保存
+//	custom  自定义  按需勾选文件或文件夹组合；仅可执行层内容允许在线发布
 //
 // 许可证全文通过统一资源模块嵌入主程序与版本管理器二进制，不再作为独立文件进入发布包。
-var presetOrder = []string{"install", "update", "diff", "patch", "full", "custom"}
+var presetOrder = []string{"install", "backup", "custom"}
 
 func presetLabel(id string) string {
 	switch id {
 	case "install":
 		return "安装包"
-	case "update":
-		return "更新包"
-	case "diff":
-		return "差分包"
-	case "patch":
-		return "补丁包"
-	case "full":
-		return "完整包"
+	case "backup":
+		return "备份包"
 	case "custom":
-		return "自定义组合"
+		return "自定义"
 	}
 	return id
 }
 
 func kindLabel(kind string) string { return presetLabel(kind) }
 
-// presetDescription 每种包的定位与适用场景（与发布策略保持一致）。
+// presetDescription 三类包的定位与适用场景（与发布策略保持一致）。
 func presetDescription(id string) string {
 	switch id {
 	case "install":
-		return "首次安装或修复：主程序、版本管理器、安卓客户端与文档；不含引擎 DLL，引擎由 ModelScope 运行库补齐；可发布到 Gitee。"
-	case "update":
-		return "在线升级：以上一版本的安装包或完整包为基准，仅收录可执行层新增或变化的文件；要求当前版本等于基准版本；可发布到 Gitee。"
-	case "diff":
-		return "精确差分：逐文件对比所选完整包基准，收录所有新增或变化的文件；要求当前版本等于基准版本；含引擎/扩展内容时仅本地交付。"
-	case "patch":
-		return "紧急热修：仅替换主程序 exe，体积最小；不要求基准版本；可发布到 Gitee。"
-	case "full":
-		return "离线完整交付：安装包内容 + 推理引擎（含 CUDA 运行库）+ 扩展包；仅保存在本地，并作为更新包与差分包的基准。"
+		return "仅可执行层（主程序、艺术工坊、版本管理器、安卓客户端与文档），不含引擎与扩展；用于首次安装、修复和在线发布。"
+	case "backup":
+		return "可执行层 + 推理引擎（含 CUDA）+ 扩展包；用于离线完整交付、换机迁移和本地备份，仅本地保存。"
 	case "custom":
-		return "从目录树自由挑选文件或文件夹；仅当内容全部属于可执行层（主程序/管理器/APK/文档）时允许发布到 Gitee。"
+		return "按需勾选文件或文件夹组合；仅可执行层内容可在线发布，用于临时补丁或定制交付。"
 	}
 	return ""
 }
 
-// presetMode 返回该类型的构建模式：diff 走精确差分，其余走配方/增量构建。
+// presetMode 三类预设均走完整配方构建。
 func presetMode(id string) string {
-	if id == "diff" {
-		return "diff"
-	}
 	return "full"
 }
 
 func isExecutableGroup(group string) bool {
 	switch group {
-	case "exe", "manager", "apk", "docs":
+	case "exe", "art_studio", "manager", "apk", "docs":
 		return true
 	}
 	return false
@@ -103,6 +85,8 @@ func groupLabel(group string) string {
 	switch group {
 	case "exe":
 		return "主程序"
+	case "art_studio":
+		return "艺术工坊"
 	case "apk":
 		return "安卓客户端"
 	case "manager":
@@ -123,7 +107,7 @@ func groupLabel(group string) string {
 }
 
 // groupOrder 界面中分组选择器的顺序。
-var groupOrder = []string{"exe", "manager", "apk", "engine", "docs", "extensions", "custom"}
+var groupOrder = []string{"exe", "manager", "art_studio", "apk", "engine", "docs", "extensions", "custom"}
 
 func engineInclude() []string {
 	return []string{
@@ -141,12 +125,13 @@ func dirItem(path, group string, include, exclude []string) RecipeItem {
 	return RecipeItem{Path: path, Kind: "dir", Group: group, Include: include, Exclude: exclude}
 }
 
-// executableItems 可执行层配方：主程序、版本管理器、APK 与文档。
+// executableItems 可执行层配方：主程序、艺术工坊、版本管理器、APK 与文档。
 // 不含引擎 DLL、CUDA 运行库、扩展包与模型，是 Gitee 允许发布的全部内容边界。
 func (cfg *ManagerConfig) executableItems() []RecipeItem {
 	p := &cfg.Paths
 	return []RecipeItem{
 		fileItem(p.Exe, "exe", true),
+		fileItem(p.ArtStudio, "art_studio", false),
 		fileItem(p.Manager, "manager", false),
 		fileItem(p.Apk, "apk", false),
 		dirItem(p.DocsDir, "docs", nil, nil),
@@ -158,18 +143,9 @@ func (cfg *ManagerConfig) recipeForPreset(preset string) *Recipe {
 	r := &Recipe{Preset: preset}
 	p := &cfg.Paths
 	switch preset {
-	case "install", "update":
-		// 更新包同样按可执行层枚举，构建时会再与上一版本基准逐文件比对，只保留变化项。
+	case "install":
 		r.Items = cfg.executableItems()
-	case "diff":
-		// 差分包的比较源默认是完整包范围；scopeAll=false 时由调用方传入自定义组合。
-		r.Items = append(cfg.executableItems(), []RecipeItem{
-			dirItem(p.EngineDir, "engine", engineInclude(), nil),
-			dirItem(p.ExtensionsDir, "extensions", nil, nil),
-		}...)
-	case "patch":
-		r.Items = []RecipeItem{fileItem(p.Exe, "exe", true)}
-	case "full":
+	case "backup":
 		r.Items = append(cfg.executableItems(), []RecipeItem{
 			dirItem(p.EngineDir, "engine", engineInclude(), nil),
 			dirItem(p.ExtensionsDir, "extensions", nil, nil),
@@ -437,24 +413,24 @@ func needsRestart(entries []FileEntry) bool {
 			return true
 		}
 		switch e.Group {
-		case "exe", "manager", "engine":
+		case "exe", "art_studio", "manager", "engine":
 			return true
 		}
 	}
 	return false
 }
 
-// diffScopeGroups 全量差分的分组范围：完整包里会出现的内容。
+// diffScopeGroups 全量差分的分组范围：备份包里会出现的内容。
 var diffScopeGroups = map[string]bool{
-	"exe": true, "manager": true, "apk": true, "engine": true,
+	"exe": true, "art_studio": true, "manager": true, "apk": true, "engine": true,
 	"docs": true, "extensions": true,
 }
 
 // diffRecipeForScope 构造差分比较用的源集合：
-// scopeAll=true 用完整包预设并限制到 diffScopeGroups；false 用组合页当前配方。
+// scopeAll=true 用备份包预设并限制到 diffScopeGroups；false 用组合页当前配方。
 func diffRecipeForScope(cfg *ManagerConfig, scopeAll bool, custom *Recipe) *Recipe {
 	if scopeAll || custom == nil || len(custom.Items) == 0 {
-		return cfg.recipeForPreset("full")
+		return cfg.recipeForPreset("backup")
 	}
 	cp := &Recipe{Preset: "custom", Items: append([]RecipeItem(nil), custom.Items...)}
 	return cp

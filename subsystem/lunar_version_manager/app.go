@@ -13,9 +13,8 @@ import (
 )
 
 type App struct {
-	root       string
-	cfg        *ManagerConfig
-	wasRunning bool
+	root string
+	cfg  *ManagerConfig
 
 	catalog *ModelCatalog
 	jobs    *JobManager
@@ -27,24 +26,28 @@ type App struct {
 	server   *http.Server
 	quitCh   chan struct{}
 	quitOnce sync.Once
-	relaunch bool
+
+	cloudMu      sync.Mutex
+	cloudFetchMu sync.Mutex
+	cloudMeta    map[string]remoteFileMeta
+	cloudAt      time.Time
 }
 
-func newApp(root string, cfg *ManagerConfig, wasRunning bool) (*App, error) {
+func newApp(root string, cfg *ManagerConfig) (*App, error) {
 	cat, err := loadModelCatalog()
 	if err != nil {
 		return nil, err
 	}
 	app := &App{
-		root:       root,
-		cfg:        cfg,
-		wasRunning: wasRunning,
-		catalog:    cat,
-		jobs:       NewJobManager(),
-		token:      randomToken(),
-		quitCh:     make(chan struct{}),
-		relaunch:   false,
+		root:    root,
+		cfg:     cfg,
+		catalog: cat,
+		jobs:    NewJobManager(),
+		token:   randomToken(),
+		quitCh:  make(chan struct{}),
 	}
+	organize := organizeModelFiles(app.root, app.cfg, app.catalog)
+	logModelOrganize(organize)
 	return app, nil
 }
 
@@ -69,17 +72,8 @@ func (a *App) pathOf(rel string) string {
 	return filepath.Join(a.root, filepath.FromSlash(rel))
 }
 
-func (a *App) quit(relaunch bool) {
-	a.mu.Lock()
-	a.relaunch = relaunch
-	a.mu.Unlock()
+func (a *App) quit() {
 	a.quitOnce.Do(func() { close(a.quitCh) })
-}
-
-func (a *App) relaunchRequested() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.relaunch
 }
 
 func (a *App) getAppearance() Appearance {

@@ -12,7 +12,7 @@ const (
 	runtimeCatalogID     = "selenode-engine"
 	prioriCatalogID      = "priori-routing-tool"
 	prioriModelFileName  = "Priori-Routing-2-0.8b-tool.gguf"
-	prioriModelTarget    = "local_data/models/priori_routing_tool/" + prioriModelFileName
+	prioriModelTarget    = "local_data/models/factor-generation/" + prioriModelFileName
 )
 
 func defaultRuntimeRef() *RuntimeRef {

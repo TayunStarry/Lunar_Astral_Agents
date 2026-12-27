@@ -16,9 +16,9 @@ func applyWindowIcon(hwnd uintptr) bool {
 		return false
 	}
 	const (
-		wmSetIcon  = 0x0080
-		iconSmall  = 0
-		iconBig    = 1
+		wmSetIcon = 0x0080
+		iconSmall = 0
+		iconBig   = 1
 	)
 	var big, small uintptr
 	exe, err := os.Executable()

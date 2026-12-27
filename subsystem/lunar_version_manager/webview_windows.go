@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 
 	webview "github.com/webview/webview_go"
@@ -48,7 +49,7 @@ func runDesktop(url string, quit <-chan struct{}) {
 		return
 	}
 
-	procIsWindow := user32.NewProc("IsWindow")
+	procIsWindow := syscall.NewLazyDLL("user32.dll").NewProc("IsWindow")
 	iconApplied := false
 	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()

@@ -26,9 +26,6 @@ func buildRegular(root string, cfg *ManagerConfig, kind, version string, recipe 
 	if recipe == nil {
 		return nil, fmt.Errorf("缺少组合配方")
 	}
-	if err := ensureMainStopped(root, cfg); err != nil {
-		return nil, err
-	}
 	recipe.Preset = kind
 	report(Progress{Phase: "scan", Percent: 2, Message: "枚举组合项"})
 	entries, err := enumerateRecipe(root, recipe, func(p Progress) {
@@ -52,9 +49,6 @@ func buildDiffPackage(root string, cfg *ManagerConfig, version string, baseBuild
 	if baseBuild == nil {
 		return nil, fmt.Errorf("未选择差分基准")
 	}
-	if err := ensureMainStopped(root, cfg); err != nil {
-		return nil, err
-	}
 	base, err := loadManifestForBuild(root, baseBuild)
 	if err != nil {
 		return nil, err
@@ -70,7 +64,7 @@ func buildDiffPackage(root string, cfg *ManagerConfig, version string, baseBuild
 
 	recipe := diffRecipeForScope(cfg, scopeAll, custom)
 	if scopeAll {
-		// 全量差分只比较完整包里会出现的分组（主程序 / 安卓 / 版本管理器 / 引擎 / 文档 / 扩展）
+		// 全量差分只比较完整包里会出现的分组（主程序 / 艺术工坊 / 安卓 / 版本管理器 / 引擎 / 文档 / 扩展）
 		filtered := &Recipe{Preset: "diff"}
 		for _, it := range recipe.Items {
 			if diffScopeGroups[it.Group] {
@@ -133,7 +127,7 @@ func buildDiffPackage(root string, cfg *ManagerConfig, version string, baseBuild
 }
 
 // buildUpdatePackage 基于上一版本的安装包或完整包构建更新包：
-// 只在可执行层（主程序 / 版本管理器 / APK / 文档）逐文件比较，
+// 只在可执行层（主程序 / 艺术工坊 / 版本管理器 / APK / 文档）逐文件比较，
 // 收录新增或内容变化的文件；安装时必须已处于基准版本，从而形成顺序更新序列。
 func buildUpdatePackage(root string, cfg *ManagerConfig, version string, baseBuild *BuildResult, report func(Progress)) (*DiffSummary, error) {
 	if report == nil {
@@ -145,9 +139,6 @@ func buildUpdatePackage(root string, cfg *ManagerConfig, version string, baseBui
 	}
 	if baseBuild == nil {
 		return nil, fmt.Errorf("未选择更新基准")
-	}
-	if err := ensureMainStopped(root, cfg); err != nil {
-		return nil, err
 	}
 	base, err := loadUpdateBaselineManifest(root, baseBuild)
 	if err != nil {
@@ -258,7 +249,7 @@ func packPackage(root string, cfg *ManagerConfig, kind, version, baseVersion str
 		Install: InstallInfo{
 			Restart:            needsRestart(entries),
 			RequiresAppVersion: baseVersion,
-			RequiresRuntime:    kind != "full",
+			RequiresRuntime:    kind != "backup",
 		},
 	}
 	manifest.Totals.Files = len(entries)
@@ -335,15 +326,15 @@ func packPackage(root string, cfg *ManagerConfig, kind, version, baseVersion str
 }
 
 // manifestAppVersion 决定清单里的 app_version（安装后状态里的当前版本）：
-//   - 应用级包（install / update / full / patch / diff，或含主程序/管理器分组的自由组合）：目标版本
+//   - 应用级包（install / backup / update / diff / patch，或含主程序/艺术工坊/管理器分组的自由组合）：目标版本
 //   - 纯资源自定义组合：当前已安装的主程序版本（无则回退目标版本）
 func manifestAppVersion(root, kind, version string, entries []FileEntry) string {
 	switch kind {
-	case "install", "update", "full", "patch", "diff":
+	case "install", "backup", "update", "diff", "patch":
 		return version
 	}
 	for _, e := range entries {
-		if e.Group == "exe" || e.Group == "manager" {
+		if e.Group == "exe" || e.Group == "art_studio" || e.Group == "manager" {
 			return version
 		}
 	}

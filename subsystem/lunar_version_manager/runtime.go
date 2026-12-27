@@ -68,7 +68,7 @@ func closeLog() {
 }
 
 func initLog(root string) error {
-	path := filepath.Join(root, "local_data", "logs", "manager", "manager-"+time.Now().Format("20060102")+".log")
+	path := filepath.Join(root, "local_data", "logs", "manager-"+time.Now().Format("20060102")+".log")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}

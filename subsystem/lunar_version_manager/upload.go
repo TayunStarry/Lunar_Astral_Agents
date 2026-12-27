@@ -297,12 +297,38 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 		reason := "未配置发布令牌（repo.token 或环境变量 LUNAR_GITEE_TOKEN）"
 		return &UploadResult{Uploaded: false, Reason: reason}, fmt.Errorf("%s", reason)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 
 	report(Progress{Phase: "preflight", Percent: 1, Message: "校验令牌与仓库权限"})
 	if _, err := preflightToken(ctx, cfg); err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error()}, err
+	}
+
+	// 安装包发布：可执行文件走 Gitee，推理引擎运行库同步上传到 ModelScope。
+	var runtimeRes *RuntimeUploadResult
+	if b.Kind == "install" {
+		msToken := cfg.modelscopeToken()
+		if msToken == "" {
+			err := fmt.Errorf("未配置 ModelScope 访问令牌（local_data/config/version_manager.yaml 的 modelscope.token，或环境变量 LUNAR_MODELSCOPE_TOKEN / MODELSCOPE_API_TOKEN；令牌在 https://modelscope.cn/my/myaccesstoken 获取）")
+			return &UploadResult{Uploaded: false, Reason: err.Error()}, err
+		}
+		msClient := newModelScopeClient(msToken)
+		report(Progress{Phase: "runtime", Percent: 2, Message: "校验 ModelScope 访问令牌"})
+		msUser, err := msClient.preflight(ctx)
+		if err != nil {
+			return &UploadResult{Uploaded: false, Reason: err.Error()}, err
+		}
+		if msUser != "" {
+			logf("[INFO] ModelScope 已登录账号：%s", msUser)
+		}
+		report(Progress{Phase: "runtime", Percent: 2, Message: "同步推理引擎运行库到 ModelScope"})
+		runtimeRes, err = uploadEngineToModelScope(ctx, msClient, root, cfg.Paths.EngineDir, b.Version, func(p Progress) {
+			report(Progress{Phase: "runtime", Percent: 2 + p.Percent*26/100, Message: p.Message})
+		})
+		if err != nil {
+			return &UploadResult{Uploaded: false, Reason: err.Error()}, err
+		}
 	}
 
 	outDir := b.OutputDir
@@ -322,7 +348,7 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 
 	// 发布前自动清理：先删除旧 schema / 超保留窗口 / 不兼容更新序列与引擎包，
 	// 并在超出配额时从最旧保留版本继续清理，确保 Gitee 占用严格受控。
-	report(Progress{Phase: "cleanup", Percent: 2, Message: "检查仓库容量并清理旧版本"})
+	report(Progress{Phase: "cleanup", Percent: 29, Message: "检查仓库容量并清理旧版本"})
 	all, err := listAllReleases(ctx, cfg)
 	if err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error()}, fmt.Errorf("读取仓库发布列表失败: %w", err)
@@ -342,7 +368,7 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 	if err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error()}, err
 	}
-	report(Progress{Phase: "cleanup", Percent: 3, Message: fmt.Sprintf("清理旧版本 %d 个 · 清理不兼容包 %d 个 · 释放 %s",
+	report(Progress{Phase: "cleanup", Percent: 30, Message: fmt.Sprintf("清理旧版本 %d 个 · 清理不兼容包 %d 个 · 释放 %s",
 		len(plan.DeleteReleaseIDs), len(plan.RemovedPackages), humanBytes(plan.FreedBytes))})
 	if err := executeCleanupPlan(ctx, cfg, plan); err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error()}, fmt.Errorf("自动清理旧版本失败: %w", err)
@@ -356,10 +382,10 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 		QuotaBytes:      limit,
 		KeepVersions:    cfg.Storage.KeepVersions,
 	}
-	report(Progress{Phase: "preflight", Percent: 4, Message: fmt.Sprintf("清理后占用 %s / %d MB", humanBytes(plan.ProjectedBytes), cfg.Storage.QuotaMB)})
+	report(Progress{Phase: "preflight", Percent: 31, Message: fmt.Sprintf("清理后占用 %s / %d MB", humanBytes(plan.ProjectedBytes), cfg.Storage.QuotaMB)})
 
 	body := generateReleaseNotes(cfg, root, b)
-	report(Progress{Phase: "release", Percent: 5, Message: "创建/复用 Release " + b.Version})
+	report(Progress{Phase: "release", Percent: 32, Message: "创建/复用 Release " + b.Version})
 	releaseID, err := ensureRelease(ctx, cfg, b, body)
 	if err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error(), Cleanup: cleanup}, err
@@ -367,9 +393,9 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 
 	// 1) 分卷
 	for i, v := range b.Volumes {
-		report(Progress{Phase: "upload", Percent: 5 + percent(i, len(b.Volumes))*80/100, Message: fmt.Sprintf("上传分卷 %d/%d %s", i+1, len(b.Volumes), v.Name)})
+		report(Progress{Phase: "upload", Percent: 32 + percent(i, len(b.Volumes))*58/100, Message: fmt.Sprintf("上传分卷 %d/%d %s", i+1, len(b.Volumes), v.Name)})
 		if err := uploadAttachFile(ctx, cfg, releaseID, filepath.Join(outDir, v.Name), v.Name, func(p Progress) {
-			report(Progress{Phase: "upload", Percent: 5 + percent(i, len(b.Volumes))*80/100 + p.Percent*80/(100*maxInt(1, len(b.Volumes))), Message: p.Message})
+			report(Progress{Phase: "upload", Percent: 32 + percent(i, len(b.Volumes))*58/100 + p.Percent*58/(100*maxInt(1, len(b.Volumes))), Message: p.Message})
 		}); err != nil {
 			return &UploadResult{Uploaded: false, Reason: err.Error(), Cleanup: cleanup}, err
 		}
@@ -377,13 +403,13 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 
 	// 2) 清单
 	manifestAsset := assetPrefix(b.Kind, b.Version) + ".manifest.json"
-	report(Progress{Phase: "upload", Percent: 88, Message: "上传清单 " + manifestAsset})
+	report(Progress{Phase: "upload", Percent: 92, Message: "上传清单 " + manifestAsset})
 	if err := uploadAttachFile(ctx, cfg, releaseID, manifestPath, manifestAsset, nil); err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error(), Cleanup: cleanup}, err
 	}
 
 	// 3) release.json 最后上传（单资产原子切换）
-	report(Progress{Phase: "upload", Percent: 93, Message: "更新 release.json"})
+	report(Progress{Phase: "upload", Percent: 96, Message: "更新 release.json"})
 	idx, err := loadRemoteReleaseIndex(ctx, cfg, releaseID, b.Channel)
 	if err != nil {
 		return &UploadResult{Uploaded: false, Reason: err.Error(), Cleanup: cleanup}, err
@@ -431,8 +457,20 @@ func uploadBuild(ctx context.Context, cfg *ReleaseConfig, root string, b *BuildR
 	b.Storage = "gitee"
 	report(Progress{Phase: "done", Percent: 100, Message: "上传完成"})
 	url := fmt.Sprintf("https://gitee.com/%s/%s/releases/tag/%s", cfg.Repo.Owner, cfg.Repo.Repo, b.Version)
-	logf("[INFO] 上传完成：%s %s · %d 卷 · %s → %s（清理旧版本 %d 个，释放 %s）", b.Kind, b.Version, len(b.Volumes), humanBytes(uploadBytes), url, len(plan.DeleteReleaseIDs), humanBytes(plan.FreedBytes))
-	return &UploadResult{ReleaseID: releaseID, ReleaseURL: url, Uploaded: true, Bytes: uploadBytes, Cleanup: cleanup}, nil
+	res := &UploadResult{ReleaseID: releaseID, ReleaseURL: url, Uploaded: true, Bytes: uploadBytes, Cleanup: cleanup}
+	if runtimeRes != nil {
+		res.RuntimeUploaded = runtimeRes.Uploaded
+		res.RuntimeSkipped = runtimeRes.Skipped
+		res.RuntimeBytes = runtimeRes.Bytes
+		res.RuntimeURL = runtimeRes.Homepage
+		res.Runtime = runtimeRes
+	}
+	if runtimeRes != nil {
+		logf("[INFO] 上传完成：%s %s · %d 卷 · %s → %s · 引擎运行库上传 %d 个 / 跳过 %d 个（清理旧版本 %d 个，释放 %s）", b.Kind, b.Version, len(b.Volumes), humanBytes(uploadBytes), url, runtimeRes.Uploaded, runtimeRes.Skipped, len(plan.DeleteReleaseIDs), humanBytes(plan.FreedBytes))
+	} else {
+		logf("[INFO] 上传完成：%s %s · %d 卷 · %s → %s（清理旧版本 %d 个，释放 %s）", b.Kind, b.Version, len(b.Volumes), humanBytes(uploadBytes), url, len(plan.DeleteReleaseIDs), humanBytes(plan.FreedBytes))
+	}
+	return res, nil
 }
 
 func loadRemoteReleaseIndex(ctx context.Context, cfg *ReleaseConfig, releaseID int64, channel string) (*ReleaseIndex, error) {

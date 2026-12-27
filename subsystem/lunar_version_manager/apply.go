@@ -3,11 +3,8 @@ package main
 // ==== 应用层原语：移动、解锁等待、重启 ====
 
 import (
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"time"
 )
 
@@ -79,26 +76,4 @@ func copyFileSimple(src, dest string) error {
 		return outErr
 	}
 	return inErr
-}
-
-// restartProgram 启动目标可执行文件（工作目录设为该文件所在目录）。
-// 显式接回控制台句柄：否则子进程标准流落到 NUL，重启后的主程序控制台会一片空白。
-func restartProgram(exe string, args []string) error {
-	if !fileExists(exe) {
-		return fmt.Errorf("主程序不存在: %s", exe)
-	}
-	cmd := exec.Command(exe, args...)
-	cmd.Dir = filepath.Dir(exe)
-	in, out := consoleHandles()
-	if out != nil {
-		cmd.Stdout, cmd.Stderr = out, out
-	} else {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	}
-	if in != nil {
-		cmd.Stdin = in
-	} else {
-		cmd.Stdin = os.Stdin
-	}
-	return cmd.Start()
 }

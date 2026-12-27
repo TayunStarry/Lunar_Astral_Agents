@@ -13,12 +13,12 @@ const state = {
   page: 'home',
   update: { data: null, loading: false, error: '', selected: '' },
   build: {
-    meta: null, loading: false, preset: 'update', items: [],
-    mode: 'full', version: '', base: '', scopeAll: true,
+    meta: null, loading: false, preset: 'install', items: [],
+    mode: 'full', version: '',
     preview: null, previewTimer: null, result: null, diff: null,
     tree: {}, expanded: {}, error: '', loadingTree: {}
   },
-  models: { data: null, loading: false, query: '', slot: 'all', pageIndex: 0 },
+  models: { data: null, loading: false, query: '', pageIndex: 0, pollTimer: null },
   settings: { data: null, loading: false, saving: false, verifying: false, verify: '' },
   job: null,
   jobTimer: null,
@@ -213,9 +213,7 @@ function renderHome(view) {
           <div class="hero-version">
             <div class="version-pill"><span>当前版本</span><b>${esc(app.display)}</b></div>
           </div>
-          <p class="hero-note">${app.wasRunning
-            ? '启动时已暂时关闭主程序；退出时可在弹窗中勾选“退出后启动主程序”将其恢复。'
-            : '主程序当前未运行，可以安全地检查更新、安装模型与生成安装包。'}</p>
+          <p class="hero-note">主程序与版本管理器独立运行，可随时检查更新、安装模型或生成安装包。</p>
           <div class="hero-actions">
             <button class="btn primary" data-act="goto" data-page="updates">${icon('cloud')}查看更新${icon('arrowRight')}</button>
             <button class="btn" data-act="goto" data-page="models">${icon('cube')}模型库</button>
@@ -230,16 +228,16 @@ function renderHome(view) {
           <span class="panel-kicker">运行状态</span>
           <h2>桌面工具箱已就绪</h2>
           <ul class="status-list">
-            <li><span class="dot ok"></span><div><b>主程序</b><em>${app.wasRunning ? '启动时已安全关闭，退出时可按需恢复运行' : '当前未运行，可随时更新或打包'}</em></div></li>
+            <li><span class="dot ok"></span><div><b>主程序</b><em>独立运行，更新不会关闭或拉起主程序，重启后生效</em></div></li>
             <li><span class="dot ok"></span><div><b>完整性校验</b><em>所有下载逐卷校验，安装失败自动回滚</em></div></li>
             <li><span class="dot ok"></span><div><b>运行库与模型</b><em>由 ModelScope 统一分发，按需下载到正确位置</em></div></li>
             <li><span class="dot ok"></span><div><b>仓库自动清理</b><em>发布前移除旧版本与不兼容更新序列，容量不超限</em></div></li>
           </ul>
-          ${onboarding ? `<div class="tip-line">${icon('spark')}<span>三步开始：检查更新 → 下载安装 → 需要时启动主程序</span><button data-act="dismiss-onboarding">知道了</button></div>` : ''}
+          ${onboarding ? `<div class="tip-line">${icon('spark')}<span>三步开始：检查更新 → 下载安装 → 重启对应程序后生效</span><button data-act="dismiss-onboarding">知道了</button></div>` : ''}
         </section>
         <section class="panel quick-panel">
-          <button class="quick-item" data-act="goto" data-page="updates"><span class="quick-ico">${icon('cloud')}</span><span class="quick-text"><b>版本更新</b><em>获取官方更新包，自动校验并安全回滚</em></span>${icon('arrowRight', 'ico quick-arrow')}</button>
-          <button class="quick-item" data-act="goto" data-page="build"><span class="quick-ico">${icon('package')}</span><span class="quick-text"><b>打包发布</b><em>生成安装包、更新包与差分包并上传</em></span>${icon('arrowRight', 'ico quick-arrow')}</button>
+          <button class="quick-item" data-act="goto" data-page="updates"><span class="quick-ico">${icon('cloud')}</span><span class="quick-text"><b>版本更新</b><em>获取官方安装包，自动校验并安全回滚</em></span>${icon('arrowRight', 'ico quick-arrow')}</button>
+          <button class="quick-item" data-act="goto" data-page="build"><span class="quick-ico">${icon('package')}</span><span class="quick-text"><b>打包发布</b><em>生成安装包、备份包与自定义包</em></span>${icon('arrowRight', 'ico quick-arrow')}</button>
           <button class="quick-item" data-act="goto" data-page="models"><span class="quick-ico">${icon('cube')}</span><span class="quick-text"><b>模型库</b><em>管理全部模型与推理引擎组件</em></span>${icon('arrowRight', 'ico quick-arrow')}</button>
         </section>
       </div>
@@ -249,7 +247,7 @@ function renderHome(view) {
 /* ---------------- 版本更新 ---------------- */
 
 function kindLabel(kind) {
-  const map = { install: '安装包', update: '更新包', diff: '差分包', patch: '补丁包', full: '完整包', custom: '自定义组合' };
+  const map = { install: '安装包', backup: '备份包', custom: '自定义' };
   return map[kind] || kind;
 }
 
@@ -326,7 +324,7 @@ function renderUpdates(view) {
         </div>
         <div class="release-rail">${rail}</div>
         <div class="release-body">${body}</div>
-        <div class="updates-foot">${icon('info')}<span>下载完成后逐卷校验，安装失败自动回滚；更新包与差分包要求已安装版本与基准一致。</span></div>
+        <div class="updates-foot">${icon('info')}<span>下载完成后逐卷校验，安装失败自动回滚；安装包需与当前环境匹配。</span></div>
       </section>
     </div>`;
 }
@@ -376,7 +374,7 @@ async function checkUpdates(manual) {
       badge.hidden = newer === 0;
       badge.textContent = newer > 9 ? '9+' : String(newer);
     }
-    if (manual) toast(newer ? `发现 ${newer} 个可更新包` : '当前已是最新版本');
+    if (manual) toast(newer ? `发现 ${newer} 个可更新版本` : '当前已是最新版本');
   } catch (err) {
     state.update.error = err.message;
     if (manual) toast(err.message, 'error');
@@ -394,7 +392,7 @@ async function installPackage(version, kind, downloadOnly, label) {
   if (!downloadOnly) {
     const ok = await confirmDialog({
       title: `${label} ${version}`,
-      body: `将下载并安装「${kindLabel(kind)} ${version}」，安装过程中会关闭主程序。下载完成后会逐卷校验，失败自动回滚。`,
+      body: `将下载并安装「${kindLabel(kind)} ${version}」，安装过程中不会关闭主程序；重启对应程序后生效。下载完成后会逐卷校验，失败自动回滚。`,
       okText: label
     });
     if (!ok) return;
@@ -416,36 +414,17 @@ function currentPreset() {
   return meta.presets.find((p) => p.id === state.build.preset) || meta.presets[0] || null;
 }
 
-function basesForPreset(preset) {
-  const meta = state.build.meta;
-  if (!meta) return [];
-  if (!preset) return [];
-  if (preset.id === 'update') return meta.updateBases || [];
-  if (preset.id === 'diff' || preset.mode === 'diff') return meta.bases || [];
-  return [];
-}
-
-function ensureBaseSelection() {
-  const b = state.build;
-  const list = basesForPreset(currentPreset());
-  if (list.length && !list.some((x) => x.buildId === b.base)) b.base = list[0].buildId;
-  if (!list.length) b.base = '';
-}
-
 function publishPolicyInfo(preset) {
   const policy = preset && preset.publish ? preset.publish : 'local';
-  if (policy === 'gitee') return { policy, text: '可发布到 Gitee', cls: 'gitee', note: '发布前会自动清理旧版本与不兼容的更新序列，确保仓库占用不超过容量上限。' };
+  if (policy === 'gitee') return { policy, text: '可发布到 Gitee', cls: 'gitee', note: '发布前会自动清理旧版本，确保仓库占用不超过容量上限。' };
   if (policy === 'conditional') return { policy, text: '按内容判定', cls: '', note: '只有全部内容属于可执行层（不含引擎与扩展）且体积不超过阈值时才可发布到 Gitee。' };
-  return { policy: 'local', text: '仅本地交付', cls: 'local', note: '完整包包含引擎、CUDA 与扩展，只在本地保存，作为更新包与差分包的基准，不占用 Gitee 仓库容量。' };
+  return { policy: 'local', text: '仅本地交付', cls: 'local', note: '备份包包含引擎、CUDA 与扩展，只在本地保存，用于离线完整交付与本地备份，不占用 Gitee 仓库容量。' };
 }
 
 function presetShort(p) {
   return ({
     install: '首次安装 · 可修复',
-    update: '增量升级 · 依赖旧版',
-    diff: '按基准差分 · 省流量',
-    patch: '仅主程序 · 快速修复',
-    full: '全部组件 · 本地基准',
+    backup: '全部组件 · 本地备份',
     custom: '自由勾选 · 灵活组合'
   })[p.id] || '';
 }
@@ -465,11 +444,8 @@ function renderBuild(view) {
     return;
   }
   if (b.preset !== preset.id) b.preset = preset.id;
-  b.mode = preset.mode || (preset.id === 'diff' ? 'diff' : preset.id === 'full' ? 'full' : 'full');
-  ensureBaseSelection();
+  b.mode = 'full';
   const pol = publishPolicyInfo(preset);
-  const bases = basesForPreset(preset);
-  const baseLabel = preset.id === 'update' ? '上一版本基准' : '完整包基准';
 
   view.innerHTML = `
     <div class="page build-page">
@@ -518,15 +494,6 @@ function renderBuild(view) {
             <label>版本号</label>
             <input class="input" id="versionInput" value="${esc(b.version)}" placeholder="${esc(b.meta.suggestedVersion)}" data-act="version-input">
           </div>
-          ${bases.length || preset.id === 'update' || preset.id === 'diff' ? `
-          <div class="field">
-            <label>${baseLabel}</label>
-            <select class="select" id="baseSelect" data-act="base-select">
-              ${bases.length
-                ? bases.map((x) => `<option value="${esc(x.buildId)}" ${b.base === x.buildId ? 'selected' : ''}>${esc(x.version)} · ${x.files} 文件 · ${esc(fmtDate(x.builtAt))}</option>`).join('')
-                : `<option value="">${preset.id === 'update' ? '还没有可用的安装包或完整包' : '还没有完整包'}</option>`}
-            </select>
-          </div>` : ''}
           <div class="policy-note ${pol.policy === 'local' ? 'warn' : ''}">${icon(pol.policy === 'local' ? 'alert' : 'info')}<span>${esc(pol.note)}</span></div>
           ${b.error ? `<div class="policy-note warn">${icon('alert')}<span>${esc(b.error)}</span></div>` : ''}
           <button class="btn primary big" data-act="generate" ${canGenerate() ? '' : 'disabled'}>${icon('package')}生成${esc(preset.label)}</button>
@@ -537,15 +504,13 @@ function renderBuild(view) {
 }
 
 function presetIcon(id) {
-  return ({ install: 'download', update: 'refresh', diff: 'layers', patch: 'spark', full: 'package', custom: 'sliders' })[id] || 'package';
+  return ({ install: 'download', backup: 'package', custom: 'sliders' })[id] || 'package';
 }
 
 function canGenerate() {
   const b = state.build;
   if (state.job && state.job.state === 'running') return false;
   if (!b.items.length) return false;
-  if (b.preset === 'update' && !b.base) return false;
-  if (b.preset === 'diff' && !b.base) return false;
   return true;
 }
 
@@ -741,7 +706,6 @@ async function loadBuildMeta() {
     const preset = currentPreset();
     if (preset && !state.build.items.length) state.build.items = clone(preset.items);
     if (!Array.isArray(state.build.items)) state.build.items = [];
-    ensureBaseSelection();
     if (state.page === 'build') renderPage();
     if (state.build.items.length) schedulePreview();
   } catch (err) {
@@ -764,7 +728,6 @@ function applyPreset(id) {
   b.diff = null;
   b.preview = null;
   b.error = '';
-  ensureBaseSelection();
   schedulePreview();
   if (state.page === 'build') renderPage();
 }
@@ -783,7 +746,6 @@ function toggleItem(path, kind, group) {
   b.preview = null;
   b.result = null;
   b.diff = null;
-  ensureBaseSelection();
   schedulePreview();
   refreshTreeBox();
   if (state.page === 'build' && !state.treeDialogOpen) renderPage();
@@ -798,7 +760,6 @@ function clearItems() {
   b.result = null;
   b.diff = null;
   b.error = '';
-  ensureBaseSelection();
   refreshTreeBox();
   schedulePreview();
   if (state.page === 'build' && !state.treeDialogOpen) renderPage();
@@ -812,7 +773,6 @@ function removeItem(index) {
   b.preview = null;
   b.result = null;
   b.diff = null;
-  ensureBaseSelection();
   schedulePreview();
   if (state.page === 'build') renderPage();
 }
@@ -830,7 +790,7 @@ async function openTreeDialog() {
       <button class="btn ghost icon-only" data-act="close-tree" title="关闭">${icon('close')}</button>
     </div>
     <div class="tree-dialog-body">
-      <div class="hint">勾选文件或文件夹；修改后包类型会变为「自定义组合」。模型与配置不会出现在这里。</div>
+      <div class="hint">勾选文件或文件夹；修改后包类型会变为「自定义」。模型与配置不会出现在这里。</div>
       <div class="tree-box qq-scroll" id="treeBox">${renderTree()}</div>
     </div>
     <div class="modal-foot">
@@ -863,10 +823,7 @@ async function generateBuild() {
       method: 'POST',
       body: {
         kind: b.preset,
-        mode: b.mode,
         version: b.version,
-        baseVersion: b.base,
-        scopeAll: true,
         items: b.items
       }
     });
@@ -898,30 +855,21 @@ async function publishBuild(buildId) {
 /* ---------------- 模型库 ---------------- */
 
 const modelKindIcons = {
-  primary_reasoning: 'cpu', primary_lite: 'cpu', image_generation: 'image', vision: 'spark', speech: 'wave',
-  music: 'music', align: 'layers', separate: 'layers', tool: 'sliders', runtime: 'layers', external: 'external', other: 'cube'
+  default_reasoning: 'cpu', default_lite: 'cpu', default_render: 'image', vision: 'spark', default_voice: 'wave',
+  default_perform: 'music', default_aligner: 'layers', separate: 'layers', default_tool: 'sliders', runtime: 'layers', external: 'external', other: 'cube'
 };
 
 function modelMetaLine(m) {
   return [m.vendor, m.params, m.quant].filter(Boolean).join(' · ') || '本地模型';
 }
 
-function modelCols() {
-  return window.innerWidth >= 1260 ? 3 : 2;
-}
-
-function modelRows() {
-  return window.innerHeight >= 820 ? 3 : 2;
-}
-
 function modelPageSize() {
-  return modelCols() * modelRows();
+  return 3;
 }
 
 function renderModels(view) {
   if (!state.models.data && !state.models.loading) loadModels();
   const data = state.models.data;
-  const slot = state.models.slot;
   const all = data ? data.models : [];
   const total = all.length;
   const ready = all.filter((m) => m.installed).length;
@@ -931,15 +879,11 @@ function renderModels(view) {
         <div class="models-toolbar">
           <div class="models-title">
             <span class="panel-kicker">模型与运行库</span>
-            <b><span>${ready}</span> / ${total || '…'} 已就绪</b>
+            <b><span id="modelReadyCount">${ready}</span> / ${total || '…'} 已就绪</b>
           </div>
           <div class="search-box">${icon('search')}<input class="input" id="modelSearch" placeholder="搜索模型、能力或文件名" value="${esc(state.models.query)}"></div>
-          <div class="filter-pills" id="slotSeg">
-            <button class="filter-pill ${slot === 'all' ? 'active' : ''}" data-act="model-slot" data-slot="all">全部</button>
-            ${(data ? data.slots : []).map((s) => `<button class="filter-pill ${slot === s.id ? 'active' : ''}" data-act="model-slot" data-slot="${esc(s.id)}">${esc(s.label)}</button>`).join('')}
-          </div>
         </div>
-        <div class="model-grid" id="modelGrid" style="--cols:${modelCols()}">${renderModelPage()}</div>
+        <div class="model-grid" id="modelGrid" style="--cols:3">${renderModelPage()}</div>
         <div class="models-pager" id="modelPager">${renderModelPager()}</div>
       </section>
     </div>`;
@@ -952,13 +896,50 @@ function renderModels(view) {
       updateModelGrid();
     });
   }
+  scheduleModelPoll();
+}
+
+function modelHasVerifying(data) {
+  if (!data || !Array.isArray(data.models)) return false;
+  return data.models.some((m) => m.verifying || (m.files || []).some((f) => f.verifying));
+}
+
+function scheduleModelPoll() {
+  if (state.models.pollTimer) {
+    clearTimeout(state.models.pollTimer);
+    state.models.pollTimer = null;
+  }
+  if (!modelHasVerifying(state.models.data)) return;
+  state.models.pollTimer = setTimeout(pollModelsVerification, 1200);
+}
+
+async function pollModelsVerification() {
+  state.models.pollTimer = null;
+  if (state.page !== 'models') return;
+  const jobRunning = state.job && state.job.state === 'running';
+  if (jobRunning) {
+    scheduleModelPoll();
+    return;
+  }
+  try {
+    const data = await api('/api/models');
+    state.models.data = data;
+    state.models.error = '';
+    if (state.page === 'models') {
+      updateModelGrid();
+      const readyEl = document.getElementById('modelReadyCount');
+      if (readyEl) readyEl.textContent = String(data.models.filter((m) => m.installed).length);
+    }
+  } catch (_) {
+    // 暂时读取失败时下个周期继续尝试，不打断当前界面。
+  }
+  if (state.page === 'models') scheduleModelPoll();
 }
 
 function filteredModels() {
   const data = state.models.data;
   if (!data) return [];
   const query = state.models.query.trim().toLowerCase();
-  const slot = state.models.slot;
   let list = data.models;
   if (query) {
     list = list.filter((m) => {
@@ -966,7 +947,6 @@ function filteredModels() {
       return `${m.name} ${m.vendor} ${m.params} ${m.quant} ${m.slotLabel} ${m.id} ${m.note || ''} ${files}`.toLowerCase().includes(query);
     });
   }
-  if (slot !== 'all') list = list.filter((m) => m.slot === slot);
   return list;
 }
 
@@ -979,7 +959,7 @@ function renderModelPage() {
     return `<div class="empty models-empty">${icon('alert')}<b>模型库读取失败</b><p>${esc(state.models.error)}</p></div>`;
   }
   if (!list.length) {
-    return `<div class="empty models-empty">${icon('cube')}<b>没有匹配的模型</b><p>换个关键词，或切换到「全部」查看全部模型。</p></div>`;
+    return `<div class="empty models-empty">${icon('cube')}<b>没有匹配的模型</b><p>换个关键词重新搜索。</p></div>`;
   }
   const size = modelPageSize();
   const pages = Math.max(1, Math.ceil(list.length / size));
@@ -996,7 +976,7 @@ function renderModelPager() {
   state.models.pageIndex = Math.max(0, Math.min(state.models.pageIndex, pages - 1));
   const idx = state.models.pageIndex;
   return `
-    <div class="pager-info">${icon('info')}<span>来源 ${esc(data ? data.source : '读取中…')} · 当前筛选 ${list.length} 项 · 每个模型均列出全部文件，下载自动校验</span></div>
+    <div class="pager-info">${icon('info')}<span>来源 ${esc(data ? data.source : '读取中…')} · 共 ${list.length} 个模型 · 每页 3 个 · 下载自动按云端哈希校验</span></div>
     <div class="pager-controls">
       <button class="btn sm" data-act="model-page" data-dir="-1" ${idx <= 0 ? 'disabled' : ''} title="上一页">${icon('chevronLeft')}</button>
       <span>${idx + 1} / ${pages}</span>
@@ -1007,7 +987,7 @@ function renderModelPager() {
 function updateModelGrid() {
   const grid = document.getElementById('modelGrid');
   if (grid) {
-    grid.style.setProperty('--cols', String(modelCols()));
+    grid.style.setProperty('--cols', '3');
     grid.innerHTML = renderModelPage();
   }
   const pager = document.getElementById('modelPager');
@@ -1025,15 +1005,26 @@ function renderModelCards(list) {
       ? '<span class="chip ok">已就绪</span>'
       : m.external
         ? '<span class="chip">外部只读</span>'
-        : m.downloadable
-          ? `<span class="chip warn">${pct > 0 ? '下载未完成' : '待下载'}</span>`
-          : '<span class="chip danger">缺少本地文件</span>';
-    const origin = m.active ? '<span class="chip accent">配置使用中</span>' : '<span class="chip">可选扩展</span>';
+        : m.updatable
+          ? '<span class="chip warn">可升级</span>'
+          : m.verifying
+            ? '<span class="chip">校验中</span>'
+            : m.downloadable
+              ? `<span class="chip warn">${pct > 0 ? '下载未完成' : '待下载'}</span>`
+              : '<span class="chip danger">缺少本地文件</span>';
+    const origin = m.slot === 'runtime'
+      ? '<span class="chip accent">运行库必需</span>'
+      : m.active
+        ? '<span class="chip accent">配置使用中</span>'
+        : '<span class="chip">可选扩展</span>';
     const files = Array.isArray(m.files) ? m.files : [];
     const filesHtml = files.map((f) => {
-      const cls = f.ready ? 'ok' : f.downloadable ? 'warn' : (f.optional ? '' : 'bad');
-      const st = f.ready ? '已就绪' : f.downloadable ? '待下载' : (f.optional ? '可选' : '缺失');
-      const meta = [f.role || '模型文件', st, f.external ? '外部路径' : '', f.localOnly && !f.downloadable ? '本地提供' : '', f.source || '', f.target || ''].filter(Boolean).join(' · ');
+      const cls = f.ready ? 'ok' : (f.outdated || f.downloadable) ? 'warn' : f.verifying ? '' : (f.optional ? '' : 'bad');
+      const st = f.ready ? '已就绪' : f.outdated ? '可升级' : f.verifying ? '校验中' : f.downloadable ? '待下载' : (f.optional ? '可选' : '缺失');
+      const hashMeta = f.localSha256 && f.cloudSha256
+        ? (f.ready ? `哈希一致 ${f.localSha256.slice(0, 12)}…` : `本地 ${f.localSha256.slice(0, 10)}… / 云端 ${f.cloudSha256.slice(0, 10)}…`)
+        : '';
+      const meta = [f.role || '模型文件', st, f.external ? '外部路径' : '', f.localOnly && !f.downloadable ? '本地提供' : '', hashMeta, f.source || '', f.target || ''].filter(Boolean).join(' · ');
       return `<li title="${esc(meta)}">
         <span class="dot ${cls}"></span>
         <b>${esc(f.name)}</b>
@@ -1045,20 +1036,27 @@ function renderModelCards(list) {
     if (m.installed) {
       action = `<button class="btn ghost sm" data-act="model-reveal" data-id="${esc(m.id)}">${icon('folder')}打开位置</button>`;
     } else if (m.downloadable) {
-      action = `<button class="btn primary sm" data-act="model-download" data-id="${esc(m.id)}" ${job || running ? 'disabled' : ''}>${icon('download')}${pct > 0 ? '继续下载' : '下载'}</button>`;
+      const label = m.verifying ? '下载' : m.updatable ? '升级' : (pct > 0 ? '继续下载' : '下载');
+      const iconName = m.updatable ? 'refresh' : 'download';
+      action = `<button class="btn primary sm" data-act="model-download" data-id="${esc(m.id)}" ${job || running ? 'disabled' : ''}>${icon(iconName)}${label}</button>`;
     } else {
       action = `<button class="btn ghost sm" data-act="model-reveal" data-id="${esc(m.id)}">${icon('folder')}打开位置</button>`;
     }
     let footHint = '';
-    if (!m.installed && !m.downloadable) {
+    if (m.updatable) {
+      footHint = '本地文件与云端哈希不同，可升级到最新版本';
+    } else if (m.verifying && !m.installed) {
+      footHint = '正在比对本地与云端哈希…';
+    } else if (!m.installed && !m.downloadable) {
       footHint = m.external ? '外部只读，请按配置路径放置文件' : '暂无在线来源，请放置本地文件';
     }
-    const showBar = job || (!m.installed && pct > 0);
+    const showBar = job || (!m.installed && pct > 0 && !m.updatable);
     const line = job ? (job.message || '下载中…') : (footHint || (pct > 0 && !m.installed ? `已完成 ${pct}% · 可继续下载` : ''));
 
     return `
-      <article class="model-card ${m.installed ? 'ready' : ''}" data-model-id="${esc(m.id)}">
-        <div class="model-head">
+      <article class="model-card slot-${esc(m.slot)} ${m.slot === 'runtime' ? 'engine-card' : ''} ${m.installed ? 'ready' : ''}" data-model-id="${esc(m.id)}" data-slot="${esc(m.slot)}">
+        <div class="model-card-inner">
+          <div class="model-head">
           <div class="model-kind-ico">${icon(kindI)}</div>
           <div class="model-head-main">
             <b title="${esc(m.name)}">${esc(m.name)}</b>
@@ -1083,6 +1081,7 @@ function renderModelCards(list) {
           <span class="job-line" title="${esc(line)}">${esc(line)}</span>
           ${action}
         </div>
+        </div>
       </article>`;
   }).join('');
 }
@@ -1099,6 +1098,7 @@ async function loadModels() {
   } finally {
     state.models.loading = false;
     if (state.page === 'models') renderPage();
+    else scheduleModelPoll();
   }
 }
 
@@ -1191,10 +1191,17 @@ function renderSettings(view) {
             <div class="field"><label>仓库名</label><input class="input" id="setRepo" value="${esc(s.repo.repo)}" placeholder="LunarHarnessFlash"></div>
             <div class="field"><label>分支</label><input class="input" id="setBranch" value="${esc(s.repo.branch)}" placeholder="main"></div>
           </div>
-          <div class="field">
-            <label>发布令牌</label>
-            <input class="input" id="setToken" type="password" autocomplete="off" placeholder="${s.tokenConfigured ? '已配置，留空保持不变' : '粘贴 Gitee 令牌'}">
-            <span class="hint">${s.tokenConfigured ? '只保存在本机配置文件，不会出现在界面或日志里。' : '上传到仓库需要令牌；只读更新不需要。'}</span>
+          <div class="form-row">
+            <div class="field">
+              <label>Gitee 发布令牌</label>
+              <input class="input" id="setToken" type="password" autocomplete="off" placeholder="${s.tokenConfigured ? '已配置，留空保持不变' : '粘贴 Gitee 令牌'}">
+              <span class="hint">${s.tokenConfigured ? '只保存在本机配置文件，不会出现在界面或日志里。' : '上传可执行文件包到 Gitee 需要令牌；只读更新不需要。'}</span>
+            </div>
+            <div class="field">
+              <label>ModelScope 令牌</label>
+              <input class="input" id="setMSToken" type="password" autocomplete="off" placeholder="${s.modelscopeTokenConfigured ? '已配置，留空保持不变' : '粘贴 ModelScope 访问令牌'}">
+              <span class="hint">${s.modelscopeTokenConfigured ? '只保存在本机配置文件；发布安装包时上传推理引擎运行库。' : '在 modelscope.cn 账号设置 → 访问令牌 获取；发布安装包时上传引擎运行库。'}</span>
+            </div>
           </div>
           <div class="settings-section-label">存储与自动清理</div>
           <div class="form-row three">
@@ -1203,17 +1210,18 @@ function renderSettings(view) {
             <div class="field"><label>保留版本数</label><input class="input" id="setKeep" type="number" min="1" max="100" value="${s.storage.keepVersions}"></div>
           </div>
           <span class="hint">发布前自动清理旧版本与不兼容的更新序列，严格保持仓库占用不超过容量上限。</span>
-          <div class="runtime-line">${icon('layers')}<span>运行库与先验路由模型由 <b>ModelScope</b> 分发</span><a href="${RUNTIME_HOMEPAGE}" target="_blank" rel="noreferrer" title="${RUNTIME_HOMEPAGE}">查看模型仓库 ${icon('external')}</a></div>
+          <div class="runtime-line">${icon('layers')}<span>运行库与先验路由模型由 <b>ModelScope</b> 分发；发布安装包时自动上传引擎运行库</span><a href="${RUNTIME_HOMEPAGE}" target="_blank" rel="noreferrer" title="${RUNTIME_HOMEPAGE}">查看模型仓库 ${icon('external')}</a></div>
           <div class="settings-actions">
             <button class="btn primary" data-act="save-settings" ${state.settings.saving ? 'disabled' : ''}>${icon('check')}${state.settings.saving ? '保存中…' : '保存设置'}</button>
             <button class="btn" data-act="verify-settings" ${state.settings.verifying ? 'disabled' : ''}>${icon('cloud')}${state.settings.verifying ? '验证中…' : '验证连接'}</button>
-            ${s.tokenConfigured ? `<button class="btn ghost sm" data-act="clear-token">清除令牌</button>` : ''}
+            ${s.tokenConfigured ? `<button class="btn ghost sm" data-act="clear-token">清除 Gitee 令牌</button>` : ''}
+            ${s.modelscopeTokenConfigured ? `<button class="btn ghost sm" data-act="clear-ms-token">清除 ModelScope 令牌</button>` : ''}
             <span class="verify-result" title="${esc(state.settings.verify || '')}">${state.settings.verify ? esc(state.settings.verify) : ''}</span>
           </div>
           <div class="settings-facts">
             <div class="fact-row">${icon('refresh')}<div><b>发布前自动清理</b><span>移除旧版本与不兼容更新序列，保留最近 ${s.storage.keepVersions} 个版本。</span></div></div>
             <div class="fact-row">${icon('layers')}<div><b>容量保护</b><span>上限 ${s.storage.quotaMB} MB；超出按最旧优先收缩，放不下则取消发布。</span></div></div>
-            <div class="fact-row">${icon('package')}<div><b>Gitee 只存可执行文件</b><span>完整包仅本地交付；引擎与先验路由模型由 ModelScope 分发。</span></div></div>
+            <div class="fact-row">${icon('package')}<div><b>可执行文件走 Gitee，引擎走 ModelScope</b><span>发布安装包时：可执行文件打包上传 Gitee，推理引擎运行库同步上传 ModelScope 的 engine/ 目录。</span></div></div>
           </div>
           <div class="settings-bottom">
             <div class="path-line"><span>程序目录</span><code title="${esc(s.paths.root)}">${esc(s.paths.root)}</code></div>
@@ -1271,6 +1279,8 @@ async function saveSettings() {
     }
   };
   if (tokenInput && tokenInput.value.trim()) payload.token = tokenInput.value.trim();
+  const msTokenInput = document.getElementById('setMSToken');
+  if (msTokenInput && msTokenInput.value.trim()) payload.modelscopeToken = msTokenInput.value.trim();
   state.settings.saving = true;
   refreshSettings();
   try {
@@ -1314,6 +1324,18 @@ async function clearToken() {
   try {
     state.settings.data = await api('/api/settings', { method: 'POST', body: { token: '' } });
     toast('令牌已清除');
+    refreshSettings();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function clearModelScopeToken() {
+  const ok = await confirmDialog({ title: '清除 ModelScope 令牌', body: '清除后发布安装包时无法同步上传推理引擎运行库。', okText: '清除', danger: true });
+  if (!ok) return;
+  try {
+    state.settings.data = await api('/api/settings', { method: 'POST', body: { modelscopeToken: '' } });
+    toast('ModelScope 令牌已清除');
     refreshSettings();
   } catch (err) {
     toast(err.message, 'error');
@@ -1435,12 +1457,15 @@ async function onJobDone(job) {
     await loadBuildMeta();
     if (state.page === 'build') renderPage();
   } else if (job.kind === 'publish') {
-    toast('已发布到仓库' + cleanupSummary(result.cleanup));
+    const runtimeNote = result.runtimeUploaded
+      ? ` · 引擎运行库更新 ${result.runtimeUploaded} 个文件`
+      : (result.runtimeSkipped ? ' · 引擎运行库已是最新' : '');
+    toast('已发布到仓库' + runtimeNote + cleanupSummary(result.cleanup));
     await loadBuildMeta();
     state.update.data = null;
     if (state.page === 'build') renderPage();
   } else if (job.kind === 'update') {
-    toast(result.version ? `已完成：${kindLabel(result.kind)} ${result.version}` : '下载完成');
+    toast(result.version ? `已完成：${kindLabel(result.kind)} ${result.version}（重启对应程序后生效）` : '下载完成');
     await refreshBootstrap();
     state.update.data = null;
     state.update.selected = '';
@@ -1510,27 +1535,20 @@ function quitDialog() {
   card.innerHTML = `
     <div class="modal-head"><h3>退出版本管理器</h3></div>
     <div class="modal-body">
-      <p>退出后会结束本地界面服务。安装、下载或上传任务尚未完成时请先等待。</p>
-      <label class="qq-switch" style="margin-top:10px" id="relaunchSwitch" aria-checked="false" role="switch">
-        <span class="qq-switch__track"><span class="qq-switch__thumb"></span></span>
-        <span>退出后启动主程序</span>
-      </label>
+      <p>退出后会结束本地界面服务，不会关闭或启动主程序。安装、下载或上传任务尚未完成时请先等待。</p>
     </div>
     <div class="modal-foot">
       <button class="btn" data-modal="cancel">取消</button>
       <button class="btn primary" data-modal="ok">退出</button>
     </div>`;
   root.hidden = false;
-  const sw = document.getElementById('relaunchSwitch');
-  sw.onclick = () => sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
   const close = () => { root.hidden = true; card.innerHTML = ''; };
   card.querySelector('[data-modal="cancel"]').onclick = close;
   card.querySelector('[data-modal="ok"]').onclick = async () => {
-    const relaunch = sw.getAttribute('aria-checked') === 'true';
     close();
     try {
-      await api('/api/app/quit', { method: 'POST', body: { relaunch } });
-      document.body.innerHTML = `<div class="empty" style="height:100vh">${icon('moon')}<b>正在退出…</b><p>${relaunch ? '主程序即将启动。' : ''}</p></div>`;
+      await api('/api/app/quit', { method: 'POST' });
+      document.body.innerHTML = `<div class="empty" style="height:100vh">${icon('moon')}<b>正在退出…</b></div>`;
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1609,11 +1627,6 @@ document.addEventListener('click', async (e) => {
       try { await api('/api/app/reveal', { method: 'POST', body: { target: target.dataset.target } }); }
       catch (err) { toast(err.message, 'error'); }
       break;
-    case 'model-slot':
-      state.models.slot = target.dataset.slot;
-      state.models.pageIndex = 0;
-      renderPage();
-      break;
     case 'model-page':
       state.models.pageIndex += Number(target.dataset.dir || 0);
       updateModelGrid();
@@ -1643,6 +1656,9 @@ document.addEventListener('click', async (e) => {
     case 'clear-token':
       clearToken();
       break;
+    case 'clear-ms-token':
+      clearModelScopeToken();
+      break;
     case 'quit':
       quitDialog();
       break;
@@ -1664,14 +1680,9 @@ document.addEventListener('change', (e) => {
       state.build.result = null;
       state.build.diff = null;
       state.build.preview = null;
-      ensureBaseSelection();
       schedulePreview();
       if (state.page === 'build') renderPage();
     }
-  } else if (act === 'base-select') {
-    state.build.base = el.value;
-    const btn = document.querySelector('[data-act="generate"]');
-    if (btn) btn.disabled = !canGenerate();
   }
 });
 

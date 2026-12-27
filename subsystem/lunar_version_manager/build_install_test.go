@@ -42,16 +42,16 @@ func TestBuildInstallDiffLifecycle(t *testing.T) {
 	cfg.PackLevel = 1
 
 	// 1) 构建整合包基准
-	fullRecipe := cfg.recipeForPreset("full")
-	fullBuild, err := buildRegular(root, cfg, "full", "v26.1201.1000", fullRecipe, nil)
+	backupRecipe := cfg.recipeForPreset("backup")
+	backupBuild, err := buildRegular(root, cfg, "backup", "v26.1201.1000", backupRecipe, nil)
 	if err != nil {
 		t.Fatalf("build full: %v", err)
 	}
-	if fullBuild.Kind != "full" || fullBuild.Files == 0 || len(fullBuild.Volumes) == 0 {
-		t.Fatalf("full 构建结果异常: %+v", fullBuild)
+	if backupBuild.Kind != "backup" || backupBuild.Files == 0 || len(backupBuild.Volumes) == 0 {
+		t.Fatalf("full 构建结果异常: %+v", backupBuild)
 	}
-	if fullBuild.AppVersion != "v26.1201.1000" {
-		t.Fatalf("full app_version 应为目标版本，实际 %s", fullBuild.AppVersion)
+	if backupBuild.AppVersion != "v26.1201.1000" {
+		t.Fatalf("full app_version 应为目标版本，实际 %s", backupBuild.AppVersion)
 	}
 	// 根目录临时清单已清理
 	if fileExists(filepath.Join(root, manifestFileName)) {
@@ -65,7 +65,7 @@ func TestBuildInstallDiffLifecycle(t *testing.T) {
 	// 2) 修改 exe + 新增文档 → 构建差分包
 	writeTestFile(t, root, "Lunar_Harness.exe", "harness-exe-v2")
 	writeTestFile(t, root, "local_data/references/new.md", "new-doc")
-	diffBuild, summary, err := buildDiffForTest(root, cfg, "v26.1201.1001", fullBuild, true)
+	diffBuild, summary, err := buildDiffForTest(root, cfg, "v26.1201.1001", backupBuild, true)
 	if err != nil {
 		t.Fatalf("build diff: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestBuildInstallDiffLifecycle(t *testing.T) {
 	// 差分包安装要求当前版本 == 基准版本；先制造不匹配
 	writeTestFile(t, root, "local_data/config/version.json", `{"version":"v26.1201.0999"}`)
 	err = installLocalBuild(root, cfg, diffBuild, nil)
-	if err == nil || !strings.Contains(err.Error(), "差分包要求") {
+	if err == nil || !strings.Contains(err.Error(), "要求已安装基准版本") {
 		t.Fatalf("基准不匹配应拒绝安装，实际: %v", err)
 	}
 	writeTestFile(t, root, "local_data/config/version.json", `{"version":"v26.1201.1000"}`)
@@ -170,7 +170,7 @@ func TestDiffNoChanges(t *testing.T) {
 	cfg := testConfig()
 	cfg.Paths.SevenZip = seven
 	cfg.PackLevel = 1
-	base, err := buildRegular(root, cfg, "full", "v26.1201.1000", cfg.recipeForPreset("full"), nil)
+	base, err := buildRegular(root, cfg, "backup", "v26.1201.1000", cfg.recipeForPreset("backup"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,31 +283,21 @@ func writeStaging(t *testing.T, root string, files map[string]string) string {
 
 func TestUploadPolicy(t *testing.T) {
 	cfg := testConfig()
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "full", Bytes: 10, Scope: []string{"exe", "engine"}}); reason == "" {
-		t.Fatal("完整包按策略应仅本地交付")
-	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "diff", Bytes: 301 * 1024 * 1024, Scope: []string{"exe"}}); reason == "" {
-		t.Fatal("超大差分包应仅本地交付")
-	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "diff", Bytes: 10, BaseVersion: "v1", Scope: []string{"exe", "engine"}}); reason == "" {
-		t.Fatal("含引擎的差分包应仅本地交付")
+	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "backup", Bytes: 10, Scope: []string{"exe", "engine"}}); reason == "" {
+		t.Fatal("备份包按策略应仅本地交付")
 	}
 	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "install", Bytes: 10, Scope: []string{"exe", "manager", "apk"}}); reason != "" {
 		t.Fatalf("纯可执行层安装包应允许上传，实际被拒: %s", reason)
 	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "patch", Bytes: 10, Scope: []string{"exe"}}); reason != "" {
-		t.Fatalf("补丁包应允许上传，实际被拒: %s", reason)
-	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "update", Bytes: 10, BaseVersion: "v1", Scope: []string{"exe"}}); reason != "" {
-		t.Fatalf("带基准的可执行层更新包应允许上传，实际被拒: %s", reason)
-	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "update", Bytes: 10, Scope: []string{"exe"}}); reason == "" {
-		t.Fatal("缺少基准版本的更新包必须拒绝上传")
+	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "custom", Bytes: 10, Scope: []string{"exe", "docs"}}); reason != "" {
+		t.Fatalf("纯可执行层自定义应允许上传，实际被拒: %s", reason)
 	}
 	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "custom", Bytes: 10, Scope: []string{"exe", "engine"}}); reason == "" {
-		t.Fatal("含引擎的自定义组合必须仅本地")
+		t.Fatal("含引擎的自定义必须仅本地")
 	}
-	if reason := cfg.uploadBlockReason(&BuildResult{Kind: "diff", Bytes: 10, BaseVersion: "v1", Scope: []string{"exe", "docs"}}); reason != "" {
-		t.Fatalf("小体积可执行层差分包应允许上传，实际被拒: %s", reason)
+	for _, oldKind := range []string{"update", "diff", "patch", "full"} {
+		if reason := cfg.uploadBlockReason(&BuildResult{Kind: oldKind, Bytes: 10, BaseVersion: "v1", Scope: []string{"exe"}}); reason == "" {
+			t.Fatalf("非法包类型 %s 必须拒绝上传", oldKind)
+		}
 	}
 }

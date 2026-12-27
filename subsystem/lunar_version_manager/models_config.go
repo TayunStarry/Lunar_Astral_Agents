@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -72,47 +73,16 @@ func (c appModelConfig) refs() []configFileRef {
 	return out
 }
 
-type modelInfo struct {
-	Name        string
-	Vendor      string
-	Slot        string
-	SlotLabel   string
-	Params      string
-	Quant       string
-	License     string
-	Recommended bool
-	Note        string
-}
-
-// configOnlyInfo 描述未收录进下载链接表、只在配置文件中出现的模型。
-var configOnlyInfo = map[string]modelInfo{
-	"gemma-4": {
-		Name: "Gemma 4 12B 主力候选", Vendor: "Gemma", Slot: "primary_reasoning", SlotLabel: "主力推理",
-		Params: "12B · VLM", Quant: "UD-Q4_K_XL · QAT", License: "外部位置",
-		Note: "配置指向本机其他目录的主力推理候选 VLM（含视觉投影与投机草稿）；版本管理器只读取文件状态与位置，不参与下载，也不会改动这些文件。",
-	},
-	"qwen-3.6": {
-		Name: "Qwen 3.6 35B A3B 主力候选", Vendor: "Qwen", Slot: "primary_reasoning", SlotLabel: "主力推理",
-		Params: "35B（A3B 激活）· VLM", Quant: "Genesis-APEX MTP", License: "外部位置",
-		Note: "配置指向本机其他目录的主力推理候选 VLM；版本管理器只读取文件状态与位置，不参与下载，也不会改动这些文件。",
-	},
-	"ternary-bonsai-2.5": {
-		Name: "Ternary Bonsai 2.5 27B 主力候选", Vendor: "Bonsai", Slot: "primary_reasoning", SlotLabel: "主力推理",
-		Params: "27B · VLM", Quant: "PTQ1_0", License: "外部位置",
-		Note: "配置指向本机其他目录的三值量化主力推理候选 VLM（含视觉投影）；版本管理器只读取文件状态与位置，不参与下载，也不会改动这些文件。",
-	},
-}
-
 var kindInfo = map[string]struct{ Slot, Label string }{
-	"vlm":      {"primary_reasoning", "主力推理"},
-	"llm":      {"primary_reasoning", "主力推理"},
-	"image":    {"image_generation", "图像生成"},
-	"tts":      {"speech", "语音合成"},
-	"music":    {"music", "音乐生成"},
-	"align":    {"align", "歌词对齐"},
-	"asr":      {"align", "语音识别"},
+	"vlm":      {"default_reasoning", "主力推理"},
+	"llm":      {"default_reasoning", "主力推理"},
+	"image":    {"default_render", "图像生成"},
+	"tts":      {"default_voice", "语音合成"},
+	"music":    {"default_perform", "音乐生成"},
+	"align":    {"default_aligner", "歌词对齐"},
+	"asr":      {"default_aligner", "语音识别"},
 	"separate": {"separate", "人声分离"},
-	"tool":     {"tool", "Priori Routing 先验路由"},
+	"tool":     {"default_tool", "Priori Routing 先验路由"},
 	"runtime":  {"runtime", "推理引擎"},
 }
 
@@ -139,13 +109,14 @@ func loadAppModels(root string) ([]appModelConfig, error) {
 	return out, nil
 }
 
-// resolvedFile 是落盘文件与远端校验信息合并后的内部表示。
+// resolvedFile 是落盘文件与云端校验信息合并后的内部表示。
 type resolvedFile struct {
-	dto    ModelFileDTO
-	url    string
-	sha256 string
-	abs    string
-	rel    string // 仅本地相对文件有效（用于 downloadModelEntry）
+	dto           ModelFileDTO
+	url           string
+	sha256        string
+	cloudVerified bool
+	abs           string
+	rel           string // 仅本地相对文件有效（用于 downloadModelEntry）
 }
 
 type resolvedModel struct {
@@ -189,32 +160,45 @@ func statFile(abs string) (int64, bool) {
 }
 
 func (a *App) resolveCatalogFile(f ModelFile) resolvedFile {
+	f = a.effectiveModelFile(f)
 	abs, err := safeJoin(a.root, f.Target)
 	rf := resolvedFile{
 		dto: ModelFileDTO{
 			Name: filepath.Base(f.Target), Target: f.Target, Role: f.Role,
-			Size: f.Size, Source: sourceLabelForURL(f.URL),
+			Size: f.Size, Source: sourceLabelForURL(f.URL), CloudSHA256: f.SHA256,
 		},
-		url: f.URL, sha256: f.SHA256, abs: abs, rel: f.Target,
+		url: f.URL, sha256: f.SHA256, cloudVerified: f.CloudVerified, abs: abs, rel: f.Target,
 	}
 	if err != nil {
 		rf.abs = ""
 		rf.dto.LocalOnly = true
 		return rf
 	}
-	if actual, ok := statFile(abs); ok {
-		ready := fileMatches(actual, f)
-		rf.dto.Ready = ready
-		if ready {
-			rf.dto.Present = f.Size
-		} else if actual > f.Size {
-			rf.dto.Present = f.Size
+	if info, ok := statFileInfo(abs); ok {
+		if sum, cached := lookupLocalFileHash(a.root, f.Target, info); cached {
+			rf.dto.LocalSHA256 = sum
+			if strings.EqualFold(sum, f.SHA256) {
+				rf.dto.Ready = true
+				rf.dto.Present = f.Size
+			} else {
+				rf.dto.Outdated = true
+			}
 		} else {
-			rf.dto.Present = actual
+			// 首次出现或文件已改动：后台计算哈希，界面先显示校验中。
+			rf.dto.Verifying = true
+			startBackgroundHashPrioritized(a.root, f.Target, abs, engineHashPriority(f.Target))
 		}
 	}
-	rf.dto.Downloadable = !rf.dto.Ready
+	rf.dto.Downloadable = !rf.dto.Ready && f.URL != ""
 	return rf
+}
+
+func statFileInfo(abs string) (os.FileInfo, bool) {
+	info, err := os.Stat(abs)
+	if err != nil || info.IsDir() {
+		return nil, false
+	}
+	return info, true
 }
 
 func (a *App) resolveConfigRef(cm appModelConfig, ref configFileRef, srcByTarget map[string]ModelFile) (resolvedFile, bool) {
@@ -252,7 +236,7 @@ func (a *App) resolveConfigRef(cm appModelConfig, ref configFileRef, srcByTarget
 	if strings.HasSuffix(strings.ToLower(target), ".strp") {
 		role = "专家索引（本地生成）"
 		optional = true
-	} else if strings.Contains(target, "priori_routing_tool/") {
+	} else if strings.Contains(target, "factor-generation/") {
 		role = "单文件分区模型（本地文件）"
 	}
 	rf := resolvedFile{
@@ -278,7 +262,7 @@ func (a *App) resolveModels() []resolvedModel {
 	for _, m := range a.catalog.Models {
 		for _, f := range m.Files {
 			if _, ok := srcByTarget[f.Target]; !ok {
-				srcByTarget[f.Target] = f
+				srcByTarget[f.Target] = a.effectiveModelFile(f)
 			}
 		}
 	}
@@ -303,13 +287,6 @@ func (a *App) resolveModels() []resolvedModel {
 			rm.dto.Note = entry.Note
 			rm.dto.Source, rm.dto.Homepage = a.catalog.Source, a.catalog.Homepage
 			usedCatalog[entry.ID] = true
-		} else if info, ok := configOnlyInfo[cm.ID]; ok {
-			rm.dto.Name, rm.dto.Vendor = info.Name, info.Vendor
-			rm.dto.Slot, rm.dto.SlotLabel = info.Slot, info.SlotLabel
-			rm.dto.Params, rm.dto.Quant = info.Params, info.Quant
-			rm.dto.License, rm.dto.Recommended = info.License, info.Recommended
-			rm.dto.Note = info.Note
-			rm.dto.Source, rm.dto.Homepage = a.catalog.Source, a.catalog.Homepage
 		} else {
 			rm.dto.Name = cm.ID
 			rm.dto.Vendor = "配置文件"
@@ -371,7 +348,45 @@ func (a *App) resolveModels() []resolvedModel {
 		rm.finalize()
 		out = append(out, rm)
 	}
+	// 按能力分组排序：运行库固定最前，其余按用途槽位顺序；同槽位内推荐模型优先，
+	// 其次配置中已启用的模型，剩余保持配置与链接表原有顺序。
+	sort.SliceStable(out, func(i, j int) bool {
+		ri, rj := modelSlotRank(out[i].dto.Slot), modelSlotRank(out[j].dto.Slot)
+		if ri != rj {
+			return ri < rj
+		}
+		if out[i].dto.Recommended != out[j].dto.Recommended {
+			return out[i].dto.Recommended
+		}
+		if out[i].dto.Active != out[j].dto.Active {
+			return out[i].dto.Active
+		}
+		return false
+	})
 	return out
+}
+
+// modelSlotOrder 是模型列表与筛选项共用的槽位展示顺序。
+var modelSlotOrder = []string{
+	"runtime",
+	"default_reasoning",
+	"default_lite",
+	"vision",
+	"default_render",
+	"default_voice",
+	"default_perform",
+	"default_aligner",
+	"separate",
+	"default_tool",
+}
+
+func modelSlotRank(slot string) int {
+	for i, s := range modelSlotOrder {
+		if s == slot {
+			return i
+		}
+	}
+	return len(modelSlotOrder)
 }
 
 func (rm *resolvedModel) finalize() {
@@ -380,7 +395,7 @@ func (rm *resolvedModel) finalize() {
 	rm.dto.Present = 0
 	allRequiredReady := len(rm.files) > 0
 	anyExternal, anyLocal := false, false
-	anyDownloadable := false
+	anyDownloadable, anyUpdatable, anyVerifying := false, false, false
 	for i := range rm.files {
 		f := &rm.files[i]
 		rm.dto.Files = append(rm.dto.Files, f.dto)
@@ -391,19 +406,23 @@ func (rm *resolvedModel) finalize() {
 		} else {
 			anyLocal = true
 		}
-		if !f.dto.Optional && !f.dto.Ready {
-			allRequiredReady = false
-		}
-		if f.url != "" {
+		if !f.dto.Optional {
 			if !f.dto.Ready {
-				anyDownloadable = true
-				rm.downloadableFiles = append(rm.downloadableFiles, ModelFile{
-					Role: f.dto.Role, URL: f.url, Target: f.rel, Size: f.dto.Size, SHA256: f.sha256,
-				})
-			} else {
-				// 已就绪但仍登记远端信息，供重新校验/重新下载时使用（此处不触发下载）。
-				_ = f
+				allRequiredReady = false
 			}
+			if f.dto.Outdated {
+				anyUpdatable = true
+			}
+			if f.dto.Verifying {
+				anyVerifying = true
+			}
+		}
+		if f.url != "" && !f.dto.Ready {
+			anyDownloadable = true
+			rm.downloadableFiles = append(rm.downloadableFiles, ModelFile{
+				Role: f.dto.Role, URL: f.url, Target: f.rel, Size: f.dto.Size, SHA256: f.sha256,
+				CloudVerified: f.cloudVerified,
+			})
 		}
 	}
 	if rm.dto.Present > rm.dto.Bytes {
@@ -411,6 +430,8 @@ func (rm *resolvedModel) finalize() {
 	}
 	rm.dto.FileCount = len(rm.files)
 	rm.dto.Installed = allRequiredReady
+	rm.dto.Updatable = anyUpdatable
+	rm.dto.Verifying = anyVerifying
 	rm.dto.Downloadable = anyDownloadable
 	rm.dto.External = anyExternal && !anyLocal
 	rm.dto.LocalOnly = !anyDownloadable && !rm.dto.External
@@ -457,10 +478,9 @@ func modelSlotsFrom(list []ModelDTO) []map[string]string {
 			seen = append(seen, m.Slot)
 		}
 	}
-	preferred := []string{"primary_reasoning", "primary_lite", "vision", "image_generation", "speech", "music", "align", "separate", "tool", "runtime"}
 	ordered := make([]string, 0, len(seen))
 	used := map[string]bool{}
-	for _, id := range preferred {
+	for _, id := range modelSlotOrder {
 		if _, ok := labels[id]; ok {
 			ordered = append(ordered, id)
 			used[id] = true

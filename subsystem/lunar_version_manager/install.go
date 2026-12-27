@@ -40,9 +40,39 @@ func resolveDownloads(rel *UpdateRelease, pkg *PackageInfo) ([]ReleaseAsset, err
 	return out, nil
 }
 
-// downloadPackage 仅下载并校验分卷到 .update/download/<version>/<kind>（不安装）。
-func downloadPackage(ctx context.Context, cfg *ReleaseConfig, root string, rel *UpdateRelease, pkg *PackageInfo, report func(TransferProgress)) (string, error) {
+// resolveManifestAsset 解析发布清单（manifest_asset）的下载来源。
+// 清单与分卷同目录分发：优先取 Gitee 发布附件，缺失时回落到 download_base。
+func resolveManifestAsset(rel *UpdateRelease, pkg *PackageInfo) (ReleaseAsset, error) {
+	name := filepath.Base(strings.TrimSpace(pkg.ManifestAsset))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return ReleaseAsset{}, fmt.Errorf("发布索引缺少 manifest_asset")
+	}
+	if a := findAsset(rel.Assets, name); a != nil {
+		return ReleaseAsset{Name: name, Size: a.Size, URL: a.URL}, nil
+	}
+	if base := strings.TrimSpace(pkg.DownloadBase); base != "" {
+		return ReleaseAsset{Name: name, URL: strings.TrimRight(base, "/") + "/" + name}, nil
+	}
+	return ReleaseAsset{}, fmt.Errorf("发布缺少清单 %s", name)
+}
+
+// resolveInstallAssets 解析安装/下载所需的全部附件：分卷 + 清单。
+// 清单必须与分卷一起下载，否则解压校验阶段会因缺少清单而失败。
+func resolveInstallAssets(rel *UpdateRelease, pkg *PackageInfo) ([]ReleaseAsset, error) {
 	assets, err := resolveDownloads(rel, pkg)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := resolveManifestAsset(rel, pkg)
+	if err != nil {
+		return nil, err
+	}
+	return append(assets, manifest), nil
+}
+
+// downloadPackage 仅下载并校验分卷与清单到 .update/download/<version>/<kind>（不安装）。
+func downloadPackage(ctx context.Context, cfg *ReleaseConfig, root string, rel *UpdateRelease, pkg *PackageInfo, report func(TransferProgress)) (string, error) {
+	assets, err := resolveInstallAssets(rel, pkg)
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +112,7 @@ func installFromRelease(ctx context.Context, cfg *ReleaseConfig, root string, re
 	}
 	version := pkg.VersionOf(rel)
 	report(Progress{Phase: "download", Message: "下载分卷"})
-	assets, err := resolveDownloads(rel, pkg)
+	assets, err := resolveInstallAssets(rel, pkg)
 	if err != nil {
 		return err
 	}
@@ -121,7 +151,8 @@ func installFromRelease(ctx context.Context, cfg *ReleaseConfig, root string, re
 }
 
 // ensureRuntimeEngine 在线安装前按清单约束从 ModelScope 补齐推理引擎运行库：
-// 已就绪文件直接跳过，只下载缺失或校验不符的文件；失败时不修改已安装程序。
+// 先刷新云端哈希，再以「本地哈希 vs 云端哈希」判断是否已就绪；
+// 已就绪文件直接跳过，只下载缺失或哈希不同的文件；失败时不修改已安装程序。
 func ensureRuntimeEngine(ctx context.Context, cfg *ReleaseConfig, root string, report func(Progress)) error {
 	if report == nil {
 		report = func(Progress) {}
@@ -134,11 +165,16 @@ func ensureRuntimeEngine(ctx context.Context, cfg *ReleaseConfig, root string, r
 	if entry == nil {
 		return nil
 	}
+	urls := make([]string, 0, len(entry.Files))
+	for _, f := range entry.Files {
+		urls = append(urls, f.URL)
+	}
+	applyCloudMetaToEntry(entry, fetchCloudMetaForURLs(ctx, urls))
 	if entry.installed(root) {
-		report(Progress{Phase: "runtime", Percent: 0, Message: "推理引擎运行库已就绪"})
+		report(Progress{Phase: "runtime", Percent: 0, Message: "推理引擎运行库已就绪（本地哈希与云端一致）"})
 		return nil
 	}
-	report(Progress{Phase: "runtime", Percent: 0, Message: "从 ModelScope 补齐推理引擎运行库"})
+	report(Progress{Phase: "runtime", Percent: 0, Message: "从 ModelScope 补齐或更新推理引擎运行库"})
 	if err := downloadModelEntry(ctx, cfg, root, entry, func(p Progress) {
 		report(Progress{Phase: "runtime", Percent: p.Percent, Message: p.Message})
 	}); err != nil {
@@ -225,7 +261,7 @@ func extractVerifyApply(root string, cfg *ReleaseConfig, manifest *Manifest, sev
 	if manifest.Kind == "diff" || manifest.Kind == "update" {
 		cur := currentAppVersion(root)
 		if manifest.BaseVersion == "" || cur != manifest.BaseVersion {
-			return fmt.Errorf("%s要求已安装 %s，当前为 %s，已拒绝安装", kindLabel(manifest.Kind), displayVersion(manifest.BaseVersion), displayVersion(cur))
+			return fmt.Errorf("该包要求已安装基准版本 %s，当前为 %s，已拒绝安装", displayVersion(manifest.BaseVersion), displayVersion(cur))
 		}
 	}
 	if syncRuntime && manifest.Install.RequiresRuntime {
@@ -278,7 +314,7 @@ func extractVerifyApply(root string, cfg *ReleaseConfig, manifest *Manifest, sev
 }
 
 func touchesApp(m *Manifest) bool {
-	if m.Kind == "install" || m.Kind == "update" || m.Kind == "full" || m.Kind == "patch" || m.Kind == "diff" {
+	if m.Kind == "install" || m.Kind == "backup" || m.Kind == "update" || m.Kind == "diff" || m.Kind == "patch" {
 		return true
 	}
 	for _, f := range m.Files {

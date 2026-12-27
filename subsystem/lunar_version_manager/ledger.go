@@ -66,23 +66,22 @@ func sortedBuilds(led *Ledger) []*BuildResult {
 	return out
 }
 
-// fullBuilds 返回可作为差分基准的 full 构建（新→旧）。
+// fullBuilds 返回可作为离线完整交付基准的备份包构建（新→旧）。
 func fullBuilds(led *Ledger) []*BuildResult {
 	var out []*BuildResult
 	for _, b := range sortedBuilds(led) {
-		if b.Kind == "full" {
+		if b.Kind == "backup" {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-// appSnapshotBuilds 返回包含完整可执行层的构建（install / full，新→旧），
-// 更新包只能以这类快照为基准；update 自身是增量包，不能作为下一版的基准。
+// appSnapshotBuilds 返回包含完整可执行层的构建（安装包 / 备份包，新→旧）。
 func appSnapshotBuilds(led *Ledger) []*BuildResult {
 	var out []*BuildResult
 	for _, b := range sortedBuilds(led) {
-		if b.Kind == "install" || b.Kind == "full" {
+		if b.Kind == "install" || b.Kind == "backup" {
 			out = append(out, b)
 		}
 	}
@@ -111,26 +110,26 @@ func readBuildManifest(root string, b *BuildResult) (*Manifest, error) {
 	return &m, nil
 }
 
-// loadManifestForBuild 读取差分基准清单（必须是完整包）。
+// loadManifestForBuild 读取差分基准清单（必须是备份包）。
 func loadManifestForBuild(root string, b *BuildResult) (*Manifest, error) {
 	m, err := readBuildManifest(root, b)
 	if err != nil {
 		return nil, err
 	}
-	if m.Kind != "full" {
-		return nil, fmt.Errorf("差分基准必须是完整包清单，实际 %s", m.Kind)
+	if m.Kind != "backup" {
+		return nil, fmt.Errorf("差分基准必须是备份包清单，实际 %s", m.Kind)
 	}
 	return m, nil
 }
 
-// loadUpdateBaselineManifest 读取更新包基准清单（安装包或完整包，均包含完整可执行层）。
+// loadUpdateBaselineManifest 读取更新基准清单（安装包或备份包，均包含完整可执行层）。
 func loadUpdateBaselineManifest(root string, b *BuildResult) (*Manifest, error) {
 	m, err := readBuildManifest(root, b)
 	if err != nil {
 		return nil, err
 	}
-	if m.Kind != "install" && m.Kind != "full" {
-		return nil, fmt.Errorf("更新包基准必须是安装包或完整包，实际 %s", m.Kind)
+	if m.Kind != "install" && m.Kind != "backup" {
+		return nil, fmt.Errorf("更新基准必须是安装包或备份包，实际 %s", m.Kind)
 	}
 	return m, nil
 }

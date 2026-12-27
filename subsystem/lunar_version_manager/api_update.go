@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 )
@@ -77,7 +78,17 @@ func (a *App) packageDownloaded(rel *UpdateRelease, p *PackageInfo) bool {
 			return false
 		}
 	}
-	return len(p.Volumes) > 0
+	if len(p.Volumes) == 0 {
+		return false
+	}
+	// 清单与分卷同目录分发；缺少清单时不能算作「已下载」，否则「仅下载」后安装会失败。
+	if p.ManifestAsset != "" {
+		mp := filepath.Join(dir, filepath.Base(p.ManifestAsset))
+		if info, err := os.Stat(mp); err != nil || info.IsDir() || info.Size() == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 type installRequest struct {
@@ -114,7 +125,7 @@ func (a *App) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 	}
 	if target == nil {
 		cancel()
-		writeError(w, http.StatusNotFound, "该更新包已不在仓库中，请重新检查更新")
+		writeError(w, http.StatusNotFound, "该版本包已不在仓库中，请重新检查更新")
 		return
 	}
 	title := "安装" + kindLabel(req.Kind) + " " + req.Version
@@ -125,10 +136,23 @@ func (a *App) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		if req.DownloadOnly {
 			dir, err := downloadPackage(ctx, a.cfg, a.root, target.Release, target.Package, func(tp TransferProgress) {
-				rep.Progress(Progress{Phase: "download", Percent: tp.Percent, Message: tp.Message})
+				rep.Progress(Progress{Phase: "download", Percent: tp.Percent * 50 / 100, Message: tp.Message})
 			})
 			if err != nil {
 				return nil, err
+			}
+			// 先下载主程序安装包，再按清单补齐尚未安装的推理引擎运行库；
+			// 引擎已就绪（本地哈希与云端一致）时不会重复下载。
+			if manifest, merr := readManifestFromDir(dir, target.Package.ManifestAsset); merr == nil && manifest.Install.RequiresRuntime {
+				rlCtx, cancelRuntime := context.WithTimeout(context.Background(), time.Duration(a.cfg.DownloadTimeoutSecs)*time.Second)
+				rep.Progress(Progress{Phase: "runtime", Percent: 50, Message: "主程序安装包已下载，检查推理引擎运行库"})
+				err = ensureRuntimeEngine(rlCtx, a.cfg, a.root, func(p Progress) {
+					rep.Progress(Progress{Phase: p.Phase, Percent: 50 + p.Percent*50/100, Message: p.Message})
+				})
+				cancelRuntime()
+				if err != nil {
+					return nil, err
+				}
 			}
 			return map[string]any{"dir": relativeTo(a.root, dir)}, nil
 		}

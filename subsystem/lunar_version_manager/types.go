@@ -23,10 +23,11 @@ type ChannelConfig struct {
 
 // PathsConfig 发行物与素材位置（相对程序根）。
 //
-// 只描述「会被打包或安装的内容」：主程序、安卓客户端、版本管理器自身、
+// 只描述「会被打包或安装的内容」：主程序、艺术工坊、安卓客户端、版本管理器自身、
 // 推理引擎、文档、扩展包。模型目录不参与打包（模型由模型库按链接下载）。
 type PathsConfig struct {
 	Exe           string `yaml:"exe" json:"exe"`
+	ArtStudio     string `yaml:"art_studio" json:"art_studio"`
 	Apk           string `yaml:"apk" json:"apk"`
 	Manager       string `yaml:"manager" json:"manager"`
 	EngineDir     string `yaml:"engine_dir" json:"engine_dir"`
@@ -51,30 +52,31 @@ type StorageConfig struct {
 	KeepVersions int `yaml:"keep_versions" json:"keep_versions"`
 }
 
+// ModelScopeConfig ModelScope 发布令牌（用于上传推理引擎运行库）。
+type ModelScopeConfig struct {
+	Token string `yaml:"token" json:"token"`
+}
+
 // ManagerConfig 版本管理器配置（local_data/config/version_manager.yaml，含令牌，禁止提交）。
 type ManagerConfig struct {
-	Schema   int             `yaml:"schema" json:"schema"`
-	Channel  string          `yaml:"channel" json:"channel"`
-	Repo     *RepoConfig     `yaml:"repo" json:"repo"`
-	Channels []ChannelConfig `yaml:"channels" json:"channels"`
+	Schema     int               `yaml:"schema" json:"schema"`
+	Channel    string            `yaml:"channel" json:"channel"`
+	Repo       *RepoConfig       `yaml:"repo" json:"repo"`
+	ModelScope *ModelScopeConfig `yaml:"modelscope" json:"modelscope"`
+	Channels   []ChannelConfig   `yaml:"channels" json:"channels"`
 
-	TargetDir                string   `yaml:"target_dir" json:"target_dir"`
-	ProgramFiles             []string `yaml:"program_files" json:"program_files"`
-	TerminateGraceSeconds    int      `yaml:"terminate_grace_seconds" json:"terminate_grace_seconds"`
-	TerminateKillDescendants bool     `yaml:"terminate_kill_descendants" json:"terminate_kill_descendants"`
+	TargetDir string `yaml:"target_dir" json:"target_dir"`
 
 	Paths PathsConfig `yaml:"paths" json:"paths"`
 
 	Online  OnlineConfig  `yaml:"online" json:"online"`
 	Storage StorageConfig `yaml:"storage" json:"storage"`
 
-	PackLevel           int      `yaml:"pack_level" json:"pack_level"`
-	NotesDir            string   `yaml:"notes_dir" json:"notes_dir"`
-	BackupKeep          int      `yaml:"backup_keep" json:"backup_keep"`
-	DownloadTimeoutSecs int      `yaml:"download_timeout_seconds" json:"download_timeout_seconds"`
-	DownloadRetries     int      `yaml:"download_retries" json:"download_retries"`
-	RelaunchOnExit      bool     `yaml:"relaunch_on_exit" json:"relaunch_on_exit"`
-	RestartArgs         []string `yaml:"restart_args" json:"restart_args"`
+	PackLevel           int    `yaml:"pack_level" json:"pack_level"`
+	NotesDir            string `yaml:"notes_dir" json:"notes_dir"`
+	BackupKeep          int    `yaml:"backup_keep" json:"backup_keep"`
+	DownloadTimeoutSecs int    `yaml:"download_timeout_seconds" json:"download_timeout_seconds"`
+	DownloadRetries     int    `yaml:"download_retries" json:"download_retries"`
 
 	Appearance Appearance `yaml:"appearance" json:"appearance"`
 }
@@ -242,12 +244,17 @@ type CleanupReport struct {
 
 // UploadResult 上传结果。
 type UploadResult struct {
-	ReleaseID  int64          `json:"release_id"`
-	ReleaseURL string         `json:"release_url"`
-	Uploaded   bool           `json:"uploaded"`
-	Reason     string         `json:"reason"`
-	Bytes      int64          `json:"bytes"`
-	Cleanup    *CleanupReport `json:"cleanup,omitempty"`
+	ReleaseID       int64                `json:"release_id"`
+	ReleaseURL      string               `json:"release_url"`
+	Uploaded        bool                 `json:"uploaded"`
+	Reason          string               `json:"reason"`
+	Bytes           int64                `json:"bytes"`
+	Cleanup         *CleanupReport       `json:"cleanup,omitempty"`
+	RuntimeUploaded int                  `json:"runtime_uploaded,omitempty"`
+	RuntimeSkipped  int                  `json:"runtime_skipped,omitempty"`
+	RuntimeBytes    int64                `json:"runtime_bytes,omitempty"`
+	RuntimeURL      string               `json:"runtime_url,omitempty"`
+	Runtime         *RuntimeUploadResult `json:"runtime,omitempty"`
 }
 
 // Ledger 本地构建账本（.update/ledger.json）。
@@ -348,10 +355,4 @@ type DiffSummary struct {
 	Removed      int
 	ChangedPaths []string
 	Result       *BuildResult
-}
-
-// procInfo 进程信息。
-type procInfo struct {
-	PID int
-	Exe string
 }

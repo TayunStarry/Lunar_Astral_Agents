@@ -50,7 +50,7 @@ func (a *App) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, bootstrapDTO{
 		App: appInfoDTO{
 			Version: cur, Display: displayVersion(cur), Channel: ch.ID, ChannelName: ch.Name,
-			Root: a.root, WasRunning: a.wasRunning,
+			Root: a.root,
 		},
 		Channels:   a.channelsDTO(),
 		Appearance: a.appearanceDTO(),
@@ -173,24 +173,9 @@ func (a *App) handleReveal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-type quitRequest struct {
-	Relaunch *bool `json:"relaunch,omitempty"`
-}
-
 func (a *App) handleQuit(w http.ResponseWriter, r *http.Request) {
-	relaunch := false
-	if r.ContentLength > 0 {
-		var req quitRequest
-		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "参数无效")
-			return
-		}
-		if req.Relaunch != nil {
-			relaunch = *req.Relaunch
-		}
-	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-	a.quit(relaunch)
+	a.quit()
 }
 
 func (a *App) mainProgramPath() string {

@@ -36,11 +36,8 @@ func normalizeTag(tag string) string {
 func CompareTagNatural(a, b string) int {
 	pa := tagTokens(normalizeTag(a))
 	pb := tagTokens(normalizeTag(b))
-	n := len(pa)
-	if len(pb) < n {
-		n = len(pb)
-	}
-	for i := 0; i < n; i++ {
+	n := min(len(pb), len(pa))
+	for i := range n {
 		na, aNum := strconv.Atoi(pa[i])
 		nb, bNum := strconv.Atoi(pb[i])
 		if aNum == nil && bNum == nil {

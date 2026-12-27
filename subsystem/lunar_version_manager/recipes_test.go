@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,14 +23,13 @@ func testConfig() *ManagerConfig {
 		Channel: "stable",
 		Repo:    &RepoConfig{Owner: "o", Repo: "r", Branch: "main"},
 		Paths: PathsConfig{
-			Exe: "Lunar_Harness.exe", Apk: "Lunar_Android.apk",
+			Exe: "Lunar_Harness.exe", ArtStudio: "Lunar_ArtStudio.exe", Apk: "Lunar_Android.apk",
 			Manager:   "Lunar_VersionManager.exe",
 			EngineDir: "local_data/engine", ModelsDir: "local_data/models",
 			DocsDir: "local_data/references", ExtensionsDir: "local_data/package",
 			OutputDir: ".update/packages",
 		},
-		ProgramFiles:    []string{"Lunar_Harness.exe"},
-		Online:          OnlineConfig{LocalOnlyKinds: []string{"full"}, LocalOnlyOverMB: 300},
+		Online:          OnlineConfig{LocalOnlyKinds: []string{"backup"}, LocalOnlyOverMB: 300},
 		Storage:         StorageConfig{QuotaMB: 1024, VolumeMB: 95},
 		DownloadRetries: 1, DownloadTimeoutSecs: 60,
 	}
@@ -42,6 +42,7 @@ func seedRoot(t *testing.T) string {
 	root := t.TempDir()
 	files := map[string]string{
 		"Lunar_Harness.exe":                            "harness-exe",
+		"Lunar_ArtStudio.exe":                          "art-studio-exe",
 		"Lunar_Android.apk":                            "apk",
 		"Lunar_VersionManager.exe":                     "manager",
 		"local_data/engine/selenode_runtime.dll":       "dll-v1",
@@ -99,12 +100,23 @@ func TestHardExcluded(t *testing.T) {
 	}
 }
 
-func TestUpdatePresetRecipe(t *testing.T) {
+func TestLegacyConfigDefaultsArtStudio(t *testing.T) {
+	cfg := &ManagerConfig{}
+	applyConfigDefaults(cfg)
+	if cfg.Paths.ArtStudio != "Lunar_ArtStudio.exe" {
+		t.Fatalf("旧配置缺少 art_studio 路径时应回落到 Lunar_ArtStudio.exe，实际 %q", cfg.Paths.ArtStudio)
+	}
+	if got := (&App{cfg: cfg}).groupForPath("Lunar_ArtStudio.exe"); got != "art_studio" {
+		t.Fatalf("默认路径的档案分组错误: %q", got)
+	}
+}
+
+func TestInstallPresetRecipe(t *testing.T) {
 	root := seedRoot(t)
 	cfg := testConfig()
-	entries, err := enumerateRecipe(root, cfg.recipeForPreset("update"), nil)
+	entries, err := enumerateRecipe(root, cfg.recipeForPreset("install"), nil)
 	if err != nil {
-		t.Fatalf("enumerate update: %v", err)
+		t.Fatalf("enumerate install: %v", err)
 	}
 	got := map[string]string{}
 	for _, e := range entries {
@@ -112,6 +124,7 @@ func TestUpdatePresetRecipe(t *testing.T) {
 	}
 	want := map[string]string{
 		"Lunar_Harness.exe":              "exe",
+		"Lunar_ArtStudio.exe":            "art_studio",
 		"Lunar_VersionManager.exe":       "manager",
 		"Lunar_Android.apk":              "apk",
 		"local_data/references/guide.md": "docs",
@@ -137,20 +150,20 @@ func TestUpdatePresetRecipe(t *testing.T) {
 	}
 }
 
-func TestFullPresetAndExecutableLayer(t *testing.T) {
+func TestBackupPresetAndExecutableLayer(t *testing.T) {
 	root := seedRoot(t)
 	cfg := testConfig()
 	for _, p := range presetOrder {
-		if p == "engine" {
-			t.Fatal("engine 预设已并入完整包与 model 下载渠道，不应继续存在")
+		if p == "engine" || p == "update" || p == "diff" || p == "patch" || p == "full" {
+			t.Fatalf("非法包类型不应继续存在: %s", p)
 		}
 	}
 	if r := cfg.recipeForPreset("engine"); len(r.Items) != 0 {
 		t.Fatalf("engine 不再是正式预设，应返回空配方: %+v", r.Items)
 	}
-	entries, err := enumerateRecipe(root, cfg.recipeForPreset("full"), nil)
+	entries, err := enumerateRecipe(root, cfg.recipeForPreset("backup"), nil)
 	if err != nil {
-		t.Fatalf("enumerate full: %v", err)
+		t.Fatalf("enumerate backup: %v", err)
 	}
 	seen := map[string]bool{}
 	for _, e := range entries {
@@ -201,8 +214,12 @@ func TestFullPresetAndExecutableLayer(t *testing.T) {
 			t.Errorf("安装包不应包含引擎或扩展: %s", p)
 		}
 	}
-	if !installSeen["Lunar_Harness.exe"] || !installSeen["Lunar_VersionManager.exe"] {
-		t.Errorf("安装包应包含可执行层: %v", installSeen)
+	if !installSeen["Lunar_Harness.exe"] || !installSeen["Lunar_VersionManager.exe"] || !installSeen["Lunar_ArtStudio.exe"] {
+		t.Errorf("安装包应包含可执行层（含艺术工坊）: %v", installSeen)
+	}
+	app := &App{cfg: cfg}
+	if got := app.groupForPath("Lunar_ArtStudio.exe"); got != "art_studio" {
+		t.Fatalf("艺术工坊分组错误: %q", got)
 	}
 }
 
@@ -224,7 +241,7 @@ func TestCustomComposition(t *testing.T) {
 		got[e.Path] = e.Group
 	}
 	if len(got) != 4 {
-		t.Fatalf("自定义组合应恰有 4 个文件，实际 %v", got)
+		t.Fatalf("自定义应恰有 4 个文件，实际 %v", got)
 	}
 	if got["local_data/engine/selenode_runtime.dll"] != "engine" ||
 		got["local_data/engine/7zip/7z.dll"] != "engine" ||
@@ -240,13 +257,76 @@ func TestCustomComposition(t *testing.T) {
 	}
 }
 
+func TestPresetCatalogNormalized(t *testing.T) {
+	want := []struct {
+		id    string
+		label string
+	}{
+		{"install", "安装包"},
+		{"backup", "备份包"},
+		{"custom", "自定义"},
+	}
+	if len(presetOrder) != len(want) {
+		t.Fatalf("打包预设应恰有 %d 种，实际 %v", len(want), presetOrder)
+	}
+	seenLabels := map[string]bool{}
+	seenDesc := map[string]bool{}
+	for i, w := range want {
+		if presetOrder[i] != w.id {
+			t.Fatalf("预设顺序不符: got %s want %s", presetOrder[i], w.id)
+		}
+		if got := presetLabel(w.id); got != w.label {
+			t.Fatalf("预设 %s 名称不符: got %q want %q", w.id, got, w.label)
+		}
+		desc := presetDescription(w.id)
+		if strings.TrimSpace(desc) == "" {
+			t.Fatalf("预设 %s 缺少描述", w.id)
+		}
+		if seenLabels[w.label] || seenDesc[desc] {
+			t.Fatalf("预设名称或描述重复: %s %q", w.id, desc)
+		}
+		seenLabels[w.label] = true
+		seenDesc[desc] = true
+	}
+	for _, old := range []string{"update", "diff", "patch", "full"} {
+		if containsPreset(old) {
+			t.Fatalf("非法旧包类型仍在预设中: %s", old)
+		}
+	}
+	cfg := testConfig()
+	if got := presetPublishPolicy("install"); got != "gitee" {
+		t.Fatalf("安装包发布策略不符: %s", got)
+	}
+	if got := presetPublishPolicy("backup"); got != "local" {
+		t.Fatalf("备份包发布策略不符: %s", got)
+	}
+	if got := presetPublishPolicy("custom"); got != "conditional" {
+		t.Fatalf("自定义发布策略不符: %s", got)
+	}
+	backup := cfg.recipeForPreset("backup")
+	hasEngine := false
+	for _, it := range backup.Items {
+		if it.Group == "engine" {
+			hasEngine = true
+		}
+	}
+	if !hasEngine {
+		t.Fatal("备份包应包含推理引擎")
+	}
+	for _, it := range cfg.recipeForPreset("install").Items {
+		if it.Group == "engine" || it.Group == "extensions" {
+			t.Fatalf("安装包不应包含引擎或扩展: %+v", it)
+		}
+	}
+}
+
 func TestRequiredMissingFails(t *testing.T) {
 	root := seedRoot(t)
 	if err := os.Remove(filepath.Join(root, "Lunar_Harness.exe")); err != nil {
 		t.Fatal(err)
 	}
 	cfg := testConfig()
-	if _, err := enumerateRecipe(root, cfg.recipeForPreset("update"), nil); err == nil {
+	if _, err := enumerateRecipe(root, cfg.recipeForPreset("install"), nil); err == nil {
 		t.Fatal("缺少必需素材应报错")
 	}
 }
@@ -255,7 +335,7 @@ func TestEmptyCustomRecipeFails(t *testing.T) {
 	root := t.TempDir()
 	cfg := testConfig()
 	if _, err := enumerateRecipe(root, cfg.recipeForPreset("custom"), nil); err == nil {
-		t.Fatal("空自定义组合应报错")
+		t.Fatal("空自定义应报错")
 	}
 }
 

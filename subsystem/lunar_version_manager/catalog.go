@@ -2,9 +2,9 @@ package main
 
 // ==== 内嵌模型链接表 ====
 //
-// 链接表随二进制编译（统一资源模块 assets_embed），运行时不联网取表。
-// 每个条目声明「远程地址 → 程序根下的目标位置 → 大小 → SHA-256」，
-// 下载完成后按大小与哈希校验，校验通过才改名落盘。
+// 链接表随二进制编译（统一资源模块 assets_embed），作为离线基线；
+// 模型库与下载流程会优先读取云端最新元数据，用「本地哈希 vs 云端哈希」
+// 判定是否需要下载或升级，链接表过期不再阻断下载。
 
 import (
 	"fmt"
@@ -45,9 +45,8 @@ type ModelFile struct {
 	Target string `yaml:"target" json:"target"`
 	Size   int64  `yaml:"size" json:"size"`
 	SHA256 string `yaml:"sha256" json:"sha256"`
-	// AltSizes 是已知的等价本地量化版本大小（例如本地自备的 q4_k）。
-	// 本地文件命中其中之一时视为已就绪，不强制按远端 SHA 重下覆盖。
-	AltSizes []int64 `yaml:"alt_sizes,omitempty" json:"-"`
+	// CloudVerified 表示 Size/SHA256 已由本次运行时云端元数据刷新，而非内嵌基线。
+	CloudVerified bool `yaml:"-" json:"-"`
 }
 
 func loadModelCatalog() (*ModelCatalog, error) {
@@ -145,46 +144,7 @@ func (m *ModelEntry) totalBytes() int64 {
 	return n
 }
 
-// fileReadySize 判断本地文件大小是否与远端一致。
-//
-// 远端重打包可能产生极小差异（本地 Qwen3-VL 比 ModelScope 少 768 字节、
-// mmproj 少 512 字节），只要相对误差不超过 0.01% 且绝对值不超过 1 MiB，
-// 就视为同一份文件已就绪，避免把已有文件误判成「继续下载」甚至拼接损坏。
-func fileReadySize(actual, expected int64) bool {
-	if expected <= 0 {
-		return actual > 0
-	}
-	if actual == expected {
-		return true
-	}
-	diff := actual - expected
-	if diff < 0 {
-		diff = -diff
-	}
-	limit := expected / 10000
-	if limit > 1<<20 {
-		limit = 1 << 20
-	}
-	if limit < 1024 {
-		limit = 1024
-	}
-	return diff <= limit
-}
-
-// fileMatches 判断本地大小是否命中远端大小或已知等价版本。
-func fileMatches(actual int64, f ModelFile) bool {
-	if fileReadySize(actual, f.Size) {
-		return true
-	}
-	for _, alt := range f.AltSizes {
-		if actual == alt {
-			return true
-		}
-	}
-	return false
-}
-
-// installed 判断条目是否全部就位（只比大小，哈希在下载/校验时处理）。
+// installed 判断条目是否与云端哈希一致（全部文件本地哈希 == 云端 SHA-256）。
 func (m *ModelEntry) installed(root string) bool {
 	for _, f := range m.Files {
 		abs, err := safeJoin(root, f.Target)
@@ -192,14 +152,18 @@ func (m *ModelEntry) installed(root string) bool {
 			return false
 		}
 		info, err := os.Stat(abs)
-		if err != nil || info.IsDir() || !fileMatches(info.Size(), f) {
+		if err != nil || info.IsDir() {
+			return false
+		}
+		sum, err := localFileHashSync(root, f.Target, abs, info)
+		if err != nil || !strings.EqualFold(sum, f.SHA256) {
 			return false
 		}
 	}
 	return true
 }
 
-// installedBytes 已就位的字节数（用于进度与卡片展示）。
+// installedBytes 已就绪的字节数（只统计与云端哈希一致的文件）。
 func (m *ModelEntry) installedBytes(root string) int64 {
 	var n int64
 	for _, f := range m.Files {
@@ -207,15 +171,29 @@ func (m *ModelEntry) installedBytes(root string) int64 {
 		if err != nil {
 			continue
 		}
-		if info, err := os.Stat(abs); err == nil && !info.IsDir() {
-			if info.Size() > f.Size || fileMatches(info.Size(), f) {
-				n += f.Size
-			} else {
-				n += info.Size()
-			}
+		info, err := os.Stat(abs)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if sum, ok := lookupLocalFileHash(root, f.Target, info); ok && strings.EqualFold(sum, f.SHA256) {
+			n += f.Size
 		}
 	}
 	return n
+}
+
+// entryFileReady 供 ModelEntry.dto 兜底展示使用。
+func entryFileReady(root string, f ModelFile) bool {
+	abs, err := safeJoin(root, f.Target)
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(abs)
+	if err != nil || info.IsDir() {
+		return false
+	}
+	sum, err := localFileHashSync(root, f.Target, abs, info)
+	return err == nil && strings.EqualFold(sum, f.SHA256)
 }
 
 // sourceLabelForURL 把下载地址归为界面上展示的来源标签。
@@ -253,11 +231,15 @@ type ModelFileDTO struct {
 	Size         int64  `json:"size"`
 	Present      int64  `json:"presentBytes"`
 	Ready        bool   `json:"ready"`
+	Outdated     bool   `json:"outdated"`
+	Verifying    bool   `json:"verifying"`
 	Downloadable bool   `json:"downloadable"`
 	External     bool   `json:"external"`
 	LocalOnly    bool   `json:"localOnly"`
 	Optional     bool   `json:"optional"`
 	Source       string `json:"source"`
+	LocalSHA256  string `json:"localSha256,omitempty"`
+	CloudSHA256  string `json:"cloudSha256,omitempty"`
 }
 
 // ModelDTO 是模型库卡片的界面数据。
@@ -275,6 +257,8 @@ type ModelDTO struct {
 	FileCount    int            `json:"fileCount"`
 	Bytes        int64          `json:"bytes"`
 	Installed    bool           `json:"installed"`
+	Updatable    bool           `json:"updatable"`
+	Verifying    bool           `json:"verifying"`
 	Present      int64          `json:"presentBytes"`
 	TargetDir    string         `json:"targetDir"`
 	Source       string         `json:"source"`
@@ -294,8 +278,7 @@ func (m *ModelEntry) dto(root, source, homepage string) ModelDTO {
 	for _, f := range m.Files {
 		abs, _ := safeJoin(root, f.Target)
 		info, err := os.Stat(abs)
-		ready := err == nil && !info.IsDir() && fileMatches(info.Size(), f)
-		// 该函数只用于测试/兜底，简化处理：就绪或未就绪均按完整大小计。
+		ready := err == nil && !info.IsDir() && entryFileReady(root, f)
 		present := int64(0)
 		if ready {
 			present = f.Size
@@ -303,7 +286,7 @@ func (m *ModelEntry) dto(root, source, homepage string) ModelDTO {
 		files = append(files, ModelFileDTO{
 			Name: filepath.Base(f.Target), Target: f.Target, Role: f.Role,
 			Size: f.Size, Present: present, Ready: ready, Downloadable: !ready,
-			Source: sourceLabelForURL(f.URL),
+			Source: sourceLabelForURL(f.URL), CloudSHA256: f.SHA256,
 		})
 	}
 	return ModelDTO{

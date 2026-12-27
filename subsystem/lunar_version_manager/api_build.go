@@ -15,11 +15,9 @@ import (
 
 func presetPublishPolicy(id string) string {
 	switch id {
-	case "install", "update", "patch":
+	case "install":
 		return "gitee"
-	case "diff":
-		return "conditional"
-	case "full":
+	case "backup":
 		return "local"
 	default:
 		return "conditional"
@@ -180,6 +178,8 @@ func (a *App) groupForPath(rel string) string {
 	switch {
 	case lower == strings.ToLower(p.Exe):
 		return "exe"
+	case lower == strings.ToLower(p.ArtStudio):
+		return "art_studio"
 	case lower == strings.ToLower(p.Manager):
 		return "manager"
 	case lower == strings.ToLower(p.Apk):
@@ -314,125 +314,25 @@ func (a *App) handleBuild(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "未知的包类型")
 		return
 	}
-	mode := req.Mode
-	if kind == "diff" || mode == "diff" {
-		kind = "diff"
-		mode = "diff"
-	} else {
-		mode = "full"
-	}
 	custom := &Recipe{Preset: "custom", Items: req.Items}
-	if mode == "full" && kind != "update" {
-		if kind == "custom" {
-			if len(custom.Items) == 0 {
-				writeError(w, http.StatusBadRequest, "自定义组合至少要包含一个文件或文件夹")
-				return
-			}
-		} else {
-			custom = a.cfg.recipeForPreset(kind)
-		}
-	}
-
-	var base *BuildResult
-	if kind == "diff" || kind == "update" {
-		led, err := loadLedger(a.root)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "读取构建记录失败: "+err.Error())
+	if kind == "custom" {
+		if len(custom.Items) == 0 {
+			writeError(w, http.StatusBadRequest, "自定义至少要包含一个文件或文件夹")
 			return
 		}
-		if kind == "diff" {
-			bases := fullBuilds(led)
-			if len(bases) == 0 {
-				writeError(w, http.StatusBadRequest, "还没有完整包构建记录，无法制作差分包。请先生成一次完整包作为基准。")
-				return
-			}
-			for _, b := range bases {
-				if b.Version == req.BaseVersion || b.BuildID == req.BaseVersion {
-					base = b
-					break
-				}
-			}
-			if base == nil {
-				base = bases[0]
-			}
-		} else {
-			bases := appSnapshotBuilds(led)
-			if len(bases) == 0 {
-				writeError(w, http.StatusBadRequest, "还没有安装包或完整包构建记录，无法制作更新包。请先生成一次安装包或完整包作为上一版本基准。")
-				return
-			}
-			for _, b := range bases {
-				if (b.Version == req.BaseVersion || b.BuildID == req.BaseVersion) && CompareTagNatural(b.Version, version) < 0 {
-					base = b
-					break
-				}
-			}
-			if base == nil {
-				for _, b := range bases {
-					if b.Channel == ch.ID && CompareTagNatural(b.Version, version) < 0 {
-						base = b
-						break
-					}
-				}
-			}
-			if base == nil {
-				for _, b := range bases {
-					if CompareTagNatural(b.Version, version) < 0 {
-						base = b
-						break
-					}
-				}
-			}
-			if base == nil {
-				writeError(w, http.StatusBadRequest, "找不到早于 "+version+" 的安装包或完整包基准，无法生成更新包。")
-				return
-			}
-		}
+	} else {
+		custom = a.cfg.recipeForPreset(kind)
 	}
 
 	title := "生成" + kindLabel(kind) + " " + version
 	job, err := a.jobs.Start("build", title, func(rep *Reporter) (any, error) {
-		switch kind {
-		case "diff":
-			scopeAll := req.ScopeAll
-			summary, err := buildDiffPackage(a.root, a.cfg, version, base, scopeAll, custom, func(p Progress) {
-				rep.Progress(p)
-			})
-			if err != nil {
-				return nil, err
-			}
-			d := diffDTO{
-				BaseVersion: summary.BaseVersion, Added: summary.Added, Changed: summary.Changed,
-				Unchanged: summary.Unchanged, Removed: summary.Removed, ChangedPaths: summary.ChangedPaths,
-			}
-			if summary.Result == nil {
-				return map[string]any{"diff": d, "result": nil}, nil
-			}
-			return map[string]any{"diff": d, "result": a.ledgerDTO(summary.Result)}, nil
-		case "update":
-			summary, err := buildUpdatePackage(a.root, a.cfg, version, base, func(p Progress) {
-				rep.Progress(p)
-			})
-			if err != nil {
-				return nil, err
-			}
-			d := diffDTO{
-				BaseVersion: summary.BaseVersion, Added: summary.Added, Changed: summary.Changed,
-				Unchanged: summary.Unchanged, Removed: summary.Removed, ChangedPaths: summary.ChangedPaths,
-			}
-			if summary.Result == nil {
-				return map[string]any{"diff": d, "result": nil}, nil
-			}
-			return map[string]any{"diff": d, "result": a.ledgerDTO(summary.Result)}, nil
-		default:
-			res, err := buildRegular(a.root, a.cfg, kind, version, custom, func(p Progress) {
-				rep.Progress(p)
-			})
-			if err != nil {
-				return nil, err
-			}
-			return map[string]any{"result": a.ledgerDTO(res)}, nil
+		res, err := buildRegular(a.root, a.cfg, kind, version, custom, func(p Progress) {
+			rep.Progress(p)
+		})
+		if err != nil {
+			return nil, err
 		}
+		return map[string]any{"result": a.ledgerDTO(res)}, nil
 	})
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
@@ -476,7 +376,7 @@ func (a *App) handlePublish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, err := a.jobs.Start("publish", "发布"+kindLabel(build.Kind)+" "+build.Version, func(rep *Reporter) (any, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
 		defer cancel()
 		res, err := uploadBuild(ctx, a.cfg, a.root, build, func(p Progress) { rep.Progress(p) })
 		if err != nil {
@@ -485,7 +385,11 @@ func (a *App) handlePublish(w http.ResponseWriter, r *http.Request) {
 		if res.Uploaded {
 			updateBuildStorage(a.root, build, "gitee")
 		}
-		return map[string]any{"url": res.ReleaseURL, "uploaded": res.Uploaded, "reason": res.Reason, "bytes": res.Bytes, "cleanup": res.Cleanup}, nil
+		return map[string]any{
+			"url": res.ReleaseURL, "uploaded": res.Uploaded, "reason": res.Reason, "bytes": res.Bytes, "cleanup": res.Cleanup,
+			"runtimeUploaded": res.RuntimeUploaded, "runtimeSkipped": res.RuntimeSkipped, "runtimeBytes": res.RuntimeBytes,
+			"runtimeUrl": res.RuntimeURL, "runtime": res.Runtime,
+		}, nil
 	})
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())

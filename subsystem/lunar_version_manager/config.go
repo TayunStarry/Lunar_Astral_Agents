@@ -27,17 +27,14 @@ repo:
   branch: main
   token: null              # 也可用环境变量 LUNAR_GITEE_TOKEN；留空则只读公开仓库、不上传
 
-target_dir: "."
+modelscope:
+  token: null              # 也可用环境变量 LUNAR_MODELSCOPE_TOKEN 或 MODELSCOPE_API_TOKEN；发布安装包时上传推理引擎运行库到 ModelScope
 
-# 启动时立即关闭的主程序进程（找不到的文件自动跳过）
-program_files:
-  - Lunar_Harness.exe
-  - LunarHarnessFlash.exe
-terminate_grace_seconds: 15
-terminate_kill_descendants: true
+target_dir: "."
 
 paths:
   exe: Lunar_Harness.exe
+  art_studio: Lunar_ArtStudio.exe
   apk: Lunar_Android.apk
   manager: Lunar_VersionManager.exe
   engine_dir: local_data/engine
@@ -62,7 +59,7 @@ channels:
     tag_regex: '^dev-v[0-9]{2}\.[0-9]{4}\.[0-9]{4}$'
 
 online:
-  local_only_kinds: [full]
+  local_only_kinds: [backup]
   local_only_over_mb: 300
   update_auto_upload: false
 
@@ -77,8 +74,6 @@ notes_dir: local_data/release-notes
 backup_keep: 3
 download_timeout_seconds: 1800
 download_retries: 3
-relaunch_on_exit: true
-restart_args: []
 
 # 界面外观偏好：主题 system / light / dark，背景 preset:<id> / custom:<file> / none
 appearance:
@@ -130,6 +125,9 @@ func applyConfigDefaults(cfg *ManagerConfig) {
 	if cfg.Repo == nil {
 		cfg.Repo = &RepoConfig{}
 	}
+	if cfg.ModelScope == nil {
+		cfg.ModelScope = &ModelScopeConfig{}
+	}
 	if cfg.Channel == "" {
 		cfg.Channel = "stable"
 	}
@@ -144,14 +142,11 @@ func applyConfigDefaults(cfg *ManagerConfig) {
 			cfg.Channels[i].TagPrefix = "v"
 		}
 	}
-	if len(cfg.ProgramFiles) == 0 {
-		cfg.ProgramFiles = []string{"Lunar_Harness.exe", "LunarHarnessFlash.exe"}
-	}
-	if cfg.TerminateGraceSeconds <= 0 {
-		cfg.TerminateGraceSeconds = 15
-	}
 	if cfg.Paths.Exe == "" {
 		cfg.Paths.Exe = "Lunar_Harness.exe"
+	}
+	if cfg.Paths.ArtStudio == "" {
+		cfg.Paths.ArtStudio = "Lunar_ArtStudio.exe"
 	}
 	if cfg.Paths.Manager == "" {
 		cfg.Paths.Manager = "Lunar_VersionManager.exe"
@@ -214,6 +209,19 @@ func (c *ManagerConfig) token() string {
 	return strings.TrimSpace(c.Repo.Token)
 }
 
+// modelscopeToken 取 ModelScope 访问令牌：环境变量优先于配置文件。
+func (c *ManagerConfig) modelscopeToken() string {
+	for _, key := range []string{"LUNAR_MODELSCOPE_TOKEN", "MODELSCOPE_API_TOKEN"} {
+		if t := strings.TrimSpace(os.Getenv(key)); t != "" {
+			return t
+		}
+	}
+	if c.ModelScope == nil {
+		return ""
+	}
+	return strings.TrimSpace(c.ModelScope.Token)
+}
+
 func (c *ManagerConfig) channelByID(id string) *ChannelConfig {
 	for i := range c.Channels {
 		if strings.EqualFold(c.Channels[i].ID, id) {
@@ -240,29 +248,23 @@ func (c *ManagerConfig) isLocalOnly(kind string) bool {
 }
 
 // uploadBlockReason 返回该产物不可上传的原因；空串表示允许上传（仍取决于令牌）。
-// Gitee 仓库只发布可执行文件层（exe / apk / 管理器 / 文档）；引擎 DLL、CUDA、扩展包一律仅本地。
+// Gitee 仓库只发布可执行文件层（exe / 艺术工坊 / apk / 管理器 / 文档）；引擎 DLL、CUDA、扩展包一律仅本地。
 func (c *ManagerConfig) uploadBlockReason(r *BuildResult) string {
 	if r == nil {
 		return "没有选中产物"
 	}
 	switch r.Kind {
-	case "install", "update", "patch", "diff", "custom":
-	case "full":
-		return "完整包按策略仅本地交付（含推理引擎与扩展包，请离线分发；引擎运行库改由 ModelScope 提供）"
+	case "install", "custom":
+	case "backup":
+		return "备份包按策略仅本地交付（含推理引擎与扩展包，请离线分发；引擎运行库改由 ModelScope 提供）"
 	default:
 		return kindLabel(r.Kind) + "不属于可在线发布的包类型"
 	}
 	if c.isLocalOnly(r.Kind) {
 		return kindLabel(r.Kind) + "按策略仅本地交付（请用 U 盘 / 网盘分发）"
 	}
-	if r.Kind == "update" && strings.TrimSpace(r.BaseVersion) == "" {
-		return "更新包缺少上一版本基准，无法生成兼容更新序列"
-	}
 	if !isExecutableScope(r.Scope) {
 		return "包内含引擎 / 扩展 / 其他非可执行层文件，按新发布架构仅本地交付（Gitee 只发布可执行文件，引擎由 ModelScope 分发）"
-	}
-	if r.Kind == "diff" && c.Online.LocalOnlyOverMB > 0 && r.Bytes > int64(c.Online.LocalOnlyOverMB)*1024*1024 {
-		return fmt.Sprintf("差分包体积 %s 超过在线分发阈值 %d MB，仅本地交付", humanBytes(r.Bytes), c.Online.LocalOnlyOverMB)
 	}
 	return ""
 }

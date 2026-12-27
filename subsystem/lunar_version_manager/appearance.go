@@ -36,10 +36,10 @@ type BackgroundPreset struct {
 var backgroundPresets = []BackgroundPreset{
 	{ID: "tree-water", Name: "月泉之树", File: "tree-water.webp", Tone: "dark", Featured: true},
 	{ID: "tree-fire", Name: "星火之树", File: "tree-fire.webp", Tone: "dark", Featured: true},
-	{ID: "mist", Name: "晨雾", File: "mist.svg", Tone: "light"},
-	{ID: "moonsea", Name: "月海", File: "moonsea.svg", Tone: "light"},
-	{ID: "starfield", Name: "星野", File: "starfield.svg", Tone: "dark"},
-	{ID: "ink", Name: "墨夜", File: "ink.svg", Tone: "dark"},
+	{ID: "mist", Name: "晨雾", File: "mist.webp", Tone: "light"},
+	{ID: "moonsea", Name: "月海", File: "moonsea.webp", Tone: "light"},
+	{ID: "starfield", Name: "星野", File: "starfield.webp", Tone: "dark"},
+	{ID: "ink", Name: "墨夜", File: "ink.webp", Tone: "dark"},
 }
 
 const defaultBackground = "preset:tree-water"

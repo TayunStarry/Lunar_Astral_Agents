@@ -23,9 +23,9 @@ func (a *App) settingsDTO() settingsDTO {
 			VolumeMB: a.cfg.Storage.VolumeMB, QuotaMB: a.cfg.Storage.QuotaMB,
 			KeepVersions: a.cfg.Storage.KeepVersions,
 		},
-		RelaunchOnExit:  a.cfg.RelaunchOnExit,
-		Paths:           a.pathsDTO(),
-		TokenConfigured: a.cfg.token() != "",
+		Paths:                     a.pathsDTO(),
+		TokenConfigured:           a.cfg.token() != "",
+		ModelScopeTokenConfigured: a.cfg.modelscopeToken() != "",
 	}
 }
 
@@ -45,8 +45,8 @@ type settingsRequest struct {
 		QuotaMB      int `json:"quotaMB"`
 		KeepVersions int `json:"keepVersions"`
 	} `json:"storage"`
-	Token          *string `json:"token,omitempty"`
-	RelaunchOnExit *bool   `json:"relaunchOnExit,omitempty"`
+	Token           *string `json:"token,omitempty"`
+	ModelScopeToken *string `json:"modelscopeToken,omitempty"`
 }
 
 var repoNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
@@ -102,8 +102,11 @@ func (a *App) handleSettingsSave(w http.ResponseWriter, r *http.Request) {
 	if req.Token != nil {
 		a.cfg.Repo.Token = strings.TrimSpace(*req.Token)
 	}
-	if req.RelaunchOnExit != nil {
-		a.cfg.RelaunchOnExit = *req.RelaunchOnExit
+	if req.ModelScopeToken != nil {
+		if a.cfg.ModelScope == nil {
+			a.cfg.ModelScope = &ModelScopeConfig{}
+		}
+		a.cfg.ModelScope.Token = strings.TrimSpace(*req.ModelScopeToken)
 	}
 	if err := saveManagerConfig(a.root, a.cfg); err != nil {
 		writeError(w, http.StatusInternalServerError, "保存配置失败: "+err.Error())

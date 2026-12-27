@@ -8,6 +8,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -20,8 +21,8 @@ func ApplyPlan(plan InstallPlan, report func(Progress)) (err error) {
 	if report == nil {
 		report = func(Progress) {}
 	}
-	if err := validatePlan(plan); err != nil {
-		return err
+	if err1 := validatePlan(plan); err1 != nil {
+		return err1
 	}
 
 	j, err := buildJournal(plan)
@@ -222,9 +223,9 @@ func buildJournal(plan InstallPlan) (*Journal, error) {
 	files := make([]FileEntry, 0, len(plan.Files))
 	var total int64
 	for _, f := range plan.Files {
-		dest, err := safeJoin(absTarget, f.Path)
-		if err != nil {
-			return nil, err
+		dest, err0 := safeJoin(absTarget, f.Path)
+		if err0 != nil {
+			return nil, err0
 		}
 		info, statErr := os.Stat(dest)
 		hadOld := statErr == nil && !info.IsDir()
@@ -250,9 +251,7 @@ func buildJournal(plan InstallPlan) (*Journal, error) {
 	}
 	components := map[string]string{}
 	if stateBefore != nil {
-		for k, v := range stateBefore.Components {
-			components[k] = v
-		}
+		maps.Copy(components, stateBefore.Components)
 	}
 	for _, f := range files {
 		group := f.Group

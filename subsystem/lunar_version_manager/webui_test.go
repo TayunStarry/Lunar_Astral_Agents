@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -14,6 +13,9 @@ func testApp(t *testing.T) *App {
 	t.Helper()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "Lunar_Harness.exe"), []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Lunar_ArtStudio.exe"), []byte("stub"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, "local_data", "config"), 0o755); err != nil {
@@ -26,7 +28,7 @@ func testApp(t *testing.T) *App {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := newApp(root, cfg, false)
+	app, err := newApp(root, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +64,13 @@ func TestTreeRootAndTraversal(t *testing.T) {
 		t.Fatal(err)
 	}
 	found := false
+	artFound := false
 	for _, e := range body.Entries {
 		if e.Path == "Lunar_Harness.exe" && e.Kind == "file" {
 			found = true
+		}
+		if e.Path == "Lunar_ArtStudio.exe" && e.Kind == "file" && e.Group == "art_studio" {
+			artFound = true
 		}
 		if e.Path == "local_data/config" {
 			t.Fatal("配置目录不应出现在打包选择器中")
@@ -72,6 +78,9 @@ func TestTreeRootAndTraversal(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("根目录缺少主程序: %+v", body.Entries)
+	}
+	if !artFound {
+		t.Fatalf("根目录缺少艺术工坊或分组错误: %+v", body.Entries)
 	}
 	if body.Parent != "" {
 		t.Fatalf("根目录的 parent 应为空，实际 %q", body.Parent)
@@ -124,11 +133,8 @@ func TestAppearanceRoundTrip(t *testing.T) {
 	}
 }
 
-func TestQuitDefaultsToNoRelaunch(t *testing.T) {
+func TestQuitClosesChannel(t *testing.T) {
 	app := testApp(t)
-	if app.relaunchRequested() {
-		t.Fatal("应用初始化后不应默认请求启动主程序")
-	}
 	rec := httptest.NewRecorder()
 	app.handleQuit(rec, httptest.NewRequest(http.MethodPost, "/api/app/quit", nil))
 	if rec.Code != http.StatusOK {
@@ -138,19 +144,6 @@ func TestQuitDefaultsToNoRelaunch(t *testing.T) {
 	case <-app.quitCh:
 	default:
 		t.Fatal("退出请求应关闭 quitCh")
-	}
-	if app.relaunchRequested() {
-		t.Fatal("默认退出（包括关闭窗口）不应启动主程序")
-	}
-
-	app2 := testApp(t)
-	rec = httptest.NewRecorder()
-	app2.handleQuit(rec, httptest.NewRequest(http.MethodPost, "/api/app/quit", strings.NewReader(`{"relaunch":true}`)))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("状态码 %d: %s", rec.Code, rec.Body.String())
-	}
-	if !app2.relaunchRequested() {
-		t.Fatal("用户显式勾选退出后启动主程序时应记录请求")
 	}
 }
 

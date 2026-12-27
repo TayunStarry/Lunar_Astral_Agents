@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// downloadHTTP 下载客户端：不设总超时，由 ctx 控制取消。
-var downloadHTTP = &http.Client{}
+// downloadHTTP 下载客户端：不设总超时，由 ctx 与读空闲超时控制取消。
+var downloadHTTP = newDownloadHTTPClient()
 
 // downloadReleaseAssets 下载并校验全部分卷。
 // 已存在且 SHA-256 一致的分卷直接跳过（本地已下载 / 断点重试可复用）；
@@ -43,7 +43,6 @@ func downloadReleaseAssets(ctx context.Context, cfg *ReleaseConfig, rel *UpdateR
 		var lastErr error
 		for attempt := 0; attempt < attempts; attempt++ {
 			if attempt > 0 {
-				_ = os.Remove(part)
 				logf("[WARN] 分卷 %s 下载/校验失败，重试第 %d 次", asset.Name, attempt)
 			}
 			report(TransferProgress{Asset: asset.Name, Total: asset.Size, Message: fmt.Sprintf("下载 %d/%d", i+1, len(rel.Assets))})
@@ -60,6 +59,7 @@ func downloadReleaseAssets(ctx context.Context, cfg *ReleaseConfig, rel *UpdateR
 				continue
 			}
 			if asset.SHA256 != "" && !strings.EqualFold(sum, asset.SHA256) {
+				_ = os.Remove(part)
 				lastErr = fmt.Errorf("分卷 %s 校验失败：期望 %s，实际 %s", asset.Name, asset.SHA256, sum)
 				continue
 			}
@@ -86,15 +86,24 @@ func downloadOne(ctx context.Context, cfg *ReleaseConfig, asset ReleaseAsset, pa
 	if asset.Size > 0 && offset >= asset.Size {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, withAccessToken(asset.URL, cfg.token()), nil)
+	attemptCtx, watch := newStallWatch(ctx, downloadStallTimeout)
+	defer watch.stop()
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, withAccessToken(asset.URL, cfg.token()), nil)
 	if err != nil {
 		return err
 	}
+	setDownloadHeaders(req)
 	if offset > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
 	resp, err := downloadHTTP.Do(req)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if attemptCtx.Err() != nil {
+			return fmt.Errorf("下载 %s 超过 %s 无数据（连接卡住），将断点重试", asset.Name, downloadStallTimeout)
+		}
 		return fmt.Errorf("下载 %s 失败: %w", asset.Name, err)
 	}
 	defer resp.Body.Close()
@@ -103,6 +112,9 @@ func downloadOne(ctx context.Context, cfg *ReleaseConfig, asset ReleaseAsset, pa
 	case http.StatusOK:
 		offset = 0
 	case http.StatusPartialContent:
+	case http.StatusRequestedRangeNotSatisfiable:
+		_ = os.Remove(part)
+		return fmt.Errorf("分卷 %s 的断点已失效，将从头重试", asset.Name)
 	default:
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("下载 %s 失败: HTTP %d %s", asset.Name, resp.StatusCode, truncateText(string(data), 256))
@@ -131,6 +143,7 @@ func downloadOne(ctx context.Context, cfg *ReleaseConfig, asset ReleaseAsset, pa
 	for {
 		n, readErr := resp.Body.Read(buf)
 		if n > 0 {
+			watch.touch()
 			if _, err := f.Write(buf[:n]); err != nil {
 				return err
 			}
@@ -150,6 +163,12 @@ func downloadOne(ctx context.Context, cfg *ReleaseConfig, asset ReleaseAsset, pa
 			break
 		}
 		if readErr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if attemptCtx.Err() != nil {
+				return fmt.Errorf("下载 %s 超过 %s 无数据（连接卡住），将断点重试", asset.Name, downloadStallTimeout)
+			}
 			return fmt.Errorf("下载 %s 中断: %w", asset.Name, readErr)
 		}
 	}

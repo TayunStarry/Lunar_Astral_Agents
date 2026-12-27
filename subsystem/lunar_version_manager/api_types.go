@@ -13,7 +13,6 @@ type appInfoDTO struct {
 	Channel     string `json:"channel"`
 	ChannelName string `json:"channelName"`
 	Root        string `json:"root"`
-	WasRunning  bool   `json:"wasRunning"`
 }
 
 type appearanceDTO struct {
@@ -179,13 +178,13 @@ type modelListDTO struct {
 }
 
 type settingsDTO struct {
-	Channel         string       `json:"channel"`
-	Channels        []channelDTO `json:"channels"`
-	Repo            repoDTO      `json:"repo"`
-	Storage         storageDTO   `json:"storage"`
-	RelaunchOnExit  bool         `json:"relaunchOnExit"`
-	Paths           pathsDTO     `json:"paths"`
-	TokenConfigured bool         `json:"tokenConfigured"`
+	Channel                   string       `json:"channel"`
+	Channels                  []channelDTO `json:"channels"`
+	Repo                      repoDTO      `json:"repo"`
+	Storage                   storageDTO   `json:"storage"`
+	Paths                     pathsDTO     `json:"paths"`
+	TokenConfigured           bool         `json:"tokenConfigured"`
+	ModelScopeTokenConfigured bool         `json:"modelscopeTokenConfigured"`
 }
 
 type repoDTO struct {
@@ -202,10 +201,7 @@ type storageDTO struct {
 }
 
 type buildRequest struct {
-	Kind        string       `json:"kind"`
-	Mode        string       `json:"mode"`
-	Version     string       `json:"version"`
-	BaseVersion string       `json:"baseVersion"`
-	ScopeAll    bool         `json:"scopeAll"`
-	Items       []RecipeItem `json:"items"`
+	Kind    string       `json:"kind"`
+	Version string       `json:"version"`
+	Items   []RecipeItem `json:"items"`
 }

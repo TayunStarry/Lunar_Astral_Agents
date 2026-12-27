@@ -3,9 +3,9 @@ package main
 // 星月智能 · 版本管理器（Lunar_VersionManager.exe）
 //
 // 面向普通用户的图形化版本管理器：
-//   - 启动第一动作关闭主程序（LunarHarnessFlash / Lunar_Harness.exe）
+//   - 与主程序独立运行：不会关闭或拉起主程序，更新采用重命名替换，重启对应程序后生效
 //   - 在线更新：从 Git 仓库拉取 update / diff / engine / full 包，下载、校验、事务安装
-//   - 打包发布：自由组合 exe / dll / apk / 文档等文件或文件夹，制作完整包与差分包并上传
+//   - 打包发布：制作安装包、备份包或自定义包并发布
 //   - 模型库：按内嵌链接表从 ModelScope 下载 GGUF（模型不再打包）
 //   - 外观：浅色 / 深色 / 跟随系统，内置背景预设与图片导入
 //
@@ -60,14 +60,6 @@ func run(args []string) int {
 	}
 	backupKeep = cfg.BackupKeep
 
-	// 启动第一动作：关闭主程序，失败则不进入界面
-	wasRunning, err := stopRunningMain(root, cfg)
-	if err != nil {
-		logf("[ERROR] %v", err)
-		showFatal("无法关闭主程序", err.Error())
-		return 1
-	}
-
 	unlock, err := acquireManagerLock(root)
 	if err != nil {
 		logf("[ERROR] %v", err)
@@ -87,7 +79,7 @@ func run(args []string) int {
 		logf("[INFO] 启动时已从上次中断的安装事务回滚")
 	}
 
-	app, err := newApp(root, cfg, wasRunning)
+	app, err := newApp(root, cfg)
 	if err != nil {
 		showFatal("初始化失败", err.Error())
 		close(stopHB)
@@ -114,14 +106,5 @@ func run(args []string) int {
 
 	close(stopHB)
 	unlock()
-
-	if cfg.RelaunchOnExit && app.relaunchRequested() {
-		exe := app.pathOf(cfg.Paths.Exe)
-		if err := restartProgram(exe, cfg.RestartArgs); err != nil {
-			logf("[WARN] 重启主程序失败: %v", err)
-		} else {
-			logf("[INFO] 已拉起主程序: %s", exe)
-		}
-	}
 	return 0
 }
