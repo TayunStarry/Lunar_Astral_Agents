@@ -5,7 +5,7 @@ package musicgen
 // 本包只负责请求装配、产物落盘登记与时长换算；模型装载、槽位互斥与
 // GGUF 调用链由本模块 runtime 包承担。音频统一落在
 // local_data/multimedia/generated/ 下：MV 进作品目录（与分镜图片同目录），
-// 纯演唱 / 纯音乐直接落单文件，供页面相对引用。
+// 演唱直接落单文件，供页面相对引用。
 
 import (
 	"context"
@@ -33,6 +33,8 @@ const (
 
 // Request 一次整曲生成请求。
 type Request struct {
+	// Model 音乐模型标识（角色 id 或物理 id）；为空时走引擎默认音乐模型
+	Model string
 	// Caption 英文音乐描述
 	Caption string
 	// Lyrics 带结构标签的歌词
@@ -55,6 +57,8 @@ type Request struct {
 	Folder string
 	// Name 单曲文件名基（不含扩展名）：Folder 为空时使用，音频落在 <Name>.wav
 	Name string
+	// TaskID 可选的调用方任务 id：非空时进度登记到宿主 key "art:<TaskID>"
+	TaskID string
 }
 
 // Result 一次整曲生成的产物。
@@ -122,7 +126,11 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	// 进度按阶段折算成整体百分比：AR 5→70%、DiT 70→92%、VAE 92→99%，
 	// TUI 与链上日志共用同一份 taskprogress 快照。
 	taskKey := "music:" + outBase
-	host.BeginTask(taskKey, "音乐创作 · "+outBase)
+	if id := strings.TrimSpace(req.TaskID); id != "" {
+		taskKey = "art:" + id
+	}
+	host.BeginTask(taskKey, outBase)
+	host.ReportTask(taskKey, "准备模型与歌词", 2, 100)
 	stageName := func(stage string) string {
 		switch stage {
 		case "ar":
@@ -151,7 +159,7 @@ func Generate(ctx context.Context, req Request) (Result, error) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		out, genErr := runtime.GenerateMusic("", string(raw), func(stage string, index, total int) {
+		out, genErr := runtime.GenerateMusic(req.Model, string(raw), func(stage string, index, total int) {
 			switch stage {
 			case "start":
 				host.Info(module, "整曲生成开始：%s", outBase)
