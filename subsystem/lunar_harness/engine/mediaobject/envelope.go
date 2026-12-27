@@ -225,7 +225,7 @@ func validateRef(kind string, ref *Ref) error {
 
 // isLocalReadRoute 是否为本机文件读取路由的裸路径。
 //
-// 手机端与历史缓存直接提交 `/file/read/...`：它指向本机内容仓库，
+// 访客端与历史缓存直接提交 `/file/read/...`：它指向本机内容仓库，
 // 由资源层按 netsource.FileReadRel 落盘解析，与相对协议无关，必须放行。
 func isLocalReadRoute(raw string) bool {
 	value := strings.ToLower(strings.TrimSpace(raw))

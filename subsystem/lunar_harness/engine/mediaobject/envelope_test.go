@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestValidateEnvelopeLocalReadRoute 手机端与历史缓存提交的 /file/read/ 裸路径必须有效。
+// TestValidateEnvelopeLocalReadRoute 访客端与历史缓存提交的 /file/read/ 裸路径必须有效。
 func TestValidateEnvelopeLocalReadRoute(t *testing.T) {
 	accepted := []string{
 		"/file/read/multimedia/2a8a301d351b1b6.jpg",

@@ -339,7 +339,7 @@ func (b *Bridge) handleFrame(data []byte) {
 		b.joined.Store(true)
 		var online onlineState
 		_ = json.Unmarshal(frame.Online, &online)
-		logger.Info(LoggerModule, "已加入远程中转房间 %s（电脑端在线=%v 手机端在线=%v）",
+		logger.Info(LoggerModule, "已加入远程中转房间 %s（主控端在线=%v 访客端在线=%v）",
 			frame.Room, online.Server, online.Client)
 	case "peer":
 		var online bool
@@ -352,7 +352,7 @@ func (b *Bridge) handleFrame(data []byte) {
 	}
 }
 
-// handleEnvelope 只接受手机端（client）发来的信封，解密后交给隧道处理。
+// handleEnvelope 只接受访客端（client）发来的信封，解密后交给隧道处理。
 func (b *Bridge) handleEnvelope(raw json.RawMessage) {
 	if len(raw) == 0 {
 		return

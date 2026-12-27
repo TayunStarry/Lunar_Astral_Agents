@@ -58,7 +58,7 @@ type ClientMessage struct {
 //   - Bus              引擎总线原始帧 → 仅投递给同频道且显式订阅的客户端（bus 参数）
 //
 // 两通道必须分离：引擎/工作室类模块之间经 /ws 上行高频互通原始帧，
-// 而消息终端前端把无法识别的帧当作内容渲染，若混投会污染其消息记录。
+// 而主控端前端把无法识别的帧当作内容渲染，若混投会污染其消息记录。
 type Hub struct {
 	// Clients 在线客户端集合
 	Clients map[*WSClient]bool

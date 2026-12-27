@@ -21,7 +21,7 @@ type Config struct {
 	Target string
 }
 
-// envelope 中转消息信封（与中继、移动端逐字段一致）。
+// envelope 中转消息信封（与中继、访客端逐字段一致）。
 type envelope struct {
 	V    int    `json:"v"`
 	Room string `json:"room"`
@@ -53,9 +53,9 @@ type onlineState struct {
 type tunnelFrame struct {
 	// K 帧类型：hello / open / data / fin / ack / rst。
 	K string `json:"k"`
-	// CID 手机端连接标识：同一房间允许多台设备，响应只由对应设备处理。
+	// CID 访客端连接标识：同一房间允许多台设备，响应只由对应设备处理。
 	CID string `json:"cid,omitempty"`
-	// SID 隧道流标识（手机端分配，在单个 CID 内唯一）。
+	// SID 隧道流标识（访客端分配，在单个 CID 内唯一）。
 	SID uint64 `json:"sid"`
 	// B base64url 编码的分片正文（data 帧）。
 	B string `json:"b,omitempty"`

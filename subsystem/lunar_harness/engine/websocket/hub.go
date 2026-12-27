@@ -53,11 +53,11 @@ func (h *Hub) Run() {
 // ==================== 下行：引擎总线原始帧（仅订阅者） ====================
 
 // BroadcastBus 向**已订阅引擎总线且频道匹配**的客户端投递原始帧；
-// 未订阅者（消息终端等）与其它频道的订阅者均不收。
+// 未订阅者（主控端等）与其它频道的订阅者均不收。
 // 缓冲已满的订阅者视为慢客户端，直接被摘除（不阻塞其它客户端）。
 //
 // 为何必须按「订阅 + 频道」投递：引擎与工作室模块之间经 /ws 上行高频互通原始帧
-// （动画列表、位置遥测、面板指令等）。消息终端前端对无法识别的帧会以 JSON 文本兜底渲染，
+// （动画列表、位置遥测、面板指令等）。主控端前端对无法识别的帧会以 JSON 文本兜底渲染，
 // 若把总线帧投给它会持续往聊天记录里灌内容；而同一进程内的多个独立引擎实例
 // （月华内嵌渲染引擎、琉璃 studio 编辑器引擎）若不按频道隔离，各自的遥测会互相串扰。
 func (h *Hub) BroadcastBus(channel string, message []byte) {
@@ -136,7 +136,7 @@ func (h *Hub) BroadcastMessage(msgType string, data any) {
 //     不应进入 QQ 桥接或其它频道的消息记录。
 //
 // 为什么需要它：资源库的 library_sync 是编辑器同步信号，不是聊天消息。
-// 若走全量 BroadcastMessage，消息终端会把无法识别的结构体当成内容渲染，
+// 若走全量 BroadcastMessage，主控端会把无法识别的结构体当成内容渲染，
 // 聊天记录里就会出现一串 library_sync JSON。
 func (h *Hub) BroadcastMessageToChannel(channel, msgType string, data any) {
 	h.channelFanout(channel, msgType, data, true)
@@ -145,7 +145,7 @@ func (h *Hub) BroadcastMessageToChannel(channel, msgType string, data any) {
 // TryBroadcastMessageToChannel 同 BroadcastMessageToChannel，但**不阻塞**：
 // 下行缓冲已满的连接直接跳过（该客户端要么已经卡死，要么重连后会自行对齐状态）。
 //
-// 为什么需要它：演绎/创作这类高频进度推送由后台调度协程产生，
+// 为什么需要它：创作这类高频进度推送由后台调度协程产生，
 // 阻塞式投递会让「一个卡住的浏览器」把整个调度器一起拖停，
 // 表现为所有链同时不推进。进度推送允许丢帧、不允许拖垮调度。
 // 返回 false 表示至少有一个连接的缓冲已满、本次被跳过。
@@ -224,24 +224,6 @@ func (h *Hub) ChannelBusCount(channel string) int {
 	count := 0
 	for client := range h.Clients {
 		if client.bus && client.channel == channel {
-			count++
-		}
-	}
-	return count
-}
-
-// ChannelClientCount 指定频道上的连接数（不区分是否订阅引擎总线）。
-// 月华消息终端以 /ws?channel=message-terminal 接入且不订阅总线，
-// 故其在线判定须按频道连接数统计（ChannelBusCount 会把这类连接计为 0）。
-func (h *Hub) ChannelClientCount(channel string) int {
-	if channel == "" {
-		channel = DefaultBusChannel
-	}
-	h.clientsMu.RLock()
-	defer h.clientsMu.RUnlock()
-	count := 0
-	for client := range h.Clients {
-		if client.channel == channel {
 			count++
 		}
 	}

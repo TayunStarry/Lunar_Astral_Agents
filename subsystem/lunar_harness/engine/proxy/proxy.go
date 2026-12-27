@@ -21,9 +21,7 @@ import (
 // activeProxy 当前运行中的代理句柄（HTTPS 代理为进程级单例，IsRunning 的判据）
 var activeProxy atomic.Pointer[Handle]
 
-// IsRunning HTTPS 代理服务是否正在运行。
-// 远程前端（手机等）经该代理接入 WebSocket，TTS 等音频消费方以
-// 「代理运行中」作为远程前端在线的旁证。
+// IsRunning HTTPS 代理服务是否正在运行。远程前端（手机等）经该代理接入 WebSocket。
 func IsRunning() bool {
 	return activeProxy.Load() != nil
 }

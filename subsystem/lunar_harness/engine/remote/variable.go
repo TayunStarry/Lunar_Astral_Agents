@@ -8,7 +8,7 @@ import (
 // LoggerModule 远程桥接统一日志模块名。
 const LoggerModule = "RemoteLink"
 
-// ==== 加密与房间派生（与中继自测页、移动端保持逐字节一致） ====
+// ==== 加密与房间派生（与中继自测页、访客端保持逐字节一致） ====
 
 const (
 	// hkdfSalt HKDF 提取阶段的固定盐。

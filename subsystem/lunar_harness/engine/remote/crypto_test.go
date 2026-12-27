@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestDeriveKeysMatchesRelay 钉住与中继自测页 / 移动端一致的 HKDF 结果。
+// TestDeriveKeysMatchesRelay 钉住与中继自测页 / 访客端一致的 HKDF 结果。
 // 参考值由 Node（crypto.hkdfSync）用同一参数计算，跨端不一致时这里会先失败。
 func TestDeriveKeysMatchesRelay(t *testing.T) {
 	room, aead, err := deriveKeys("lunar-test-key")

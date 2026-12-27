@@ -40,7 +40,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 // subscribeBus 解析连接的引擎总线订阅声明。
 // 默认**不订阅**：只有显式声明 bus=1/true/yes/on 的连接才接收原始总线帧。
-// 默认不订阅是安全取向——消息终端前端把无法识别的帧当内容渲染，
+// 默认不订阅是安全取向——主控端前端把无法识别的帧当内容渲染，
 // 必须由总线参与者（引擎 iframe、工作室面板、琉璃桌面）自行声明订阅。
 func subscribeBus(r *http.Request) bool {
 	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get(BusParam))) {
@@ -125,7 +125,7 @@ func (c *WSClient) readPump(h *Hub) {
 		}
 		// 控制帧（ping/pong）由 gorilla 内部处理，不会走到这里；仅数据帧继续进总线。
 		// 总线回流只服务总线参与者（bus=1）：引擎/工作室面板之间的帧按发送方频道投递，
-		// 消息终端等 bus=0 连接不参与总线互投。
+		// 主控端等 bus=0 连接不参与总线互投。
 		if c.bus {
 			h.Bus <- BusFrame{Channel: c.channel, Data: message}
 			continue

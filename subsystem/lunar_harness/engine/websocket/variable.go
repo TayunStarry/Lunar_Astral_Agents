@@ -31,13 +31,13 @@ var Instance *Hub
 
 // BusParam 引擎总线订阅声明参数。
 // 连接 URL 携带 bus=1 表示该连接是引擎/工作室总线参与者，接收原始帧；
-// 缺省或 bus=0 表示仅接收结构化消息（月华消息终端、手机端即属此类）。
+// 缺省或 bus=0 表示仅接收结构化消息（月华主控端、访客端即属此类）。
 const BusParam = "bus"
 
 // ChannelParam 总线频道声明参数（连接 URL 声明）。
 //
 // 为何需要频道：同一进程内存在多个彼此独立的引擎实例
-// （月华消息终端内嵌的渲染引擎、琉璃 studio 的编辑器引擎），
+// （月华主控端内嵌的渲染引擎、琉璃 studio 的编辑器引擎），
 // 它们各自的遥测/面板指令只能在**本实例的参与者之间**流动。
 // 合并为单进程后若只按「是否订阅」投递，两个实例的帧会互相串扰
 // （如 studio 信息栏同时收到两路遥测而高频刷动）。
@@ -48,9 +48,8 @@ const ChannelParam = "channel"
 // 由琉璃桌面等订阅者接收。
 const DefaultBusChannel = "lunar-engine-bus"
 
-// ChannelLunarTerminal 月华消息终端（含手机端）声明的接入频道。
-// 该终端不订阅引擎总线（bus=0），在线判定按「频道连接数」（ChannelClientCount）
-// 而非「总线订阅数」统计；TTS 的音频消费方探测亦以此频道为准。
+// ChannelLunarTerminal 月华主控端、访客端与安卓悬浮窗声明的接入频道。
+// 该频道连接不订阅引擎总线（bus=0），只收发结构化消息。
 const ChannelLunarTerminal = "message-terminal"
 
 // Upgrader WebSocket 升级器：

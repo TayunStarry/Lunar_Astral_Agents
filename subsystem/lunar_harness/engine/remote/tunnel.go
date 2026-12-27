@@ -13,7 +13,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
-// handleTunnel 处理手机端发来的隧道帧。
+// handleTunnel 处理访客端发来的隧道帧。
 //
 // 同一房间允许多台手机同时在线（中继按房间广播），帧里必须带 CID；
 // 服务端以 "cid/sid" 区分流，响应帧也带 CID，由对应手机处理，其余设备忽略。
@@ -46,7 +46,7 @@ func (b *Bridge) handleTunnel(frame *tunnelFrame) {
 			b.sendReset(frame.CID, frame.SID)
 		}
 	case "fin":
-		// 手机端只在整条连接结束时发送 fin（正常收完响应或主动中断），
+		// 访客端只在整条连接结束时发送 fin（正常收完响应或主动中断），
 		// 这里直接结束本机连接；readLoop 若正卡在信用窗口上也会被唤醒退出。
 		if stream := b.findStream(frame.CID, frame.SID); stream != nil {
 			stream.closeAll()

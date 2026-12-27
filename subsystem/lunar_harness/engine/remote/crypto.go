@@ -16,7 +16,7 @@ import (
 
 // deriveKeys 由身份密钥派生房间号与 AES-256-GCM 密钥。
 //
-// 与中继自测页、移动端保持同一算法：
+// 与中继自测页、访客端保持同一算法：
 // HKDF-SHA256(ikm=密钥, salt="lunar-remote-link-v1", info="room"/"enc")。
 func deriveKeys(key string) (string, cipher.AEAD, error) {
 	ikm := []byte(key)

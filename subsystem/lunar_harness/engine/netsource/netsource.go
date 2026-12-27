@@ -2,8 +2,8 @@ package netsource
 
 // netsource.go 本机资源定位与统一回源客户端
 //
-// 前端上传后返回 `${origin}/file/read/<relative>`：桌面端 origin 是回环地址，
-// 手机端是局域网 IP（经自签 HTTPS 代理访问）。两者指向的都是本机服务，
+// 前端上传后返回 `${origin}/file/read/<relative>`：主控端 origin 是回环地址，
+// 访客端是局域网 IP（经自签 HTTPS 代理访问）。两者指向的都是本机服务，
 // 文件也已落在 LocalDir 下，必须直接读盘，不能回源导致自签证书校验失败。
 //
 // 远程地址的回源统一走这里构建的客户端：默认保留证书校验，
