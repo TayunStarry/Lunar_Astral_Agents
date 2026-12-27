@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="5120" style="width:1280px;height:5120px;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1280">
+<title>05 · 数据与隐私 | 星月智能用户文档</title>
+<style>
+@font-face{font-family:"Source Han Serif CN";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/source-han-serif-cn/source-han-serif-cn-semi-bold.otf") format("opentype");font-weight:600;font-style:normal;font-display:swap;}
+@font-face{font-family:"Source Han Sans SC VF";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/source-han-sans-sc-vf/source-han-sans-sc-vf.otf") format("opentype");font-weight:250 900;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-semi-bold.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-extra-bold.ttf") format("truetype");font-weight:800;font-style:normal;font-display:swap;}
+@font-face{font-family:"Fragment Mono";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/fragment-mono/fragment-mono-regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap;}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{background:#070C16;}
+body{font-family:"Source Han Sans SC VF","PingFang SC","Microsoft YaHei",sans-serif;font-weight:400;color:#EAF0F9;font-size:21px;line-height:1.85;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+img{display:block;}
+a{color:inherit;text-decoration:none;}
+.serif{font-family:"Source Han Serif CN","Songti SC","SimSun",serif;font-weight:600;}
+.mono{font-family:"Fragment Mono","SFMono-Regular",Consolas,monospace;}
+.lat{font-family:"Montserrat","Helvetica Neue",Arial,sans-serif;}
+::selection{background:rgba(255,210,122,.28);}
+
+/* ===== 画布与星尘底 ===== */
+#canvas-root{position:relative;background-color:#070C16;background-image:
+  radial-gradient(1100px 640px at 92% -2%, rgba(77,184,255,.10), transparent 62%),
+  radial-gradient(900px 600px at -4% 34%, rgba(255,210,122,.075), transparent 60%),
+  radial-gradient(1.4px 1.4px at 32px 44px, rgba(255,255,255,.30) 50%, transparent 51%),
+  radial-gradient(1px 1px at 148px 196px, rgba(217,194,255,.28) 50%, transparent 51%),
+  radial-gradient(1.2px 1.2px at 268px 88px, rgba(126,224,198,.22) 50%, transparent 51%),
+  radial-gradient(1px 1px at 384px 286px, rgba(255,255,255,.18) 50%, transparent 51%) !important;
+  background-size:auto,auto,420px 420px,380px 380px,520px 520px,460px 460px !important;
+  background-repeat:no-repeat,no-repeat,repeat,repeat,repeat,repeat !important;
+}
+.wrap{width:1120px;margin:0 auto;position:relative;}
+
+/* ===== 报头 ===== */
+.mast{height:76px;padding:0 80px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.09);background:rgba(7,12,22,.82);position:relative;z-index:5;}
+.mast-brand{display:flex;align-items:center;gap:14px;}
+.mast-name{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:23px;letter-spacing:.04em;color:#F7FAFF;}
+.mast-slash{width:1px;height:18px;background:rgba(255,255,255,.2);}
+.mast-sub{font-size:15px;letter-spacing:.16em;color:#8FA2BC;}
+.mast-nav{display:flex;align-items:center;gap:6px;}
+.mast-nav span{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:13px;letter-spacing:.06em;color:#7C8FA9;padding:7px 12px;border-radius:999px;white-space:nowrap;}
+.mast-nav span.on{color:#0B1220;background:linear-gradient(120deg,#FFE8B4,#FFD27A 55%,#E9AE55);}
+.mast-nav span.home{letter-spacing:.14em;}
+
+/* ===== 首屏 ===== */
+.hero{position:relative;height:700px;overflow:hidden;}
+.hero-bg{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;}
+.hero-veil{position:absolute;inset:0;background:
+  linear-gradient(180deg, rgba(7,12,22,.62) 0%, rgba(7,12,22,.20) 30%, rgba(7,12,22,.78) 78%, #070C16 100%),
+  linear-gradient(90deg, rgba(7,12,22,.92) 0%, rgba(7,12,22,.60) 42%, rgba(7,12,22,.10) 78%, rgba(7,12,22,.30) 100%);}
+.hero-inner{position:relative;z-index:2;width:1120px;margin:0 auto;height:100%;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:64px;}
+.hero-no{position:absolute;right:-18px;top:36px;font-family:"Montserrat",sans-serif;font-weight:800;font-size:330px;line-height:1;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.16);z-index:1;user-select:none;}
+.hero-no.solid{color:rgba(255,210,122,.10);-webkit-text-stroke:2px rgba(255,210,122,.30);}
+.kicker{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:14px;letter-spacing:.26em;color:#FFD27A;text-transform:uppercase;display:flex;align-items:center;gap:14px;}
+.kicker::before{content:"";width:34px;height:2px;background:linear-gradient(90deg,#FFD27A,transparent);display:inline-block;}
+.hero-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:98px;line-height:1.16;letter-spacing:.01em;color:#F8FBFF;margin-top:22px;text-shadow:0 4px 30px rgba(4,8,16,.55);}
+.hero-title .gold{background:linear-gradient(120deg,#FFF2CC 0%,#FFD27A 45%,#E3A54B 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero-title .cyan{background:linear-gradient(120deg,#D8FFF4 0%,#7EE0C6 50%,#4DB8FF 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero-summary{margin-top:28px;max-width:860px;padding:18px 30px 18px 28px;border-left:3px solid #FFD27A;background:linear-gradient(90deg,rgba(7,12,22,.78),rgba(7,12,22,.42) 70%,rgba(7,12,22,0));font-size:26px;line-height:1.7;color:#EAF1FB;font-weight:400;}
+.hero-summary b{color:#FFD27A;font-weight:600;}
+.hero-meta{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;}
+.hero-meta .chip{font-size:15px;padding:7px 16px;background:rgba(7,12,22,.55);}
+.hero.hero-tall{height:900px;}
+.hero.hero-tall .hero-inner{padding-bottom:78px;}
+
+/* ===== 通用 ===== */
+.sec{margin-top:104px;position:relative;}
+.sec-first{margin-top:96px;}
+.sec-head{display:flex;align-items:flex-start;gap:22px;}
+.sec-idx{font-family:"Montserrat",sans-serif;font-weight:600;font-size:15px;letter-spacing:.12em;color:var(--accent,#FFD27A);padding-top:19px;min-width:34px;}
+.sec-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:50px;line-height:1.32;letter-spacing:.01em;color:#F8FBFF;}
+.sec-title em{font-style:normal;color:var(--accent,#FFD27A);}
+.sec-title small{display:block;font-family:"Montserrat",sans-serif;font-weight:600;font-size:13px;letter-spacing:.22em;color:#7F93AE;margin-top:10px;text-transform:uppercase;}
+.sec-lede{margin-top:18px;font-size:23px;line-height:1.78;color:#BCCBE0;max-width:960px;}
+.sec-lede b{color:#F6F9FE;font-weight:600;}
+.sec-body{margin-top:36px;}
+.lead{font-size:25px;line-height:1.85;color:#D9E3F2;max-width:1040px;}
+.lead b{color:#FFE2A8;font-weight:600;}
+.muted{color:#8EA1BB;}
+.gold{color:#FFD27A;}
+.cyan{color:#7EE0C6;}
+.blue{color:#4DB8FF;}
+.violet{color:#D9C2FF;}
+.pink{color:#FFB8D8;}
+.mt18{margin-top:18px;}.mt24{margin-top:24px;}.mt32{margin-top:32px;}.mt40{margin-top:40px;}.mt48{margin-top:48px;}
+.center{text-align:center;}
+
+.grid{display:grid;gap:22px;}
+.g2{grid-template-columns:repeat(2,1fr);}
+.g3{grid-template-columns:repeat(3,1fr);}
+.g4{grid-template-columns:repeat(4,1fr);}
+.g5{grid-template-columns:repeat(5,1fr);}
+.g-6040{grid-template-columns:600px 1fr;}
+.g-4060{grid-template-columns:1fr 600px;}
+.g-7030{grid-template-columns:760px 1fr;}
+.g-3070{grid-template-columns:1fr 760px;}
+
+.panel{position:relative;background:linear-gradient(155deg,rgba(21,33,57,.86),rgba(10,17,31,.92));border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:36px 38px;box-shadow:0 24px 60px rgba(0,0,0,.22);}
+.panel.plain{background:rgba(11,18,32,.66);box-shadow:none;}
+.panel.tight{padding:26px 30px;}
+.panel.center{text-align:center;}
+.panel.hairline{border-color:rgba(255,210,122,.24);}
+.panel-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:28px;line-height:1.4;color:#F8FBFF;margin-bottom:14px;}
+.panel-title small{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:12px;letter-spacing:.2em;color:var(--accent,#FFD27A);display:block;margin-bottom:8px;text-transform:uppercase;}
+.panel-text{font-size:18px;line-height:1.78;color:#BCCBE0;}
+.panel-text b{color:#F4F8FD;font-weight:600;}
+.panel-tag{position:absolute;top:24px;right:26px;font-family:"Montserrat",sans-serif;font-weight:700;font-size:13px;letter-spacing:.1em;color:var(--accent,#FFD27A);opacity:.9;}
+
+.chip{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.045);font-size:16px;line-height:1.4;color:#CFDBEB;white-space:nowrap;}
+.chip b{color:#fff;font-weight:600;}
+.chips{display:flex;flex-wrap:wrap;gap:10px;}
+
+.bullets{list-style:none;display:flex;flex-direction:column;gap:14px;}
+.bullets li{position:relative;padding-left:24px;font-size:19px;line-height:1.76;color:#C6D4E7;}
+.bullets li::before{content:"";position:absolute;left:2px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--accent,#FFD27A);box-shadow:0 0 12px var(--accent,#FFD27A);}
+.bullets li b{color:#F6F9FE;font-weight:600;}
+.bullets.sm li{font-size:17px;line-height:1.7;gap:10px;}
+
+/* ===== 数据台账 ===== */
+.tbl{border:1px solid rgba(255,255,255,.10);border-radius:20px;overflow:hidden;background:rgba(9,15,28,.80);}
+.tbl table{width:100%;border-collapse:collapse;}
+.tbl th{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:13px;letter-spacing:.14em;color:#9DB1CA;text-align:left;padding:17px 24px;background:rgba(255,255,255,.045);border-bottom:1px solid rgba(255,255,255,.08);}
+.tbl td{padding:19px 24px;font-size:18px;line-height:1.68;color:#C6D4E7;border-top:1px solid rgba(255,255,255,.065);vertical-align:top;}
+.tbl tr:first-child td{border-top:none;}
+.tbl td.k{color:#F6F9FE;font-weight:500;}
+.tbl td.accent{color:#FFD27A;font-weight:500;}
+.tbl td code,.code-inline{font-family:"Fragment Mono",monospace;font-size:15.5px;color:#9FE3D1;background:rgba(126,224,198,.09);border:1px solid rgba(126,224,198,.16);padding:2px 8px;border-radius:6px;white-space:nowrap;}
+.tbl.compact td{padding:15px 22px;font-size:17px;line-height:1.62;}
+.tbl.compact th{padding:14px 22px;}
+
+/* ===== 统计 ===== */
+.stat{display:flex;flex-direction:column;gap:6px;}
+.stat-num{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:58px;line-height:1.08;background:linear-gradient(120deg,#FFF3D1 0%,#FFD27A 48%,#DDA049 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.stat-num .u{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:22px;font-weight:600;letter-spacing:.02em;margin-left:4px;}
+.stat-label{font-size:16px;line-height:1.55;color:#9CB0C9;}
+.stat-line{width:44px;height:2px;background:linear-gradient(90deg,var(--accent,#FFD27A),transparent);margin-bottom:6px;}
+
+/* ===== 引用 ===== */
+.callout{position:relative;padding:24px 32px 24px 34px;border-left:3px solid var(--accent,#FFD27A);background:linear-gradient(90deg,rgba(255,210,122,.10),rgba(255,210,122,.02) 55%,rgba(255,210,122,0));border-radius:0 18px 18px 0;font-size:20px;line-height:1.78;color:#E7EEF9;}
+.callout b{color:#FFE2A8;font-weight:600;}
+.callout .callout-k{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--accent,#FFD27A);display:block;margin-bottom:6px;text-transform:uppercase;}
+
+/* ===== 步骤 ===== */
+.steps{display:grid;gap:20px;}
+.step{display:grid;grid-template-columns:78px 1fr;gap:20px;align-items:start;}
+.step-num{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:54px;line-height:1;color:var(--accent,#FFD27A);}
+.step h4{font-size:22px;line-height:1.5;font-weight:700;color:#F6F9FE;margin-bottom:6px;}
+.step p{font-size:18px;line-height:1.76;color:#BCCBE0;}
+.step p b{color:#F2F7FD;}
+
+/* ===== 代码 ===== */
+.codebox{background:#050912;border:1px solid rgba(255,255,255,.10);border-radius:18px;padding:24px 28px;font-family:"Fragment Mono",monospace;font-size:16px;line-height:1.85;color:#CFE6F8;overflow:hidden;}
+.codebox .c{color:#6F84A0;}
+.codebox .k{color:#FFD27A;}
+.codebox .v{color:#9FE3D1;}
+.codebox .s{color:#D9C2FF;}
+
+/* ===== 能力卡 ===== */
+.tile{position:relative;background:linear-gradient(160deg,rgba(22,35,60,.9),rgba(10,17,31,.94));border:1px solid rgba(255,255,255,.09);border-radius:22px;padding:26px 24px 24px;}
+.tile .ico{width:44px;height:44px;color:var(--accent,#FFD27A);margin-bottom:16px;}
+.tile h4{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:24px;line-height:1.4;color:#F8FBFF;}
+.tile p{margin-top:8px;font-size:16px;line-height:1.65;color:#9FB3CC;}
+.tile .en{position:absolute;top:26px;right:22px;font-family:"Montserrat",sans-serif;font-weight:700;font-size:11px;letter-spacing:.14em;color:#6F84A0;}
+
+/* ===== 双人格 ===== */
+.persona{display:flex;gap:24px;align-items:center;background:linear-gradient(150deg,rgba(23,36,62,.88),rgba(10,17,31,.92));border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:26px 28px;}
+.persona-avatar{width:112px;height:112px;border-radius:50%;overflow:hidden;flex:none;border:2px solid var(--accent,#FFD27A);box-shadow:0 0 0 6px rgba(255,255,255,.04);}
+.persona-avatar img{width:100%;height:100%;object-fit:cover;object-position:50% 16%;transform:scale(1.72);}
+.persona h3{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:32px;line-height:1.3;color:#F8FBFF;}
+.persona .tagline{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;color:var(--accent,#FFD27A);margin-top:2px;}
+.persona p{font-size:17px;line-height:1.72;color:#BCCBE0;margin-top:8px;}
+
+/* ===== 图标条 ===== */
+.iconrow{display:flex;align-items:flex-start;gap:16px;}
+.iconrow .ico-dot{width:42px;height:42px;flex:none;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;color:var(--accent,#FFD27A);}
+.iconrow h4{font-size:20px;font-weight:700;color:#F6F9FE;line-height:1.45;}
+.iconrow p{font-size:17px;line-height:1.7;color:#B6C6DC;margin-top:4px;}
+
+/* ===== 页脚 ===== */
+.footer{margin-top:132px;border-top:1px solid rgba(255,255,255,.09);background:linear-gradient(180deg,rgba(9,15,28,.3),rgba(6,10,19,.92));position:relative;}
+.footer-inner{width:1120px;margin:0 auto;padding:48px 0 44px;display:flex;justify-content:space-between;align-items:flex-start;gap:40px;}
+.footer-brand{display:flex;gap:16px;align-items:center;}
+.footer-name{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:24px;color:#F6F9FE;}
+.footer-sub{font-family:"Montserrat",sans-serif;font-size:12px;letter-spacing:.2em;color:#FFD27A;margin-top:4px;}
+.footer-meta{text-align:right;font-size:15px;line-height:1.8;color:#8295AF;}
+.footer-meta b{color:#C9D7E9;font-weight:500;}
+.footer-next{margin-top:14px;font-size:16px;color:#9DB1CA;}
+.footer-next b{color:#FFD27A;font-weight:600;}
+
+/* ===== 其它 ===== */
+.tag{display:inline-block;font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--accent,#FFD27A);text-transform:uppercase;}
+.rule{height:1px;background:linear-gradient(90deg,rgba(255,255,255,.16),rgba(255,255,255,0));margin:26px 0;}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:10px 18px;font-size:17px;line-height:1.7;}
+.kv dt{color:#8FA2BC;}
+.kv dd{color:#D3DFEF;}
+.imgframe{border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,.12);position:relative;background:#0B1322;box-shadow:0 30px 70px rgba(0,0,0,.35);}
+.imgframe img{width:100%;height:auto;display:block;}
+.imgcap{margin-top:14px;font-size:15px;line-height:1.6;color:#8599B3;display:flex;align-items:center;gap:10px;}
+.imgcap::before{content:"";width:18px;height:1px;background:#FFD27A;display:inline-block;}
+.divider-orn{display:flex;align-items:center;gap:16px;margin:0 auto;width:1120px;}
+.divider-orn i{flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.14));}
+.divider-orn i:last-child{background:linear-gradient(90deg,rgba(255,255,255,.14),transparent);}
+.divider-orn span{width:8px;transform:rotate(45deg);height:8px;background:#FFD27A;box-shadow:0 0 14px rgba(255,210,122,.7);}
+
+.treebox{background:#050912;border:1px solid rgba(255,255,255,.10);border-radius:20px;padding:26px 28px 24px;}
+.treebox .root{font-family:"Fragment Mono",monospace;font-size:18px;color:#FFD27A;letter-spacing:.02em;padding-bottom:10px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:8px;}
+.tree-row{display:grid;grid-template-columns:204px 1fr;gap:14px;font-family:"Fragment Mono","Source Han Sans SC VF",sans-serif;font-size:15.5px;line-height:1.95;color:#9DB5CF;}
+.tree-row .d{color:#9FE3D1;white-space:nowrap;}
+.tree-row .d i{font-style:normal;color:#58708D;}
+.tree-row .t{font-family:"Source Han Sans SC VF",sans-serif;font-size:15.5px;color:#94A8C2;}
+.priv-list{display:grid;gap:0;border-top:1px solid rgba(255,255,255,.1);}
+.priv-row{display:grid;grid-template-columns:250px 1fr;gap:26px;padding:22px 4px;border-bottom:1px solid rgba(255,255,255,.09);align-items:start;}
+.priv-row h4{font-family:"Source Han Serif CN",serif;font-size:27px;font-weight:600;color:#F8FBFF;line-height:1.4;display:flex;gap:14px;align-items:baseline;}
+.priv-row h4 i{font-style:normal;font-family:"Montserrat",sans-serif;font-size:13px;font-weight:700;letter-spacing:.08em;color:#FFD27A;}
+.priv-row p{font-size:18px;line-height:1.78;color:#B9C8DE;}
+.priv-row p b{color:#F2F7FD;font-weight:600;}
+.memflow{display:grid;grid-template-columns:1fr 32px 1fr 32px 1fr 32px 1fr;align-items:center;}
+.mf{border:1px solid rgba(255,255,255,.10);background:rgba(11,18,32,.74);border-radius:14px;padding:14px 16px;text-align:center;}
+.mf .mn{font-family:"Montserrat",sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;color:#FFD27A;}
+.mf .mt{font-size:17px;font-weight:600;color:#F4F8FD;margin-top:4px;line-height:1.45;}
+.mfa{text-align:center;color:#6F84A0;font-size:16px;}
+.handle-code{display:grid;grid-template-columns:270px 1fr;gap:16px;align-items:center;padding:16px 22px;border-bottom:1px solid rgba(255,255,255,.07);}
+.handle-code:last-child{border-bottom:none;}
+.handle-code .hc{font-family:"Fragment Mono",monospace;font-size:19px;color:#9FE3D1;}
+.handle-code .hd{font-size:18px;color:#C6D4E7;}
+.benefit{display:flex;gap:16px;align-items:flex-start;}
+.benefit .bn{font-family:"Source Han Serif CN",serif;font-size:34px;line-height:1;color:#FFD27A;width:34px;flex:none;}
+.benefit p{font-size:18px;line-height:1.76;color:#C6D4E7;}
+.benefit p b{color:#F6F9FE;}
+</style>
+</head>
+<body style="width:1280px;height:5120px;--accent:#FFD27A;">
+
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="bm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1420"/><stop offset="0.55" stop-color="#172238"/><stop offset="1" stop-color="#24324d"/>
+    </linearGradient>
+    <linearGradient id="bm-moon" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#fff0c2"/><stop offset="0.45" stop-color="#ffd27a"/><stop offset="1" stop-color="#d99a3e"/>
+    </linearGradient>
+    <linearGradient id="bm-orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4db8ff"/><stop offset="0.5" stop-color="#7ee0c6"/><stop offset="1" stop-color="#d9c2ff"/>
+    </linearGradient>
+    <radialGradient id="bm-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7ee0c6" stop-opacity="0.22"/><stop offset="1" stop-color="#7ee0c6" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="bm-crescent">
+      <rect width="256" height="256" fill="#000"/>
+      <circle cx="116" cy="126" r="50" fill="#fff"/>
+      <circle cx="140" cy="112" r="46" fill="#000"/>
+    </mask>
+    <symbol id="brand-mark" viewBox="0 0 256 256">
+      <rect x="6" y="6" width="244" height="244" rx="62" fill="url(#bm-bg)"/>
+      <rect x="6.75" y="6.75" width="242.5" height="242.5" rx="61.25" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+      <circle cx="128" cy="130" r="92" fill="url(#bm-glow)"/>
+      <g transform="rotate(-24 128 128)">
+        <ellipse cx="128" cy="128" rx="92" ry="47" fill="none" stroke="url(#bm-orbit)" stroke-width="4" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="36" cy="128" r="4.5" fill="#7ee0c6"/>
+        <circle cx="220" cy="128" r="4.5" fill="#4db8ff"/>
+      </g>
+      <circle cx="116" cy="126" r="50" fill="url(#bm-moon)" mask="url(#bm-crescent)"/>
+      <path d="M172 62 L180 82 L200 90 L180 98 L172 118 L164 98 L144 90 L164 82 Z" fill="#ffd27a"/>
+      <path d="M190 154 L194 164 L204 168 L194 172 L190 182 L186 172 L176 168 L186 164 Z" fill="#ffb8d8" opacity="0.95"/>
+      <circle cx="78" cy="178" r="3" fill="#d9c2ff" opacity="0.9"/>
+      <circle cx="206" cy="120" r="2.2" fill="#fff" opacity="0.8"/>
+    </symbol>
+    <symbol id="mark-orb" viewBox="0 0 120 44">
+      <path d="M6 26 C26 4, 62 4, 98 18" fill="none" stroke="url(#bm-orbit)" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+      <circle cx="6" cy="26" r="2.6" fill="#7ee0c6"/><circle cx="98" cy="18" r="2.6" fill="#4db8ff"/>
+      <path d="M60 12 l3.2 8.6 8.8 3.2 -8.8 3.2 -3.2 8.6 -3.2 -8.6 -8.8 -3.2 8.8 -3.2z" fill="#ffd27a" opacity=".9"/>
+    </symbol>
+  </defs>
+</svg>
+<main data-canvas-root style="width:1280px;height:5120px;--accent:#FFD27A;">
+
+
+  <header class="mast">
+    <div class="mast-brand">
+      <svg width="36" height="36" viewBox="0 0 256 256" aria-label="星月智能标志"><use href="#brand-mark"></use></svg>
+      <span class="mast-name">星月智能</span>
+      <span class="mast-slash"></span>
+      <span class="mast-sub">用户文档</span>
+    </div>
+    <nav class="mast-nav" aria-label="文档页码"><span class=" home">自述</span><span class=" ">01</span><span class=" ">02</span><span class=" ">03</span><span class=" ">04</span><span class="on ">05</span><span class=" ">06</span><span class=" ">附录</span></nav>
+  </header>
+
+  <section class="hero ">
+    <div class="hero-bg" style="background-image:url('https://aka.doubaocdn.com/s/T0PaojQYY9');background-position:center 26%;"></div>
+    <div class="hero-veil"></div>
+    <div class="hero-no ">05</div>
+    <div class="hero-inner">
+      <div class="kicker">CHAPTER 05 · DATA & PRIVACY</div>
+      <h1 class="hero-title">数据与<span class="gold">隐私</span></h1>
+      <div class="hero-summary">所有数据都在 local_data 里：拷走它换机器，删掉它就什么都没了。</div>
+      <div class="hero-meta"><span class="chip">local_data 唯一数据根</span><span class="chip">无云端账号</span><span class="chip">句柄体系</span></div>
+    </div>
+  </section>
+
+<!-- ===== 01 数据存在哪 ===== -->
+<section class="sec sec-first wrap">
+  <div class="sec-head">
+    <div class="sec-idx">01</div>
+    <h2 class="sec-title">数据存在哪<small>One Folder To Rule Them All</small></h2>
+  </div>
+  <p class="lead mt24">所有可变数据集中在<b>一个目录</b>：<span class="code-inline">local_data/</span>。</p>
+  <div class="grid mt32" style="grid-template-columns:1fr 420px;gap:28px;align-items:start;">
+    <div class="treebox">
+      <div class="root">local_data/</div>
+      <div class="tree-row"><div class="d"><i>├──</i> config/</div><div class="t">配置与提示词</div></div><div class="tree-row"><div class="d"><i>├──</i> models/</div><div class="t">模型权重</div></div><div class="tree-row"><div class="d"><i>├──</i> engine/</div><div class="t">运行库与工具（DLL、CUDA、ffmpeg、7zip）</div></div><div class="tree-row"><div class="d"><i>├──</i> database/</div><div class="t">会话、记忆索引、句柄库、统计、KV 快照</div></div><div class="tree-row"><div class="d"><i>├──</i> documents/</div><div class="t">文本文档内容（句柄 @D）</div></div><div class="tree-row"><div class="d"><i>├──</i> multimedia/</div><div class="t">图片、音视频、动图、作品</div></div><div class="tree-row"><div class="d"><i>├──</i> unknown/</div><div class="t">读不了的二进制（压缩包、exe 等）</div></div><div class="tree-row"><div class="d"><i>├──</i> cache/</div><div class="t">缩略图、抽帧、视觉缓存、TTS 参考</div></div><div class="tree-row"><div class="d"><i>├──</i> logs/</div><div class="t">运行日志与崩溃记录</div></div><div class="tree-row"><div class="d"><i>├──</i> package/</div><div class="t">扩展包</div></div><div class="tree-row"><div class="d"><i>└──</i> references/</div><div class="t">这套文档</div></div>
+    </div>
+    <div class="grid" style="gap:14px;">
+      <div class="panel tight">
+        <div class="panel-title" style="font-size:24px;margin-bottom:6px;"><small>MOVE</small>换机器</div>
+        <p class="panel-text" style="font-size:17px;">把整个 <b>local_data</b> 拷过去即可，配置、记忆、作品、句柄全都跟着走。</p>
+      </div>
+      <div class="panel tight">
+        <div class="panel-title" style="font-size:24px;margin-bottom:6px;"><small>BACKUP</small>备份</div>
+        <p class="panel-text" style="font-size:17px;">备份 <b>local_data</b> 就是全量备份；只想留聊天和记忆的话，<b>database/ + documents/ + multimedia/</b> 是关键。</p>
+      </div>
+      <div class="panel tight">
+        <div class="panel-title" style="font-size:24px;margin-bottom:6px;"><small>UNINSTALL</small>卸载</div>
+        <p class="panel-text" style="font-size:17px;">删除程序目录，数据一起删除，<b>没有藏在系统别处的残留</b>。</p>
+      </div>
+    </div>
+  </div>
+  <div class="callout mt24" style="--accent:#FFD27A;">
+    <span class="callout-k">Careful</span>
+    <span class="code-inline">cache/</span> 和 <span class="code-inline">logs/</span> 可以随时清空：前者会自己重建，后者只影响排查历史。<span class="code-inline">documents/</span> 与 <span class="code-inline">multimedia/</span> 里的东西由句柄管着，<b>手删会让对应句柄失效</b>。
+  </div>
+</section>
+
+<!-- ===== 02 隐私 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">02</div>
+    <h2 class="sec-title">隐私<small>Privacy By Default</small></h2>
+  </div>
+  <div class="priv-list mt32">
+    <div class="priv-row"><h4><i>01</i>全部本地</h4><p>对话、图片、记忆、生成物都存在你的硬盘里，<b>没有云端账号</b>，也没有“同步”这一步。</p></div>
+    <div class="priv-row"><h4><i>02</i>不主动上传</h4><p>除了你主动使用的联网功能，数据不会离开这台电脑。</p></div>
+    <div class="priv-row"><h4><i>03</i>联网功能透明</h4><p>搜索会访问网页，B 站视频功能会访问 B 站，QQ 桥接需要 QQ 账号，远程访问要经中转——这些<b>只在你主动触发（或明确开启）时发生</b>。</p></div>
+    <div class="priv-row"><h4><i>04</i>凭据只在本机</h4><p>QQ 等账号的登录信息存在本机配置或浏览器会话里，<b>不写进记忆、不进上下文、不会被摘要带走</b>。</p></div>
+    <div class="priv-row"><h4><i>05</i>对外内容有边界</h4><p>外部 UGC 的摘要保留来源，<b>不把别人的话伪装成她自己的结论</b>。</p></div>
+  </div>
+</section>
+
+<!-- ===== 03 记忆机制 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">03</div>
+    <h2 class="sec-title">记忆机制（通俗版）<small>How She Remembers</small></h2>
+  </div>
+  <div class="grid g3 mt32">
+    <div class="panel">
+      <div class="panel-title" style="font-size:26px;"><small>SHORT TERM</small>短期记忆</div>
+      <p class="panel-text" style="font-size:17px;">当前对话的上下文，约两三万字（取决于所用模型）。超出后，最早的对话会被<b>压缩归档</b>，而不是硬截断。</p>
+    </div>
+    <div class="panel">
+      <div class="panel-title" style="font-size:26px;"><small>LONG TERM</small>长期记忆</div>
+      <p class="panel-text" style="font-size:17px;">存在数据库里，按<b>关键词和语义检索</b>。系统会自动给对话打标签、整理、合并、压缩，低价值的直接丢弃；每天还会写一篇日记。</p>
+    </div>
+    <div class="panel">
+      <div class="panel-title" style="font-size:26px;"><small>KV SNAPSHOT</small>KV 快照</div>
+      <p class="panel-text" style="font-size:17px;">保存“聊到一半的现场”，下次接着聊时不用重新计算——就像读书时夹的<b>书签</b>。存在 <span class="code-inline">local_data/database/kv</span>，重启后还在。</p>
+    </div>
+  </div>
+  <div class="memflow mt24">
+    <div class="mf"><div class="mn">TALK</div><div class="mt">对话与事件</div></div>
+    <div class="mfa">→</div>
+    <div class="mf"><div class="mn">ORGANIZE</div><div class="mt">打标签 · 整理 · 压缩</div></div>
+    <div class="mfa">→</div>
+    <div class="mf"><div class="mn">STORE</div><div class="mt">长期记忆库 · 日记</div></div>
+    <div class="mfa">→</div>
+    <div class="mf"><div class="mn">RECALL</div><div class="mt">需要细节时再查</div></div>
+  </div>
+  <div class="callout mt24" style="--accent:#FFD27A;">
+    她不会把整本记忆塞进每轮对话，而是先知道“<b>和你聊过多少条、上次说到什么时候</b>”，需要细节时再去查。
+  </div>
+</section>
+
+<!-- ===== 04 句柄是什么 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">04</div>
+    <h2 class="sec-title">句柄是什么（通俗版）<small>The Handle System</small></h2>
+  </div>
+  <p class="lead mt24">文件、图片、音频、视频、网页都有<b>一个编号</b>：</p>
+  <div class="panel plain mt24" style="padding:10px 14px;">
+    <div class="handle-code"><div class="hc">@D.003</div><div class="hd">第 3 个文本文档</div></div>
+    <div class="handle-code"><div class="hc">@I.007</div><div class="hd">第 7 张图片</div></div>
+    <div class="handle-code"><div class="hc">@V.002|L15000-45000</div><div class="hd">第 2 个视频的 15~45 秒</div></div>
+    <div class="handle-code"><div class="hc">@D.003|§4</div><div class="hd">第 3 个文档的第 4 章</div></div>
+  </div>
+  <div class="grid g2 mt32" style="gap:30px;align-items:start;">
+    <div>
+      <div class="tag" style="color:#FFD27A;">好处有四个</div>
+      <div class="grid mt18" style="gap:18px;">
+        <div class="benefit"><div class="bn">1</div><p>模型只看到编号，不把整篇内容塞进对话，<b>上下文留给真正在聊的事</b>；</p></div>
+        <div class="benefit"><div class="bn">2</div><p>需要时按编号取回，还能<b>只取一章、一节，甚至视频里的某一段</b>；</p></div>
+        <div class="benefit"><div class="bn">3</div><p>文件改名、移动、换目录<b>都不影响编号</b>；</p></div>
+        <div class="benefit"><div class="bn">4</div><p>同一个内容只存一份——<b>同一张图传十次，仍然只有一个句柄</b>。</p></div>
+      </div>
+    </div>
+    <div class="panel hairline">
+      <div class="panel-title" style="font-size:26px;"><small>TRADE-OFF</small>代价是什么？</div>
+      <p class="panel-text">句柄指向的是<b>“这份内容”</b>，不是“这个文件名”。想让同一份内容有两个名字，得让它真的变成两份不同的内容。</p>
+      <div class="chips mt24">
+        <span class="chip">@D · 文档</span><span class="chip">@I · 图片</span><span class="chip">@V · 视频</span><span class="chip">@A · 音频</span><span class="chip">@G · 动图</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 05 自动清理 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">05</div>
+    <h2 class="sec-title">会自动清理的东西<small>What Gets Reclaimed</small></h2>
+  </div>
+  <ul class="bullets mt32">
+    <li>引擎产出的临时物（截图、抽帧、预览、中间转码）会被<b>优先回收</b>；</li>
+    <li>生成的作品与图片可以回收，回收后<b>句柄降级成一句描述</b>；</li>
+    <li><b>你主动上传或指定的文件永久保留</b>，不会被自动清理；</li>
+    <li>回收每 <b>12 小时</b>结算一次，不依赖重启。删除是物理删除，不进回收站。</li>
+  </ul>
+  <div class="callout mt32" style="--accent:#FFD27A;">
+    <span class="callout-k">Clean Slate</span>
+    想彻底不留痕：删掉 <span class="code-inline">local_data</span> 即可；只想清对话、留作品：删 <span class="code-inline">database/</span> 里的会话库，作品仍在 <span class="code-inline">multimedia/</span>。
+  </div>
+</section>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <svg width="54" height="54" viewBox="0 0 256 256" aria-label="星月智能标志"><use href="#brand-mark"></use></svg>
+        <div>
+          <div class="footer-name">星月智能 · Lunar Astral Agents</div>
+          <div class="footer-sub">ASTRAL FIELD GUIDE · USER DOCS</div>
+          <div class="footer-next">下一站 <b>06 · 故障排查与限制</b></div>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <div><b>05 · 数据与隐私</b> / 08 · 视觉版</div>
+        <div>本页为《星月智能 · 用户文档》视觉版</div>
+        <div>数据与记忆，始终留在你的 <span class="mono" style="color:#9FE3D1">local_data</span></div>
+      </div>
+    </div>
+    <div data-canvas-bottom-safe-area="36" style="height:36px;"></div>
+  </footer>
+
+</main>
+</body>
+</html>

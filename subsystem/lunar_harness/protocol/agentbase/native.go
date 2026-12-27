@@ -159,7 +159,7 @@ func NativePriorInvokeEnabled() bool {
 	return nativePriorFn != nil
 }
 
-// PriorInvoke 进程内先验路由工具调用（PR08v2 唯一统一协议入口）。
+// PriorInvoke 进程内先验路由工具调用（PR09 唯一统一协议入口）。
 func PriorInvoke(ctx context.Context, reqJSON string) (string, error) {
 	nativeMu.RLock()
 	fn := nativePriorFn

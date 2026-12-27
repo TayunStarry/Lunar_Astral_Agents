@@ -2337,6 +2337,7 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   get_string(req, "lora_id", generate.lora_id);
   generate.engram = get_bool(req, "engram", false);
   generate.return_token_hidden = get_bool(req, "return_token_hidden", false);
+  const bool apply_reverse_aligner = get_bool(req, "apply_reverse_aligner", false);
   generate.cache_priority = get_int(req, "cache_priority", 0);
   // 热点名单里的智能体即使请求没带优先级，也保留跨调用快照。
   if (generate.cache_priority < 1 && !generate.cache_key.empty()) {
@@ -2390,10 +2391,10 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   } audio_chat_log;
   audio_chat_log.audio_parts = audio_part_count;
 
-  // PR08v2 机制隔离：n-gram 先验仅允许文本摘要生成与路由匹配；
-  // 任何携带图片/音频的多模态请求一律拒绝，避免声学转写被 n-gram 干扰。
+  // 机制隔离：Engram 先验仅允许纯文本请求；任何携带图片/音频的多模态请求
+  // 一律拒绝，避免声学转写与视觉输入被先验表干扰。
   if (!media_parts.empty() && generate.engram) {
-    set_error("ht_chat: n-gram 先验机制仅用于文本摘要与路由匹配，不得用于多模态输入");
+    set_error("ht_chat: Engram 先验机制仅用于纯文本请求，不得用于多模态输入");
     return HT_ERR_ARG;
   }
   if (media_parts.empty()) {
@@ -2643,11 +2644,10 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     }
   }
 
-  // PR08v2 reverse：外部嵌入向量 -> adapter.reverse 投影为 soft token 前缀。
+  // Lunar-UniTool PR09 reverse：外部已对齐嵌入向量 -> adapter.reverse 投影为 soft token 前缀。
   // 前缀以 MediaEmbedding 覆盖 prompt 起始占位 token 的输入嵌入，与训练侧
-  // [soft tokens][prompt tokens] 的拼接顺序完全一致；n-gram 在本路径强制关闭。
+  // [soft tokens][prompt tokens] 的拼接顺序完全一致；PR09 单文件不含 Engram。
   bool reverse_used = false;
-  bool reverse_engram_blocked = false;
   int reverse_soft_tokens = 0;
   std::string reverse_modality = "text";
   {
@@ -2661,8 +2661,8 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
       if (get_string(req, "reverse_modality", modality) && !modality.empty()) {
         reverse_modality = modality;
       }
-      if (reverse_modality != "text" && reverse_modality != "image") {
-        set_error("ht_chat: reverse_modality 只能是 text 或 image，实际: %s",
+      if (reverse_modality != "text") {
+        set_error("ht_chat: PR09 reverse 外部向量必须已对齐到文本语义空间，reverse_modality 仅支持 text，实际: %s",
                   reverse_modality.c_str());
         return HT_ERR_ARG;
       }
@@ -2688,7 +2688,7 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
       std::memcpy(vectors.data(), raw.data(), expect_bytes);
       std::vector<float> soft;
       const selenode::channel::Status rst = h->model->encode_reverse_prefix(
-          vectors, n_vectors, reverse_modality == "image", &soft);
+          vectors, n_vectors, &soft);
       if (!rst.ok()) {
         set_error("ht_chat: reverse 前缀投影失败: %s", rst.message.c_str());
         return to_rc(rst.code);
@@ -2716,10 +2716,9 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
         h ^= soft_bytes[bi];
         h *= 1099511628211ull;
       }
-      prefix.content_hash = h ^ (static_cast<uint64_t>(reverse_modality == "image") << 63);
+      prefix.content_hash = h;
       prefix.values = std::move(soft);
       generate.media.insert(generate.media.begin(), std::move(prefix));
-      reverse_engram_blocked = generate.engram;
       generate.engram = false;
       reverse_used = true;
     }
@@ -2799,6 +2798,28 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
       set_error("ht_chat: token_hidden 与生成 token 数/宽度不一致");
       return HT_ERR_INTERNAL;
     }
+    if (apply_reverse_aligner) {
+      const int hidden_w = result.token_hidden_width;
+      if (hidden_w <= 0 || hidden_w != h->model->reverse_dim()) {
+        set_error("ht_chat: apply_reverse_aligner 维度与 adapter.reverse 不匹配 (%d vs %d)",
+                  hidden_w, h->model->reverse_dim());
+        return HT_ERR_ARG;
+      }
+      const size_t rows = result.token_hidden.size() / static_cast<size_t>(hidden_w);
+      std::vector<float> raw_row(static_cast<size_t>(hidden_w));
+      std::vector<float> aligned;
+      for (size_t r = 0; r < rows; ++r) {
+        std::memcpy(raw_row.data(), result.token_hidden.data() + r * static_cast<size_t>(hidden_w),
+                    static_cast<size_t>(hidden_w) * sizeof(float));
+        const selenode::channel::Status ast = h->model->align_image_embedding(raw_row, &aligned);
+        if (!ast.ok()) {
+          set_error("ht_chat: apply_reverse_aligner 失败: %s", ast.message.c_str());
+          return HT_ERR_INTERNAL;
+        }
+        std::memcpy(result.token_hidden.data() + r * static_cast<size_t>(hidden_w), aligned.data(),
+                    static_cast<size_t>(hidden_w) * sizeof(float));
+      }
+    }
     out["token_hidden_width"] = result.token_hidden_width;
     std::vector<uint8_t> bytes(result.token_hidden.size() * sizeof(float));
     std::memcpy(bytes.data(), result.token_hidden.data(), bytes.size());
@@ -2813,7 +2834,6 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     out["reverse_used"] = true;
     out["reverse_soft_tokens"] = reverse_soft_tokens;
     out["reverse_modality"] = reverse_modality;
-    out["reverse_ngram_blocked"] = reverse_engram_blocked;
   }
   if (generate.engram) {
     out["engram_hits"] = result.engram_hits;

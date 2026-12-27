@@ -47,9 +47,14 @@ func (d *Store) embedText(ctx context.Context, text string) ([]float32, error) {
 // queryInstruction Qwen3-Embedding 检索指令。
 const queryInstruction = "Given a web search query, retrieve relevant passages that answer the query"
 
-// embedQuery 嵌入查询文本（query 语义：带检索指令前缀）。
+// embedQuery 嵌入查询文本（query 语义：带检索指令前缀，用于长文本记忆检索）。
 func (d *Store) embedQuery(ctx context.Context, text string) ([]float32, error) {
 	return d.embedText(ctx, "Instruct: "+queryInstruction+"\nQuery:"+text)
+}
+
+// embedQueryPlain 嵌入表情包/图片记忆的查询文本（裸文本，经图片对齐器投影后与图片向量比对）。
+func (d *Store) embedQueryPlain(ctx context.Context, text string) ([]float32, error) {
+	return d.embedText(ctx, text)
 }
 
 // EmbedDocuments 嵌入一组文档文本（document 语义）。

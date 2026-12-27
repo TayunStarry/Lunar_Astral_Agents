@@ -1,103 +1,23 @@
-﻿# 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
-
+# 月枢统一推理架构（Selenode Unified Inference Runtime）模型清单。
 models:
-# 主推理候选 · Gemma 4 12B（GGML）
-- id: gemma-4-12b
-  kind: vlm
-  slot: gpu_generate
-  backend: cuda
-  model: ./local_data/models/primary_reasoning/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
-  mmproj: ./local_data/models/primary_reasoning/gemma-4-12B-mmproj-BF16.gguf
-  draft: ./local_data/models/primary_reasoning/mtp-gemma-4-12B-it.gguf
-  spec_draft_max: 2
-  ctx: 20480
-  ngl: 99
-  flash_attn: true
-  kv_cache:
-    k: q8_0
-    v: q8_0
-  sampling:
-    temperature: 0.75
-    top_p: 0.95
-    top_k: 64
-    min_p: 0.0
-    repeat_penalty: 1.0
-    presence_penalty: 0.0
-# 主推理候选 · Qwen4 35B-A3B（GGML，split 两片）
+# 标准 Unsloth GGUF 风格的 qwen-4 35B-A3B 模型<使用 strata 引擎的 MoE 加速>
 - id: qwen-4-35b-a3b
   kind: vlm
-  slot: gpu_generate
-  backend: cuda
-  model: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
-  mmproj: ./local_data/models/primary_reasoning/Qwen4-35B-A3B-mmproj-BF16.gguf
-  draft: ""
-  spec_draft_max: 2
+  model: ./local_data/models/text-generation/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf
+  ple: ./local_data/models/text-generation/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf
+  mmproj: ./local_data/models/text-generation/Qwen4-35B-A3B-mmproj-BF16.gguf
+  expert_profile: ./local_data/models/text-generation/Qwen4-35B-A3B-expert-profile.strp
+  spec_window: 12
   ctx: 32768
-  # RTX 4070 12GB + 32K + MTP 实测可运行。同提示词 8 线程实测（ctx 32768、ub 64）：
-  # ngl=20 prefill 1714ms / 生成 79ms per token；ngl=32 prefill 1179ms / 生成 84ms per token。
-  # 预填充少 31%、单 token 多 6%，本系统以长提示词为主，取 32。
-  ngl: 32
   threads: 8
-  no_page_cache: true
-  # 混合放置时禁止把 CPU 权重的大批量算子提升到 GPU，避免反复跨 PCIe 复制权重。
-  # 缺省 -1 即自动：Qwen4Exp 混合放置关闭，全 GPU 开启；1 强制开启，0 强制关闭。
-  op_offload: -1
-  batch:
-    # Qwen4 的 MoE/Hyper-Connection 激活较宽，512 的预填充分块会推高显存峰值。
-    # 先用 64，再按同一提示词的 prefill 耗时与显存占用在 32/64/128 间对照。
-    n_ubatch: 64
-  kv_cache:
-    k: f16
-    v: f16
-# 主推理候选 · 三值混合注意力模型（GGML）
-- id: ternary-bonsai-2.5-27b
-  kind: vlm
-  model: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
-  mmproj: ./local_data/models/primary_reasoning/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
-  ctx: 20480
-  ngl: 99
-  spec_draft_max: 0
-# 轻推理模型（GGML）
-- id: qwen-3-0.6b
-  kind: llm
-  slot: gpu_generate
-  backend: cuda
-  model: ./local_data/models/light_reasoning/Qwen3-0.6B-UD-Q4_K_XL.gguf
-  ctx: 32768
-  ngl: 99
-  flash_attn: true
-# 文本嵌入模型（GGML）
-- id: qwen-embedding-3-0.6b
-  kind: embedding
-  slot: cpu_embed
-  backend: cpu
-  model: ./local_data/models/text_embedding/Qwen3-Embedding-0.6B-Q8_0.gguf
-  ctx: 4096
-  ngl: 0
-  embedding: true
-  pooling: mean
-  normalize: true
-# 音频转写模型（GGML）
-- id: qwen-asr-3-0.6b
-  kind: asr
-  slot: cpu_asr
-  backend: cpu
-  model: ./local_data/models/audio_transcriber/Qwen3-ASR-0.6B-Q8_0.gguf
-  mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
-  ctx: 4096
-  ngl: 0
-# 图像生成模型（GGML）
+# 标准 Qwen-Image GGUF 风格的图像生成模型
 - id: qwen-image-2.1
   kind: image
-  slot: gpu_generate
-  backend: cuda
-  model: ./local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf
-  llm: ./local_data/models/image_generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
-  mmproj: ./local_data/models/image_generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
-  vae: ./local_data/models/image_generation/qwen_image_2.1_vae_bf16.safetensors
-  upscale: ./local_data/models/image_generation/4x-AnimeSharp.pth
-  # Qwen Image 2.1 官方推荐 20 步、CFG 6.0、euler + flux 调度。
-  # 但实测40步+CFG 1.0、euler 调度效果更好。
+  model: ./local_data/models/image-generation/qwen-image-2.1-Q4_K_M.gguf
+  llm: ./local_data/models/image-generation/Qwen3-VL-8B-Instruct-Q4_K_M.gguf
+  mmproj: ./local_data/models/image-generation/mmproj-Qwen3VL-8B-Instruct-F16.gguf
+  vae: ./local_data/models/image-generation/qwen_image_2.1_vae_bf16.safetensors
+  upscale: ./local_data/models/image-generation/4x-AnimeSharp.pth
   steps: 40
   cfg_scale: 1.0
   sampler: euler
@@ -105,40 +25,86 @@ models:
     max_gib: 10
     offload_to_cpu: true
     vae_decode: true
-# 语音合成 · 声音克隆（Qwen）
-- id: qwen-tts-3-0.6b
+  studio:
+    capabilities:
+      strength: false
+      instruction_edit: true
+# 标准 Qwen-Image GGUF 风格的图像生成模型( 无审查变体 )
+- id: qwen-image-2.1-uncensored
+  kind: image
+  model: ./local_data/models/image-generation/qwen-image-2.1-Q4_K_M.gguf
+  llm: ./local_data/models/image-generation/Qwen-Image-2.1-Turbo-Uncensored-AD-Q4_K.gguf
+  mmproj: ./local_data/models/image-generation/mmproj-Qwen-Image-2.1-Turbo-Uncensored-F16.gguf
+  vae: ./local_data/models/image-generation/qwen_image_2.1_vae_bf16.safetensors
+  upscale: ./local_data/models/image-generation/4x-AnimeSharp.pth
+  steps: 40
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+  studio:
+    capabilities:
+      strength: false
+      instruction_edit: true
+# 标准 Z-Image Turbo GGUF 风格的图像生成模型
+- id: z-image-turbo
+  kind: image
+  model: ./local_data/models/image-generation/z_image_turbo-Q4_K.gguf
+  llm: ./local_data/models/image-generation/Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+  vae: ./local_data/models/image-generation/diffusion_pytorch_model.safetensors
+  upscale: ./local_data/models/image-generation/4x-AnimeSharp.pth
+  steps: 8
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+# 标准 Z-Image Turbo GGUF 风格的图像生成模型( 无审查变体 )
+- id: z-image-turbo-abliterated
+  kind: image
+  model: ./local_data/models/image-generation/z-image-turbo-Q4_K_M-UD.gguf
+  llm: ./local_data/models/image-generation/Z-Image-AbliteratedV1.Q4_K_M.gguf
+  vae: ./local_data/models/image-generation/diffusion_pytorch_model.safetensors
+  upscale: ./local_data/models/image-generation/4x-AnimeSharp.pth
+  steps: 8
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+# 标准 QwenTTS GGUF 风格的 Qwen3 0.6B 模型
+- id: qwen-tts-3-base
   kind: tts
-  slot: tts
   engine: qwen
-  backend: cuda
-  model_dir: ./local_data/models/speech_generation
-  model: ./local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf
+  model: ./local_data/models/voice-generation/Qwen3-tts-0.6b-q8_0.gguf
   threads: 8
   # 语言提示（留空按句子自动判定）
   language: zh
   # 音色关键词（克隆引擎忽略）
   instruct: null
-# 语音合成 · 音色设计（Qwen VoiceDesign）
-- id: qwen-tts-3-voicedesign-1.7b
+  studio:
+    name: Qwen TTS 3 Base
+# 标准 QwenTTS GGUF 风格的 Qwen3 1.7B 模型
+- id: qwen-tts-voicedesign-3
   kind: tts
-  slot: tts
   engine: qwen
-  backend: cuda
-  model_dir: ./local_data/models/speech_generation
-  model: ./local_data/models/speech_generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
+  model: ./local_data/models/voice-generation/qwen3-tts-1.7b-voicedesign-q4_k.gguf
   voice_design: true
   threads: 8
   language: zh
   instruct: null
-# 语音合成 · 声音克隆（OmniVoice）
+  studio:
+    name: Qwen TTS VoiceDesign 3
+# 标准 OmniVoice GGUF 风格的 OmniVoice Base 模型
 - id: omnivoice-base
   kind: tts
-  slot: tts
   engine: omnivoice
-  backend: cuda
-  model_dir: ./local_data/models/speech_generation
-  model: ./local_data/models/speech_generation/omnivoice-base-Q8_0.gguf
-  codec: ./local_data/models/speech_generation/omnivoice-tokenizer-F32.gguf
+  model: ./local_data/models/voice-generation/omnivoice-base-Q8_0.gguf
+  codec: ./local_data/models/voice-generation/omnivoice-tokenizer-F32.gguf
   threads: 8
   language: null
   # 音色属性关键词（如「女声，温柔，语速偏慢」）
@@ -149,14 +115,13 @@ models:
   seed: 0
   # 关闭输出后处理（静音裁剪 / 峰值归一 / 边缘淡出）
   disable_postproc: false
-# 音乐生成模型（GGML）
+  studio:
+    name: OmniVoice Base
+# 标准 MiniMax Music 3 GGUF 风格的 MiniMax Music 3 模型
 - id: minimax-music-3
   kind: music
   engine: minimax_music3
-  slot: gpu_generate
-  backend: cuda
-  model_dir: ./local_data/models/minimax_music3
-  model: MiniMax-Music3-language_model-Q5_K_M.gguf
+  model: ./local_data/models/music-generation/MiniMax-Music3-language_model-Q5_K_M.gguf
   depth: MiniMax-Music3-rvq_depth_decoder-Q8_0.gguf
   cond: MiniMax-Music3-condition_encoder-F32.gguf
   dit: MiniMax-Music3-transformer-Q4_K_M.gguf
@@ -172,58 +137,163 @@ models:
   keep_loaded: false
   threads: 8
   language: zh
-# 歌词强制对齐模型（GGML）
+  studio:
+    name: MiniMax Music 3
+# 标准 QwenASR GGUF 风格的 Qwen3 0.6B 模型
 - id: qwen-aligner-3-0.6b
   kind: align
-  slot: cpu_align
-  backend: cpu
-  model: ./local_data/models/forced_aligner/qwen3-forced-aligner-0.6b-q8_0.gguf
-# 人声分离模型（ONNX Runtime）
-- id: vocals-onnx
-  kind: separate
-  slot: cpu_separate
-  backend: cpu
-  model: ./local_data/models/vocal_separator/vocals.fp16.onnx
-  accompaniment: ./local_data/models/vocal_separator/accompaniment.fp16.onnx
-  threads: 4
+  model: ./local_data/models/factor-generation/qwen3-forced-aligner-0.6b-q8_0.gguf
+# 标准 Selenode GGUF 风格的模型
+- id: priori-routing-tool
+  kind: tool
+  model: ./local_data/models/factor-generation/Priori-Routing-2-0.8b-tool.gguf
+# 标准 Unsloth GGUF 风格的 Gemma 4 12B 模型
+- id: gemma-4-12b
+  kind: vlm
+  model: ./local_data/models/text-generation/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf
+  mmproj: ./local_data/models/text-generation/gemma-4-12B-mmproj-BF16.gguf
+  draft: ./local_data/models/text-generation/mtp-gemma-4-12B-it.gguf
+  spec_draft_max: 2
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.75
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 标准 Unsloth GGUF 风格的 Gemma 4 26B-A4B 模型
+- id: gemma-4-26b-a4b
+  kind: vlm
+  model: ./local_data/models/text-generation/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf
+  mmproj: ./local_data/models/text-generation/gemma-4-26B-A4B-mmproj-BF16.gguf
+  draft: ./local_data/models/text-generation/mtp-gemma-4-26B-A4B-it-Q8_0.gguf
+  spec_draft_max: 2
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.75
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 标准 Unsloth GGUF 风格的 Qwen3.5 9B 模型
+- id: qwen-3.5-9b
+  kind: vlm
+  model: ./local_data/models/text-generation/Qwen3.5-9B-UD-Q4_K_XL.gguf
+  mmproj: ./local_data/models/text-generation/Qwen3.5-9B-mmproj-BF16.gguf
+  ctx: 32768
+  ngl: 99
+  threads: 8
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.7
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 标准 Unsloth GGUF 风格的 Gemma 4 E4B 模型
+- id: gemma-4-e4b
+  kind: vlm
+  model: ./local_data/models/text-generation/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf
+  mmproj: ./local_data/models/text-generation/gemma-4-E4B-mmproj-BF16.gguf
+  draft: ./local_data/models/text-generation/mtp-gemma-4-E4B-it.gguf
+  spec_draft_max: 2
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.75
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 标准 Unsloth GGUF 风格的 Gemma 4 E2B 模型
+- id: gemma-4-e2b
+  kind: vlm
+  model: ./local_data/models/text-generation/gemma-4-E2B-it-qat-UD-Q4_K_XL.gguf
+  mmproj: ./local_data/models/text-generation/gemma-4-E2B-mmproj-BF16.gguf
+  draft: ./local_data/models/text-generation/mtp-gemma-4-E2B-it.gguf
+  spec_draft_max: 2
+  ctx: 20480
+  ngl: 99
+  flash_attn: true
+  kv_cache:
+    k: q8_0
+    v: q8_0
+  sampling:
+    temperature: 0.75
+    top_p: 0.95
+    top_k: 64
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 标准 Unsloth GGUF 风格的 Qwen3.6 35B-A3B 模型
+- id: qwen-3.6-35b-a3b
+  kind: vlm
+  model: ./local_data/models/text-generation/Qwen3.6-35B-A3B-Uncensored-Genesis-MTP-APEX-Compact.gguf
+  mmproj: ./local_data/models/text-generation/Qwen3.6-35B-A3B-mmproj-f16.gguf
+  ctx: 32768
+  ngl: 16
+  threads: 8
+  flash_attn: true
+  spec_draft_max: 2
+  spec_sampled: true
+  sampling:
+    temperature: 0.7
+    top_p: 0.95
+    top_k: 20
+    min_p: 0.0
+    repeat_penalty: 1.0
+    presence_penalty: 0.0
+# 基于 Ternary GGUF 风格的 Qwen3.8 27b 模型
+- id: ternary-bonsai-2.5
+  kind: vlm
+  model: ./local_data/models/text-generation/Ternary-Bonsai-2.5-27B-PTQ1_0-mtp.gguf
+  mmproj: ./local_data/models/text-generation/Ternary-Bonsai-2.5-27B-mmproj-Q8_0.gguf
+  ctx: 20480
+  ngl: 99
+  spec_draft_max: 0
+
+# TTS 长文本合成策略（长度按 Unicode 字符计；修改后下一次合成自动生效）
+tts:
+  # 达到该字符数时触发切片，触发后作为期望段长；实际段长不超过 max_chunk_runes
+  split_threshold_runes: 200
+  # 单个合成片段的安全字符上限，无可用标点时按此长度硬切
+  max_chunk_runes: 200
+  # 等待单个片段合成结果的超时秒数
+  chunk_timeout_seconds: 180
 
 mapping:
-  # 主要推理模型
-  primary_reasoning:
-    model: gemma-4-12b
-    # 按智能体保存的完整上下文快照（跨智能体、跨模型切换复用）
-    kv_prefix_cache_mb: 4096
-    kv_cache_hot_agents_top_k: 5
-    kv_cache_hot_agents:
-    - dialogue_bridging
-    - memory_tagger
-    - memory_organizer
-    - diary_writer
-    - mutual_forum
-    - document_reader
-    idle_unload_seconds: 900
-  # 轻量推理模型
-  light_reasoning:
-    model: qwen-3-0.6b
-    kv_prefix_cache_mb: 512
-    idle_unload_seconds: 60
-  # 文本嵌入模型
-  text_embedding: qwen-embedding-3-0.6b
-  # 音频转写模型
-  audio_transcriber: qwen-asr-3-0.6b
-  # 图像生成模型
-  image_generation: qwen-image-2.1
-  # 语音合成模型
-  speech_generation:
-    # 默认采用的声音克隆模型
-    model: qwen-tts-3-0.6b
-    # 音色设计模型
-    voice_design_model: qwen-tts-3-voicedesign-1.7b
-    # 备用的 OmniVoice 模型
-    omnivoice_model: omnivoice-base
-  # 音乐生成模型
-  music_generation: minimax-music-3
-  # 歌词对齐模型
-  lyrics_aligner: qwen-aligner-3-0.6b
-  # 人声分离模型
-  vocal_separator: vocals-onnx
+  # 默认推理模型
+  default_reasoning:
+    model: qwen-4-35b-a3b
+    idle_unload_seconds: 1800
+  # 默认工具模型
+  default_tool: priori-routing-tool
+  # 默认图像生成模型
+  default_render: qwen-image-2.1
+  # 默认语音合成模型
+  default_voice: qwen-tts-3-base
+  # 默认音乐生成模型
+  default_perform: minimax-music-3
+  # 默认歌词对齐模型
+  default_aligner: qwen-aligner-3-0.6b

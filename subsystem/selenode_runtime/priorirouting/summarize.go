@@ -1,8 +1,8 @@
 package priorirouting
 
-// summarize.go PR08v2 重置版 abstract（长文有损摘要）能力：
+// summarize.go PR09（Lunar-UniTool）abstract（长文有损摘要）兼容能力：
 // 语义符号分窗 → 逐窗嵌入 → 查询嵌入 → TopK 相关性筛选 → core + adapter.abstract
-// 生成；n-gram 仅在此能力（以及 auto 的 route 模块判定）中允许触发。
+// 生成；PR09 单文件不含 n-gram 先验，不依赖任何自动路由模块。
 
 import (
 	"context"
@@ -107,7 +107,6 @@ type AbstractResult struct {
 	InputChars      int       `json:"input_chars"`
 	SelectedChars   int       `json:"selected_chars"`
 	QueryEmbedded   bool      `json:"query_embedded"`
-	NgramUsed       bool      `json:"ngram_used"`
 	Fallback        bool      `json:"fallback,omitempty"`
 }
 
@@ -236,7 +235,7 @@ func (s *Service) handleAbstract(ctx context.Context, req InvokeRequest, plan Ro
 		sort.Ints(selectedIdx)
 	}
 
-	// 5. 送入选中的 TopK 窗口，由 core + adapter.abstract 与 n-gram 先验生成摘要。
+	// 5. 送入选中的 TopK 窗口，由 core + adapter.abstract 生成摘要。
 	var prompt strings.Builder
 	if inst := strings.TrimSpace(params.Instruction); inst != "" {
 		prompt.WriteString("用户指令：")
@@ -273,7 +272,6 @@ func (s *Service) handleAbstract(ctx context.Context, req InvokeRequest, plan Ro
 	out, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
 		Messages:    buildTextMessages(abstractSystemPrompt, prompt.String()),
 		LoRA:        plan.LoRA,
-		Ngram:       plan.Ngram,
 		MaxTokens:   maxTokens,
 		Temperature: temperature,
 	})
@@ -299,7 +297,6 @@ func (s *Service) handleAbstract(ctx context.Context, req InvokeRequest, plan Ro
 		InputChars:      inputChars,
 		SelectedChars:   selectedChars,
 		QueryEmbedded:   queryEmbedded,
-		NgramUsed:       plan.Ngram && !fallback,
 		Fallback:        fallback,
 	}
 	return res, nil

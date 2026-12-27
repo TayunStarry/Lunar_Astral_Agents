@@ -13,12 +13,6 @@ const (
 	ErrorCodeUnsupportedType    = "ERR_UNSUPPORTED_TYPE"
 	ErrorCodeCPUOnly            = "ERR_CPU_ONLY"
 	ErrorCodeLoRANotAvailable   = "ERR_LORA_NOT_AVAILABLE"
-	ErrorCodeNgramNotApplicable = "ERR_NGRAM_NOT_APPLICABLE"
-	ErrorCodeAutoSignalMissing  = "ERR_AUTO_SIGNAL_MISSING"
-	ErrorCodeRouteUnrecognized  = "ERR_ROUTE_UNRECOGNIZED"
-	ErrorCodeRouteLowConfidence = "ERR_ROUTE_LOW_CONFIDENCE"
-	ErrorCodeRouteOutputInvalid = "ERR_ROUTE_OUTPUT_INVALID"
-	ErrorCodeRouteBackend       = "ERR_ROUTE_BACKEND"
 	ErrorCodeModalityAmbiguous  = "ERR_MODALITY_AMBIGUOUS"
 	ErrorCodeImagePreprocess    = "ERR_IMAGE_PREPROCESS"
 	ErrorCodeEmbedFailed        = "ERR_EMBED_FAILED"
@@ -37,12 +31,6 @@ var (
 	ErrUnsupportedType    = errors.New("先验路由不支持该 type")
 	ErrCPUOnly            = errors.New("先验路由工具只允许 CPU 推理")
 	ErrLoRANotAvailable   = errors.New("先验路由专项 LoRA 不可用")
-	ErrNgramNotApplicable = errors.New("n-gram 先验机制不适用于该能力")
-	ErrAutoSignalMissing  = errors.New("auto 路由缺少可判定的路由文本")
-	ErrRouteUnrecognized  = errors.New("route 模块无法识别目标能力")
-	ErrRouteLowConfidence = errors.New("route 模块置信度低于阈值")
-	ErrRouteOutputInvalid = errors.New("route 模块输出不合法")
-	ErrRouteBackend       = errors.New("route 模块推理失败")
 	ErrModalityAmbiguous  = errors.New("embed 输入模态不明确")
 	ErrImagePreprocess    = errors.New("图片预处理失败")
 	ErrEmbedFailed        = errors.New("嵌入失败")
@@ -115,12 +103,6 @@ var sentinelErrorCodes = []struct {
 	{ErrUnsupportedType, ErrorCodeUnsupportedType},
 	{ErrCPUOnly, ErrorCodeCPUOnly},
 	{ErrLoRANotAvailable, ErrorCodeLoRANotAvailable},
-	{ErrNgramNotApplicable, ErrorCodeNgramNotApplicable},
-	{ErrAutoSignalMissing, ErrorCodeAutoSignalMissing},
-	{ErrRouteUnrecognized, ErrorCodeRouteUnrecognized},
-	{ErrRouteLowConfidence, ErrorCodeRouteLowConfidence},
-	{ErrRouteOutputInvalid, ErrorCodeRouteOutputInvalid},
-	{ErrRouteBackend, ErrorCodeRouteBackend},
 	{ErrModalityAmbiguous, ErrorCodeModalityAmbiguous},
 	{ErrImagePreprocess, ErrorCodeImagePreprocess},
 	{ErrEmbedFailed, ErrorCodeEmbedFailed},

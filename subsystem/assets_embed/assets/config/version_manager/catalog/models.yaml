@@ -503,21 +503,21 @@ models:
     size: 994404608
     sha256: 5de69a8cfc49c95a6520f50f2f15cfce9af35bc4723a10c56fc64e51dc966b3a
 - id: priori-routing-tool
-  name: Priori-Routing 2 · 0.8B 先验路由
+  name: Lunar-UniTool · 0.8B 专用工具模型
   vendor: TayunStarry
   slot: default_tool
-  slot_label: Priori Routing 先验路由
-  params: 0.8B · PR08v2 九模块单文件
+  slot_label: Lunar-UniTool 专用工具模型
+  params: 0.8B · PR09 八模块单文件
   quant: GGUF
   license: 随仓库声明
   recommended: true
-  note: 先验路由工具模型；PR08v2 单文件，承接文本/视觉嵌入、多语言 ASR、长文有损摘要与人声分离，保存至 local_data/models/factor-generation/。
+  note: Lunar-UniTool（PR09）单文件专用工具模型；承接图文语义嵌入、嵌入向量反向理解、多语言 ASR、人声分离与长文摘要兼容能力，保存至 local_data/models/factor-generation/。
   files:
   - role: 主模型
     url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Priori-Routing-2-0.8b-tool.gguf
     target: local_data/models/factor-generation/Priori-Routing-2-0.8b-tool.gguf
-    size: 1195432768
-    sha256: b831fee8983d6904b953630317f5993a34962808cdebf805b252095eb353208b
+    size: 1151277312
+    sha256: d05271370e7e450c8b85743946b75f5b3eb7b9c2e287d6589509367133b4086c
 
 - id: selenode-engine
   name: Selenode 推理引擎运行库
@@ -533,8 +533,8 @@ models:
   - role: 推理主库
     url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_runtime.dll
     target: local_data/engine/selenode_runtime.dll
-    size: 211358208
-    sha256: 053fc19058eaf465b8db381deb7319e28bc460d2ff45a14e7355faf6e5b4cad9
+    size: 211390464
+    sha256: c89be87ffd11d9eba86e4f87a7456dec69a773d11ab416475a39a95605c43bcb
   - role: 内核入口
     url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/engine/selenode_kernel.dll
     target: local_data/engine/selenode_kernel.dll

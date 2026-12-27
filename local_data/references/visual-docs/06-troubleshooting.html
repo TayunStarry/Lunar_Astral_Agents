@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="5199" style="width:1280px;height:5199px;">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1280">
+<title>06 · 故障排查与限制 | 星月智能用户文档</title>
+<style>
+@font-face{font-family:"Source Han Serif CN";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/source-han-serif-cn/source-han-serif-cn-semi-bold.otf") format("opentype");font-weight:600;font-style:normal;font-display:swap;}
+@font-face{font-family:"Source Han Sans SC VF";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/source-han-sans-sc-vf/source-han-sans-sc-vf.otf") format("opentype");font-weight:250 900;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-medium.ttf") format("truetype");font-weight:500;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-semi-bold.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-bold.ttf") format("truetype");font-weight:700;font-style:normal;font-display:swap;}
+@font-face{font-family:"Montserrat";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/montserrat/montserrat-extra-bold.ttf") format("truetype");font-weight:800;font-style:normal;font-display:swap;}
+@font-face{font-family:"Fragment Mono";src:url("https://lf-flow-web-cdn.doubao.com/obj/flow-doubao/doubao/infinite-canvas/fonts/v1/fragment-mono/fragment-mono-regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap;}
+
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{background:#070C16;}
+body{font-family:"Source Han Sans SC VF","PingFang SC","Microsoft YaHei",sans-serif;font-weight:400;color:#EAF0F9;font-size:21px;line-height:1.85;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+img{display:block;}
+a{color:inherit;text-decoration:none;}
+.serif{font-family:"Source Han Serif CN","Songti SC","SimSun",serif;font-weight:600;}
+.mono{font-family:"Fragment Mono","SFMono-Regular",Consolas,monospace;}
+.lat{font-family:"Montserrat","Helvetica Neue",Arial,sans-serif;}
+::selection{background:rgba(255,210,122,.28);}
+
+/* ===== 画布与星尘底 ===== */
+#canvas-root{position:relative;background-color:#070C16;background-image:
+  radial-gradient(1100px 640px at 92% -2%, rgba(77,184,255,.10), transparent 62%),
+  radial-gradient(900px 600px at -4% 34%, rgba(255,210,122,.075), transparent 60%),
+  radial-gradient(1.4px 1.4px at 32px 44px, rgba(255,255,255,.30) 50%, transparent 51%),
+  radial-gradient(1px 1px at 148px 196px, rgba(217,194,255,.28) 50%, transparent 51%),
+  radial-gradient(1.2px 1.2px at 268px 88px, rgba(126,224,198,.22) 50%, transparent 51%),
+  radial-gradient(1px 1px at 384px 286px, rgba(255,255,255,.18) 50%, transparent 51%) !important;
+  background-size:auto,auto,420px 420px,380px 380px,520px 520px,460px 460px !important;
+  background-repeat:no-repeat,no-repeat,repeat,repeat,repeat,repeat !important;
+}
+.wrap{width:1120px;margin:0 auto;position:relative;}
+
+/* ===== 报头 ===== */
+.mast{height:76px;padding:0 80px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,.09);background:rgba(7,12,22,.82);position:relative;z-index:5;}
+.mast-brand{display:flex;align-items:center;gap:14px;}
+.mast-name{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:23px;letter-spacing:.04em;color:#F7FAFF;}
+.mast-slash{width:1px;height:18px;background:rgba(255,255,255,.2);}
+.mast-sub{font-size:15px;letter-spacing:.16em;color:#8FA2BC;}
+.mast-nav{display:flex;align-items:center;gap:6px;}
+.mast-nav span{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:13px;letter-spacing:.06em;color:#7C8FA9;padding:7px 12px;border-radius:999px;white-space:nowrap;}
+.mast-nav span.on{color:#0B1220;background:linear-gradient(120deg,#FFE8B4,#FFD27A 55%,#E9AE55);}
+.mast-nav span.home{letter-spacing:.14em;}
+
+/* ===== 首屏 ===== */
+.hero{position:relative;height:700px;overflow:hidden;}
+.hero-bg{position:absolute;inset:0;background-position:center;background-size:cover;background-repeat:no-repeat;}
+.hero-veil{position:absolute;inset:0;background:
+  linear-gradient(180deg, rgba(7,12,22,.62) 0%, rgba(7,12,22,.20) 30%, rgba(7,12,22,.78) 78%, #070C16 100%),
+  linear-gradient(90deg, rgba(7,12,22,.92) 0%, rgba(7,12,22,.60) 42%, rgba(7,12,22,.10) 78%, rgba(7,12,22,.30) 100%);}
+.hero-inner{position:relative;z-index:2;width:1120px;margin:0 auto;height:100%;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:64px;}
+.hero-no{position:absolute;right:-18px;top:36px;font-family:"Montserrat",sans-serif;font-weight:800;font-size:330px;line-height:1;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.16);z-index:1;user-select:none;}
+.hero-no.solid{color:rgba(255,210,122,.10);-webkit-text-stroke:2px rgba(255,210,122,.30);}
+.kicker{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:14px;letter-spacing:.26em;color:#FFD27A;text-transform:uppercase;display:flex;align-items:center;gap:14px;}
+.kicker::before{content:"";width:34px;height:2px;background:linear-gradient(90deg,#FFD27A,transparent);display:inline-block;}
+.hero-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:98px;line-height:1.16;letter-spacing:.01em;color:#F8FBFF;margin-top:22px;text-shadow:0 4px 30px rgba(4,8,16,.55);}
+.hero-title .gold{background:linear-gradient(120deg,#FFF2CC 0%,#FFD27A 45%,#E3A54B 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero-title .cyan{background:linear-gradient(120deg,#D8FFF4 0%,#7EE0C6 50%,#4DB8FF 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.hero-summary{margin-top:28px;max-width:860px;padding:18px 30px 18px 28px;border-left:3px solid #FFD27A;background:linear-gradient(90deg,rgba(7,12,22,.78),rgba(7,12,22,.42) 70%,rgba(7,12,22,0));font-size:26px;line-height:1.7;color:#EAF1FB;font-weight:400;}
+.hero-summary b{color:#FFD27A;font-weight:600;}
+.hero-meta{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap;}
+.hero-meta .chip{font-size:15px;padding:7px 16px;background:rgba(7,12,22,.55);}
+.hero.hero-tall{height:900px;}
+.hero.hero-tall .hero-inner{padding-bottom:78px;}
+
+/* ===== 通用 ===== */
+.sec{margin-top:104px;position:relative;}
+.sec-first{margin-top:96px;}
+.sec-head{display:flex;align-items:flex-start;gap:22px;}
+.sec-idx{font-family:"Montserrat",sans-serif;font-weight:600;font-size:15px;letter-spacing:.12em;color:var(--accent,#FFD27A);padding-top:19px;min-width:34px;}
+.sec-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:50px;line-height:1.32;letter-spacing:.01em;color:#F8FBFF;}
+.sec-title em{font-style:normal;color:var(--accent,#FFD27A);}
+.sec-title small{display:block;font-family:"Montserrat",sans-serif;font-weight:600;font-size:13px;letter-spacing:.22em;color:#7F93AE;margin-top:10px;text-transform:uppercase;}
+.sec-lede{margin-top:18px;font-size:23px;line-height:1.78;color:#BCCBE0;max-width:960px;}
+.sec-lede b{color:#F6F9FE;font-weight:600;}
+.sec-body{margin-top:36px;}
+.lead{font-size:25px;line-height:1.85;color:#D9E3F2;max-width:1040px;}
+.lead b{color:#FFE2A8;font-weight:600;}
+.muted{color:#8EA1BB;}
+.gold{color:#FFD27A;}
+.cyan{color:#7EE0C6;}
+.blue{color:#4DB8FF;}
+.violet{color:#D9C2FF;}
+.pink{color:#FFB8D8;}
+.mt18{margin-top:18px;}.mt24{margin-top:24px;}.mt32{margin-top:32px;}.mt40{margin-top:40px;}.mt48{margin-top:48px;}
+.center{text-align:center;}
+
+.grid{display:grid;gap:22px;}
+.g2{grid-template-columns:repeat(2,1fr);}
+.g3{grid-template-columns:repeat(3,1fr);}
+.g4{grid-template-columns:repeat(4,1fr);}
+.g5{grid-template-columns:repeat(5,1fr);}
+.g-6040{grid-template-columns:600px 1fr;}
+.g-4060{grid-template-columns:1fr 600px;}
+.g-7030{grid-template-columns:760px 1fr;}
+.g-3070{grid-template-columns:1fr 760px;}
+
+.panel{position:relative;background:linear-gradient(155deg,rgba(21,33,57,.86),rgba(10,17,31,.92));border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:36px 38px;box-shadow:0 24px 60px rgba(0,0,0,.22);}
+.panel.plain{background:rgba(11,18,32,.66);box-shadow:none;}
+.panel.tight{padding:26px 30px;}
+.panel.center{text-align:center;}
+.panel.hairline{border-color:rgba(255,210,122,.24);}
+.panel-title{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:28px;line-height:1.4;color:#F8FBFF;margin-bottom:14px;}
+.panel-title small{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:12px;letter-spacing:.2em;color:var(--accent,#FFD27A);display:block;margin-bottom:8px;text-transform:uppercase;}
+.panel-text{font-size:18px;line-height:1.78;color:#BCCBE0;}
+.panel-text b{color:#F4F8FD;font-weight:600;}
+.panel-tag{position:absolute;top:24px;right:26px;font-family:"Montserrat",sans-serif;font-weight:700;font-size:13px;letter-spacing:.1em;color:var(--accent,#FFD27A);opacity:.9;}
+
+.chip{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.045);font-size:16px;line-height:1.4;color:#CFDBEB;white-space:nowrap;}
+.chip b{color:#fff;font-weight:600;}
+.chips{display:flex;flex-wrap:wrap;gap:10px;}
+
+.bullets{list-style:none;display:flex;flex-direction:column;gap:14px;}
+.bullets li{position:relative;padding-left:24px;font-size:19px;line-height:1.76;color:#C6D4E7;}
+.bullets li::before{content:"";position:absolute;left:2px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--accent,#FFD27A);box-shadow:0 0 12px var(--accent,#FFD27A);}
+.bullets li b{color:#F6F9FE;font-weight:600;}
+.bullets.sm li{font-size:17px;line-height:1.7;gap:10px;}
+
+/* ===== 数据台账 ===== */
+.tbl{border:1px solid rgba(255,255,255,.10);border-radius:20px;overflow:hidden;background:rgba(9,15,28,.80);}
+.tbl table{width:100%;border-collapse:collapse;}
+.tbl th{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-weight:600;font-size:13px;letter-spacing:.14em;color:#9DB1CA;text-align:left;padding:17px 24px;background:rgba(255,255,255,.045);border-bottom:1px solid rgba(255,255,255,.08);}
+.tbl td{padding:19px 24px;font-size:18px;line-height:1.68;color:#C6D4E7;border-top:1px solid rgba(255,255,255,.065);vertical-align:top;}
+.tbl tr:first-child td{border-top:none;}
+.tbl td.k{color:#F6F9FE;font-weight:500;}
+.tbl td.accent{color:#FFD27A;font-weight:500;}
+.tbl td code,.code-inline{font-family:"Fragment Mono",monospace;font-size:15.5px;color:#9FE3D1;background:rgba(126,224,198,.09);border:1px solid rgba(126,224,198,.16);padding:2px 8px;border-radius:6px;white-space:nowrap;}
+.tbl.compact td{padding:15px 22px;font-size:17px;line-height:1.62;}
+.tbl.compact th{padding:14px 22px;}
+
+/* ===== 统计 ===== */
+.stat{display:flex;flex-direction:column;gap:6px;}
+.stat-num{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:58px;line-height:1.08;background:linear-gradient(120deg,#FFF3D1 0%,#FFD27A 48%,#DDA049 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}
+.stat-num .u{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:22px;font-weight:600;letter-spacing:.02em;margin-left:4px;}
+.stat-label{font-size:16px;line-height:1.55;color:#9CB0C9;}
+.stat-line{width:44px;height:2px;background:linear-gradient(90deg,var(--accent,#FFD27A),transparent);margin-bottom:6px;}
+
+/* ===== 引用 ===== */
+.callout{position:relative;padding:24px 32px 24px 34px;border-left:3px solid var(--accent,#FFD27A);background:linear-gradient(90deg,rgba(255,210,122,.10),rgba(255,210,122,.02) 55%,rgba(255,210,122,0));border-radius:0 18px 18px 0;font-size:20px;line-height:1.78;color:#E7EEF9;}
+.callout b{color:#FFE2A8;font-weight:600;}
+.callout .callout-k{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:700;letter-spacing:.2em;color:var(--accent,#FFD27A);display:block;margin-bottom:6px;text-transform:uppercase;}
+
+/* ===== 步骤 ===== */
+.steps{display:grid;gap:20px;}
+.step{display:grid;grid-template-columns:78px 1fr;gap:20px;align-items:start;}
+.step-num{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:54px;line-height:1;color:var(--accent,#FFD27A);}
+.step h4{font-size:22px;line-height:1.5;font-weight:700;color:#F6F9FE;margin-bottom:6px;}
+.step p{font-size:18px;line-height:1.76;color:#BCCBE0;}
+.step p b{color:#F2F7FD;}
+
+/* ===== 代码 ===== */
+.codebox{background:#050912;border:1px solid rgba(255,255,255,.10);border-radius:18px;padding:24px 28px;font-family:"Fragment Mono",monospace;font-size:16px;line-height:1.85;color:#CFE6F8;overflow:hidden;}
+.codebox .c{color:#6F84A0;}
+.codebox .k{color:#FFD27A;}
+.codebox .v{color:#9FE3D1;}
+.codebox .s{color:#D9C2FF;}
+
+/* ===== 能力卡 ===== */
+.tile{position:relative;background:linear-gradient(160deg,rgba(22,35,60,.9),rgba(10,17,31,.94));border:1px solid rgba(255,255,255,.09);border-radius:22px;padding:26px 24px 24px;}
+.tile .ico{width:44px;height:44px;color:var(--accent,#FFD27A);margin-bottom:16px;}
+.tile h4{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:24px;line-height:1.4;color:#F8FBFF;}
+.tile p{margin-top:8px;font-size:16px;line-height:1.65;color:#9FB3CC;}
+.tile .en{position:absolute;top:26px;right:22px;font-family:"Montserrat",sans-serif;font-weight:700;font-size:11px;letter-spacing:.14em;color:#6F84A0;}
+
+/* ===== 双人格 ===== */
+.persona{display:flex;gap:24px;align-items:center;background:linear-gradient(150deg,rgba(23,36,62,.88),rgba(10,17,31,.92));border:1px solid rgba(255,255,255,.09);border-radius:24px;padding:26px 28px;}
+.persona-avatar{width:112px;height:112px;border-radius:50%;overflow:hidden;flex:none;border:2px solid var(--accent,#FFD27A);box-shadow:0 0 0 6px rgba(255,255,255,.04);}
+.persona-avatar img{width:100%;height:100%;object-fit:cover;object-position:50% 16%;transform:scale(1.72);}
+.persona h3{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:32px;line-height:1.3;color:#F8FBFF;}
+.persona .tagline{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:600;letter-spacing:.18em;color:var(--accent,#FFD27A);margin-top:2px;}
+.persona p{font-size:17px;line-height:1.72;color:#BCCBE0;margin-top:8px;}
+
+/* ===== 图标条 ===== */
+.iconrow{display:flex;align-items:flex-start;gap:16px;}
+.iconrow .ico-dot{width:42px;height:42px;flex:none;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);display:flex;align-items:center;justify-content:center;color:var(--accent,#FFD27A);}
+.iconrow h4{font-size:20px;font-weight:700;color:#F6F9FE;line-height:1.45;}
+.iconrow p{font-size:17px;line-height:1.7;color:#B6C6DC;margin-top:4px;}
+
+/* ===== 页脚 ===== */
+.footer{margin-top:132px;border-top:1px solid rgba(255,255,255,.09);background:linear-gradient(180deg,rgba(9,15,28,.3),rgba(6,10,19,.92));position:relative;}
+.footer-inner{width:1120px;margin:0 auto;padding:48px 0 44px;display:flex;justify-content:space-between;align-items:flex-start;gap:40px;}
+.footer-brand{display:flex;gap:16px;align-items:center;}
+.footer-name{font-family:"Source Han Serif CN",serif;font-weight:600;font-size:24px;color:#F6F9FE;}
+.footer-sub{font-family:"Montserrat",sans-serif;font-size:12px;letter-spacing:.2em;color:#FFD27A;margin-top:4px;}
+.footer-meta{text-align:right;font-size:15px;line-height:1.8;color:#8295AF;}
+.footer-meta b{color:#C9D7E9;font-weight:500;}
+.footer-next{margin-top:14px;font-size:16px;color:#9DB1CA;}
+.footer-next b{color:#FFD27A;font-weight:600;}
+
+/* ===== 其它 ===== */
+.tag{display:inline-block;font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--accent,#FFD27A);text-transform:uppercase;}
+.rule{height:1px;background:linear-gradient(90deg,rgba(255,255,255,.16),rgba(255,255,255,0));margin:26px 0;}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:10px 18px;font-size:17px;line-height:1.7;}
+.kv dt{color:#8FA2BC;}
+.kv dd{color:#D3DFEF;}
+.imgframe{border-radius:24px;overflow:hidden;border:1px solid rgba(255,255,255,.12);position:relative;background:#0B1322;box-shadow:0 30px 70px rgba(0,0,0,.35);}
+.imgframe img{width:100%;height:auto;display:block;}
+.imgcap{margin-top:14px;font-size:15px;line-height:1.6;color:#8599B3;display:flex;align-items:center;gap:10px;}
+.imgcap::before{content:"";width:18px;height:1px;background:#FFD27A;display:inline-block;}
+.divider-orn{display:flex;align-items:center;gap:16px;margin:0 auto;width:1120px;}
+.divider-orn i{flex:1;height:1px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.14));}
+.divider-orn i:last-child{background:linear-gradient(90deg,rgba(255,255,255,.14),transparent);}
+.divider-orn span{width:8px;transform:rotate(45deg);height:8px;background:#FFD27A;box-shadow:0 0 14px rgba(255,210,122,.7);}
+
+.triage{border-radius:22px;border:1px solid rgba(255,255,255,.10);background:linear-gradient(160deg,rgba(19,31,54,.86),rgba(10,17,31,.92));padding:28px 30px 26px;}
+.triage .tri-k{font-family:"Montserrat","Source Han Sans SC VF",sans-serif;font-size:12px;font-weight:700;letter-spacing:.16em;color:var(--accent);}
+.triage h4{font-family:"Source Han Serif CN",serif;font-size:30px;font-weight:600;color:#F8FBFF;margin-top:6px;line-height:1.4;}
+.triage .tri-item{padding:16px 0;border-bottom:1px solid rgba(255,255,255,.08);}
+.triage .tri-item:last-child{border-bottom:none;padding-bottom:0;}
+.triage .tri-item b{display:block;font-size:18px;color:#F4F8FD;font-weight:600;line-height:1.5;}
+.triage .tri-item p{font-size:16.5px;line-height:1.72;color:#AFC1D8;margin-top:2px;}
+.limit{border-radius:18px;border:1px solid rgba(255,255,255,.09);background:rgba(11,18,32,.72);padding:22px 24px;}
+.limit .lk{font-family:"Montserrat",sans-serif;font-weight:700;font-size:12px;letter-spacing:.12em;color:#FFB07A;}
+.limit h4{font-family:"Source Han Serif CN",serif;font-size:23px;font-weight:600;color:#F8FBFF;margin-top:6px;line-height:1.4;}
+.limit p{font-size:15.5px;line-height:1.68;color:#A9BBD3;margin-top:6px;}
+.askbox{display:flex;align-items:center;gap:18px;flex-wrap:wrap;}
+.askbox .al{font-family:"Source Han Serif CN",serif;font-size:22px;font-weight:600;color:#F8FBFF;flex:none;}
+</style>
+</head>
+<body style="width:1280px;height:5199px;--accent:#FFB07A;">
+
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="bm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1420"/><stop offset="0.55" stop-color="#172238"/><stop offset="1" stop-color="#24324d"/>
+    </linearGradient>
+    <linearGradient id="bm-moon" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#fff0c2"/><stop offset="0.45" stop-color="#ffd27a"/><stop offset="1" stop-color="#d99a3e"/>
+    </linearGradient>
+    <linearGradient id="bm-orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4db8ff"/><stop offset="0.5" stop-color="#7ee0c6"/><stop offset="1" stop-color="#d9c2ff"/>
+    </linearGradient>
+    <radialGradient id="bm-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7ee0c6" stop-opacity="0.22"/><stop offset="1" stop-color="#7ee0c6" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="bm-crescent">
+      <rect width="256" height="256" fill="#000"/>
+      <circle cx="116" cy="126" r="50" fill="#fff"/>
+      <circle cx="140" cy="112" r="46" fill="#000"/>
+    </mask>
+    <symbol id="brand-mark" viewBox="0 0 256 256">
+      <rect x="6" y="6" width="244" height="244" rx="62" fill="url(#bm-bg)"/>
+      <rect x="6.75" y="6.75" width="242.5" height="242.5" rx="61.25" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+      <circle cx="128" cy="130" r="92" fill="url(#bm-glow)"/>
+      <g transform="rotate(-24 128 128)">
+        <ellipse cx="128" cy="128" rx="92" ry="47" fill="none" stroke="url(#bm-orbit)" stroke-width="4" stroke-linecap="round" opacity="0.92"/>
+        <circle cx="36" cy="128" r="4.5" fill="#7ee0c6"/>
+        <circle cx="220" cy="128" r="4.5" fill="#4db8ff"/>
+      </g>
+      <circle cx="116" cy="126" r="50" fill="url(#bm-moon)" mask="url(#bm-crescent)"/>
+      <path d="M172 62 L180 82 L200 90 L180 98 L172 118 L164 98 L144 90 L164 82 Z" fill="#ffd27a"/>
+      <path d="M190 154 L194 164 L204 168 L194 172 L190 182 L186 172 L176 168 L186 164 Z" fill="#ffb8d8" opacity="0.95"/>
+      <circle cx="78" cy="178" r="3" fill="#d9c2ff" opacity="0.9"/>
+      <circle cx="206" cy="120" r="2.2" fill="#fff" opacity="0.8"/>
+    </symbol>
+    <symbol id="mark-orb" viewBox="0 0 120 44">
+      <path d="M6 26 C26 4, 62 4, 98 18" fill="none" stroke="url(#bm-orbit)" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+      <circle cx="6" cy="26" r="2.6" fill="#7ee0c6"/><circle cx="98" cy="18" r="2.6" fill="#4db8ff"/>
+      <path d="M60 12 l3.2 8.6 8.8 3.2 -8.8 3.2 -3.2 8.6 -3.2 -8.6 -8.8 -3.2 8.8 -3.2z" fill="#ffd27a" opacity=".9"/>
+    </symbol>
+  </defs>
+</svg>
+<main data-canvas-root style="width:1280px;height:5199px;--accent:#FFB07A;">
+
+
+  <header class="mast">
+    <div class="mast-brand">
+      <svg width="36" height="36" viewBox="0 0 256 256" aria-label="星月智能标志"><use href="#brand-mark"></use></svg>
+      <span class="mast-name">星月智能</span>
+      <span class="mast-slash"></span>
+      <span class="mast-sub">用户文档</span>
+    </div>
+    <nav class="mast-nav" aria-label="文档页码"><span class=" home">自述</span><span class=" ">01</span><span class=" ">02</span><span class=" ">03</span><span class=" ">04</span><span class=" ">05</span><span class="on ">06</span><span class=" ">附录</span></nav>
+  </header>
+
+  <section class="hero ">
+    <div class="hero-bg" style="background-image:url('https://aka.doubaocdn.com/s/rZzFqLLEyI');background-position:center 44%;"></div>
+    <div class="hero-veil"></div>
+    <div class="hero-no ">06</div>
+    <div class="hero-inner">
+      <div class="kicker">CHAPTER 06 · TROUBLESHOOTING & LIMITS</div>
+      <h1 class="hero-title">故障排查<span class="gold">与限制</span></h1>
+      <div class="hero-summary">大部分“坏了”其实是显存换入换出、单实例接管或网络不可达；先查这张表。</div>
+      <div class="hero-meta"><span class="chip">12 条常见问题</span><span class="chip">显存排查顺序</span><span class="chip">9 条已知边界</span></div>
+    </div>
+  </section>
+
+<!-- ===== 01 常见问题 ===== -->
+<section class="sec sec-first wrap">
+  <div class="sec-head">
+    <div class="sec-idx">01</div>
+    <h2 class="sec-title">常见问题<small>First Aid Table</small></h2>
+  </div>
+  <div class="tbl mt32 compact">
+    <table>
+      <colgroup><col style="width:292px;"><col style="width:238px;"><col></colgroup>
+      <thead><tr><th>现象</th><th>原因</th><th>怎么办</th></tr></thead>
+      <tbody>
+        <tr><td class="k">启动就报显存不足（OOM）</td><td>主模型太大或上下文太长</td><td>降 <span class="code-inline">ngl</span>、缩 <span class="code-inline">ctx</span>、KV 量化改 <span class="code-inline">q8_0</span>，或换 12B 主模型</td></tr>
+        <tr><td class="k">画完图回来聊天很慢</td><td>模型换入换出</td><td>正常现象；减少图文交替，或换小图像模型</td></tr>
+        <tr><td class="k">音乐生成报显存不足</td><td>生成槽被占、时长太长</td><td>保持 <span class="code-inline">keep_loaded: false</span>；缩短时长；降低步数</td></tr>
+        <tr><td class="k">语音断断续续</td><td>TTS 槽位被生成任务抢占</td><td>减小单句长度；等画图 / 音乐跑完再让它说话</td></tr>
+        <tr><td class="k">只有文字没有语音</td><td>没有接收端在线</td><td>打开聊天窗口、手机端或桌宠；语音不会凭空播放</td></tr>
+        <tr><td class="k">记忆检索不准</td><td>向量未重建或问得太笼统</td><td>换个说法再问；提高 topK（<b>不超过 32</b>）</td></tr>
+        <tr><td class="k">第二个实例打不开</td><td>单实例限制</td><td>正常；新实例会让旧实例退出后接管</td></tr>
+        <tr><td class="k">手机连不上</td><td>默认只绑本机</td><td>打开 <span class="code-inline">system.allow_lan</span>，再把 <span class="code-inline">system.auto_https_proxy</span> 显式设为 true 并重启</td></tr>
+        <tr><td class="k">网页搜索失败</td><td>网络或站点不可达</td><td>检查网络；单个站点不可达会自动跳过</td></tr>
+        <tr><td class="k">某个能力一直报“模型缺失”</td><td>权重没放全</td><td>按报错补齐 <span class="code-inline">local_data/models/</span> 下对应文件，不影响其他功能</td></tr>
+        <tr><td class="k">上下文“忘了”前面说的话</td><td>超出窗口（约 2~3 万字，取决于模型）</td><td>正常；让她回忆或直接重述要点</td></tr>
+        <tr><td class="k">启动即失败、窗口一闪而过</td><td>端口被占或数据目录被锁</td><td>看 <span class="code-inline">local_data/logs/</span>；关掉残留进程后重试</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 02 显存排查顺序 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">02</div>
+    <h2 class="sec-title">显存排查顺序<small>Two Branches</small></h2>
+  </div>
+  <div class="callout mt24" style="--accent:#FFB07A;">
+    <span class="callout-k" style="color:#FFB07A;">Triage</span>
+    显存相关的几类问题有固定排查顺序，先分清“<b>装不下</b>”还是“<b>换得勤</b>”。
+  </div>
+  <div class="grid g2 mt24">
+    <div class="triage" style="--accent:#FFB07A;">
+      <div class="tri-k">BRANCH A · OUT OF MEMORY</div>
+      <h4>装不下</h4>
+      <div class="tri-item"><b>启动就报显存不足（OOM）</b><p>降 <span class="code-inline">ngl</span>、缩 <span class="code-inline">ctx</span>、KV 量化改 <span class="code-inline">q8_0</span>，或换 12B 主模型。</p></div>
+      <div class="tri-item"><b>音乐生成报显存不足</b><p>保持 <span class="code-inline">keep_loaded: false</span>；缩短时长；降低步数。</p></div>
+    </div>
+    <div class="triage" style="--accent:#FFD27A;">
+      <div class="tri-k">BRANCH B · THRASHING</div>
+      <h4>换得勤</h4>
+      <div class="tri-item"><b>聊天慢、显存频繁换页</b><p>确认没有多个生成模型同时驻留；降低图像模型的 <span class="code-inline">vram.max_gib</span>；换 12B 主模型。</p></div>
+      <div class="tri-item"><b>画完图聊天卡</b><p>正常换入换出；减少图文交替；或换小一点的图像模型。</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 03 已知限制 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">03</div>
+    <h2 class="sec-title">已知限制<small>Real Boundaries, Not A To-Do List</small></h2>
+  </div>
+  <p class="sec-lede">这些是当前实现的真实边界，不是待修的问题。</p>
+  <div class="grid g3 mt32">
+    <div class="limit"><div class="lk">01 · GENERATION SLOT</div><h4>生成槽互斥</h4><p>聊天、画图、音乐、视频共用一块显存，同一时刻只能有一个在生成。</p></div><div class="limit"><div class="lk">02 · SINGLE INSTANCE</div><h4>单实例</h4><p>同一数据目录只允许一个程序运行，第二个会接管并关闭第一个。</p></div><div class="limit"><div class="lk">03 · SINGLE TTS</div><h4>TTS 单载</h4><p>同一时刻只有一个语音引擎在位，不同音色不能同时出声。</p></div><div class="limit"><div class="lk">04 · CPU EMBEDDING</div><h4>嵌入在 CPU</h4><p>记忆检索不抢显存，但批量重建向量会吃满 CPU，期间聊天会变慢。</p></div><div class="limit"><div class="lk">05 · CONTEXT</div><h4>上下文有限</h4><p>主模型两三万字，长文档靠句柄按章取，不能整本塞进去。</p></div><div class="limit"><div class="lk">06 · NETWORK</div><h4>联网依赖</h4><p>检索、B 站、QQ、远程访问都需要网络，且受站点本身限制。</p></div><div class="limit"><div class="lk">07 · SPLEETER</div><h4>人声分离依赖权重</h4><p>缺 Spleeter 权重时，歌词对齐会退回整段对齐，精度下降。</p></div><div class="limit"><div class="lk">08 · MISSING MODELS</div><h4>模型缺失不阻断启动</h4><p>缺哪个报哪个错，其他能力照常可用。</p></div><div class="limit"><div class="lk">09 · NO SYNC</div><h4>不做云端同步</h4><p>换机器要自己拷 local_data，没有账号漫游。</p></div>
+  </div>
+</section>
+
+<!-- ===== 04 升级 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">04</div>
+    <h2 class="sec-title">升级<small>Upgrade Notes</small></h2>
+  </div>
+  <div class="panel mt32" style="padding:32px 36px;">
+    <p class="panel-text" style="font-size:20px;line-height:1.8;">更新程序只覆盖程序目录，<b>local_data 原样保留</b>。数据格式发生变化时只做一次性迁移，不保留双读双写——所以<b>升级后不要再用旧版本打开同一份数据</b>。</p>
+  </div>
+</section>
+
+<!-- ===== 05 出问题时先看这里 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">05</div>
+    <h2 class="sec-title">出问题时先看这里<small>Where To Look</small></h2>
+  </div>
+  <div class="tbl mt32 compact">
+    <table>
+      <colgroup><col style="width:330px;"><col></colgroup>
+      <thead><tr><th>想知道</th><th>看哪</th></tr></thead>
+      <tbody>
+        <tr><td class="k">现在谁在说话、哪个模型在跑</td><td>控制台的“运行实况”</td></tr>
+        <tr><td class="k">崩溃原因</td><td>当日 <span class="code-inline">local_data/logs/app-YYYYMMDD.log</span>（崩溃栈与运行日志同一文件）</td></tr>
+        <tr><td class="k">运行日志（扁平目录）</td><td><span class="code-inline">local_data/logs/</span>：<span class="code-inline">app-*.log</span> 纯文本旁路、<span class="code-inline">events-*.jsonl</span> 结构化事件、<span class="code-inline">manager-*.log</span> 版本管理器</td></tr>
+        <tr><td class="k">具体报错原文</td><td>控制台告警、聊天窗口的错误提示，都保留原文，可直接贴出来</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="panel plain mt24" style="padding:26px 30px;">
+    <div class="askbox">
+      <div class="al">提问时带上</div>
+      <span class="chip">什么操作</span><span class="chip">什么现象</span><span class="chip">报错原文</span><span class="chip">显卡型号与显存</span><span class="chip">general.yaml 里改过的项</span>
+    </div>
+    <p style="font-size:16px;color:#93A7C0;margin-top:14px;">这几样齐了，大多数问题一眼就能定位。</p>
+  </div>
+</section>
+
+<!-- ===== 06 什么时候该换模型 ===== -->
+<section class="sec wrap">
+  <div class="sec-head">
+    <div class="sec-idx">06</div>
+    <h2 class="sec-title">什么时候该换模型<small>Quick Switch Guide</small></h2>
+  </div>
+  <div class="grid g4 mt32">
+    <div class="panel tight"><div class="panel-title" style="font-size:23px;margin-bottom:6px;">聊天太慢</div><p class="panel-text" style="font-size:16.5px;">换小模型。</p></div>
+    <div class="panel tight"><div class="panel-title" style="font-size:23px;margin-bottom:6px;">画图质量不够</div><p class="panel-text" style="font-size:16.5px;">换大图像模型或提高步数。</p></div>
+    <div class="panel tight"><div class="panel-title" style="font-size:23px;margin-bottom:6px;">显存紧张</div><p class="panel-text" style="font-size:16.5px;">缩上下文、KV 量化 q8_0。</p></div>
+    <div class="panel tight"><div class="panel-title" style="font-size:23px;margin-bottom:6px;">想要更强的推理</div><p class="panel-text" style="font-size:16.5px;">35B-A3B，但需要 12GB 以上显存。</p></div>
+  </div>
+  <div class="mt24" style="font-size:16px;color:#8599B3;">具体字段与默认值见 <span class="gold">附录 · 配置参考</span>，取舍建议见 <span class="cyan">04 · 模型与性能</span>。</div>
+</section>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <svg width="54" height="54" viewBox="0 0 256 256" aria-label="星月智能标志"><use href="#brand-mark"></use></svg>
+        <div>
+          <div class="footer-name">星月智能 · Lunar Astral Agents</div>
+          <div class="footer-sub">ASTRAL FIELD GUIDE · USER DOCS</div>
+          <div class="footer-next">下一站 <b>附录 · 配置参考</b></div>
+        </div>
+      </div>
+      <div class="footer-meta">
+        <div><b>06 · 故障排查与限制</b> / 08 · 视觉版</div>
+        <div>本页为《星月智能 · 用户文档》视觉版</div>
+        <div>数据与记忆，始终留在你的 <span class="mono" style="color:#9FE3D1">local_data</span></div>
+      </div>
+    </div>
+    <div data-canvas-bottom-safe-area="36" style="height:36px;"></div>
+  </footer>
+
+</main>
+</body>
+</html>

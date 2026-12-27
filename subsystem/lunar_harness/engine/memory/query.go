@@ -97,7 +97,7 @@ func (d *Store) MatchEmotionToEmoji(ctx context.Context, emotion string) (EmojiM
 	if len(records) == 0 {
 		return EmojiMatch{}, nil
 	}
-	entries := d.rank(ctx, partitionCandidates(EmojiPartition, records), text, EmojiMatchTopK)
+	entries := d.rankFor(ctx, partitionCandidates(EmojiPartition, records), text, EmojiMatchTopK, true)
 	if len(entries) == 0 {
 		return EmojiMatch{}, nil
 	}
@@ -114,7 +114,7 @@ func (d *Store) SearchEmoji(ctx context.Context, query string, topK int) ([]Entr
 	if len(records) == 0 {
 		return nil, nil
 	}
-	return d.rank(ctx, partitionCandidates(EmojiPartition, records), strings.TrimSpace(query), topK), nil
+	return d.rankFor(ctx, partitionCandidates(EmojiPartition, records), strings.TrimSpace(query), topK, true), nil
 }
 
 // SingleUserContextMemory 单角色上下文记忆。
@@ -156,10 +156,20 @@ func partitionCandidates(partition string, records []Record) []partitionedRecord
 // rank 对候选记录按查询文本排序：向量相似度与关键词命中混合打分；
 // 嵌入不可用时退回关键词匹配。
 func (d *Store) rank(ctx context.Context, candidates []partitionedRecord, query string, limit int) []Entry {
+	return d.rankFor(ctx, candidates, query, limit, false)
+}
+
+// rankFor 执行混合检索；plainQuery=true 时用裸查询文本嵌入（图片/表情包分区），
+// 否则使用带 Instruct 前缀的查询嵌入（文本记忆分区）。
+func (d *Store) rankFor(ctx context.Context, candidates []partitionedRecord, query string, limit int, plainQuery bool) []Entry {
 	if limit <= 0 || len(candidates) == 0 || strings.TrimSpace(query) == "" {
 		return nil
 	}
-	if vector, err := d.embedQuery(ctx, query); err == nil {
+	embed := d.embedQuery
+	if plainQuery {
+		embed = d.embedQueryPlain
+	}
+	if vector, err := embed(ctx, query); err == nil {
 		return rankHybrid(candidates, vector, query, limit)
 	}
 	return rankByKeyword(candidates, query, limit)

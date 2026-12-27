@@ -10,5 +10,5 @@ max_delay_seconds: 15
 # 按顺序启动的程序 / 脚本；相对路径以仓库根目录（local_data 的上一级）为基准
 items:
 - 'D:\Trae CN\Trae CN.exe'
-- 'D:\NapCat.Shell.Windows.OneKey\NapCat.41785.Shell\napcat.bat'
+#- 'D:\NapCat.Shell.Windows.OneKey\NapCat.41785.Shell\napcat.bat'
 - 'Lunar_Harness.exe'

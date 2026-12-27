@@ -3,19 +3,20 @@ package priorirouting
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 )
 
-// reverse.go PR08v2 嵌入向量反向理解（type="reverse"）统一入口实现。
+// reverse.go PR09（Lunar-UniTool）嵌入向量反向理解（type="reverse"）统一入口实现。
 //
 // 输入可以是三种等价来源之一：
-//   1. input.embedding / input.embeddings：已算好的向量（文本窗口或图片原始视觉向量）；
-//   2. input.image_base64：引擎先做 768 边长预处理并走 vision 嵌入，再交给 adapter.reverse；
+//   1. input.embedding / input.embeddings：已算好的已对齐向量（文本向量或图片经 embed 对齐后的向量）；
+//   2. input.image_base64：引擎先做 768 边长预处理并走 vision 嵌入与对齐器，再交给 adapter.reverse；
 //   3. input.text：按语义符号分窗后逐窗嵌入，再交给 adapter.reverse。
 //
 // 所有模式最终都调用同一个 backend.Chat 入口：C++ 层用 adapter.reverse 投影器把向量
 // 转成 soft token 前缀注入主干，由 core + adapter.abstract 生成粗粒度全局印象。
-// 本能力 Ngram 恒为 false（policy 禁止显式开启），后端层也会在 reverse 路径强制关闭。
+// 送入后端的向量一律已对齐到文本语义空间，reverse 前缀统一按 text 模式投影。
 
 const (
 	// 与训练侧 train_impression_v3.py 完全一致的提示词（训练模板只有 user 消息，无 system）。
@@ -70,6 +71,7 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 	var (
 		vectors      []float64
 		count        int
+		backendCount int
 		totalWindows int
 		imgInfo      *ImagePreprocessInfo
 	)
@@ -97,10 +99,35 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 		if count > MaxReverseWindows {
 			return nil, InvalidRequest("reverse.embeddings", "嵌入向量数量 %d 超过上限 %d", count, MaxReverseWindows)
 		}
-		vectors = make([]float64, 0, count*dim)
+		// 向量集合语义融合：逐向量 L2 归一化后取均值质心，再整体归一化，作为单个融合窗口送入投影器。
+		// 不直接把多枚独立向量拆成多个 soft-token 窗口，避免无关向量在语言模型内互相干扰导致印象漂移。
+		fusion := make([]float64, dim)
 		for _, vec := range rawVecs {
-			vectors = append(vectors, vec...)
+			var norm2 float64
+			for _, x := range vec {
+				norm2 += x * x
+			}
+			inv := 1.0
+			if norm2 > 0 {
+				inv = 1.0 / math.Sqrt(norm2)
+			}
+			for j, x := range vec {
+				fusion[j] += x * inv
+			}
 		}
+		var fusionNorm2 float64
+		for _, x := range fusion {
+			fusionNorm2 += x * x
+		}
+		if fusionNorm2 <= 0 {
+			return nil, InvalidRequest("reverse.embeddings", "嵌入向量集合归一化后为零向量")
+		}
+		fusionInv := 1.0 / math.Sqrt(fusionNorm2)
+		for j := range fusion {
+			fusion[j] *= fusionInv
+		}
+		vectors = fusion
+		backendCount = 1
 	case hasImage:
 		if modality != "image" {
 			return nil, InvalidRequest("reverse", "图片输入必须使用 params.modality=image（缺省自动判断）")
@@ -124,6 +151,7 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 				errors.New("返回空向量"), nil, "图片嵌入为空")
 		}
 		vectors, count = vec, 1
+		backendCount = 1
 		info := prepared.Info
 		imgInfo = &info
 	default: // hasText
@@ -163,10 +191,14 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 			vecs[i] = vec
 		}
 		count = len(vecs)
+		backendCount = count
 		vectors = make([]float64, 0, count*dim)
 		for _, vec := range vecs {
 			vectors = append(vectors, vec...)
 		}
+	}
+	if backendCount <= 0 {
+		backendCount = count
 	}
 
 	maxTokens := req.Options.MaxTokens
@@ -185,17 +217,18 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 	if temperature < 0 {
 		return nil, InvalidRequest("reverse.params", "temperature 不能为负数")
 	}
+	// PR09：所有 embed 输出与外部传入的向量都已是对齐后的文本语义空间表示，
+	// 无论来源是图片还是文本，reverse 前缀统一按 text 模式投影，禁止二次对齐。
 	out, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
 		Messages:    buildTextMessages("", impressionPrompt), // 与训练侧 chat_ids(tok, None, IMPRESSION_PROMPT) 严格一致（无 system）
 		LoRA:        plan.LoRA,
-		Ngram:       false, // reverse 恒不启用 n-gram；plan 中也为 false
 		MaxTokens:   maxTokens,
 		Temperature: temperature,
 		Thinking:    false,
 		Reverse: &ReversePrefix{
 			Vectors:  vectors,
-			Count:    count,
-			Modality: modality,
+			Count:    backendCount,
+			Modality: "text",
 		},
 	})
 	if err != nil {
@@ -217,8 +250,6 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 		TotalWindows:    totalWindows,
 		SoftTokens:      out.ReverseSoftTokens,
 		AlignerApplied:  modality == "image",
-		NgramUsed:       false,
-		NgramBlocked:    out.ReverseNgramBlocked,
 		ImagePreprocess: imgInfo,
 	}, nil
 }

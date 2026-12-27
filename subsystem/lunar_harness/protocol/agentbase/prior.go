@@ -1,6 +1,6 @@
 package agentbase
 
-// prior.go PR08v2 能力调用薄封装。
+// prior.go PR09 能力调用薄封装。
 //
 // 宿主侧所有工具模型能力（asr / embed / abstract / spleeter）都通过同一份统一协议 JSON
 // 交给 PriorInvoke，禁止按能力拆分独立接入点。本文件只负责构造标准请求与解析统一信封，
@@ -14,7 +14,7 @@ import (
 	"strings"
 )
 
-// priorEnvelope PR08v2 统一响应信封。
+// priorEnvelope PR09 统一响应信封。
 type priorEnvelope struct {
 	OK    bool            `json:"ok"`
 	Type  string          `json:"type"`

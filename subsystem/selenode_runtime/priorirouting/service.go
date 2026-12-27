@@ -24,12 +24,16 @@ func New(backend Backend, cfg Config) (*Service, error) {
 }
 
 // EmbedResult 嵌入结果（文本与图片共用同一 1024 维向量空间）。
+// 单输入时 Embedding 保留首条向量；批量/多帧输入按输入顺序输出到 Embeddings。
 type EmbedResult struct {
-	Modality        string               `json:"modality"`
-	Embedding       []float64            `json:"embedding"`
-	Dim             int                  `json:"dim"`
-	Normalized      bool                 `json:"normalized"`
-	ImagePreprocess *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
+	Modality          string                 `json:"modality"`
+	Embedding         []float64              `json:"embedding,omitempty"`
+	Embeddings        [][]float64            `json:"embeddings,omitempty"`
+	Modalities        []string               `json:"modalities,omitempty"`
+	Dim               int                    `json:"dim"`
+	Normalized        bool                   `json:"normalized"`
+	ImagePreprocess   *ImagePreprocessInfo   `json:"image_preprocess,omitempty"`
+	ImagePreprocesses []ImagePreprocessInfo  `json:"image_preprocesses,omitempty"`
 }
 
 // TranscribeResult 语音转写结果。
@@ -40,15 +44,13 @@ type TranscribeResult struct {
 
 // ReverseResult 嵌入向量反向理解结果：对输入向量对应内容的粗粒度全局印象。
 type ReverseResult struct {
-	Impression      string               `json:"impression"`
-	Modality        string               `json:"modality"`
-	VectorCount     int                  `json:"vector_count"`
-	TotalWindows    int                  `json:"total_windows,omitempty"`
-	SoftTokens      int                  `json:"soft_tokens"`
-	AlignerApplied  bool                 `json:"aligner_applied"`
-	NgramUsed       bool                 `json:"ngram_used"`
-	NgramBlocked    bool                 `json:"ngram_blocked,omitempty"`
-	ImagePreprocess *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
+	Impression        string               `json:"impression"`
+	Modality          string               `json:"modality"`
+	VectorCount       int                  `json:"vector_count"`
+	TotalWindows      int                  `json:"total_windows,omitempty"`
+	SoftTokens        int                  `json:"soft_tokens"`
+	AlignerApplied    bool                 `json:"aligner_applied"`
+	ImagePreprocess   *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
 }
 
 // Invoke 执行一次统一入口调用（原始 JSON 请求）。无论成功或失败，返回的 Response
@@ -88,38 +90,15 @@ func (s *Service) Invoke(ctx context.Context, raw []byte) (Response, error) {
 	if resp.RequestedType == "" {
 		return fail(InvalidRequest("type", "缺少必填字段 type（可选值：%s）", AllowedTypeList()))
 	}
-	if !resp.RequestedType.Valid() {
+	capability, ok := resp.RequestedType.Capability()
+	if !ok {
 		return fail(NewProtocolError(ErrorCodeUnsupportedType, "type", ErrUnsupportedType, nil,
 			map[string]any{"type": string(req.Type), "allowed": ValidTypes()},
-			"不支持的 type %q；可选值严格限定为 %s", req.Type, AllowedTypeList()))
-	}
-
-	capability, decision, err := s.resolveRequestType(ctx, req)
-	resp.Route.Tier = decision.Tier
-	resp.Route.Confidence = decision.Confidence
-	resp.Route.MatchedRule = decision.MatchedRule
-	resp.Route.Threshold = decision.Threshold
-	resp.Route.Reason = decision.Reason
-	if err != nil {
-		return fail(err)
-	}
-	if resp.RequestedType == TypeAuto {
-		req.Params = sanitizeAutoParams(req.Params, capability)
+			"不支持的 type %q；可选值严格限定为 %s（显式能力调用，不支持自动路由）", req.Type, AllowedTypeList()))
 	}
 	plan, err := s.planCapability(req, capability)
 	if err != nil {
 		return fail(err)
-	}
-	plan.Tier = decision.Tier
-	plan.Confidence = decision.Confidence
-	plan.MatchedRule = decision.MatchedRule
-	plan.Threshold = decision.Threshold
-	if decision.Tier != "explicit" {
-		if decision.Reason != "" {
-			plan.Reason = "auto(" + decision.Tier + ")：" + decision.Reason + "；" + plan.Reason
-		} else {
-			plan.Reason = "auto(" + decision.Tier + ")：" + plan.Reason
-		}
 	}
 	resp.Type = string(capability)
 	resp.Route = plan
@@ -216,7 +195,8 @@ func (s *Service) prepareImage(ctx context.Context, plan RoutePlan, imageBase64,
 	return prepared, nil
 }
 
-// handleEmbed 统一 embed 能力：按模态分派到文本或图片向量化，返回同一 EmbedResult。
+// handleEmbed 统一 embed 能力：支持单条/多条文本、单张/多帧图片。
+// input.embedding(s) 字段在 embed 能力中被自动忽略（只处理文本/图片输入）。
 func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
 	var params EmbedParams
 	if err := decodeParams(req.Params, &params); err != nil {
@@ -229,11 +209,30 @@ func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan Route
 	if modality != "auto" && modality != "text" && modality != "image" {
 		return nil, InvalidRequest("embed.params", "params.modality 只能是 auto/text/image，实际: %q", params.Modality)
 	}
-	hasText := strings.TrimSpace(req.Input.Text) != ""
-	hasImage := strings.TrimSpace(req.Input.ImageBase64) != ""
+	texts := make([]string, 0, 1)
+	if len(req.Input.Texts) > 0 {
+		for _, t := range req.Input.Texts {
+			if strings.TrimSpace(t) != "" {
+				texts = append(texts, strings.TrimSpace(t))
+			}
+		}
+	} else if strings.TrimSpace(req.Input.Text) != "" {
+		texts = append(texts, strings.TrimSpace(req.Input.Text))
+	}
+	images := make([]string, 0, 1)
+	if len(req.Input.Images) > 0 {
+		for _, im := range req.Input.Images {
+			if strings.TrimSpace(im) != "" {
+				images = append(images, strings.TrimSpace(im))
+			}
+		}
+	} else if strings.TrimSpace(req.Input.ImageBase64) != "" {
+		images = append(images, strings.TrimSpace(req.Input.ImageBase64))
+	}
+	hasText, hasImage := len(texts) > 0, len(images) > 0
 	if hasText && hasImage {
 		return nil, NewProtocolError(ErrorCodeModalityAmbiguous, "embed", ErrModalityAmbiguous, nil,
-			map[string]any{"hint": "一次 embed 调用只接受 input.text 或 input.image_base64 其中一种"},
+			map[string]any{"hint": "一次 embed 调用只接受文本输入或图片输入其中一种；向量字段会被忽略"},
 			"embed 输入同时包含文本与图片，无法确定模态")
 	}
 	if modality == "auto" {
@@ -243,49 +242,78 @@ func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan Route
 		case hasText:
 			modality = "text"
 		default:
-			return nil, InvalidRequest("embed", "embed 缺少 input.text 或 input.image_base64")
+			return nil, InvalidRequest("embed", "embed 缺少文本（text/texts）或图片（image_base64/images）输入")
 		}
 	}
 	normalize := boolOr(params.Normalize, true)
+	out := EmbedResult{Normalized: normalize}
 	if modality == "text" {
 		if !hasText {
-			return nil, InvalidRequest("embed.text", "embed 文本模态缺少 input.text")
+			return nil, InvalidRequest("embed.text", "embed 文本模态缺少 input.text 或 input.texts")
 		}
-		vec, err := s.backend.EmbedText(ctx, plan.Model, strings.TrimSpace(req.Input.Text), normalize)
-		if err != nil {
-			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, err, nil, "文本嵌入失败: %v", err)
+		for _, text := range texts {
+			vec, err := s.backend.EmbedText(ctx, plan.Model, text, normalize)
+			if err != nil {
+				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, err, nil, "文本嵌入失败: %v", err)
+			}
+			if len(vec) == 0 {
+				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, errors.New("返回空向量"), nil, "文本嵌入返回空向量")
+			}
+			out.Embeddings = append(out.Embeddings, vec)
+			out.Modalities = append(out.Modalities, "text")
 		}
-		if len(vec) == 0 {
-			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, errors.New("返回空向量"), nil, "文本嵌入返回空向量")
-		}
-		return EmbedResult{Modality: "text", Embedding: vec, Dim: len(vec), Normalized: normalize}, nil
+		out.Modality = "text"
+		out.Dim = len(out.Embeddings[0])
+		out.Embedding = out.Embeddings[0]
+		return out, nil
 	}
 	if !hasImage {
-		return nil, InvalidRequest("embed.image", "embed 图片模态缺少 input.image_base64")
+		return nil, InvalidRequest("embed.image", "embed 图片模态缺少 input.image_base64 或 input.images")
 	}
 	prompt := strings.TrimSpace(params.Prompt)
 	if prompt == "" {
 		prompt = "描述这张图片"
 	}
-	prepared, err := s.prepareImage(ctx, plan, req.Input.ImageBase64, req.Input.ImageMime)
-	if err != nil {
-		return nil, err
+	for idx, imageB64 := range images {
+		prepared, err := s.prepareImage(ctx, plan, imageB64, req.Input.ImageMime)
+		if err != nil {
+			if len(images) > 1 {
+				return nil, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess, err,
+					map[string]any{"index": idx}, "第 %d 帧图片预处理失败: %v", idx, err)
+			}
+			return nil, err
+		}
+		vec, err := s.backend.EmbedVision(ctx, plan.Model, VisionEmbedRequest{
+			ImageBase64: prepared.ImageBase64,
+			ImageMime:   prepared.ImageMime,
+			Prompt:      prompt,
+			Normalize:   normalize,
+			Preprocess:  &prepared.Info,
+		})
+		if err != nil {
+			detail := map[string]any{"index": idx, "vector_count": idx}
+			if len(images) > 1 {
+				detail["partial_dim"] = out.Dim
+			}
+			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, err, detail,
+				"第 %d 帧图片嵌入失败: %v", idx, err)
+		}
+		if len(vec) == 0 {
+			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, errors.New("返回空向量"), nil, "图片嵌入返回空向量")
+		}
+		info := prepared.Info
+		out.ImagePreprocesses = append(out.ImagePreprocesses, info)
+		if out.ImagePreprocess == nil {
+			infoCopy := info
+			out.ImagePreprocess = &infoCopy
+		}
+		out.Embeddings = append(out.Embeddings, vec)
+		out.Modalities = append(out.Modalities, "image")
 	}
-	vec, err := s.backend.EmbedVision(ctx, plan.Model, VisionEmbedRequest{
-		ImageBase64: prepared.ImageBase64,
-		ImageMime:   prepared.ImageMime,
-		Prompt:      prompt,
-		Normalize:   normalize,
-		Preprocess:  &prepared.Info,
-	})
-	if err != nil {
-		return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, err, nil, "图片嵌入失败: %v", err)
-	}
-	if len(vec) == 0 {
-		return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, errors.New("返回空向量"), nil, "图片嵌入返回空向量")
-	}
-	info := prepared.Info
-	return EmbedResult{Modality: "image", Embedding: vec, Dim: len(vec), Normalized: normalize, ImagePreprocess: &info}, nil
+	out.Modality = "image"
+	out.Dim = len(out.Embeddings[0])
+	out.Embedding = out.Embeddings[0]
+	return out, nil
 }
 
 // handleASR 统一 asr 能力：可选前置 spleeter 提取人声，但转写请求本身不携带 n-gram。

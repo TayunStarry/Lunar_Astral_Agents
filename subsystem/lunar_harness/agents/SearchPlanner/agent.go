@@ -21,7 +21,7 @@ func Plan(ctx context.Context, instruction string) (decision Decision, err error
 	}
 	fallback := Decision{Pipeline: PipelineSearch, Query: instruction}
 
-	// 宿主层确定性规则（PR08v2）：搜索判定完全属于宿主层，高置信度时不经过模型。
+	// 宿主层确定性规则（PR09）：搜索判定完全属于宿主层，高置信度时不经过模型。
 	rule := classifySearchIntent(instruction, "")
 	if !shouldReviewWithModel(rule) {
 		decision := rulePlan(instruction)

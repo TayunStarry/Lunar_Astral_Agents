@@ -1,40 +1,27 @@
 package priorirouting
 
-// modules.go PR08v2 重置版标准模块注册表与能力目录。
+// modules.go PR09（Lunar-UniTool）标准模块注册表与显式能力目录。
 //
-// 标准模块共 10 个（kind 固定为 backbone / perception / bridge / adapter / tool）：
-//   core / vision / audio / bridge.audio /
-//   adapter.asr / adapter.abstract / adapter.route / adapter.reverse /
-//   tool.spleeter / tool.ngram
+// 八个标准模块，分为三层：
+//   主干/感知层：core / vision / audio / bridge.audio
+//   语义适配层：adapter.asr / adapter.abstract（共享印象生成器） / adapter.reverse（对齐器 + 反向投影器）
+//   信号工具层：tool.spleeter
 //
-// 已移除 out-of-scope 的 adapter.tool 及 1.0 的所有临时补丁模块；能力目录严格限定为
-// asr / embed / abstract / spleeter / reverse 五项。运行时与打包器共享同一份命名。
+// 自动路由适配器 adapter.route 与 n-gram 表 tool.ngram 已从架构中彻底移除；
+// 运行时与打包器共享同一份模块与能力命名，任何不匹配都 fail-closed。
 
-// ModuleID PR08v2 重置版标准模块名。
+// ModuleID PR09 标准模块名。
 type ModuleID string
 
 const (
-	// ModuleCore 文本主干（backbone）。
-	ModuleCore ModuleID = "core"
-	// ModuleVision 视觉投影（perception）。
-	ModuleVision ModuleID = "vision"
-	// ModuleAudio ASR 音频塔与自带投影（perception）。
-	ModuleAudio ModuleID = "audio"
-	// ModuleBridgeAudio 音频单层线性桥接（bridge）。
-	ModuleBridgeAudio ModuleID = "bridge.audio"
-	// ModuleAdapterASR 语音转写能力适配器（adapter，role=asr）。
-	ModuleAdapterASR ModuleID = "adapter.asr"
-	// ModuleAdapterAbstract 长文摘要能力适配器（adapter，role=abstract）。
+	ModuleCore            ModuleID = "core"
+	ModuleVision          ModuleID = "vision"
+	ModuleAudio           ModuleID = "audio"
+	ModuleBridgeAudio     ModuleID = "bridge.audio"
+	ModuleAdapterASR      ModuleID = "adapter.asr"
 	ModuleAdapterAbstract ModuleID = "adapter.abstract"
-	// ModuleAdapterRoute 自动路由能力适配器（adapter，role=route）。
-	ModuleAdapterRoute ModuleID = "adapter.route"
-	// ModuleAdapterReverse 嵌入向量反向理解适配器（adapter，role=reverse）：
-	// 装载反向投影器与图文跨模态对齐器，输出 soft token 前缀。
-	ModuleAdapterReverse ModuleID = "adapter.reverse"
-	// ModuleToolSpleeter 人声提取工具（tool）。
-	ModuleToolSpleeter ModuleID = "tool.spleeter"
-	// ModuleToolNgram n-gram 先验表（tool），仅服务 abstract 与 route。
-	ModuleToolNgram ModuleID = "tool.ngram"
+	ModuleAdapterReverse  ModuleID = "adapter.reverse"
+	ModuleToolSpleeter    ModuleID = "tool.spleeter"
 )
 
 // ModuleKind 模块类别。
@@ -58,7 +45,7 @@ type ModuleSpec struct {
 	Description string     `json:"description"`
 }
 
-// StandardModules PR08v2 重置版标准模块目录（顺序即 GGUF 与打包清单顺序）。
+// StandardModules PR09 标准模块目录（顺序即 GGUF 与打包清单顺序）。
 var StandardModules = []ModuleSpec{
 	{ID: ModuleCore, Kind: ModuleKindBackbone, Contract: "llm.qwen35", Required: true,
 		Description: "Qwen3.5 0.8B 文本主干（Q4_K_S 基座权重）"},
@@ -71,15 +58,11 @@ var StandardModules = []ModuleSpec{
 	{ID: ModuleAdapterASR, Kind: ModuleKindAdapter, Role: "asr", Contract: "lora.qwen35", Required: true,
 		Description: "语音转写适配器"},
 	{ID: ModuleAdapterAbstract, Kind: ModuleKindAdapter, Role: "abstract", Contract: "lora.qwen35", Required: true,
-		Description: "长文有损摘要适配器"},
-	{ID: ModuleAdapterRoute, Kind: ModuleKindAdapter, Role: "route", Contract: "lora.qwen35", Required: true,
-		Description: "自动路由适配器（五类能力判定）"},
-	{ID: ModuleAdapterReverse, Kind: ModuleKindAdapter, Role: "reverse", Contract: "reverse.pr08v2", Required: true,
-		Description: "嵌入向量反向理解投影器与图文对齐器（soft token 前缀）"},
+		Description: "共享中文印象/摘要生成适配器"},
+	{ID: ModuleAdapterReverse, Kind: ModuleKindAdapter, Role: "reverse", Contract: "reverse.unitool", Required: true,
+		Description: "图文跨模态对齐器 + 嵌入向量反向投影器（soft token 前缀）"},
 	{ID: ModuleToolSpleeter, Kind: ModuleKindTool, Contract: "spleeter.v1", Required: true,
 		Description: "人声提取工具（selenode_spleeter）"},
-	{ID: ModuleToolNgram, Kind: ModuleKindTool, Contract: "ngram.q35eng1", Required: true,
-		Description: "n-gram 先验表，仅用于摘要生成与路由匹配增强"},
 }
 
 // StandardModule 按 ID 查模块定义。
@@ -101,17 +84,7 @@ func StandardModuleIDs() []ModuleID {
 	return out
 }
 
-// NgramMode 能力对 n-gram 先验机制的许可等级。
-type NgramMode string
-
-const (
-	// NgramForbidden 完全不触发 n-gram；显式开启返回 ERR_NGRAM_NOT_APPLICABLE。
-	NgramForbidden NgramMode = "forbidden"
-	// NgramAllowed 允许 n-gram 引导增强（仅 abstract 与 route 模块）。
-	NgramAllowed NgramMode = "allowed"
-)
-
-// PreprocessImageMaxEdge 引擎层图片预处理边长上限（PR08v2 契约）。
+// PreprocessImageMaxEdge 引擎层图片预处理边长上限。
 const PreprocessImageMaxEdge = 768
 
 // PreprocessImageMaxEdgeTag 能力目录中声明引擎层预处理需求的稳定标签。
@@ -119,19 +92,17 @@ const PreprocessImageMaxEdgeTag = "image_max_edge=768"
 
 // CapabilitySpec 一个能力的完整静态定义。
 type CapabilitySpec struct {
-	Capability   Capability `json:"capability"`
-	Title        string     `json:"title"`
-	Modules      []ModuleID `json:"modules"`
-	LoRAKey      string     `json:"lora_key,omitempty"` // Config.Loras 的角色键：asr/abstract
-	RequireLoRA  bool       `json:"require_lora,omitempty"`
-	Ngram        NgramMode  `json:"ngram"`
-	DefaultNgram bool       `json:"default_ngram,omitempty"`
-	Preprocess   []string   `json:"preprocess,omitempty"`
-	Reason       string     `json:"reason"`
-	Layer        string     `json:"layer"` // model | engine
+	Capability  Capability `json:"capability"`
+	Title       string     `json:"title"`
+	Modules     []ModuleID `json:"modules"`
+	LoRAKey     string     `json:"lora_key,omitempty"`
+	RequireLoRA bool       `json:"require_lora,omitempty"`
+	Preprocess  []string   `json:"preprocess,omitempty"`
+	Reason      string     `json:"reason"`
+	Layer       string     `json:"layer"` // model | engine
 }
 
-// capabilitySpecs PR08v2 重置版能力目录（五项能力）。
+// capabilitySpecs PR09 能力目录（四项核心能力 + 摘要兼容能力）。
 var capabilitySpecs = map[Capability]CapabilitySpec{
 	CapASR: {
 		Capability:  CapASR,
@@ -139,35 +110,30 @@ var capabilitySpecs = map[Capability]CapabilitySpec{
 		Modules:     []ModuleID{ModuleCore, ModuleAudio, ModuleBridgeAudio, ModuleAdapterASR},
 		LoRAKey:     "asr",
 		RequireLoRA: true,
-		Ngram:       NgramForbidden,
-		Reason:      "audio 音频塔经 bridge.audio 单层线性桥接映射为 token，挂 adapter.asr；声学转写不启用 n-gram",
+		Reason:      "audio 音频塔经 bridge.audio 单层线性桥接映射为 token，挂 adapter.asr",
 		Layer:       "model",
 	},
 	CapEmbed: {
 		Capability: CapEmbed,
 		Title:      "文本与图片嵌入",
 		Modules:    []ModuleID{ModuleCore, ModuleVision},
-		Ngram:      NgramForbidden,
-		Reason:     "文本嵌入使用 core，图片嵌入使用 core + vision；两种模态共享同一 1024 维语义空间，不挂适配器、不启用 n-gram",
+		Reason:     "文本嵌入使用 core；图片/多帧序列嵌入使用 core + vision + adapter.reverse 内的图文对齐器，输出同一 1024 维语义空间向量",
 		Layer:      "model",
 	},
 	CapAbstract: {
-		Capability:   CapAbstract,
-		Title:        "长文有损摘要",
-		Modules:      []ModuleID{ModuleCore, ModuleAdapterAbstract, ModuleToolNgram},
-		LoRAKey:      "abstract",
-		RequireLoRA:  true,
-		Ngram:        NgramAllowed,
-		DefaultNgram: true,
-		Reason:       "语义分窗 → 逐窗嵌入 → 查询嵌入 → TopK 筛选 → core + adapter.abstract 生成；n-gram 仅服务摘要生成",
-		Layer:        "model",
+		Capability:  CapAbstract,
+		Title:       "长文有损摘要（兼容）",
+		Modules:     []ModuleID{ModuleCore, ModuleAdapterAbstract},
+		LoRAKey:     "abstract",
+		RequireLoRA: true,
+		Reason:      "语义分窗 → 逐窗嵌入 → 查询嵌入 → TopK 筛选 → core + adapter.abstract 生成；无 n-gram",
+		Layer:       "model",
 	},
 	CapSpleeter: {
 		Capability: CapSpleeter,
 		Title:      "人声提取",
 		Modules:    []ModuleID{ModuleToolSpleeter},
-		Ngram:      NgramForbidden,
-		Reason:     "人声提取由 tool.spleeter 模块执行，不挂适配器、不启用 n-gram",
+		Reason:     "人声提取由 tool.spleeter 模块执行",
 		Layer:      "model",
 	},
 	CapReverse: {
@@ -176,8 +142,7 @@ var capabilitySpecs = map[Capability]CapabilitySpec{
 		Modules:     []ModuleID{ModuleCore, ModuleAdapterAbstract, ModuleAdapterReverse},
 		LoRAKey:     "abstract",
 		RequireLoRA: true,
-		Ngram:       NgramForbidden,
-		Reason:      "adapter.reverse 将文本窗口或图片嵌入向量投影为 soft token 前缀，core + adapter.abstract 生成粗粒度全局印象；不启用 n-gram",
+		Reason:      "adapter.reverse 将文本窗口或图片嵌入向量投影为 soft token 前缀，core + adapter.abstract 生成粗粒度全局印象",
 		Layer:       "model",
 	},
 }
@@ -188,7 +153,7 @@ func CapabilitySpecOf(capability Capability) (CapabilitySpec, bool) {
 	return spec, ok
 }
 
-// Capabilities 返回 PR08v2 重置版能力清单（稳定顺序，严格五项）。
+// Capabilities 返回 PR09 能力清单（稳定顺序）。
 func Capabilities() []Capability {
 	return []Capability{CapASR, CapEmbed, CapAbstract, CapSpleeter, CapReverse}
 }

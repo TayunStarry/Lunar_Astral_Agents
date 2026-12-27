@@ -13,7 +13,7 @@ channel::Status fail(channel::StatusCode code, std::string message) {
     return channel::Status::error(code, std::move(message));
 }
 
-constexpr const char* kArchitecture = "pr08v2_reverse";
+constexpr const char* kArchitecture = "unitool_reverse";
 constexpr int kContractVersion = 1;
 
 bool read_vector_f32(const GgufFile* file, const char* name, int expected_cols,
@@ -119,7 +119,7 @@ channel::Status Qwen35ReverseProjector::load_from_file(const GgufFile* file, int
     const std::string arch = file->kv_str("reverse.architecture");
     if (arch != kArchitecture || file->kv_u32("reverse.contract_version", 0) != kContractVersion) {
         return fail(channel::StatusCode::Unsupported,
-                    "adapter.reverse 模块不是 pr08v2_reverse v1 权重");
+                    "adapter.reverse 模块不是 unitool_reverse v1 权重");
     }
     dim_ = static_cast<int>(file->kv_u32("reverse.dim", 0));
     k_ = static_cast<int>(file->kv_u32("reverse.k", 0));
@@ -190,7 +190,42 @@ channel::Status Qwen35ReverseProjector::load_from_file(const GgufFile* file, int
     return channel::Status::success();
 }
 
-channel::Status Qwen35ReverseProjector::project(const float* vectors, int n_vectors, bool image,
+channel::Status Qwen35ReverseProjector::align_image(const float* raw, int dim,
+                                                    std::vector<float>* out) const {
+    if (!loaded_) {
+        return fail(channel::StatusCode::Unsupported, "adapter.reverse 投影器未装载");
+    }
+    if (!has_aligner_) {
+        return fail(channel::StatusCode::Unsupported,
+                    "adapter.reverse 未携带跨模态对齐器，无法对齐图片向量");
+    }
+    if (raw == nullptr || dim != dim_ || out == nullptr) {
+        return fail(channel::StatusCode::InvalidArgument, "图片对齐输入维度不匹配");
+    }
+    const size_t d = static_cast<size_t>(dim_);
+    const size_t h = static_cast<size_t>(aligner_hidden_);
+    std::vector<float> base(d), ln_out(d), tmp(h), aligned(d);
+    double in_norm2 = 0.0;
+    for (size_t j = 0; j < d; ++j) in_norm2 += static_cast<double>(raw[j]) * static_cast<double>(raw[j]);
+    const float in_inv = in_norm2 > 0.0 ? static_cast<float>(1.0 / std::sqrt(in_norm2)) : 1.0f;
+    for (size_t j = 0; j < d; ++j) base[j] = raw[j] * in_inv;
+    layer_norm(base.data(), dim_, aln_ln_.weight, aln_ln_.bias, ln_out.data());
+    linear_forward(ln_out.data(), dim_, aln_fc1_.weight, aln_fc1_.bias, aligner_hidden_, tmp.data());
+    for (int j = 0; j < aligner_hidden_; ++j) tmp[j] = gelu_exact(tmp[j]);
+    linear_forward(tmp.data(), aligner_hidden_, aln_fc2_.weight, aln_fc2_.bias, dim_, aligned.data());
+    out->assign(d, 0.0f);
+    double norm2 = 0.0;
+    for (size_t j = 0; j < d; ++j) {
+        const float v = base[j] + aligned[j];
+        (*out)[j] = v;
+        norm2 += static_cast<double>(v) * static_cast<double>(v);
+    }
+    const float inv = norm2 > 0.0 ? static_cast<float>(1.0 / std::sqrt(norm2)) : 1.0f;
+    for (size_t j = 0; j < d; ++j) (*out)[j] *= inv;
+    return channel::Status::success();
+}
+
+channel::Status Qwen35ReverseProjector::project(const float* vectors, int n_vectors,
                                                 std::vector<float>* soft_tokens) const {
     if (!loaded_) {
         return fail(channel::StatusCode::Unsupported, "adapter.reverse 投影器未装载");
@@ -198,32 +233,15 @@ channel::Status Qwen35ReverseProjector::project(const float* vectors, int n_vect
     if (vectors == nullptr || n_vectors <= 0 || soft_tokens == nullptr) {
         return fail(channel::StatusCode::InvalidArgument, "reverse 向量输入为空");
     }
-    if (image && !has_aligner_) {
-        return fail(channel::StatusCode::Unsupported,
-                    "adapter.reverse 未携带跨模态对齐器，无法处理图片向量");
-    }
     const size_t d = static_cast<size_t>(dim_);
     const size_t h = static_cast<size_t>(hidden_);
-    std::vector<float> cur(d), tmp(h), ln_out(d), positioned(d), aligned(d);
+    std::vector<float> cur(d), tmp(h), ln_out(d), positioned(d);
     soft_tokens->assign(static_cast<size_t>(n_vectors) * static_cast<size_t>(k_) * d, 0.0f);
 
     for (int i = 0; i < n_vectors; ++i) {
         std::memcpy(cur.data(), vectors + static_cast<size_t>(i) * d, d * sizeof(float));
-        if (image) {
-            layer_norm(cur.data(), dim_, aln_ln_.weight, aln_ln_.bias, ln_out.data());
-            linear_forward(ln_out.data(), dim_, aln_fc1_.weight, aln_fc1_.bias, aligner_hidden_,
-                           tmp.data());
-            for (int j = 0; j < aligner_hidden_; ++j) tmp[j] = gelu_exact(tmp[j]);
-            linear_forward(tmp.data(), aligner_hidden_, aln_fc2_.weight, aln_fc2_.bias, dim_,
-                           aligned.data());
-            double norm2 = 0.0;
-            for (size_t j = 0; j < d; ++j) {
-                cur[j] += aligned[j];
-                norm2 += static_cast<double>(cur[j]) * static_cast<double>(cur[j]);
-            }
-            const float inv = norm2 > 0.0 ? static_cast<float>(1.0 / std::sqrt(norm2)) : 1.0f;
-            for (size_t j = 0; j < d; ++j) cur[j] *= inv;
-        }
+        // 所有输入向量在进入 PR09 reverse 前均已完成跨模态对齐（文本嵌入或
+        // adapter.reverse 对齐后的图片嵌入），投影器只做位置编码 + LN + MLP。
         // 与训练侧 with_positions 一致：按窗口序号施加 0.05 * [sin, cos] 交错位置编码。
         for (int j = 0; j < dim_ / 2; ++j) {
             const double inv_freq = std::pow(10000.0, -static_cast<double>(2 * j) / static_cast<double>(dim_));

@@ -23,7 +23,7 @@ func TestPriorHandlerUnifiedEnvelopePassthrough(t *testing.T) {
 	var got string
 	stubPriorInvoke(t, func(_ context.Context, raw string) (string, error) {
 		got = raw
-		return `{"ok":true,"type":"abstract","requested_type":"abstract","route":{"modules":["core","adapter.abstract","tool.ngram"],"lora":"pr08v2-abstract-r16","ngram":true,"backend":"cpu"},"result":{"strategy":"lossy_window_topk","text":"摘要"}}`, nil
+		return `{"ok":true,"type":"abstract","requested_type":"abstract","route":{"modules":["core","adapter.abstract"],"lora":"unitool-abstract-r16","backend":"cpu"},"result":{"strategy":"lossy_window_topk","text":"摘要"}}`, nil
 	})
 	body := `{"type":"abstract","input":{"texts":["南京今天多云转晴。适合户外散步。"]},"params":{"query":"南京天气"}}`
 	req := httptest.NewRequest(http.MethodPost, "/agent/tools/prior-routing", strings.NewReader(body))
@@ -55,10 +55,10 @@ func TestPriorHandlerErrorEnvelopeAndStatusMapping(t *testing.T) {
 			wantCode:   priorirouting.ErrorCodeInvalidRequest,
 		},
 		{
-			name:       "auto 无法识别",
-			envelope:   `{"ok":false,"type":"auto","requested_type":"auto","route":{"backend":"cpu"},"error":{"code":"ERR_ROUTE_UNRECOGNIZED","message":"无法识别"}}`,
+			name:       "auto 已移除",
+			envelope:   `{"ok":false,"type":"auto","requested_type":"auto","route":{"backend":"cpu"},"error":{"code":"ERR_UNSUPPORTED_TYPE","message":"不支持的显式类型"}}`,
 			wantStatus: http.StatusBadRequest,
-			wantCode:   priorirouting.ErrorCodeRouteUnrecognized,
+			wantCode:   priorirouting.ErrorCodeUnsupportedType,
 		},
 		{
 			name:       "图片预处理失败",
@@ -99,14 +99,14 @@ func TestPriorHandlerFallbackEnvelope(t *testing.T) {
 	stubPriorInvoke(t, func(context.Context, string) (string, error) {
 		return "", errors.New("tool model unavailable")
 	})
-	req := httptest.NewRequest(http.MethodPost, "/agent/tools/prior-routing", strings.NewReader(`{"type":"auto","input":{"text":"x"}}`))
+	req := httptest.NewRequest(http.MethodPost, "/agent/tools/prior-routing", strings.NewReader(`{"type":"embed","input":{"text":"x"}}`))
 	rec := httptest.NewRecorder()
 	PriorHandler(rec, req)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, `"ok":false`) || !strings.Contains(body, priorirouting.ErrorCodeBackendUnavailable) || !strings.Contains(body, `"requested_type":"auto"`) {
+	if !strings.Contains(body, `"ok":false`) || !strings.Contains(body, priorirouting.ErrorCodeBackendUnavailable) || !strings.Contains(body, `"requested_type":"embed"`) {
 		t.Fatalf("fallback 信封异常: %s", body)
 	}
 

@@ -50,9 +50,9 @@ func PriorEnabled() bool {
 	return ok
 }
 
-// loraRolesFromModel 从 PR08v2 单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
+// loraRolesFromModel 从 PR09 单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
 // 映射由模型文件自身发布（priori.module.adapter.<role>.lora_id），不依赖外部配置；
-// 三个标准适配器角色（asr/abstract/route）缺一不可（fail-closed）。
+// 两个标准适配器角色（asr/abstract）缺一不可（fail-closed）；route 已移除。
 func loraRolesFromModel(modelPath string) (map[string]string, error) {
 	path := strings.TrimSpace(modelPath)
 	if path == "" {
@@ -75,7 +75,7 @@ func loraRolesFromModel(modelPath string) (map[string]string, error) {
 	}
 	for _, role := range priorirouting.LoRARoles {
 		if out[role] == "" {
-			return nil, fmt.Errorf("模型 %s 缺少 PR08v2 适配器元数据 priori.module.adapter.%s.lora_id", path, role)
+			return nil, fmt.Errorf("模型 %s 缺少 PR09 适配器元数据 priori.module.adapter.%s.lora_id", path, role)
 		}
 	}
 	return out, nil
@@ -241,6 +241,7 @@ func (runtimePriorBackend) EmbedVision(_ context.Context, model string, req prio
 		"top_k":               1,
 		"repeat_penalty":      1.0,
 		"return_token_hidden": true,
+		"apply_reverse_aligner": true,
 		"cache_key":           priorVisionCacheKey,
 		"cache_priority":      0,
 	}
@@ -371,7 +372,7 @@ func (runtimePriorBackend) Transcribe(_ context.Context, model string, req prior
 	if loraID != "" {
 		body["lora_id"] = loraID
 	}
-	// PR08v2：转写请求结构上不携带 n-gram 开关，绝不下发 engram 字段。
+	// PR09：转写请求结构上不携带 Engram 开关，绝不下发 engram 字段。
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -443,9 +444,6 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 	if strings.TrimSpace(req.LoRA) != "" {
 		body["lora_id"] = req.LoRA
 	}
-	if req.Ngram && req.Reverse == nil {
-		body["engram"] = true
-	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return priorirouting.ChatResponse{}, err
@@ -455,29 +453,19 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 		return priorirouting.ChatResponse{}, err
 	}
 	var out struct {
-		Text                string  `json:"text"`
-		EngramHits          int     `json:"engram_hits"`
-		EngramEntries       int     `json:"engram_entries"`
-		EngramGateMean      float64 `json:"engram_gate_mean"`
-		EngramTop1Changed   uint64  `json:"engram_top1_changed"`
-		ReverseUsed         bool    `json:"reverse_used"`
-		ReverseSoftTokens   int     `json:"reverse_soft_tokens"`
-		ReverseModality     string  `json:"reverse_modality"`
-		ReverseNgramBlocked bool    `json:"reverse_ngram_blocked"`
+		Text              string `json:"text"`
+		ReverseUsed       bool   `json:"reverse_used"`
+		ReverseSoftTokens int    `json:"reverse_soft_tokens"`
+		ReverseModality   string `json:"reverse_modality"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return priorirouting.ChatResponse{}, fmt.Errorf("解析生成响应失败: %w", err)
 	}
 	return priorirouting.ChatResponse{
-		Text:                out.Text,
-		NgramHits:           out.EngramHits,
-		NgramEntries:        out.EngramEntries,
-		NgramGateMean:       out.EngramGateMean,
-		NgramTop1Changed:    out.EngramTop1Changed,
-		ReverseUsed:         out.ReverseUsed,
-		ReverseSoftTokens:   out.ReverseSoftTokens,
-		ReverseModality:     out.ReverseModality,
-		ReverseNgramBlocked: out.ReverseNgramBlocked,
+		Text:              out.Text,
+		ReverseUsed:       out.ReverseUsed,
+		ReverseSoftTokens: out.ReverseSoftTokens,
+		ReverseModality:   out.ReverseModality,
 	}, nil
 }
 

@@ -45,8 +45,8 @@ func TestReadStringsFiltersPrefixAndSkipsArrays(t *testing.T) {
 		_ = binary.Write(&all, binary.LittleEndian, uint64(len(s)))
 		all.WriteString(s)
 	}
-	all.Write(kvString("priori.module.adapter.asr.lora_id", "pr08v2-asr-r16"))
-	all.Write(kvString("priori.module.adapter.summary.lora_id", "pr08v2-summary-r16"))
+	all.Write(kvString("priori.module.adapter.asr.lora_id", "unitool-asr-r16"))
+	all.Write(kvString("priori.module.adapter.abstract.lora_id", "unitool-abstract-r16"))
 	all.Write(kvString("general.architecture", "priori_routing"))
 
 	path := writeTestGGUF(t, all.Bytes(), 4)
@@ -54,7 +54,7 @@ func TestReadStringsFiltersPrefixAndSkipsArrays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["asr.lora_id"] != "pr08v2-asr-r16" || got["summary.lora_id"] != "pr08v2-summary-r16" {
+	if len(got) != 2 || got["asr.lora_id"] != "unitool-asr-r16" || got["abstract.lora_id"] != "unitool-abstract-r16" {
 		t.Fatalf("读取结果异常: %+v", got)
 	}
 }

@@ -1,7 +1,7 @@
 package AudioTranscriber
 
 // agent.go 语音转写智能体：把 WAV 音频转成文本。
-// PR08v2 统一经 type=asr 的协议请求调用，不设独立模型接入点。
+// PR09 统一经 type=asr 的协议请求调用，不设独立模型接入点。
 
 import (
 	"context"

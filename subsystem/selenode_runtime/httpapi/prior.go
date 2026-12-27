@@ -2,7 +2,7 @@ package httpapi
 
 // prior.go 先验路由工具的唯一 HTTP 入口。
 //
-// 所有能力（asr / embed / abstract / spleeter / auto）统一 POST 同一端点，只通过
+// 所有显式能力（asr / embed / abstract / spleeter / reverse）统一 POST 同一端点，只通过
 // JSON 请求体的 type 字段显式指定；返回统一 JSON 信封（ok/type/route/result/error），
 // 错误也使用同一信封与标准错误码，禁止按能力拆分独立接口。
 
@@ -28,11 +28,6 @@ func priorStatusForErrorCode(code string) int {
 		priorirouting.ErrorCodeUnsupportedType,
 		priorirouting.ErrorCodeCPUOnly,
 		priorirouting.ErrorCodeLoRANotAvailable,
-		priorirouting.ErrorCodeNgramNotApplicable,
-		priorirouting.ErrorCodeAutoSignalMissing,
-		priorirouting.ErrorCodeRouteUnrecognized,
-		priorirouting.ErrorCodeRouteLowConfidence,
-		priorirouting.ErrorCodeRouteOutputInvalid,
 		priorirouting.ErrorCodeModalityAmbiguous:
 		return http.StatusBadRequest
 	case priorirouting.ErrorCodeImagePreprocess:
@@ -84,7 +79,7 @@ func writeEnvelopeFallback(w http.ResponseWriter, status int, code, message stri
 	})
 }
 
-// PriorHandler 先验路由工具唯一统一入口（POST JSON，type 字段指定能力或 auto）。
+// PriorHandler 工具模型唯一统一入口（POST JSON，type 字段显式指定能力，无自动路由）。
 func PriorHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)

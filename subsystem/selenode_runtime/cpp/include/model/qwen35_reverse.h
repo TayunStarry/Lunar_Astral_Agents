@@ -1,11 +1,11 @@
-// PR08v2 嵌入向量反向理解模块（reverse type）的 C++ 推理实现。
+// Lunar-UniTool PR09 嵌入向量反向理解模块（reverse type）的 C++ 推理实现。
 //
 // 负责：
 //   1. 从 GGUF（单文件 adapter.reverse 分区或独立文件）装载反向投影器与图文对齐器权重；
 //   2. 图片原始视觉嵌入先经跨模态对齐器映射到文本嵌入空间（与文本向量同口径）；
-//   3. 每个向量经“位置编码 + LayerNorm + MLP + GELU”投影为 K 个 soft token，
+//   3. 每个已对齐向量经“位置编码 + LayerNorm + MLP + GELU”投影为 K 个 soft token，
 //      随后由 ht_chat 作为输入嵌入前缀（placeholder token 覆盖）直接送入主干，
-//      不经过 token 文本中转，n-gram 全程关闭。
+//      不经过 token 文本中转；PR09 单文件不含 Engram。
 //
 // 所有计算在宿主 CPU 完成，与训练侧 WindowReverseProjectorV2 / ImageTextAligner 的
 // 前向定义逐项一致（PyTorch float32 权重按 [out, in] 行主序导出到 GGUF）。
@@ -39,10 +39,11 @@ public:
     int k() const { return k_; }
     bool has_aligner() const { return has_aligner_; }
 
-    // 输入 n 个向量（行主序 [n, dim]），返回 [n * k, dim] 的 soft token 嵌入。
-    // image=true 时先应用跨模态对齐器（若已装载）。
-    channel::Status project(const float* vectors, int n_vectors, bool image,
+    // 输入 n 个已对齐向量（行主序 [n, dim]），返回 [n * k, dim] 的 soft token 嵌入。
+    channel::Status project(const float* vectors, int n_vectors,
                             std::vector<float>* soft_tokens) const;
+    // 图片原始视觉嵌入 → 跨模态对齐器输出（已 L2 归一化，与文本嵌入同空间）。
+    channel::Status align_image(const float* raw, int dim, std::vector<float>* out) const;
 
 private:
     struct Linear {

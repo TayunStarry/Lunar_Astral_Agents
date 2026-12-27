@@ -66,7 +66,7 @@ const (
 	embeddingBatchSize = 32
 	// imageEmbeddingVersion 图片记忆向量化版本。
 	// 版本变化时只重算图片条目向量，不重算文本分区。
-	imageEmbeddingVersion = 1
+	imageEmbeddingVersion = 2
 	// layoutVersion 当前磁盘布局版本（5：扁平二进制分区）。
 	layoutVersion = 5
 	// legacyStoreDir 旧版总库目录名。

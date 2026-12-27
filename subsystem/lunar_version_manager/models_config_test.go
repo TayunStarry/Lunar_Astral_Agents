@@ -198,8 +198,8 @@ models:
 	if tool == nil {
 		t.Fatal("缺少 Priori-Routing 卡片")
 	}
-	if tool.dto.SlotLabel != "Priori Routing 先验路由" {
-		t.Fatalf("Priori-Routing 卡片应标明承接人声分离: %q", tool.dto.SlotLabel)
+	if tool.dto.SlotLabel != "Lunar-UniTool 专用工具模型" {
+		t.Fatalf("Lunar-UniTool 卡片应标明承接人声分离等工具能力: %q", tool.dto.SlotLabel)
 	}
 	if strings.Contains(tool.dto.Note, "独立人声") {
 		t.Fatalf("说明中不应出现独立人声模型: %q", tool.dto.Note)

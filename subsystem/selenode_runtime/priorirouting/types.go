@@ -1,18 +1,14 @@
-// Package priorirouting 定义 Priori-Routing 2（PR08v2 重置版）工具模型的唯一调用协议、
-// 模块注册表、能力目录、正则匹配表与路由编排。
+// Package priorirouting 实现 Lunar-UniTool（PR09）显式能力工具协议的引擎分支。
 //
-// 重置后的能力集合严格限定为五项：
+// PR09 能力集合严格限定为显式调用，不存在自动路由、正则路由或 n-gram 机制：
 //   - asr：语音转写（core + audio + bridge.audio + adapter.asr）
-//   - embed：文本或图片向量化（文本 core / 图片 core + vision，共享 1024 维语义空间）
-//   - abstract：长文有损摘要（core + adapter.abstract + tool.ngram）
+//   - embed：文本/图片/多帧序列向量化（文本 core / 图片 core + vision，共享 1024 维空间）
+//   - abstract：兼容宿主搜索摘要的纯模型有损摘要（core + adapter.abstract，无 n-gram）
 //   - spleeter：人声提取（tool.spleeter）
-//   - reverse：嵌入向量反向理解（adapter.reverse 投影 soft token 前缀，
-//     core + adapter.abstract 生成粗粒度全局印象；全程不触发 n-gram）
+//   - reverse：嵌入向量集合反向理解（adapter.reverse 投影 soft token 前缀，
+//     core + adapter.abstract 生成粗粒度全局印象）
 //
-// 调用统一走 type 参数（asr/embed/abstract/spleeter/reverse/auto）；auto 依次经过内置正则表、
-// route 模块两级判定。天气、通用搜索等业务判定不属于模型能力，完全由宿主层独立完成。
-//
-// 本包只负责「类型解析 → 能力规划 → 单一入口分派 → 统一 JSON 响应」，原生推理由 Backend
+// 本包只负责「显式能力规划 → 单一入口分派 → 统一 JSON 响应」，原生推理由 Backend
 // 注入（运行期由 runtime 包接到 Selenode 原生库）。
 package priorirouting
 
@@ -38,7 +34,7 @@ const (
 	CapReverse Capability = "reverse"
 )
 
-// RequestType 请求 type 字段：五项能力之一或 auto 自动路由。
+// RequestType 请求 type 字段：必须显式为五项能力之一。
 type RequestType string
 
 const (
@@ -47,11 +43,10 @@ const (
 	TypeAbstract RequestType = RequestType(CapAbstract)
 	TypeSpleeter RequestType = RequestType(CapSpleeter)
 	TypeReverse  RequestType = RequestType(CapReverse)
-	TypeAuto     RequestType = "auto"
 )
 
 // ProtocolVersion 统一 JSON 协议版本，同时写入模型根元数据 priori.protocol.version。
-const ProtocolVersion = "pr08v2-unified-json-v2"
+const ProtocolVersion = "unitool-json-v1"
 
 // Valid 判断能力名是否属于模型保留能力（不含 auto 调用动作）。
 func (c Capability) Valid() bool {
@@ -71,27 +66,24 @@ func ParseCapability(s string) (Capability, bool) {
 	return c, true
 }
 
-// Valid 判断请求 type 是否合法（五项能力 + auto）。
+// Valid 判断请求 type 是否合法（五项显式能力，不接受 auto）。
 func (t RequestType) Valid() bool {
 	switch t {
-	case TypeASR, TypeEmbed, TypeAbstract, TypeSpleeter, TypeReverse, TypeAuto:
+	case TypeASR, TypeEmbed, TypeAbstract, TypeSpleeter, TypeReverse:
 		return true
 	default:
 		return false
 	}
 }
 
-// Capability 把显式 type 转为能力；auto 返回 false。
+// Capability 把显式 type 转为能力。
 func (t RequestType) Capability() (Capability, bool) {
-	if t == TypeAuto {
-		return "", false
-	}
 	return ParseCapability(string(t))
 }
 
-// ValidTypes 返回 type 允许值（稳定顺序）。
+// ValidTypes 返回 type 允许值（稳定顺序，无自动路由）。
 func ValidTypes() []string {
-	return []string{"asr", "embed", "abstract", "spleeter", "reverse", "auto"}
+	return []string{"asr", "embed", "abstract", "spleeter", "reverse"}
 }
 
 // InvokeTypes 返回 type 允许值（ValidTypes 的别名，供错误详情与文档引用）。
@@ -108,11 +100,12 @@ type Message struct {
 
 // Input 统一输入体。不同能力使用其中不同字段；未用到的字段必须为空。
 type Input struct {
-	Text        string   `json:"text,omitempty"`
-	Texts       []string `json:"texts,omitempty"`
-	Prompt      string   `json:"prompt,omitempty"`
-	ImageBase64 string   `json:"image_base64,omitempty"`
-	ImageMime   string   `json:"image_mime,omitempty"`
+	Text         string   `json:"text,omitempty"`
+	Texts        []string `json:"texts,omitempty"`
+	Prompt       string   `json:"prompt,omitempty"`
+	ImageBase64  string   `json:"image_base64,omitempty"`
+	Images       []string `json:"images,omitempty"`
+	ImageMime    string   `json:"image_mime,omitempty"`
 	AudioBase64 string   `json:"audio_base64,omitempty"`
 	AudioFormat string   `json:"audio_format,omitempty"`
 	WAVPath     string   `json:"wav_path,omitempty"`
@@ -129,21 +122,16 @@ type Options struct {
 	// LoRA 取值："auto"（缺省）、"none"（仅限不挂适配器的能力）或本能力对应的
 	// 已注册专项适配器名称/ID；不接受跨能力适配器。
 	LoRA string `json:"lora,omitempty"`
-	// Ngram 覆盖 n-gram 先验开关；nil 表示按能力策略。只有 abstract（及 auto 的
-	// route 模块判定）允许开启，其余能力传 true 返回 ERR_NGRAM_NOT_APPLICABLE。
-	Ngram *bool `json:"ngram,omitempty"`
-	// MaxTokens 生成类能力（abstract / route）的输出上限。
+	// MaxTokens 生成类能力（abstract / reverse）的输出上限。
 	MaxTokens int `json:"max_tokens,omitempty"`
 	// Temperature 生成类能力的采样温度；nil 表示按能力默认。
 	Temperature *float64 `json:"temperature,omitempty"`
-	// RouteThreshold 仅用于 type=auto 的 route 模块置信度阈值，范围 [0,1]，默认 0.70。
-	RouteThreshold *float64 `json:"route_threshold,omitempty"`
 }
 
 // InvokeRequest 唯一统一输入协议（JSON）。
 //
-// 所有能力调用必须通过 type 显式指定（asr/embed/abstract/spleeter/auto），不存在旧版
-// task 字段，也不存在任何按能力拆分的独立接口。
+// 所有能力调用必须通过 type 显式指定（asr/embed/abstract/spleeter/reverse），不存在旧版
+// task 字段，也不存在任何按能力拆分的独立接口或自动路由分支。
 type InvokeRequest struct {
 	Type    RequestType     `json:"type"`
 	Input   Input           `json:"input"`
@@ -153,7 +141,7 @@ type InvokeRequest struct {
 
 // EmbedParams embed 能力参数。
 type EmbedParams struct {
-	// Modality 可选 auto（默认）/ text / image；默认按输入字段自动判定。
+	// Modality 可选空/auto（默认按输入字段自动判定）、text、image。
 	Modality  string `json:"modality,omitempty"`
 	Prompt    string `json:"prompt,omitempty"`
 	Normalize *bool  `json:"normalize,omitempty"`
@@ -240,7 +228,6 @@ type VisionEmbedRequest struct {
 }
 
 // TranscribeRequest 语音转写后端请求。
-// 结构上刻意不包含任何 n-gram 字段，确保 ASR 路径无法被 n-gram 干扰。
 type TranscribeRequest struct {
 	AudioBase64 string
 	AudioFormat string
@@ -250,16 +237,15 @@ type TranscribeRequest struct {
 	LoRA        string
 }
 
-// ChatRequest 文本生成后端请求（abstract、auto 的 route 模块与 reverse 内部使用）。
+// ChatRequest 文本生成后端请求（abstract 与 reverse 内部使用）。
 type ChatRequest struct {
 	Messages    []Message
 	LoRA        string
-	Ngram       bool
 	MaxTokens   int
 	Temperature float64
 	Thinking    bool
 	// Reverse 非空时表示嵌入向量前缀注入请求：后端把向量经 C++ adapter.reverse
-	// 投影为 soft token 前缀送入主干，并强制关闭 n-gram。
+	// 投影为 soft token 前缀送入主干。
 	Reverse *ReversePrefix
 }
 
@@ -272,15 +258,10 @@ type ReversePrefix struct {
 
 // ChatResponse 文本生成后端结果。
 type ChatResponse struct {
-	Text             string
-	NgramHits        int
-	NgramEntries     int
-	NgramGateMean    float64
-	NgramTop1Changed uint64
-	ReverseUsed      bool
+	Text              string
+	ReverseUsed       bool
 	ReverseSoftTokens int
-	ReverseModality  string
-	ReverseNgramBlocked bool
+	ReverseModality   string
 }
 
 // SeparateRequest 人声提取后端请求。
@@ -296,19 +277,16 @@ type SeparateResult struct {
 	Stems      string `json:"stems,omitempty"`
 }
 
-// RoutePlan 本次调用的路由结果：分层判定、模块组合、专项适配器、n-gram 状态与引擎预处理。
+// RoutePlan 本次显式能力调用的执行计划：模块组合、专项适配器、引擎预处理。
+// 保留 route 字段名仅为响应结构兼容；tier 恒为 explicit，不存在自动路由判定。
 type RoutePlan struct {
-	Model       string   `json:"model"`
-	Tier        string   `json:"tier"` // explicit | regex | route_module
-	Confidence  float64  `json:"confidence"`
-	MatchedRule string   `json:"matched_rule,omitempty"`
-	Threshold   float64  `json:"threshold,omitempty"`
-	Modules     []string `json:"modules"`
-	LoRA        string   `json:"lora,omitempty"`
-	Ngram       bool     `json:"ngram"`
-	Backend     string   `json:"backend"`
-	Preprocess  []string `json:"preprocess,omitempty"`
-	Reason      string   `json:"reason,omitempty"`
+	Model      string   `json:"model"`
+	Tier       string   `json:"tier"` // 固定 explicit
+	Modules    []string `json:"modules"`
+	LoRA       string   `json:"lora,omitempty"`
+	Backend    string   `json:"backend"`
+	Preprocess []string `json:"preprocess,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
 }
 
 // Response 唯一统一响应协议：成功与失败都返回同一 JSON 结构（ok + type + route + error）。

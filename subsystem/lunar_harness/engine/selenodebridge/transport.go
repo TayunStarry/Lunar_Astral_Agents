@@ -15,7 +15,7 @@ import (
 )
 
 // Install 注入进程内推理实现（统一引擎未就绪时不应调用）。
-// 工具模型能力统一经 PriorInvoke 进入 PR08v2 单一入口，不注册按能力拆分的旁路。
+// 工具模型能力统一经 PriorInvoke 进入 PR09 单一入口，不注册按能力拆分的旁路。
 func Install() {
 	agentbase.SetNativeChat(chat)
 	if runtime.ImageEnabled() {

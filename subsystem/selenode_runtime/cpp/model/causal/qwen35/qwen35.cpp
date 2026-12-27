@@ -172,45 +172,43 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         return error(channel::StatusCode::InvalidArgument, open_error);
     }
 
-    // Priori-Routing 1 特制单文件：general.architecture=priori_routing，内部按
-    // `llm` / `vision` / `audio` / `adapter` / `lora.*` / `engram` 分区；所有子组件
-    // 通过共享同一映射的零拷贝分区视图装载。分区缺失时 fail-closed，不静默降级。
+    // Lunar-UniTool PR09 单文件：general.architecture=priori_routing，内部按
+    // `core` / `vision` / `audio` / `bridge.audio` / `adapter.*` / `tool.spleeter`
+    // 八模块分区；所有子组件通过共享同一映射的零拷贝分区视图装载。
+    // 只接受 PR09 + format_version=2，分区缺失或旧版格式一律 fail-closed。
     const bool bundle = opened->kv_str("general.architecture") == "priori_routing";
+    const std::string bundle_variant = bundle ? opened->kv_str("priori.architecture_variant") : "";
     std::shared_ptr<GgufFile> bundle_root;
     std::shared_ptr<GgufFile> file;
     std::string bundle_llm_part;
     std::string bundle_vision_part;
     std::string bundle_audio_part;
     std::string bundle_adapter_part;
-    std::string bundle_engram_part;
     std::string bundle_reverse_part;
     if (bundle) {
-        if (opened->kv_u32("priori.format_version", 0) != 2 ||
-            opened->kv_str("priori.architecture_variant") != "PR08v2") {
+        if (opened->kv_u32("priori.format_version", 0) != 2 || bundle_variant != "PR09") {
             return error(channel::StatusCode::Unsupported,
-                         "Priori-Routing 单文件格式不受支持（要求 PR08v2 / format_version=2）");
+                         "Lunar-UniTool 单文件格式不受支持（仅支持 PR09 / format_version=2）");
         }
         bundle_root = std::shared_ptr<GgufFile>(std::move(opened));
-        // PR08v2 重置版标准模块组织架构：九个标准模块的 partition 缺一即 fail-closed。
         const auto module_part = [&](const char* id) {
             return bundle_root->kv_str((std::string("priori.module.") + id + ".partition").c_str());
         };
-        static const char* kStandardModules[] = {
+        // PR09（Lunar-UniTool）：八模块，无自动路由 adapter.route 与 n-gram 记忆 tool.ngram。
+        static const char* kModulesPR09[] = {
             "core", "vision", "audio", "bridge.audio",
-            "adapter.asr", "adapter.abstract", "adapter.route", "adapter.reverse",
-            "tool.spleeter", "tool.ngram",
+            "adapter.asr", "adapter.abstract", "adapter.reverse", "tool.spleeter",
         };
-        for (const char* mod : kStandardModules) {
+        for (const char* mod : kModulesPR09) {
             if (module_part(mod).empty()) {
                 return error(channel::StatusCode::Unsupported,
-                             std::string("Priori-Routing 单文件缺少 PR08v2 标准模块: ") + mod);
+                             std::string("Lunar-UniTool PR09 单文件缺少标准模块: ") + mod);
             }
         }
         bundle_llm_part = module_part("core");
         bundle_vision_part = module_part("vision");
         bundle_audio_part = module_part("audio");
         bundle_adapter_part = module_part("bridge.audio");
-        bundle_engram_part = module_part("tool.ngram");
         bundle_reverse_part = module_part("adapter.reverse");
         file = GgufFile::open_part_view(bundle_root, bundle_llm_part, &open_error);
         if (!file) {
@@ -840,33 +838,16 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     }
     auto lora_status = load_lora_adapters(config, bundle ? bundle_root : nullptr);
     if (!lora_status.ok()) return lora_status;
-    if (bundle) {
-        std::string engram_error;
-        auto view = GgufFile::open_part_view(bundle_root, bundle_engram_part, &engram_error);
-        if (!view) return error(channel::StatusCode::InvalidArgument, engram_error);
-        if (!view->has_key("ngram.bytes") ||
-            view->arr_type("ngram.bytes") != GGUF_TYPE_UINT8) {
-            return error(channel::StatusCode::Unsupported,
-                         "Priori-Routing 单文件的 tool.ngram 模块缺少 UINT8 ngram.bytes");
-        }
-        const size_t bytes_n = view->arr_n("ngram.bytes");
-        const void* bytes = view->arr_data("ngram.bytes");
-        if (bytes == nullptr || bytes_n == 0) {
-            return error(channel::StatusCode::InvalidArgument,
-                         "Priori-Routing 单文件的 ngram.bytes 为空");
-        }
-        const auto status = engram_.load_bytes(static_cast<const uint8_t*>(bytes), bytes_n,
-                                                cfg_.n_vocab, cfg_.n_embd,
-                                                tokenizer_fingerprint(*file));
-        if (!status.ok()) return status;
-    } else if (!config.engram_path.empty()) {
+    // PR09 单文件不含 tool.ngram 模块，绝不加载 Engram；独立基础模型仍可按配置
+    // 显式指定 engram_path（工具模型不会走这条路径）。
+    if (!bundle && !config.engram_path.empty()) {
         const auto status = engram_.load(config.engram_path, cfg_.n_vocab, cfg_.n_embd,
                                          tokenizer_fingerprint(*file));
         if (!status.ok()) return status;
     }
 
-    // PR08v2 adapter.reverse：单文件模式从 adapter.reverse 分区装载反向投影器与
-    // 图文对齐器；独立文件模式由 reverse_projector_path 指定。n-gram 与该模块无关。
+    // PR09 adapter.reverse：单文件模式从 adapter.reverse 分区装载反向投影器与
+    // 图文对齐器；独立文件模式由 reverse_projector_path 指定。
     if (bundle) {
         std::string reverse_error;
         auto reverse_view = GgufFile::open_part_view(bundle_root, bundle_reverse_part, &reverse_error);
@@ -892,7 +873,7 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
 }
 
 channel::Status Qwen35Model::encode_reverse_prefix(const std::vector<float>& vectors,
-                                                   int n_vectors, bool image,
+                                                   int n_vectors,
                                                    std::vector<float>* soft_tokens) const {
     if (reverse_projector_ == nullptr || !reverse_projector_->loaded()) {
         return channel::Status::error(channel::StatusCode::Unsupported,
@@ -904,7 +885,20 @@ channel::Status Qwen35Model::encode_reverse_prefix(const std::vector<float>& vec
         return channel::Status::error(channel::StatusCode::InvalidArgument,
                                       "reverse 向量数量或宽度与投影器不匹配");
     }
-    return reverse_projector_->project(vectors.data(), n_vectors, image, soft_tokens);
+    return reverse_projector_->project(vectors.data(), n_vectors, soft_tokens);
+}
+
+channel::Status Qwen35Model::align_image_embedding(const std::vector<float>& raw,
+                                                   std::vector<float>* out) const {
+    if (reverse_projector_ == nullptr || !reverse_projector_->loaded()) {
+        return channel::Status::error(channel::StatusCode::Unsupported,
+                                      "模型未装载 adapter.reverse 投影器");
+    }
+    if (raw.size() != static_cast<size_t>(reverse_projector_->dim())) {
+        return channel::Status::error(channel::StatusCode::InvalidArgument,
+                                      "图片视觉向量宽度与对齐器不匹配");
+    }
+    return reverse_projector_->align_image(raw.data(), static_cast<int>(raw.size()), out);
 }
 
 uint64_t Qwen35Model::tokenizer_fingerprint(const GgufFile& file) {
@@ -1007,16 +1001,17 @@ channel::Status Qwen35Model::load_lora_adapters(const channel::LoadConfig& confi
     }
     const auto targets = lora_targets();
     if (bundle_root != nullptr) {
-        // 单文件内适配器自描述：按 PR08v2 重置版标准模块 adapter.{asr,abstract,route}
-        // 逐模块装载，不依赖配置文件重复提供权重路径；配置里的 LoRA 只做角色→ID 映射。
-        static const char* kRoles[] = {"asr", "abstract", "route"};
-        for (const char* role : kRoles) {
+        // PR09（Lunar-UniTool）单文件只有 adapter.{asr,abstract} 两个显式角色，
+        // 自动路由 LoRA 已移除。
+        static const char* kRolesPR09[] = {"asr", "abstract"};
+        for (size_t ri = 0; ri < 2; ++ri) {
+            const char* role = kRolesPR09[ri];
             const std::string module_id = std::string("adapter.") + role;
             const std::string part = bundle_root->kv_str(
                 ("priori.module." + module_id + ".partition").c_str());
             if (part.empty()) {
                 return error(channel::StatusCode::InvalidArgument,
-                             "Priori-Routing 单文件缺少 PR08v2 适配器模块: " + module_id);
+                             "Priori-Routing 单文件缺少标准适配器模块: " + module_id);
             }
             std::string view_error;
             auto view = GgufFile::open_part_view(bundle_root, part, &view_error);

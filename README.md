@@ -5,32 +5,18 @@
   </picture>
 </p>
 
-![architecture-layers](local_data/references/assets/architecture-layers.svg)
+![自述 · 星月智能 Lunar Astral Agents](local_data/references/visual-docs/pages/00-readme.jpg)
 
-![request-flow](local_data/references/assets/request-flow.svg)
+![01 · 认识星月智能](local_data/references/visual-docs/pages/01-overview.jpg)
 
-![engine-slots](local_data/references/assets/engine-slots.svg)
+![02 · 使用指南](local_data/references/visual-docs/pages/02-guide.jpg)
 
-![vram-timeline](local_data/references/assets/vram-timeline.svg)
+![03 · 能力详解](local_data/references/visual-docs/pages/03-capabilities.jpg)
 
-![vram-triage](local_data/references/assets/vram-triage.svg)
+![04 · 模型与性能](local_data/references/visual-docs/pages/04-models.jpg)
 
-![modality-matrix](local_data/references/assets/modality-matrix.svg)
+![05 · 数据与隐私](local_data/references/visual-docs/pages/05-data-privacy.jpg)
 
-![creative-flow](local_data/references/assets/creative-flow.svg)
+![06 · 故障排查与限制](local_data/references/visual-docs/pages/06-troubleshooting.jpg)
 
-![agent-matrix](local_data/references/assets/agent-matrix.svg)
-
-![personas](local_data/references/assets/personas.svg)
-
-![kv-snapshot](local_data/references/assets/kv-snapshot.svg)
-
-![handle-lifecycle](local_data/references/assets/handle-lifecycle.svg)
-
-![memory-recall](local_data/references/assets/memory-recall.svg)
-
-![model-inventory](local_data/references/assets/model-inventory.svg)
-
-![model-map](local_data/references/assets/model-map.svg)
-
-![config-pipeline](local_data/references/assets/config-pipeline.svg)
+![附录 · 配置参考](local_data/references/visual-docs/pages/07-appendix.jpg)

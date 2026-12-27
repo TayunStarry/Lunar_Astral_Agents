@@ -1,6 +1,6 @@
 package runtime
 
-// prior_image.go 引擎层图片预处理（PR08v2 契约）：
+// prior_image.go 引擎层图片预处理（PR09 契约）：
 // 输入图片任一边大于 768 时，用引擎随附的 FFmpeg（local_data/engine/ffmpeg）
 // 等比缩放到 768x768 边界内；不超过上限的图片原样透传。
 // 该逻辑属于引擎层能力，模型层只消费处理后的图片并在响应里记录观测信息。
@@ -64,14 +64,43 @@ func priorImageDimensions(data []byte) (int, int, error) {
 	return 0, 0, fmt.Errorf("不支持的图片格式或图片数据损坏: %v", err)
 }
 
+// priorImageExtFromBytes 按文件头判断图片扩展名，供 ffprobe/ffmpeg 从临时文件识别容器格式。
+func priorImageExtFromBytes(data []byte) string {
+	if len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP" {
+		return ".webp"
+	}
+	if len(data) >= 6 && (string(data[0:6]) == "GIF87a" || string(data[0:6]) == "GIF89a") {
+		return ".gif"
+	}
+	if len(data) >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF {
+		return ".jpg"
+	}
+	if len(data) >= 8 && string(data[0:8]) == "\x89PNG\r\n\x1a\n" {
+		return ".png"
+	}
+	if len(data) >= 2 && string(data[0:2]) == "BM" {
+		return ".bmp"
+	}
+	return ".img"
+}
+
 func priorImageDimensionsFFmpeg(ctx context.Context, data []byte) (int, int, error) {
 	ffprobe := priorFFmpegPath("ffprobe")
 	if ffprobe == "" {
 		return 0, 0, fmt.Errorf("未找到 ffprobe，无法读取非常规格式图片尺寸")
 	}
+	// 随附 FFmpeg 的管道输入无法探测 webp/gif 容器，必须先落到带扩展名的临时文件。
+	tmpDir, err := os.MkdirTemp("", "prior-probe-*")
+	if err != nil {
+		return 0, 0, fmt.Errorf("创建图片探测临时目录失败: %w", err)
+	}
+	defer os.RemoveAll(tmpDir)
+	inPath := filepath.Join(tmpDir, "input"+priorImageExtFromBytes(data))
+	if err := os.WriteFile(inPath, data, 0o600); err != nil {
+		return 0, 0, fmt.Errorf("写入图片探测临时文件失败: %w", err)
+	}
 	cmd := exec.CommandContext(ctx, ffprobe, "-v", "error", "-select_streams", "v:0",
-		"-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", "-i", "pipe:0")
-	cmd.Stdin = bytes.NewReader(data)
+		"-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", "-i", inPath)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

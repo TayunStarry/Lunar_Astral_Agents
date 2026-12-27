@@ -5784,6 +5784,9 @@ int selenode::kernel::qwen35::run(int argc, char** argv) {
     bool warm = true;
     int expert_slots = 0, batch = 0, draft_vocab = -1;
     bool serve_mode = false, graph = true, vision = false, batch_mtp = false, spec_sampled = false;
+    // --serve 可能出现在宿主追加的配置参数之后：先扫一遍，让 serve 模式的未知选项容忍与参数顺序无关
+    for (int i = 1; i < argc; ++i)
+        if (std::string(argv[i]) == "--serve") serve_mode = true;
     int kv_mode = KV_FP32;   // --kv: fp32 (the default), fp16, fp8 (int8) or fp4 (q4_0, rotated)
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];

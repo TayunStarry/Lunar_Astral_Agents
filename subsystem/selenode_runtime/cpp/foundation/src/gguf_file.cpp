@@ -236,7 +236,7 @@ std::shared_ptr<GgufFile> GgufFile::open_part_view(std::shared_ptr<GgufFile> roo
     if (part.empty()) {
         return root;
     }
-    // 只接受根元数据 priori.modules 登记过的 PR08v2 标准模块，避免拼错模块名时读成空视图。
+    // 只接受根元数据 priori.modules 登记过的 Lunar-UniTool PR09 标准模块，避免拼错模块名时读成空视图。
     bool listed = false;
     const size_t n_modules = root->arr_n("priori.modules");
     for (size_t i = 0; i < n_modules; ++i) {

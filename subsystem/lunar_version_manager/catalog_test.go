@@ -98,13 +98,13 @@ func TestRuntimeAndPrioriRoutingOnModelScope(t *testing.T) {
 		t.Fatalf("先验路由模型应由 ModelScope 目录提供: %+v", priori)
 	}
 	if priori.Files[0].Target != prioriModelTarget || !strings.HasSuffix(priori.Files[0].URL, "/"+prioriModelFileName) {
-		t.Fatalf("先验路由模型条目未对齐 PR08v2 文件: %+v", priori.Files[0])
+		t.Fatalf("Lunar-UniTool 模型条目未对齐 PR09 文件: %+v", priori.Files[0])
 	}
-	if priori.Files[0].Size != 1195432768 || priori.Files[0].SHA256 != "b831fee8983d6904b953630317f5993a34962808cdebf805b252095eb353208b" {
-		t.Fatalf("先验路由模型校验信息不是 PR08v2 部署权重: %+v", priori.Files[0])
+	if priori.Files[0].Size != 1151277312 || priori.Files[0].SHA256 != "d05271370e7e450c8b85743946b75f5b3eb7b9c2e287d6589509367133b4086c" {
+		t.Fatalf("Lunar-UniTool 模型校验信息不是 PR09 部署权重: %+v", priori.Files[0])
 	}
-	if !strings.Contains(priori.Name, "2") || strings.Contains(priori.Note, "搜索") || strings.Contains(priori.Note, "vocal_separate") {
-		t.Fatalf("先验路由模型目录描述未对齐当前能力: %+v", priori)
+	if !strings.Contains(priori.Name, "Lunar-UniTool") || !strings.Contains(priori.Note, "PR09") || strings.Contains(priori.Note, "PR08v2") || strings.Contains(priori.Note, "搜索") || strings.Contains(priori.Note, "vocal_separate") {
+		t.Fatalf("Lunar-UniTool 模型目录描述未对齐当前能力: %+v", priori)
 	}
 	wantRepo := "/models/" + runtimeModelRepo + "/resolve/" + runtimeModelRevision + "/"
 	for _, id := range []string{"priori-routing-tool", "selenode-engine"} {

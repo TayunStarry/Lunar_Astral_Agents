@@ -101,7 +101,9 @@ public:
         return reverse_projector_ != nullptr ? reverse_projector_->k() : 0;
     }
     channel::Status encode_reverse_prefix(const std::vector<float>& vectors, int n_vectors,
-                                          bool image, std::vector<float>* soft_tokens) const override;
+                                          std::vector<float>* soft_tokens) const override;
+    channel::Status align_image_embedding(const std::vector<float>& raw,
+                                          std::vector<float>* out) const override;
     channel::Status encode_audio(const channel::AudioInput& audio,
                                  channel::MediaEmbedding* out) override;
     channel::Status audio_tokens(channel::MediaTokens* out) const override;

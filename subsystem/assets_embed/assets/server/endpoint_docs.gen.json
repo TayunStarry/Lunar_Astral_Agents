@@ -240,8 +240,8 @@
     },
     "/agent/tools/prior-routing": {
       "post": {
-        "summary": "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
-        "description": "先验路由工具唯一统一入口（PR08v2；JSON 信封 {type,input,params,options}，type 限定 asr/embed/abstract/spleeter/auto；auto 三级路由：正则表 → route 模块 → 标准错误 JSON；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "summary": "Lunar-UniTool PR09 工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/abstract/spleeter/reverse；无自动路由、正则与 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "description": "Lunar-UniTool PR09 工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/abstract/spleeter/reverse；无自动路由、正则与 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
         "operationId": "httpapi.PriorHandler",
         "x-handler": "httpapi.PriorHandler",
         "responses": {
