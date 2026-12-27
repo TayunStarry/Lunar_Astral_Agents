@@ -327,6 +327,10 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& in_config) {
         args.push_back("--prefill");
         args.push_back(config.prefill_mode);
     }
+    // 上下文连续性由本通道的 kvstore 快照（SAVE / RESTORE）提供；引擎侧的会话驻留与 SSD 换出
+    // 在当前工作负载下只写不读，还持续挤占快照的 SSD 预算，因此关闭。
+    args.push_back("--conversation-cache-mib");
+    args.push_back("0");
     args.push_back("--serve");
 
     engine_ = std::make_unique<Qwen4ExpServeHost>();
@@ -593,6 +597,12 @@ channel::Status Qwen4ExpChannel::generate(const channel::GenerateRequest& reques
     std::snprintf(keys, sizeof keys,
                   " temperature=%.4f top_p=%.4f top_k=%d min_p=%.4f penalty_repeat=%.4f seed=%u",
                   s.temperature, s.top_p, top_k, s.min_p, s.repeat_penalty, s.seed);
+    // 非人格智能体默认 cache_priority=0：一次性请求不切分检查点、不驻留会话缓存、
+    // 也不把整段会话换出到 SSD；人格智能体（priority>=1）照常保留跨轮上下文。
+    if (request.cache_priority < 1) {
+        const size_t used = std::strlen(keys);
+        std::snprintf(keys + used, sizeof(keys) - used, " ckpt=0");
+    }
 
     // 带图请求：把每张图的嵌入打成 SVE1 记录（n, grid_w, grid_h, n_embd + n*n_embd 个 float），
     // 引擎按名字在内存里取用；图片内容指纹作为 img_keys 参与会话缓存的比对。

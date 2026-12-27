@@ -166,7 +166,16 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
 
     cfg_.n_layers = static_cast<int>(file->kv_u32("gemma4.block_count", 0));
     cfg_.n_embd = static_cast<int>(file->kv_u32("gemma4.embedding_length", 0));
-    cfg_.n_ff = static_cast<int>(file->kv_u32("gemma4.feed_forward_length", 0));
+    if (file->kv_type("gemma4.feed_forward_length") == GGUF_TYPE_ARRAY) {
+        // E2B 的混合宽度 MLP 把每层 FFN 宽度写成数组；n_ff 只参与 CPU 工作池估算，取最大值即可。
+        std::vector<int32_t> ffns;
+        if (!read_i32_array(*file, "gemma4.feed_forward_length", &ffns) || ffns.empty()) {
+            return error(channel::StatusCode::Internal, "GGUF 缺少 gemma4.feed_forward_length");
+        }
+        cfg_.n_ff = *std::max_element(ffns.begin(), ffns.end());
+    } else {
+        cfg_.n_ff = static_cast<int>(file->kv_u32("gemma4.feed_forward_length", 0));
+    }
     cfg_.n_head = static_cast<int>(file->kv_u32("gemma4.attention.head_count", 0));
     cfg_.eps = file->kv_f32("gemma4.attention.layer_norm_rms_epsilon", 1e-6f);
     cfg_.rope_base_full = file->kv_f32("gemma4.rope.freq_base", 1e6f);
@@ -654,14 +663,30 @@ channel::Status Gemma4Model::load_draft(const std::string& path) {
 
     std::vector<int32_t> head_count_kv;
     std::vector<bool> swa_pattern;
-    if (!read_i32_array(*file, "gemma4-assistant.attention.head_count_kv", &head_count_kv)) {
-        return error(channel::StatusCode::Internal,
-                     "草稿模型缺少 gemma4-assistant.attention.head_count_kv");
+    // 小档模型（E4B/E2B）的草稿头把这两项写成标量，大档写成逐层数组，两种形态都要接。
+    if (file->kv_type("gemma4-assistant.attention.head_count_kv") == GGUF_TYPE_ARRAY) {
+        if (!read_i32_array(*file, "gemma4-assistant.attention.head_count_kv", &head_count_kv)) {
+            return error(channel::StatusCode::Internal,
+                         "草稿模型缺少 gemma4-assistant.attention.head_count_kv");
+        }
+    } else {
+        const uint32_t scalar = file->kv_u32("gemma4-assistant.attention.head_count_kv", 0);
+        if (scalar == 0) {
+            return error(channel::StatusCode::Internal,
+                         "草稿模型缺少 gemma4-assistant.attention.head_count_kv");
+        }
+        head_count_kv.assign(static_cast<size_t>(dcfg_.n_layers), static_cast<int32_t>(scalar));
     }
-    if (!read_bool_array(*file, "gemma4-assistant.attention.sliding_window_pattern",
-                         &swa_pattern)) {
-        return error(channel::StatusCode::Internal,
-                     "草稿模型缺少 gemma4-assistant.attention.sliding_window_pattern");
+    if (file->kv_type("gemma4-assistant.attention.sliding_window_pattern") == GGUF_TYPE_ARRAY) {
+        if (!read_bool_array(*file, "gemma4-assistant.attention.sliding_window_pattern",
+                             &swa_pattern)) {
+            return error(channel::StatusCode::Internal,
+                         "草稿模型缺少 gemma4-assistant.attention.sliding_window_pattern");
+        }
+    } else {
+        const bool scalar =
+            file->kv_bool("gemma4-assistant.attention.sliding_window_pattern", false);
+        swa_pattern.assign(static_cast<size_t>(dcfg_.n_layers), scalar);
     }
     if (dcfg_.n_layers <= 0 || dcfg_.n_embd <= 0 || dcfg_.n_head <= 0 ||
         static_cast<int>(head_count_kv.size()) != dcfg_.n_layers ||
@@ -672,8 +697,8 @@ channel::Status Gemma4Model::load_draft(const std::string& path) {
         return error(channel::StatusCode::Internal,
                      "草稿模型输出维度与主模型隐藏维度不一致");
     }
-    if (cfg_.n_layers < 2) {
-        return error(channel::StatusCode::Internal, "主模型层数不足，无法共享 MTP 的 KV");
+    if (cfg_.n_kv_layers < 2) {
+        return error(channel::StatusCode::Internal, "主模型 KV 供体层不足，无法共享 MTP 的 KV");
     }
 
     const int head_dim_full =
@@ -796,9 +821,11 @@ channel::Status Gemma4Model::load_draft(const std::string& path) {
 }
 
 int Gemma4Model::draft_shared_layer(int layer) const {
-    // Gemma4 assistant 的层共享规则：SWA 层读取主模型倒数第二层，
-    // 全注意力层读取最后一层。
-    return dcfg_.is_swa[static_cast<size_t>(layer)] ? cfg_.n_layers - 2 : cfg_.n_layers - 1;
+    // Gemma4 assistant 的层共享规则：SWA 层读取主模型最后一个 SWA 供体层的缓存，
+    // 全注意力层读取最后一个全注意力供体层的缓存。
+    // k_caches_ 只按供体层（前 n_kv_layers 层）分配，共享 KV 的模型不能用 cfg_.n_layers 下标。
+    return dcfg_.is_swa[static_cast<size_t>(layer)] ? cfg_.n_kv_layers - 2
+                                                     : cfg_.n_kv_layers - 1;
 }
 
 channel::Status Gemma4Model::draft_step(int32_t token, const float* h_in, int pos, int kv_len,
@@ -1090,25 +1117,9 @@ Tensor Gemma4Model::build_forward(Context& ctx, const Tensor& tok, const Tensor&
     Tensor cur = op::scale(ctx, op::get_rows(ctx, token_embd_, tok, "embd"),
                            std::sqrt(static_cast<float>(cfg_.n_embd)), "embd_scaled");
 
-    // 逐层输入嵌入（E4B/E2B）：token 表按行取 + 模型投影后相加，形状 [n_embd_per_layer, n_layer, T]。
-    Tensor pe_table;
-    if (per_layer_tok_embd_.valid()) {
-        const int per = cfg_.n_embd_per_layer;
-        Tensor rows = op::get_rows(ctx, per_layer_tok_embd_, tok, "pe_rows");
-        rows = op::scale(ctx, rows, std::sqrt(static_cast<float>(per)) / std::sqrt(2.0f), "pe_scale");
-        rows = op::reshape_3d(ctx, rows, per, cfg_.n_layers, T, "pe_rows3");
-        Tensor proj = op::matmul(ctx, per_layer_model_proj_, cur, "pe_model_proj");
-        proj = op::reshape_3d(ctx, proj, per, cfg_.n_layers, T, "pe_proj3");
-        // 投影按 1/sqrt(n_embd) 缩放后再归一化，等价于把 eps 放大 n_embd 倍；
-        // 1/sqrt(2) 折到归一化之后的标量缩放下（避免把 scale 节点当广播权重）。
-        proj = op::rms_norm(ctx, proj, cfg_.eps * static_cast<float>(cfg_.n_embd), "pe_proj_norm");
-        proj = op::mul(ctx, proj, per_layer_proj_norm_, "pe_proj_scaled");
-        proj = op::scale(ctx, proj, 1.0f / std::sqrt(2.0f), "pe_proj_scale2");
-        // 保持 [per, n_layer, T]，逐层用 view_2d 直接切（不依赖 permute 的轴语义）。
-        pe_table = op::add(ctx, proj, rows, "pe_merged");
-    }
     // 图像嵌入直接替换对应位置的 token 嵌入（不参与 sqrt(n_embd) 缩放，
-    // 写入的仍是未缩放的原始嵌入行）。
+    // 写入的仍是未缩放的原始嵌入行）。必须先于 PLE 投影，保持与 HF 一致：
+    // 图像位置的上下文投影使用图像嵌入，逐层 token 身份仍取占位 token 的 PLE 行。
     if (media != nullptr) {
         for (const MediaRows& rows : *media) {
             if (rows.n <= 0 || rows.data == nullptr) {
@@ -1126,6 +1137,24 @@ Tensor Gemma4Model::build_forward(Context& ctx, const Tensor& tok, const Tensor&
                          static_cast<size_t>(rows.n)});
             }
         }
+    }
+
+    // 逐层输入嵌入（E4B/E2B）：token 表按行取 + 模型投影后相加，形状 [n_embd_per_layer, n_layer, T]。
+    Tensor pe_table;
+    if (per_layer_tok_embd_.valid()) {
+        const int per = cfg_.n_embd_per_layer;
+        Tensor rows = op::get_rows(ctx, per_layer_tok_embd_, tok, "pe_rows");
+        rows = op::scale(ctx, rows, std::sqrt(static_cast<float>(per)) / std::sqrt(2.0f), "pe_scale");
+        rows = op::reshape_3d(ctx, rows, per, cfg_.n_layers, T, "pe_rows3");
+        Tensor proj = op::matmul(ctx, per_layer_model_proj_, cur, "pe_model_proj");
+        proj = op::reshape_3d(ctx, proj, per, cfg_.n_layers, T, "pe_proj3");
+        // 投影按 1/sqrt(n_embd) 缩放后再归一化，等价于把 eps 放大 n_embd 倍；
+        // 1/sqrt(2) 折到归一化之后的标量缩放下（避免把 scale 节点当广播权重）。
+        proj = op::rms_norm(ctx, proj, cfg_.eps * static_cast<float>(cfg_.n_embd), "pe_proj_norm");
+        proj = op::mul(ctx, proj, per_layer_proj_norm_, "pe_proj_scaled");
+        proj = op::scale(ctx, proj, 1.0f / std::sqrt(2.0f), "pe_proj_scale2");
+        // 保持 [per, n_layer, T]，逐层用 view_2d 直接切（不依赖 permute 的轴语义）。
+        pe_table = op::add(ctx, proj, rows, "pe_merged");
     }
 
     for (int i = 0; i < cfg_.n_layers; ++i) {

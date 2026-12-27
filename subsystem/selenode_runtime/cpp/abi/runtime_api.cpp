@@ -397,6 +397,8 @@ struct MediaPart {
   std::string handle;
   double start = 0.0;
   double end = 0.0;
+  // image_url.detail = "low"：视觉细节档位，媒体层按缩略图档（长边 512）缩放。
+  bool low_detail = false;
 };
 
 // 从 image / image_url / input_image / video / audio_url / input_audio
@@ -454,6 +456,11 @@ bool read_media_part(const json &part, MediaPart *out, std::string *error) {
       return false;
     }
     get_string(*payload, "handle", out->handle);
+    std::string detail;
+    get_string(*payload, "detail", detail);
+    std::transform(detail.begin(), detail.end(), detail.begin(),
+                   [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    out->low_detail = detail == "low";
     if (payload->contains("start") && (*payload)["start"].is_number()) {
       out->start = (*payload)["start"].get<double>();
     }
@@ -2548,6 +2555,8 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
         selenode::media::MediaRequest media_request;
         media_request.source = part.url;
         media_request.handle = part.handle;
+        media_request.detail = part.low_detail ? selenode::media::ImageDetail::Thumbnail
+                                               : selenode::media::ImageDetail::Auto;
         media_request.start = part.start;
         media_request.end = part.end;
         selenode::media::MediaFrames media;

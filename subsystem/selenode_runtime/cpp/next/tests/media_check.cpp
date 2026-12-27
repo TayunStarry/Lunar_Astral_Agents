@@ -388,6 +388,18 @@ int main() {
               longest_edge(webp_frames) == 1024,
           "静态 WebP 默认长边 1024", webp_status.message);
 
+    // ---------------- 静态图缩略图档（detail=low）：长边 512 ----------------
+    {
+        MediaRequest request;
+        request.source = (dir / "sample.png").u8string();
+        request.detail = ImageDetail::Thumbnail;
+        MediaFrames frames;
+        const Status thumb_status = LoadFrames(request, &frames);
+        check(thumb_status.ok() && frames.frames.size() == 1 &&
+                  frames.frames[0].width == 512 && frames.frames[0].height == 256,
+              "静态 PNG 缩略图档长边 512", thumb_status.message);
+    }
+
     // ---------------- 动图：与视频同一条抽帧路径 ----------------
     auto [anim_webp_status, anim_webp_frames] = load(dir / "anim.webp");
     check(anim_webp_status.ok() && anim_webp_frames.frames.size() == 4 &&

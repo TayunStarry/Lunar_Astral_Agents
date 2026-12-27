@@ -1,14 +1,14 @@
 // 媒体层：视觉与音频输入的唯一定影入口。
 //
-// 调用方只给「来源 + 句柄 + 可选的时间窗」，其余全部由本层决定：
+// 调用方只给「来源 + 句柄 + 可选的细节档位 / 时间窗」，其余全部由本层决定：
 //   来源解析（data URI / http(s) / file:// / 本机路径）
 //   → 真实类型探测（魔数 + 容器解析，不信任扩展名）
 //   → 选择处理路径（静态图 / 动图 / 视频 / 音频 / 非媒体文件）
 //   → 缩放、句柄叠印、抽帧、重采样
 //   → 输出模型可直接消费的 RGB 像素或 16kHz 单声道 WAV，并附带内容指纹。
 //
-// 尺寸、帧数与帧率由本层按内容自动定档（见 media.cpp 的 FrameTier），
-// 外部不得再传 max_edge / frames / fps 之类的补丁式参数。
+// 尺寸、帧数与帧率由本层按内容自动定档（见 media.cpp 的 FrameTier 与 ImageDetail 档位），
+// 外部不得再传 max_edge / frames / fps 之类的补丁式像素参数。
 #pragma once
 
 #include <cstdint>
@@ -76,11 +76,21 @@ struct MediaInfo {
     std::string handle;
 };
 
+// 视觉细节档位：调用方按用途声明，实际像素仍由媒体层定档。
+// Auto 为默认档（静态图长边 1024）；Thumbnail 为缩略图档（静态图长边 512），
+// 对应 OpenAI image_url.detail = "low"，只用于创作参考等只需看大构图的场景。
+enum class ImageDetail {
+    Auto = 0,
+    Thumbnail,
+};
+
 struct MediaRequest {
     // 原始来源：data URI、http(s) 地址、file:// 或本机绝对路径。
     std::string source;
     // 资源句柄（如 @I.003）；非空时叠印进每一帧并回填到 MediaInfo。
     std::string handle;
+    // 视觉细节档位（仅静态图生效；视频/动图仍按 FrameTier 自动定档）。
+    ImageDetail detail = ImageDetail::Auto;
     // 视频 / 动图的时间窗（秒）；end <= start 表示整段。
     double start = 0.0;
     double end = 0.0;

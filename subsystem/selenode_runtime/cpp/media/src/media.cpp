@@ -121,6 +121,8 @@ FramePlan make_frame_plan(const MediaInfo& info, double start, double end) {
 }
 
 Status load_static_image(const MediaRequest& request, MediaFrames* out) {
+    const int edge = request.detail == ImageDetail::Thumbnail ? detail::kThumbnailImageEdge
+                                                             : detail::kDefaultImageEdge;
     std::vector<uint8_t> bytes;
     Status st = detail::LoadSourceBytes(request.source, &bytes);
     Image image;
@@ -129,19 +131,19 @@ Status load_static_image(const MediaRequest& request, MediaFrames* out) {
     }
     if (!st.ok()) {
         // stb 不支持的格式（webp/tiff/avif）与超大图交给 FFmpeg，在子进程里
-        // 先按默认长边缩小，本进程不出现整张原图。
+        // 先按档位长边缩小，本进程不出现整张原图。
         std::string path;
         bool temp = false;
         st = detail::MaterializeSource(request.source, &path, &temp);
         if (st.ok()) {
-            st = detail::DecodeImageWithFfmpeg(path, detail::kDefaultImageEdge, &image);
+            st = detail::DecodeImageWithFfmpeg(path, edge, &image);
         }
         detail::ReleaseTempSource(path, temp);
         if (!st.ok()) {
             return st;
         }
     }
-    st = detail::NormalizeBitmap(&image, detail::kDefaultImageEdge);
+    st = detail::NormalizeBitmap(&image, edge);
     if (!st.ok()) {
         return st;
     }

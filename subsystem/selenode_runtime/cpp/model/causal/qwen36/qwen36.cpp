@@ -301,6 +301,10 @@ channel::Status Qwen36Channel::load(const channel::LoadConfig& in_config) {
                         : config_.kv_k == "q4_0" || config_.kv_k == "fp4" ? "fp4"
                                                                          : "fp32");
     }
+    // 上下文连续性由本通道的 kvstore 快照提供；引擎侧的会话驻留与 SSD 换出只写不读，
+    // 还会持续挤占快照的 SSD 预算，因此关闭。
+    args.push_back("--conversation-cache-mib");
+    args.push_back("0");
     args.push_back("--serve");
 
     engine_ = std::make_unique<Qwen36ServeHost>();

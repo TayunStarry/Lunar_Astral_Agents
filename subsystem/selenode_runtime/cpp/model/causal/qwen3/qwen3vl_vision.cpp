@@ -713,62 +713,214 @@ channel::Status Qwen3VLVisionEncoder::encode_image(const uint8_t* rgb, int width
     }
 
     const bool use_gpu = backend_name_ != "cpu";
-    // 逐层张量只增不减（上下文是线性分配的），所以每层每 patch 的开销要乘以层数：
-    // 实测 Qwen4 的 27 层 mmproj 在 1024 patch 下约 153 KiB/patch/层，这里留 15% 余量。
-    const size_t per_patch_layer = 176 * 1024;
-    size_t work_bytes = 64ull << 20;
-    work_bytes += chw.size() * sizeof(float);
-    work_bytes += static_cast<size_t>(n_layer_) * static_cast<size_t>(n_patch) * per_patch_layer;
-    work_bytes += static_cast<size_t>(n_tok) *
-                  static_cast<size_t>(feature_dim_ + n_embd_out_ + 4 * n_embd_) * sizeof(float);
-    work_bytes += work_bytes / 8;
-    if (use_gpu) {
-        work_bytes = 64ull << 20;
+    if (!use_gpu) {
+        // CPU 路径逐层建图并复用同一块工作池。
+        // 视觉塔上下文是线性分配的，逐层中间张量只增不减：27 层整图一起建图时
+        // 内存池按 (层数 × patch 数) 线性膨胀（1536×1024 的图约 31 GiB），宿主
+        // 提交内存吃紧时 sn_init 分配失败并触发 SN_ASSERT 直接闪退。逐层执行后
+        // 池子只按单层规模申请，每层算完 reset 复用同一地址。
+        // 实测 Qwen4 的 27 层 mmproj 每层每 patch 约 153 KiB，这里留 15% 余量，
+        // 再统一加 25% 余量覆盖 patch 段、deepstack 与 merger 输出段。
+        const size_t per_patch_layer = 176 * 1024;
+        size_t work_bytes = 64ull << 20;
+        work_bytes += chw.size() * sizeof(float);
+        work_bytes += static_cast<size_t>(n_patch) * per_patch_layer;
+        work_bytes += static_cast<size_t>(n_tok) *
+                      static_cast<size_t>(feature_dim_ + n_embd_out_ + 8 * n_embd_) * sizeof(float);
+        work_bytes += work_bytes / 4;
+
+        Context ctx(work_bytes, false);
+        auto inp_raw = ctx.create_3d(DType::F32, dst.width, dst.height, 3, "inp_raw");
+        auto tok_order = ctx.create_1d(DType::I32, n_patch, "tok_order");
+        auto pos_embd = ctx.create_2d(DType::F32, n_embd_, n_patch, "pos_embd");
+        std::memcpy(inp_raw.data(), chw.data(), sizeof(float) * chw.size());
+        std::memcpy(tok_order.data(), order.data(), sizeof(int32_t) * order.size());
+        std::memcpy(pos_embd.data(), pos_resized.data(), sizeof(float) * pos_resized.size());
+
+        const int n_embd_in = patch_ * patch_ * 3;
+        const float attn_scale = 1.0f / std::sqrt(static_cast<float>(d_head_));
+        const size_t head_row = static_cast<size_t>(d_head_) * sizeof(float);
+        const size_t kv_row_offset = static_cast<size_t>(n_embd_) * sizeof(float);
+        op::RopeMultiConfig rope;
+        rope.n_dims = d_head_ / 2;
+        rope.sections[0] = d_head_ / 4;
+        rope.sections[1] = d_head_ / 4;
+        rope.sections[2] = d_head_ / 4;
+        rope.sections[3] = d_head_ / 4;
+        rope.type = op::RopeType::Vision;
+        rope.n_ctx_orig = 32768;
+        rope.freq_base = 10000.0f;
+        rope.beta_fast = 32.0f;
+        rope.beta_slow = 1.0f;
+
+        const size_t cur_elems = static_cast<size_t>(n_embd_) * static_cast<size_t>(n_patch);
+        std::vector<float> cur_host(cur_elems);
+        {
+            // 第 0 段：patch 卷积（两路时间合并权重求和）→ 位置表 → 2x2 block-major 重排。
+            Graph graph(ctx);
+            auto kernel = ctx.create_3d(DType::F32, patch_, patch_, 3, "patch_kernel");
+            Tensor patches = op::im2col(ctx, kernel, inp_raw, patch_, patch_, 0, 0, 1, 1, true,
+                                        "im2col");
+            patches = op::reshape_2d(ctx, patches, n_embd_in, n_patch, "patches");
+            Tensor patch_w0 = op::reshape_2d(ctx, patch_w0_, n_embd_in, n_embd_, "patch_w0_mat");
+            Tensor patch_w1 = op::reshape_2d(ctx, patch_w1_, n_embd_in, n_embd_, "patch_w1_mat");
+            Tensor emb = op::add(ctx, op::matmul(ctx, patch_w0, patches, "patch_proj0"),
+                                 op::matmul(ctx, patch_w1, patches, "patch_proj1"),
+                                 "patch_proj_sum");
+            emb = op::add(ctx, emb, patch_bias_, "patch_bias");
+            emb = op::add(ctx, emb, pos_embd, "pos_embd_add");
+            Tensor cur0 = op::get_rows(ctx, emb, tok_order, "merge_reorder");
+            if (!graph.compute(cur0, threads_)) {
+                return error(channel::StatusCode::Backend, "视觉前向计算失败");
+            }
+            std::memcpy(cur_host.data(), cur0.data(), sizeof(float) * cur_elems);
+        }
+
+        // deepstack 特征按 deepstack_ 顺序（层号升序）缓存，最后与主特征拼接。
+        const size_t feat_elems = static_cast<size_t>(n_tok) * static_cast<size_t>(n_embd_out_);
+        std::vector<std::vector<float>> ds_host;
+        ds_host.reserve(deepstack_.size());
+
+        for (int il = 0; il < n_layer_; ++il) {
+            const Layer& layer = layers_[static_cast<size_t>(il)];
+            const Deepstack* ds_hit = nullptr;
+            for (const Deepstack& ds : deepstack_) {
+                if (ds.layer == il) {
+                    ds_hit = &ds;
+                    break;
+                }
+            }
+            ctx.reset();
+            auto cur = ctx.create_2d(DType::F32, n_embd_, n_patch, "cur");
+            auto rope_pos_t = ctx.create_1d(DType::I32, 4LL * n_patch, "positions");
+            std::memcpy(cur.data(), cur_host.data(), sizeof(float) * cur_elems);
+            std::memcpy(rope_pos_t.data(), rope_pos.data(), sizeof(int32_t) * rope_pos.size());
+
+            Graph graph(ctx);
+            Tensor x = op::mul(ctx, op::norm(ctx, cur, eps_), layer.ln1_w, "ln1");
+            x = op::add(ctx, x, layer.ln1_b, "ln1_bias");
+            Tensor qkv = op::add(ctx, op::matmul(ctx, layer.qkv_w, x, "qkv"), layer.qkv_b,
+                                 "qkv_bias");
+            const size_t nb2 = qkv.nb(1);
+            Tensor q = op::view_3d(ctx, qkv, d_head_, n_head_, n_patch, head_row, nb2, 0, "q3");
+            Tensor k = op::view_3d(ctx, qkv, d_head_, n_head_, n_patch, head_row, nb2,
+                                   kv_row_offset, "k3");
+            Tensor v = op::view_3d(ctx, qkv, d_head_, n_head_, n_patch, head_row, nb2,
+                                   2 * kv_row_offset, "v3");
+            q = op::rope_multi(ctx, q, rope_pos_t, rope, "q_rope");
+            k = op::rope_multi(ctx, k, rope_pos_t, rope, "k_rope");
+            Tensor qp = op::permute(ctx, q, 0, 2, 1, 3, "q_perm");
+            Tensor kp = op::cast(ctx, op::permute(ctx, k, 0, 2, 1, 3, "k_perm"), DType::F16,
+                                 "k_f16");
+            Tensor vp = op::cast(ctx, op::permute(ctx, v, 0, 2, 1, 3, "v_perm"), DType::F16,
+                                 "v_f16");
+            Tensor attn = op::flash_attn_ext(ctx, qp, kp, vp, Tensor(), attn_scale, 0.0f, 0.0f,
+                                             "attn");
+            attn = op::reshape_2d(ctx, attn, n_embd_, n_patch, "attn2d");
+            Tensor proj = op::add(ctx, op::matmul(ctx, layer.out_w, attn, "attn_out"),
+                                  layer.out_b, "attn_out_bias");
+            cur = op::add(ctx, cur, proj, "attn_residual");
+            Tensor xn = op::mul(ctx, op::norm(ctx, cur, eps_), layer.ln2_w, "ln2");
+            xn = op::add(ctx, xn, layer.ln2_b, "ln2_bias");
+            Tensor up = op::add(ctx, op::matmul(ctx, layer.ffn_up_w, xn, "ffn_up"),
+                                layer.ffn_up_b, "ffn_up_bias");
+            Tensor act = op::gelu_erf(ctx, up, "ffn_gelu");
+            Tensor down = op::add(ctx, op::matmul(ctx, layer.ffn_down_w, act, "ffn_down"),
+                                  layer.ffn_down_b, "ffn_down_bias");
+            cur = op::add(ctx, cur, down, "ffn_residual");
+
+            Tensor ds_feat;
+            if (ds_hit != nullptr) {
+                Tensor feat = op::reshape_3d(ctx, cur, n_embd_ * merge_ * merge_, n_tok, 1,
+                                             "ds_merge");
+                feat = op::mul(ctx, op::norm(ctx, feat, eps_), ds_hit->norm_w, "ds_norm");
+                feat = op::add(ctx, feat, ds_hit->norm_b, "ds_norm_bias");
+                feat = op::add(ctx, op::matmul(ctx, ds_hit->fc1_w, feat, "ds_fc1"),
+                               ds_hit->fc1_b, "ds_fc1_bias");
+                feat = op::gelu_erf(ctx, feat, "ds_gelu");
+                feat = op::add(ctx, op::matmul(ctx, ds_hit->fc2_w, feat, "ds_fc2"),
+                               ds_hit->fc2_b, "ds_fc2_bias");
+                ds_feat = feat;
+            }
+            std::vector<Tensor> outputs{cur};
+            if (ds_hit != nullptr) {
+                outputs.push_back(ds_feat);
+            }
+            if (!graph.compute(outputs, threads_)) {
+                return error(channel::StatusCode::Backend, "视觉前向计算失败");
+            }
+            std::memcpy(cur_host.data(), cur.data(), sizeof(float) * cur_elems);
+            if (ds_hit != nullptr) {
+                std::vector<float> feat_host(feat_elems);
+                std::memcpy(feat_host.data(), ds_feat.data(), sizeof(float) * feat_elems);
+                ds_host.push_back(std::move(feat_host));
+            }
+        }
+
+        ctx.reset();
+        auto cur = ctx.create_2d(DType::F32, n_embd_, n_patch, "cur");
+        std::memcpy(cur.data(), cur_host.data(), sizeof(float) * cur_elems);
+        Graph graph(ctx);
+        Tensor x = op::mul(ctx, op::norm(ctx, cur, eps_), post_ln_w_, "post_ln");
+        x = op::add(ctx, x, post_ln_b_, "post_ln_bias");
+        Tensor main = op::reshape_3d(ctx, x, n_embd_ * merge_ * merge_, n_tok, 1, "merge_main");
+        main = op::add(ctx, op::matmul(ctx, mm0_w_, main, "mm0"), mm0_b_, "mm0_bias");
+        main = op::gelu_erf(ctx, main, "mm0_gelu");
+        main = op::add(ctx, op::matmul(ctx, mm2_w_, main, "mm2"), mm2_b_, "mm2_bias");
+        if (!graph.compute(main, threads_)) {
+            return error(channel::StatusCode::Backend, "视觉前向计算失败");
+        }
+        out->resize(static_cast<size_t>(feature_dim_) * static_cast<size_t>(n_tok));
+        if (ds_host.empty()) {
+            std::memcpy(out->data(), main.data(), sizeof(float) * out->size());
+        } else {
+            // 与原先沿 ne0 concat 的内存布局一致：每个 token 依次 [main, ds0, ds1, ...]。
+            const size_t main_elems = static_cast<size_t>(n_embd_out_);
+            const float* main_ptr = main.data_as<float>();
+            for (int t = 0; t < n_tok; ++t) {
+                float* base = out->data() + static_cast<size_t>(t) * feature_dim_;
+                std::memcpy(base, main_ptr + static_cast<size_t>(t) * main_elems,
+                            main_elems * sizeof(float));
+                for (size_t k = 0; k < ds_host.size(); ++k) {
+                    std::memcpy(base + (1 + k) * main_elems,
+                                ds_host[k].data() + static_cast<size_t>(t) * main_elems,
+                                main_elems * sizeof(float));
+                }
+            }
+        }
+        *n_tokens = n_tok;
+        *grid_w = gw;
+        *grid_h = gh;
+        return channel::Status::success();
     }
 
-    Context ctx(work_bytes, use_gpu);
+    // GPU 路径：整图建图，显存由调度器按张量生命周期分配。
+    Context ctx(64ull << 20, true);
     auto inp_raw = ctx.create_3d(DType::F32, dst.width, dst.height, 3, "inp_raw");
     auto tok_order = ctx.create_1d(DType::I32, n_patch, "tok_order");
     auto pos_embd = ctx.create_2d(DType::F32, n_embd_, n_patch, "pos_embd");
     auto rope = ctx.create_1d(DType::I32, 4LL * n_patch, "positions");
-
-    if (!use_gpu) {
-        std::memcpy(inp_raw.data(), chw.data(), sizeof(float) * chw.size());
-        std::memcpy(tok_order.data(), order.data(), sizeof(int32_t) * order.size());
-        std::memcpy(pos_embd.data(), pos_resized.data(), sizeof(float) * pos_resized.size());
-        std::memcpy(rope.data(), rope_pos.data(), sizeof(int32_t) * rope_pos.size());
-    }
 
     Graph graph(ctx);
     Tensor last = build_graph(ctx, inp_raw, tok_order, pos_embd, rope, n_patch, n_tok);
     std::vector<Tensor> outputs{last};
     out->resize(static_cast<size_t>(feature_dim_) * static_cast<size_t>(n_tok));
 
-    if (!use_gpu) {
-        if (!graph.compute(outputs, threads_)) {
-            return error(channel::StatusCode::Backend, "视觉前向计算失败");
-        }
-        std::memcpy(out->data(), last.data(), sizeof(float) * out->size());
-    } else {
-        if (!graph.build(outputs)) {
-            return error(channel::StatusCode::Backend, "视觉图构建失败");
-        }
-        sched_->reset();
-        if (!sched_->alloc(graph.raw())) {
-            return error(channel::StatusCode::Backend, "视觉图分配失败");
-        }
-        inp_raw.upload(chw.data(), 0, sizeof(float) * chw.size());
-        tok_order.upload(order.data(), 0,
-                                sizeof(int32_t) * order.size());
-        pos_embd.upload(pos_resized.data(), 0,
-                                sizeof(float) * pos_resized.size());
-        rope.upload(rope_pos.data(), 0,
-                                sizeof(int32_t) * rope_pos.size());
-        if (!sched_->compute(graph.raw())) {
-            return error(channel::StatusCode::Backend, "视觉前向计算失败");
-        }
-        last.download(out->data(), 0, sizeof(float) * out->size());
+    if (!graph.build(outputs)) {
+        return error(channel::StatusCode::Backend, "视觉图构建失败");
     }
+    sched_->reset();
+    if (!sched_->alloc(graph.raw())) {
+        return error(channel::StatusCode::Backend, "视觉图分配失败");
+    }
+    inp_raw.upload(chw.data(), 0, sizeof(float) * chw.size());
+    tok_order.upload(order.data(), 0, sizeof(int32_t) * order.size());
+    pos_embd.upload(pos_resized.data(), 0, sizeof(float) * pos_resized.size());
+    rope.upload(rope_pos.data(), 0, sizeof(int32_t) * rope_pos.size());
+    if (!sched_->compute(graph.raw())) {
+        return error(channel::StatusCode::Backend, "视觉前向计算失败");
+    }
+    last.download(out->data(), 0, sizeof(float) * out->size());
 
     *n_tokens = n_tok;
     *grid_w = gw;

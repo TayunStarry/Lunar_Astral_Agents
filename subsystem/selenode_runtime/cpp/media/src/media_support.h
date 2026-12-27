@@ -15,6 +15,9 @@ namespace selenode::media::detail {
 
 // 图片默认长边上限；模型看不到更大的细节，2048 是内存硬上限。
 constexpr int kDefaultImageEdge = 1024;
+// 缩略图档长边上限（ImageDetail::Thumbnail / image_url.detail = "low"）：
+// 只影响送进视觉塔的像素，原图与扩散/放大路径不经过媒体层。
+constexpr int kThumbnailImageEdge = 512;
 constexpr int kMaxImageEdge = 2048;
 
 // 视频/动图自动定档的硬上限（帧数 × 边长共同限制单次请求的像素总量）。
