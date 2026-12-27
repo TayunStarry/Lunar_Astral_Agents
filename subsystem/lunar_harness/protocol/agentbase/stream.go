@@ -175,7 +175,7 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 	}
 
 	for {
-		attemptReply, restarted, attemptErr := streamAttempt(ctx, req, role, body)
+		attemptReply, restarted, attemptErr := streamAttempt(ctx, req, role, name, body)
 		if restarted {
 			// 人工强制重启：清掉上一次尝试已经交给调用方的部分解析结果，再发同一请求。
 			if req.OnRestart != nil {
@@ -190,7 +190,7 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 
 // streamAttempt 发送一次模型请求并读取回复。
 // restarted=true 表示本次尝试被人工强制重启，调用方应丢弃本次结果并重新发送。
-func streamAttempt(ctx context.Context, req StreamRequest, role string, body []byte) (Reply, bool, error) {
+func streamAttempt(ctx context.Context, req StreamRequest, role, model string, body []byte) (Reply, bool, error) {
 	attemptStart := time.Now()
 	timeout := req.Timeout
 	if timeout <= 0 {
@@ -203,7 +203,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 	defer unregisterActiveModelCall(call)
 
 	if fn := currentNativeChat(); fn != nil {
-		reply, restarted, err := runNativeAttempt(callCtx, cancel, req, role, body, fn)
+		reply, restarted, err := runNativeAttempt(callCtx, cancel, req, role, model, body, fn)
 		if call.restartRequested() {
 			return Reply{}, true, nil
 		}
@@ -266,7 +266,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 		if req.ReportTools {
 			reportToolCalls(role, reply.ToolCalls)
 		}
-		reportReplyCall(cacheKeyFor(req, role), body, reply, time.Since(attemptStart))
+		reportReplyCall(cacheKeyFor(req, role), model, body, reply, time.Since(attemptStart))
 		return reply, false, nil
 	}
 
@@ -280,7 +280,7 @@ func streamAttempt(ctx context.Context, req StreamRequest, role string, body []b
 	if req.ReportTools {
 		reportToolCalls(role, reply.ToolCalls)
 	}
-	reportReplyCall(cacheKeyFor(req, role), body, reply, time.Since(attemptStart))
+	reportReplyCall(cacheKeyFor(req, role), model, body, reply, time.Since(attemptStart))
 	return reply, false, nil
 }
 
@@ -565,8 +565,8 @@ func cacheKeyFor(req StreamRequest, role string) string {
 }
 
 // reportReplyCall 把一次调用计入「运行实况」的模型计量与 KV 缓存统计。
-func reportReplyCall(agent string, requestBody []byte, reply Reply, elapsed time.Duration) {
-	reportModelCall(agent, requestBody, reply, elapsed)
+func reportReplyCall(agent, model string, requestBody []byte, reply Reply, elapsed time.Duration) {
+	reportModelCall(agent, model, requestBody, reply, elapsed)
 }
 
 // reportToolCalls 把工具调用登记到推理实况（由装配层注入的 Observer.Tool 消费）。

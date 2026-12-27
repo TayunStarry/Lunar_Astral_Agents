@@ -4,7 +4,7 @@ package Crystal
 //
 // 琉璃与月华共用同一份对话实现，但在标识上是两个智能体（crystal / dialogue）：
 // 各自持有自己的系统提示词、工具清单、心情、发言前缀、TTS 音色与引擎 KV 上下文快照；
-// 近期历史、愿望、当前时间与对话者记忆索引共用同一份。人格差异只在提示词取材与
+// 近期历史、当前时间与对话者记忆索引共用同一份。人格差异只在提示词取材与
 // 说话人前缀，模型调用、上下文组装与轮次编排一律由 chain/persona + protocol/agentbase 承担。
 
 import (
@@ -27,7 +27,7 @@ func SystemPrompt() string {
 
 // WithSpeakerPrefix 给琉璃的发言补统一说话人前缀 `[用户: 琉璃]: `。
 //
-// 愿望到期提醒等以琉璃名义进入未读队列的消息共用本函数，保证前缀只有一份实现。
+// 以琉璃名义进入未读队列的消息共用本函数，保证前缀只有一份实现。
 func WithSpeakerPrefix(text string) string {
 	return memory.WithSpeakerPrefix(SpeakerName, text)
 }

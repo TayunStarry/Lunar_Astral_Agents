@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"LunarSubsystem/LunarHarness/agents/Diary"
 	engineconfig "LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 )
@@ -18,8 +17,7 @@ import (
 const validGeneralJSON = `{
   "system": {
     "developer": false,
-    "character_renderer": "bedrock",
-    "chat_vram_guard_mib": 1024
+    "loop_similarity": 0.65
   },
   "agent": {},
   "web_search": {
@@ -56,7 +54,7 @@ func TestToolDefinitionsIncludeAllTools(t *testing.T) {
 	}
 	want := []string{
 		ToolConfigManage, ToolUseTheProgram, ToolFetchResources,
-		ToolFileEdit, ToolStory, ToolDesktop, ToolDiary,
+		ToolFileEdit, ToolStory, ToolDesktop,
 	}
 	for _, name := range want {
 		if !names[name] {
@@ -65,7 +63,7 @@ func TestToolDefinitionsIncludeAllTools(t *testing.T) {
 	}
 }
 
-// 统一契约工具：缺少 instruction、type 越界、能力未接入都必须如实报错。
+// 统一契约工具：缺少 instruction、能力未接入都必须如实报错。
 func TestAggregateToolsRejectInvalidCalls(t *testing.T) {
 	cases := []struct {
 		name string
@@ -73,11 +71,9 @@ func TestAggregateToolsRejectInvalidCalls(t *testing.T) {
 		call agentdispatch.Call
 		want string
 	}{
-		{"file_edit 缺 instruction", executeFileEdit, agentdispatch.Call{Type: fileEditTypeEdit}, "instruction"},
-		{"story 缺 instruction", executeStory, agentdispatch.Call{Type: storyTypeStory}, "instruction"},
-		{"desktop 缺 instruction", executeDesktop, agentdispatch.Call{Type: desktopTypeOperate}, "instruction"},
-		{"diary 越界分支", diaryExec, agentdispatch.Call{Type: "erase", Instruction: "清空"}, "type"},
-		{"diary 缺 instruction", diaryExec, agentdispatch.Call{Type: Diary.TypeRead}, "instruction"},
+		{"file_edit 缺 instruction", executeFileEdit, agentdispatch.Call{}, "instruction"},
+		{"story 缺 instruction", executeStory, agentdispatch.Call{}, "instruction"},
+		{"desktop 缺 instruction", executeDesktop, agentdispatch.Call{}, "instruction"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -92,10 +88,8 @@ func TestAggregateToolsRejectInvalidCalls(t *testing.T) {
 // details=true 只返回职能范围，不执行任何实际操作。
 func TestAggregateToolsDetailsOnly(t *testing.T) {
 	results := []agentdispatch.Result{
-		executeFileEdit(context.Background(), agentdispatch.Call{Type: fileEditTypeEdit, Details: true}),
-		executeStory(context.Background(), agentdispatch.Call{Type: storyTypeStory, Details: true}),
-		executeDiaryDetails(agentdispatch.Call{Type: Diary.TypeWrite, Details: true}),
-		executeDiaryDetails(agentdispatch.Call{Type: Diary.TypeRead, Details: true}),
+		executeFileEdit(context.Background(), agentdispatch.Call{Details: true}),
+		executeStory(context.Background(), agentdispatch.Call{Details: true}),
 	}
 	for index, result := range results {
 		if result.Error != "" || strings.TrimSpace(result.Result) == "" {
@@ -110,7 +104,7 @@ func TestDesktopWithoutWiring(t *testing.T) {
 	DesktopRun = nil
 	t.Cleanup(func() { DesktopRun = previous })
 
-	result := executeDesktop(context.Background(), agentdispatch.Call{Type: desktopTypeOperate, Instruction: "打开记事本"})
+	result := executeDesktop(context.Background(), agentdispatch.Call{Instruction: "打开记事本"})
 	if !strings.Contains(result.Error, "未接入") {
 		t.Fatalf("未注入时应报未接入，实际 %+v", result)
 	}
@@ -126,7 +120,7 @@ func TestDesktopDelegatesToInjectedRunner(t *testing.T) {
 		return "已经打开记事本", nil
 	}
 
-	result := executeDesktop(context.Background(), agentdispatch.Call{Type: desktopTypeOperate, Instruction: "打开记事本"})
+	result := executeDesktop(context.Background(), agentdispatch.Call{Instruction: "打开记事本"})
 	if result.Error != "" || result.Result != "已经打开记事本" {
 		t.Fatalf("应回传编排结果，实际 %+v", result)
 	}
@@ -135,31 +129,11 @@ func TestDesktopDelegatesToInjectedRunner(t *testing.T) {
 	}
 }
 
-// 没有近期记忆时写日记应直接失败，不调用模型。
-func TestDiaryWriteWithoutMaterial(t *testing.T) {
-	result := diaryExec(context.Background(), agentdispatch.Call{Type: Diary.TypeWrite, Instruction: "记一下今天"})
-	if !strings.Contains(result.Error, "没有可写的记忆") {
-		t.Fatalf("无素材时应报错，实际 %+v", result)
-	}
-}
-
-// diaryExec 绑定琉璃身份调用共享日记执行器。
-func diaryExec(ctx context.Context, call agentdispatch.Call) agentdispatch.Result {
-	return Diary.Execute(ctx, SpeakerName, call)
-}
-
-// executeDiaryDetails 只查日记分支的职能说明。
-func executeDiaryDetails(call agentdispatch.Call) agentdispatch.Result {
-	return Diary.Execute(context.Background(), SpeakerName, call)
-}
-
 func TestConfigManageListAndRead(t *testing.T) {
 	withConfigDir(t, map[string]string{"general.yaml": `# 星月智能 · 通用配置
 system:
-  # 开发者模式：输出调试日志
+  # 开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）
   developer: false
-  # 桌宠角色渲染器：atlas / bedrock / live2d / gif
-  character_renderer: bedrock
 `})
 
 	list := executeConfigManage(map[string]any{"action": configActionList})
@@ -170,7 +144,7 @@ system:
 		t.Fatalf("list 结果缺少 general.yaml: %q", list.Result)
 	}
 	// 清单必须列出文件内的配置项与其说明，否则智能体只能看到文件名、看不到具体项
-	if !strings.Contains(list.Result, "system.developer：开发者模式：输出调试日志") {
+	if !strings.Contains(list.Result, "system.developer：开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）") {
 		t.Fatalf("list 未列出 general.yaml 的配置项: %q", list.Result)
 	}
 
@@ -228,7 +202,7 @@ func TestConfigManageUpdateRejectsInvalidValue(t *testing.T) {
 		"action": configActionUpdate,
 		"file":   "general.yaml",
 		"changes": []any{
-			map[string]any{"path": "system.character_renderer", "value": "Bad"},
+			map[string]any{"path": "system.loop_similarity", "value": 2},
 		},
 	})
 	if result.Error == "" {

@@ -25,9 +25,11 @@ type Observer struct {
 	Tool func(role, name, args string)
 	// ToolResult 工具结果登记（名称 + 三态 + 一句人话），与 Tool 成对出现；nil 时行为不变。
 	ToolResult func(role, name string, state ToolResultState, summary string)
-	// Meter 模型调用计量（agent 为该次调用的智能体标识，promptGen 为预填充耗时，
-	// generation 为生成耗时）
-	Meter func(agent string, prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool)
+	// Meter 模型调用计量（model 为实际路由模型名，agent 为该次调用的智能体标识，
+	// promptGen 为预填充耗时，generation 为生成耗时，firstToken 为首个增量延迟）
+	Meter func(model, agent string, prompt, completion, cached int64, promptGen, generation, firstToken time.Duration, estimated bool)
+	// Context 最近一次调用的上下文占用（model 为实测模型名，tokens 为输入 token 数）
+	Context func(model string, tokens int64)
 	// KV 引擎 KV 前缀缓存的运行统计（仅进程内引擎回传时触发；agent 为该次调用的智能体标识）
 	KV func(agent string, stats KVCacheStats)
 }
@@ -149,10 +151,23 @@ func observeEnd(role string) {
 	}
 }
 
+// observeContext 通知一次模型调用的上下文占用（未注入 Context 回调时静默）。
+func observeContext(model string, tokens int64) {
+	if tokens <= 0 {
+		return
+	}
+	observerMu.Lock()
+	fn := observer.Context
+	observerMu.Unlock()
+	if fn != nil {
+		fn(model, tokens)
+	}
+}
+
 // reportModelCall 把一次调用计入「运行实况」的模型计量：
 // 优先用服务端回传的真实 usage，缺失时按请求体与输出文本长度估算（标记 estimated）。
 // agent 为该次调用的智能体标识，供调用频次统计与热点白名单自动维护使用。
-func reportModelCall(agent string, requestBody []byte, reply Reply, elapsed time.Duration) {
+func reportModelCall(agent, model string, requestBody []byte, reply Reply, elapsed time.Duration) {
 	observerMu.Lock()
 	fn := observer.Meter
 	kvFn := observer.KV
@@ -160,6 +175,9 @@ func reportModelCall(agent string, requestBody []byte, reply Reply, elapsed time
 	// KV 统计独立于 token 计量：没有 usage 的调用同样可能是缓存命中。
 	if kvFn != nil && reply.Usage != nil && reply.Usage.KV != nil {
 		kvFn(agent, *reply.Usage.KV)
+	}
+	if reply.Usage != nil && reply.Usage.Prompt > 0 {
+		observeContext(model, reply.Usage.Prompt)
 	}
 	if fn == nil {
 		return
@@ -183,7 +201,11 @@ func reportModelCall(agent string, requestBody []byte, reply Reply, elapsed time
 		if reply.Usage.PromptMS > 0 {
 			promptGen = time.Duration(reply.Usage.PromptMS * float64(time.Millisecond))
 		}
-		fn(agent, reply.Usage.Prompt, reply.Usage.Completion, cached, promptGen, generation, false)
+		var firstToken time.Duration
+		if reply.Usage.FirstTokenMS > 0 {
+			firstToken = time.Duration(reply.Usage.FirstTokenMS * float64(time.Millisecond))
+		}
+		fn(model, agent, reply.Usage.Prompt, reply.Usage.Completion, cached, promptGen, generation, firstToken, false)
 		return
 	}
 	completion := int64(utf8.RuneCountInString(StringOf(reply.Message.Content)) +
@@ -192,5 +214,5 @@ func reportModelCall(agent string, requestBody []byte, reply Reply, elapsed time
 		completion += int64(utf8.RuneCountInString(call.Function.Arguments))
 	}
 	prompt := int64(utf8.RuneCountInString(string(requestBody))) / 3
-	fn(agent, prompt, completion, 0, 0, elapsed, true)
+	fn(model, agent, prompt, completion, 0, 0, elapsed, 0, true)
 }

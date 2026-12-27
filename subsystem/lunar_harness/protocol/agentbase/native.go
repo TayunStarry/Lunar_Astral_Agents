@@ -191,7 +191,7 @@ func currentNativeChat() NativeChatFunc {
 }
 
 // runNativeAttempt 执行一次进程内调用，并复用循环监管与实况上报。
-func runNativeAttempt(ctx context.Context, cancel context.CancelFunc, req StreamRequest, role string, body []byte, fn NativeChatFunc) (Reply, bool, error) {
+func runNativeAttempt(ctx context.Context, cancel context.CancelFunc, req StreamRequest, role, model string, body []byte, fn NativeChatFunc) (Reply, bool, error) {
 	attemptStart := time.Now()
 	guard := loopguard.New(cancel, req.LoopOptions)
 
@@ -230,6 +230,6 @@ func runNativeAttempt(ctx context.Context, cancel context.CancelFunc, req Stream
 	if req.ReportTools {
 		reportToolCalls(role, reply.ToolCalls)
 	}
-	reportReplyCall(cacheKeyFor(req, role), body, reply, time.Since(attemptStart))
+	reportReplyCall(cacheKeyFor(req, role), model, body, reply, time.Since(attemptStart))
 	return reply, false, nil
 }

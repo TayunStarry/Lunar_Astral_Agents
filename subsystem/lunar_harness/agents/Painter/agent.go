@@ -46,7 +46,7 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 	}
 	history := &state.history
 	if opts.Silent {
-		// 静默任务的上下文与运行时画作独立：演绎链逐镜产出不应成为
+		// 静默任务的上下文与运行时画作独立：音乐 MV 分镜逐镜产出不应成为
 		// 人格对话里「把刚才那张图改成…」的基座。
 		local := make([]chatMessage, 0, 4)
 		history = &local
@@ -89,7 +89,7 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 
 // Render 按给定参数直接出图，不启动画家推理会话。
 //
-// 演绎链与音乐 MV 的画面描述已在推理阶段定稿：绘制阶段只需要把同一份描述
+// 音乐 MV 的画面描述已在推理阶段定稿：绘制阶段只需要把同一份描述
 // 连续交给绘图模型执行。若每一镜都再跑一轮画家推理，模型会在文本与图像之间
 // 反复切换，整批分镜的时间几乎全花在推理与模型装载上。
 func Render(ctx context.Context, params GenerateImageParams, env Env, opts Options) (Result, error) {
@@ -279,10 +279,11 @@ func (s *session) rememberRuntimeArtwork(source, handle, note string) {
 
 // setRuntimeImages 刷新绘制者的运行时画作消息；第一张是画面基准，其余为视觉对照。
 //
-// 参考图只携带原始地址，不携带句柄：句柄在文字标签里已经逐张列明，
-// 而原生媒体层会把句柄文字叠印进像素。绘制者的参考图是创作输入，
-// 叠印出来的白标签会混进画面判断，因此这条路径保持干净；
-// 图生图/放大取的是 image_tag 对应的原图字节，本来就不经过媒体层。
+// 参考图只携带原始地址与缩略图档位（detail=low），不携带句柄：句柄在文字标签里
+// 已经逐张列明，而原生媒体层会把句柄文字叠印进像素。绘制者的参考图是创作输入，
+// 叠印出来的白标签会混进画面判断，因此这条路径保持干净；同时模型只看缩略图，
+// 控制视觉塔内存与视觉 token 数。图生图/放大取的是 image_tag 对应的原图字节，
+// 本来就不经过媒体层。
 func (s *session) setRuntimeImages(primary ReferenceState, extras []ReferenceState, note string) {
 	refs := make([]ReferenceState, 0, 1+len(extras))
 	refs = append(refs, primary)
@@ -303,7 +304,7 @@ func (s *session) setRuntimeImages(primary ReferenceState, extras []ReferenceSta
 		labels = append(labels, label)
 		parts = append(parts, agentbase.ContentPart{
 			Type:     "image_url",
-			ImageURL: &agentbase.ImageURL{URL: ref.Vision},
+			ImageURL: &agentbase.ImageURL{URL: ref.Vision, Detail: referenceImageDetail},
 		})
 	}
 	if len(parts) == 0 {
@@ -325,12 +326,12 @@ func (s *session) buildTaskContent(taskDescription string) any {
 	}
 	parts := make([]agentbase.ContentPart, 0, 2+len(s.extras))
 	parts = append(parts, agentbase.ContentPart{Type: "text", Text: taskDescription})
-	parts = append(parts, agentbase.ContentPart{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: s.reference.Vision}})
+	parts = append(parts, agentbase.ContentPart{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: s.reference.Vision, Detail: referenceImageDetail}})
 	for _, extra := range s.extras {
 		if extra.Vision == "" {
 			continue
 		}
-		parts = append(parts, agentbase.ContentPart{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: extra.Vision}})
+		parts = append(parts, agentbase.ContentPart{Type: "image_url", ImageURL: &agentbase.ImageURL{URL: extra.Vision, Detail: referenceImageDetail}})
 	}
 	return parts
 }

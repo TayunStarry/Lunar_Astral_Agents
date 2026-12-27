@@ -2,7 +2,7 @@ package Dialogue
 
 // tool_technique.go 技法创作子智能体调度：绘制 / 音乐 / 截图。
 //
-// 每个技法能力都是独立工具，输入严格使用统一原语 {type, instruction, handle, details}，
+// 每个技法能力都是独立工具，输入严格使用统一原语 {instruction, handle, details}，
 // 输出统一为 {result, handle, error}；本文件只保留调度与宿主能力注入。
 
 import (
@@ -95,20 +95,20 @@ func (painterEnv) ReadImageBytes(source string) ([]byte, error) {
 	return ReadImageBytes(source)
 }
 
-// dispatchMusician 把音乐 MV 需求交给音乐 MV 导演子智能体。
-func dispatchMusician(instruction string, _ []string) agentdispatch.Result {
+// dispatchMusician 把音乐创作交给音乐子智能体，mode 为 song 或 mv。
+func dispatchMusician(instruction, mode string) agentdispatch.Result {
 	if instruction == "" {
-		return agentdispatch.Failure("音乐 MV 调度失败：创作描述不能为空", nil)
+		return agentdispatch.Failure("音乐任务调度失败：创作描述不能为空", nil)
 	}
 	// 创作期间人物显示「演奏中」；结束后回到推理态。
 	agentstatus.Push(agentstatus.Music)
-	result, err := Musician.Perform(context.Background(), instruction)
+	result, err := Musician.Perform(context.Background(), instruction, mode)
 	agentstatus.Push(agentstatus.Thinking)
 	if err != nil {
-		return agentdispatch.Failure("音乐 MV 没能完成："+err.Error(), nil)
+		return agentdispatch.Failure("音乐任务没能完成："+err.Error(), nil)
 	}
 	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长；
-	// 完整 MV 再附带页面打开参数，前端可直接在 WebView / 内嵌视图中渲染 MV。
+	// 音乐 MV 再附带页面打开参数，前端可直接在 WebView / 内嵌视图中渲染 MV。
 	// 歌词带演唱时间轴一起下发：播放器据此做同步高亮，不需要前端自己猜位置。
 	if PushMusic != nil {
 		PushMusic(result.Title, result.Description, result.Duration, result.AudioURL,
@@ -149,12 +149,26 @@ func (screenshotEnv) SaveImage(name string, data []byte) (string, error) {
 
 // ExecutePaint 执行一次绘画工具调用。
 func ExecutePaint(args map[string]any) ToolResult {
-	return executeSingleBranch(args, paintType, paintScope, dispatchPainter)
+	return executeSingle(args, paintScope, dispatchPainter)
 }
 
-// ExecuteSing 执行一次音乐工具调用。
+// ExecuteSing 执行一次音乐工具调用：type 选择演唱（song）或音乐MV（mv）。
 func ExecuteSing(args map[string]any) ToolResult {
-	return executeSingleBranch(args, singType, singScope, dispatchMusician)
+	call, errText := parseToolCall(args)
+	if errText != "" {
+		return toolJSON(agentdispatch.Failure(errText, nil))
+	}
+	mode := strings.ToLower(call.Type)
+	if mode != singSongType && mode != singMVType {
+		return toolJSON(agentdispatch.Failure("type 只能取 "+singSongType+" 或 "+singMVType, nil))
+	}
+	if call.Details {
+		return toolJSON(agentdispatch.Success(singScope, nil))
+	}
+	if call.Instruction == "" {
+		return toolJSON(agentdispatch.Failure("instruction 不能为空，请用自然语言说明音乐主题与要求", call.Handle))
+	}
+	return toolJSON(dispatchMusician(call.Instruction, mode))
 }
 
 // ExecuteScreenshot 执行一次截图工具调用，把主帧随结果一并返回。
@@ -162,9 +176,6 @@ func ExecuteScreenshot(args map[string]any) ToolResult {
 	call, errText := parseToolCall(args)
 	if errText != "" {
 		return toolJSON(agentdispatch.Failure(errText, nil))
-	}
-	if strings.ToLower(call.Type) != screenshotType {
-		return toolJSON(agentdispatch.Failure("type 只能取 "+screenshotType, nil))
 	}
 	if call.Details {
 		return toolJSON(agentdispatch.Success(screenshotScope, nil))

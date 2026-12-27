@@ -16,7 +16,7 @@ func TestNativeReplyFillsMessageContent(t *testing.T) {
 	defer SetNativeChat(nil)
 
 	reply, err := Stream(context.Background(), StreamRequest{
-		Model:     "primary_reasoning",
+		Model:     "default_reasoning",
 		Role:      "视觉理解",
 		HoldLease: true,
 		Silent:    true,
@@ -45,7 +45,7 @@ func TestNativeReplyKeepsToolMessage(t *testing.T) {
 	defer SetNativeChat(nil)
 
 	reply, err := Stream(context.Background(), StreamRequest{
-		Model:     "primary_reasoning",
+		Model:     "default_reasoning",
 		Role:      "工具",
 		HoldLease: true,
 		Silent:    true,

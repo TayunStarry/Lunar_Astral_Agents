@@ -3,8 +3,8 @@ package agentinfo
 // names.go 全部 Go 智能体显示名的唯一来源。
 //
 // 工具目录、数据导出与推理实况都从这里取名字，禁止在业务包内
-// 再写中文显示名。多数名字为四个汉字；「记忆整理」为三字，「分镜规划-*」
-// 为同一智能体家族的分阶段角色名，统一使用「家族-阶段」格式。
+// 再写中文显示名。多数名字为四个汉字；「记忆整理」为三字，家族式角色
+// 统一使用「家族-阶段」格式。
 
 const (
 	// NameVision 视觉理解
@@ -15,12 +15,10 @@ const (
 	NameDocumentReader = "文献解析"
 	// NameFileEditor 文件编辑
 	NameFileEditor = "文件编辑"
-	// NameWishManager 愿望管理
-	NameWishManager = "愿望管理"
+	// NameLifePlanner 生活规划
+	NameLifePlanner = "生活规划"
 	// NameDialogueBridging 通讯桥接
 	NameDialogueBridging = "通讯桥接"
-	// NameMutualForum 互助论坛
-	NameMutualForum = "互助论坛"
 	// DirectName 引擎直驱名称：外部调用方借用引擎推理时的默认直驱身份，不是智能体
 	DirectName = "通用智能"
 	// NameScreenshoter 屏幕截图
@@ -41,10 +39,6 @@ const (
 	NameSearchPlanner = "搜索规划"
 	// NameSearchSummarizer 搜索摘要
 	NameSearchSummarizer = "搜索摘要"
-	// NameViewerScreening 观影阅片
-	NameViewerScreening = "观影阅片"
-	// NameWatchSelect 观影选片
-	NameWatchSelect = "观影选片"
 	// NameDialogue 月华人格
 	NameDialogue = "月华人格"
 	// NameCrystal 琉璃人格
@@ -59,10 +53,6 @@ const (
 	NameDesktopPlan = "桌面规划"
 	// NameDesktopExecute 桌面执行
 	NameDesktopExecute = "桌面执行"
-	// NameStoryboardResearch 分镜检索
-	NameStoryboardResearch = "分镜检索"
-	// NameStoryboardPlan 分镜拆解
-	NameStoryboardPlan = "分镜拆解"
 	// NameManipulateFiles 文件操纵
 	NameManipulateFiles = "文件操纵"
 	// NameManipulateArchive 归档操纵
@@ -81,8 +71,6 @@ const (
 	NameAudioTranscriber = "语音转写"
 	// NameAudioAligner 音频对齐
 	NameAudioAligner = "音频对齐"
-	// NameDiaryWriter 日记书写
-	NameDiaryWriter = "日记书写"
 )
 
 // 人格说话人名：用于正式发言前缀与前端 Sender，区别于上面的实况显示名。
@@ -104,9 +92,8 @@ var DisplayNames = map[string]string{
 	"vision":            NameVision,
 	"archive_ops":       NameArchiveOps,
 	"document_reader":   NameDocumentReader,
-	"wish_manager":      NameWishManager,
+	"life_planner":      NameLifePlanner,
 	"dialogue_bridging": NameDialogueBridging,
-	"mutual_forum":      NameMutualForum,
 	"screenshoter":      NameScreenshoter,
 	"painter":           NamePainter,
 	"musician":          NameMusician,
@@ -116,8 +103,6 @@ var DisplayNames = map[string]string{
 	"music_shot":        NameMusicShot,
 	"search_planner":    NameSearchPlanner,
 	"search_summarizer": NameSearchSummarizer,
-	"viewer_screening":  NameViewerScreening,
-	"watch_select":      NameWatchSelect,
 	"lunar":             NameDialogue,
 	"crystal":           NameCrystal,
 	"memory_organizer":  NameMemoryOrganizer,
@@ -125,9 +110,6 @@ var DisplayNames = map[string]string{
 	"desktop_perceive":  NameDesktopPerceive,
 	"desktop_plan":      NameDesktopPlan,
 	"desktop_execute":   NameDesktopExecute,
-
-	"storyboard_research": NameStoryboardResearch,
-	"storyboard_planner":  NameStoryboardPlan,
 
 	"manipulate_files":   NameManipulateFiles,
 	"manipulate_archive": NameManipulateArchive,
@@ -139,7 +121,6 @@ var DisplayNames = map[string]string{
 	"memory_tagger":     NameMemoryTagger,
 	"audio_transcriber": NameAudioTranscriber,
 	"audio_aligner":     NameAudioAligner,
-	"diary_writer":      NameDiaryWriter,
 }
 
 // Name 返回智能体显示名；未登记的 ID 原样返回，便于调用方暴露真实 ID 排查。

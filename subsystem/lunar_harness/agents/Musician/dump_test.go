@@ -13,12 +13,12 @@ import (
 func TestExportUsesOwnContext(t *testing.T) {
 	recordRun("写一首月下的电子流行歌", Result{
 		Title:       "月海信标",
-		Mode:        modeMV,
+		Mode:        ModeMV,
 		Description: "电子流行 · 68 秒 · 4 幅分镜",
 		Duration:    68,
 		AudioURL:    "/file/read/multimedia/generated/moonlight/moonlight.wav",
-		MVURL:       "/file/read/documents/lens/moonlight.html",
-		MVPath:      "documents/lens/moonlight.html",
+		MVURL:       "/file/read/multimedia/generated/moonlight/mv.html",
+		MVPath:      "multimedia/generated/moonlight/mv.html",
 		ShotCount:   4,
 		Lyrics:      []string{"潮汐把夜色推上岸", "我在月海点亮一盏灯"},
 		Summary:     "月华创作了音乐 MV《月海信标》",

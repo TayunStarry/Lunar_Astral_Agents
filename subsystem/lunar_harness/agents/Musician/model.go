@@ -22,7 +22,7 @@ type chatMessage struct {
 // 常态走 stage.go 的分段创作（曲式 → 歌词 → 人设 → 分镜），只有分段入口
 // 自己就失败（提示词读不到、首段模型不可用）时才退回这里：单次调用出来的
 // 歌词体量偏小，成品会短，但总比只有兜底样例强。
-func planMV(ctx context.Context, instruction string) (mvPlan, error) {
+func planMV(ctx context.Context, instruction, mode string) (mvPlan, error) {
 	system, err := prompts.Read(systemPromptPath)
 	if err != nil {
 		return mvPlan{}, err
@@ -30,7 +30,7 @@ func planMV(ctx context.Context, instruction string) (mvPlan, error) {
 	reply, err := agent.StreamWithRetry(ctx, agentbase.StreamRequest{
 		Messages: []chatMessage{
 			{Role: "system", Content: string(system)},
-			{Role: "user", Content: instruction},
+			{Role: "user", Content: "创作模式：" + mode + "\n" + instruction},
 		},
 		Headers:     map[string]string{"X-Lunar-Role": roleLabel},
 		InsecureTLS: true,

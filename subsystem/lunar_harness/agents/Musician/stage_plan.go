@@ -10,6 +10,14 @@ import (
 	"strings"
 )
 
+// modeLabel 创作模式的中文说明。
+func modeLabel(mode string) string {
+	if mode == ModeMV {
+		return "音乐 MV，后续需要人设与分镜"
+	}
+	return "演唱歌曲，只有歌词与整曲，无分镜"
+}
+
 // unmarshalObject 从模型回复里截取第一个 JSON 对象并解析。
 func unmarshalObject(text string, out any) error {
 	start := strings.Index(text, "{")
@@ -216,12 +224,13 @@ func splitSections(sections []songSection) [][]songSection {
 	return out
 }
 
-// outlineRequest 曲式设计的用户消息：需求 + 硬性行数目标。
-func outlineRequest(instruction string, duration float64) string {
+// outlineRequest 曲式设计的用户消息：需求 + 显式创作模式 + 硬性行数目标。
+func outlineRequest(instruction string, duration float64, mode string) string {
 	var builder strings.Builder
 	builder.WriteString("创作需求：\n")
 	builder.WriteString(strings.TrimSpace(instruction))
 	builder.WriteString("\n\n硬性约束：\n")
+	fmt.Fprintf(&builder, "- 创作模式：%s（%s）。\n", mode, modeLabel(mode))
 	fmt.Fprintf(&builder, "- 整曲时长 %d 秒（乐器模型硬上限 360 秒）。\n", int(duration))
 	fmt.Fprintf(&builder, "- sections 里演唱段的 lines 合计必须接近 %d 行（正负 6 行）：一行大约唱 %0.1f 秒，行数不足整曲会在一两分钟处自然收尾。\n", lyricLineTarget(duration), lyricSecondsPerLine)
 	builder.WriteString("- 器乐段（intro / instrumental / outro）的 lines 写 0，不要占演唱行数。\n")

@@ -15,9 +15,6 @@ func ExecuteWeb(args map[string]any) ToolResult {
 	if errText != "" {
 		return toolJSON(agentdispatch.Failure(errText, nil))
 	}
-	if strings.ToLower(call.Type) != webType {
-		return toolJSON(agentdispatch.Failure("type 只能取 "+webType, nil))
-	}
 	if call.Details {
 		return toolJSON(agentdispatch.Success(webScope, nil))
 	}
@@ -27,7 +24,7 @@ func ExecuteWeb(args map[string]any) ToolResult {
 	if WebSearch == nil {
 		return toolJSON(agentdispatch.Failure("【网页检索失败】检索能力未接入", nil))
 	}
-	// 检索子智能体开始工作：由工具分派点上报，演绎内部的检索不会走到这里。
+	// 检索子智能体开始工作：由工具分派点上报。
 	agentstatus.Push(agentstatus.Searching)
 	text, err := WebSearch(call.Instruction)
 	agentstatus.Push(agentstatus.Thinking)

@@ -55,6 +55,22 @@ func TestNormalizeCarriesHandle(t *testing.T) {
 	}
 }
 
+// TestNormalizeCarriesImageDetail 钉住 image_url.detail 原样透传：
+// 细节档位（如 low = 缩略图档）由原生媒体层据此定档，Go 侧不注入 max_edge。
+func TestNormalizeCarriesImageDetail(t *testing.T) {
+	part := normalizedPart(t, map[string]any{
+		"type":      "image_url",
+		"image_url": map[string]any{"url": "http://example.com/a.png", "detail": "low"},
+	})
+	payload := part["image_url"].(map[string]any)
+	if payload["detail"] != "low" {
+		t.Fatalf("detail = %v, want low", payload["detail"])
+	}
+	if _, exists := payload["max_edge"]; exists {
+		t.Fatalf("不应再注入 max_edge: %v", payload["max_edge"])
+	}
+}
+
 func TestNormalizeVideoKeepsURLAndHandle(t *testing.T) {
 	t.Cleanup(host.SwapBaseURL(testBaseURL))
 	part := normalizedPart(t, map[string]any{

@@ -17,7 +17,7 @@ func TestNativeRequestCarriesCacheKey(t *testing.T) {
 	defer SetNativeChat(nil)
 
 	if _, err := Stream(context.Background(), StreamRequest{
-		Model:     "primary_reasoning",
+		Model:     "default_reasoning",
 		Role:      "月华",
 		Agent:     "dialogue",
 		HoldLease: true,
@@ -40,7 +40,7 @@ func TestNativeRequestCacheKeyFallsBackToRole(t *testing.T) {
 	defer SetNativeChat(nil)
 
 	if _, err := Stream(context.Background(), StreamRequest{
-		Model:     "primary_reasoning",
+		Model:     "default_reasoning",
 		Role:      "月华",
 		HoldLease: true,
 		Silent:    true,
@@ -72,7 +72,7 @@ func TestNativeRequestCarriesCachePriorityForPersonas(t *testing.T) {
 			return Reply{Text: "ok"}, nil
 		})
 		if _, err := Stream(context.Background(), StreamRequest{
-			Model:     "primary_reasoning",
+			Model:     "default_reasoning",
 			Agent:     agent,
 			HoldLease: true,
 			Silent:    true,

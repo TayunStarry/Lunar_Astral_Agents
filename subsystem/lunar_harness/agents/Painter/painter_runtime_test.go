@@ -165,6 +165,9 @@ func TestBindReferenceMultiple(t *testing.T) {
 		if item.ImageURL == nil || item.ImageURL.Handle != "" {
 			t.Fatalf("绘制者参考图不得携带句柄（避免媒体层叠印）: %#v", item)
 		}
+		if item.ImageURL.Detail != "low" {
+			t.Fatalf("绘制者参考图应走缩略图档 detail=low，实际 %q", item.ImageURL.Detail)
+		}
 	}
 }
 
@@ -263,5 +266,8 @@ func TestSetRuntimeImages(t *testing.T) {
 	}
 	if items[1].ImageURL.Handle != "" {
 		t.Fatalf("绘制者的参考图不得携带句柄（媒体层会叠印进像素），实际 %q", items[1].ImageURL.Handle)
+	}
+	if items[1].ImageURL.Detail != "low" {
+		t.Fatalf("绘制者的参考图应走缩略图档 detail=low，实际 %q", items[1].ImageURL.Detail)
 	}
 }

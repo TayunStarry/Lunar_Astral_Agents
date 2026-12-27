@@ -46,6 +46,10 @@ type ImageURL struct {
 	// Handle 资源句柄；仅在视觉理解路径由引擎叠印到画面，
 	// 生成/放大的参考图不得携带（它们直接读取原图字节）。
 	Handle string `json:"handle,omitempty"`
+	// Detail 视觉细节档位（对应 OpenAI image_url.detail 语义）：
+	// "low" 走缩略图档（长边 512），空 / "auto" / "high" 保持默认档（长边 1024）；
+	// 具体像素仍由原生媒体层定档，调用方只声明用途档位。
+	Detail string `json:"detail,omitempty"`
 }
 
 // VideoURL 视频地址；抽帧尺寸/数量/帧率由原生媒体层自动定档

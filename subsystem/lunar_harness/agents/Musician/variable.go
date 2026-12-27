@@ -25,7 +25,7 @@ const (
 	// retryAttempts 输出陷入重复时的总尝试次数（含首次）
 	retryAttempts = 2
 	// toolMusicMV 音乐生成能力名（控制台工具目录展示用）
-	toolMusicMV = "minimax_music3"
+	toolMusicMV = "minimax-music-3"
 
 	// agentIDArchitect 曲式设计智能体标识（独立 KV 快照的 cache_key）
 	agentIDArchitect = "music_architect"
@@ -36,25 +36,19 @@ const (
 	// agentIDShot 分镜设计智能体标识
 	agentIDShot = "music_shot"
 
-	// modeMV 完整音乐 MV：整曲 + 分镜 + HTML 页面
-	modeMV = "mv"
-	// modeSong 纯演唱：整曲 + 歌词，不绘制分镜
-	modeSong = "song"
-	// modeInstrumental 纯音乐：无人声整曲，不绘制分镜
-	modeInstrumental = "instrumental"
-	// instrumentalLyrics 纯音乐交给 Music 3 的结构标签（原生要求歌词非空）
-	instrumentalLyrics = "[intro]\n[instrumental]\n[outro]"
-	// defaultInstrumentalCaption 纯音乐兜底英文音乐描述（不含人声）
-	defaultInstrumentalCaption = "A cinematic instrumental piece with warm piano, airy strings, soft synth pads and gentle percussion, slow luminous build, polished production, no vocals."
+	// ModeMV 音乐 MV：整曲 + 分镜 + HTML 页面
+	ModeMV = "mv"
+	// ModeSong 演唱：整曲 + 歌词，不绘制分镜
+	ModeSong = "song"
 
-	// imageOutputRoot 分镜图片输出根目录（相对 local_data）
+	// imageOutputRoot 作品目录根（相对 local_data）；MV 的音乐、歌词、时间轴、HTML 与配图统一收在同一文件夹。
 	imageOutputRoot = "multimedia/generated"
-	// docRootRel MV 页面相对 local_data 的根目录
-	docRootRel = "documents/lens"
-	// docDisplayRoot MV 页面写入时的根（FileEditor 自动落到 documents 下）
-	docDisplayRoot = "lens"
-	// docFileExt MV 页面扩展名
-	docFileExt = ".html"
+	// mvHTMLFile MV 页面文件名（位于作品文件夹内，同级引用音频与配图）
+	mvHTMLFile = "mv.html"
+	// mvLyricsFile MV 歌词文件名
+	mvLyricsFile = "lyrics.txt"
+	// mvTimelineFile MV 时间轴文件名
+	mvTimelineFile = "timeline.json"
 	// audioFileExt 单曲产物扩展名（整曲固定 WAV）
 	audioFileExt = ".wav"
 

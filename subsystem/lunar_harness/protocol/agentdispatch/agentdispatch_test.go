@@ -56,6 +56,16 @@ func TestParseAcceptStringBooleanFlags(t *testing.T) {
 	}
 }
 
+func TestParseAcceptsOmittedType(t *testing.T) {
+	call, err := Parse(map[string]any{"instruction": "执行一下", "handle": []any{}, "details": false})
+	if err != nil {
+		t.Fatalf("非分支工具省略 type 不应报错: %v", err)
+	}
+	if call.Type != "" {
+		t.Fatalf("省略 type 时应为空字符串，实际 %q", call.Type)
+	}
+}
+
 func TestParseRejectsMalformedInput(t *testing.T) {
 	cases := []struct {
 		name string
@@ -63,7 +73,6 @@ func TestParseRejectsMalformedInput(t *testing.T) {
 		want string
 	}{
 		{"未知字段", map[string]any{"type": "painter", "tool": "painter"}, "不支持的字段"},
-		{"缺 type", map[string]any{"instruction": "x"}, "type 不能为空"},
 		{"type 类型错误", map[string]any{"type": 1}, "type 必须是字符串"},
 		{"type 多元素数组", map[string]any{"type": []any{"search", "read"}}, "type 必须是字符串"},
 		{"instruction 类型错误", map[string]any{"type": "painter", "instruction": 1}, "instruction 必须是字符串"},
@@ -111,11 +120,26 @@ func TestSchemaCarriesUnifiedFields(t *testing.T) {
 	}
 	for _, field := range []string{FieldType, FieldInstruction, FieldHandle, FieldDetails} {
 		if _, exists := properties[field]; !exists {
-			t.Fatalf("schema 缺少字段 %s", field)
+			t.Fatalf("分支聚合 schema 缺少字段 %s", field)
 		}
 	}
 	required, ok := schema["required"].([]string)
 	if !ok || len(required) != 4 {
-		t.Fatalf("schema 必须要求四个统一字段，实际 %#v", schema["required"])
+		t.Fatalf("分支聚合 schema 必须要求四个统一字段，实际 %#v", schema["required"])
+	}
+}
+
+func TestSingleSchemaOmitsType(t *testing.T) {
+	schema := SingleSchema("任务描述", "")
+	properties, ok := schema["properties"].(map[string]any)
+	if !ok {
+		t.Fatalf("schema properties 类型异常: %T", schema["properties"])
+	}
+	if _, exists := properties[FieldType]; exists {
+		t.Fatal("非分支工具 schema 不应暴露 type")
+	}
+	required, ok := schema["required"].([]string)
+	if !ok || len(required) != 3 {
+		t.Fatalf("非分支工具 schema 应要求三个统一字段，实际 %#v", schema["required"])
 	}
 }

@@ -12,7 +12,7 @@ import (
 type Result struct {
 	// Title 作品标题
 	Title string
-	// Mode 创作形态：mv / song / instrumental
+	// Mode 创作形态：mv / song
 	Mode string
 	// Description 推送卡片上的一行描述
 	Description string
@@ -31,7 +31,7 @@ type Result struct {
 	// Lyrics 歌词正文行（不含结构标签）
 	Lyrics []string
 	// LyricTimeline 带演唱时间轴的歌词行：前端据此做同步高亮与滚动。
-	// 纯音乐为空；纯演唱与 MV 都会先强制对齐，对齐失败时退回估算时间轴。
+	// 演唱与 MV 都会先强制对齐，对齐失败时退回估算时间轴。
 	LyricTimeline []lyricsync.Line
 	// ShotCount 实际绘制的分镜数量
 	ShotCount int
@@ -41,7 +41,7 @@ type Result struct {
 
 // mvPlan 一次音乐创作的蓝图：形态、歌词、音乐描述、调参与分镜脚本。
 type mvPlan struct {
-	// Mode 创作形态：mv（完整 MV）/ song（纯演唱）/ instrumental（纯音乐）
+	// Mode 创作形态：mv（音乐 MV）/ song（演唱）
 	Mode string `json:"mode"`
 	// Title 中文曲名
 	Title string `json:"title"`
@@ -149,6 +149,6 @@ type ShotImageResult struct {
 	Summary string
 }
 
-// ImageHook 分镜绘制出口：由宿主注入，复用演绎链的静默绘制通道。
+// ImageHook 分镜绘制出口：由宿主注入。
 // 未注入时音乐 MV 无法产出分镜，Perform 会直接报错。
 var ImageHook func(ctx context.Context, req ShotImageRequest) (ShotImageResult, error)

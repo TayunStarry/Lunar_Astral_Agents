@@ -39,24 +39,12 @@ const (
 	ToolUseTheProgram = "use_the_program"
 	// ToolFetchResources 资源句柄查询工具（与月华共用实现）
 	ToolFetchResources = "fetch_resources"
-	// ToolFileEdit 文件编辑聚合工具
+	// ToolFileEdit 文件编辑工具
 	ToolFileEdit = "file_edit"
-	// ToolStory 故事创作聚合工具（「文件创作」即故事创作）
+	// ToolStory 故事创作工具（「文件创作」即故事创作）
 	ToolStory = "story"
-	// ToolDesktop 桌面操作聚合工具
+	// ToolDesktop 桌面操作工具
 	ToolDesktop = "desktop"
-	// ToolDiary 双人格共享的日记聚合工具
-	ToolDiary = "diary"
-)
-
-// 聚合工具的分支标识
-const (
-	// fileEditTypeEdit 文件编辑：读写、整理、压缩包、脚本与回滚
-	fileEditTypeEdit = "edit"
-	// storyTypeStory 故事创作：新建或续写
-	storyTypeStory = "story"
-	// desktopTypeOperate 桌面操作：启动软件并按步骤完成界面操作
-	desktopTypeOperate = "desktop"
 )
 
 // 配置调控动作

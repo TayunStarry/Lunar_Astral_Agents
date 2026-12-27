@@ -109,7 +109,7 @@ func TestRealToolLoop(t *testing.T) {
 	temperature := 0.2
 	// 先验单轮契约：真实请求里模型必须直接给出 tool_calls（不进流式监管），
 	// 这样闭环失败时能分清是引擎侧没产出调用，还是 Go 侧的回填/续轮有问题。
-	for _, model := range []string{"primary_reasoning"} {
+	for _, model := range []string{"default_reasoning"} {
 		probe, _ := json.Marshal(map[string]any{
 			"messages": []map[string]string{
 				{"role": "system", "content": "调用工具获取信息，不要凭猜测回答。"},
@@ -170,7 +170,7 @@ func TestRealToolLoop(t *testing.T) {
 		},
 		Stream: agentbase.StreamRequest{
 			Role:        "工具闭环",
-			Model:       "primary_reasoning",
+			Model:       "default_reasoning",
 			Temperature: &temperature,
 			Silent:      true,
 			Extra:       extra,

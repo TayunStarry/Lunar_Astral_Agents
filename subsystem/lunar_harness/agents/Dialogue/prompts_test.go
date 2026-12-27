@@ -12,7 +12,7 @@ func TestSystemPromptIncludesYutongSister(t *testing.T) {
 	prompt := SystemPrompt()
 	for _, want := range []string{
 		"语瞳（小名瞳瞳）也是你的妹妹",
-		"语瞳（瞳瞳）：",
+		"妹妹语瞳（瞳瞳）的外貌：",
 		"蓝紫色眼睛",
 	} {
 		if !strings.Contains(prompt, want) {

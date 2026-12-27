@@ -63,14 +63,14 @@ type shotScript struct {
 }
 
 // composePlan 分阶段产出完整蓝图；任一段失败都退回单次调用的兜底蓝图，
-// 不因为多拆了几段就让整条链路挂掉。
-func composePlan(ctx context.Context, instruction string) (mvPlan, error) {
-	outline, err := planOutline(ctx, instruction)
+// 不因为多拆了几段就让整条链路挂掉。mode 由工具分支显式指定（song / mv）。
+func composePlan(ctx context.Context, instruction, mode string) (mvPlan, error) {
+	outline, err := planOutline(ctx, instruction, mode)
 	if err != nil {
 		return mvPlan{}, err
 	}
 	plan := mvPlan{
-		Mode:     outline.Mode,
+		Mode:     mode,
 		Title:    outline.Title,
 		Caption:  outline.Caption,
 		Style:    outline.Style,
@@ -85,11 +85,6 @@ func composePlan(ctx context.Context, instruction string) (mvPlan, error) {
 		PeakClip: outline.PeakClip,
 		Seed:     outline.Seed,
 	}
-	// 纯音乐没有人声：曲式与歌词都不需要，直接交给整曲生成。
-	if normalizeMode(outline.Mode, instruction, false) == modeInstrumental {
-		plan.Mode = modeInstrumental
-		return plan, nil
-	}
 
 	lyrics, lyricsErr := writeLyrics(ctx, instruction, outline)
 	if lyricsErr != nil {
@@ -98,11 +93,9 @@ func composePlan(ctx context.Context, instruction string) (mvPlan, error) {
 	}
 	plan.Lyrics = lyrics
 
-	if normalizeMode(outline.Mode, instruction, false) != modeMV {
-		plan.Mode = modeSong
+	if mode != ModeMV {
 		return plan, nil
 	}
-	plan.Mode = modeMV
 
 	cast, castErr := planCast(ctx, instruction, outline, lyrics)
 	if castErr != nil {
@@ -119,13 +112,13 @@ func composePlan(ctx context.Context, instruction string) (mvPlan, error) {
 }
 
 // planOutline 第一段：曲式设计。
-func planOutline(ctx context.Context, instruction string) (songOutline, error) {
+func planOutline(ctx context.Context, instruction, mode string) (songOutline, error) {
 	system, err := prompts.Read(architectPromptPath)
 	if err != nil {
 		return songOutline{}, err
 	}
 	duration := resolveDuration(0, instruction)
-	request := outlineRequest(instruction, duration)
+	request := outlineRequest(instruction, duration, mode)
 	reply, err := callStage(ctx, architectAgent, agentinfo.NameMusicArchitect, system, []chatMessage{
 		{Role: "user", Content: request},
 	})
@@ -136,6 +129,7 @@ func planOutline(ctx context.Context, instruction string) (songOutline, error) {
 	if err := unmarshalObject(reply.Text, &outline); err != nil {
 		return songOutline{}, fmt.Errorf("曲式大纲解析失败：%w", err)
 	}
+	outline.Mode = mode
 	outline.Sections = normalizeSections(outline.Sections, duration)
 	return outline, nil
 }

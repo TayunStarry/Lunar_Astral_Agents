@@ -199,7 +199,7 @@ func resolveImageRef(raw string) (handle, source, desc string, ok bool) {
 	if entry.State == resource.StateActive && entry.BlobPath != "" && !resource.IsDerivedStoragePath(entry.BlobPath) {
 		source = entry.BlobPath
 	}
-	return normalized, source, entry.Summary, true
+	return normalized, source, resource.DescriptionOf(entry), true
 }
 
 // sanitizeImageDesc 规整图片描述，保证可安全嵌入占位。

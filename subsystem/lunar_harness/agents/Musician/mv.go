@@ -1,18 +1,24 @@
 package Musician
 
-// mv.go 音乐 MV 产物：把整曲、歌词时间轴与分镜拼成一份自包含 HTML。
+// mv.go 音乐 MV 产物：把整曲、歌词、时间轴、分镜与页面统一收进一个作品文件夹。
+//
+// 统一存储规范（与 Art Studio /api/mv/build 对齐）：
+//   local_data/multimedia/generated/<作品名>/
+//     <作品名>.wav      音乐
+//     lyrics.txt        歌词
+//     timeline.json     时间轴（与 Art Studio 同一 schema）
+//     mv.html           HTML MV 页面（同级相对引用音频与配图）
+//     shot-01.png...    分镜配图（由绘制阶段落在同目录）
 //
 // 组成方式：
 //   - 背景是分镜图片，按「歌词正文行号」绑定，再由歌词时间轴换算成显示区间；
 //   - 播放位置进入某幅分镜的区间时切换该幅，相邻分镜首尾相接、互不重叠；
 //   - 歌词行的时间优先由强制对齐取真实演唱起点，对齐不可用时退回字词权重估算，
 //     页面只展示最终生效的时间轴，不提供手动对时入口；
-//   - 页面只引用相对路径的图片与音频，不依赖任何外部 CDN。
-//
-// 图片与音频都在作品目录 multimedia/generated/<标题>/，HTML 落在 documents/lens/<标题>.html，
-// 因此相对路径固定为 ../../multimedia/generated/<标题>/...
+//   - 页面只引用同目录相对路径的图片与音频，不依赖任何外部 CDN。
 
 import (
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"os"
@@ -23,7 +29,6 @@ import (
 	"time"
 	"unicode"
 
-	"LunarSubsystem/LunarHarness/agents/file/FileEditor"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/resource"
@@ -90,7 +95,7 @@ type mvPage struct {
 	TimelineCalibrated bool
 }
 
-// writeMV 生成并写入 MV 页面。
+// writeMV 生成并写入统一作品文件夹：mv.html、lyrics.txt、timeline.json 与音乐/配图同目录。
 //
 // 歌词时间轴由调用方（Perform）在整曲完成后统一校准，本函数只消费结果：
 // 页面展示的起唱点与音乐消息下发给前端的歌词严格同源。
@@ -99,8 +104,13 @@ func writeMV(plan mvPlan, audio musicgen.Result, shots []paintedShot, folder str
 	if duration <= 0 {
 		duration = plan.Duration
 	}
+	workRel := path.Join(imageOutputRoot, folder)
+	workAbs := filepath.Join(config.LocalDir, filepath.FromSlash(workRel))
+	if err := os.MkdirAll(workAbs, 0o755); err != nil {
+		return docResult{}, fmt.Errorf("创建 MV 作品目录失败：%w", err)
+	}
 
-	page, err := buildMVPage(plan, audio, shots, duration, calibrated)
+	page, err := buildMVPage(plan, audio, shots, workRel, duration, calibrated)
 	if err != nil {
 		return docResult{}, err
 	}
@@ -109,30 +119,90 @@ func writeMV(plan mvPlan, audio musicgen.Result, shots []paintedShot, folder str
 		return docResult{}, fmt.Errorf("MV 页面模板渲染失败：%w", err)
 	}
 
-	docRel := path.Join(docDisplayRoot, folder+docFileExt)
-	result := FileEditor.CreateFile(docRel, content)
-	if !result.OK {
-		return docResult{}, fmt.Errorf("MV 页面写入失败：%s", strings.TrimSpace(result.Summary))
+	htmlAbs := filepath.Join(workAbs, mvHTMLFile)
+	if err := os.WriteFile(htmlAbs, []byte(content), 0o644); err != nil {
+		return docResult{}, fmt.Errorf("MV 页面写入失败：%w", err)
 	}
+	if err := writeMVTimeline(workAbs, plan, audio, duration); err != nil {
+		return docResult{}, err
+	}
+	if err := os.WriteFile(filepath.Join(workAbs, mvLyricsFile), []byte(strings.TrimSpace(plan.Lyrics)+"\n"), 0o644); err != nil {
+		return docResult{}, fmt.Errorf("MV 歌词写入失败：%w", err)
+	}
+
+	htmlRel := path.Join(workRel, mvHTMLFile)
 	handle := ""
-	if len(result.Handles) > 0 {
-		handle = result.Handles[0]
+	if canonicalRel, h, rerr := resource.RegisterAbsPath(htmlAbs); rerr != nil {
+		logger.Warn(module, "["+roleLabel+"] MV 页面资源登记失败（不影响页面访问）：%v", rerr)
+	} else if strings.TrimSpace(h) != "" {
+		handle = h
+		_ = canonicalRel
 	}
-	return docResult{
-		Rel:    path.Join(docRootRel, folder+docFileExt),
-		Handle: handle,
-	}, nil
+	return docResult{Rel: htmlRel, Handle: handle}, nil
 }
 
-// buildMVPage 解析图片与音频的相对链接，组装模板数据。
-func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, duration float64, calibrated bool) (mvPage, error) {
-	audioSrc, err := audioLink(docRootRel, audio)
+// mvTimelineDoc 统一时间轴文档：与 Art Studio timeline.json 同一 schema。
+type mvTimelineDoc struct {
+	Version  int              `json:"version"`
+	Title    string           `json:"title"`
+	Duration float64          `json:"duration"`
+	TotalMs  int64            `json:"totalMs"`
+	Audio    string           `json:"audio"`
+	Lines    []mvTimelineLine `json:"lines"`
+}
+
+// mvTimelineLine 时间轴中的一行歌词。
+type mvTimelineLine struct {
+	Text  string  `json:"text"`
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+}
+
+// writeMVTimeline 写入与 Art Studio 相同结构的 timeline.json。
+func writeMVTimeline(workAbs string, plan mvPlan, audio musicgen.Result, duration float64) error {
+	lines := make([]mvTimelineLine, 0, len(plan.Lines))
+	for _, line := range plan.Lines {
+		lines = append(lines, mvTimelineLine{
+			Text:  line.Text,
+			Start: roundMVSecond(line.Start),
+			End:   roundMVSecond(line.End),
+		})
+	}
+	audioName := path.Base(strings.ReplaceAll(strings.TrimSpace(audio.RelPath), "\\", "/"))
+	if audioName == "" || audioName == "." {
+		audioName = filepath.Base(workAbs) + audioFileExt
+	}
+	doc := mvTimelineDoc{
+		Version:  1,
+		Title:    plan.Title,
+		Duration: roundMVSecond(duration),
+		TotalMs:  int64(duration*1000 + 0.5),
+		Audio:    audioName,
+		Lines:    lines,
+	}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("序列化 MV 时间轴失败：%w", err)
+	}
+	if err := os.WriteFile(filepath.Join(workAbs, mvTimelineFile), append(raw, '\n'), 0o644); err != nil {
+		return fmt.Errorf("MV 时间轴写入失败：%w", err)
+	}
+	return nil
+}
+
+func roundMVSecond(v float64) float64 {
+	return float64(int64(v*100+0.5)) / 100
+}
+
+// buildMVPage 解析图片与音频的同目录相对链接，组装模板数据。
+func buildMVPage(plan mvPlan, audio musicgen.Result, shots []paintedShot, workRel string, duration float64, calibrated bool) (mvPage, error) {
+	audioSrc, err := audioLink(workRel, audio)
 	if err != nil {
 		return mvPage{}, err
 	}
 	shotViews := make([]mvShotView, 0, len(shots))
 	for _, shot := range bindShotTimeline(shots, plan.Lines, duration) {
-		src, err := imageLink(docRootRel, shot.handle)
+		src, err := imageLink(workRel, shot.handle)
 		if err != nil {
 			return mvPage{}, err
 		}
@@ -270,7 +340,11 @@ func imageLink(docDirRel, handle string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("计算分镜相对路径失败：%w", err)
 	}
-	return filepath.ToSlash(link), nil
+	link = filepath.ToSlash(link)
+	if !strings.HasPrefix(link, ".") {
+		link = "./" + link
+	}
+	return link, nil
 }
 
 // audioLink 把整曲产物解析为相对页面目录的链接。
@@ -294,10 +368,14 @@ func audioLink(docDirRel string, audio musicgen.Result) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("计算整曲相对路径失败：%w", err)
 	}
-	return filepath.ToSlash(link), nil
+	link = filepath.ToSlash(link)
+	if !strings.HasPrefix(link, ".") {
+		link = "./" + link
+	}
+	return link, nil
 }
 
-// prepareOutputFolder 为本次 MV 选一个图片、音频、页面都不冲突的文件夹。
+// prepareOutputFolder 为本次 MV 选一个作品文件夹（音乐/歌词/时间轴/mv/配图统一存放）。
 func prepareOutputFolder(title string) string {
 	base := safeFileName(title)
 	if base == "" {
@@ -305,9 +383,7 @@ func prepareOutputFolder(title string) string {
 	}
 	folder := base
 	for suffix := 2; suffix < 1000; suffix++ {
-		worksExist := pathExists(path.Join(imageOutputRoot, folder))
-		docsExist := pathExists(path.Join(docRootRel, folder+docFileExt))
-		if !worksExist && !docsExist {
+		if !pathExists(path.Join(imageOutputRoot, folder)) {
 			return folder
 		}
 		folder = fmt.Sprintf("%s-%d", base, suffix)
@@ -315,7 +391,7 @@ func prepareOutputFolder(title string) string {
 	return fmt.Sprintf("%s-%d", base, time.Now().Unix())
 }
 
-// prepareAudioName 为纯演唱 / 纯音乐选一个不冲突的单曲文件名基。
+// prepareAudioName 为演唱选一个不冲突的单曲文件名基。
 // 单曲不建作品目录，直接在 multimedia/generated/ 下落一个 <标题>.wav。
 func prepareAudioName(title string) string {
 	base := safeFileName(title)

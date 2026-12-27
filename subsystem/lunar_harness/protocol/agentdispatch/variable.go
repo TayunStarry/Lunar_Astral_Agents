@@ -19,16 +19,14 @@ const (
 	// defaultHandleDesc handle 字段的默认说明
 	defaultHandleDesc = "本次操作涉及的目标句柄列表；没有指定目标时必须传空数组 []。"
 	// defaultDetailsDesc details 字段的默认说明
-	defaultDetailsDesc = "为 true 时只返回该分支智能体的职能范围描述，不执行任何实际操作；默认 false。"
+	defaultDetailsDesc = "为 true 时只返回该工具的职能范围描述，不执行任何实际操作；默认 false。"
 	// unknownFieldHint 未知字段错误提示
-	unknownFieldHint = "输入格式错误：只允许 type / instruction / handle / details 四个字段"
+	unknownFieldHint = "输入格式错误：只接受 instruction / handle / details（带分支的聚合工具另可传 type）"
 )
 
 var (
 	// ErrTypeType type 字段类型错误
 	ErrTypeType = errors.New("type 必须是字符串")
-	// ErrTypeRequired type 字段缺失
-	ErrTypeRequired = errors.New("type 不能为空，必须与工具注册的类型标识完全匹配")
 	// ErrInstructionType instruction 字段类型错误
 	ErrInstructionType = errors.New("instruction 必须是字符串")
 	// ErrInstructionControl instruction 含控制字符

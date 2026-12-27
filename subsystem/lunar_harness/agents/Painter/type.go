@@ -35,7 +35,7 @@ type Options struct {
 	// 默认 false，人格对话与创作链的行为保持不变。
 	Silent bool
 	// OutputFolder 目标子文件夹（相对 multimedia/generated）。
-	// 为空时写入默认多媒体资源目录；演绎链用它把图片直接落到项目标题目录。
+	// 为空时写入默认多媒体资源目录；音乐 MV 分镜用它把图片直接落到作品目录。
 	OutputFolder string
 	// Direct 兜底出图参数：模型整轮没有调用任何绘图工具时，按这份参数直接出图，
 	// 保证逐镜合成不会因为「只回了一句准备就绪」而丢掉整幅画面。

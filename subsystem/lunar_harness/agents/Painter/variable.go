@@ -43,6 +43,9 @@ const (
 	imageKind = "I"
 	// listLimit 列出图片句柄的数量上限
 	listLimit = 100
+	// referenceImageDetail 送给模型的参考图细节档位：缩略图档（长边 512）。
+	// 原图不直接进视觉塔，只由扩散/超分按句柄读取原图字节作参考。
+	referenceImageDetail = "low"
 )
 
 // ==== 画面尺寸 ====

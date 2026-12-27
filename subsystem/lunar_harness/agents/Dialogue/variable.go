@@ -2,7 +2,10 @@ package Dialogue
 
 // variable.go 对话者的常量集中管理。
 
-import "LunarSubsystem/LunarHarness/protocol/agentinfo"
+import (
+	"LunarSubsystem/LunarHarness/agents/Musician"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
+)
 
 const (
 	// AgentID 共享基座标识：工具注册与上下文导出按它归属，不随人格变化
@@ -27,43 +30,16 @@ const (
 	ToolSing = "sing"
 	// ToolScreenshot 屏幕截图
 	ToolScreenshot = "screenshot"
-	// ToolPerform 演绎（分镜绘制）
-	ToolPerform = "perform"
-	// ToolForum 互助论坛
-	ToolForum = "forum"
 	// ToolWeb 联网检索
 	ToolWeb = "web"
 	// ToolQQSend 通讯桥接
 	ToolQQSend = "qq_send"
-	// ToolWish 愿望管理
-	ToolWish = "wish"
-	// ToolDiary 双人格共享日记
-	ToolDiary = "diary"
 	// ToolWatch 观影（B 站挑片、看一段再聊观感）
 	ToolWatch = "watch"
 )
 
-// 单分支工具的 type 取值。
+// 音乐聚合工具的分支取值（与 Musician 的创作模式一一对应）。
 const (
-	// paintType 绘画创作
-	paintType = "paint"
-	// singType 音乐创作
-	singType = "sing"
-	// screenshotType 屏幕截图
-	screenshotType = "screenshot"
-	// performType 演绎
-	performType = "perform"
-	// forumType 互助论坛
-	forumType = "forum"
-	// webType 网页检索
-	webType = "search"
-	// qqSendType 通讯桥接发送
-	qqSendType = "send"
-	// watchType 观影
-	watchType = "watch"
-
-	// wishTypeWrite 记录 / 改写 / 删除愿望
-	wishTypeWrite = "write_wish"
-	// wishTypeComplete 标记愿望完成
-	wishTypeComplete = "wish_complete"
+	singSongType = Musician.ModeSong
+	singMVType   = Musician.ModeMV
 )

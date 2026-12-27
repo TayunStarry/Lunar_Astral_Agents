@@ -52,6 +52,7 @@ func TestBuildTimelineMonotonic(t *testing.T) {
 // TestNormalizeShotsClampAndSort 分镜行号必须夹紧到真实歌词行、去重并升序。
 func TestNormalizeShotsClampAndSort(t *testing.T) {
 	plan := normalizePlan(mvPlan{
+		Mode:   ModeMV,
 		Title:  "月海信标",
 		Lyrics: "[verse]\n第一句\n第二句\n第三句\n",
 		Shots: []shotPlan{
@@ -121,83 +122,57 @@ func TestNormalizePlanClampsTuning(t *testing.T) {
 	}
 }
 
-// TestFallbackPlanProducesLines 模型失败时的兜底蓝图仍要有可解析的歌词；纯演唱不产出分镜。
+// TestFallbackPlanProducesLines 模型失败时的兜底蓝图仍要有可解析的歌词；演唱不产出分镜。
 func TestFallbackPlanProducesLines(t *testing.T) {
 	instruction := "写一首关于雨夜思念的歌"
-	plan := normalizePlan(fallbackPlan(instruction), instruction)
-	if plan.Mode != modeSong {
-		t.Fatalf("没有画面要求的写歌需求应为纯演唱，实际 %q", plan.Mode)
+	plan := normalizePlan(fallbackPlan(instruction, ModeSong), instruction)
+	if plan.Mode != ModeSong {
+		t.Fatalf("没有画面要求的写歌需求应为演唱，实际 %q", plan.Mode)
 	}
 	if len(plan.Lines) == 0 {
 		t.Fatal("兜底蓝图应产出歌词正文行")
 	}
 	if len(plan.Shots) != 0 {
-		t.Fatalf("纯演唱不应产出分镜，实际 %d 幅", len(plan.Shots))
+		t.Fatalf("演唱不应产出分镜，实际 %d 幅", len(plan.Shots))
 	}
 	if plan.Caption == "" || plan.Title == "" {
 		t.Fatal("兜底蓝图应有曲名与音乐描述")
 	}
 }
 
-// TestNormalizeMode 按需求关键词判断创作形态，不默认升级为 MV。
-func TestNormalizeMode(t *testing.T) {
-	cases := []struct {
-		name        string
-		instruction string
-		shots       []shotPlan
-		want        string
-	}{
-		{"写歌默认纯演唱", "写一首温柔的民谣", nil, modeSong},
-		{"明确 MV", "把这首歌做成带分镜的 MV", nil, modeMV},
-		{"提到画面", "做一支有画面的音乐短片", nil, modeMV},
-		{"纯音乐", "来一段无人声的钢琴纯音乐", nil, modeInstrumental},
-		{"器乐优先于画面", "做一段器乐背景音乐，不要分镜", nil, modeInstrumental},
-		{"模型给了分镜但需求是纯音乐", "来一段纯音乐", []shotPlan{{Line: 1, Prompt: "x"}}, modeInstrumental},
-		{"模型显式指定", "随便", nil, modeSong},
+// TestResolveMode 创作模式只能由工具分支显式指定为 song 或 mv。
+func TestResolveMode(t *testing.T) {
+	cases := map[string]string{
+		"song":         ModeSong,
+		" MV ":         ModeMV,
+		"演唱":           "",
+		"纯音乐":          "",
+		"instrumental": "",
+		"":             "",
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			raw := ""
-			if tc.name == "模型显式指定" {
-				raw = modeSong
+	for raw, want := range cases {
+		got, err := resolveMode(raw)
+		if want == "" {
+			if err == nil {
+				t.Fatalf("resolveMode(%q) 应报错，实际得到 %q", raw, got)
 			}
-			plan := normalizePlan(mvPlan{
-				Mode:     raw,
-				Title:    "测试",
-				Caption:  "test caption",
-				Lyrics:   "[verse]\n一句歌词\n",
-				Duration: 60,
-				Shots:    tc.shots,
-			}, tc.instruction)
-			if plan.Mode != tc.want {
-				t.Fatalf("mode: want %q got %q", tc.want, plan.Mode)
-			}
-			if plan.Mode != modeMV && len(plan.Shots) != 0 {
-				t.Fatalf("%s 不应保留分镜，实际 %d 幅", plan.Mode, len(plan.Shots))
-			}
-		})
+			continue
+		}
+		if err != nil || got != want {
+			t.Fatalf("resolveMode(%q): want %q got %q err=%v", raw, want, got, err)
+		}
 	}
 }
 
-// TestInstrumentalPlanClearsLyrics 纯音乐不展示歌词，但交给原生层的歌词不能为空。
-func TestInstrumentalPlanClearsLyrics(t *testing.T) {
-	plan := normalizePlan(mvPlan{
-		Title:    "夜航",
-		Caption:  "A calm piano piece",
-		Lyrics:   "[verse]\n不该出现的歌词\n",
-		Duration: 60,
-	}, "来一段无人声的纯音乐")
-
-	if plan.Mode != modeInstrumental {
-		t.Fatalf("应为纯音乐，实际 %q", plan.Mode)
+// TestSongPlanDropsShots 演唱模式不保留分镜；音乐 MV 保留清洗后的分镜。
+func TestSongPlanDropsShots(t *testing.T) {
+	shots := []shotPlan{{Line: 1, Prompt: "x"}}
+	song := normalizePlan(mvPlan{Mode: ModeSong, Title: "测试", Lyrics: "[verse]\n一句歌词\n", Shots: shots}, "随便")
+	if len(song.Shots) != 0 {
+		t.Fatalf("演唱不应保留分镜，实际 %d 幅", len(song.Shots))
 	}
-	if len(plan.Lines) != 0 {
-		t.Fatalf("纯音乐不应有歌词正文行，实际 %d 行", len(plan.Lines))
-	}
-	if plan.Lyrics != instrumentalLyrics {
-		t.Fatalf("纯音乐应使用结构标签占位，实际 %q", plan.Lyrics)
-	}
-	if !mentionsInstrumental(plan.Caption) {
-		t.Fatalf("纯音乐的音乐描述应包含 instrumental/no vocals：%q", plan.Caption)
+	mv := normalizePlan(mvPlan{Mode: ModeMV, Title: "测试", Lyrics: "[verse]\n一句歌词\n", Shots: shots}, "随便")
+	if len(mv.Shots) == 0 {
+		t.Fatal("音乐 MV 应保留分镜")
 	}
 }

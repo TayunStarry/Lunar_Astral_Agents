@@ -19,7 +19,7 @@ const agentID = "musician"
 type mvRecord struct {
 	// Title 作品标题
 	Title string `json:"title"`
-	// Mode 创作形态：mv / song / instrumental
+	// Mode 创作形态：mv / song
 	Mode string `json:"mode"`
 	// Description 推送卡片上的一行描述
 	Description string `json:"description,omitempty"`

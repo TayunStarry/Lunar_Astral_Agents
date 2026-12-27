@@ -3,8 +3,6 @@ package Dialogue
 // tool_qq.go 通讯桥接工具执行器：向 QQ 群 / 好友发送内容。
 
 import (
-	"strings"
-
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
@@ -15,9 +13,6 @@ func ExecuteQQSend(args map[string]any) ToolResult {
 	call, errText := parseToolCall(args)
 	if errText != "" {
 		return toolJSON(agentdispatch.Failure(errText, nil))
-	}
-	if strings.ToLower(call.Type) != qqSendType {
-		return toolJSON(agentdispatch.Failure("type 只能取 "+qqSendType, nil))
 	}
 	if call.Details {
 		return toolJSON(agentdispatch.Success(qqSendScope, nil))

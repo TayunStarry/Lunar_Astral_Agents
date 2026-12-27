@@ -2,8 +2,8 @@ package agentdispatch
 
 // parse.go 统一输入的解析与合法性校验。
 //
-// 解析严格限定四个字段：出现未知字段、字段类型不符、type 为空时一律判为格式错误。
-// handle / details 缺省时按规范语义取空数组与 false，其余字段不做补全。
+// 解析限定四个字段：未知字段、字段类型不符一律判为格式错误。
+// type 只用于带分支的聚合工具，非分支工具可以省略；handle / details 缺省时按规范语义取空数组与 false。
 
 import (
 	"fmt"
@@ -40,9 +40,6 @@ func Parse(args map[string]any) (Call, error) {
 		default:
 			return Call{}, ErrTypeType
 		}
-	}
-	if call.Type == "" {
-		return Call{}, ErrTypeRequired
 	}
 	if raw, exists := args[FieldInstruction]; exists && raw != nil {
 		text, ok := raw.(string)
@@ -97,39 +94,51 @@ func parseFlag(raw any) (bool, bool) {
 	return false, false
 }
 
-// Schema 构造统一输入的函数参数 schema。
+// Schema 构造带分支聚合工具的统一输入 schema。
 //
 // branchDesc 描述 type 的取值含义；branches 非空时写入枚举；
 // handleDesc 用于补充该工具对目标句柄的额外约定。
 func Schema(branchDesc string, branches []string, instructionDesc, handleDesc string) map[string]any {
-	typeProp := map[string]any{
+	properties := unifiedProperties(instructionDesc, handleDesc)
+	properties[FieldType] = map[string]any{
 		"type":        "string",
 		"description": branchDesc + "（type 是单个字符串，只能取一个枚举值，不要传数组）",
+		"enum":        append([]string(nil), branches...),
 	}
-	if len(branches) > 0 {
-		typeProp["enum"] = append([]string(nil), branches...)
+	return map[string]any{
+		"type":       "object",
+		"properties": properties,
+		"required":   []string{FieldType, FieldInstruction, FieldHandle, FieldDetails},
 	}
+}
+
+// SingleSchema 构造非分支工具的统一输入 schema：没有分支可选时不暴露 type。
+func SingleSchema(instructionDesc, handleDesc string) map[string]any {
+	return map[string]any{
+		"type":       "object",
+		"properties": unifiedProperties(instructionDesc, handleDesc),
+		"required":   []string{FieldInstruction, FieldHandle, FieldDetails},
+	}
+}
+
+// unifiedProperties 构造 instruction / handle / details 三个共用字段。
+func unifiedProperties(instructionDesc, handleDesc string) map[string]any {
 	handleText := defaultHandleDesc
 	if strings.TrimSpace(handleDesc) != "" {
 		handleText += " " + strings.TrimSpace(handleDesc)
 	}
 	return map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			FieldType:        typeProp,
-			FieldInstruction: map[string]any{"type": "string", "description": instructionDesc},
-			FieldHandle: map[string]any{
-				"type":        "array",
-				"items":       map[string]any{"type": "string"},
-				"description": handleText,
-			},
-			FieldDetails: map[string]any{
-				"type":        "boolean",
-				"description": defaultDetailsDesc,
-				"default":     false,
-			},
+		FieldInstruction: map[string]any{"type": "string", "description": instructionDesc},
+		FieldHandle: map[string]any{
+			"type":        "array",
+			"items":       map[string]any{"type": "string"},
+			"description": handleText,
 		},
-		"required": []string{FieldType, FieldInstruction, FieldHandle, FieldDetails},
+		FieldDetails: map[string]any{
+			"type":        "boolean",
+			"description": defaultDetailsDesc,
+			"default":     false,
+		},
 	}
 }
 

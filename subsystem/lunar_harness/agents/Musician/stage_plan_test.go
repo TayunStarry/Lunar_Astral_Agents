@@ -82,7 +82,7 @@ func TestShotTargetScalesWithDuration(t *testing.T) {
 }
 
 func TestOutlineRequestCarriesLineBudget(t *testing.T) {
-	request := outlineRequest("写一首关于月背来信的歌", defaultDuration)
+	request := outlineRequest("写一首关于月背来信的歌", defaultDuration, ModeSong)
 	target := lyricLineTarget(defaultDuration)
 	if !strings.Contains(request, "行") || !strings.Contains(request, "300") {
 		t.Fatalf("曲式请求必须写清时长与行数预算: %s", request)

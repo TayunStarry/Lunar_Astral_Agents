@@ -42,9 +42,22 @@ func parsePlan(text string) (mvPlan, error) {
 	return plan, nil
 }
 
-// fallbackPlan 模型不可用时的兜底蓝图：保留需求主题，保证链路仍能产出 MV。
-func fallbackPlan(instruction string) mvPlan {
+// resolveMode 校验工具显式传入的创作模式：只接受 song / mv。
+func resolveMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ModeSong:
+		return ModeSong, nil
+	case ModeMV:
+		return ModeMV, nil
+	default:
+		return "", fmt.Errorf("不支持的创作模式：%q（只能为 song 或 mv）", raw)
+	}
+}
+
+// fallbackPlan 模型不可用时的兜底蓝图：保留需求主题，保证链路仍能产出作品。
+func fallbackPlan(instruction, mode string) mvPlan {
 	return mvPlan{
+		Mode:     mode,
 		Title:    fallbackTitle(instruction),
 		Caption:  defaultCaption,
 		Lyrics:   fallbackLyrics(instruction),
@@ -62,8 +75,11 @@ func fallbackPlan(instruction string) mvPlan {
 	}
 }
 
-// normalizePlan 清洗蓝图：补缺省值、确定创作形态、夹紧调参、解析歌词并为每行绑定分镜。
+// normalizePlan 清洗蓝图：补缺省值、夹紧调参、解析歌词并为 MV 绑定分镜。
 func normalizePlan(plan mvPlan, instruction string) mvPlan {
+	if plan.Mode != ModeMV {
+		plan.Mode = ModeSong
+	}
 	plan.Title = strings.TrimSpace(plan.Title)
 	if plan.Title == "" {
 		plan.Title = fallbackTitle(instruction)
@@ -72,32 +88,21 @@ func normalizePlan(plan mvPlan, instruction string) mvPlan {
 	if plan.Caption == "" {
 		plan.Caption = defaultCaption
 	}
-	plan.Mode = normalizeMode(plan.Mode, instruction, len(plan.Shots) > 0)
 
-	if plan.Mode == modeInstrumental {
-		// 纯音乐不展示歌词：原生要求歌词非空，用结构标签占位并清空正文行。
-		plan.Lyrics = instrumentalLyrics
-		plan.Lines = nil
-		plan.Tail = 0
-		if !mentionsInstrumental(plan.Caption) {
-			plan.Caption = defaultInstrumentalCaption
-		}
-	} else {
-		plan.Lyrics = strings.TrimSpace(plan.Lyrics)
-		if plan.Lyrics == "" {
-			plan.Lyrics = fallbackLyrics(instruction)
-		}
-		if !strings.Contains(plan.Lyrics, "[") {
-			plan.Lyrics = "[verse]\n" + plan.Lyrics
-		}
-		lines, tail := parseLyrics(plan.Lyrics)
-		if len(lines) == 0 {
-			plan.Lyrics = fallbackLyrics(instruction)
-			lines, tail = parseLyrics(plan.Lyrics)
-		}
-		plan.Lines = lines
-		plan.Tail = tail
+	plan.Lyrics = strings.TrimSpace(plan.Lyrics)
+	if plan.Lyrics == "" {
+		plan.Lyrics = fallbackLyrics(instruction)
 	}
+	if !strings.Contains(plan.Lyrics, "[") {
+		plan.Lyrics = "[verse]\n" + plan.Lyrics
+	}
+	lines, tail := parseLyrics(plan.Lyrics)
+	if len(lines) == 0 {
+		plan.Lyrics = fallbackLyrics(instruction)
+		lines, tail = parseLyrics(plan.Lyrics)
+	}
+	plan.Lines = lines
+	plan.Tail = tail
 
 	plan.Duration = resolveDuration(plan.Duration, instruction)
 	plan.Steps = clampInt(plan.Steps, 20, 50, defaultSteps)
@@ -128,8 +133,8 @@ func normalizePlan(plan mvPlan, instruction string) mvPlan {
 		plan.Summary = "为这段需求写下的一首歌"
 	}
 
-	// 只有完整 MV 才需要人设与分镜；纯演唱与纯音乐一律不绘制画面。
-	if plan.Mode == modeMV {
+	// 只有音乐 MV 才需要人设与分镜；演唱一律不绘制画面。
+	if plan.Mode == ModeMV {
 		plan.Cast = normalizeCast(plan.Cast)
 		plan.Shots = normalizeShots(plan.Shots, plan, len(plan.Lines))
 	} else {
@@ -156,50 +161,6 @@ func normalizeCast(raw []CastMember) []CastMember {
 		})
 	}
 	return out
-}
-
-// normalizeMode 确定创作形态：模型显式给出时以模型为准，
-// 否则按需求关键词判断，最后才按有无分镜回落。
-func normalizeMode(raw, instruction string, hasShots bool) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case modeMV, "video", "音乐视频", "影像":
-		return modeMV
-	case modeSong, "vocal", "演唱", "歌曲", "纯演唱":
-		return modeSong
-	case modeInstrumental, "inst", "纯音乐", "无人声", "器乐", "伴奏":
-		return modeInstrumental
-	}
-	// 「纯音乐 / 无人声」优先：即使模型顺手给了分镜，也不该强行走 MV。
-	if mentionsInstrumental(instruction) {
-		return modeInstrumental
-	}
-	if hasShots || mentionsMV(instruction) {
-		return modeMV
-	}
-	return modeSong
-}
-
-// mentionsInstrumental 判断需求是否明确要求纯音乐 / 无人声。
-func mentionsInstrumental(text string) bool {
-	return containsAnyFold(text,
-		"纯音乐", "无人声", "纯器乐", "器乐", "伴奏", "背景音乐", "instrumental", "no vocals")
-}
-
-// mentionsMV 判断需求是否明确要求分镜 / 画面 / 视频。
-func mentionsMV(text string) bool {
-	return containsAnyFold(text,
-		"mv", "音乐视频", "分镜", "画面", "影像", "短片", "视频")
-}
-
-// containsAnyFold 大小写不敏感地判断文本是否包含任一关键词。
-func containsAnyFold(text string, keywords ...string) bool {
-	text = strings.ToLower(text)
-	for _, keyword := range keywords {
-		if strings.Contains(text, strings.ToLower(keyword)) {
-			return true
-		}
-	}
-	return false
 }
 
 // parseLyrics 把带结构标签的歌词拆成正文行，并记录每行前的器乐段权重。
@@ -625,7 +586,6 @@ func lyricTexts(lines []lyricLine) []string {
 }
 
 // timelineLines 把解析后的歌词行转成下发给前端的带时间轴歌词。
-// 纯音乐没有歌词行，返回空切片（前端据此不渲染歌词区）。
 func timelineLines(lines []lyricLine) []lyricsync.Line {
 	out := make([]lyricsync.Line, 0, len(lines))
 	for _, line := range lines {
@@ -636,10 +596,10 @@ func timelineLines(lines []lyricLine) []lyricsync.Line {
 
 // calibrateLyrics 校准歌词时间轴：强制对齐取真实起唱点，失败退回字词权重估算。
 //
-// 整曲生成完成后调用一次，纯演唱与 MV 共用同一份结果：MV 页面与聊天卡片
+// 整曲生成完成后调用一次，演唱与 MV 共用同一份结果：MV 页面与聊天卡片
 // 展示的歌词时间必须同源，否则同一首歌在两处会唱到不同位置。
 func calibrateLyrics(ctx context.Context, plan mvPlan, trackPath string, duration float64) bool {
-	if plan.Mode == modeInstrumental || len(plan.Lines) == 0 {
+	if len(plan.Lines) == 0 {
 		return false
 	}
 	if starts, vocalEnd, ok := lyricsync.Align(ctx, trackPath, lyricTexts(plan.Lines)); ok {
@@ -661,32 +621,22 @@ func describePlan(plan mvPlan, duration float64, shotCount int) string {
 	if mood := strings.TrimSpace(plan.Mood); mood != "" {
 		parts = append(parts, "情绪 "+mood)
 	}
-	if plan.Mode != modeInstrumental {
-		if vocal := strings.TrimSpace(plan.Vocal); vocal != "" {
-			parts = append(parts, vocal)
-		}
+	if vocal := strings.TrimSpace(plan.Vocal); vocal != "" {
+		parts = append(parts, vocal)
 	}
 	parts = append(parts, formatDuration(duration))
 	switch plan.Mode {
-	case modeMV:
+	case ModeMV:
 		parts = append(parts, fmt.Sprintf("%d 幅分镜", shotCount))
-	case modeInstrumental:
-		parts = append(parts, "纯音乐")
 	default:
-		parts = append(parts, "纯演唱")
+		parts = append(parts, "演唱")
 	}
 	return strings.Join(parts, " · ")
 }
 
 // buildSummary 生成回传给对话者的作品介绍。
 func buildSummary(plan mvPlan, duration float64, shotCount int, shotErr error) string {
-	switch plan.Mode {
-	case modeInstrumental:
-		return fmt.Sprintf(
-			"月华完成了一首纯音乐《%s》：整曲 %s，音频已推送给用户，可以直接播放。",
-			plan.Title, formatDuration(duration),
-		)
-	case modeSong:
+	if plan.Mode == ModeSong {
 		return fmt.Sprintf(
 			"月华唱了一首《%s》：整曲 %s，歌词 %d 行，音频已推送给用户，可以直接播放。",
 			plan.Title, formatDuration(duration), len(plan.Lines),

@@ -399,8 +399,8 @@ func (s *session) handleListImages() string {
 	lines := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		desc := "（暂无描述）"
-		if entry.Summary != "" {
-			desc = sanitizeImageDesc(entry.Summary, 40)
+		if summary := resource.DescriptionOf(entry); summary != "" {
+			desc = sanitizeImageDesc(summary, 40)
 		}
 		lost := ""
 		if entry.State != "active" {

@@ -4,8 +4,13 @@ package Musician
 // data-start / data-end，不存在随机轮播、随机转场或手动对时面板。
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"LunarSubsystem/SelenodeRuntime/musicgen"
 )
 
 // TestRenderMVPageAnchorsShotsToLines 页面必须输出每行歌词的起止时间与每幅分镜的显示区间。
@@ -13,7 +18,7 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 	page := mvPage{
 		Title:        "月海信标",
 		Meta:         "风格 电子流行 · 1:08 · 2 幅分镜",
-		Audio:        "../../multimedia/generated/moonlight/moonlight.wav",
+		Audio:        "./moonlight.wav",
 		DurationText: "1:08",
 		Seconds:      "68.00",
 		Lines: []mvLineView{
@@ -21,8 +26,8 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 			{Text: "我在月海点亮一盏灯", Start: "12.00", End: "24.00"},
 		},
 		Shots: []mvShotView{
-			{Line: 1, Image: "../../multimedia/generated/moonlight/shot-1.png", Alt: "第一句", Start: "0.00", End: "12.00"},
-			{Line: 2, Image: "../../multimedia/generated/moonlight/shot-2.png", Alt: "第二句", Start: "12.00", End: "68.00"},
+			{Line: 1, Image: "./shot-1.png", Alt: "第一句", Start: "0.00", End: "12.00"},
+			{Line: 2, Image: "./shot-2.png", Alt: "第二句", Start: "12.00", End: "68.00"},
 		},
 		ShotCount: 2,
 		LineCount: 2,
@@ -39,8 +44,9 @@ func TestRenderMVPageAnchorsShotsToLines(t *testing.T) {
 		`data-start="0.00"`,
 		`data-start="12.00"`,
 		`data-end="68.00"`,
-		`../../multimedia/generated/moonlight/moonlight.wav`,
-		`../../multimedia/generated/moonlight/shot-1.png`,
+		`./moonlight.wav`,
+		`./shot-1.png`,
+		`./shot-2.png`,
 		`data-seconds="68.00"`,
 		// 转场与歌词可读性：分镜按序号使用不同运动，歌词有独立衬底。
 		`mv-shot.v0`,
@@ -119,5 +125,38 @@ func TestBindShotTimelineDropsInvalid(t *testing.T) {
 	}
 	if bound[0].start != 5 || bound[0].end != 10 {
 		t.Fatalf("合法分镜区间应为 5~10 秒，实际 %.2f~%.2f", bound[0].start, bound[0].end)
+	}
+}
+
+// TestWriteMVTimelineSchema 时间轴文件与 Art Studio 使用同一结构，且落在作品文件夹内。
+func TestWriteMVTimelineSchema(t *testing.T) {
+	dir := t.TempDir()
+	plan := mvPlan{
+		Title: "月海信标",
+		Lines: []lyricLine{
+			{Text: "潮汐把夜色推上岸", Start: 0, End: 12.34},
+			{Text: "我在月海点亮一盏灯", Start: 12.34, End: 24.56},
+		},
+	}
+	audio := musicgen.Result{RelPath: "multimedia/generated/moonlight/moonlight.wav", Duration: 68}
+	if err := writeMVTimeline(dir, plan, audio, 68); err != nil {
+		t.Fatalf("写入时间轴失败：%v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, mvTimelineFile))
+	if err != nil {
+		t.Fatalf("读取时间轴失败：%v", err)
+	}
+	var doc mvTimelineDoc
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("时间轴不是合法 JSON：%v", err)
+	}
+	if doc.Version != 1 || doc.Title != "月海信标" || doc.Audio != "moonlight.wav" {
+		t.Fatalf("时间轴头部字段不正确：%+v", doc)
+	}
+	if doc.Duration != 68 || doc.TotalMs != 68000 || len(doc.Lines) != 2 {
+		t.Fatalf("时间轴时长或行数不正确：%+v", doc)
+	}
+	if doc.Lines[0].Start != 0 || doc.Lines[0].End != 12.34 || doc.Lines[1].Text != "我在月海点亮一盏灯" {
+		t.Fatalf("时间轴行数据不正确：%+v", doc.Lines)
 	}
 }
