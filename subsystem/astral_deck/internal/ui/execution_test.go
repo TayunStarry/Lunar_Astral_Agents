@@ -13,13 +13,26 @@ func TestTracePageShowsThinkingOutputAndTools(t *testing.T) {
 	if app.page != PageExecution {
 		t.Fatalf("2 should open thinking page, got %d", app.page)
 	}
+	// 默认应定位到最新一轮，而不是最早的轮次。
+	if app.traceSel != len(app.filteredTurns())-1 {
+		t.Fatalf("执行页默认应选中最新轮次，sel=%d total=%d", app.traceSel, len(app.filteredTurns()))
+	}
 	text := renderText(app, sim, 100, 30)
-	for _, want := range []string{"思考过程", "模型输出", "工具调用", "月华", "read_file", "list_dir"} {
+	for _, want := range []string{"思考过程", "模型输出", "工具调用", "图像生成", "generate_image"} {
 		if !strings.Contains(text, want) {
-			t.Fatalf("thinking page missing %q:\n%s", want, text)
+			t.Fatalf("latest trace page missing %q:\n%s", want, text)
 		}
 	}
-	// 选中最新轮次并切换栏目。
+	// 向上切换到较早的月华轮次，查看思考与工具调用。
+	pressRune(app, 'k')
+	pressRune(app, 'k')
+	text = renderText(app, sim, 100, 30)
+	for _, want := range []string{"思考过程", "模型输出", "工具调用", "月华", "read_file", "list_dir"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("older trace page missing %q:\n%s", want, text)
+		}
+	}
+	// f 回到最新轮次，Tab 切换栏目。
 	pressRune(app, 'f')
 	if app.traceSel != len(app.filteredTurns())-1 {
 		t.Fatalf("f should jump to latest turn, sel=%d", app.traceSel)

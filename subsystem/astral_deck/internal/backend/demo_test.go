@@ -58,7 +58,7 @@ func TestDemoSnapshotInitialState(t *testing.T) {
 	if !snap.Health.Online || !snap.Health.Demo || snap.Health.Version == "" {
 		t.Fatalf("health unexpected: %+v", snap.Health)
 	}
-	if len(snap.Models) != 4 || len(snap.Agents) != 6 || len(snap.Config) != 16 || len(snap.Runs) != 4 {
+	if len(snap.Models) != 4 || len(snap.Agents) != 6 || len(snap.Config) != 12 || len(snap.Runs) != 4 {
 		t.Fatalf("collection sizes: models=%d agents=%d config=%d runs=%d", len(snap.Models), len(snap.Agents), len(snap.Config), len(snap.Runs))
 	}
 	if snap.Runs[0].ID != "1282" || snap.Runs[0].Status != "running" || snap.Runs[0].CurrentStep != 4 || len(snap.Runs[0].Steps) != 7 {
@@ -92,7 +92,7 @@ func TestDemoSnapshotInitialState(t *testing.T) {
 	if snap2.Revision != 2 {
 		t.Fatalf("revision should increment per snapshot: %d", snap2.Revision)
 	}
-	if snap2.Models[0].Model != "qwen-4" || snap2.KV.Owners[0].Name != "对话" || snap2.Runs[0].Steps[0].Status != "done" || snap2.Config[0].Value != true {
+	if snap2.Models[0].Model != "qwen-4" || snap2.KV.Owners[0].Name != "对话" || snap2.Runs[0].Steps[0].Status != "done" || snap2.Config[0].Value != false {
 		t.Fatalf("snapshot copies share state with demo")
 	}
 }
@@ -113,7 +113,7 @@ func TestDemoReadOnlyCapabilities(t *testing.T) {
 	if res.OK || !strings.Contains(res.Message, "只读") {
 		t.Fatalf("readonly must reject operate actions: %+v", res)
 	}
-	applied, err := d.ApplyConfig(context.Background(), map[string]any{"system.chat_vram_guard": false})
+	applied, err := d.ApplyConfig(context.Background(), map[string]any{"system.auto_https_proxy": false})
 	if err != nil {
 		t.Fatalf("ApplyConfig err: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestDemoReadOnlyCapabilities(t *testing.T) {
 		t.Fatalf("readonly must reject config writes: %+v", applied)
 	}
 	// Preview and queries remain available.
-	preview, err := d.PreviewConfig(context.Background(), map[string]any{"system.chat_vram_guard": false})
+	preview, err := d.PreviewConfig(context.Background(), map[string]any{"system.auto_https_proxy": false})
 	if err != nil || !preview.Valid || len(preview.Changes) != 1 {
 		t.Fatalf("readonly preview should work: preview=%+v err=%v", preview, err)
 	}
@@ -299,10 +299,10 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	}
 
 	bad := map[string]any{
-		"system.chat_vram_guard_mib": 99999,
-		"system.developer":           "yes",
-		"nope.unknown":               true,
-		"qwen-image-2.1.sampler":     "dpm_fast",
+		"default_reasoning.idle_unload_seconds": 99999,
+		"system.developer":                      "yes",
+		"nope.unknown":                          true,
+		"qwen-image-2.1.sampler":                "dpm_fast",
 	}
 	prev, err := d.PreviewConfig(ctx, bad)
 	if err != nil {
@@ -321,17 +321,17 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 
 	// Secret masked placeholder and same value produce no changes.
 	noop, _ := d.PreviewConfig(ctx, map[string]any{
-		"integrations.napcat.token":  "••••",
-		"system.chat_vram_guard_mib": 1024,
+		"integrations.napcat.token":             "••••",
+		"default_reasoning.idle_unload_seconds": 900,
 	})
 	if !noop.Valid || len(noop.Changes) != 0 || noop.NeedsRestart {
 		t.Fatalf("masked/same values must be no-op: %+v", noop)
 	}
 
 	drafts := map[string]any{
-		"system.chat_vram_guard_mib": float64(2048),
-		"system.developer":           true,
-		"integrations.napcat.token":  "new-napcat-secret",
+		"default_reasoning.idle_unload_seconds": float64(2048),
+		"system.developer":                      true,
+		"integrations.napcat.token":             "new-napcat-secret",
 	}
 	prev, err = d.PreviewConfig(ctx, drafts)
 	if err != nil {
@@ -344,7 +344,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	for _, ch := range prev.Changes {
 		changes[ch.Path] = ch
 	}
-	if changes["system.chat_vram_guard_mib"].NewValue != int64(2048) || changes["system.developer"].NewValue != true {
+	if changes["default_reasoning.idle_unload_seconds"].NewValue != int64(2048) || changes["system.developer"].NewValue != true {
 		t.Fatalf("normalized values wrong: %+v", changes)
 	}
 	if strings.Contains(changes["integrations.napcat.token"].OldText, "secret") || strings.Contains(changes["integrations.napcat.token"].NewText, "secret") {
@@ -355,7 +355,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	if err != nil || !result.Applied || !result.NeedsRestart || !strings.Contains(result.Message, "重启") {
 		t.Fatalf("ApplyConfig: result=%+v err=%v", result, err)
 	}
-	e := cfgValue("system.chat_vram_guard_mib")
+	e := cfgValue("default_reasoning.idle_unload_seconds")
 	if e.Value != int64(2048) || e.Source != "本地修改" || !e.Modified {
 		t.Fatalf("applied config entry wrong: %+v", e)
 	}
@@ -379,7 +379,7 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	dir := filepath.Join(d.stateDir, "config")
 	effective := filepath.Join(dir, "effective.json")
 
-	res, err := d.ApplyConfig(ctx, map[string]any{"system.chat_vram_guard_mib": float64(2048)})
+	res, err := d.ApplyConfig(ctx, map[string]any{"default_reasoning.idle_unload_seconds": float64(2048)})
 	if err != nil || !res.Applied {
 		t.Fatalf("first apply: res=%+v err=%v", res, err)
 	}
@@ -399,7 +399,7 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	}
 
 	clk.Advance(time.Second)
-	res, err = d.ApplyConfig(ctx, map[string]any{"system.chat_vram_guard_mib": 4096})
+	res, err = d.ApplyConfig(ctx, map[string]any{"default_reasoning.idle_unload_seconds": 4096})
 	if err != nil || !res.Applied {
 		t.Fatalf("second apply: res=%+v err=%v", res, err)
 	}
@@ -412,7 +412,7 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	if err := json.Unmarshal(prev, &prevFile); err != nil {
 		t.Fatalf("parse backup: %v", err)
 	}
-	if got := configFileValue(t, prevFile, "system.chat_vram_guard_mib"); got != "2048" {
+	if got := configFileValue(t, prevFile, "default_reasoning.idle_unload_seconds"); got != "2048" {
 		t.Fatalf("backup value=%s want 2048", got)
 	}
 	cur, _ := os.ReadFile(effective)
@@ -420,11 +420,11 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	if err := json.Unmarshal(cur, &curFile); err != nil {
 		t.Fatalf("parse effective: %v", err)
 	}
-	if got := configFileValue(t, curFile, "system.chat_vram_guard_mib"); got != "4096" {
+	if got := configFileValue(t, curFile, "default_reasoning.idle_unload_seconds"); got != "4096" {
 		t.Fatalf("effective value=%s want 4096", got)
 	}
 	for _, e := range d.config {
-		if e.Path == "system.chat_vram_guard_mib" && contract.StringValue(e.Value) != "4096" {
+		if e.Path == "default_reasoning.idle_unload_seconds" && contract.StringValue(e.Value) != "4096" {
 			t.Fatalf("in-memory config not updated after read-back: %+v", e)
 		}
 	}
@@ -437,7 +437,7 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	}
 	beforeLogs := len(d.store.QueryAll(contract.LogQuery{}))
 	d.stateDir = blocker
-	failed, err := d.ApplyConfig(ctx, map[string]any{"system.chat_vram_guard_mib": 8192})
+	failed, err := d.ApplyConfig(ctx, map[string]any{"default_reasoning.idle_unload_seconds": 8192})
 	if err != nil {
 		t.Fatalf("ApplyConfig should report write failure as a result, not an error: %v", err)
 	}
@@ -449,7 +449,7 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	}
 	snap, _ := d.Snapshot(ctx)
 	for _, e := range snap.Config {
-		if e.Path == "system.chat_vram_guard_mib" && contract.StringValue(e.Value) != "4096" {
+		if e.Path == "default_reasoning.idle_unload_seconds" && contract.StringValue(e.Value) != "4096" {
 			t.Fatalf("failed write mutated in-memory config: %+v", e)
 		}
 	}

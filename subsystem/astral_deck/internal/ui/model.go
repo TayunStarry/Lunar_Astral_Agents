@@ -482,9 +482,10 @@ func (a *App) currentLogQuery(limit int, tail bool) contract.LogQuery {
 		Limit:     limit,
 		Tail:      tail,
 	}
-	if a.logView == 1 {
+	switch a.logView {
+	case 1:
 		q.ImportantOnly = true
-	} else if a.logView == 2 {
+	case 2:
 		q.MinLevel = contract.LevelError
 	}
 	return q
@@ -580,12 +581,9 @@ func (a *App) attentionItems() []attentionItem {
 	for _, task := range a.snap.Tasks {
 		if task.Status == "failed" {
 			detail := "进入创作页查看失败原因"
-			label := task.Label
-			if label == "" {
-				label = taskKindLabel(task.Kind)
-			}
+			label := taskTitle(task)
 			items = append(items, attentionItem{
-				Text: fmt.Sprintf("%s创作失败：%s", taskKindLabel(task.Kind), label),
+				Text: fmt.Sprintf("%s失败：%s", taskKindLabel(task.Kind), label),
 				Tone: "error", Target: fmt.Sprintf("page:%d", PageCreative), Detail: detail,
 			})
 		}

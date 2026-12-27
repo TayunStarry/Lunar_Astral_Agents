@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/server"
 )
 
@@ -19,8 +18,6 @@ const (
 	WindowChat = "chat"
 	// WindowCrystal 琉璃桌面窗口（由前端群聊按需唤起）
 	WindowCrystal = "crystal"
-	// WindowLibrary 资源库窗口（由前端群聊按需唤起）
-	WindowLibrary = "library"
 	// WindowMemory 记忆库内容管理窗口（由前端群聊按需唤起）
 	WindowMemory = "memory"
 	// WindowDatabase 数据库管理窗口（由前端群聊按需唤起）
@@ -29,13 +26,6 @@ const (
 	WindowFloat = "float"
 	// libraryTerminalChannel 资源库前端的 WebSocket 频道（前端页面自行声明）
 	libraryTerminalChannel = "library"
-)
-
-// ==== WebSocket 总线频道（与前端页面声明的 channel 参数对齐） ====
-const (
-	// lunarTerminalChannel 月华消息终端（含手机端）声明的接入频道。
-	// 该终端不订阅引擎总线（bus=0），故在线判定按「频道连接数」而非「总线订阅数」统计。
-	lunarTerminalChannel = websocket.ChannelLunarTerminal
 )
 
 // ==== 窗口尺寸 ====
@@ -47,9 +37,6 @@ const (
 
 	crystalWindowWidth  = 1500
 	crystalWindowHeight = 1050
-
-	libraryWindowWidth  = 1180
-	libraryWindowHeight = 820
 
 	memoryWindowWidth  = 1180
 	memoryWindowHeight = 820

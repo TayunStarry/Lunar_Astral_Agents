@@ -1,8 +1,7 @@
 package app
 
 // agent_names_test.go 校验显示名唯一来源：
-// 普通智能体统一为四个汉字；「分镜规划-*」按「家族-阶段」格式登记；
-// 工具目录不得出现表外名字。
+// 普通智能体统一为四个汉字；工具目录不得出现表外名字。
 
 import (
 	"strings"
@@ -12,9 +11,6 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 	"LunarSubsystem/LunarHarness/protocol/toolreg"
 )
-
-// storyboardFamilyPrefix 演绎链分镜规划家族的角色名前缀。
-const storyboardFamilyPrefix = "分镜规划-"
 
 func TestAgentDisplayNames(t *testing.T) {
 	seen := make(map[string]string, len(agentinfo.DisplayNames))
@@ -27,13 +23,7 @@ func TestAgentDisplayNames(t *testing.T) {
 		}
 		seen[name] = id
 
-		if strings.HasPrefix(name, storyboardFamilyPrefix) {
-			if stage := strings.TrimPrefix(name, storyboardFamilyPrefix); stage == "" {
-				t.Fatalf("智能体 %s 的家族名缺少阶段：%q", id, name)
-			}
-			continue
-		}
-		// 家族式角色名使用「家族-阶段」格式（如 分镜拆解）。
+		// 家族式角色名使用「家族-阶段」格式。
 		if prefix, stage, ok := strings.Cut(name, "-"); ok {
 			if prefix == "" || stage == "" {
 				t.Fatalf("智能体 %s 的家族名格式不正确：%q", id, name)

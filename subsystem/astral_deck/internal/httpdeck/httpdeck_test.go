@@ -41,7 +41,7 @@ func TestHTTPClientRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
-	if snap.Schema != contract.SchemaVersion || len(snap.Models) != 4 || len(snap.Config) != 16 || snap.Seq != 16 {
+	if snap.Schema != contract.SchemaVersion || len(snap.Models) != 4 || len(snap.Config) != 12 || snap.Seq != 16 {
 		t.Fatalf("snapshot over HTTP unexpected: schema=%s models=%d config=%d seq=%d", snap.Schema, len(snap.Models), len(snap.Config), snap.Seq)
 	}
 	seq, err := c.LatestSeq(ctx)
@@ -110,18 +110,18 @@ func TestHTTPClientRoundTrip(t *testing.T) {
 	}
 
 	// Config preview/apply over HTTP.
-	preview, err := c.PreviewConfig(ctx, map[string]any{"system.chat_vram_guard_mib": float64(2048)})
+	preview, err := c.PreviewConfig(ctx, map[string]any{"default_reasoning.idle_unload_seconds": float64(2048)})
 	if err != nil || !preview.Valid || len(preview.Changes) != 1 || contract.StringValue(preview.Changes[0].NewValue) != "2048" {
 		t.Fatalf("PreviewConfig over HTTP: preview=%+v err=%v", preview, err)
 	}
-	applied, err := c.ApplyConfig(ctx, map[string]any{"system.chat_vram_guard_mib": float64(2048)})
+	applied, err := c.ApplyConfig(ctx, map[string]any{"default_reasoning.idle_unload_seconds": float64(2048)})
 	if err != nil || !applied.Applied {
 		t.Fatalf("ApplyConfig over HTTP: applied=%+v err=%v", applied, err)
 	}
 	after, _ := c.Snapshot(ctx)
 	valueOK := false
 	for _, e := range after.Config {
-		if e.Path == "system.chat_vram_guard_mib" && contract.StringValue(e.Value) == "2048" {
+		if e.Path == "default_reasoning.idle_unload_seconds" && contract.StringValue(e.Value) == "2048" {
 			valueOK = true
 		}
 	}
@@ -157,7 +157,7 @@ func TestHTTPReadOnlyGateway(t *testing.T) {
 	if res.OK || !strings.Contains(res.Message, "只读") {
 		t.Fatalf("readonly gateway must reject actions: %+v", res)
 	}
-	applied, err := c.ApplyConfig(ctx, map[string]any{"system.chat_vram_guard": false})
+	applied, err := c.ApplyConfig(ctx, map[string]any{"system.auto_https_proxy": false})
 	if err != nil || applied.Applied {
 		t.Fatalf("readonly gateway must reject apply: %+v err=%v", applied, err)
 	}

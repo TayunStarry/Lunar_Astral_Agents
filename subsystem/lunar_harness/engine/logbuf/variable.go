@@ -39,7 +39,7 @@ const (
 	SourceDraw
 	// SourceDialogue 对话：月华-对话系统（LunarCore）日志
 	SourceDialogue
-	// SourceLife 生活：月华-生活系统（生活 / 观影 / 创作 / js 运行时）日志
+	// SourceLife 生活：月华-生活系统（生活 / 创作 / js 运行时）日志
 	SourceLife
 	// SourceLogistics 后勤：月华-后勤系统（Tick 调度 / 通用应答）日志
 	SourceLogistics

@@ -142,10 +142,7 @@ func (a *App) pumpLogStream(ctx context.Context, ls logStreamer, from uint64, wa
 		if ctx.Err() != nil {
 			return
 		}
-		next := last + 1
-		if next < from {
-			next = from
-		}
+		next := max(last+1, from)
 		from = next
 		select {
 		case <-ctx.Done():
@@ -385,6 +382,10 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.togglePause()
 		case 'r':
 			a.manualRefresh()
+		case 'w':
+			a.openFrontendWindow("chat")
+		case 'm':
+			a.togglePureServerMode()
 		case 'l':
 			a.jumpLogsFromContext()
 		case 'e':
@@ -414,6 +415,10 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 				a.undoConfigDrafts()
 			case PageSecurity:
 				a.startDesktopKeyPrompt()
+			}
+		case 'c':
+			if a.page == PageLogs {
+				a.confirmClearLogs()
 			}
 		case 's':
 			switch a.page {
@@ -581,7 +586,17 @@ func (a *App) resetSelectionForPage(p int) {
 		items := a.attentionItems()
 		a.overviewSel = clampInt(a.overviewSel, 0, maxInt(0, len(items)-1))
 	case PageExecution:
-		a.traceSel = clampInt(a.traceSel, 0, maxInt(0, len(a.filteredTurns())-1))
+		// 进入执行页默认定位最新一轮，避免打开页面先看到旧消息。
+		turns := a.filteredTurns()
+		if len(turns) > 0 {
+			a.traceSel = len(turns) - 1
+			a.traceScroll = [3]int{}
+			if r, ok := a.runForTurn(turns[a.traceSel]); ok {
+				a.resetStepForRun(r)
+			}
+		} else {
+			a.traceSel = 0
+		}
 		a.tracePane = clampInt(a.tracePane, 0, 2)
 	case PageInference:
 		a.modelSel = clampInt(a.modelSel, 0, maxInt(0, len(a.filteredModels())-1))
@@ -1132,11 +1147,15 @@ func (a *App) runCommand(raw string) {
 	case "7", "security", "安全", "desktop", "桌面":
 		a.switchPage(PageSecurity)
 		return
-	case "8", "creative", "创作", "绘画", "音乐", "演绎":
+	case "8", "creative", "创作", "绘画", "音乐":
 		a.switchPage(PageCreative)
 		return
 	case "help", "?", "帮助":
 		a.showHelp()
+		return
+	case "frontend", "window", "前端", "窗口", "前端页面":
+		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), fields[0]))
+		a.openFrontendWindow(rest)
 		return
 	case "back", "返回":
 		a.handleEscRoot()
@@ -1238,9 +1257,10 @@ func (a *App) commandLogs(tokens []string) {
 				continue
 			case "level":
 				lv := strings.ToUpper(kv[1])
-				if lv == "ERROR" || lv == "FATAL" {
+				switch lv {
+				case "ERROR", "FATAL":
 					a.logView = 2
-				} else if lv == "IMPORTANT" || lv == "关注" {
+				case "IMPORTANT", "关注":
 					a.logView = 1
 				}
 				continue
@@ -1292,7 +1312,7 @@ func (a *App) openRunDetail() {
 		a.setToast("没有选中的运行", "warn")
 		return
 	}
-	a.showDetail(fmt.Sprintf("运行详情 · #%s", r.ID), runDetailLines(r, a.now()))
+	a.showDetail(fmt.Sprintf("运行详情 · #%s", r.ID), runDetailLines(r))
 }
 
 func (a *App) openStepDetail() {
@@ -1301,7 +1321,7 @@ func (a *App) openStepDetail() {
 		a.setToast("当前运行没有步骤", "warn")
 		return
 	}
-	a.showDetail(fmt.Sprintf("步骤详情 · Run #%s / 步骤 %d", r.ID, st.Index), stepDetailLines(r, st, a.now()))
+	a.showDetail(fmt.Sprintf("步骤详情 · Run #%s / 步骤 %d", r.ID, st.Index), stepDetailLines(r, st))
 }
 
 func (a *App) openModelDetail() {
@@ -1310,7 +1330,7 @@ func (a *App) openModelDetail() {
 		a.setToast("没有选中的模型", "warn")
 		return
 	}
-	a.showDetail("模型详情 · "+m.Model, modelDetailLines(m, a.snap.KV, a.now()))
+	a.showDetail("模型详情 · "+m.Model, modelDetailLines(m, a.now()))
 }
 
 func (a *App) openFullLog() {
@@ -1378,7 +1398,7 @@ func (a *App) openActionsForContext() {
 		if m, ok := a.selectedModel(); ok {
 			title = "操作 · " + m.Model
 			targetType, targetID = "model", m.Model
-			items = append(items, actionItem{ID: "ui.model.detail", Label: "查看模型详情", Desc: "槽位、上下文、采样与 KV 容量", Local: true})
+			items = append(items, actionItem{ID: "ui.model.detail", Label: "查看模型详情", Desc: "状态、上下文、吞吐与模型文件", Local: true})
 			if a.snap.Capabilities.Operate {
 				switch m.State {
 				case "loaded":
@@ -1413,6 +1433,7 @@ func (a *App) openActionsForContext() {
 		if a.hasLogScope() || strings.TrimSpace(a.logsText) != "" || a.logView != 0 {
 			items = append(items, actionItem{ID: "ui.logs.clear", Label: "清除日志筛选范围", Desc: "恢复全部日志并回到最新", Local: true})
 		}
+		items = append(items, actionItem{ID: "logs.clear", Label: "清空历史日志", Desc: "删除全部已落盘分段并清空当前日志列表", Danger: true, Confirm: true, TargetType: "logs", TargetID: "all"})
 	case PageConfig:
 		title = "配置操作"
 		if a.pendingDraftCount() > 0 {
@@ -1444,12 +1465,22 @@ func (a *App) openActionsForContext() {
 	case PageCreative:
 		title = "创作操作"
 		if task, ok := a.selectedTask(); ok {
-			items = append(items, actionItem{ID: "ui.task.detail", Label: "查看完整进度详情", Desc: taskKindLabel(task.Kind) + " · " + task.Label, Local: true})
+			items = append(items, actionItem{ID: "ui.task.detail", Label: "查看完整进度详情", Desc: taskKindLabel(task.Kind) + " · " + taskTitle(task), Local: true})
 			items = append(items, actionItem{ID: "ui.export", Label: "导出关联日志", Desc: "打开导出单，保留当前创作任务上下文", Local: true})
 		}
 		items = append(items, actionItem{ID: "ui.logs", Label: "查看全局日志", Desc: "跳转日志页，按 Esc 返回创作页", Local: true})
 	case PageOverview:
 		title = "总览操作"
+		if a.snap.Capabilities.Operate {
+			label := "开启纯服务器模式"
+			desc := "暂停人格 Tick、前端/桌宠与人格消息交互，仅保留模型、任务与资源库；快捷键 m，也可点击总览运行模式条"
+			if a.snap.PureServerMode {
+				label = "关闭纯服务器模式"
+				desc = "恢复人格思维 Tick、前端窗口、桌宠与人格消息交互；快捷键 m，也可点击总览运行模式条"
+			}
+			items = append(items, actionItem{ID: "server.mode.toggle", Label: label, Desc: desc, TargetType: "server-mode"})
+		}
+		items = append(items, actionItem{ID: "window.open", Label: "重新打开前端群聊窗口", Desc: "前端页面被关闭时重新唤起；快捷键 w，命令 :前端", TargetType: "window", TargetID: "chat"})
 		items = append(items, actionItem{ID: "ui.logs", Label: "查看全局日志", Desc: "跳转日志页", Local: true})
 		items = append(items, actionItem{ID: "ui.export", Label: "导出日志", Desc: "打开导出单", Local: true})
 		items = append(items, actionItem{ID: "ui.help", Label: "查看帮助", Desc: "键位、鼠标与页面边界", Local: true})
@@ -1508,7 +1539,7 @@ func (a *App) executeSelectedOverlayAction() {
 	}
 	if item.Local {
 		a.closeOverlay()
-		a.runLocalAction(item.ID, targetType, targetID)
+		a.runLocalAction(item.ID, targetID)
 		return
 	}
 	if !a.snap.Capabilities.Operate {
@@ -1552,6 +1583,9 @@ func (a *App) confirmLinesForAction(action, targetType, targetID string) []detai
 	case "kv.release":
 		lines = append(lines, detailLine{Text: "将释放全部 KV 快照（RAM 与 SSD 仓库条目清零）。", Tone: "warn"})
 		lines = append(lines, detailLine{Text: "所有智能体下一次推理都将从头计算前缀，无法命中缓存。", Tone: "warn"})
+	case "logs.clear":
+		lines = append(lines, detailLine{Text: "将永久删除日志目录下的全部历史分段，并清空当前日志列表。", Tone: "warn"})
+		lines = append(lines, detailLine{Text: "此操作不可恢复；尚未导出的历史日志请先导出。", Tone: "warn"})
 	default:
 		lines = append(lines, detailLine{Text: fmt.Sprintf("确认执行 %s（目标 %s:%s）？", action, targetType, targetID), Tone: "warn"})
 	}
@@ -1560,7 +1594,7 @@ func (a *App) confirmLinesForAction(action, targetType, targetID string) []detai
 	return lines
 }
 
-func (a *App) runLocalAction(id, targetType, targetID string) {
+func (a *App) runLocalAction(id, targetID string) {
 	switch id {
 	case "ui.logs":
 		a.jumpLogsFromContext()
@@ -1610,6 +1644,45 @@ func (a *App) runLocalAction(id, targetType, targetID string) {
 	}
 }
 
+func frontendWindowTarget(name string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "chat", "frontend", "window", "群聊", "前端", "前端群聊", "前端页面":
+		return "chat", true
+	case "crystal", "琉璃", "琉璃桌面":
+		return "crystal", true
+	case "memory", "记忆库":
+		return "memory", true
+	case "database", "数据库":
+		return "database", true
+	case "float", "desktop-pet", "pet", "悬浮窗", "桌宠", "桌面悬浮窗":
+		return "float", true
+	}
+	return "", false
+}
+
+// openFrontendWindow 重新唤起被关闭的前端窗口；已打开时由窗口层置前。
+func (a *App) openFrontendWindow(name string) {
+	id, ok := frontendWindowTarget(name)
+	if !ok {
+		a.setToast("未知的前端窗口："+strings.TrimSpace(name)+"（可选：前端群聊 / 记忆库 / 数据库 / 琉璃 / 悬浮窗）", "error")
+		return
+	}
+	if !a.snap.Capabilities.Operate {
+		a.setToast("当前会话为只读能力，不能打开前端窗口", "error")
+		return
+	}
+	a.performBackendAction("window.open", a.page, "window", id, nil)
+}
+
+// togglePureServerMode 切换宿主纯服务器模式；实际门控与持久化在宿主后端完成。
+func (a *App) togglePureServerMode() {
+	if !a.snap.Capabilities.Operate {
+		a.setToast("当前会话为只读能力，不能切换纯服务器模式", "error")
+		return
+	}
+	a.performBackendAction("server.mode.toggle", a.page, "server-mode", "", nil)
+}
+
 func (a *App) performBackendAction(action string, page int, targetType, targetID string, params map[string]any) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -1626,6 +1699,24 @@ func (a *App) performBackendAction(action string, page int, targetType, targetID
 	}
 	a.setToast(fallback(res.Message, "操作完成"), "ok")
 	a.refreshAll()
+}
+
+func (a *App) confirmClearLogs() {
+	if !a.snap.Capabilities.Operate {
+		a.setToast("当前会话为只读能力，不能清空历史日志", "error")
+		return
+	}
+	a.overlay = overlayState{
+		Kind:       OverlayConfirm,
+		ActionPage: PageLogs,
+		Confirm: &confirmState{
+			Title:      "清空历史日志",
+			Lines:      a.confirmLinesForAction("logs.clear", "logs", "all"),
+			Action:     "logs.clear",
+			TargetType: "logs",
+			TargetID:   "all",
+		},
+	}
 }
 
 func (a *App) executeConfirm() {
@@ -2173,7 +2264,7 @@ func (a *App) previewConfigDiff() {
 		a.setToast("无法预览配置差异："+trimErr(err), "error")
 		return
 	}
-	lines := configDiffLines(preview, drafts, a.snap.Config)
+	lines := configDiffLines(preview, a.snap.Config)
 	a.overlay = overlayState{Kind: OverlayConfigDiff, Title: "配置差异 · 确认应用", Lines: lines, Preview: &preview, Drafts: drafts}
 }
 
@@ -2197,7 +2288,7 @@ func (a *App) applyPendingConfig() {
 	if !res.Applied {
 		// Keep the diff overlay open with the latest validation information.
 		preview := res.Preview
-		lines := configDiffLines(preview, drafts, a.snap.Config)
+		lines := configDiffLines(preview, a.snap.Config)
 		a.overlay.Preview = &preview
 		a.overlay.Lines = lines
 		a.overlay.Scroll = 0
@@ -2488,11 +2579,11 @@ func (a *App) handleMouse(ev *tcell.EventMouse) {
 	x, y := ev.Position()
 	btns := ev.Buttons()
 	if btns&tcell.WheelUp != 0 {
-		a.handleWheel(-1, x, y)
+		a.handleWheel(-1)
 		return
 	}
 	if btns&tcell.WheelDown != 0 {
-		a.handleWheel(1, x, y)
+		a.handleWheel(1)
 		return
 	}
 	if ev.Modifiers()&tcell.ModShift != 0 {
@@ -2708,7 +2799,7 @@ func (a *App) hitAt(x, y int) (Hit, bool) {
 	return Hit{}, false
 }
 
-func (a *App) handleWheel(dir, x, y int) {
+func (a *App) handleWheel(dir int) {
 	if a.prompt.Kind != PromptNone {
 		return
 	}
@@ -2799,6 +2890,12 @@ func (a *App) handleLeftClick(x, y int) {
 		return
 	case "open.creative":
 		a.switchPage(PageCreative)
+		return
+	case "server.mode.toggle":
+		if double {
+			return
+		}
+		a.togglePureServerMode()
 		return
 	case "overlay.action.enter", "overlay.confirm", "overlay.apply", "overlay.close", "overlay.fulltab", "overlay.wrap", "overlay.jobs.cancel", "overlay.jobs.new":
 		a.handleFooterAction(h.Action)
@@ -2913,6 +3010,10 @@ func (a *App) handleFooterAction(action string) {
 		a.openExportForContext()
 	case "open.actions":
 		a.openActionsForContext()
+	case "window.open":
+		a.openFrontendWindow("chat")
+	case "server.mode.toggle":
+		a.togglePureServerMode()
 	case "focus.cycle":
 		a.cycleFocus(1)
 	case "logs.important":
@@ -2926,6 +3027,10 @@ func (a *App) handleFooterAction(action string) {
 	case "logs.full":
 		if a.page == PageLogs {
 			a.openFullLog()
+		}
+	case "logs.clear":
+		if a.page == PageLogs {
+			a.confirmClearLogs()
 		}
 	case "config.undo":
 		if a.page == PageConfig {

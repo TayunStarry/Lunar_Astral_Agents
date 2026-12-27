@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -13,12 +12,9 @@ import (
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/Musician"
 	"LunarSubsystem/LunarHarness/agents/Painter"
-	"LunarSubsystem/LunarHarness/agents/Search"
-	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/agents/file/FileSupport"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
-	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/debugsnap"
@@ -32,12 +28,11 @@ import (
 	"LunarSubsystem/LunarHarness/engine/protocolwire"
 	"LunarSubsystem/LunarHarness/engine/remote"
 	"LunarSubsystem/LunarHarness/engine/resource"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/server"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
-	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
-	hconfig "LunarSubsystem/SelenodeRuntime/config"
 )
 
 // Assemble 装配各子系统：引导与计量 → protocol 配置注入 → 跨层能力注入 →
@@ -90,80 +85,9 @@ func Assemble() {
 	// 统一引擎直写 multimedia/generated 的产物不经过写盘观察者，这里把句柄登记入口
 	// 注入绘图引擎：图片创建完成的当下就登记句柄并参与「内容哈希 + 后缀」判重。
 	module.SetGeneratedRegisterHook(resource.RegisterAbsPath)
-	// 演绎链复用同一绘制智能体与参考图解析链路，不另起绘图实现。
-	Storyboard.PaintHook = paintStoryImage
-	// 音乐 MV 的分镜同样复用演绎链的静默绘制通道：图片只登记为资源，
+	// 音乐 MV 分镜复用同一绘制智能体与参考图解析链路：图片只登记为资源，
 	// 由最终拼出的 MV 页面统一引用；分镜的行号锚点由 Musician 自己负责。
-	Musician.ImageHook = func(ctx context.Context, req Musician.ShotImageRequest) (Musician.ShotImageResult, error) {
-		cast := make([]Storyboard.CastMember, 0, len(req.Cast))
-		for _, member := range req.Cast {
-			cast = append(cast, Storyboard.CastMember{
-				Name: member.Name,
-				Role: member.Role,
-				Look: member.Look,
-			})
-		}
-		result, err := paintStoryImage(ctx, Storyboard.PaintRequest{
-			Prompt:       req.Prompt,
-			Ratio:        "16:9",
-			Style:        req.Style,
-			Cast:         cast,
-			Previous:     req.Previous,
-			Task:         "音乐 MV 分镜",
-			OutputFolder: req.Folder,
-			Silent:       true,
-		})
-		if err != nil {
-			return Musician.ShotImageResult{Summary: result.Summary}, err
-		}
-		if len(result.Handles) == 0 {
-			return Musician.ShotImageResult{Summary: result.Summary},
-				fmt.Errorf("分镜绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
-		}
-		return Musician.ShotImageResult{Summary: result.Summary, Handle: result.Handles[0]}, nil
-	}
-	// 演绎链逐镜配音复用统一播报链路：朗读的是本镜故事原文，返回 WAV 字节。
-	Storyboard.VoiceHook = func(ctx context.Context, req Storyboard.VoiceRequest) (Storyboard.VoiceResult, error) {
-		type outcome struct {
-			audio string
-			err   error
-		}
-		done := make(chan outcome, 1)
-		go func() {
-			encoded, err := broadcaster.SynthesizeBase64(broadcaster.TTSRequest{
-				Text:              req.Text,
-				Temperature:       0.8,
-				TopK:              50,
-				TopP:              0.9,
-				RepetitionPenalty: 1.1,
-				Threads:           int32(hconfig.DefaultCPUThreads()),
-			})
-			done <- outcome{audio: encoded, err: err}
-		}()
-		select {
-		case <-ctx.Done():
-			return Storyboard.VoiceResult{}, ctx.Err()
-		case result := <-done:
-			if result.err != nil {
-				return Storyboard.VoiceResult{}, result.err
-			}
-			audio, err := base64.StdEncoding.DecodeString(result.audio)
-			if err != nil {
-				return Storyboard.VoiceResult{}, fmt.Errorf("配音音频解码失败：%w", err)
-			}
-			return Storyboard.VoiceResult{Audio: audio}, nil
-		}
-	}
-	// 演绎链的资料准备阶段复用现有网络搜索能力。
-	Storyboard.WebSearchHook = func(query string) (string, error) {
-		return Search.Run("请检索并简明总结以下主题，重点给出可直接用于画面设定的事实：\n" + query)
-	}
-	// 演绎任务状态变化同样推送到资源库前端。
-	Storyboard.TaskEventHook = func(view Storyboard.TaskView) {
-		if websocket.Instance != nil {
-			websocket.Instance.TryBroadcastMessageToChannel(libraryTerminalChannel, "storyboard_task", view)
-		}
-	}
+	Musician.ImageHook = paintMVShot
 	// 对话者工具执行器与资源解读能力：链侧只提供实现，注入点与顺序在这里显式决定。
 	wireChainHooks()
 
@@ -187,14 +111,27 @@ func Assemble() {
 	// 动作匹配由前端渲染引擎自行完成（嵌入模型 + 动作列表），后端不观测引擎上行帧。
 
 	// ==== 跨层注入：结构化广播 & 下行桥接 ====
-	// 智能体下行走结构化广播（type/data），QQ 桥接挂在结构化旁路上（原始字节广播不触发）
-	persona.PushMessageFunc = websocket.Instance.BroadcastMessage
-	websocket.OnStructuredMessage = DialogueBridging.BridgeStructuredMessage
+	// 智能体下行走结构化广播（type/data），QQ 桥接挂在结构化旁路上（原始字节广播不触发）。
+	// 纯服务器模式下人格出站消息一律丢弃，避免在途回合或生活事件继续推送到前端与 QQ。
+	persona.PushMessageFunc = func(msgType string, data any) {
+		if runmode.PureServerMode() {
+			return
+		}
+		if websocket.Instance != nil {
+			websocket.Instance.BroadcastMessage(msgType, data)
+		}
+	}
+	websocket.OnStructuredMessage = func(response websocket.WSResponse) {
+		if runmode.PureServerMode() {
+			return
+		}
+		DialogueBridging.BridgeStructuredMessage(response)
+	}
 
 	// ==== 跨层注入：资源库编辑状态实时推送 ====
 	// 文件编辑智能体每次操作都会写入资源库变更库，这里把同步信号只推给资源库前端。
 	// 必须按频道定向投递：library_sync 是编辑器状态事件，不是聊天消息；
-	// 若走全量广播，消息终端会把无法识别的结构体当成内容渲染到聊天记录里。
+	// 若走全量广播，主控端会把无法识别的结构体当成内容渲染到聊天记录里。
 	if err := library.Init(); err != nil {
 		logger.Warn("LunarHarness", "资源库变更库初始化失败: %v", err)
 	}
@@ -202,13 +139,13 @@ func Assemble() {
 		websocket.Instance.BroadcastMessageToChannel(libraryTerminalChannel, msgType, data)
 	})
 
-	// ==== 前端静态资源：消息终端 / 移动端 / 琉璃桌面 / 资源库 / 记忆库 / 数据库 ====
+	// ==== 前端静态资源：主控端 / 访客端 / 琉璃桌面 / 记忆库 / 数据库 ====
+	// 资源库与艺术创作已由独立应用 Lunar_ArtStudio 替代，不再挂载到主控端。
 	StaticRootsProvider = func() server.StaticRoots {
 		return server.StaticRoots{
-			Lunar:    lunarStaticRoot(),
-			Mobile:   clients.MobileFS(),
+			Host:     hostStaticRoot(),
+			Guest:    clients.GuestFS(),
 			Crystal:  crystalStaticRoot(),
-			Library:  clients.LibraryFS(),
 			Memory:   clients.MemoryFS(),
 			Database: clients.DatabaseFS(),
 		}
@@ -227,7 +164,7 @@ func Assemble() {
 
 	// ==== 远程桥接：经公网中转把本机 HTTP 服务延伸到手机 ====
 	// 配置了中转地址与身份密钥时，以 server 角色加入同一房间；
-	// 手机端经加密隧道把请求转发到本机 BasicPort，局域网未开放也能使用。
+	// 访客端经加密隧道把请求转发到本机 BasicPort，局域网未开放也能使用。
 	// 地址或密钥为空时 Start 直接返回，不产生任何连接。
 	remote.Start(remote.Config{
 		RelayURL: config.RemoteBridgeURL,
@@ -235,7 +172,7 @@ func Assemble() {
 		Target:   fmt.Sprintf("127.0.0.1:%d", config.BasicPort),
 	})
 
-	// 前端群聊的资源库 / 琉璃应用入口：窗口规格归装配层，server 只负责转发 /window/open
+	// 前端群聊的桌面窗口入口：窗口规格归装配层，server 只负责转发 /window/open
 	server.OpenDesktopWindowFunc = openFrontendSurface
 	server.CloseDesktopWindowFunc = closeFrontendSurface
 
@@ -262,11 +199,11 @@ func Assemble() {
 		return websocket.Instance != nil && websocket.Instance.ChannelBusCount(websocket.DefaultBusChannel) > 0
 	})
 
-	// TTS 引擎由统一推理引擎调度器按 models.yaml 的 idle_unload_seconds 回收，
-	// 首次合成请求时经 selenode_runtime/broadcaster 惰性加载。
+	// TTS 引擎由统一推理引擎调度器按 models.yaml 的 idle_unload_seconds 回收；
+	// 仅当主控端桌宠打开时由人格层触发首次合成并经 broadcaster 惰性加载，桌宠关闭时直接跳过。
 
 	// ==== 消费层启动：月华 Go 原生人格回合（200ms Tick） ====
-	// 必须最后启动：回合循环一经运行即可能消费愿望到期等任务，若此时 llama 模型、
+	// 必须最后启动：回合循环一经运行即可能消费生活事件等任务，若此时 llama 模型、
 	// 记忆库、LTPX 协调层尚未就绪，到期任务会在依赖缺失下执行。
 	if err := startLunarPersona(); err != nil {
 		logger.Fatal("LunarHarness", "月华智能体运行时启动失败: %v", err)
@@ -275,7 +212,7 @@ func Assemble() {
 
 // resolveCast 把分镜角色表交给绘制层解析：角色库里已有的名字优先使用库中档案，
 // 库中没有的才使用分镜给出的外观。
-func resolveCast(cast []Storyboard.CastMember) string {
+func resolveCast(cast []Musician.CastMember) string {
 	members := make([]Painter.CastMember, 0, len(cast))
 	for _, member := range cast {
 		members = append(members, Painter.CastMember{
@@ -287,43 +224,11 @@ func resolveCast(cast []Storyboard.CastMember) string {
 	return Painter.ResolveCast(members)
 }
 
-// paintStoryImage 演绎链与音乐 MV 共用的单幅绘制：解析参考图、按需静默、
-// 走同一绘制智能体，并保证返回至少一个资源句柄。
-func paintStoryImage(ctx context.Context, req Storyboard.PaintRequest) (Storyboard.PaintResult, error) {
-	// 单镜绘制结束回到分镜状态（下一步 Advance 会续期），避免「绘画中」挂住不改。
-	defer agentstatus.Clear(agentstatus.Drawing)
-	refs, err := persona.PainterReferences(req.References)
-	if err != nil {
-		return Storyboard.PaintResult{}, fmt.Errorf("参考资源解析失败：%w", err)
-	}
-	reference := &Painter.Reference{Explicit: true}
-	if len(refs) > 0 {
-		reference.Handle = refs[0].Handle
-		reference.Source = refs[0].Source
-		reference.Desc = refs[0].Desc
-		reference.Extras = refs[1:]
-	}
-	// 角色库里已有的名字以库为准，库中没有的才使用分镜给出的外观。
+// paintMVShot 绘制一幅音乐 MV 分镜：画面描述已在推理阶段定稿，
+// 静默直出图片并登记为资源，不推送到聊天、不写记忆、不发 QQ。
+func paintMVShot(ctx context.Context, req Musician.ShotImageRequest) (Musician.ShotImageResult, error) {
 	cast := resolveCast(req.Cast)
-	paintReq := Painter.InstructionRequest{
-		Prompt:     req.Prompt,
-		Ratio:      req.Ratio,
-		Style:      req.Style,
-		Cast:       cast,
-		Previous:   req.Previous,
-		Change:     req.Change,
-		Output:     req.Output,
-		Task:       req.Task,
-		References: append([]string(nil), req.References...),
-	}
-	// 演绎链与音乐 MV 分镜按需静默：只登记图片资源，不推送到月华前端、不写记忆、不发 QQ。
-	var env Painter.Env = persona.PainterHost{}
-	if req.Silent {
-		env = silentPainterHost{}
-	}
-	// 兜底出图：模型若把画面描述当成需求来确认、整轮不调用工具，
-	// 就按这同一份描述直接出图，保证单镜一定有句柄。
-	size := Painter.OutputSize(req.Ratio)
+	size := Painter.OutputSize("16:9")
 	directPrompt := strings.TrimSpace(req.Prompt)
 	if cast != "" {
 		directPrompt = "全片人物设定：" + cast + "。本帧画面：" + directPrompt
@@ -340,29 +245,20 @@ func paintStoryImage(ctx context.Context, req Storyboard.PaintRequest) (Storyboa
 		Width:  size.Width,
 		Height: size.Height,
 	}
-	if len(refs) > 0 && strings.TrimSpace(refs[0].Source) != "" {
-		direct.InitImg = refs[0].Source
-		if change := strings.TrimSpace(req.Change); change != "" {
-			direct.Prompt += " 修改要求：" + change
-		}
+	options := Painter.Options{
+		Silent:       true,
+		OutputFolder: req.Folder,
+		Direct:       direct,
 	}
-	options := Painter.Options{Silent: req.Silent, OutputFolder: req.OutputFolder, Direct: direct}
-	var result Painter.Result
-	if req.Silent {
-		// 演绎链与音乐 MV：画面描述已在推理阶段定稿，绘制阶段连续直出，
-		// 不为每一镜再启动一轮画家推理，避免文本模型与绘图模型反复切换。
-		result, err = Painter.Render(ctx, *direct, env, options)
-	} else {
-		result, err = Painter.Perform(ctx, Painter.BuildInstruction(paintReq), reference, env, options)
-	}
+	result, err := Painter.Render(ctx, *direct, silentPainterHost{}, options)
 	if err != nil {
-		return Storyboard.PaintResult{Summary: result.Summary}, err
+		return Musician.ShotImageResult{Summary: result.Summary}, err
 	}
 	if len(result.Handles) == 0 {
-		return Storyboard.PaintResult{Summary: result.Summary},
-			fmt.Errorf("图片绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
+		return Musician.ShotImageResult{Summary: result.Summary},
+			fmt.Errorf("分镜绘制未产出资源句柄：%s", clipPaintReason(result.Summary))
 	}
-	return Storyboard.PaintResult{Summary: result.Summary, Handles: result.Handles}, nil
+	return Musician.ShotImageResult{Summary: result.Summary, Handle: result.Handles[0]}, nil
 }
 
 // clipPaintReason 截断绘图失败原因，避免错误日志与任务状态过长。
@@ -378,7 +274,7 @@ func clipPaintReason(text string) string {
 	return text
 }
 
-// silentPainterHost 演绎链专用的静默宿主：
+// silentPainterHost 音乐 MV 专用的静默宿主：
 // 仍登记图片资源并返回可查看地址，但跳过前端推送、近期记忆写入与 QQ 通知。
 type silentPainterHost struct {
 	persona.PainterHost
@@ -392,13 +288,13 @@ func (silentPainterHost) PushImagesSilently(images []string) []string {
 	return persona.RegisterPainterImages(images)
 }
 
-// wireDebugSnapshot 装配开发者模式下的告警调试快照。
+// wireDebugSnapshot 装配开发诊断模式下的告警调试快照。
 //
-// 触发条件由日志层把守（developer 模式 + WARN 及以上），本函数只负责接上钩子；
+// 触发条件由日志层把守（开发诊断模式 + WARN 及以上），本函数只负责接上钩子；
 // 快照实现（engine/debugsnap）只读取日志缓冲 / 实况轮次 / 智能体上下文并落盘，
 // 调用链中不包含任何前端窗口打开逻辑（不弹前端界面）。
 func wireDebugSnapshot() {
-	logger.SetDevMode(config.Developer)
+	logger.SetDiagnosticsMode(config.Developer)
 	logger.SetAlertHook(debugsnap.HandleAlert)
 }
 
@@ -423,14 +319,14 @@ func chatWindowSpec() browser.DesktopWindowSpec {
 		Title:  "[星月智能] : 前端群聊",
 		Width:  chatWindowWidth,
 		Height: chatWindowHeight,
-		// 桌面布局不降级为移动端，最小尺寸必须能容纳侧栏 + 消息区
+		// 主控端布局不降级为访客端，最小尺寸必须能容纳侧栏 + 消息区
 		MinWidth:  chatWindowMinWidth,
 		MinHeight: chatWindowMinHeight,
 		IconPath:  windowIconPath(assets.IconDefault),
 	}
 }
 
-// crystalWindowSpec 琉璃桌面窗口规格（由前端群聊「页面开启」按需唤起）
+// crystalWindowSpec 琉璃主控端窗口规格（由前端群聊「页面开启」按需唤起）
 func crystalWindowSpec() browser.DesktopWindowSpec {
 	base := fmt.Sprintf("http://127.0.0.1:%d", config.BasicPort)
 	return browser.DesktopWindowSpec{
@@ -442,18 +338,6 @@ func crystalWindowSpec() browser.DesktopWindowSpec {
 		IconPath: windowIconPath(assets.IconCrystal),
 		// 琉璃桌面被外部链接 _self 跳转走后，仍可经悬浮按钮回到琉璃主页面
 		InitJS: browser.BuildReturnButtonJS(base + server.DesktopPrefix),
-	}
-}
-
-// libraryWindowSpec 资源库窗口规格（由前端群聊「页面开启」按需唤起）
-func libraryWindowSpec() browser.DesktopWindowSpec {
-	base := fmt.Sprintf("http://127.0.0.1:%d", config.BasicPort)
-	return browser.DesktopWindowSpec{
-		ID:     WindowLibrary,
-		URL:    base + server.LibraryPrefix,
-		Title:  "[星月智能] : 资源库",
-		Width:  libraryWindowWidth,
-		Height: libraryWindowHeight,
 	}
 }
 
@@ -481,28 +365,46 @@ func databaseWindowSpec() browser.DesktopWindowSpec {
 	}
 }
 
-// openFrontendSurface 由前端群聊唤起指定前端桌面窗口（/window/open 的装配层实现）。
+// openFrontendSurface 由前端群聊唤起指定前端主控端窗口（/window/open 的装配层实现）。
 // LTPX 派发前的自动唤起也复用本函数，保证两条入口走同一套窗口规格与开窗逻辑。
 // 同 ID 窗口已存在时窗口层会自动改为置前，因此重复点击/重复派发不会产生多个窗口。
 func openFrontendSurface(id string) error {
+	if runmode.PureServerMode() {
+		return fmt.Errorf("纯服务器模式已开启：前端窗口与桌宠已暂停，请先在控制台总览关闭纯服务器模式")
+	}
 	switch id {
 	case WindowChat:
-		OpenFrontendChat()
-		return nil
+		return openFrontendChat()
 	case WindowCrystal:
 		return browser.OpenDesktopWindow(crystalWindowSpec())
 	case WindowFloat:
 		return desktoppet.Open(desktoppet.Options{
 			OnOpenChat: func() { OpenFrontendChat() },
 		})
-	case WindowLibrary:
-		return browser.OpenDesktopWindow(libraryWindowSpec())
 	case WindowMemory:
 		return browser.OpenDesktopWindow(memoryWindowSpec())
 	case WindowDatabase:
 		return browser.OpenDesktopWindow(databaseWindowSpec())
 	default:
 		return fmt.Errorf("未知的前端窗口标识: %s", id)
+	}
+}
+
+// frontendWindowLabel 返回前端窗口的中文名称，用于控制台回执与审计。
+func frontendWindowLabel(id string) string {
+	switch id {
+	case WindowChat:
+		return "前端群聊"
+	case WindowCrystal:
+		return "琉璃桌面"
+	case WindowMemory:
+		return "记忆库"
+	case WindowDatabase:
+		return "数据库"
+	case WindowFloat:
+		return "桌面悬浮窗"
+	default:
+		return id
 	}
 }
 
@@ -516,17 +418,26 @@ func closeFrontendSurface(id string) error {
 	return browser.CloseDesktopWindow(id)
 }
 
-// OpenFrontendChat 打开前端群聊窗口（/）。
-//
-// 控制台（TUI）是程序主界面，该窗口是它的可视化前端：窗口关闭不会退出程序，
-// 用户可在控制台「运行实况」屏的前端窗口区块重新唤起（入口键 1）。
-// 资源库与琉璃的应用界面不在 TUI 留启动项：前者由前端群聊按需打开，
-// 后者除前端群聊入口外，还会在琉璃调用 LTPX 工具时自动唤起。
-func OpenFrontendChat() {
+// openFrontendChat 打开（或聚焦）前端群聊窗口（/）并返回错误。
+func openFrontendChat() error {
+	if runmode.PureServerMode() {
+		return fmt.Errorf("纯服务器模式已开启：前端群聊窗口已暂停，请先在控制台总览关闭纯服务器模式")
+	}
 	spec := chatWindowSpec()
 	if err := browser.OpenDesktopWindow(spec); err != nil {
 		logger.Error("LunarHarness", "前端窗口 [%s] 打开失败: %v", spec.ID, err)
+		return fmt.Errorf("前端窗口打开失败：%w", err)
 	}
+	return nil
+}
+
+// OpenFrontendChat 打开前端群聊窗口（/）。
+//
+// 控制台（Astral Deck TUI）是程序主界面，该窗口是它的可视化前端：窗口关闭不会退出程序，
+// 用户可在控制台按 w、总览操作菜单或命令 :前端 重新唤起；其他前端窗口可通过
+// :前端 记忆库 / 数据库 / 琉璃 / 悬浮窗 按需打开。
+func OpenFrontendChat() {
+	_ = openFrontendChat()
 }
 
 // GracefulShutdown 优雅关闭全部子系统（控制台退出后由 main 调用）：
@@ -539,6 +450,8 @@ func GracefulShutdown(reason string) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		// 先停运行时状态投影，避免关闭过程中刷新协程继续访问已释放的运行时
+		stopAIServerStatus()
 		// 模型调用计量：先落盘再关子系统，后续关闭即便卡住也不会丢掉累计值
 		if err := logbuf.SaveModelStats(); err != nil {
 			logger.Warn("LunarHarness", "保存模型调用计量失败: %v", err)

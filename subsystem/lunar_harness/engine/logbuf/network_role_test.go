@@ -18,7 +18,7 @@ func TestNetworkTurnAppearsInLiveView(t *testing.T) {
 	defer ResetTurns()
 
 	StreamBegin(host.RoleNetwork)
-	StreamModel(host.RoleNetwork, "primary_reasoning")
+	StreamModel(host.RoleNetwork, "default_reasoning")
 	StreamDelta(host.RoleNetwork, KindThink, "先判断请求类型")
 	StreamDelta(host.RoleNetwork, KindContent, "这是 HTTP 侧的回答")
 	StreamEnd(host.RoleNetwork)
@@ -36,7 +36,7 @@ func TestNetworkTurnAppearsInLiveView(t *testing.T) {
 	if !strings.Contains(turns[0].Content, "这是 HTTP 侧的回答") {
 		t.Fatalf("正文没有进实况: %q", turns[0].Content)
 	}
-	if turns[0].Model != "primary_reasoning" {
+	if turns[0].Model != "default_reasoning" {
 		t.Fatalf("模型名没有进实况: %q", turns[0].Model)
 	}
 	if info := GetTurnStoreInfo(); info.HasActive {

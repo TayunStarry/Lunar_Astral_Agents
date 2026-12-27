@@ -20,6 +20,8 @@ const (
 	defaultSegmentBytes  = 4 << 20
 	defaultMaxBytes      = 64 << 20
 	defaultRetentionDays = 7
+	// retentionSweepInterval 运行期按天保留的巡检间隔（启动时另有一次立即清理）。
+	retentionSweepInterval = time.Minute
 )
 
 // PersistOptions configures the optional disk layer behind a Store.
@@ -141,6 +143,9 @@ func NewPersistentStore(opts PersistOptions) (*Store, error) {
 	s := NewStore()
 	s.restoreLocked(loaded, maxSeqSeen)
 	s.disk = p
+	s.stopLoop = make(chan struct{})
+	s.loopDone = make(chan struct{})
+	go s.retentionLoop()
 
 	if p.droppedSegments > 0 || p.droppedEvents > 0 {
 		first := p.earliestSeq
@@ -357,6 +362,49 @@ func (p *diskPersistence) pruneSegments(segs []*diskSegment, maxSeqSeen uint64) 
 	return kept
 }
 
+// pruneExpiredLocked 按保留天数清理过期历史分段。正在写入的活动段始终保留；
+// 被清理的段记入 dropped 计数并进入 pendingGap，由下一次 Store.Append/Sweep
+// 落一条 LOG_GAP_DETECTED 告知缺口。
+func (p *diskPersistence) pruneExpiredLocked(now time.Time) {
+	if p.retentionDays <= 0 || len(p.segments) <= 1 {
+		return
+	}
+	cutoff := now.Add(-time.Duration(p.retentionDays) * 24 * time.Hour)
+	active := p.segments[len(p.segments)-1]
+	kept := make([]*diskSegment, 0, len(p.segments))
+	for _, seg := range p.segments {
+		if seg == active {
+			kept = append(kept, seg)
+			continue
+		}
+		ageAt := segmentCreatedTime(seg.name, seg.created)
+		for _, ev := range seg.events {
+			if ev.Timestamp.After(ageAt) {
+				ageAt = ev.Timestamp
+			}
+		}
+		if ageAt.Before(cutoff) {
+			p.totalBytes -= seg.size
+			p.pendingSegments++
+			p.pendingEvents += seg.count
+			p.dropSegment(seg)
+			continue
+		}
+		kept = append(kept, seg)
+	}
+	if len(kept) == len(p.segments) {
+		return
+	}
+	p.segments = kept
+	if len(kept) > 0 {
+		p.earliestSeq = kept[0].firstSeq
+		p.pendingEarliest = kept[0].firstSeq
+	} else {
+		p.earliestSeq = 0
+		p.pendingEarliest = 0
+	}
+}
+
 func (p *diskPersistence) dropSegment(seg *diskSegment) {
 	p.droppedSegments++
 	p.droppedEvents += seg.count
@@ -515,14 +563,62 @@ func (s *Store) Persistence() PersistenceInfo {
 	return info
 }
 
+// Clear 清空内存中的全部日志事件，并删除已落盘的全部日志分段。
+// 序号继续保持单调递增，避免已经按 seq 增量拉取的客户端漏掉清空后的新事件。
+func (s *Store) Clear() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := len(s.events)
+	s.events = nil
+	s.byID = make(map[string]int)
+	if s.disk == nil {
+		return removed, nil
+	}
+	p := s.disk
+	err := p.closeLocked()
+	entries, readErr := os.ReadDir(p.dir)
+	if readErr != nil && err == nil {
+		err = readErr
+	}
+	for _, ent := range entries {
+		if ent.IsDir() {
+			continue
+		}
+		name := ent.Name()
+		if !strings.HasPrefix(name, segmentPrefix) || !strings.HasSuffix(name, segmentSuffix) {
+			continue
+		}
+		if rmErr := os.Remove(filepath.Join(p.dir, name)); rmErr != nil && !os.IsNotExist(rmErr) && err == nil {
+			err = rmErr
+		}
+	}
+	p.segments = nil
+	p.curSize = 0
+	p.totalBytes = 0
+	p.earliestSeq = 0
+	p.droppedSegments = 0
+	p.droppedEvents = 0
+	p.pendingSegments = 0
+	p.pendingEvents = 0
+	p.pendingEarliest = 0
+	p.corruptLines = 0
+	p.lastError = ""
+	return removed, err
+}
+
 // Close syncs and closes the active segment (no-op for memory-only stores).
 func (s *Store) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.disk == nil {
-		return nil
+	var err error
+	if s.disk != nil {
+		err = s.disk.closeLocked()
 	}
-	return s.disk.closeLocked()
+	s.mu.Unlock()
+	if s.stopLoop != nil {
+		s.stopOnce.Do(func() { close(s.stopLoop) })
+		<-s.loopDone
+	}
+	return err
 }
 
 // restoreLocked loads persisted events while keeping their original seq/id.

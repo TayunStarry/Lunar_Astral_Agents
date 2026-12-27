@@ -4,6 +4,8 @@ package logbuf
 // 什么都不剩（用户反馈「闪退后日志是空的」就是这条链路的必然结果）。
 // 这里把管线入口的每一行同步追加到 <日志目录>/app-YYYYMMDD.log，
 // 不做批量缓冲：进程被强杀时，已经写出的行仍在系统页缓存里可读。
+// Go runtime 的崩溃输出（见 main 的 crashlog.go）也写进同一个当日文件，
+// 日志目录扁平到 local_data/logs，不再派生 crash.log 或更深子目录。
 //
 // 该文件是诊断用途的旁路，不替代 Astral Deck 的日志视图；写入失败只关闭旁路落盘，不影响业务。
 // 日志目录默认相对工作目录的 local_data/logs，可通过 SetLogDir 注入（测试用临时目录隔离）。

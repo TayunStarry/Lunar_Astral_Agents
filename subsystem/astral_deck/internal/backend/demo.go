@@ -32,34 +32,35 @@ type DemoOptions struct {
 // and the local demo gateway. It speaks exactly the same deck/v1 contract as
 // a live backend.
 type Demo struct {
-	mu         sync.Mutex
-	nowFn      func() time.Time
-	startedAt  time.Time
-	store      *logcore.Store
-	exports    *logcore.ExportManager
-	stateDir   string
-	caps       contract.Capabilities
-	runs       []contract.Run
-	models     []contract.ModelSlot
-	kv         contract.KVSummary
-	agents     []contract.AgentState
-	config     []contract.ConfigEntry
-	metrics    contract.Metrics
-	network    contract.NetworkStatus
-	desktop    contract.DesktopSecurity
-	traces     []contract.TurnTrace
-	traceMeta  contract.TraceSummary
-	tasks      []contract.TaskProgress
-	changes    []contract.Change
-	healthNote string
-	persistErr string
-	revision   uint64
-	nextRunID  int
-	lastTick   time.Time
-	accumMs    int64
-	tickCount  int
-	cycle      int
-	closed     bool
+	mu             sync.Mutex
+	nowFn          func() time.Time
+	startedAt      time.Time
+	store          *logcore.Store
+	exports        *logcore.ExportManager
+	stateDir       string
+	caps           contract.Capabilities
+	runs           []contract.Run
+	models         []contract.ModelSlot
+	kv             contract.KVSummary
+	agents         []contract.AgentState
+	config         []contract.ConfigEntry
+	metrics        contract.Metrics
+	network        contract.NetworkStatus
+	desktop        contract.DesktopSecurity
+	traces         []contract.TurnTrace
+	traceMeta      contract.TraceSummary
+	tasks          []contract.TaskProgress
+	changes        []contract.Change
+	healthNote     string
+	persistErr     string
+	revision       uint64
+	nextRunID      int
+	pureServerMode bool
+	lastTick       time.Time
+	accumMs        int64
+	tickCount      int
+	cycle          int
+	closed         bool
 }
 
 func NewDemo(opts DemoOptions) *Demo {
@@ -159,15 +160,14 @@ func (d *Demo) initState(now time.Time) {
 		Throughput: []float64{42, 48, 51, 49, 57, 63, 60, 58, 62, 66, 64, 61, 60, 58, 63, 67, 69, 66, 62, 59, 61, 64, 63, 63.2},
 	}
 	d.tasks = []contract.TaskProgress{
-		{Key: "image:demo-paint-1", Kind: "paint", Label: "绘画 · 雨夜旧书店的橱窗插画", Stage: "扩散生成", Percent: 63, Status: "running", StartedAt: now.Add(-42 * time.Second), UpdatedAt: now.Add(-1 * time.Second)},
-		{Key: "music:demo-music-1", Kind: "music", Label: "音乐创作 · 星港夜曲", Stage: "音色渲染 DiT", Percent: 78, Status: "running", StartedAt: now.Add(-96 * time.Second), UpdatedAt: now.Add(-2 * time.Second)},
-		{Key: "storyboard:demo-sb-1", Kind: "storyboard", Label: "演绎 · 雾港灯塔", Stage: "渲染完成", Percent: 100, Status: "done", StartedAt: now.Add(-4 * time.Minute), UpdatedAt: now.Add(-18 * time.Second)},
-		{Key: "creation:demo-create-1", Kind: "creation", Label: "故事创作 · task_042", Stage: "故事写作", Percent: 42, Status: "failed", Error: "模型响应超时，已保留大纲与已完成章节", StartedAt: now.Add(-6 * time.Minute), UpdatedAt: now.Add(-50 * time.Second)},
+		{Key: "image:demo-paint-1", Kind: "paint", Label: "雨夜旧书店的橱窗插画", Stage: "扩散生成", Percent: 63, Status: "running", StartedAt: now.Add(-42 * time.Second), UpdatedAt: now.Add(-1 * time.Second)},
+		{Key: "music:demo-music-1", Kind: "music", Label: "星港夜曲", Stage: "音色渲染 DiT", Percent: 78, Status: "running", StartedAt: now.Add(-96 * time.Second), UpdatedAt: now.Add(-2 * time.Second)},
+		{Key: "creation:demo-create-1", Kind: "creation", Label: "task_042", Stage: "故事写作", Percent: 42, Status: "failed", Error: "模型响应超时，已保留大纲与已完成章节", StartedAt: now.Add(-6 * time.Minute), UpdatedAt: now.Add(-50 * time.Second)},
 	}
 	d.models = []contract.ModelSlot{
-		{Slot: "primary", Model: "qwen-4", Kind: "vlm", State: "loaded", VRAMMiB: 12083, ContextUsed: 12400, ContextMax: 32768, TokensPerSec: 63.2, TTFTMs: 410, LastUsed: now.Add(-2 * time.Second), Quant: "Q4_K_M", File: "local_data/models/primary_reasoning/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", Sampling: "temp 0.75 · top_p 0.95 · ctx 32768"},
-		{Slot: "image", Model: "qwen-image-2.1", Kind: "image", State: "idle", Quant: "Q4_K_M", File: "local_data/models/image_generation/qwen-image-2.1-Q4_K_M.gguf", Sampling: "steps 40 · cfg 1.0 · euler", Note: "按需装载 · 最大显存 10 GiB"},
-		{Slot: "tts", Model: "qwen-tts-3", Kind: "tts", State: "loaded", VRAMMiB: 1434, TokensPerSec: 12.0, LastUsed: now.Add(-8 * time.Minute), Quant: "Q8_0", File: "local_data/models/speech_generation/Qwen3-tts-0.6b-q8_0.gguf", Sampling: "language zh · threads 8"},
+		{Slot: "primary", Model: "qwen-4", Kind: "vlm", State: "loaded", VRAMMiB: 12083, ContextUsed: 12400, ContextMax: 32768, TokensPerSec: 63.2, TTFTMs: 410, LastUsed: now.Add(-2 * time.Second), Quant: "Q4_K_M", File: "local_data/models/text-generation/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf", Sampling: "temp 0.75 · top_p 0.95 · ctx 32768"},
+		{Slot: "image", Model: "qwen-image-2.1", Kind: "image", State: "idle", Quant: "Q4_K_M", File: "local_data/models/image-generation/qwen-image-2.1-Q4_K_M.gguf", Sampling: "steps 40 · cfg 1.0 · euler", Note: "按需装载 · 最大显存 10 GiB"},
+		{Slot: "tts", Model: "qwen-tts-3", Kind: "tts", State: "loaded", VRAMMiB: 1434, TokensPerSec: 12.0, LastUsed: now.Add(-8 * time.Minute), Quant: "Q8_0", File: "local_data/models/voice-generation/Qwen3-tts-0.6b-q8_0.gguf", Sampling: "language zh · threads 8"},
 		{Slot: "tool", Model: "priori-routing-tool", Kind: "tool", State: "loaded", VRAMMiB: 512, LastUsed: now.Add(-40 * time.Second), Quant: "Q8_0", CPUOnly: true, Note: "CPU 工具槽位 · 嵌入 / ASR / 路由"},
 	}
 	d.kv = contract.KVSummary{
@@ -239,7 +239,7 @@ func (d *Demo) initState(now time.Time) {
 		{Name: "月华", Kind: "persona", Status: "running", Model: "qwen-4", ContextUsed: 12400, ContextMax: 32768, ContextPct: 37.8, LastActive: now.Add(-time.Second), CurrentRunID: "1282", CurrentStep: 4, CurrentTotal: 7, ToolCount: 3, LastTool: "read_file", LastToolOK: true, LastToolMs: 1800, MemoryWrites: 3, MemoryLastAt: now.Add(-14 * time.Minute), Description: "主对话人格 · 月华", MemorySummary: "最近记忆：偏好使用中文、关注星港项目、习惯短句回复。"},
 		{Name: "琉璃", Kind: "persona", Status: "idle", Model: "qwen-4", ContextUsed: 3800, ContextMax: 32768, ContextPct: 11.6, LastActive: now.Add(-6 * time.Minute), ToolCount: 4, MemoryWrites: 2, MemoryLastAt: now.Add(-42 * time.Minute), Description: "辅助对话人格 · 琉璃", MemorySummary: "最近记忆：负责整理与检索，偏好结构化输出。"},
 		{Name: "记忆整理", Kind: "background", Status: "waiting", Model: "qwen-4", ContextUsed: 6800, ContextMax: 32768, ContextPct: 20.8, LastActive: now.Add(-2 * time.Second), CurrentRunID: "1281", CurrentStep: 0, CurrentTotal: 5, ToolCount: 2, MemoryWrites: 8, MemoryLastAt: now.Add(-9 * time.Minute), Description: "后台记忆归纳与轮转", MemorySummary: "待写入：本轮对话摘要与偏好更新。"},
-		{Name: "网页搜索", Kind: "tool", Status: "error", Model: "gemma-4", LastActive: now.Add(-135 * time.Second), ToolCount: 5, Error: "模型装载失败：显存不足", Description: "互联网检索与摘要"},
+		{Name: "网页搜索", Kind: "tool", Status: "error", Model: "gemma-4-12b", LastActive: now.Add(-135 * time.Second), ToolCount: 5, Error: "模型装载失败：显存不足", Description: "互联网检索与摘要"},
 		{Name: "图像生成", Kind: "tool", Status: "idle", Model: "qwen-image-2.1", LastActive: now.Add(-80 * time.Second), ToolCount: 3, Description: "图像生成工作流"},
 		{Name: "桌面助手", Kind: "tool", Status: "disabled", LastActive: now.Add(-2 * time.Hour), Description: "桌面感知与执行（当前停用）"},
 	}
@@ -328,10 +328,10 @@ func (d *Demo) seedLogs(now time.Time) {
 	at := func(offset time.Duration) time.Time { return now.Add(-offset) }
 	payload := "stack trace:\n  at tool.RESOLVE_PATH (tool/read_file.go:184)\n  at step.EXECUTE (chain/step.go:92)\n  at run.EXECUTE (chain/run.go:41)\n  path=output/missing/notes.md"
 	events := []contract.LogEvent{
-		{Timestamp: at(80 * time.Second), Level: contract.LevelError, Kind: "error", Code: "MODEL_LOAD_FAILED", Component: "runtime/model", ModelID: "gemma-4", Message: "模型装载失败：显存不足（需要 8.4 GiB，可用 3.1 GiB）", Outcome: "failed", Important: true, ImportantReason: "模型装载失败", Attrs: map[string]any{"required_mib": 8602, "available_mib": 3174}},
+		{Timestamp: at(80 * time.Second), Level: contract.LevelError, Kind: "error", Code: "MODEL_LOAD_FAILED", Component: "runtime/model", ModelID: "gemma-4-12b", Message: "模型装载失败：显存不足（需要 8.4 GiB，可用 3.1 GiB）", Outcome: "failed", Important: true, ImportantReason: "模型装载失败", Attrs: map[string]any{"required_mib": 8602, "available_mib": 3174}},
 		{Timestamp: at(70 * time.Second), Level: contract.LevelInfo, Kind: "state", Code: "MODEL_LOAD_DONE", Component: "runtime/model", ModelID: "qwen-4", Message: "qwen-4 装载成功，耗时 4.2s", DurationMs: 4200, Outcome: "ok", Important: true, ImportantReason: "模型装载", Attrs: map[string]any{"slot": "primary", "vram_mib": 12083, "ctx": 32768}},
 		{Timestamp: at(65 * time.Second), Level: contract.LevelWarn, Kind: "state", Code: "CONFIG_RESTART_REQUIRED", Component: "config", Message: "system.developer 为重启生效项，已写入待重启", Important: false, Attrs: map[string]any{"key": "system.developer", "effect": "restart"}, RunID: ""},
-		{Timestamp: at(60 * time.Second), Level: contract.LevelInfo, Kind: "audit", Code: "CONFIG_APPLIED", Component: "config", Message: "已应用 2 项配置更改（热生效）", Outcome: "ok", Important: true, ImportantReason: "配置已应用", Attrs: map[string]any{"count": 2, "restart": false, "keys": []any{"system.chat_vram_guard", "system.chat_vram_guard_mib"}}},
+		{Timestamp: at(60 * time.Second), Level: contract.LevelInfo, Kind: "audit", Code: "CONFIG_APPLIED", Component: "config", Message: "已应用 2 项配置更改（热生效）", Outcome: "ok", Important: true, ImportantReason: "配置已应用", Attrs: map[string]any{"count": 2, "restart": false, "keys": []any{"default_reasoning.idle_unload_seconds", "tts.split_threshold_runes"}}},
 		{Timestamp: at(52 * time.Second), Level: contract.LevelError, Kind: "error", Code: "EXPORT_WRITE_FAILED", Component: "deck/export", Message: "导出失败：目标目录不可写，未生成最终文件", Outcome: "failed", Important: true, ImportantReason: "导出失败", Attrs: map[string]any{"format": "jsonl", "records": 1842, "destination": "local_data/exports"}},
 		{Timestamp: at(40 * time.Second), Level: contract.LevelDebug, Kind: "operation", Code: "KV_SNAPSHOT_LOOKUP", Component: "runtime/kv", ModelID: "qwen-4", AgentID: "月华", Message: "命中缓存快照，复用前缀 2,400 tokens", Attrs: map[string]any{"owner": "月华", "tokens": 2400, "hit": true, "ram_mib": 2458}},
 		{Timestamp: at(35 * time.Second), Level: contract.LevelInfo, Kind: "result", Code: "MODEL_DECODE", Component: "runtime/model", ModelID: "qwen-4", RunID: "1282", StepID: "1282-s3", Message: "decode 420 tok · 6.7s · 62.7 tok/s", DurationMs: 6700, Outcome: "ok", Attrs: map[string]any{"tokens": 420, "tokens_per_sec": 62.7}},
@@ -417,13 +417,14 @@ func (d *Demo) Snapshot(_ context.Context) (contract.Snapshot, error) {
 	d.revision++
 	snap := contract.Snapshot{
 		Schema: contract.SchemaVersion, Revision: d.revision, Seq: d.store.LatestSeq(), GeneratedAt: now,
-		Capabilities: d.caps,
-		Health:       d.defaultHealth(now),
-		Metrics:      cloneMetrics(d.metrics),
-		KV:           d.kv,
-		Network:      d.network,
-		LogStorage:   d.logStorageStatus(),
-		Trace:        d.traceMeta,
+		Capabilities:   d.caps,
+		PureServerMode: d.pureServerMode,
+		Health:         d.defaultHealth(now),
+		Metrics:        cloneMetrics(d.metrics),
+		KV:             d.kv,
+		Network:        d.network,
+		LogStorage:     d.logStorageStatus(),
+		Trace:          d.traceMeta,
 	}
 	traces := make([]contract.TurnTrace, 0, len(d.traces))
 	for _, tr := range d.traces {
@@ -628,7 +629,7 @@ func (d *Demo) previewConfigLocked(drafts map[string]any) contract.ConfigPreview
 
 func (d *Demo) Action(_ context.Context, req contract.ActionRequest) (contract.ActionResult, error) {
 	switch req.Action {
-	case "run.cancel", "run.retry", "model.load", "model.unload", "kv.release", "proxy.start", "proxy.stop", "desktop.unlock", "desktop.lock", "desktop.stop":
+	case "run.cancel", "run.retry", "model.load", "model.unload", "kv.release", "logs.clear", "proxy.start", "proxy.stop", "desktop.unlock", "desktop.lock", "desktop.stop", "window.open", "server.mode.toggle":
 		if !d.caps.Operate {
 			return contract.ActionResult{OK: false, Message: "当前会话为只读能力"}, nil
 		}
@@ -774,6 +775,47 @@ func (d *Demo) Action(_ context.Context, req contract.ActionRequest) (contract.A
 		}
 		d.desktop.Stopping = true
 		return contract.ActionResult{OK: true, Message: "已请求中断桌面操作"}, nil
+	case "window.open":
+		id := strings.TrimSpace(req.TargetID)
+		if id == "" && req.Params != nil {
+			id, _ = req.Params["id"].(string)
+		}
+		if id == "" {
+			id = "chat"
+		}
+		labels := map[string]string{
+			"chat": "前端群聊", "crystal": "琉璃桌面", "memory": "记忆库", "database": "数据库", "float": "桌面悬浮窗",
+		}
+		label, ok := labels[id]
+		if !ok {
+			return contract.ActionResult{OK: false, Message: "未知的前端窗口标识：" + id}, nil
+		}
+		return contract.ActionResult{OK: true, Message: "已打开前端窗口：" + label + "（已打开时自动置前）"}, nil
+	case "server.mode.toggle":
+		enabled := !d.pureServerMode
+		if req.Params != nil {
+			if raw, ok := req.Params["enabled"]; ok {
+				if value, ok := raw.(bool); ok {
+					enabled = value
+				}
+			}
+		}
+		d.pureServerMode = enabled
+		code, msg := "PURE_SERVER_MODE_OFF", "已关闭纯服务器模式：人格思维 Tick、前端窗口与桌宠等完整功能已恢复"
+		if enabled {
+			code = "PURE_SERVER_MODE_ON"
+			msg = "已开启纯服务器模式：人格 Tick、前端/桌宠与人格消息交互已暂停，模型、任务与资源库保持在线"
+		}
+		d.store.Append(contract.LogEvent{Timestamp: now, Level: contract.LevelInfo, Kind: "audit", Code: code, Component: "deck/action", Message: msg, Attrs: map[string]any{"enabled": enabled}})
+		d.changes = append(d.changes, contract.Change{Time: now, Kind: "config", Target: "system.pure_server_mode", Text: msg, Tone: "ok"})
+		d.trimChangesLocked()
+		return contract.ActionResult{OK: true, Message: msg}, nil
+	case "logs.clear":
+		removed, err := d.store.Clear()
+		if err != nil {
+			return contract.ActionResult{OK: false, Message: "清空历史日志失败：" + err.Error()}, nil
+		}
+		return contract.ActionResult{OK: true, Message: fmt.Sprintf("已清空历史日志（%d 条）", removed)}, nil
 	case "kv.release":
 		oldEntries := d.kv.Entries
 		d.kv.Entries = 0
@@ -1178,7 +1220,7 @@ func (d *Demo) updateAgentsLocked(now time.Time) {
 			case "图像生成":
 				a.Model = "qwen-image-2.1"
 			case "网页搜索":
-				a.Model = "gemma-4"
+				a.Model = "gemma-4-12b"
 			}
 			if a.ContextMax > 0 {
 				a.ContextPct = math.Round((float64(a.ContextUsed)/float64(a.ContextMax))*1000) / 10
@@ -1366,16 +1408,12 @@ func f64p(v float64) *float64 { return &v }
 
 func defaultConfig() []contract.ConfigEntry {
 	return []contract.ConfigEntry{
-		{Path: "system.chat_vram_guard", Group: "运行与安全", Description: "聊天显存守卫：可用显存不足时卸载本地模型释放 KV 缓存。", Kind: "bool", Value: true, Default: true, Source: "文件 · general.yaml", Effect: "hot"},
-		{Path: "system.chat_vram_guard_mib", Group: "运行与安全", Description: "显存守卫触发阈值（MiB）。", Kind: "int", Value: 1024, Default: 1024, Source: "文件 · general.yaml", Effect: "hot", Min: f64p(256), Max: f64p(8192), Validation: "范围 256–8192"},
-		{Path: "system.developer", Group: "运行与安全", Description: "开发者模式：输出调试日志；需要重启服务。", Kind: "bool", Value: false, Default: false, Source: "默认", Effect: "restart"},
+		{Path: "system.developer", Group: "运行与安全", Description: "开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）；需要重启服务。", Kind: "bool", Value: false, Default: false, Source: "默认", Effect: "restart"},
 		{Path: "system.allow_lan", Group: "网络与集成", Description: "允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1。", Kind: "bool", Value: false, Default: false, Source: "文件 · general.yaml", Effect: "restart"},
-		{Path: "system.auto_https_proxy", Group: "网络与集成", Description: "启动时自动开启 HTTPS 自签证书反向代理，供外部设备接入。", Kind: "bool", Value: true, Default: true, Source: "文件 · general.yaml", Effect: "restart"},
+		{Path: "system.auto_https_proxy", Group: "网络与集成", Description: "启动时自动开启 HTTPS 自签证书反向代理，供外部设备接入；需要重启服务。", Kind: "bool", Value: true, Default: false, Source: "文件 · general.yaml", Effect: "restart"},
 		{Path: "agent.disable_thinking", Group: "智能体与人格", Description: "禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）。", Kind: "bool", Value: false, Default: false, Source: "文件 · general.yaml", Effect: "next"},
-		{Path: "agent.vision_max_side", Group: "智能体与人格", Description: "视觉输入最大边长（像素）。", Kind: "int", Value: 1024, Default: 1024, Source: "文件 · general.yaml", Effect: "next", Min: f64p(256), Max: f64p(4096), Validation: "范围 256–4096"},
-		{Path: "primary_reasoning.model", Group: "模型与槽位", Description: "主推理槽位绑定的模型物理 ID。", Kind: "string", Value: "qwen-4", Default: "qwen-4", Source: "运行时覆盖", Effect: "next"},
-		{Path: "primary_reasoning.idle_unload_seconds", Group: "模型与槽位", Description: "主推理模型空闲多久后卸载；卸载只释放显存，KV 快照保留。", Kind: "int", Value: 900, Default: 900, Source: "文件 · models.yaml", Effect: "hot", Min: f64p(0), Max: f64p(86400), Validation: "范围 0–86400"},
-		{Path: "primary_reasoning.kv_cache_hot_agents_top_k", Group: "模型与槽位", Description: "全局仓库保留的热点智能体数量。", Kind: "int", Value: 5, Default: 5, Source: "文件 · models.yaml", Effect: "hot", Min: f64p(0), Max: f64p(32), Validation: "范围 0–32"},
+		{Path: "default_reasoning.model", Group: "模型与槽位", Description: "主推理槽位绑定的模型物理 ID。", Kind: "string", Value: "qwen-4", Default: "qwen-4", Source: "运行时覆盖", Effect: "next"},
+		{Path: "default_reasoning.idle_unload_seconds", Group: "模型与槽位", Description: "主推理模型空闲多久后卸载；卸载只释放显存，KV 快照保留。", Kind: "int", Value: 900, Default: 900, Source: "文件 · models.yaml", Effect: "hot", Min: f64p(0), Max: f64p(86400), Validation: "范围 0–86400"},
 		{Path: "qwen-image-2.1.steps", Group: "模型与槽位", Description: "图像生成采样步数。", Kind: "int", Value: 40, Default: 40, Source: "文件 · models.yaml", Effect: "next", Min: f64p(1), Max: f64p(100), Validation: "范围 1–100"},
 		{Path: "qwen-image-2.1.cfg_scale", Group: "模型与槽位", Description: "图像生成 CFG Scale。", Kind: "float", Value: 1.0, Default: 1.0, Source: "文件 · models.yaml", Effect: "next", Min: f64p(0), Max: f64p(30), Validation: "范围 0–30"},
 		{Path: "qwen-image-2.1.sampler", Group: "模型与槽位", Description: "图像生成采样器。", Kind: "enum", Value: "euler", Default: "euler", Source: "文件 · models.yaml", Effect: "next", Options: []string{"euler", "dpmpp_2m", "ddim"}},

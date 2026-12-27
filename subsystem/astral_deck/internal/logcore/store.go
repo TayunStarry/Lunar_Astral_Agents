@@ -15,12 +15,15 @@ import (
 // The demo/embedded gateway uses it directly; network clients reach the same
 // semantics through deck/v1.
 type Store struct {
-	mu     sync.RWMutex
-	events []contract.LogEvent
-	byID   map[string]int
-	seq    uint64
-	idSeq  uint64
-	disk   *diskPersistence
+	mu       sync.RWMutex
+	events   []contract.LogEvent
+	byID     map[string]int
+	seq      uint64
+	idSeq    uint64
+	disk     *diskPersistence
+	stopLoop chan struct{}
+	loopDone chan struct{}
+	stopOnce sync.Once
 }
 
 func NewStore() *Store {
@@ -32,43 +35,78 @@ func (s *Store) Append(ev contract.LogEvent) contract.LogEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored := s.appendEventLocked(ev)
-	if s.disk != nil {
-		// Runtime size-cap retention drops old disk segments while memory keeps
-		// the current session. Record one persisted gap notice (bounded to
-		// avoid a self-sustaining loop under extremely small caps).
-		for i := 0; i < 2; i++ {
-			segs, events, earliest := s.disk.takePendingGap()
-			if segs == 0 && events == 0 {
-				break
-			}
-			msg := fmt.Sprintf("磁盘日志已按容量上限清理：%d 段 / %d 条最旧事件已移除", segs, events)
-			if earliest > 0 {
-				msg += fmt.Sprintf("，磁盘最早可用 seq #%d", earliest)
-			}
-			msg += "；本次会话内存仍可查询这些事件，重启后仅回放保留段"
-			s.appendEventLocked(contract.LogEvent{
-				Level:           contract.LevelWarn,
-				Kind:            "state",
-				Code:            "LOG_GAP_DETECTED",
-				Component:       "logcore/disk",
-				Message:         msg,
-				Outcome:         "degraded",
-				Important:       true,
-				ImportantReason: "历史日志缺口",
-				Attrs: map[string]any{
-					"dropped_segments": segs,
-					"dropped_events":   events,
-					"earliest_seq":     earliest,
-					"max_bytes":        s.disk.maxBytes,
-					"dir":              s.disk.dir,
-				},
-			})
-		}
-		// Drops caused by writing the gap notices themselves must not spawn
-		// another round of notices; the next user append reports any fresh gap.
-		s.disk.takePendingGap()
-	}
+	s.flushPendingGapLocked()
 	return stored
+}
+
+// Sweep 立即执行一次保留清理（按天淘汰过期历史分段，并复核容量上限）。
+// 返回本次清理掉的分段数与事件数。清理造成的缺口会落一条 LOG_GAP_DETECTED 事件。
+func (s *Store) Sweep() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.disk == nil {
+		return 0, 0
+	}
+	beforeSegs, beforeEvents := s.disk.droppedSegments, s.disk.droppedEvents
+	s.disk.pruneExpiredLocked(s.disk.now())
+	s.disk.enforceMaxBytesLocked()
+	s.flushPendingGapLocked()
+	return s.disk.droppedSegments - beforeSegs, s.disk.droppedEvents - beforeEvents
+}
+
+// retentionLoop 定期按天清理过期日志分段，使自动清理在运行期持续生效而不只在启动时执行。
+func (s *Store) retentionLoop() {
+	defer close(s.loopDone)
+	ticker := time.NewTicker(retentionSweepInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stopLoop:
+			return
+		case <-ticker.C:
+			s.Sweep()
+		}
+	}
+}
+
+// flushPendingGapLocked 把运行期清理产生的缺口写成持久化 WARN 事件。
+// 限制最多补写两轮，避免在极小上限下由缺口事件自身触发无限淘汰。
+func (s *Store) flushPendingGapLocked() {
+	if s.disk == nil {
+		return
+	}
+	for i := 0; i < 2; i++ {
+		segs, events, earliest := s.disk.takePendingGap()
+		if segs == 0 && events == 0 {
+			break
+		}
+		msg := fmt.Sprintf("磁盘日志已按保留策略清理：%d 段 / %d 条最旧事件已移除", segs, events)
+		if earliest > 0 {
+			msg += fmt.Sprintf("，磁盘最早可用 seq #%d", earliest)
+		}
+		msg += "；本次会话内存仍可查询这些事件，重启后仅回放保留段"
+		s.appendEventLocked(contract.LogEvent{
+			Level:           contract.LevelWarn,
+			Kind:            "state",
+			Code:            "LOG_GAP_DETECTED",
+			Component:       "logcore/disk",
+			Message:         msg,
+			Outcome:         "degraded",
+			Important:       true,
+			ImportantReason: "历史日志缺口",
+			Attrs: map[string]any{
+				"dropped_segments": segs,
+				"dropped_events":   events,
+				"earliest_seq":     earliest,
+				"retention_days":   s.disk.retentionDays,
+				"max_bytes":        s.disk.maxBytes,
+				"dir":              s.disk.dir,
+			},
+		})
+	}
+	// Drops caused by writing the gap notices themselves must not spawn
+	// another round of notices; the next user append reports any fresh gap.
+	s.disk.takePendingGap()
 }
 
 func (s *Store) appendEventLocked(ev contract.LogEvent) contract.LogEvent {

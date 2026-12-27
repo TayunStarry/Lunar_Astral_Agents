@@ -14,10 +14,10 @@ package app
 // 注入必须在引擎装配与其他子系统首次调用之前完成。
 
 import (
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/engine/taskprogress"
-	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/SelenodeRuntime/host"
 )
 
@@ -51,7 +51,11 @@ func (runtimeProgressSink) Fail(key, reason string) { taskprogress.Fail(key, rea
 type runtimeMediaSink struct{}
 
 func (runtimeMediaSink) RegisterAbsPath(absPath string) (string, string) {
-	return resource.RegisterAbsPath(absPath)
+	rel, handle, err := resource.RegisterAbsPath(absPath)
+	if err != nil {
+		logger.Warn("RuntimeMedia", "登记生成产物句柄失败(%s): %v", absPath, err)
+	}
+	return rel, handle
 }
 
 // runtimeLiveSink 把运行时侧的推理实况接进遥测轮次缓冲。

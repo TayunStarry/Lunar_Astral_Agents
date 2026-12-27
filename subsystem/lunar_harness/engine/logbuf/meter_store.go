@@ -58,6 +58,12 @@ func cloneModelStats(stats ModelCallStats) ModelCallStats {
 			out.AgentUsage[agent] = usage
 		}
 	}
+	if stats.ModelUsage != nil {
+		out.ModelUsage = make(map[string]ModelUsage, len(stats.ModelUsage))
+		for model, usage := range stats.ModelUsage {
+			out.ModelUsage[model] = usage
+		}
+	}
 	return out
 }
 

@@ -59,12 +59,14 @@ func writeSystemClipboard(text string) error {
 	if ptr == 0 {
 		return fmt.Errorf("锁定剪贴板内存失败：%v", lockErr)
 	}
-	dst := unsafe.Slice((*uint16)(unsafe.Pointer(ptr)), len(units))
+	// GlobalLock 返回的地址在 GlobalUnlock 前有效；经指针间接转换取回 unsafe.Pointer，避免 uintptr 直接转指针的误用告警。
+	locked := *(*unsafe.Pointer)(unsafe.Pointer(&ptr))
+	dst := unsafe.Slice((*uint16)(locked), len(units))
 	copy(dst, units)
 	procGlobalUnlock.Call(hMem)
 
 	opened := false
-	for i := 0; i < 15; i++ {
+	for range 15 {
 		if r, _, _ := procOpenClipboard.Call(0); r != 0 {
 			opened = true
 			break

@@ -615,6 +615,15 @@ func (a *Adapter) Action(ctx context.Context, req contract.ActionRequest) (contr
 			return contract.ActionResult{OK: false, Message: err.Error()}, nil
 		}
 		return contract.ActionResult{OK: true, Message: "已请求取消导出任务 " + req.TargetID}, nil
+	case "logs.clear":
+		if a.readOnly {
+			return contract.ActionResult{OK: false, Message: "当前为只读模式，已拒绝写操作"}, nil
+		}
+		removed, err := a.store.Clear()
+		if err != nil {
+			return contract.ActionResult{OK: false, Message: "清空历史日志失败：" + err.Error()}, nil
+		}
+		return contract.ActionResult{OK: true, Message: fmt.Sprintf("已清空历史日志（%d 条）", removed)}, nil
 	case "model.load", "model.unload", "kv.release":
 		if a.readOnly {
 			return contract.ActionResult{OK: false, Message: "当前为只读模式，已拒绝写操作"}, nil

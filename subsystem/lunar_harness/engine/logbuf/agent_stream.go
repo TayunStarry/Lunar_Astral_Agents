@@ -285,7 +285,7 @@ func ResetTurns() {
 // 只累加「无用量调用」计数，由界面提示这部分未计入——按字符数估出来的 token
 // 与用整轮耗时顶替的速度都不是引擎实测，混进总量会让整张表都不可信。
 // 但调用频次统计不受此限：估算调用同样是「这个智能体被叫了一次」。
-func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation time.Duration, estimated bool) {
+func RecordModelCall(model, agent string, promptTokens, completionTokens, cachedTokens int64, promptGeneration, generation, firstToken time.Duration, estimated bool) {
 	meterMu.Lock()
 	recordAgentCallLocked(agent)
 	if estimated {
@@ -300,6 +300,7 @@ func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens 
 	meterStats.CompletionTokens += completionTokens
 	meterStats.CachedPromptTokens += cachedTokens
 	recordAgentUsageLocked(agent, promptTokens, cachedTokens)
+	recordModelUsageLocked(model, completionTokens, generation, firstToken)
 	if promptTokens > meterStats.MaxPromptTokens {
 		meterStats.MaxPromptTokens = promptTokens
 	}
@@ -314,6 +315,9 @@ func RecordModelCall(agent string, promptTokens, completionTokens, cachedTokens 
 		}
 	}
 	meterStats.GenerationNanos += int64(generation)
+	if firstToken > 0 {
+		meterStats.LastFirstToken = firstToken
+	}
 	meterStats.LastCallAt = time.Now()
 	meterStats.LastDuration = generation
 	meterStats.LastCompletion = completionTokens
@@ -342,6 +346,22 @@ func recordAgentUsageLocked(agent string, promptTokens, cachedTokens int64) {
 	usage.PromptTokens += promptTokens
 	usage.CachedPromptTokens += cachedTokens
 	meterStats.AgentUsage[agent] = usage
+}
+
+// recordModelUsageLocked 按调用时实际路由的模型名累加生成吞吐（调用方需持有 meterMu）。
+func recordModelUsageLocked(model string, completionTokens int64, generation, firstToken time.Duration) {
+	model = normalizeAgent(model)
+	if meterStats.ModelUsage == nil {
+		meterStats.ModelUsage = make(map[string]ModelUsage, 4)
+	}
+	usage := meterStats.ModelUsage[model]
+	usage.Calls++
+	usage.CompletionTokens += completionTokens
+	usage.GenerationNanos += int64(generation)
+	if firstToken > 0 {
+		usage.LastFirstToken = firstToken
+	}
+	meterStats.ModelUsage[model] = usage
 }
 
 // normalizeAgent 统一智能体标识：空标识归并到 unknown，避免同名键拆成两份。

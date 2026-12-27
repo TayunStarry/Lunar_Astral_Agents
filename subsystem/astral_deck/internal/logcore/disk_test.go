@@ -2,6 +2,7 @@ package logcore
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -248,5 +249,50 @@ func TestPersistentStoreValidationErrors(t *testing.T) {
 	}
 	if err := memory.Close(); err != nil {
 		t.Fatalf("memory Close: %v", err)
+	}
+}
+
+func TestClearRemovesMemoryAndDiskSegments(t *testing.T) {
+	dir := t.TempDir()
+	st, err := NewPersistentStore(PersistOptions{Dir: dir, SegmentBytes: 1 << 10, RetentionDays: -1, MaxBytes: -1})
+	if err != nil {
+		t.Fatalf("NewPersistentStore: %v", err)
+	}
+	for i := 0; i < 5; i++ {
+		st.Append(contract.LogEvent{Level: contract.LevelInfo, Message: fmt.Sprintf("历史日志 %d", i)})
+	}
+	before := st.LatestSeq()
+	if removed, err := st.Clear(); err != nil || removed != 5 {
+		t.Fatalf("Clear = %d, %v; want 5, nil", removed, err)
+	}
+	if st.Count() != 0 || st.LatestSeq() != before {
+		t.Fatalf("清空后 count=%d seq=%d, 期望 count=0 seq=%d", st.Count(), st.LatestSeq(), before)
+	}
+	if info := st.Persistence(); info.Segments != 0 || info.Bytes != 0 || info.EarliestSeq != 0 {
+		t.Fatalf("清空后磁盘状态未归零: %+v", info)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	for _, ent := range entries {
+		if strings.HasPrefix(ent.Name(), segmentPrefix) {
+			t.Fatalf("清空后仍残留日志分段: %s", ent.Name())
+		}
+	}
+	ev := st.Append(contract.LogEvent{Level: contract.LevelWarn, Message: "清空后的新日志"})
+	if ev.Seq <= before {
+		t.Fatalf("清空后序号应继续递增: got %d before %d", ev.Seq, before)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	reopened, err := NewPersistentStore(PersistOptions{Dir: dir, RetentionDays: -1, MaxBytes: -1})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	q := reopened.Query(contract.LogQuery{Limit: -1})
+	if q.Total != 1 || q.Items[0].Message != "清空后的新日志" {
+		t.Fatalf("回放应只剩清空后的新日志: %+v", q.Items)
 	}
 }

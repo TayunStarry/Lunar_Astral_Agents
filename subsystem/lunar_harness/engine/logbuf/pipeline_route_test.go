@@ -37,7 +37,7 @@ func TestRouteLogRecordSeparatesMediaFromDraw(t *testing.T) {
 }
 
 // TestRouteLogRecordCategories 钉住「系统日志」六个分类的路由边界：
-// 对话 / 生活（含哔哩观影、自由创作、文件编辑、私有 js 运行时）/ 后勤（Tick、通用应答）。
+// 对话 / 生活（含自由创作、文件编辑、私有 js 运行时）/ 后勤（Tick、通用应答）。
 func TestRouteLogRecordCategories(t *testing.T) {
 	isolateLogDir(t)
 	sources := []LogSource{SourceRaw, SourceWarn, SourceDraw, SourceDialogue, SourceLife, SourceLogistics}
@@ -54,10 +54,10 @@ func TestRouteLogRecordCategories(t *testing.T) {
 		t.Fatalf("LunarCore 日志应进入「对话」，实际 %d 条", len(got))
 	}
 
-	for _, module := range []string{"Life", "BilibiliViewer", "自由创作", "文件编辑", "Runtime"} {
+	for _, module := range []string{"Life", "自由创作", "文件编辑", "Runtime"} {
 		routeLogRecord("INFO", module, "", module+" 输出")
 	}
-	if got := GetLogs(SourceLife); len(got) != 5 {
+	if got := GetLogs(SourceLife); len(got) != 4 {
 		t.Fatalf("生活系统相关模块日志应全部进入「生活」，实际 %d 条", len(got))
 	}
 
@@ -72,7 +72,7 @@ func TestRouteLogRecordCategories(t *testing.T) {
 	if got := GetLogs(SourceWarn); len(got) != 1 {
 		t.Fatalf("错误日志必须同时进入「警告」，实际 %d 条", len(got))
 	}
-	if got := GetLogs(SourceLife); len(got) != 6 {
+	if got := GetLogs(SourceLife); len(got) != 5 {
 		t.Fatalf("出错的生活日志仍应留在「生活」，实际 %d 条", len(got))
 	}
 }

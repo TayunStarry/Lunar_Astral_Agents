@@ -17,8 +17,6 @@ const (
 	lunarModule = "LunarCore"
 	// lifeModule 月华-生活系统
 	lifeModule = "Life"
-	// viewingModule 哔哩观影（归属生活系统）
-	viewingModule = "BilibiliViewer"
 	// creatorModule 月华-生活-自由创作（归属生活系统）
 	creatorModule = "自由创作"
 	// fileEditorModule 文件编辑智能体（归属生活系统）
@@ -145,8 +143,8 @@ func routeLogRecord(level, module, sub, msg string) {
 	// 对话：月华-对话系统（人格层 / 心愿链路 / 记忆 / 资源）
 	case lunarModule:
 		PushLog(line, SourceDialogue)
-	// 生活：生活系统 / 哔哩观影 / 创作 / 文件编辑 / 私有 js 运行时
-	case lifeModule, viewingModule, creatorModule, fileEditorModule, runtimeModule:
+	// 生活：生活系统 / 创作 / 文件编辑 / 私有 js 运行时
+	case lifeModule, creatorModule, fileEditorModule, runtimeModule:
 		PushLog(line, SourceLife)
 	// 绘图：绘图编排模块日志
 	case drawModule:

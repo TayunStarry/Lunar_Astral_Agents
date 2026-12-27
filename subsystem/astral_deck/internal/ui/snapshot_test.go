@@ -121,7 +121,7 @@ func TestEveryOverlayRenders(t *testing.T) {
 			{"trace-detail", func() { app.page = PageExecution; app.openTraceDetail() }, "思考内容"},
 			{"run-detail", func() { app.page = PageExecution; app.selectExecutionRun("1282"); app.openRunDetail() }, "步骤清单"},
 			{"step-detail", func() { app.page = PageExecution; app.selectExecutionRun("1282"); app.openStepDetail() }, "步骤 "},
-			{"model-detail", func() { app.page = PageInference; app.openModelDetail() }, "KV 与容量"},
+			{"model-detail", func() { app.page = PageInference; app.openModelDetail() }, "运行状态"},
 			{"full-log", func() { app.page = PageLogs; app.openFullLog() }, "结构化"},
 			{"actions", func() { app.page = PageExecution; app.selectExecutionRun("1282"); app.openActionsForContext() }, "查看运行与步骤详情"},
 			{"export-form", func() { app.page = PageLogs; app.openExportForContext() }, "导出日志"},

@@ -2,7 +2,7 @@ package app
 
 // astral_tasks.go 把进程内创作任务进度表投影到 Astral Deck 契约。
 //
-// 进度来源包括：绘画（图像扩散）、音乐（整曲生成）、演绎（分镜任务）与资源库创作。
+// 进度来源包括：绘画（图像扩散）、音乐（整曲生成）与资源库创作。
 // 这里只做分类与可读化，不改写进度数值。
 
 import (
@@ -25,27 +25,13 @@ func (b *HostDeckBackend) buildTasks() []embedded.TaskProgress {
 		switch {
 		case strings.HasPrefix(e.Key, "image:"):
 			kind = "paint"
-			if !strings.HasPrefix(label, "绘画") {
-				label = "绘画 · " + label
-			}
 			if stage == "" {
 				stage = "准备扩散"
 			}
 		case strings.HasPrefix(e.Key, "music:"):
 			kind = "music"
-			if !strings.HasPrefix(label, "音乐") {
-				label = "音乐创作 · " + label
-			}
 			if stage == "" {
 				stage = "准备演奏"
-			}
-		case strings.HasPrefix(e.Key, "storyboard:"):
-			kind = "storyboard"
-			if !strings.HasPrefix(label, "演绎") {
-				label = "演绎 · " + label
-			}
-			if stage == "" {
-				stage = "分镜编排"
 			}
 		case strings.HasPrefix(e.Key, "creation:"):
 			kind = "creation"

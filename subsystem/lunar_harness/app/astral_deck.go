@@ -29,9 +29,10 @@ import (
 	desktopaccess "LunarSubsystem/LunarHarness/agents/desktop/access"
 	desktoporch "LunarSubsystem/LunarHarness/agents/desktop/orchestrator"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/proxy"
-	"LunarSubsystem/LunarHarness/engine/logbuf"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
@@ -66,6 +67,7 @@ func AstralOptionsFromConfig() AstralDeckOptions {
 
 // RunAstralDeck 启动全屏 Astral Deck 并阻塞直至用户退出。
 func RunAstralDeck(opts AstralDeckOptions) error {
+	opts = normalizeAstralDeckOptions(opts)
 	be, err := NewHostDeckBackend(opts)
 	if err != nil {
 		return err
@@ -77,6 +79,20 @@ func RunAstralDeck(opts AstralDeckOptions) error {
 		NoColor: opts.NoColor, ASCII: opts.ASCII, NoMouse: opts.NoMouse,
 		ReducedMotion: opts.ReducedMotion, ExportDir: opts.ExportDir,
 	})
+}
+
+// normalizeAstralDeckOptions 补全默认目录：所有运行日志与导出统一扁平落在
+// local_data/logs 根目录（不再另建 astral-deck 子目录）。
+func normalizeAstralDeckOptions(opts AstralDeckOptions) AstralDeckOptions {
+	dataDir := hostLocalDataDir()
+	logsDir := filepath.Join(dataDir, "logs")
+	if opts.LogDir == "" {
+		opts.LogDir = logsDir
+	}
+	if opts.ExportDir == "" {
+		opts.ExportDir = logsDir
+	}
+	return opts
 }
 
 // HostDeckBackend 是 deck/v1 的宿主内嵌后端。
@@ -97,11 +113,12 @@ type HostDeckBackend struct {
 	lastRaw    []logbuf.LogLine
 	logVersion uint64
 
-	mu          sync.Mutex
-	revision    uint64
-	changes     []embedded.Change
-	throughput  []float64
-	modelStates map[string]string
+	mu               sync.Mutex
+	revision         uint64
+	changes          []embedded.Change
+	throughput       []float64
+	lastThroughputAt time.Time
+	modelStates      map[string]string
 
 	proxyErr   string
 	proxyOwned bool
@@ -112,13 +129,7 @@ type HostDeckBackend struct {
 
 // NewHostDeckBackend 创建并启动宿主后端（包含日志同步协程）。
 func NewHostDeckBackend(opts AstralDeckOptions) (*HostDeckBackend, error) {
-	dataDir := hostLocalDataDir()
-	if opts.ExportDir == "" {
-		opts.ExportDir = filepath.Join(dataDir, "exports")
-	}
-	if opts.LogDir == "" {
-		opts.LogDir = filepath.Join(dataDir, "logs", "astral-deck")
-	}
+	opts = normalizeAstralDeckOptions(opts)
 	b := &HostDeckBackend{
 		start:       time.Now(),
 		exportDir:   opts.ExportDir,
@@ -154,7 +165,6 @@ func NewHostDeckBackend(opts AstralDeckOptions) (*HostDeckBackend, error) {
 			"runtime": runtime.Enabled(), "basic_port": config.BasicPort,
 			"log_dir": opts.LogDir,
 		}, false, "")
-	b.recordChange("config", "astral-deck", "Astral Deck 已接入宿主实时观测面", "ok")
 
 	if config.AutoHTTPSProxy {
 		backendPort, proxyPort, ip := b.defaultProxyConfig()
@@ -201,6 +211,10 @@ func telemetryLineKey(l logbuf.LogLine) string {
 func (b *HostDeckBackend) syncTelemetryLogs() {
 	b.syncMu.Lock()
 	defer b.syncMu.Unlock()
+	b.syncTelemetryLogsLocked()
+}
+
+func (b *HostDeckBackend) syncTelemetryLogsLocked() {
 	lines, version := logbuf.GetLogsWithVersion(logbuf.SourceRaw)
 	if version == b.logVersion && len(lines) == len(b.lastRaw) {
 		return
@@ -276,10 +290,17 @@ func (b *HostDeckBackend) appendTelemetryLine(line logbuf.LogLine) {
 	if ts.IsZero() {
 		ts = time.Now()
 	}
+	attribution := logbuf.AttributeAt(ts)
+	if attribution.AgentID == "" && attribution.RunID == "" {
+		// 行时间略早于轮次开始（模型调用前的前置日志）时按当前时刻再归属一次。
+		attribution = logbuf.AttributeAt(time.Now())
+	}
 	ev := embedded.LogEvent{
 		Schema: "log/v1", Timestamp: ts, Level: level, Kind: kind, Code: code,
 		Component: component, Message: text, Attrs: attrs,
 		Important: important, ImportantReason: reason,
+		RunID: attribution.RunID, StepID: attribution.StepID,
+		AgentID: attribution.AgentID, ModelID: attribution.ModelID,
 	}
 	if strings.Contains(text, "\n") {
 		ev.Payload = text
@@ -322,6 +343,7 @@ func (b *HostDeckBackend) Snapshot(ctx context.Context) (embedded.Snapshot, erro
 		Capabilities: embedded.Capabilities{
 			Observe: true, Operate: !b.readOnly, Admin: !b.readOnly,
 		},
+		PureServerMode: runmode.PureServerMode(),
 	}
 	note := "Lunar Harness 内嵌实时观测面（日志/运行/模型/KV/配置）"
 	persist := b.store.Persistence()
@@ -419,14 +441,14 @@ func (b *HostDeckBackend) buildMetrics(ps logbuf.Snapshot, now time.Time) embedd
 	}
 	stats := ps.Stats
 	if aiStatus.Stats.Calls > 0 || aiStatus.Stats.UnmeteredCalls > 0 {
-		// 纯 AI 服务模式的计量由 aiServerMeterState 独立维护，不进入主控制台计量文件。
+		// 完整模式与纯服务器模式共用统一模型调用计量，直接反映当前进程的实时调用统计。
 		stats = aiStatus.Stats
 	}
 	if stats.GenerationNanos > 0 && stats.CompletionTokens > 0 {
 		m.TokensPerSec = float64(stats.CompletionTokens) * 1e9 / float64(stats.GenerationNanos)
 	}
-	if stats.PromptNanos > 0 && stats.PrefillTokens > 0 {
-		m.TTFTMs = float64(stats.PromptNanos) / float64(stats.PrefillTokens) / 1e6
+	if stats.LastFirstToken > 0 {
+		m.TTFTMs = float64(stats.LastFirstToken) / 1e6
 	}
 	if stats.LastDuration > 0 {
 		m.P95Ms = float64(stats.LastDuration.Milliseconds())
@@ -449,13 +471,16 @@ func (b *HostDeckBackend) buildMetrics(ps logbuf.Snapshot, now time.Time) embedd
 		m.ErrorRate = float64(errs) / float64(total)
 	}
 	b.mu.Lock()
-	b.throughput = append(b.throughput, m.TokensPerSec)
-	if len(b.throughput) > 60 {
-		b.throughput = append([]float64(nil), b.throughput[len(b.throughput)-60:]...)
+	// 60 个采样点覆盖 15 分钟：每 15 秒记录一次，避免轮询频率把窗口压缩成几十秒。
+	if b.lastThroughputAt.IsZero() || now.Sub(b.lastThroughputAt) >= 15*time.Second {
+		b.throughput = append(b.throughput, m.TokensPerSec)
+		if len(b.throughput) > 60 {
+			b.throughput = append([]float64(nil), b.throughput[len(b.throughput)-60:]...)
+		}
+		b.lastThroughputAt = now
 	}
 	m.Throughput = append([]float64(nil), b.throughput...)
 	b.mu.Unlock()
-	_ = now
 	return m
 }
 
@@ -489,14 +514,8 @@ func hostGPUMemory() (used, total int, device string) {
 		device = d.Name
 		if d.MemoryTotalMiB > 0 {
 			total = d.MemoryTotalMiB
-			free := d.MemoryFreeMiB
-			if free < 0 {
-				free = 0
-			}
-			used = total - free
-			if used < 0 {
-				used = 0
-			}
+			free := max(d.MemoryFreeMiB, 0)
+			used = max(total-free, 0)
 		}
 	}
 	return used, total, device
@@ -518,6 +537,7 @@ func (b *HostDeckBackend) buildModels(now time.Time) []embedded.ModelSlot {
 		slotByModel[s.Model] = runtimeSlotInfo{slot: s.Slot, loaded: s.Loaded, vramMiB: s.VRAMMiB, lastUsed: lastUsed}
 	}
 	models := runtime.Models()
+	stats := logbuf.GetModelCallStats()
 	ids := make([]string, 0, len(models))
 	for id := range models {
 		ids = append(ids, id)
@@ -545,10 +565,25 @@ func (b *HostDeckBackend) buildModels(now time.Time) []embedded.ModelSlot {
 		ms := embedded.ModelSlot{
 			Slot: slot, Model: id, Kind: m.Kind, State: state,
 			VRAMMiB:    info.vramMiB,
-			ContextMax: m.Ctx, File: filepath.Base(m.Model),
-			LastUsed: info.lastUsed, Note: "真实运行时模型",
-			CPUOnly: slot == "cpu_tool" || slot == "cpu_align",
-			Quant:   "", Sampling: "",
+			ContextMax: m.Ctx, File: m.Model,
+			LastUsed: info.lastUsed,
+			CPUOnly:  slot == "cpu_tool" || slot == "cpu_align",
+			Quant:    "", Sampling: "",
+		}
+		if used, ok := logbuf.ModelContextUsage(id); ok {
+			ms.ContextUsed = int(used)
+		}
+		if mu, ok := stats.ModelUsage[id]; ok && mu.GenerationNanos > 0 {
+			ms.TokensPerSec = mu.SpeedTokensPerSec()
+			if mu.LastFirstToken > 0 {
+				ms.TTFTMs = float64(mu.LastFirstToken) / 1e6
+			}
+		} else if id == runtime.DefaultChatModel && stats.GenerationNanos > 0 {
+			// 旧计量文件没有模型分项时，主对话模型沿用总吞吐，升级后首次启动也可见。
+			ms.TokensPerSec = stats.SpeedTokensPerSec()
+			if stats.LastFirstToken > 0 {
+				ms.TTFTMs = float64(stats.LastFirstToken) / 1e6
+			}
 		}
 		out = append(out, ms)
 		covered[id] = true
@@ -569,7 +604,6 @@ func (b *HostDeckBackend) buildModels(now time.Time) []embedded.ModelSlot {
 		}
 		out = append(out, embedded.ModelSlot{
 			Slot: s.Slot, Model: s.Model, State: "loaded", VRAMMiB: s.VRAMMiB, LastUsed: lastUsed,
-			Note: "运行时槽位在位模型",
 		})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -1064,8 +1098,10 @@ func flattenHostConfig(out *[]embedded.ConfigEntry, name, prefix string, m map[s
 			}
 		}
 		effect := "next"
-		if strings.Contains(p, "basic_port") || strings.Contains(p, "allow_lan") || strings.Contains(p, "proxy_port") {
+		if configPathNeedsRestart(p) {
 			effect = "restart"
+		} else if p == "system.pure_server_mode" {
+			effect = "hot"
 		}
 		*out = append(*out, embedded.ConfigEntry{
 			Path: fullPath, Group: name, Description: comments[p],
@@ -1073,6 +1109,16 @@ func flattenHostConfig(out *[]embedded.ConfigEntry, name, prefix string, m map[s
 			Secret: secret,
 		})
 	}
+}
+
+// configPathNeedsRestart 判断配置项是否必须重启宿主后才会生效。
+// live 配置页与写回计划共用同一判定，避免两处漂移。
+func configPathNeedsRestart(p string) bool {
+	return strings.Contains(p, "basic_port") ||
+		strings.Contains(p, "allow_lan") ||
+		strings.Contains(p, "proxy_port") ||
+		p == "system.developer" ||
+		p == "system.auto_https_proxy"
 }
 
 func hostSecretKey(p string) bool {
@@ -1086,16 +1132,16 @@ func hostSecretKey(p string) bool {
 }
 
 func hostValueKind(v any) string {
-	switch v.(type) {
+	switch v := v.(type) {
 	case bool:
 		return "bool"
 	case json.Number:
-		if strings.ContainsAny(v.(json.Number).String(), ".eE") {
+		if strings.ContainsAny(v.String(), ".eE") {
 			return "float"
 		}
 		return "int"
 	case float64:
-		if float64(int64(v.(float64))) == v.(float64) {
+		if float64(int64(v)) == v {
 			return "int"
 		}
 		return "float"
@@ -1261,19 +1307,19 @@ func (b *HostDeckBackend) planConfig(drafts map[string]any) hostConfigPlan {
 		doc := plan.docs[name]
 		if doc == nil {
 			rawFile := filepath.Join(config.ConfigDir(), name+".yaml")
-			raw, err := os.ReadFile(rawFile)
-			if err != nil {
-				plan.errors = append(plan.errors, fmt.Sprintf("读取 %s 失败：%v", name, err))
+			raw, err0 := os.ReadFile(rawFile)
+			if err0 != nil {
+				plan.errors = append(plan.errors, fmt.Sprintf("读取 %s 失败：%v", name, err0))
 				continue
 			}
-			jsonDoc, err := config.YAMLToJSON(raw)
-			if err != nil {
-				plan.errors = append(plan.errors, fmt.Sprintf("解析 %s 失败：%v", name, err))
+			jsonDoc, err0 := config.YAMLToJSON(raw)
+			if err0 != nil {
+				plan.errors = append(plan.errors, fmt.Sprintf("解析 %s 失败：%v", name, err0))
 				continue
 			}
-			orig, err := decodeHostJSON(jsonDoc)
-			if err != nil {
-				plan.errors = append(plan.errors, fmt.Sprintf("解析 %s 失败：%v", name, err))
+			orig, err0 := decodeHostJSON(jsonDoc)
+			if err0 != nil {
+				plan.errors = append(plan.errors, fmt.Sprintf("解析 %s 失败：%v", name, err0))
 				continue
 			}
 			doc = &hostConfigDoc{
@@ -1292,9 +1338,11 @@ func (b *HostDeckBackend) planConfig(drafts map[string]any) hostConfigPlan {
 		doc.newDoc = newVal
 		doc.changed = true
 		effect := "next"
-		if strings.Contains(rest, "basic_port") || strings.Contains(rest, "allow_lan") || strings.Contains(rest, "proxy_port") {
+		if configPathNeedsRestart(rest) {
 			effect = "restart"
 			plan.needsRestart = true
+		} else if rest == "system.pure_server_mode" {
+			effect = "hot"
 		}
 		plan.changes = append(plan.changes, embedded.ConfigChange{
 			Path: key, OldValue: oldVal, NewValue: drafts[key],
@@ -1320,10 +1368,6 @@ func (b *HostDeckBackend) planConfig(drafts map[string]any) hostConfigPlan {
 		case "layout":
 			if _, ok := doc.newDoc.([]any); !ok {
 				plan.errors = append(plan.errors, "layout 必须是数组")
-			}
-		case "labels":
-			if _, ok := doc.newDoc.(map[string]any); !ok {
-				plan.errors = append(plan.errors, "labels 必须是对象")
 			}
 		}
 	}
@@ -1422,6 +1466,11 @@ func (b *HostDeckBackend) ApplyConfig(ctx context.Context, drafts map[string]any
 		res.Message, map[string]any{"changes": len(plan.changes), "restart": plan.needsRestart}, false, "")
 	for _, ch := range plan.changes {
 		b.recordChange("config", ch.Path, fmt.Sprintf("%s: %s → %s", ch.Path, shorHostText(ch.OldText), shorHostText(ch.NewText)), "ok")
+		if ch.Path == "general.system.pure_server_mode" {
+			if enabled, ok := ch.NewValue.(bool); ok {
+				applyRuntimePureServerMode(enabled)
+			}
+		}
 	}
 	_ = applied
 	return res, nil
@@ -1545,6 +1594,15 @@ func (b *HostDeckBackend) Action(ctx context.Context, req embedded.ActionRequest
 		}
 		b.auditAction("KV_RELEASED", "已释放全部 KV 缓存凭据", nil)
 		return embedded.ActionResult{OK: true, Message: "已释放全部 KV 快照"}, nil
+	case "logs.clear":
+		b.syncMu.Lock()
+		b.syncTelemetryLogsLocked()
+		removed, err := b.store.Clear()
+		b.syncMu.Unlock()
+		if err != nil {
+			return embedded.ActionResult{OK: false, Message: "清空历史日志失败：" + err.Error()}, nil
+		}
+		return embedded.ActionResult{OK: true, Message: "已清空历史日志（" + strconv.Itoa(removed) + " 条）"}, nil
 	case "run.cancel":
 		roles := logbuf.InterruptModelInference()
 		if len(roles) == 0 {
@@ -1591,6 +1649,36 @@ func (b *HostDeckBackend) Action(ctx context.Context, req embedded.ActionRequest
 		b.appendHostEvent(embedded.LevelWarn, "audit", "DESKTOP_STOP_REQUESTED", "deck/security",
 			"已请求中断桌面操作", nil, false, "")
 		return embedded.ActionResult{OK: true, Message: "已请求中断桌面操作"}, nil
+	case "window.open":
+		id := strings.TrimSpace(req.TargetID)
+		if id == "" {
+			id = actionParamString(req.Params, "id")
+		}
+		if id == "" {
+			id = WindowChat
+		}
+		if err := openFrontendSurface(id); err != nil {
+			return embedded.ActionResult{OK: false, Message: "打开前端窗口失败：" + err.Error()}, nil
+		}
+		label := frontendWindowLabel(id)
+		b.auditAction("WINDOW_OPENED", "已打开或置前前端窗口："+label, map[string]any{"window": id})
+		return embedded.ActionResult{OK: true, Message: "已打开前端窗口：" + label + "（已打开时自动置前）"}, nil
+	case "server.mode.toggle":
+		enabled := !runmode.PureServerMode()
+		if req.Params != nil {
+			if raw, ok := req.Params["enabled"]; ok {
+				if value, ok := raw.(bool); ok {
+					enabled = value
+				}
+			}
+		}
+		message := ApplyPureServerMode(enabled)
+		code := "PURE_SERVER_MODE_OFF"
+		if enabled {
+			code = "PURE_SERVER_MODE_ON"
+		}
+		b.auditAction(code, message, map[string]any{"enabled": enabled})
+		return embedded.ActionResult{OK: true, Message: message}, nil
 	default:
 		return embedded.ActionResult{}, fmt.Errorf("不支持的操作：%s", req.Action)
 	}

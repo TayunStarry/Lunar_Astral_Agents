@@ -80,11 +80,7 @@ func submitLibraryCreation(req server.LibraryCreationRequest) (server.LibraryCre
 		UpdatedAt: now.Format(time.RFC3339),
 	}
 	creationTasks.put(task)
-	label := "故事创作 · " + task.TaskID
-	if domain == creationDomainEdit {
-		label = "文件创作 · " + task.TaskID
-	}
-	taskprogress.Begin("creation:"+task.TaskID, label)
+	taskprogress.Begin("creation:"+task.TaskID, task.TaskID)
 	taskprogress.SetPercent("creation:"+task.TaskID, task.Stage, task.Progress)
 	go runLibraryCreation(task.TaskID, domain, instruction, handles)
 	return task, nil
@@ -181,7 +177,7 @@ func runLibraryCreation(taskID, domain, instruction string, handles []string) {
 // defaultCreationInstruction 随机创作模式下交给文件编辑智能体的默认要求。
 func defaultCreationInstruction() string {
 	return "请随机选择一个短小的创作方向（HTML 小游戏、JavaScript 代码、HTML 小程序或歌词），" +
-		"在 documents 下新建一个专属目录并完成作品；需要插画时只负责文字与目录，插画交由演绎系统处理。"
+		"在 documents 下新建一个专属目录并完成作品；需要插画时只需写明画面需求，不要直接绘图。"
 }
 
 // broadcastCreationTask 把任务快照推送给资源库前端。

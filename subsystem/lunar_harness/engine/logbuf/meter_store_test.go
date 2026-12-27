@@ -46,9 +46,9 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	useTempLocalDir(t)
 	resetMeter(t)
 
-	RecordModelCall("agent_a", 1200, 300, 800, 1500*time.Millisecond, 2*time.Second, false)
+	RecordModelCall("default_reasoning", "agent_a", 1200, 300, 800, 1500*time.Millisecond, 2*time.Second, 400*time.Millisecond, false)
 	// 未回传用量的调用只记次数：估算值不进任何累计，界面只呈现实测数据。
-	RecordModelCall("agent_a", 900, 150, 0, 0, time.Second, true)
+	RecordModelCall("default_reasoning", "agent_a", 900, 150, 0, 0, time.Second, 0, true)
 	if err := SaveModelStats(); err != nil {
 		t.Fatalf("保存计量失败: %v", err)
 	}
@@ -81,6 +81,9 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	if got.PrefillTokens != 400 {
 		t.Fatalf("预填充 token 累计不正确: %d", got.PrefillTokens)
 	}
+	if got.LastFirstToken != 400*time.Millisecond {
+		t.Fatalf("首字延迟未持久化: %v", got.LastFirstToken)
+	}
 	// 输入速度只算实际解码的 token：1200 输入里 800 命中缓存。
 	if speed := got.InputSpeedTokensPerSec(); speed != 400/1.5 {
 		t.Fatalf("输入速度不正确: %.3f", speed)
@@ -101,6 +104,13 @@ func TestModelStatsPersistAcrossRestart(t *testing.T) {
 	}
 	if rate := agent.CacheHitRate(); rate != 800.0/1200.0 {
 		t.Fatalf("agent_a 命中率不正确: %.3f", rate)
+	}
+	model, ok := got.ModelUsage["default_reasoning"]
+	if !ok || model.Calls != 1 || model.CompletionTokens != 300 || model.GenerationNanos != int64(2*time.Second) {
+		t.Fatalf("模型分项吞吐不正确: %+v", got.ModelUsage)
+	}
+	if speed := model.SpeedTokensPerSec(); speed != 150 {
+		t.Fatalf("模型分项速度不正确: %.3f", speed)
 	}
 }
 

@@ -146,13 +146,21 @@ func (a *App) drawOverlay(c Canvas) {
 		}
 		a.drawWrappedLines(box, lines, true, &a.overlay.Scroll, top)
 	case OverlayDetail, OverlayConfigDiff:
-		box := a.dialogBox(c, 92, c.h-2, a.overlay.Title)
-		wrap := true
 		if a.overlay.Kind == OverlayConfigDiff {
+			box := a.dialogBox(c, 92, c.h-2, a.overlay.Title)
 			a.drawConfigDiff(box)
 			return
 		}
-		a.drawWrappedLines(box, a.overlay.Lines, wrap, &a.overlay.Scroll, 0)
+		// 详情浮层按内容高度自适应，避免内容集中在上方留下大块空白。
+		w := minInt(c.w-4, 92)
+		if w < 24 {
+			w = c.w
+		}
+		innerW := maxInt(w-2, 1)
+		laid := a.layoutLines(a.overlay.Lines, innerW, true)
+		wantH := len(laid) + 2
+		box := a.dialogBox(c, 92, wantH, a.overlay.Title)
+		a.drawWrappedLines(box, a.overlay.Lines, true, &a.overlay.Scroll, 0)
 	case OverlayFullLog:
 		a.drawFullLog(c)
 	case OverlayActions:
@@ -180,7 +188,9 @@ func (a *App) helpLines() []detailLine {
 		item("Enter / Space", "打开详情；日志页 Enter 展开重复组，Space 打开全文"),
 		item("Esc", "关闭浮层；在日志页返回来源页面并保留筛选范围"),
 		item("/   :   ?", "筛选当前页 / 命令面板 / 帮助（帮助浮层内按 / 搜索条目，Enter 保留筛选，Esc 清除或关闭）"),
-		item("p   f   r", "全局暂停或恢复实时数据 / 恢复跟随最新 / 立即刷新"),
+		item("p   f   r   w", "全局暂停或恢复实时数据 / 恢复跟随最新 / 立即刷新 / 重新打开前端群聊窗口（已打开时置前）"),
+		item("m", "切换纯服务器模式（总览运行模式条可点击；开启后暂停人格 Tick、前端/桌宠与人格消息交互，仅保留模型、任务与资源库）"),
+		item(":前端 [目标]", "重新唤起被关闭的前端窗口；目标可省略（前端群聊）或填 记忆库 / 数据库 / 琉璃 / 悬浮窗"),
 		item("l   e   a", "从当前对象跳转日志 / 打开导出单 / 打开当前对象操作菜单"),
 		item("q / Ctrl+C", "退出（有草稿或运行中的导出任务时会要求确认）"),
 
@@ -203,7 +213,7 @@ func (a *App) helpLines() []detailLine {
 		item("5 配置", "分组、参数生效值/来源/生效方式、说明与草稿差异；写操作需预览确认"),
 		item("6 网络", "HTTPS 共享代理启停、后端/代理端口、绑定 IP、接入地址与二维码、活动连接"),
 		item("7 安全", "桌面操作密钥、解锁/锁定、桌面任务实时状态与中断入口；密钥仅本机可见"),
-		item("8 创作", "绘画、音乐、演绎分镜与故事/文件创作的实时阶段、百分比、耗时与失败原因；总览顶部同时显示进行中的创作进度摘要"),
+		item("8 创作", "绘画、音乐与故事/文件创作的实时阶段、百分比、耗时与失败原因；总览顶部同时显示进行中的创作进度摘要"),
 
 		muted(""),
 		section("执行页"),
@@ -217,6 +227,7 @@ func (a *App) helpLines() []detailLine {
 		item("i", "只看重点（重要性与级别解耦；重复事件只折叠预览，计数/导出不变）"),
 		item("n / N", "跳到下一条 / 上一条重点或错误日志"),
 		item("f   t   v", "回到最新并恢复跟随 / 切换绝对与相对时间 / 全文换行"),
+		item("c", "一键清空历史日志（需确认；删除全部已落盘分段并清空当前列表）；自动清理按保留天数与大小上限在启动及运行期定期执行"),
 		item("Backspace", "清除日志范围（run/step/agent/model/component 与搜索词）"),
 		item("重复组", "连续相同的日志在速览折叠为 [重复×N]；Enter 就地展开/折叠；Space 查看全文"),
 		item("全文双模式", "[ / ] 切换结构化与原始 JSON；结构化视图包含字段、关联、耗时、结果、完整 payload 与同 Run ±30 秒关联事件；v 切换换行"),
@@ -558,7 +569,7 @@ func (a *App) drawFullLog(c Canvas) {
 		wrapTextLabel = "换行 关（v 切换）"
 	}
 	box.RightAlign(0, 0, box.w, a.th.MutedStyle(), wrapTextLabel)
-	lines := a.fullLogLines(*ev, box.w)
+	lines := a.fullLogLines(*ev)
 	top := 2
 	if box.h < 3 {
 		top = 1
@@ -566,14 +577,14 @@ func (a *App) drawFullLog(c Canvas) {
 	a.drawWrappedLines(box, lines, a.fullWrap, &a.overlay.Scroll, top)
 }
 
-func (a *App) fullLogLines(ev contract.LogEvent, width int) []detailLine {
+func (a *App) fullLogLines(ev contract.LogEvent) []detailLine {
 	if a.overlay.Tab == 1 {
 		data, err := json.MarshalIndent(ev, "", "  ")
 		if err != nil {
 			return []detailLine{{Text: "无法序列化原始 JSON: " + err.Error(), Tone: "error"}}
 		}
 		var out []detailLine
-		for _, ln := range strings.Split(string(data), "\n") {
+		for ln := range strings.SplitSeq(string(data), "\n") {
 			out = append(out, detailLine{Text: ln, Tone: "base"})
 		}
 		return out
@@ -659,7 +670,7 @@ func (a *App) fullLogLines(ev contract.LogEvent, width int) []detailLine {
 
 // ---- detail content builders ----
 
-func runDetailLines(r contract.Run, now time.Time) []detailLine {
+func runDetailLines(r contract.Run) []detailLine {
 	var lines []detailLine
 	lines = append(lines, detailLine{Text: fmt.Sprintf("Run #%s · %s", r.ID, r.Title), Tone: "focus"})
 	lines = append(lines, detailLine{Text: fmt.Sprintf("状态 %s · Agent %s · 类型 %s · 触发 %s", statusLabel(r.Status), fallback(r.Agent, "—"), fallback(r.Kind, "—"), fallback(r.Trigger, "—")), Tone: "base"})
@@ -707,7 +718,7 @@ func statusGlyphPlain(status string) string {
 	}
 }
 
-func stepDetailLines(r contract.Run, st contract.Step, now time.Time) []detailLine {
+func stepDetailLines(r contract.Run, st contract.Step) []detailLine {
 	tone := statusTone(st.Status)
 	var lines []detailLine
 	lines = append(lines, detailLine{Text: fmt.Sprintf("步骤 %d · %s", st.Index, st.Name), Tone: "focus"})
@@ -737,31 +748,99 @@ func stepDetailLines(r contract.Run, st contract.Step, now time.Time) []detailLi
 	return lines
 }
 
-func modelDetailLines(m contract.ModelSlot, kv contract.KVSummary, now time.Time) []detailLine {
-	tone := statusTone(m.State)
+func splitModelPath(p string) (dir, base string) {
+	i := strings.LastIndexAny(p, `/\`)
+	if i < 0 {
+		return "", p
+	}
+	return p[:i], p[i+1:]
+}
+
+func modelDetailLines(m contract.ModelSlot, now time.Time) []detailLine {
+	// 两列键值排版：只展示该模型自身的数据，未知值显示 — 而不是 0。
+	field := func(label, value, tone string) detailLine {
+		const labelW = 10
+		pad := labelW - runewidth.StringWidth(label)
+		if pad < 1 {
+			pad = 1
+		}
+		return detailLine{Text: "  " + label + strings.Repeat(" ", pad) + value, Tone: tone}
+	}
+	section := func(title string) detailLine { return detailLine{Text: title, Tone: "focus"} }
+
 	var lines []detailLine
-	lines = append(lines, detailLine{Text: fmt.Sprintf("%s · %s", m.Slot, m.Model), Tone: "focus"})
-	lines = append(lines, detailLine{Text: fmt.Sprintf("状态 %s · 类型 %s · 量化 %s · VRAM %d MiB", statusLabel(m.State), fallback(m.Kind, "—"), fallback(m.Quant, "—"), m.VRAMMiB), Tone: tone})
+	lines = append(lines, section("运行状态"))
+	state := statusLabel(fallback(m.State, "idle"))
+	lines = append(lines, field("状态", state, statusTone(m.State)))
+	lines = append(lines, field("槽位", fallback(m.Slot, "—"), "base"))
+	if m.Kind != "" {
+		lines = append(lines, field("类型", m.Kind, "base"))
+	}
+	lastUsed := "未记录"
+	if !m.LastUsed.IsZero() {
+		lastUsed = fmt.Sprintf("%s（%s）", m.LastUsed.Local().Format("2006-01-02 15:04:05"), fmtAgo(now, m.LastUsed))
+	}
+	lines = append(lines, field("最近使用", lastUsed, "muted"))
+
+	lines = append(lines, detailLine{Text: "", Tone: ""})
+	lines = append(lines, section("性能与上下文"))
 	ctxPart := "—"
 	if m.ContextMax > 0 {
 		ctxPart = fmt.Sprintf("%s / %s (%s)", shortTokens(m.ContextUsed), shortTokens(m.ContextMax), percentStr(float64(m.ContextUsed)/float64(m.ContextMax)))
+	} else if m.ContextUsed > 0 {
+		ctxPart = fmt.Sprintf("%s / —", shortTokens(m.ContextUsed))
 	}
-	lines = append(lines, detailLine{Text: fmt.Sprintf("上下文 %s · 吞吐 %.1f tok/s · 首字 %.0fms", ctxPart, m.TokensPerSec, m.TTFTMs), Tone: "base"})
-	lines = append(lines, detailLine{Text: fmt.Sprintf("最近使用 %s (%s) · CPU only %v", fmtTime(m.LastUsed), fmtAgo(now, m.LastUsed), m.CPUOnly), Tone: "muted"})
-	if m.File != "" {
-		lines = append(lines, detailLine{Text: "模型文件：" + m.File, Tone: "muted"})
+	lines = append(lines, field("上下文", ctxPart, "base"))
+	tps := "—"
+	if m.TokensPerSec > 0 {
+		tps = fmt.Sprintf("%.1f tok/s", m.TokensPerSec)
 	}
-	if m.Sampling != "" {
-		lines = append(lines, detailLine{Text: "采样参数：" + m.Sampling, Tone: "muted"})
+	lines = append(lines, field("吞吐", tps, "base"))
+	ttft := "—"
+	if m.TTFTMs > 0 {
+		if m.TTFTMs >= 1000 {
+			ttft = fmt.Sprintf("%.2fs", m.TTFTMs/1000)
+		} else {
+			ttft = fmt.Sprintf("%.0fms", m.TTFTMs)
+		}
 	}
-	if m.Note != "" {
-		lines = append(lines, detailLine{Text: "备注：" + m.Note, Tone: "warn"})
+	lines = append(lines, field("首字延迟", ttft, "base"))
+	vram := "—"
+	switch {
+	case m.CPUOnly:
+		vram = "CPU（不占显存）"
+	case m.State == "loaded" || m.VRAMMiB > 0:
+		vram = fmt.Sprintf("%d MiB", m.VRAMMiB)
+	case m.State == "idle":
+		vram = "未占用"
 	}
+	lines = append(lines, field("显存", vram, "base"))
+
+	var info []detailLine
+	if file := strings.TrimSpace(m.File); file != "" {
+		dir, base := splitModelPath(file)
+		info = append(info, field("文件", base, "muted"))
+		if dir != "" {
+			info = append(info, field("路径", dir, "muted"))
+		}
+	}
+	if q := strings.TrimSpace(m.Quant); q != "" {
+		info = append(info, field("量化", q, "base"))
+	}
+	if s := strings.TrimSpace(m.Sampling); s != "" {
+		info = append(info, field("采样参数", s, "base"))
+	}
+	if n := strings.TrimSpace(m.Note); n != "" {
+		info = append(info, field("备注", n, "muted"))
+	}
+	if len(info) > 0 {
+		lines = append(lines, detailLine{Text: "", Tone: ""})
+		lines = append(lines, section("模型信息"))
+		lines = append(lines, info...)
+	}
+
 	lines = append(lines, detailLine{Text: "", Tone: ""})
-	lines = append(lines, detailLine{Text: "KV 与容量", Tone: "focus"})
-	lines = append(lines, detailLine{Text: fmt.Sprintf("  RAM %s / %s · SSD %s / %s · 条目 %d · 命中 %s", mibStr(kv.RAMUsedMiB), mibStr(kv.RAMTotalMiB), mibStr(kv.SSDUsedMiB), mibStr(kv.SSDTotalMiB), kv.Entries, percentStr(kv.HitRate)), Tone: "base"})
-	lines = append(lines, detailLine{Text: "", Tone: ""})
-	lines = append(lines, detailLine{Text: "a 打开操作菜单（装载/卸载/释放 KV，均需确认）· l 查看该模型日志 · e 导出日志 · Esc 关闭", Tone: "muted"})
+	lines = append(lines, detailLine{Text: "a 操作（装载 / 卸载 / 释放 KV）· l 模型日志 · e 导出 · Esc 关闭", Tone: "muted"})
 	return lines
 }
 
@@ -799,7 +878,7 @@ func agentDetailLines(ag contract.AgentState, now time.Time) []detailLine {
 	return lines
 }
 
-func configDiffLines(preview contract.ConfigPreview, drafts map[string]any, entries []contract.ConfigEntry) []detailLine {
+func configDiffLines(preview contract.ConfigPreview, entries []contract.ConfigEntry) []detailLine {
 	var lines []detailLine
 	if !preview.Valid {
 		lines = append(lines, detailLine{Text: "校验未通过，无法应用", Tone: "error"})

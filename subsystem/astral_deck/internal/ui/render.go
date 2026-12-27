@@ -158,7 +158,7 @@ func (a *App) breadcrumb() string {
 		if task, ok := a.selectedTask(); ok {
 			return fmt.Sprintf("创作 / %s / %s", taskKindLabel(task.Kind), taskStatusLabel(task.Status))
 		}
-		return "创作 / 绘画 · 音乐 · 演绎 · 故事"
+		return "创作 / 绘画 · 音乐 · 故事"
 	default:
 		return pageNames[clampInt(a.page, 0, PageCount-1)]
 	}
@@ -290,13 +290,13 @@ func (a *App) footerHints() []footerHint {
 	}
 	switch a.page {
 	case PageOverview:
-		return []footerHint{{"Enter", "查看事项", "enter"}, {"l", "日志", "open.logs"}, {"e", "导出", "open.export"}, {"/", "筛选", "prompt.filter"}, {":", "命令", "prompt.command"}, {"?", "帮助", "open.help"}}
+		return []footerHint{{"Enter", "查看事项", "enter"}, {"w", "前端", "window.open"}, {"l", "日志", "open.logs"}, {"e", "导出", "open.export"}, {"/", "筛选", "prompt.filter"}, {":", "命令", "prompt.command"}, {"?", "帮助", "open.help"}}
 	case PageExecution:
 		return []footerHint{{"Enter", "全文", "enter"}, {"Tab", "切栏", "focus.cycle"}, {"j/k", "切换轮次", "noop"}, {"l", "日志", "open.logs"}, {"a", "操作", "open.actions"}, {"e", "导出", "open.export"}, {"/", "筛选", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageInference:
 		return []footerHint{{"Enter", "详情", "enter"}, {"a", "操作", "open.actions"}, {"l", "日志", "open.logs"}, {"e", "导出", "open.export"}, {"/", "筛选", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageLogs:
-		return []footerHint{{"Space", "全文", "logs.full"}, {"Enter", "展开", "enter"}, {"i", "重点", "logs.important"}, {"f", "跟随", "logs.follow"}, {"e", "导出", "open.export"}, {"/", "搜索", "prompt.filter"}, {"?", "帮助", "open.help"}}
+		return []footerHint{{"Space", "全文", "logs.full"}, {"Enter", "展开", "enter"}, {"i", "重点", "logs.important"}, {"f", "跟随", "logs.follow"}, {"c", "清空", "logs.clear"}, {"e", "导出", "open.export"}, {"/", "搜索", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageConfig:
 		return []footerHint{{"Enter", "编辑", "enter"}, {"a", "操作", "open.actions"}, {"l", "审计", "open.logs"}, {"u", "撤销", "config.undo"}, {"/", "筛选", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageNetwork:

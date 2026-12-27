@@ -100,6 +100,57 @@ func (a *App) drawKPIs(c Canvas, y int, items []kpiItem, cols int) int {
 	return minInt(rows*2, maxInt(0, c.h-y))
 }
 
+// drawPureServerModeStrip 在总览页 KPI 下方显示运行模式与可视化开关，返回占用高度。
+// 整条区域可点击切换；完整模式 / 纯服务器模式用高亮段与开关圆点区分。
+func (a *App) drawPureServerModeStrip(c Canvas) int {
+	if c.h < 2 || c.w < 28 {
+		return 0
+	}
+	fillRect(c, 0, 0, c.w, 2, a.th.RaisedStyle())
+	pure := a.snap.PureServerMode
+	c.TextClip(1, 0, 10, a.th.MutedStyle(), "运行模式")
+	dotOn := a.th.Glyph("●", "*")
+	dotOff := a.th.Glyph("○", "o")
+	fullLabel := "完整模式"
+	pureLabel := "纯服务器模式"
+	fullSeg, pureSeg := dotOff+" "+fullLabel, dotOff+" "+pureLabel
+	activeStyle := a.th.Tone("live")
+	activeSeg := dotOn + " " + fullLabel
+	if pure {
+		activeStyle = a.th.Tone("warn")
+		activeSeg = dotOn + " " + pureLabel
+		pureSeg = activeSeg
+	} else {
+		fullSeg = activeSeg
+	}
+	if c.w >= 62 {
+		x := 11
+		fullStyle, pureStyle := a.th.MutedStyle(), a.th.MutedStyle()
+		if pure {
+			pureStyle = activeStyle
+		} else {
+			fullStyle = activeStyle
+		}
+		c.Text(x, 0, fullStyle, fullSeg)
+		x += runewidth.StringWidth(fullSeg) + 3
+		if x < c.w-2 {
+			c.TextClip(x, 0, c.w-x-1, pureStyle, pureSeg)
+		}
+	} else {
+		c.TextClip(11, 0, c.w-12, activeStyle, activeSeg)
+	}
+	if c.w >= 82 {
+		c.TextClip(c.w-17, 0, 16, a.th.MutedStyle(), "m / 点击切换")
+	}
+	desc := "完整模式：人格思维 Tick、前端与桌宠正常运行 · 按 m 或点击切换到纯服务器模式"
+	if pure {
+		desc = "纯服务器模式：已暂停人格 Tick / 前端与桌宠 / 人格消息交互，仅保留模型、任务与资源库"
+	}
+	c.TextClip(1, 1, c.w-2, a.th.MutedStyle(), desc)
+	c.AddHit(0, 0, c.w, 2, "server.mode.toggle", "")
+	return 2
+}
+
 func (a *App) drawOverview(c Canvas) {
 	c.Fill(a.th.Base())
 	m := a.snap.Metrics
@@ -132,11 +183,16 @@ func (a *App) drawOverview(c Canvas) {
 	if c.w < 118 {
 		cols = 3
 	}
+	if c.w < 72 {
+		cols = 2
+	}
+	if c.w < 36 {
+		cols = 1
+	}
 	used := a.drawKPIs(c, 0, kpis, cols)
 	rem := c.h - used
-	if active := a.activeCreativeTasks(); len(active) > 0 && rem >= 10 && c.w >= 56 {
-		rows := minInt(2, len(active))
-		if h := a.drawCreativeStrip(c.Sub(0, used, c.w, rows+1), active, rows); h > 0 {
+	if rem >= 11 && c.w >= 40 {
+		if h := a.drawPureServerModeStrip(c.Sub(0, used, c.w, 2)); h > 0 {
 			used += h
 			rem -= h
 		}
@@ -248,21 +304,44 @@ func (a *App) drawActivity(area Canvas) {
 			runs = append(runs, r)
 		}
 	}
+	tasks := a.activeCreativeTasks()
 	box := area.Box(0, 0, area.w, area.h, "当前活动", "")
 	if box.h <= 0 || box.w <= 0 {
 		return
 	}
-	if len(runs) == 0 {
-		box.TextClip(0, 0, box.w, a.th.MutedStyle(), "暂无活动运行，按 2 查看最近运行")
+	if len(runs) == 0 && len(tasks) == 0 {
+		box.TextClip(0, 0, box.w, a.th.MutedStyle(), "暂无进行中的创作或活动运行")
+		if box.h > 1 {
+			box.TextClip(0, 1, box.w, a.th.MutedStyle(), "按 8 查看创作任务 · 按 2 查看最近运行")
+		}
 		return
 	}
+
+	// 当前活动区域按「创作进度 → 运行任务」两层组织：
+	// 创作进度是当前活动的一部分，不再作为独立横条插在 KPI 与主内容区之间。
+	y := 0
+	if len(tasks) > 0 {
+		maxTaskRows := minInt(2, maxInt(0, box.h-1))
+		if len(runs) > 0 && box.h >= 5 {
+			// 优先给运行任务保留子标题与至少一条两行式活动记录。
+			maxTaskRows = clampInt(box.h-1-3, 1, 2)
+		}
+		y += a.drawCreativeProgressInBox(box, y, tasks, maxTaskRows)
+		if len(runs) == 0 && y < box.h {
+			box.TextClip(0, y, box.w, a.th.MutedStyle(), "暂无活动运行 · 按 2 查看最近运行")
+			return
+		}
+		if len(runs) > 0 && y+3 <= box.h {
+			box.TextClip(0, y, box.w, a.th.MutedStyle(), fmt.Sprintf("运行任务 · %d 项", len(runs)))
+			y++
+		}
+	}
+
 	for idx, r := range runs {
-		row := idx * 2
+		row := y + idx*2
 		if row+1 >= box.h {
 			break
 		}
-		fillRect(box, 0, row, box.w, 1, a.th.Base())
-		fillRect(box, 0, row+1, box.w, 1, a.th.Base())
 		glyph := a.th.StatusGlyph(r.Status)
 		box.Text(0, row, a.th.Tone(statusTone(r.Status)), glyph)
 		line := fmt.Sprintf("#%s %s · %s  %d/%d  %s", r.ID, r.Agent, r.Title, r.CurrentStep, len(r.Steps), manualDuration(r.DurationMs))
@@ -298,38 +377,95 @@ func (a *App) drawActivity(area Canvas) {
 	}
 }
 
+// overviewPrimaryModel 从模型列表中选择总览「资源与容量」应展示的主模型。
+// 优先已装载的 GPU 推理模型，其次主推理模型（default_reasoning / llm / vlm），
+// 不把 CPU 辅助模型（例如 cpu_align 的歌词对齐）当作资源摘要主角。
+func overviewPrimaryModel(models []contract.ModelSlot) *contract.ModelSlot {
+	var best *contract.ModelSlot
+	bestScore := 0
+	for i := range models {
+		m := &models[i]
+		slot := strings.ToLower(m.Slot)
+		kind := strings.ToLower(m.Kind)
+		if m.CPUOnly || strings.HasPrefix(slot, "cpu") {
+			continue
+		}
+		score := 0
+		if strings.HasPrefix(slot, "gpu") || m.VRAMMiB > 0 {
+			score += 40
+		}
+		switch kind {
+		case "llm", "vlm", "chat":
+			score += 30
+		}
+		if strings.Contains(strings.ToLower(m.Model), "default_reasoning") {
+			score += 50
+		}
+		switch m.State {
+		case "loaded":
+			score += 100
+		case "loading", "unloading":
+			score += 10
+		}
+		if m.ContextMax > 0 {
+			score += 5
+		}
+		if score > bestScore {
+			best = m
+			bestScore = score
+		}
+	}
+	return best
+}
+
 func (a *App) drawInferenceSummary(area Canvas) {
-	box := area.Box(0, 0, area.w, area.h, "资源与容量", "")
+	primary := overviewPrimaryModel(a.snap.Models)
+	title := "资源与容量"
+	if primary == nil {
+		title += " · 未发现推理模型"
+	} else {
+		state := "未装载"
+		switch primary.State {
+		case "loaded":
+			state = "在位"
+		case "loading", "unloading":
+			state = "加载中"
+		}
+		title += " · 推理模型" + state
+	}
+	box := area.Box(0, 0, area.w, area.h, title, "")
 	if box.h <= 0 || box.w <= 0 {
 		return
 	}
-	var primary *contract.ModelSlot
-	for i := range a.snap.Models {
-		m := &a.snap.Models[i]
-		if m.Slot == "primary" || primary == nil {
-			primary = m
-		}
-		if m.Slot == "primary" {
-			break
+	kv := a.snap.KV
+	parts := make([]string, 0, 2)
+	if primary != nil && primary.ContextMax > 0 {
+		maxText := shortTokens(primary.ContextMax)
+		if primary.ContextUsed > 0 {
+			parts = append(parts, fmt.Sprintf("上下文 %s / %s (%s)", shortTokens(primary.ContextUsed), maxText,
+				percentStr(float64(primary.ContextUsed)/float64(primary.ContextMax))))
+		} else {
+			parts = append(parts, fmt.Sprintf("上下文 — / %s", maxText))
 		}
 	}
-	modelText := "未装载模型"
-	if primary != nil {
-		modelText = fmt.Sprintf("%s %s · 上下文 %s / %s · KV 快照 %d · RAM %s / %s", primary.Slot, primary.Model, shortTokens(primary.ContextUsed), shortTokens(primary.ContextMax), a.snap.KV.Entries, mibStr(a.snap.KV.RAMUsedMiB), mibStr(a.snap.KV.RAMTotalMiB))
-	}
-	box.TextClip(0, 0, box.w, a.th.Base(), modelText)
+	parts = append(parts, fmt.Sprintf("KV 快照 %d 份 · RAM %s / %s · SSD %s / %s",
+		kv.Entries+kv.DiskEntries, mibStr(kv.RAMUsedMiB), mibStr(kv.RAMTotalMiB), mibStr(kv.SSDUsedMiB), mibStr(kv.SSDTotalMiB)))
+	box.TextClip(0, 0, box.w, a.th.Base(), strings.Join(parts, " · "))
 	if box.h < 2 {
 		return
 	}
 	prefix := "15m 吞吐 "
 	pw := box.Text(0, 1, a.th.MutedStyle(), prefix)
+	firstToken := "—"
+	if a.snap.Metrics.TTFTMs > 0 {
+		firstToken = fmt.Sprintf("%.2fs", a.snap.Metrics.TTFTMs/1000)
+	}
+	suffix := fmt.Sprintf("%.0f tok/s · 首字 %s · GPU %.1f/%.0fG", a.snap.Metrics.TokensPerSec, firstToken, float64(a.snap.Metrics.GPUUsedMiB)/1024, float64(a.snap.Metrics.GPUTotalMiB)/1024)
 	sparkW := minInt(18, box.w-pw-34)
 	if sparkW > 4 {
 		a.drawSparkline(box, pw, 1, sparkW, a.snap.Metrics.Throughput, 0)
-		suffix := fmt.Sprintf(" %.0f tok/s · 首字 %.2fs · GPU %.1f/%.0fG", a.snap.Metrics.TokensPerSec, a.snap.Metrics.TTFTMs/1000, float64(a.snap.Metrics.GPUUsedMiB)/1024, float64(a.snap.Metrics.GPUTotalMiB)/1024)
-		box.TextClip(pw+sparkW+1, 1, box.w-pw-sparkW-1, a.th.Base(), suffix)
+		box.TextClip(pw+sparkW+1, 1, box.w-pw-sparkW-1, a.th.Base(), " "+suffix)
 	} else {
-		suffix := fmt.Sprintf("%.0f tok/s · 首字 %.2fs · GPU %.1f/%.0fG", a.snap.Metrics.TokensPerSec, a.snap.Metrics.TTFTMs/1000, float64(a.snap.Metrics.GPUUsedMiB)/1024, float64(a.snap.Metrics.GPUTotalMiB)/1024)
 		box.TextClip(pw, 1, box.w-pw, a.th.Base(), suffix)
 	}
 }
@@ -358,10 +494,16 @@ func shortTokens(n int) string {
 func (a *App) drawInference(c Canvas) {
 	c.Fill(a.th.Base())
 	m := a.snap.Metrics
+	firstToken := "—"
+	firstTokenTone := "muted"
+	if m.TTFTMs > 0 {
+		firstToken = fmt.Sprintf("%.0fms", m.TTFTMs)
+		firstTokenTone = p95Tone(m.TTFTMs * 2.5)
+	}
 	items := []kpiItem{
 		{"GPU", fmt.Sprintf("%.1f/%.0fG", float64(m.GPUUsedMiB)/1024, float64(m.GPUTotalMiB)/1024), ratioTone(a.gpuRatio(), .85)},
 		{"tok/s", fmt.Sprintf("%.1f", m.TokensPerSec), "live"},
-		{"首字", fmt.Sprintf("%.0fms", m.TTFTMs), p95Tone(m.TTFTMs * 2.5)},
+		{"首字", firstToken, firstTokenTone},
 		{"CPU", fmt.Sprintf("%.0f%%", m.CPUPercent), "base"},
 		{"KV命中", percentStr(m.KVHitRate), ratioInvTone(m.KVHitRate, .6)},
 		{"RAM", fmt.Sprintf("%.1f/%.1fG", float64(m.RAMUsedMiB)/1024, float64(m.RAMTotalMiB)/1024), "base"},
@@ -380,7 +522,7 @@ func (a *App) drawInference(c Canvas) {
 		leftW := int(float64(c.w) * 0.56)
 		a.drawModelTable(c.Sub(0, y, leftW, h))
 		right := c.Sub(leftW+1, y, c.w-leftW-1, h)
-		kvH := 9
+		kvH := 6
 		if h < 16 {
 			kvH = maxInt(5, h/2)
 		}
@@ -397,7 +539,10 @@ func (a *App) drawInference(c Canvas) {
 		a.drawModelTable(c.Sub(0, y, c.w, modelH))
 		rest := h - modelH
 		if rest > 0 {
-			kvH := minInt(6, rest)
+			kvH := minInt(6, maxInt(5, rest-3))
+			if kvH > rest {
+				kvH = rest
+			}
 			a.drawKVBox(c.Sub(0, y+modelH, c.w, kvH))
 			if rest-kvH >= 3 {
 				a.drawChangesBox(c.Sub(0, y+modelH+kvH, c.w, rest-kvH))
@@ -424,10 +569,31 @@ func (a *App) drawModelTable(area Canvas) {
 	if slotW > 22 {
 		slotW = 22
 	}
-	showSlot := box.w >= slotW+28
-	showCtx := box.w >= 70 && (!showSlot || box.w >= slotW+50)
-	showTput := box.w >= 92 && (!showSlot || box.w >= slotW+64)
-	xTput, xCtx, xVram, xStatus := 0, 0, 0, 0
+	maxNameW := 12
+	for _, m := range models {
+		w := runewidth.StringWidth(m.Model)
+		if w > maxNameW {
+			maxNameW = w
+		}
+	}
+	if maxNameW > 18 {
+		maxNameW = 18
+	}
+	// 列宽预算：状态点后依次是 槽位（可让位）、模型名、VRAM、上下文、吞吐。
+	// 默认终端宽度下必须让上下文与吞吐都可见；槽位放不下时优先让位给模型名与指标。
+	metricsNeed := 1 + 8 + 1 + 11 + 1 + 8 // 间隙 + VRAM + 间隙 + 上下文 + 间隙 + 吞吐
+	showSlot := box.w >= (2+slotW+2)+metricsNeed+maxNameW
+	modelX := 2
+	if showSlot {
+		modelX = 2 + slotW + 2
+	}
+	remain := box.w - modelX - 9 // 扣掉模型名末间隙与 VRAM
+	showCtx := remain >= maxNameW+1+11
+	if showCtx {
+		remain -= 1 + 11
+	}
+	showTput := remain >= maxNameW+1+8
+	xTput, xCtx, xVram := 0, 0, 0
 	right := box.w
 	if showTput {
 		xTput = right - 8
@@ -439,13 +605,7 @@ func (a *App) drawModelTable(area Canvas) {
 	}
 	xVram = right - 8
 	right = xVram - 1
-	xStatus = right - 8
-	right = xStatus - 1
-	modelX := 2
-	if showSlot {
-		modelX = 2 + slotW + 2
-	}
-	modelW := xStatus - modelX - 1
+	modelW := right - modelX - 1
 	headerStyle := a.th.MutedStyle()
 	box.Text(0, 0, headerStyle, a.th.Glyph(" ", " "))
 	if showSlot {
@@ -454,7 +614,6 @@ func (a *App) drawModelTable(area Canvas) {
 	if modelW > 2 {
 		box.TextClip(modelX, 0, modelW, headerStyle, "模型")
 	}
-	box.TextClip(xStatus, 0, 8, headerStyle, "状态")
 	box.TextClip(xVram, 0, 8, headerStyle, "VRAM")
 	if showCtx {
 		box.TextClip(xCtx, 0, 11, headerStyle, "上下文")
@@ -484,28 +643,31 @@ func (a *App) drawModelTable(area Canvas) {
 		if showSlot {
 			box.TextClip(2, y, slotW, muted, m.Slot)
 		}
-		name := m.Model
-		if m.CPUOnly {
-			name += " [CPU]"
-		}
 		if modelW > 2 {
 			style := base
 			if !selected {
 				style = a.th.FocusStyle()
 			}
-			box.TextClip(modelX, y, modelW, style, name)
+			box.TextClip(modelX, y, modelW, style, m.Model)
 		}
-		box.TextClip(xStatus, y, 8, a.th.Tone(statusTone(m.State)), statusLabel(m.State))
 		box.RightAlign(xVram, y, 8, base, fmt.Sprintf("%dM", m.VRAMMiB))
 		if showCtx {
 			ctx := "—"
 			if m.ContextMax > 0 {
-				ctx = shortTokens(m.ContextUsed) + "/" + shortTokens(m.ContextMax)
+				if m.ContextUsed > 0 {
+					ctx = shortTokens(m.ContextUsed) + "/" + shortTokens(m.ContextMax)
+				} else {
+					ctx = "—/" + shortTokens(m.ContextMax)
+				}
 			}
 			box.TextClip(xCtx, y, 11, base, ctx)
 		}
 		if showTput {
-			box.RightAlign(xTput, y, 8, base, fmt.Sprintf("%.0f/s", m.TokensPerSec))
+			tput := "—"
+			if m.TokensPerSec > 0 {
+				tput = fmt.Sprintf("%.1f/s", m.TokensPerSec)
+			}
+			box.RightAlign(xTput, y, 8, base, tput)
 		}
 		box.AddHit(0, y, box.w, 1, "page.row.models", strconv.Itoa(i))
 	}
@@ -517,7 +679,7 @@ func (a *App) drawKVBox(area Canvas) {
 	if box.w <= 0 || box.h <= 0 {
 		return
 	}
-	drawBarLine := func(y int, label string, used, total int) {
+	drawBarLine := func(y int, label string, used, total, snapshots int) {
 		if y >= box.h {
 			return
 		}
@@ -526,7 +688,7 @@ func (a *App) drawKVBox(area Canvas) {
 			ratio = float64(used) / float64(total)
 		}
 		lw := box.Text(0, y, a.th.MutedStyle(), label)
-		suffix := fmt.Sprintf(" %s / %s · %s", mibStr(used), mibStr(total), percentStr(ratio))
+		suffix := fmt.Sprintf(" %s / %s · %d 份", mibStr(used), mibStr(total), snapshots)
 		sw := runewidth.StringWidth(suffix)
 		barW := clampInt(box.w-lw-sw-2, 4, 20)
 		if barW >= 4 {
@@ -536,64 +698,15 @@ func (a *App) drawKVBox(area Canvas) {
 			box.TextClip(lw, y, box.w-lw, a.th.Base(), suffix)
 		}
 	}
-	drawBarLine(0, "RAM ", kv.RAMUsedMiB, kv.RAMTotalMiB)
-	drawBarLine(1, "SSD ", kv.SSDUsedMiB, kv.SSDTotalMiB)
-	hitParts := []string{
-		fmt.Sprintf("命中 %s", percentStr(kv.HitRate)),
-		fmt.Sprintf("条目 %d", kv.Entries),
-	}
-	if kv.DiskEntries > 0 {
-		hitParts = append(hitParts, fmt.Sprintf("磁盘 %d", kv.DiskEntries))
-	}
-	hitParts = append(hitParts, fmt.Sprintf("读 %d/m", kv.ReadPerMin), fmt.Sprintf("写 %d/m", kv.WritePerMin))
+	drawBarLine(0, "RAM ", kv.RAMUsedMiB, kv.RAMTotalMiB, kv.Entries)
+	drawBarLine(1, "SSD ", kv.SSDUsedMiB, kv.SSDTotalMiB, kv.DiskEntries)
 	if box.h > 2 {
-		box.TextClip(0, 2, box.w, a.th.FocusStyle(), strings.Join(hitParts, " · "))
+		counterLine := fmt.Sprintf("命中 %d · 保存 %d · 恢复 %d · 跳过 %d · 驱逐 %d",
+			kv.LiveHits, kv.Saved, kv.Restored, kv.Skipped, kv.Evicted)
+		box.TextClip(0, 2, box.w, a.th.FocusStyle(), counterLine)
 	}
 	if box.h > 3 {
-		counterLine := fmt.Sprintf("驻留命中 %d · 保存 %d · 恢复 %d · 跳过 %d · 驱逐 %d",
-			kv.LiveHits, kv.Saved, kv.Restored, kv.Skipped, kv.Evicted)
-		box.TextClip(0, 3, box.w, a.th.MutedStyle(), counterLine)
-	}
-	if box.h > 4 {
-		var owners []string
-		for _, o := range kv.Owners {
-			owners = append(owners, fmt.Sprintf("%s %d", o.Name, o.Count))
-		}
-		if len(owners) == 0 && len(kv.Models) > 0 {
-			for _, m := range kv.Models {
-				if m.Present || m.RAMEntries > 0 || m.DiskEntries > 0 {
-					owners = append(owners, fmt.Sprintf("%s %d", m.Model, m.RAMEntries+m.DiskEntries))
-				}
-			}
-		}
-		ownerLine := "主体 " + fallback(strings.Join(owners, " · "), "—")
-		box.TextClip(0, 4, box.w, a.th.MutedStyle(), ownerLine)
-	}
-	// 剩余空间按模型展示内存 / 磁盘水位。
-	row := 5
-	for _, m := range kv.Models {
-		if row >= box.h {
-			break
-		}
-		if !m.Present && m.RAMEntries == 0 && m.DiskEntries == 0 {
-			continue
-		}
-		dot := a.th.StatusGlyph("loaded")
-		if !m.Present {
-			dot = a.th.StatusGlyph("idle")
-		}
-		box.Text(0, row, a.th.Tone(statusTone(map[bool]string{true: "loaded", false: "idle"}[m.Present])), dot)
-		name := m.Model
-		metric := fmt.Sprintf("RAM %d份/%s · SSD %d份/%s", m.RAMEntries, mibStr(m.RAMMiB), m.DiskEntries, mibStr(m.DiskMiB))
-		mw := runewidth.StringWidth(metric)
-		box.TextClip(2, row, maxInt(4, box.w-2-mw-1), a.th.Base(), name)
-		if box.w > mw+4 {
-			box.RightAlign(2, row, box.w-2, a.th.MutedStyle(), metric)
-		}
-		row++
-	}
-	if row < box.h && kv.PolicyNote != "" {
-		box.TextClip(0, box.h-1, box.w, a.th.MutedStyle(), kv.PolicyNote)
+		box.TextClip(0, 3, box.w, a.th.MutedStyle(), fmt.Sprintf("读取 %d/m · 写入 %d/m", kv.ReadPerMin, kv.WritePerMin))
 	}
 }
 
@@ -625,11 +738,12 @@ func (a *App) drawChangesBox(area Canvas) {
 			tone = "info"
 		}
 		glyph := a.th.Glyph("·", ".")
-		if tone == "error" {
+		switch tone {
+		case "error":
 			glyph = a.th.Glyph("×", "x")
-		} else if tone == "warn" {
+		case "warn":
 			glyph = a.th.Glyph("!", "!")
-		} else if tone == "ok" {
+		case "ok":
 			glyph = a.th.Glyph("✓", "+")
 		}
 		ts := timeValue(a.now(), ch.Time, a.showTimeAbs)
@@ -686,6 +800,19 @@ func (a *App) drawLogs(c Canvas) {
 	if c.h > 1 {
 		a.drawLogHistogram(c.Sub(0, 1, c.w, 1))
 	}
+	if c.h >= 9 {
+		left, right := a.logCleanupHint()
+		lw := c.Text(0, 2, a.th.MutedStyle(), left)
+		rw := runewidth.StringWidth(right)
+		if c.w-lw-2 >= rw {
+			rx := c.w - rw
+			c.Text(rx, 2, a.th.Tone("warn"), right)
+			c.AddHit(rx, 2, rw, 1, "footer", "logs.clear")
+		} else if lw+1 < c.w {
+			c.TextClip(lw+1, 2, c.w-lw-1, a.th.Tone("warn"), right)
+			c.AddHit(lw+1, 2, c.w-lw-1, 1, "footer", "logs.clear")
+		}
+	}
 	listTop := 3
 	if c.h < 9 {
 		listTop = 2
@@ -714,6 +841,35 @@ func (a *App) drawLogs(c Canvas) {
 		}
 		c.TextClip(pw, stripY, c.w-pw, a.th.Base(), text)
 	}
+}
+
+// logCleanupHint 返回日志页常驻的自动清理策略与一键清空入口文案。
+func (a *App) logCleanupHint() (string, string) {
+	st := a.snap.LogStorage
+	if st == nil || st.Persistence != "disk" {
+		return "自动清理：仅内存日志（未启用落盘）", "[c] 一键清空历史日志"
+	}
+	var parts []string
+	if st.RetentionDays > 0 {
+		parts = append(parts, fmt.Sprintf("保留 %d 天", st.RetentionDays))
+	} else {
+		parts = append(parts, "按天清理关闭")
+	}
+	if st.MaxBytes > 0 {
+		maxMiB := int((st.MaxBytes + 1<<20 - 1) >> 20)
+		parts = append(parts, "上限 "+mibStr(maxMiB))
+	} else {
+		parts = append(parts, "大小上限关闭")
+	}
+	parts = append(parts, fmt.Sprintf("当前 %d 段/%.1fKB", st.Segments, float64(st.Bytes)/1024))
+	if st.DroppedSegments > 0 || st.DroppedEvents > 0 {
+		parts = append(parts, fmt.Sprintf("已自动清理 %d 段/%d 条", st.DroppedSegments, st.DroppedEvents))
+	}
+	left := "自动清理：" + strings.Join(parts, " · ")
+	if st.LastError != "" {
+		left += " · 落盘异常"
+	}
+	return left, "[c] 一键清空历史日志"
 }
 
 func (a *App) logStorageLabel() string {
@@ -1019,9 +1175,10 @@ func (a *App) drawConfig(c Canvas) {
 				ebox.TextClip(srcX, y, srcW, ms, src)
 			}
 			effTone := "muted"
-			if e.Effect == "restart" {
+			switch e.Effect {
+			case "restart":
 				effTone = "warn"
-			} else if e.Effect == "next" {
+			case "next":
 				effTone = "info"
 			}
 			effStyle := a.th.Tone(effTone)

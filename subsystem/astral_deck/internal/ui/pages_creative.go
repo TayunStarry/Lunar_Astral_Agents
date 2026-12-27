@@ -1,7 +1,7 @@
 package ui
 
 // pages_creative.go 创作页的筛选、选择与详情数据逻辑。
-// 创作页把绘画、音乐、演绎分镜和资源库创作的实时进度集中展示，
+// 创作页把绘画、音乐和资源库创作的实时进度集中展示，
 // 与「执行」页的模型轮次互补：执行看模型在做什么，创作看作品推进到哪一步。
 
 import (
@@ -19,8 +19,6 @@ func taskKindLabel(kind string) string {
 		return "绘画"
 	case "music":
 		return "音乐"
-	case "storyboard":
-		return "演绎"
 	case "creation":
 		return "创作"
 	case "other":
@@ -36,8 +34,6 @@ func taskKindBadge(kind string) string {
 		return "绘"
 	case "music":
 		return "乐"
-	case "storyboard":
-		return "演"
 	case "creation":
 		return "创"
 	default:
@@ -97,6 +93,14 @@ func taskProgressTone(task contract.TaskProgress) string {
 	return "live"
 }
 
+// taskTitle 返回作品标题（不含类型前缀；类型由 taskKindLabel 单独展示）。
+func taskTitle(task contract.TaskProgress) string {
+	if title := strings.TrimSpace(task.Label); title != "" {
+		return title
+	}
+	return taskKindLabel(task.Kind)
+}
+
 // filteredTasks 返回创作页可见任务：进行中优先，其次失败，再是最近完成。
 func (a *App) filteredTasks() []contract.TaskProgress {
 	needle := strings.ToLower(strings.TrimSpace(a.filterFor(PageCreative)))
@@ -104,7 +108,7 @@ func (a *App) filteredTasks() []contract.TaskProgress {
 	for _, task := range a.snap.Tasks {
 		if needle != "" {
 			hay := strings.ToLower(strings.Join([]string{
-				task.Key, task.Kind, taskKindLabel(task.Kind), task.Label, task.Stage,
+				task.Key, task.Kind, taskKindLabel(task.Kind), taskTitle(task), task.Stage,
 				task.Status, taskStatusLabel(task.Status), task.Error,
 			}, " "))
 			if !strings.Contains(hay, needle) {
@@ -171,7 +175,7 @@ func taskDetailLines(task contract.TaskProgress, now time.Time) []detailLine {
 	var lines []detailLine
 	add := func(text, tone string) { lines = append(lines, detailLine{Text: text, Tone: tone}) }
 	add(taskStatusLabel(task.Status)+" · "+taskKindLabel(task.Kind)+" · "+fmt.Sprintf("%d%%", clampInt(task.Percent, 0, 100)), taskStatusTone(task.Status))
-	add(task.Label, "focus")
+	add(taskTitle(task), "focus")
 	add("", "")
 
 	add("当前阶段", "focus")

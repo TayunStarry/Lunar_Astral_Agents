@@ -96,27 +96,44 @@ func (u AgentUsage) DecodedTokens() int64 {
 	return u.PromptTokens - u.CachedPromptTokens
 }
 
+// ModelUsage 单个模型的实测生成吞吐（按调用时实际路由的模型名归集）。
+type ModelUsage struct {
+	Calls            int64         `json:"calls"`             // 有实测用量的调用次数
+	CompletionTokens int64         `json:"completion_tokens"` // 输出 token 累计
+	GenerationNanos  int64         `json:"generation_nanos"`  // 生成耗时累计（纳秒）
+	LastFirstToken   time.Duration `json:"last_first_token"`  // 最近一次首个增量延迟
+}
+
+// SpeedTokensPerSec 该模型的输出平均速度（tokens/s）。
+func (u ModelUsage) SpeedTokensPerSec() float64 {
+	if u.GenerationNanos <= 0 || u.CompletionTokens <= 0 {
+		return 0
+	}
+	return float64(u.CompletionTokens) / (float64(u.GenerationNanos) / float64(time.Second))
+}
+
 // ModelCallStats 模型调用累计计量。
 //
 // 所有累计值都只来自引擎回传的实测 usage 与耗时：没有 usage 的调用不计入
 // （只记 UnmeteredCalls），因此界面上的总量、速度、命中率都是可以逐项复核的实测值。
 type ModelCallStats struct {
-	Calls               int64                 `json:"calls"`                         // 有实测用量的调用次数
-	PromptTokens        int64                 `json:"prompt_tokens"`                 // 输入（上下文）token 累计
-	CompletionTokens    int64                 `json:"completion_tokens"`             // 输出 token 累计
-	CachedPromptTokens  int64                 `json:"cached_prompt_tokens"`          // 命中提示缓存的输入 token 累计
-	MaxPromptTokens     int64                 `json:"max_prompt_tokens"`             // 单次调用输入 token 峰值
-	MaxCompletionTokens int64                 `json:"max_completion_tokens"`         // 单次调用输出 token 峰值
-	PromptNanos         int64                 `json:"prompt_nanos"`                  // 预填充耗时累计（纳秒，仅含有耗时的调用）
-	PrefillTokens       int64                 `json:"prefill_tokens"`                // 预填充实际解码的输入 token 累计（与 PromptNanos 同一批调用）
-	GenerationNanos     int64                 `json:"generation_nanos"`              // 生成耗时累计（纳秒）
-	UnmeteredCalls      int64                 `json:"unmetered_calls"`               // 未回传用量的调用次数（不计入以上任何累计）
-	LastCallAt          time.Time             `json:"last_call_at"`                  // 最近一次调用时刻
-	LastDuration        time.Duration         `json:"last_duration"`                 // 最近一次生成耗时
-	LastCompletion      int64                 `json:"last_completion"`               // 最近一次输出 token
-	AgentCalls          map[string]int64      `json:"agent_calls,omitempty"`         // 按智能体标识累计的调用次数（含无用量调用）
-	AgentUsage          map[string]AgentUsage `json:"agent_usage,omitempty"`         // 按智能体标识拆分的实测 token 用量
-	HotRebalanceCalls   int64                 `json:"hot_rebalance_calls,omitempty"` // 上次重排热点白名单时的累计调用次数
+	Calls               int64                 `json:"calls"`                 // 有实测用量的调用次数
+	PromptTokens        int64                 `json:"prompt_tokens"`         // 输入（上下文）token 累计
+	CompletionTokens    int64                 `json:"completion_tokens"`     // 输出 token 累计
+	CachedPromptTokens  int64                 `json:"cached_prompt_tokens"`  // 命中提示缓存的输入 token 累计
+	MaxPromptTokens     int64                 `json:"max_prompt_tokens"`     // 单次调用输入 token 峰值
+	MaxCompletionTokens int64                 `json:"max_completion_tokens"` // 单次调用输出 token 峰值
+	PromptNanos         int64                 `json:"prompt_nanos"`          // 预填充耗时累计（纳秒，仅含有耗时的调用）
+	PrefillTokens       int64                 `json:"prefill_tokens"`        // 预填充实际解码的输入 token 累计（与 PromptNanos 同一批调用）
+	GenerationNanos     int64                 `json:"generation_nanos"`      // 生成耗时累计（纳秒）
+	UnmeteredCalls      int64                 `json:"unmetered_calls"`       // 未回传用量的调用次数（不计入以上任何累计）
+	LastCallAt          time.Time             `json:"last_call_at"`          // 最近一次调用时刻
+	LastDuration        time.Duration         `json:"last_duration"`         // 最近一次生成耗时
+	LastFirstToken      time.Duration         `json:"last_first_token"`      // 最近一次首个增量延迟（首字）
+	LastCompletion      int64                 `json:"last_completion"`       // 最近一次输出 token
+	AgentCalls          map[string]int64      `json:"agent_calls,omitempty"` // 按智能体标识累计的调用次数（含无用量调用）
+	AgentUsage          map[string]AgentUsage `json:"agent_usage,omitempty"` // 按智能体标识拆分的实测 token 用量
+	ModelUsage          map[string]ModelUsage `json:"model_usage,omitempty"` // 按实测模型名拆分的生成吞吐
 }
 
 // Total 消耗总量（prompt + completion）

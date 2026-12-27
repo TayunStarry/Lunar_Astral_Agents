@@ -79,10 +79,10 @@ type Run struct {
 	LastEvidence string    `json:"last_evidence,omitempty"`
 }
 
-// TaskProgress 是一类后台创作任务的实时进度：绘画、音乐、演绎分镜与资源库创作。
+// TaskProgress 是一类后台创作任务的实时进度：绘画、音乐与资源库创作。
 type TaskProgress struct {
 	Key       string    `json:"key"`
-	Kind      string    `json:"kind"` // paint, music, storyboard, creation, other
+	Kind      string    `json:"kind"` // paint, music, creation, other
 	Label     string    `json:"label"`
 	Stage     string    `json:"stage,omitempty"`
 	Percent   int       `json:"percent"`
@@ -282,24 +282,25 @@ type LogStorageStatus struct {
 }
 
 type Snapshot struct {
-	Schema       string            `json:"schema"`
-	Revision     uint64            `json:"revision"`
-	Seq          uint64            `json:"seq"`
-	GeneratedAt  time.Time         `json:"generated_at"`
-	Capabilities Capabilities      `json:"capabilities"`
-	Health       ServiceHealth     `json:"health"`
-	Metrics      Metrics           `json:"metrics"`
-	Runs         []Run             `json:"runs"`
-	Models       []ModelSlot       `json:"models"`
-	KV           KVSummary         `json:"kv"`
-	Changes      []Change          `json:"changes"`
-	Agents       []AgentState      `json:"agents"`
-	Config       []ConfigEntry     `json:"config"`
-	LogStorage   *LogStorageStatus `json:"log_storage,omitempty"`
-	Network      NetworkStatus     `json:"network"`
-	Turns        []TurnTrace       `json:"turns,omitempty"`
-	Trace        TraceSummary      `json:"trace,omitempty"`
-	Tasks        []TaskProgress    `json:"tasks,omitempty"`
+	Schema         string            `json:"schema"`
+	Revision       uint64            `json:"revision"`
+	Seq            uint64            `json:"seq"`
+	GeneratedAt    time.Time         `json:"generated_at"`
+	Capabilities   Capabilities      `json:"capabilities"`
+	PureServerMode bool              `json:"pure_server_mode,omitempty"`
+	Health         ServiceHealth     `json:"health"`
+	Metrics        Metrics           `json:"metrics"`
+	Runs           []Run             `json:"runs"`
+	Models         []ModelSlot       `json:"models"`
+	KV             KVSummary         `json:"kv"`
+	Changes        []Change          `json:"changes"`
+	Agents         []AgentState      `json:"agents"`
+	Config         []ConfigEntry     `json:"config"`
+	LogStorage     *LogStorageStatus `json:"log_storage,omitempty"`
+	Network        NetworkStatus     `json:"network"`
+	Turns          []TurnTrace       `json:"turns,omitempty"`
+	Trace          TraceSummary      `json:"trace,omitempty"`
+	Tasks          []TaskProgress    `json:"tasks,omitempty"`
 }
 
 // Log levels ordered from least to most severe.

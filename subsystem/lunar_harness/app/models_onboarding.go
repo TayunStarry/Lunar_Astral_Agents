@@ -16,13 +16,13 @@ import (
 // modelSkeletonDirs 模型目录骨架：与程序实际读取的路径保持一致。
 var modelSkeletonDirs = []string{
 	"bedrock",
+	"factor-generation",
 	"gif",
-	"image_generation",
+	"image-generation",
 	"live2d",
-	"minimax_music3",
-	"primary_reasoning",
-	"priori_routing_tool",
-	"speech_generation",
+	"music-generation",
+	"text-generation",
+	"voice-generation",
 	"webm",
 }
 

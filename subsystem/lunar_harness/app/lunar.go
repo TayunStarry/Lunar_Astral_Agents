@@ -14,6 +14,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	image "LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 )
 
 // assembleLunar 装配月华人格局的生产者部分：模型代理与 QQ 桥接。
@@ -38,7 +39,7 @@ func assembleLunar() error {
 	}
 
 	// ==== 扩散生成任务协处理器 ====
-	// Painter 与演绎链的出图请求都经 multimodal.TaskQueue 串行处理；
+	// Painter 与音乐 MV 分镜的出图请求都经 multimodal.TaskQueue 串行处理；
 	// 没有消费者时任务只会进入缓冲而永不执行，调用方一直等待且 TUI 收不到采样进度。
 	image.StartTaskProcessor()
 
@@ -49,7 +50,7 @@ func assembleLunar() error {
 }
 
 // startLunarPersona 启动月华的 Go 原生智能体（200ms Tick 驱动的人格回合）。
-// 该循环一经启动即可能消费愿望到期等任务，故必须排在全部服务层与琉璃消费层之后启动。
+// 该循环一经启动即可能消费生活事件等任务，故必须排在全部服务层与琉璃消费层之后启动。
 func startLunarPersona() error {
 	return persona.Start()
 }
@@ -61,9 +62,9 @@ func shutdownLunar() {
 	stopSelenode()
 }
 
-// lunarStaticRoot 月华消息终端的静态资源根（clients/lunar 子树）。
-func lunarStaticRoot() http.FileSystem {
-	return clients.LunarFS()
+// hostStaticRoot 月华主控端的静态资源根（clients/host 子树）。
+func hostStaticRoot() http.FileSystem {
+	return clients.HostFS()
 }
 
 // initNapcatBridge 初始化 QQ 桥接适配器并注册消息回调
@@ -89,6 +90,9 @@ func initNapcatBridge() {
 
 	// QQ 消息（OpenAI 格式）按到达顺序推送到智能体统一未读队列
 	DialogueBridging.SendMessageToAgent = func(messages []map[string]any) {
+		if runmode.PureServerMode() {
+			return
+		}
 		for _, msg := range messages {
 			persona.EnqueueMessage(persona.PostMessage{
 				Role:    "user",
@@ -100,6 +104,9 @@ func initNapcatBridge() {
 
 	// 音频多模态对象按到达顺序写入统一未读队列
 	DialogueBridging.SendAudioToAgent = func(objects []mediaobject.Object) {
+		if runmode.PureServerMode() {
+			return
+		}
 		for _, object := range objects {
 			persona.EnqueueAudioObject(object, "qq")
 		}

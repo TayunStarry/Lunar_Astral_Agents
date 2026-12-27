@@ -304,13 +304,13 @@ func TestConfigDraftDiffApplyAndValidation(t *testing.T) {
 	entries := app.filteredConfigEntries()
 	idx := -1
 	for i, e := range entries {
-		if e.Path == "system.chat_vram_guard" {
+		if e.Path == "system.developer" {
 			idx = i
 			break
 		}
 	}
 	if idx < 0 {
-		t.Fatalf("expected system.chat_vram_guard in first group")
+		t.Fatalf("expected system.developer in first group")
 	}
 	app.focuses[PageConfig] = 1
 	app.configSel = idx
@@ -330,7 +330,7 @@ func TestConfigDraftDiffApplyAndValidation(t *testing.T) {
 		t.Fatalf("unexpected preview: %+v", app.overlay.Preview)
 	}
 	text = renderText(app, sim, 100, 30)
-	if !strings.Contains(text, "system.chat_vram_guard") || !strings.Contains(text, "→") {
+	if !strings.Contains(text, "system.developer") || !strings.Contains(text, "→") {
 		t.Fatalf("diff overlay should show old -> new:\n%s", text)
 	}
 	pressKey(app, tcell.KeyEnter) // confirm apply
@@ -343,9 +343,9 @@ func TestConfigDraftDiffApplyAndValidation(t *testing.T) {
 	}
 	var found bool
 	for _, e := range snap.Config {
-		if e.Path == "system.chat_vram_guard" {
+		if e.Path == "system.developer" {
 			found = true
-			if e.Value != false || !e.Modified {
+			if e.Value != true || !e.Modified {
 				t.Fatalf("applied config not reflected: %+v", e)
 			}
 		}
@@ -363,16 +363,17 @@ func TestConfigDraftDiffApplyAndValidation(t *testing.T) {
 		t.Fatalf("u should discard drafts")
 	}
 	// Invalid integer input keeps the prompt open and does not create a draft.
-	for i, e := range app.filteredConfigEntries() {
-		if e.Path == "system.chat_vram_guard_mib" {
-			app.configSel = i
+	for gi, g := range app.configGroups() {
+		if g == "模型与槽位" {
+			app.focuses[PageConfig] = 1
+			app.configGroupSel = gi
+			app.configSel = 0
 			break
 		}
 	}
-	// refresh entries after config reload changed source/value
 	entries = app.filteredConfigEntries()
 	for i, e := range entries {
-		if e.Path == "system.chat_vram_guard_mib" {
+		if e.Path == "default_reasoning.idle_unload_seconds" {
 			app.configSel = i
 			break
 		}

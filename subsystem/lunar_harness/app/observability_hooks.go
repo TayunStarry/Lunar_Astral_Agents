@@ -16,23 +16,18 @@ import (
 	"LunarSubsystem/LunarHarness/agents/DocumentReader"
 	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
 	"LunarSubsystem/LunarHarness/agents/Musician"
-	"LunarSubsystem/LunarHarness/agents/MutualForum"
 	"LunarSubsystem/LunarHarness/agents/Painter"
 	"LunarSubsystem/LunarHarness/agents/Screenshoter"
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/SearchPlanner"
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
-	"LunarSubsystem/LunarHarness/agents/StoryboardPlanner"
-	"LunarSubsystem/LunarHarness/agents/StoryboardResearch"
 	"LunarSubsystem/LunarHarness/agents/Vision"
-	"LunarSubsystem/LunarHarness/agents/WishManager"
 	desktopaccess "LunarSubsystem/LunarHarness/agents/desktop/access"
 	desktopexecute "LunarSubsystem/LunarHarness/agents/desktop/execute"
 	desktoporch "LunarSubsystem/LunarHarness/agents/desktop/orchestrator"
 	desktopperceive "LunarSubsystem/LunarHarness/agents/desktop/perceive"
 	desktopplan "LunarSubsystem/LunarHarness/agents/desktop/plan"
 	filecatalog "LunarSubsystem/LunarHarness/agents/file/catalog"
-	viewercatalog "LunarSubsystem/LunarHarness/agents/viewer/catalog"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
@@ -47,12 +42,14 @@ import (
 //   - 模型推理中断入口供 Astral Deck「取消运行」写操作调用；
 //   - 对话者与桌面操纵的互斥中断由装配层注入；琉璃桌面工具仍要求用户在本地解锁。
 func WireObservabilityHooks() {
+	// 完整装配的宿主同样维护运行时服务状态投影（控制台指标与显存读数）。
+	startAIServerStatus()
 	logbuf.SetModelInterruptHook(agentbase.InterruptAll)
 
-	// 模型调用计量：Go 侧调用一并计入运行实况，并按频次维护保留 KV 快照的热点智能体名单。
-	meter := func(agent string, prompt, completion, cached int64, promptGen, generation time.Duration, estimated bool) {
-		logbuf.RecordModelCall(agent, prompt, completion, cached, promptGen, generation, estimated)
-		refreshHotAgents()
+	// 模型调用计量：Go 侧调用一并计入运行实况。
+	// 只有人格智能体保留跨轮 KV 快照，子智能体按一次性请求处理，不再自动维护热点名单。
+	meter := func(model, agent string, prompt, completion, cached int64, promptGen, generation, firstToken time.Duration, estimated bool) {
+		logbuf.RecordModelCall(model, agent, prompt, completion, cached, promptGen, generation, firstToken, estimated)
 	}
 	streamObserver := func(role string) { logbuf.StreamBegin(role) }
 	streamModel := func(role, model string) { logbuf.StreamModel(role, model) }
@@ -75,6 +72,9 @@ func WireObservabilityHooks() {
 			logbuf.StreamToolResultFor(role, name, state.Label()+" "+name+"："+summary)
 		},
 		Meter: meter,
+		Context: func(model string, tokens int64) {
+			logbuf.RecordModelContext(model, tokens)
+		},
 		KV: func(agent string, stats agentbase.KVCacheStats) {
 			logbuf.RecordKVCache(agent, toTelemetryKV(stats))
 		},
@@ -102,19 +102,14 @@ func buildToolCatalog() []agentinfo.Agent {
 	out = append(out, ArchiveReader.ToolCatalog()...)
 	out = append(out, WebCrawler.ToolCatalog()...)
 	out = append(out, filecatalog.ToolCatalogs()...)
-	out = append(out, WishManager.ToolCatalog()...)
 	out = append(out, DialogueBridging.ToolCatalog()...)
 	out = append(out, Search.ToolCatalog()...)
 	out = append(out, SearchPlanner.ToolCatalog()...)
 	out = append(out, SearchSummarizer.ToolCatalog()...)
-	out = append(out, viewercatalog.ToolCatalogs()...)
 	out = append(out, desktopperceive.ToolCatalog()...)
 	out = append(out, desktopplan.ToolCatalog()...)
 	out = append(out, desktopexecute.ToolCatalog()...)
-	out = append(out, MutualForum.ToolCatalog()...)
 	out = append(out, MemoryOrganizer.ToolCatalog()...)
 	out = append(out, Crystal.ToolCatalog()...)
-	out = append(out, StoryboardResearch.ToolCatalog()...)
-	out = append(out, StoryboardPlanner.ToolCatalog()...)
 	return out
 }

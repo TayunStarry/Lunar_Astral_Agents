@@ -27,6 +27,69 @@ func newTestHostBackend(t *testing.T, readOnly bool) *HostDeckBackend {
 	return be
 }
 
+func TestNormalizeAstralDeckOptionsDefaultsExportToLogs(t *testing.T) {
+	opts := normalizeAstralDeckOptions(AstralDeckOptions{})
+	if filepath.Base(opts.ExportDir) != "logs" || !strings.HasSuffix(filepath.ToSlash(opts.ExportDir), "/logs") {
+		t.Fatalf("默认导出目录应位于日志目录 local_data/logs，实际 %q", opts.ExportDir)
+	}
+	if filepath.Base(opts.LogDir) != "logs" || !strings.HasSuffix(filepath.ToSlash(opts.LogDir), "/logs") {
+		t.Fatalf("默认日志目录应扁平落在 local_data/logs，实际 %q", opts.LogDir)
+	}
+	if opts.LogDir != opts.ExportDir {
+		t.Fatalf("日志与导出应共用同一扁平目录: log=%q export=%q", opts.LogDir, opts.ExportDir)
+	}
+	custom := normalizeAstralDeckOptions(AstralDeckOptions{ExportDir: "/tmp/custom", LogDir: "/tmp/logs"})
+	if custom.ExportDir != "/tmp/custom" || custom.LogDir != "/tmp/logs" {
+		t.Fatalf("显式目录不应被覆盖: %+v", custom)
+	}
+}
+
+func TestHostDeckContextExportByTurnContainsLogs(t *testing.T) {
+	prevLogDir := logbuf.LogDir()
+	logbuf.SetLogDir(t.TempDir())
+	t.Cleanup(func() { logbuf.SetLogDir(prevLogDir) })
+	logbuf.ResetTurns()
+	t.Cleanup(logbuf.ResetTurns)
+	logbuf.ClearLogs(logbuf.SourceRaw)
+	defer logbuf.ClearLogs(logbuf.SourceRaw)
+	be := newTestHostBackend(t, false)
+
+	logbuf.StreamBegin("月华人格")
+	time.Sleep(10 * time.Millisecond)
+	logbuf.PushTaskLog("[INFO] 模型推理阶段 alpha-run")
+	time.Sleep(10 * time.Millisecond)
+	logbuf.StreamTool("月华人格", "watch", `{"handle":["@V.185"]}`)
+	time.Sleep(10 * time.Millisecond)
+	logbuf.PushTaskLog("[INFO] 工具执行阶段 beta-run")
+	be.syncTelemetryLogs()
+	logbuf.StreamEnd("月华人格")
+
+	ctx := context.Background()
+	modelLogs, err := be.QueryLogs(ctx, embedded.LogQuery{RunID: "turn-1", StepID: "turn-1-1", AgentID: "月华人格", Limit: -1})
+	if err != nil {
+		t.Fatalf("QueryLogs: %v", err)
+	}
+	if !hasLogMessage(modelLogs.Items, "alpha-run") {
+		t.Fatalf("按轮次/步骤/智能体导出应包含模型阶段日志，实际 %d 条: %+v", len(modelLogs.Items), modelLogs.Items)
+	}
+	toolLogs, err := be.QueryLogs(ctx, embedded.LogQuery{RunID: "turn-1", StepID: "turn-1-2", AgentID: "月华人格", Limit: -1})
+	if err != nil {
+		t.Fatalf("QueryLogs tool step: %v", err)
+	}
+	if !hasLogMessage(toolLogs.Items, "beta-run") {
+		t.Fatalf("工具步骤导出应包含工具阶段日志，实际 %d 条", len(toolLogs.Items))
+	}
+}
+
+func hasLogMessage(items []embedded.LogEvent, needle string) bool {
+	for _, ev := range items {
+		if strings.Contains(ev.Message, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestBuildTurnTracesKeepsFullThinkingOutputAndTools(t *testing.T) {
 	long := strings.Repeat("完整思考", 400)
 	turn := &logbuf.AgentTurn{
@@ -216,7 +279,7 @@ func TestHostDeckReadOnlyBlocksWrites(t *testing.T) {
 	if _, err := be.Action(ctx, embedded.ActionRequest{Action: "model.load", TargetID: "x"}); err == nil {
 		t.Fatalf("read-only model.load should fail")
 	}
-	if _, err := be.ApplyConfig(ctx, map[string]any{"labels.foo": "bar"}); err == nil {
+	if _, err := be.ApplyConfig(ctx, map[string]any{"general.system.developer": true}); err == nil {
 		t.Fatalf("read-only config apply should fail")
 	}
 }
@@ -229,7 +292,7 @@ func TestHostConfigPreviewApplyWithBackup(t *testing.T) {
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cfgDir, "labels.yaml"), []byte("greeting: 旧称\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfgDir, "appearance.yaml"), []byte("background: \"preset:old\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	be := newTestHostBackend(t, false)
@@ -241,48 +304,48 @@ func TestHostConfigPreviewApplyWithBackup(t *testing.T) {
 	}
 	found := false
 	for _, e := range snap.Config {
-		if e.Path == "labels.greeting" {
+		if e.Path == "appearance.background" {
 			found = true
-			if e.Value != "旧称" || e.Group != "labels" {
+			if e.Value != "preset:old" || e.Group != "appearance" {
 				t.Fatalf("config entry = %+v", e)
 			}
 		}
 	}
 	if !found {
-		t.Fatalf("labels.greeting missing from %d entries", len(snap.Config))
+		t.Fatalf("appearance.background missing from %d entries", len(snap.Config))
 	}
 
-	preview, err := be.PreviewConfig(ctx, map[string]any{"labels.greeting": "新称"})
+	preview, err := be.PreviewConfig(ctx, map[string]any{"appearance.background": "preset:new"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !preview.Valid || len(preview.Changes) != 1 || preview.Changes[0].OldValue != "旧称" {
+	if !preview.Valid || len(preview.Changes) != 1 || preview.Changes[0].OldValue != "preset:old" {
 		t.Fatalf("preview = %+v", preview)
 	}
 	if bad, _ := be.PreviewConfig(ctx, map[string]any{"general.not_a_field": 1}); bad.Valid {
 		t.Fatalf("invalid config preview should be rejected: %+v", bad)
 	}
 
-	res, err := be.ApplyConfig(ctx, map[string]any{"labels.greeting": "新称"})
+	res, err := be.ApplyConfig(ctx, map[string]any{"appearance.background": "preset:new"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !res.Applied {
 		t.Fatalf("apply result = %+v", res)
 	}
-	raw, err := os.ReadFile(filepath.Join(cfgDir, "labels.yaml"))
+	raw, err := os.ReadFile(filepath.Join(cfgDir, "appearance.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), "新称") {
-		t.Fatalf("labels.yaml not updated: %s", raw)
+	if !strings.Contains(string(raw), "preset:new") {
+		t.Fatalf("appearance.yaml not updated: %s", raw)
 	}
-	backups, err := filepath.Glob(filepath.Join(cfgDir, "backups", "labels-*.yaml"))
+	backups, err := filepath.Glob(filepath.Join(cfgDir, "backups", "appearance-*.yaml"))
 	if err != nil || len(backups) == 0 {
 		t.Fatalf("expected config backup, got %v err=%v", backups, err)
 	}
 	backupRaw, _ := os.ReadFile(backups[0])
-	if !strings.Contains(string(backupRaw), "旧称") {
+	if !strings.Contains(string(backupRaw), "preset:old") {
 		t.Fatalf("backup does not hold original content: %s", backupRaw)
 	}
 }
@@ -326,5 +389,18 @@ func TestHostPathHelpers(t *testing.T) {
 	}
 	if hostValueKind(int64(3)) != "int" || hostValueKind([]any{}) != "list" || !hostSecretKey("api_key") {
 		t.Fatalf("kind/secret helpers unexpected")
+	}
+}
+
+func TestConfigPathNeedsRestart(t *testing.T) {
+	for _, p := range []string{"system.developer", "system.auto_https_proxy", "system.allow_lan", "server.basic_port", "deck.proxy_port"} {
+		if !configPathNeedsRestart(p) {
+			t.Fatalf("%s 应标为重启生效", p)
+		}
+	}
+	for _, p := range []string{"system.loop_similarity", "web_search.text_total_chars", "agent.disable_thinking", "appearance.background"} {
+		if configPathNeedsRestart(p) {
+			t.Fatalf("%s 不应标为重启生效", p)
+		}
 	}
 }
