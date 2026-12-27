@@ -42,18 +42,6 @@ func TestHandleGrammarRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNormalizeTime(t *testing.T) {
-	if got := normalizeTime("2026年6月14日 15:30"); got != "2026-06-14T15:30:00" {
-		t.Fatalf("中文时间解析异常: %s", got)
-	}
-	if got := normalizeTime("2026-06-14T15:30:00"); got != "2026-06-14T15:30:00" {
-		t.Fatalf("ISO 时间解析异常: %s", got)
-	}
-	if normalizeTime("不是时间") != "" {
-		t.Fatal("非法时间应返回空串")
-	}
-}
-
 // 回归：QQ 桥接给出的多模态内容是 []map[string]any，必须能被识别为内容项。
 // asItems 同时接受 []ContentItem / []any / []map[string]any；否则图文消息静默退化为「无内容项」：
 // 图片赋签与媒体入库被跳过，原图直送模型，随后每轮模型都只回空内容。

@@ -310,7 +310,7 @@ func waitTickReleased(t *testing.T, s *Scheduler[testSnapshot]) {
 // 其它链照常运行，空闲判定仍视其为忙碌。
 func TestSchedulerRunsOtherSystemsWhileBackgroundStepActive(t *testing.T) {
 	s := newTestScheduler(t, nil)
-	bg := &backgroundSystem{id: "storyboard", priority: 200, ready: true, started: make(chan struct{}), block: make(chan struct{})}
+	bg := &backgroundSystem{id: "creative", priority: 200, ready: true, started: make(chan struct{}), block: make(chan struct{})}
 	other := &fakeSystem{id: "viewing", priority: 150, ready: true, reason: "slices"}
 	s.Register(bg)
 	s.Register(other)

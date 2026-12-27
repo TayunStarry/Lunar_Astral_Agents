@@ -153,7 +153,7 @@ func (builder *ModelBuilder) assembleMessages() []PostMessage {
 //  1. 系统提示词：整个人格回合不变；
 //  2. 轮转摘要：更早对话的压缩参考，只在窗口顶部占一条，随轮转更新；
 //  3. 持久历史：只追加不改写，是引擎快照可以续算的稳定前缀；
-//  4. 运行时消息：时间 / 心情 / 愿望 / 对话者记忆索引，每轮都变，只能排在历史之后；
+//  4. 运行时消息：时间 / 心情 / 对话者记忆索引，每轮都变，只能排在历史之后；
 //  5. 本轮尾巴：新到的用户消息，或「调用 + 结果」工具段，必须留在最末尾。
 //
 // 前两组构成稳定前缀；后两组每轮重新预填充，但也只从历史末尾开始分叉。
@@ -274,11 +274,27 @@ func (builder *ModelBuilder) run(tools []ToolCall) (*ModelResponse, error) {
 		}
 	}
 
+	reply, err := builder.sendRequest(rawMessages, tools, builder.AppendOnly)
+	if err != nil {
+		return nil, err
+	}
+	// 引擎按模型架构报告能否裁剪 KV 尾部。首次得知当前模型只能纯追加时，
+	// 把本轮实际发出的消息（含运行时状态与记忆索引）固化成历史底座，
+	// 之后每轮都在这段真实前缀后追加，不再重排。
+	if reply.AppendOnly && !builder.AppendOnly {
+		builder.Messages = sent
+	}
+	builder.AppendOnly = reply.AppendOnly
+	return buildModelResponse(reply), nil
+}
+
+// sendRequest 组装并发送一次模型请求；不修改历史与 AppendOnly 状态。
+func (builder *ModelBuilder) sendRequest(rawMessages []PostMessage, tools []ToolCall, preserveThinking bool) (agentbase.Reply, error) {
 	kwargs := map[string]any{}
 	if builder.DisableThinking {
 		kwargs["enable_thinking"] = false
 	}
-	if builder.AppendOnly {
+	if preserveThinking {
 		// 纯追加模型：历史里的 assistant 段必须连思考一起原样重放，
 		// 否则模板会丢掉 <think> 区，提示词与快照在该位置分叉。
 		kwargs["preserve_thinking"] = true
@@ -306,18 +322,28 @@ func (builder *ModelBuilder) run(tools []ToolCall) (*ModelResponse, error) {
 		Timeout:     timeout,
 		ReportTools: true,
 	}
-	reply, err := Dialogue.Chat(context.Background(), request)
+	return Dialogue.Chat(context.Background(), request)
+}
+
+// generateTemporary 用临时运行时消息发起一次无工具调用。
+//
+// 临时消息只服务本次生成：不写入历史、不进入持久化缓存、不改变 AppendOnly 状态；
+// 生成前会先按现有预算治理一次上下文（清理工具回执、压缩超长消息、必要时提前轮转）。
+func (builder *ModelBuilder) generateTemporary(runtime []PostMessage) (string, error) {
+	savedRuntime := builder.RuntimeMessages
+	savedAppendOnly := builder.AppendOnly
+	builder.RuntimeMessages = runtime
+	builder.AppendOnly = false
+	builder.prepareContext(nil)
+	rawMessages, _, _ := builder.assembleMessagesWithLayout()
+	builder.RuntimeMessages = savedRuntime
+	builder.AppendOnly = savedAppendOnly
+	rawMessages, _ = guardRequestImages(rawMessages)
+	reply, err := builder.sendRequest(rawMessages, nil, savedAppendOnly)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	// 引擎按模型架构报告能否裁剪 KV 尾部。首次得知当前模型只能纯追加时，
-	// 把本轮实际发出的消息（含运行时状态与记忆索引）固化成历史底座，
-	// 之后每轮都在这段真实前缀后追加，不再重排。
-	if reply.AppendOnly && !builder.AppendOnly {
-		builder.Messages = sent
-	}
-	builder.AppendOnly = reply.AppendOnly
-	return buildModelResponse(reply), nil
+	return reply.Text, nil
 }
 
 // buildModelResponse 把统一 Reply 映射为月华内部的模型响应结构。

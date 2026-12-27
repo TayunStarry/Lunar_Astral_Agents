@@ -1,6 +1,6 @@
 package persona
 
-// dialogue_tools_test.go 钉住人格工具的输入输出契约：论坛、联网、主动推送。
+// dialogue_tools_test.go 钉住人格工具的输入输出契约：联网、观影、主动推送。
 
 import (
 	"context"
@@ -12,58 +12,18 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/toolreg"
 )
 
-// TestForumReturnsToolResult 论坛能力是同步工具调用：直接返回结果文本，不登记生活事件。
-func TestForumReturnsToolResult(t *testing.T) {
-	called := false
-	previous := Dialogue.ForumRound
-	Dialogue.ForumRound = func(instruction string, _ []string) (string, error) {
-		called = true
-		if strings.TrimSpace(instruction) == "" {
-			t.Fatal("instruction 应原样传给论坛能力")
-		}
-		return Dialogue.ForumFixedReply, nil
-	}
-	t.Cleanup(func() { Dialogue.ForumRound = previous })
-
-	result := decodeExploreResult(t, Dialogue.ExecuteForum(map[string]any{
-		"type":        "forum",
-		"instruction": "想看看大家在聊什么",
-		"handle":      []any{},
-		"details":     false,
-	}))
-	if result.Error != "" {
-		t.Fatalf("互助论坛不应报错: %s", result.Error)
-	}
-	if !called {
-		t.Fatal("互助论坛应直接调用论坛能力")
-	}
-	if result.Result != Dialogue.ForumFixedReply {
-		t.Fatalf("互助论坛应返回能力结果 %q，实际 %q", Dialogue.ForumFixedReply, result.Result)
-	}
-}
-
-// TestForumRejectsWatchBranch 观影没有工具分支，forum 只接受论坛本身。
-func TestForumRejectsWatchBranch(t *testing.T) {
-	result := decodeExploreResult(t, Dialogue.ExecuteForum(map[string]any{
-		"type":        "bilibili_viewer",
-		"instruction": "想看点猫咪视频",
-		"handle":      []any{},
-		"details":     false,
-	}))
-	if !strings.Contains(result.Error, "type 只能取") {
-		t.Fatalf("观影分支应被拒绝并给出可选分类，实际 %q", result.Error)
-	}
-}
-
-// TestWebRejectsUnknownType 未知分支要给出唯一可选分支。
-func TestWebRejectsUnknownType(t *testing.T) {
+// TestWebIgnoresTypeForSingleTool 非分支工具不依赖 type，传入多余 type 也不改变行为。
+func TestWebIgnoresTypeForSingleTool(t *testing.T) {
+	previous := Dialogue.WebSearch
+	Dialogue.WebSearch = func(string) (string, error) { return "摘要", nil }
+	t.Cleanup(func() { Dialogue.WebSearch = previous })
 	result := decodeExploreResult(t, Dialogue.ExecuteWeb(map[string]any{
 		"type":        "unknown",
 		"instruction": "随便看看",
 		"handle":      []any{},
 	}))
-	if !strings.Contains(result.Error, "search") {
-		t.Fatalf("未知分支应给出可选分类，实际 %q", result.Error)
+	if result.Error != "" || result.Result != "摘要" {
+		t.Fatalf("非分支工具不应校验 type，实际 %+v", result)
 	}
 }
 
@@ -110,22 +70,61 @@ func TestWatchToolIsAvailable(t *testing.T) {
 		t.Fatalf("月华应持有 watch 工具: %v", names)
 	}
 
-	previous := Dialogue.WatchRound
+	previousRound := Dialogue.WatchRound
+	previousHandle := Dialogue.WatchHandle
 	Dialogue.WatchRound = func(_ context.Context, instruction string) (string, error) {
 		if instruction != "看段深海纪录片" {
 			t.Fatalf("观影指令应原样交给执行入口，实际 %q", instruction)
 		}
 		return "我看了《深海》，句柄 @V.007", nil
 	}
-	t.Cleanup(func() { Dialogue.WatchRound = previous })
+	Dialogue.WatchHandle = func(_ context.Context, handle string) (string, error) {
+		t.Fatalf("未传句柄时不应走进句柄观看分支: %q", handle)
+		return "", nil
+	}
+	t.Cleanup(func() {
+		Dialogue.WatchRound = previousRound
+		Dialogue.WatchHandle = previousHandle
+	})
 
 	result := decodeExploreResult(t, Dialogue.ExecuteWatch(context.Background(), map[string]any{
-		"type":        "watch",
 		"instruction": "看段深海纪录片",
 		"handle":      []any{},
 	}))
 	if strings.TrimSpace(result.Result) != "我看了《深海》，句柄 @V.007" {
 		t.Fatalf("观影结果应回填给模型，实际 %q（错误 %q）", result.Result, result.Error)
+	}
+}
+
+// TestWatchHandleReusesExistingHandle 传已有视频句柄时必须直接取句柄观看结果，不再搜索 B 站。
+func TestWatchHandleReusesExistingHandle(t *testing.T) {
+	previousRound := Dialogue.WatchRound
+	previousHandle := Dialogue.WatchHandle
+	Dialogue.WatchRound = func(_ context.Context, _ string) (string, error) {
+		t.Fatal("已有句柄不应再走搜索观影分支")
+		return "", nil
+	}
+	Dialogue.WatchHandle = func(_ context.Context, handle string) (string, error) {
+		if handle != "@V.185" {
+			t.Fatalf("应把句柄交给观看入口，实际 %q", handle)
+		}
+		return "我看了《铁：我们细胞里的远祖残躯》\n句柄：@V.185", nil
+	}
+	t.Cleanup(func() {
+		Dialogue.WatchRound = previousRound
+		Dialogue.WatchHandle = previousHandle
+	})
+
+	result := decodeExploreResult(t, Dialogue.ExecuteWatch(context.Background(), map[string]any{
+		"type":        "watch",
+		"instruction": "看爸爸新发的这个视频",
+		"handle":      []any{"@V.185"},
+	}))
+	if strings.TrimSpace(result.Error) != "" {
+		t.Fatalf("已有句柄应直接成功，实际错误 %q", result.Error)
+	}
+	if !strings.Contains(result.Result, "@V.185") || !strings.Contains(result.Result, "铁：我们细胞里的远祖残躯") {
+		t.Fatalf("应回填已有视频描述，实际 %q", result.Result)
 	}
 }
 

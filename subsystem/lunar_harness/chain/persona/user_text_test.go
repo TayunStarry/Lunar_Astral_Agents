@@ -60,8 +60,7 @@ func TestRecentAffectionRoundsPerRoleWindow(t *testing.T) {
 	}
 }
 
-// TestRecentAffectionRoundsTagPersona 回应按人格归属：琉璃的回应记在琉璃名下，
-// 以她名义推送的愿望提醒不构成用户发言。
+// TestRecentAffectionRoundsTagPersona 回应按人格归属：琉璃的回应记在琉璃名下。
 func TestRecentAffectionRoundsTagPersona(t *testing.T) {
 	records := []CachedMessage{
 		{ID: "u1", Role: RoleUser, Content: "[用户: 月白清风]: 今天好累"},
@@ -69,9 +68,6 @@ func TestRecentAffectionRoundsTagPersona(t *testing.T) {
 		// 用户点名琉璃：这轮回应属于琉璃自己的心情
 		{ID: "u2", Role: RoleUser, Content: "[用户: 月白清风]: 琉璃你在吗"},
 		{ID: "c1", Role: RoleAssistant, Sender: "琉璃", Content: "[用户: 琉璃]: 我在的"},
-		// 愿望到期提醒以琉璃名义入队，任何人格对它的回应都不能配给更早的真实发言
-		{ID: "w1", Role: RoleUser, Content: "[用户: 琉璃]: 学吉他愿望到期"},
-		{ID: "r2", Role: RoleAssistant, Content: "嗯，我去看看愿望"},
 	}
 	withCachedMessages(t, records)
 
@@ -84,30 +80,5 @@ func TestRecentAffectionRoundsTagPersona(t *testing.T) {
 	}
 	if got := rounds[1]; got.UserText != "琉璃你在吗" || got.Persona != PersonaCrystal {
 		t.Fatalf("次轮应归到琉璃名下: %+v", got)
-	}
-}
-
-// TestWishNoticeIsNotUserUtterance 愿望提醒既不进情感配对，也不被记成最新用户发言。
-func TestWishNoticeIsNotUserUtterance(t *testing.T) {
-	lastUserTextMu.Lock()
-	saved := lastUserText
-	lastUserText = ""
-	lastUserTextMu.Unlock()
-	t.Cleanup(func() {
-		lastUserTextMu.Lock()
-		lastUserText = saved
-		lastUserTextMu.Unlock()
-	})
-	withCachedMessages(t, []CachedMessage{
-		{ID: "w1", Role: RoleUser, Content: "[用户: 琉璃]: 学吉他愿望到期"},
-		{ID: "r1", Role: RoleAssistant, Content: "嗯，我去看看愿望"},
-	})
-
-	if rounds := recentAffectionRounds(); len(rounds) != 0 {
-		t.Fatalf("提醒不构成用户发言，不应产生情感轮次: %+v", rounds)
-	}
-	rememberUserUtterance("[用户: 琉璃]: 学吉他愿望到期")
-	if got := latestUserUtterance(); got != "" {
-		t.Fatalf("提醒不应被记成最新用户发言，实际 %q", got)
 	}
 }

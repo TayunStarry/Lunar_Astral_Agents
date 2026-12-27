@@ -5,21 +5,12 @@ package life
 import (
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/logger"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
 )
 
-// SetWishHooks 注入愿望到期判定能力（由 lunar 包提供，避免包循环依赖）。
-func SetWishHooks(due func() int) {
-	mu.Lock()
-	defer mu.Unlock()
-	if due != nil {
-		wishDueHook = due
-	}
-}
-
 // SetDialogueRoundsProvider 注入各角色最近若干轮对话读取能力（由 lunar 包提供）。
-func SetDialogueRoundsProvider(provider func() []wishchain.Round) {
+func SetDialogueRoundsProvider(provider func() []emotion.Round) {
 	mu.Lock()
 	defer mu.Unlock()
 	dialogueRoundsHook = provider
@@ -31,6 +22,25 @@ func SetIdleHook(wake func(persona string)) {
 	defer mu.Unlock()
 	if wake != nil {
 		idleHook = wake
+	}
+}
+
+// SetEventTurnHook 注入生活事件步骤出口：生活链只决定谁开场、聊几轮、给什么背景，
+// 具体对话由人格回合完成。
+func SetEventTurnHook(turn func(persona, bubble, beat string, rounds int)) {
+	mu.Lock()
+	defer mu.Unlock()
+	if turn != nil {
+		eventTurnHook = turn
+	}
+}
+
+// SetDiaryHook 注入日记生成出口：返回 true 表示任务已交给对应人格。
+func SetDiaryHook(diary func(persona, outline string) bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	if diary != nil {
+		diaryHook = diary
 	}
 }
 
@@ -48,13 +58,4 @@ func SetTickInterval(interval time.Duration) {
 	mu.Unlock()
 	logger.Info(Module, "[生活] 空闲阈值换算为 %d 个 Tick（间隔 %s，空闲 %s）",
 		threshold, interval, idleActivation)
-}
-
-// SetBiliHook 注入 B 站消息投递出口：把一条待处理消息变成对话者的未读消息。
-func SetBiliHook(enqueue func(BiliMessage) bool) {
-	mu.Lock()
-	defer mu.Unlock()
-	if enqueue != nil {
-		biliEnqueueHook = enqueue
-	}
 }

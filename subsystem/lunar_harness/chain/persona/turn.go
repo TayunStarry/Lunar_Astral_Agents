@@ -9,7 +9,7 @@ import (
 
 // writeMessage 写入消息（文本或多模态内容）
 //
-// Source 为宿主侧来源标记：愿望到期触发的上下文只进入模型上下文，
+// Source 为宿主侧来源标记：生活事件触发的上下文只进入模型上下文，
 // 不写入前端可见的对话缓存，避免「系统内部提醒」以用户气泡出现在聊天界面。
 //
 // 消息只进入本回合缓冲 turnContext，不回填统一未读队列：
@@ -23,8 +23,9 @@ func writeMessage(message PostMessage) {
 		}
 		// 空闲唤醒与人格转发只是调度状态：不写前端记录，也不参与用户发言统计。
 		if !isInternalSource(message.Source) {
-			// 入队时可能已经写入过同一 ID 的记录（含即时广播），这里按 ID 去重
-			appendUserRecord(buildUserRecordWithID(message.ID, message.Content))
+			// 入队时可能已经写入过同一 ID 的记录（含即时广播）；资源转换把
+			// BV 号 / 链接换成句柄后，按同一 ID 补建或更新记录供前端渲染卡片。
+			syncUserRecord(buildUserRecordWithID(message.ID, message.Content))
 			rememberUserUtterance(message.Content)
 		}
 	}
@@ -119,11 +120,8 @@ func pickAckText(items []string) string {
 	return items[randomFloor(0, len(items)-1)]
 }
 
-// synthesizeSpeechImpl 语音合成实现（没有任何 TTS 消费方时返回空串）
+// synthesizeSpeechImpl 月华语音合成实现（调用前已由 synthesizeSpeechFor 判定主控端桌宠）
 func synthesizeSpeechImpl(text string) string {
-	if !ttsConsumerOnline() {
-		return ""
-	}
 	audio, err := synthesizeText(PersonaLunar, text)
 	if err != nil {
 		logger.Warn(lunarCoreModule, "TTS合成失败: %v", err)

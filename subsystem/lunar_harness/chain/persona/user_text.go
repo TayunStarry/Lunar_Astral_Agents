@@ -5,13 +5,13 @@ package persona
 import (
 	"strings"
 
-	"LunarSubsystem/LunarHarness/agents/Crystal"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
+	"LunarSubsystem/LunarHarness/engine/emotion"
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 func rememberUserUtterance(content any) {
 	text := strings.TrimSpace(messageText(PostMessage{Role: RoleUser, Content: content}))
-	if text == "" || isDueWishNotice(text) {
+	if text == "" {
 		return
 	}
 	lastUserTextMu.Lock()
@@ -35,14 +35,10 @@ func latestUserUtterance() string {
 			continue
 		}
 		content := strings.TrimSpace(records[i].Content)
-		if content == "" || isDueWishNotice(content) {
+		if content == "" {
 			continue
 		}
-		sender, body := splitUserPrefix(content)
-		if sender == Crystal.SpeakerName {
-			// 以琉璃名义落库的用户侧消息不是真实用户发言
-			continue
-		}
+		_, body := splitUserPrefix(content)
 		if strings.TrimSpace(body) != "" {
 			return strings.TrimSpace(body)
 		}
@@ -55,25 +51,17 @@ func latestUserUtterance() string {
 //
 // 只收成对完整的轮次：没有回应的发言不构成情感交互；无发送者名的发言（如系统上下文）也跳过。
 // 回应所属人格记在 Round.Persona 上：心情按人格各自演化，态度（对用户的情感认知）仍是共享的一份。
-// 以琉璃名义推送的愿望到期提醒不构成用户发言。
-func recentAffectionRounds() []wishchain.Round {
+func recentAffectionRounds() []emotion.Round {
 	cacheMu.Lock()
 	records := append([]CachedMessage(nil), cachedMessages...)
 	cacheMu.Unlock()
 
-	rounds := make([]wishchain.Round, 0, maxCacheMessages)
+	rounds := make([]emotion.Round, 0, maxCacheMessages)
 	perUser := make(map[string]int)
 	reply := ""
 	replyPersona := ""
 	for i := len(records) - 1; i >= 0; i-- {
 		record := records[i]
-		if isDueWishNotice(record.Content) {
-			// 到期提醒是生活体系插入的用户侧消息：任何人格对它的回应都属于提醒本身，
-			// 一并消费掉，避免被配给更早的真实用户发言
-			reply = ""
-			replyPersona = ""
-			continue
-		}
 		if record.Role == RoleAssistant {
 			if reply == "" {
 				reply = strings.TrimSpace(record.Content)
@@ -98,15 +86,11 @@ func recentAffectionRounds() []wishchain.Round {
 		roundPersona := replyPersona
 		reply = ""
 		replyPersona = ""
-		if sender == Crystal.SpeakerName {
-			// 以琉璃名义入队的用户侧消息（如愿望提醒）不是用户的发言，也不产生「对琉璃的态度」
-			continue
-		}
 		if body == "" || perUser[sender] >= affectionRoundWindow {
 			continue
 		}
 		perUser[sender]++
-		rounds = append(rounds, wishchain.Round{
+		rounds = append(rounds, emotion.Round{
 			Key:       record.ID,
 			UserName:  sender,
 			UserText:  body,
@@ -123,7 +107,7 @@ func recentAffectionRounds() []wishchain.Round {
 
 // personaOfSender 缓存记录的发送者 → 人格标识；空发送者是月华。
 func personaOfSender(sender string) string {
-	if strings.TrimSpace(sender) == Crystal.SpeakerName {
+	if strings.TrimSpace(sender) == agentinfo.SpeakerCrystal {
 		return PersonaCrystal
 	}
 	return PersonaLunar

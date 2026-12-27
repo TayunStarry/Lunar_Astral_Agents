@@ -42,7 +42,6 @@
     ],
     "draw": [
       "draw_event/drawing.webp",
-      "draw_event/storyboard.webp",
       "draw_event/comic.webp"
     ],
     "watch": [
@@ -81,9 +80,6 @@
     ],
     "music": [
       "music.webp"
-    ],
-    "forum": [
-      "forum.webp"
     ],
     "lifted": [
       "lifted.webp"
@@ -151,7 +147,6 @@
     "dazing": { "group": "think", "label": "发呆" },
     "message": { "group": "reply", "label": "发消息" },
     "drawing": { "group": "draw", "label": "绘画中" },
-    "storyboard": { "group": "draw", "label": "分镜中" },
     "searching": { "group": "network", "label": "搜索中" },
     "screenshot": { "group": "screenshot", "label": "截图中" },
     "sysop": { "group": "network", "label": "操作中" },
@@ -162,7 +157,6 @@
     "reading": { "group": "read", "label": "阅读中" },
     "eating": { "group": "food", "label": "吃东西" },
     "music": { "group": "music", "label": "演奏中" },
-    "forum": { "group": "forum", "label": "逛论坛" },
     "lifted": { "group": "lifted", "label": "移动中" }
   }
 }

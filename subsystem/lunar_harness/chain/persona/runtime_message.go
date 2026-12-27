@@ -1,19 +1,20 @@
 package persona
 
-// runtime_message.go 对话者运行时消息：全局共享的时间/愿望清单、当前人格的心情，
+// runtime_message.go 对话者运行时消息：全局共享的时间、当前人格的心情，
 // 以及「与当前对话者」的记忆索引。
 //
 // 运行时消息是每轮唯一允许变化的系统侧状态：它排在稳定历史之后、本轮新消息之前，
 // 只做索引与短状态，不塞正文；具体记忆由人格按需用 fetch_resources 主动检索。
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/memory"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
 	"LunarSubsystem/LunarHarness/prompts"
 )
 
@@ -34,15 +35,23 @@ func currentTurnPartner() string {
 // lastConversationPartner 判定本轮对话者：本批最后一条真实用户发言的发言人。
 //
 // 月华 / 琉璃作为用户侧发言进入队列时同样算对话者（人格之间也适用同一套记忆索引）；
-// 空闲唤醒与人格转发没有发言人，由调用方按「屋里只有另一个人格」补上。
+// 桌面提醒与点击互动是月华直接面对用户的运行时事件，对话者按真实用户计；
+// 空闲唤醒与人格转发没有真实发言人，由调用方按「屋里只有另一个人格」补上。
 func lastConversationPartner(messages []PostMessage) string {
 	partner := ""
 	for _, message := range messages {
-		if message.Role != RoleUser || isInternalSource(message.Source) {
+		if message.Role != RoleUser {
+			continue
+		}
+		if isPetDirectSource(message.Source) {
+			partner = currentUserName()
+			continue
+		}
+		if isInternalSource(message.Source) {
 			continue
 		}
 		text := strings.TrimSpace(messageText(message))
-		if text == "" || isDueWishNotice(text) {
+		if text == "" {
 			continue
 		}
 		if sender, _ := splitUserPrefix(text); sender != "" {
@@ -54,24 +63,26 @@ func lastConversationPartner(messages []PostMessage) string {
 
 // buildRuntimeGlobalMessage 按 Markdown 分节渲染运行时消息。
 //
-// 状态固定为「现在的时间 / 当前人格的心情」，随后是共享的愿望清单与执念，
-// 最后是当前对话者的记忆索引。心情是人格属性，人格按本轮路由取；
-// 愿望清单两人格共用同一份。运行时消息只放短状态与索引，记忆正文按需检索。
+// 状态固定为「现在的时间 / 当前人格的心情」，最后是当前对话者的记忆索引。
+// 心情是人格属性，人格按本轮路由取。运行时消息只放短状态与索引，记忆正文按需检索。
 func buildRuntimeGlobalMessage(persona string) PostMessage {
 	var builder strings.Builder
 	builder.WriteString(prompts.RuntimeStatus())
 	builder.WriteString("\n")
+	mood := emotion.SnapshotMood(persona)
 	builder.WriteString("- ")
 	builder.WriteString(personaSpeaker(persona))
 	builder.WriteString("的心情: ")
-	builder.WriteString(wishchain.SnapshotMood(persona).Label)
-	builder.WriteString("\n")
-	builder.WriteString("\n## 愿望清单\n")
-	builder.WriteString(wishListSection())
-	if obsession := obsessionText(); obsession != "" {
-		builder.WriteString("\n\n## 执念\n")
-		builder.WriteString(obsession)
+	builder.WriteString(mood.Label)
+	builder.WriteString(fmt.Sprintf("（强度 %.2f）", mood.Strength))
+	if strings.TrimSpace(mood.Reason) != "" {
+		builder.WriteString("，因为「")
+		builder.WriteString(mood.Reason)
+		builder.WriteString("」")
 	}
+	builder.WriteString("\n- 此刻的表达倾向: ")
+	builder.WriteString(emotion.MoodSpeechHint(mood.Label))
+	builder.WriteString("\n")
 	if section := conversationPartnerSection(currentTurnPartner()); section != "" {
 		builder.WriteString("\n\n")
 		builder.WriteString(section)
@@ -122,7 +133,7 @@ func partnerAttitude(speaker string) string {
 	if personaOfSpeaker(speaker) != "" {
 		return ""
 	}
-	return wishchain.AttitudeSentence(speaker)
+	return emotion.AttitudeSentence(speaker)
 }
 
 // speakerMemoryStat 读取发言人统计；记忆库未就绪时按「没有索引」处理。

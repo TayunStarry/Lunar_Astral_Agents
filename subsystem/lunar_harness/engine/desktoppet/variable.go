@@ -109,11 +109,7 @@ const (
 	petStateVoiceCapturing = 6
 	petStateVoiceIdle      = 7
 
-	// 用户称呼缺失时的兜底（与共享常量 DEFAULT_USER_NAME 一致）
-	defaultUserName = "子幽"
-
-	// WebSocket 频道：语音需要与网页聊天端同一频道（后端据此判断语音消费方在线）；
-	// 状态联动用独立频道，避免悬浮窗常驻时被误判为语音消费方。
+	// WebSocket 频道：语音通话与网页聊天端使用同一频道收发消息；状态联动用独立频道。
 	channelMessageTerminal = "message-terminal"
 	channelPetStatus       = "pet-status"
 

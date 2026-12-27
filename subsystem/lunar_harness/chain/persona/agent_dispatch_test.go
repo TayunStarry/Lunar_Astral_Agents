@@ -14,7 +14,6 @@ import (
 // TestTechniqueDetailsHasNoSideEffect details=true 只返回职能描述，不调用子智能体。
 func TestTechniqueDetailsHasNoSideEffect(t *testing.T) {
 	result := Dialogue.ExecutePaint(map[string]any{
-		"type":    "paint",
 		"details": true,
 		"handle":  []any{},
 	})
@@ -37,9 +36,8 @@ func TestTechniqueRejectsNonUnifiedInput(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"旧字段 reference_tag", map[string]any{"type": "paint", "instruction": "画一张图", "reference_tag": "@I.003"}, "不支持的字段"},
-		{"缺 type", map[string]any{"instruction": "画一张图"}, "type 不能为空"},
-		{"缺 instruction", map[string]any{"type": "paint", "handle": []any{}}, "instruction 不能为空"},
+		{"旧字段 reference_tag", map[string]any{"instruction": "画一张图", "reference_tag": "@I.003"}, "不支持的字段"},
+		{"缺 instruction", map[string]any{"handle": []any{}}, "instruction 不能为空"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

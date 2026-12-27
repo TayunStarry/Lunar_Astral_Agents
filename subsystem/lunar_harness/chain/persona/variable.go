@@ -110,8 +110,6 @@ var (
 	lastSnapshot string
 )
 
-// ==== 心愿链路 ====
-
 // ==== 常量 ====
 
 const (
@@ -170,11 +168,6 @@ const (
 	// missingImageHandleText 远期记忆里没有句柄的图片的兜底：宁可留一条说明，也不静默丢弃
 	missingImageHandleText = "（一张未能登记句柄的图片）"
 
-	// dueWishSuffix 愿望到期提醒的固定结尾；提醒以琉璃名义推送，正文形如「XX愿望到期」
-	dueWishSuffix = "愿望到期"
-	// wishListLabel 愿望清单文案自带的标题标签；运行时消息改由 `## 愿望清单` 承担标题
-	wishListLabel = "【愿望清单】"
-
 	// tickModule Tick 调度日志模块名
 	tickModule = "TickLoop"
 	// tickStateFile 调度器状态文件（相对 LocalDir）
@@ -229,8 +222,8 @@ var tickSchedulerInstance *tickScheduler
 // readPageHook 指定网页的现场读取入口；测试可替换，生产默认走搜索链的 ReadURL。
 var readPageHook = Search.ReadURL
 
-// bilibiliImpressionHook B 站 URL 直驱印象（只读公开材料，不选片、不切片）
-var bilibiliImpressionHook = Watch.Impression
+// bilibiliWatchHook 聊天里出现 BV 号时的标准观看流程入口；测试可替换。
+var bilibiliWatchHook = Watch.WatchBV
 
 // notifyIdleHook 空闲 Tick 通知 QQ 桥接推进队列；测试可替换。
 var notifyIdleHook = DialogueBridging.NotifyAgentIdle
@@ -244,7 +237,7 @@ var fastAckPushHook = pushAssistantContextFrom
 // 测试可替换，生产默认写入上下文缓存。
 var assistantTextPushHook = pushAssistantContextFrom
 
-// synthesizeSpeech 语音合成入口（前端不在线时返回空串）；测试可替换。
+// synthesizeSpeech 月华的语音合成入口；调用前由 synthesizeSpeechFor 统一判定主控端桌宠，测试可替换。
 var synthesizeSpeech = synthesizeSpeechImpl
 
 // 快速应答三段的舍弃概率：先各自独立抽签决定这一段是否缺席，再从对应候选池取词。

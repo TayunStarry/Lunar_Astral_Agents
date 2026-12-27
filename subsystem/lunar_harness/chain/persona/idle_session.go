@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
@@ -23,20 +24,23 @@ const (
 	idleSource = "idle"
 	// peerSource 人格之间转发回合的来源标记。
 	peerSource = "peer"
-	// lifeEventSource 生活事件运行时上下文的来源标记：只进本轮模型上下文，
+	// lifeEventSource 生活事件节拍引导的来源标记：只进本轮模型上下文，
 	// 不广播、不归档、不写记忆库。
 	lifeEventSource = "life_event"
+	// lifeEventBubbleSource 生活事件场景气泡的来源标记：写入共享历史并展示到前端，
+	// 无发送者用户名，轮转入库时按空分区自动遗弃。
+	lifeEventBubbleSource = "life_event_bubble"
 	// lifeTopicSource 生活话题延续提示的来源标记：与事件一样只进本轮上下文。
 	lifeTopicSource = "life_topic"
-	// petReminderSource 桌面悬浮窗时间提醒的内部调度消息来源标记：
-	// 以琉璃身份提示月华做出关心反应，只进本轮上下文，不广播前端。
+	// petReminderSource 桌面悬浮窗时间提醒的运行时消息来源标记：
+	// 告诉月华此刻的时段与用户状态，由月华直接对用户开口；只进本轮上下文，不广播前端。
 	petReminderSource = "pet_reminder"
-	// petInteractionSource 桌面悬浮窗「摸摸头」等亲近互动的内部提示来源标记：
-	// 同样以琉璃身份提示月华自然回应，只进本轮上下文，不广播前端。
+	// petInteractionSource 桌面悬浮窗「摸摸头」等亲近互动的运行时消息来源标记：
+	// 告诉月华用户隔着桌宠做了什么，由月华直接回应用户；只进本轮上下文，不广播前端。
 	petInteractionSource = "pet_interaction"
-	// wishDueSource 心愿到期提醒的内部调度来源标记：
-	// 以琉璃身份提醒月华关注到期愿望，只进本轮上下文，不写记忆、不广播。
-	wishDueSource = "wish_due"
+	// lifeDiarySource 生活事件完成后的日记任务来源标记：
+	// 事件纲要只作为临时运行时消息传给对应人格，不进入上下文历史、不写记忆、不广播。
+	lifeDiarySource = "life_diary"
 	// idlePeerTurns 一次空闲唤醒后允许的接话次数：
 	// 发起者请求 → 接手者完成并回应 → 发起者回应，共两次转发。
 	idlePeerTurns = 2
@@ -45,6 +49,7 @@ const (
 var (
 	idleMu        sync.Mutex
 	idleActive    bool
+	idleEvent     bool
 	idleAddressed string
 	idleRemaining int
 	// realInboundSeq 非空闲消息的到达序号：回合进行中若有真实消息进来，
@@ -54,9 +59,13 @@ var (
 
 // EnqueueIdleTurn 唤醒指定人格，开始一次空闲会话。
 func EnqueueIdleTurn(persona string) {
+	if runmode.PureServerMode() {
+		return
+	}
 	persona = normalizePersona(persona)
 	idleMu.Lock()
 	idleActive = true
+	idleEvent = false
 	idleAddressed = persona
 	idleRemaining = idlePeerTurns
 	idleMu.Unlock()
@@ -70,13 +79,81 @@ func EnqueueIdleTurn(persona string) {
 	})
 }
 
-// isIdleBatch 本批消息是否全部来自空闲唤醒或人格转发。
+// EnqueueLifeEventTurn 触发一次生活事件步骤：随机选定的人格开场，
+// 本步骤先推送场景气泡，再进行 rounds 轮对话（固定 6 轮），由两个人格按先手/后手轮流接话。
+func EnqueueLifeEventTurn(persona, bubble, beat string, rounds int) {
+	if runmode.PureServerMode() {
+		return
+	}
+	persona = normalizePersona(persona)
+	if rounds < 1 {
+		rounds = 1
+	}
+	idleMu.Lock()
+	idleActive = rounds > 1
+	idleEvent = true
+	idleAddressed = persona
+	idleRemaining = rounds - 1
+	idleMu.Unlock()
+
+	if bubbleID, created := ensureLifeEventBubble(bubble); bubbleID != "" && created {
+		enqueueInternal(PostMessage{
+			Role:    RoleUser,
+			Source:  lifeEventBubbleSource,
+			Persona: persona,
+			ID:      bubbleID,
+			Content: bubble,
+		})
+	}
+	if strings.TrimSpace(beat) != "" {
+		enqueueInternal(PostMessage{
+			Role:        RoleUser,
+			Source:      lifeEventSource,
+			Persona:     persona,
+			ContextOnly: true,
+			Content:     beat,
+		})
+	}
+}
+
+// EnqueueLifeDiaryTurn 把已完成事件的纲要交给指定人格写日记。
+//
+// 该消息只在对应人格的日记回合里作为临时运行时消息使用，不进入上下文历史。
+func EnqueueLifeDiaryTurn(persona, outline string) bool {
+	if runmode.PureServerMode() {
+		return false
+	}
+	persona = normalizePersona(persona)
+	enqueueInternal(PostMessage{
+		Role:        RoleUser,
+		Source:      lifeDiarySource,
+		Persona:     persona,
+		ContextOnly: true,
+		Content:     outline,
+	})
+	return true
+}
+
+// hasLifeEventMessage 本批消息是否携带生活事件步骤上下文。
+func hasLifeEventMessage(messages []PostMessage) bool {
+	for _, message := range messages {
+		if message.Source == lifeEventSource || message.Source == lifeEventBubbleSource {
+			return true
+		}
+	}
+	return false
+}
+
+// isIdleBatch 本批消息是否全部来自空闲唤醒 / 人格转发 / 生活事件与话题延续。
+// 桌面提醒与点击互动是月华与用户的对话，不属于两个人格之间的空闲会话批次。
 func isIdleBatch(messages []PostMessage) bool {
 	if len(messages) == 0 {
 		return false
 	}
 	for _, message := range messages {
-		if !isInternalSource(message.Source) {
+		switch message.Source {
+		case idleSource, peerSource, lifeEventSource, lifeEventBubbleSource, lifeTopicSource:
+		default:
 			return false
 		}
 	}
@@ -85,12 +162,15 @@ func isIdleBatch(messages []PostMessage) bool {
 
 // isInternalSource 判断来源是否属于只进入模型上下文的调度消息。
 func isInternalSource(source string) bool {
-	return source == idleSource || source == peerSource || source == lifeEventSource || source == lifeTopicSource ||
-		source == petReminderSource || source == petInteractionSource || source == wishDueSource
+	return source == idleSource || source == peerSource || source == lifeEventSource || source == lifeEventBubbleSource ||
+		source == lifeTopicSource || source == petReminderSource || source == petInteractionSource || source == lifeDiarySource
 }
 
 // forwardToPeer 把本回合交给另一个人格；没有剩余接话额度时返回 false。
 func forwardToPeer(speaker, text string) bool {
+	if runmode.PureServerMode() {
+		return false
+	}
 	if strings.TrimSpace(text) == "" {
 		return false
 	}
@@ -102,9 +182,6 @@ func forwardToPeer(speaker, text string) bool {
 	target := otherPersona(speaker)
 	idleAddressed = target
 	idleRemaining--
-	if idleRemaining <= 0 {
-		idleActive = false
-	}
 	idleMu.Unlock()
 
 	enqueueInternal(PostMessage{
@@ -112,15 +189,23 @@ func forwardToPeer(speaker, text string) bool {
 		Source:      peerSource,
 		Persona:     target,
 		ContextOnly: true,
-		Content:     peerNudgeText(personaSpeaker(speaker)),
+		Content:     peerNudgeText(personaSpeaker(speaker), personaSpeaker(target), text),
 	})
 	return true
+}
+
+// isEventSession 当前空闲会话是否属于生活事件步骤的多轮演绎。
+func isEventSession() bool {
+	idleMu.Lock()
+	defer idleMu.Unlock()
+	return idleEvent
 }
 
 // endIdleSession 结束当前空闲会话（真实消息到达或本回合没有产出时调用）。
 func endIdleSession() {
 	idleMu.Lock()
 	idleActive = false
+	idleEvent = false
 	idleAddressed = ""
 	idleRemaining = 0
 	idleMu.Unlock()
@@ -128,6 +213,9 @@ func endIdleSession() {
 
 // enqueueInternal 只写入未读队列，不广播前端、不写近期记忆。
 func enqueueInternal(message PostMessage) {
+	if runmode.PureServerMode() {
+		return
+	}
 	if message.Role == RoleUser && message.ID == "" {
 		message.ID = newID()
 	}
@@ -143,9 +231,10 @@ func idleWakeText(persona string) string {
 	return "（现在是空闲时间，没有新的消息。屋里只有你和" + peerSpeaker(persona) + "。）"
 }
 
-// peerNudgeText 对方说完后的运行时状态：内容由前面那条发言承载。
-func peerNudgeText(speaker string) string {
-	return "（" + speaker + "刚对你说完。）"
+// peerNudgeText 对方说完后的运行时状态：显式带上说话人与对方刚才的原话，
+// 避免共享 assistant 历史被误读成自己上一轮的发言。
+func peerNudgeText(speaker, listener, text string) string {
+	return "（" + speaker + "刚对你说完：「" + strings.TrimSpace(text) + "」。现在轮到你以" + listener + "的身份接话；上面这句是" + speaker + "说的，不是你自己说的。）"
 }
 
 // normalizePersona 非法人格回退到月华。

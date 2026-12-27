@@ -9,7 +9,7 @@ package desktoppet
 type itemKind string
 
 // itemAssetDir 地面食物 / 饮品的独立贴图目录（纯食物插画，不含人物）。
-const itemAssetDir = "lunar.desktoppet/items"
+const itemAssetDir = "items"
 
 const (
 	itemCake       itemKind = "cake"

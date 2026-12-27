@@ -7,11 +7,10 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Vision"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/logger"
-	"LunarSubsystem/LunarHarness/engine/resource"
 )
 
 // 资源解读能力实现：engine/resourcehub 不依赖任何 agents 包，
-// 视觉 / 文献 / 归档 / 网页 / B 站的实现由装配层（app）在启动时显式注入，
+// 视觉 / 文献 / 归档 / 网页的实现由装配层（app）在启动时显式注入，
 // 本包不在 init() 里改全局状态。
 
 // ReadPage 指定网页的现场读取。
@@ -19,44 +18,24 @@ func ReadPage(rawURL, ask string) (string, string, error) {
 	return readPageHook(rawURL, ask)
 }
 
-// BilibiliImpression B 站地址的直驱印象。
-func BilibiliImpression(rawURL, ask string) (string, error) {
-	return bilibiliImpressionHook(rawURL, ask)
-}
-
-// DescribeMedia 取回影像资源的描述文本（视觉理解智能体）
+// DescribeMedia 生成影像资源的描述文本（视觉理解智能体的纯生成适配层）
+//
+// 缓存读取、跨哈希复用与描述写回均由 resourcehub.RenderHandle 统一调度，
+// 这里不再维护第二套缓存与失败兜底逻辑。
 func DescribeMedia(handle, question string) string {
 	parsed := parseHandle(handle)
 	if parsed == nil {
 		return ""
 	}
-	normalized := formatHandle(*parsed)
-	cached := ""
-	fresh := false
-	if entry := getResourceEntry(normalized); entry != nil {
-		cached = entry.ParseText
-		fresh = resource.ParseTextFresh(*entry, resource.ParseCategoryOf(*entry))
+	if parsed.Kind != "I" && parsed.Kind != "G" {
+		return ""
 	}
-	// 只有未过期缓存才能作为失败兜底；过期内容一律不回吐
-	fallback := ""
-	if fresh {
-		fallback = cached
+	text, err := Vision.DescribeMedia(formatHandle(*parsed), question)
+	if err != nil {
+		logger.Warn(lunarCoreModule, "[视觉理解] 影像描述失败: %v", err)
+		return ""
 	}
-	if fresh && question == "" {
-		return cached
-	}
-	if parsed.Kind == "I" || parsed.Kind == "G" {
-		text, err := Vision.DescribeMedia(normalized, question)
-		if err != nil {
-			logger.Warn(lunarCoreModule, "[视觉理解] 影像描述失败: %v", err)
-			return fallback
-		}
-		if desc := strings.TrimSpace(text); desc != "" {
-			return desc
-		}
-		return fallback
-	}
-	return fallback
+	return strings.TrimSpace(text)
 }
 
 // DescribeVideoURL 本机视频地址（@U 背后的 /file/read/）→ 观看管线

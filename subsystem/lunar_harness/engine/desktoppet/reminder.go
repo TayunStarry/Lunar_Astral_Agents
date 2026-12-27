@@ -1,15 +1,15 @@
 package desktoppet
 
-// reminder.go 时间提醒调度：饭点 / 深夜时段，用户仍在电脑前时触发琉璃身份的关心提示。
+// reminder.go 时间提醒调度：饭点 / 深夜时段，用户仍在电脑前时触发一次关心时机。
 //
-// 纯逻辑部分负责时段判定、去重与用户在场判定；由装配层注入生活系统兼容钩子
-// （ClaimSlot）与内容生成通道。时段与 chain/life 的早 / 午 / 晚餐槽位对齐，
-// 避免与月华琉璃原有生活系统在同一时段重复触发。
+// 提醒不是琉璃名义的消息，也不是用户发言：它只是把「现在是哪个时段、用户还在
+// 电脑前」作为运行时上下文交给月华，由月华直接对用户说话（与用户对话，而不是
+// 回应另一个人格）。纯逻辑部分负责时段判定、去重与用户在场判定；饭点与深夜的
+// 提醒完全由本流程负责，生活事件系统不再包含饭点与深夜主题。
 
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -31,7 +31,7 @@ const (
 
 // reminderSlot 提醒时段定义。
 type reminderSlot struct {
-	// ID 与生活系统槽位对齐的标识。
+	// ID 时段标识。
 	ID string
 	// Label 时段名。
 	Label string
@@ -43,7 +43,7 @@ type reminderSlot struct {
 	Kind reminderKind
 }
 
-// reminderSlots 提醒时段（饭点与生活系统 mealSpecs 食用时间对齐，另设深夜时段）。
+// reminderSlots 提醒时段：早餐、午餐、晚餐与深夜。
 func reminderSlots() []reminderSlot {
 	return []reminderSlot{
 		{ID: "breakfast", Label: "早餐时间", StartMin: 6 * 60, Window: 70, Kind: reminderBreakfast},
@@ -78,40 +78,8 @@ type reminderPrompt struct {
 	SlotLabel string
 	DayKey    string
 	Kind      reminderKind
-	// AgentPrompt 以琉璃身份发给月华的内部调度消息：告诉月华此刻该做出什么关心反应。
+	// AgentPrompt 交给月华的运行时提醒：点出时段与用户状态，让月华直接对用户开口。
 	AgentPrompt string
-}
-
-// ReminderBridge 桌面提醒与生活系统 / 后端智能体的兼容桥。
-type ReminderBridge struct {
-	// ClaimSlot 向生活系统登记并占用槽位；返回 false 表示生活系统已在同槽位
-	// 计划或触发过事件，本次应放弃以避免重复提醒。
-	ClaimSlot func(now time.Time, dayKey, slotID string) bool
-	// Generate 把内部提示交给月华智能体（异步；不展示在桌宠头上）。
-	Generate func(prompt reminderPrompt)
-}
-
-var (
-	reminderBridgeMu  sync.RWMutex
-	reminderBridge    ReminderBridge
-	reminderBridgeSet bool
-)
-
-// SetReminderBridge 注入提醒兼容桥（由装配层调用）。
-func SetReminderBridge(bridge ReminderBridge) {
-	reminderBridgeMu.Lock()
-	reminderBridge = bridge
-	reminderBridgeSet = true
-	reminderBridgeMu.Unlock()
-}
-
-func currentReminderBridge() ReminderBridge {
-	reminderBridgeMu.RLock()
-	defer reminderBridgeMu.RUnlock()
-	if !reminderBridgeSet {
-		return ReminderBridge{}
-	}
-	return reminderBridge
 }
 
 // reminderScheduler 时间提醒调度器（纯逻辑）。
@@ -145,12 +113,6 @@ func (s *reminderScheduler) Tick(now time.Time, userIdle time.Duration, busy boo
 	if s.fired[key] {
 		return nil
 	}
-	bridge := currentReminderBridge()
-	if bridge.ClaimSlot != nil && !bridge.ClaimSlot(now, dayKey, slot.ID) {
-		// 生活系统已在同一时段安排事件：标记为已处理，避免反复询问。
-		s.fired[key] = true
-		return nil
-	}
 	s.fired[key] = true
 	return &reminderPrompt{
 		SlotID:      slot.ID,
@@ -161,29 +123,24 @@ func (s *reminderScheduler) Tick(now time.Time, userIdle time.Duration, busy boo
 	}
 }
 
-// careActionText 琉璃提示月华此刻应做出的关心反应。
-func careActionText(kind reminderKind) string {
-	switch kind {
-	case reminderBreakfast:
-		return "提醒 TA 记得吃早饭，别空着肚子忙"
-	case reminderLunch:
-		return "提醒 TA 先放下手头的事，好好吃顿午饭"
-	case reminderDinner:
-		return "提醒 TA 别随便对付，吃点热乎的晚饭"
-	case reminderLateNight:
-		return "提醒 TA 忙完这点就早点休息，别熬太晚"
-	default:
-		return "关心一下 TA 有没有照顾好自己"
-	}
-}
-
-// careAgentPrompt 以琉璃身份写给月华的内部调度消息：说明时段与用户状态，
-// 提示月华该做出什么关心反应。消息只进入模型上下文，不展示在桌宠头上。
+// careAgentPrompt 生成交给月华的运行时提醒：说明时段与用户仍在电脑前的事实，
+// 让月华以自己的口吻直接提醒用户（不是用户新消息，也不是琉璃的发言或转述）。
 func careAgentPrompt(slot reminderSlot) string {
 	user := strings.TrimSpace(userDisplayName())
 	if user == "" {
 		user = "用户"
 	}
-	return fmt.Sprintf("琉璃：现在是%s，%s还在电脑前呢。月华，去%s吧～",
-		slot.Label, user, careActionText(slot.Kind))
+	action := "自然关心一下对方"
+	switch slot.Kind {
+	case reminderBreakfast:
+		action = "提醒对方吃早餐，别空着肚子"
+	case reminderLunch:
+		action = "提醒对方按时吃午饭，别忙到忘了"
+	case reminderDinner:
+		action = "提醒对方吃晚饭，别饿着"
+	case reminderLateNight:
+		action = "提醒对方别熬太晚，早点休息睡觉"
+	}
+	return fmt.Sprintf("## 时间提醒\n（这是系统此刻的提醒，不是对方发来的新消息：现在是%s，%s还在电脑前。请以月华自己的口吻直接对%s说一句自然、简短的话，%s。不要复述这条提示。）",
+		slot.Label, user, user, action)
 }

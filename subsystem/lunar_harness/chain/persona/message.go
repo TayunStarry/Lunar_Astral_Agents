@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+
+	"LunarSubsystem/LunarHarness/engine/runmode"
 )
 
 // MessageBatchHandler 消息批量写入（POST /write/message）。
@@ -12,6 +14,15 @@ import (
 func MessageBatchHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "MessageBatch请求[ERROR] -> 不允许的请求方法", http.StatusMethodNotAllowed)
+		return
+	}
+	if runmode.PureServerMode() {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_ = json.NewEncoder(w).Encode(BatchResponse{
+			Success: false,
+			Error:   "纯服务器模式已开启，人格消息入口已暂停；请在控制台总览关闭纯服务器模式后重试",
+		})
 		return
 	}
 

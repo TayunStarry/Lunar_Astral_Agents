@@ -7,12 +7,12 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
-	"LunarSubsystem/LunarHarness/agents/Storyboard"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 )
 
 const failureReply = "刚才有点走神，你再说一遍好吗？"
@@ -38,7 +38,6 @@ func Start() error {
 	if running.Load() {
 		return nil
 	}
-	initWishes()
 	// 路由状态：上一轮被明确点名的人格，供无点名时优先沿用。
 	loadRouteState()
 
@@ -55,18 +54,15 @@ func Start() error {
 	life.Init()
 	// Tick 间隔是空闲阈值的唯一口径：生活侧按它把 15 分钟空闲换算成 Tick 数。
 	life.SetTickInterval(tickInterval)
-	// 读取演绎任务落盘现场：已完成 / 审查 / 暂停的原样还原，
-	// 其余未完成任务在进程退出时已无法继续，导出分镜文案后放弃，不再重启续跑。
-	Storyboard.RecoverInterrupted()
 	// 这两处是链内运行时注入，不是装配点：入参依赖人格回合的实时状态
-	// （愿望推送、最近对话轮次），装配层拿不到这些上下文，
+	// （最近对话轮次、事件回合出口），装配层拿不到这些上下文，
 	// 故不随 init() 一起上移到 app。
-	life.SetWishHooks(pushDueWishItems)
 	life.SetDialogueRoundsProvider(recentAffectionRounds)
-	life.SetEventAnchorProvider(lifeEventAnchors)
+	life.SetEventTurnHook(EnqueueLifeEventTurn)
+	life.SetDiaryHook(EnqueueLifeDiaryTurn)
 	go func() {
-		if err := wishchain.Init(context.Background()); err != nil {
-			logger.Warn(lunarCoreModule, "[心愿] 启动初始化未完成，将在生活事件中重试: %v", err)
+		if err := emotion.Init(context.Background()); err != nil {
+			logger.Warn(lunarCoreModule, "[情绪] 启动初始化未完成，将在生活事件中重试: %v", err)
 		}
 	}()
 
@@ -106,8 +102,6 @@ func IsReady() bool {
 func buildTickScheduler() *tickScheduler {
 	scheduler := newTickScheduler()
 	scheduler.Register(dialogueSystem{})
-	// 演绎链：用户发起的后台任务，按原子步骤推进，镜头之间立即让出 Tick。
-	scheduler.Register(newStoryboardSystem())
 	scheduler.Register(newLifeSystem())
 	return scheduler
 }
@@ -121,13 +115,12 @@ func runLoop() {
 		case <-stopCh:
 			return
 		case <-ticker.C:
+			// 纯服务器模式：暂停人格思维 Tick 调度，仅保留非人格核心能力。
+			if runmode.PureServerMode() {
+				continue
+			}
 			scheduler := tickSchedulerInstance
 			if scheduler != nil {
-				// B 站待投递队列：只在调度器空闲（没有回合在跑）时补一条，
-				// 保证多轮收发是一问一答，不在推理途中预取。
-				if scheduler.Available() {
-					life.FillOneBiliMessage()
-				}
 				scheduler.Tick()
 			}
 		}
@@ -141,13 +134,43 @@ func pullContext() []PostMessage {
 		DialogueBridging.NotifyAgentIdle()
 		return nil
 	}
-	// 进入上下文前统一资源化：图片→缩影链接；动图/视频/音频/URL/BV→句柄文本；
-	// 文件→句柄。资源在接入阶段已完成下载、校验与句柄绑定，解析留到 fetch_resources。
+	// 进入上下文前统一资源化：图片→缩影链接；动图/视频/音频/URL 链接→句柄文本；
+	// 文件→句柄；聊天里出现的 BV 号→标准观看流程→@V 句柄。
+	// 资源在接入阶段已完成下载、校验与句柄绑定，解析留到 fetch_resources。
 	return ResourcesConversionHandle(messages)
 }
 
 // runDialogueTurn 人格回合一次完整回合
 func runDialogueTurn(incoming []PostMessage) {
+	if runmode.PureServerMode() {
+		clearTurnContext()
+		endIdleSession()
+		return
+	}
+	// 日记任务单独走临时上下文回合：不写历史、不广播、不接话。
+	diaries, rest := splitLifeDiaryMessages(incoming)
+	for _, message := range diaries {
+		runLifeDiaryTurn(message)
+	}
+	if len(rest) == 0 {
+		return
+	}
+	incoming = rest
+	// 桌宠触发的运行时事件（提醒 / 点击互动）拆成独立回合：固定由月华直接面对用户，
+	// 不和同批的真实用户消息（例如 @琉璃）混在一起被带偏路由。
+	pets, nonPets := splitPetDirectMessages(incoming)
+	if len(pets) > 0 {
+		if len(nonPets) > 0 {
+			runDialogueTurn(pets)
+			incoming = nonPets
+		} else {
+			incoming = pets
+		}
+	}
+	if hasPetInteractionMessage(incoming) {
+		// 月华完成这一轮应答后释放点击互动名额；任何提前返回分支也会经过这里。
+		defer finishPetInteraction()
+	}
 	// 空闲会话只在本批全部来自空闲唤醒/人格转发时继续；真实消息一到就交还主导权。
 	idleTurn := isIdleBatch(incoming)
 	inboundSeq := realInboundSeq.Load()
@@ -185,7 +208,7 @@ func runDialogueTurn(incoming []PostMessage) {
 	}
 
 	// 双人格共享一份历史：路由只决定本轮归属的智能体标识、系统提示词、工具清单与心情，
-	// 历史数组、愿望与当前时间全部沿用同一份实现；对话者记忆索引按本轮对话者取。
+	// 历史数组与当前时间全部沿用同一份实现；对话者记忆索引按本轮对话者取。
 	persona := RoutePersona(incoming)
 	turnPersonaValue.Store(persona)
 	defer turnPersonaValue.Store("")
@@ -201,22 +224,27 @@ func runDialogueTurn(incoming []PostMessage) {
 	// 对话者索引，子序列严格延长上一轮，工具轮才能从快照末尾续算。
 	runtimeMessages := []PostMessage{buildRuntimeGlobalMessage(persona)}
 	if idleTurn {
-		// 生活事件只在月华与琉璃的互动回合里出现；真实用户回合永远不触发。
-		// 没有新事件时，再按概率给一次「接着上一轮聊」的提示，否则自然留白。
-		if event := life.MaybeLifeEvent(time.Now(), persona, partner); event != nil {
-			runtimeMessages = append(runtimeMessages, PostMessage{
-				Role:        RoleUser,
-				Source:      lifeEventSource,
-				ContextOnly: true,
-				Content:     life.EventRuntimeMessage(*event),
-			})
-		} else if topic := life.MaybeTopicContinuation(time.Now(), persona, partner); topic != nil {
-			runtimeMessages = append(runtimeMessages, PostMessage{
-				Role:        RoleUser,
-				Source:      lifeTopicSource,
-				ContextOnly: true,
-				Content:     topic.ContextText(),
-			})
+		// 生活事件步骤：第一轮由生活链注入；后续轮次按当前步骤进度取下一张舞台卡。
+		if !hasLifeEventMessage(incoming) && isEventSession() {
+			if card := life.NextRoundCard(time.Now(), persona); card != nil {
+				runtimeMessages = append(runtimeMessages, PostMessage{
+					Role:        RoleUser,
+					Source:      lifeEventSource,
+					ContextOnly: true,
+					Content:     card.Content,
+				})
+			}
+		}
+		// 没有事件时，再按概率给一次「接着上一轮聊」的提示，否则自然留白。
+		if !hasLifeEventMessage(incoming) && !isEventSession() {
+			if topic := life.MaybeTopicContinuation(time.Now(), persona, partner); topic != nil {
+				runtimeMessages = append(runtimeMessages, PostMessage{
+					Role:        RoleUser,
+					Source:      lifeTopicSource,
+					ContextOnly: true,
+					Content:     topic.ContextText(),
+				})
+			}
 		}
 	}
 	dialogueRole.RuntimeMessages = runtimeMessages
@@ -254,7 +282,9 @@ func runDialogueTurn(incoming []PostMessage) {
 	parsed := parseContent(finalText)
 	validMessage := make([]string, 0, len(parsed.TextChunks))
 	for _, chunk := range parsed.TextChunks {
-		validMessage = append(validMessage, chunk.Display)
+		if display := personaReplyBody(persona, chunk.Display); display != "" {
+			validMessage = append(validMessage, display)
+		}
 	}
 	cleaned := strings.TrimSpace(strings.Join(validMessage, "\n"))
 	if cleaned == "" {
@@ -269,7 +299,7 @@ func runDialogueTurn(incoming []PostMessage) {
 		emitPersonaText(persona, "text", randomDefaultMessage(persona), false)
 		return
 	}
-	replyText := strings.TrimSpace(parsed.DisplayText)
+	replyText := personaReplyBody(persona, strings.TrimSpace(parsed.DisplayText))
 	if replyText == "" {
 		replyText = cleaned
 	}
@@ -289,12 +319,12 @@ func runDialogueTurn(incoming []PostMessage) {
 	// 这里只把代码块等正文派生内容送给前端，绝不推送思考块。
 	pushProcessBlocks(persona, parsed.CodeBlocks)
 	emitPersonaText(persona, "text", replyText, false)
+	notifyLunarSpeech(persona, replyText)
 	// 空闲会话：把这一轮交给对方。对方能看到刚才那句发言，也能接着用工具。
 	// 生成期间若有真实消息到达，就让出主导权，本轮的终稿不再转给对方。
 	if idleTurn && realInboundSeq.Load() == inboundSeq && forwardToPeer(persona, replyText) {
 		forwarded = true
 	}
-	postBiliReplies(incoming, replyText)
 }
 
 // pushProcessBlocks 推送代码块等正文派生内容。
@@ -338,6 +368,9 @@ func personaFiller(persona string) string {
 // 前端不必等下一轮 Tick 才能看到自己的发言，也能按 ID 去重。
 // 回合开始时仍按同一 ID 记录，写入侧会去重，同一条消息不会落两份。
 func EnqueueMessage(messages ...PostMessage) {
+	if runmode.PureServerMode() {
+		return
+	}
 	accepted := make([]PostMessage, 0, len(messages))
 	unreadMu.Lock()
 	for _, message := range messages {
@@ -345,14 +378,25 @@ func EnqueueMessage(messages ...PostMessage) {
 			if message.ID == "" {
 				message.ID = newID()
 			}
-			// 内部调度消息（空闲唤醒 / 人格转发 / 生活事件 / 桌面提醒）只进模型上下文：
-			// 不写近期记忆、不广播给前端，避免把系统调度内容当成用户发言展示。
+			// 内部调度消息（空闲唤醒 / 人格转发 / 生活事件节拍 / 桌面提醒）只进模型上下文：
+			// 不写近期记忆、不广播给前端；生活事件场景气泡单独以事件角色展示并写入历史。
 			if isInternalSource(message.Source) {
-				message.ContextOnly = true
+				if message.Source != lifeEventBubbleSource {
+					message.ContextOnly = true
+				}
+			} else {
+				message.Content = normalizeUserContent(message.Content)
 			}
 			// 同一 ID 已在队列或本回合缓冲里就不再重复入队（重投/重连的幂等保护）
 			if containsMessageID(unreadContext, message.ID) || containsMessageID(turnContext, message.ID) {
 				continue
+			}
+			// 点击互动一轮应答只触发一次：月华回应前重复点击不再入队。
+			if message.Source == petInteractionSource {
+				if !petInteractionGate() {
+					logDroppedPetInteraction()
+					continue
+				}
 			}
 		}
 		if message.Timestamp <= 0 {
@@ -376,10 +420,12 @@ func EnqueueMessage(messages ...PostMessage) {
 		if message.Role != RoleUser || isInternalSource(message.Source) {
 			continue
 		}
-		record := buildUserRecordWithID(message.ID, message.Content)
+		displayContent, pending := admitBilibiliContentForDisplay(message.Content)
+		record := buildUserRecordWithID(message.ID, displayContent)
 		if record == nil {
 			continue
 		}
+		record.Pending = pending
 		if message.Audio != "" {
 			record.Audio = message.Audio
 			record.Categories = appendCategory(record.Categories, "voice")
@@ -422,6 +468,9 @@ func clearTurnContext() {
 // EnqueueAudioObject 将音频多模态对象包装为 audio 信封并追加到队列。
 // 接入阶段统一完成落盘、校验与转写，这里只做协议搬运。
 func EnqueueAudioObject(object mediaobject.Object, source string) {
+	if runmode.PureServerMode() {
+		return
+	}
 	refURL := strings.TrimSpace(object.URL)
 	if refURL == "" && strings.TrimSpace(object.Data) != "" {
 		format := strings.TrimSpace(object.Format)
@@ -464,4 +513,17 @@ func UnreadCount() int {
 	unreadMu.Lock()
 	defer unreadMu.Unlock()
 	return len(unreadContext)
+}
+
+// ResetForPureServerMode 进入纯服务器模式时丢弃待处理人格消息并结束空闲会话，
+// 避免关闭纯服务器模式后旧消息与旧会话被重新触发。
+func ResetForPureServerMode() {
+	unreadMu.Lock()
+	unreadContext = nil
+	turnContext = nil
+	unreadMu.Unlock()
+	endIdleSession()
+	if step := lifeStepInstance.Load(); step != nil {
+		step.cancelCurrent()
+	}
 }

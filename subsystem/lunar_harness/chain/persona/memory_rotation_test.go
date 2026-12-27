@@ -33,6 +33,22 @@ func TestFilterRotationItemsPerUser(t *testing.T) {
 	}
 }
 
+func TestLifeEventBubbleDroppedFromMemoryRotation(t *testing.T) {
+	messages := []PostMessage{
+		{Role: RoleUser, Source: lifeEventBubbleSource, Content: "生活片段 · 整理旧箱子\n第 1/4 步 · 开始 · 书房 · 10:00\n翻出一件旧物"},
+		{Role: RoleUser, Source: lifeEventSource, ContextOnly: true, Content: "## 本轮节拍"},
+		{Role: RoleUser, Content: "[用户: 小月]: 今天去了栖霞山"},
+	}
+	items := rotationItemsFromMessages(messages)
+	kept, stats := filterRotationItems(items)
+	if len(kept) != 1 || kept[0].Namespace != "小月" {
+		t.Fatalf("事件气泡应在入库前被遗弃，仅保留用户发言，实际: %+v", kept)
+	}
+	if stats.Dropped[""] != 1 {
+		t.Fatalf("应因无用户名丢弃 1 条事件气泡，实际: %+v", stats.Dropped)
+	}
+}
+
 func TestCompressMemoryTextIsLossyButBounded(t *testing.T) {
 	sentence := strings.Repeat("第一句写的是周末去栖霞山看红叶。", 40)
 	for _, text := range []string{sentence, strings.Repeat("长", 600)} {

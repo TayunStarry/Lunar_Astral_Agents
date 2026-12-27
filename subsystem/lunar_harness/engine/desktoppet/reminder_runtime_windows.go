@@ -3,7 +3,8 @@
 package desktoppet
 
 // reminder_runtime_windows.go 时间提醒运行层：读取系统最后输入时间判定用户是否在电脑前，
-// 触发时只以琉璃身份给月华发内部调度提示（不把提示内容展示在桌宠头上）。
+// 触发时把「时段 + 用户仍在电脑前」的运行时提醒交给月华，由月华直接对用户开口
+// （不把提示内容展示在桌宠头上）。
 
 import (
 	"time"
@@ -11,6 +12,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/userconfig"
+	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 type lastInputInfo struct {
@@ -20,11 +22,7 @@ type lastInputInfo struct {
 
 func init() {
 	userDisplayName = func() string {
-		name := userconfig.ProfileName()
-		if name == "" {
-			return defaultUserName
-		}
-		return name
+		return textutil.NormalizeUserName(userconfig.ProfileName())
 	}
 }
 
@@ -61,14 +59,8 @@ func (p *petWindow) tickReminder(now time.Time, nowMS int64) {
 	go notifyReminderAgent(*prompt)
 }
 
-// notifyReminderAgent 通过装配层桥接的通道发送内部提示；
-// 未注入桥接时回退到本机 HTTP 内部消息通道。
+// notifyReminderAgent 把运行时提醒送进本机消息队列，由月华的人格回合处理。
 func notifyReminderAgent(prompt reminderPrompt) {
-	bridge := currentReminderBridge()
-	if bridge.Generate != nil {
-		bridge.Generate(prompt)
-		return
-	}
 	if err := sendReminderMessage(prompt.AgentPrompt); err != nil {
 		logger.Warn("DesktopPet", "提醒消息发送失败: %v", err)
 	}

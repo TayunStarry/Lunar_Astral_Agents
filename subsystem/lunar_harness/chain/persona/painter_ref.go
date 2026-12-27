@@ -80,7 +80,7 @@ func ResolveImageRef(raw string) (handle, source, desc string, ok bool) {
 	if entry.State == resource.StateActive {
 		source = entry.BlobPath
 	}
-	return normalized, source, entry.Summary, true
+	return normalized, source, resource.DescriptionOf(*entry), true
 }
 
 // resolvePainterRefs 解析单个参考资源；空串视为「没有参考图」。
@@ -121,7 +121,7 @@ func resolveImageHandle(handle ResourceHandle) ([]painterRef, error) {
 	if entry.State != resource.StateActive || entry.BlobPath == "" {
 		return nil, fmt.Errorf("参考图 %s 当前不可用（状态：%s）", normalized, entry.State)
 	}
-	return []painterRef{{Handle: normalized, Source: entry.BlobPath, Desc: entry.Summary}}, nil
+	return []painterRef{{Handle: normalized, Source: entry.BlobPath, Desc: resource.DescriptionOf(*entry)}}, nil
 }
 
 // resolveDocumentRefs 从文档片段中提取图片：优先内嵌句柄，其次本机图片路径。
@@ -186,7 +186,7 @@ func resolveImagePath(raw string) (painterRef, error) {
 		if entry.State != resource.StateActive || entry.BlobPath == "" {
 			return painterRef{}, fmt.Errorf("图片资源 %s 当前不可用", rel)
 		}
-		return painterRef{Handle: entry.Handle, Source: entry.BlobPath, Desc: entry.Summary}, nil
+		return painterRef{Handle: entry.Handle, Source: entry.BlobPath, Desc: resource.DescriptionOf(entry)}, nil
 	}
 	return painterRef{Source: rel}, nil
 }

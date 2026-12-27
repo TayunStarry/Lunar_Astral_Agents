@@ -18,16 +18,13 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/userconfig"
 )
 
-// userPrefix 发送给月华的用户名前缀（与 QQ 适配器入站格式一致）。
+// userPrefix 发送给月华的用户名前缀（与 QQ 适配器入站格式一致，非法称呼自动回落默认）。
 func userPrefix() string {
-	name := userconfig.ProfileName()
-	if name == "" {
-		name = defaultUserName
-	}
-	return "[用户: " + name + "]: "
+	return memory.SpeakerPrefix(userconfig.ProfileName())
 }
 
 // sendUserText 发送一条文本消息。
@@ -84,7 +81,8 @@ func captureAndSendScreenshot() error {
 	return postMessages([]any{map[string]any{"role": "user", "content": content}})
 }
 
-// postInternalPrompt 写入一条只进入模型上下文的内部调度消息（不写前端用户记录）。
+// postInternalPrompt 写入一条只进入模型上下文的运行时消息（不写前端用户记录）。
+// 消息由月华直接对用户说话，不带任何人格发言前缀。
 func postInternalPrompt(source, content string) error {
 	value := strings.TrimSpace(content)
 	if value == "" {
@@ -98,12 +96,12 @@ func postInternalPrompt(source, content string) error {
 	}})
 }
 
-// sendReminderMessage 发送桌面时间提醒的内部调度消息（琉璃身份提示月华做出关心反应）。
+// sendReminderMessage 发送桌面时间提醒的运行时消息（月华直接提醒用户）。
 func sendReminderMessage(prompt string) error {
 	return postInternalPrompt(petReminderSource, prompt)
 }
 
-// sendInteractionMessage 发送「摸摸头」等亲近互动的内部提示消息（琉璃身份请月华自然回应）。
+// sendInteractionMessage 发送「摸摸头」等亲近互动的运行时消息（月华直接回应用户的桌宠动作）。
 func sendInteractionMessage(prompt string) error {
 	return postInternalPrompt(petInteractionSource, prompt)
 }

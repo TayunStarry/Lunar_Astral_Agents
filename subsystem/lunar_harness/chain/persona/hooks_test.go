@@ -17,11 +17,10 @@ import (
 
 func TestMain(m *testing.M) {
 	resourcehub.SetHooks(resourcehub.Hooks{
-		DescribeMedia:      DescribeMedia,
-		DescribeVideo:      DescribeVideoURL,
-		InspectText:        InspectTextResource,
-		ReadPage:           ReadPage,
-		BilibiliImpression: BilibiliImpression,
+		DescribeMedia: DescribeMedia,
+		DescribeVideo: DescribeVideoURL,
+		InspectText:   InspectTextResource,
+		ReadPage:      ReadPage,
 		IsArchiveExt: func(ext string) bool {
 			return ArchiveReader.IsArchiveExt(ext) || ArchiveReader.IsGGUFExt(ext)
 		},
@@ -37,7 +36,6 @@ func TestMain(m *testing.M) {
 	Dialogue.ResolveImageRef = ResolveImageRef
 	Dialogue.SaveImage = SaveImage
 	Dialogue.WebSearch = Search.Run
-	Dialogue.SubmitStoryboard = func(string, []string) (string, error) { return "演绎任务已受理", nil }
 
 	os.Exit(m.Run())
 }

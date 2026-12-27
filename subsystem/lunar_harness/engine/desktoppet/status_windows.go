@@ -19,7 +19,7 @@ import (
 // loadAgentManifest 读取内嵌 atlas manifest（分组贴图与状态文案的唯一来源）。
 func loadAgentManifest() atlasManifest {
 	agentManifestOnce.Do(func() {
-		data, err := fs.ReadFile(assets_embed.FrontendFS(), "lunar.atlas_engine/manifest.json")
+		data, err := fs.ReadFile(assets_embed.DesktoppetFS(), "manifest.json")
 		if err != nil {
 			agentManifest.Groups = map[string][]string{}
 			agentManifest.Actions = map[string]atlasAction{}

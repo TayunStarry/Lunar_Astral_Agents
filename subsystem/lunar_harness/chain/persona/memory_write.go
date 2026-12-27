@@ -34,7 +34,7 @@ func chatRecordFor(message PostMessage, content string) (memory.ChatRecord, bool
 // memorySpeakerRole 计算一条消息的记忆归属与角色。
 //
 // 用户消息按正文里的用户前缀归属；前缀是月华 / 琉璃时说明这是人格自己的发言
-// （系统代发、愿望提醒等），按 assistant 落库。人格消息优先使用消息上的 Speaker。
+// （系统代发等），按 assistant 落库。人格消息优先使用消息上的 Speaker。
 func memorySpeakerRole(message PostMessage, content string) (string, string) {
 	prefixSender := strings.TrimSpace(memory.SplitConversationPrefix(content).UserName)
 	switch message.Role {

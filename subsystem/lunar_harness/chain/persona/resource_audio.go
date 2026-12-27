@@ -2,8 +2,8 @@ package persona
 
 // resource_audio.go 音频句柄在对话上下文中的呈现。
 //
-// 转码 / ASR 转写 / 悬空句柄登记 / 转写文本读取已上移到 engine/resource：
-//   - resource.IngestAudio：接入阶段转码、转写并登记 @A 句柄；
+// 转码 / ASR 转写 / 音频句柄入库 / 转写文本读取已上移到 engine/resource：
+//   - resource.IngestAudio / resource.AdmitAudio：接入阶段落盘、转写并登记 @A 句柄；
 //   - resource.ParseTextOfResource：按句柄读取转写文本。
 // ASR 模型由 selenode 按 idle_unload_seconds 回收，链路不做定向卸载。
 //

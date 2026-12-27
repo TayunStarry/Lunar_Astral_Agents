@@ -90,7 +90,7 @@ func resolveImageBytes(source string) ([]byte, error) {
 	if cut := strings.IndexAny(rel, "?#"); cut >= 0 {
 		rel = rel[:cut]
 	}
-	// 本机服务地址可能来自回环，也可能来自手机端使用的局域网地址（经自签 HTTPS 代理访问）。
+	// 本机服务地址可能来自回环，也可能来自访客端使用的局域网地址（经自签 HTTPS 代理访问）。
 	// 文件已在本机 local_data 下时直接读盘，避免回源时因证书校验失败而丢掉整张图。
 	if local, ok := resource.LocalPathURL(rel); ok {
 		return os.ReadFile(local)

@@ -127,11 +127,11 @@ func TestRouteFallbackDistribution(t *testing.T) {
 	}
 }
 
-// 结构化提示不参与随机：B 站回复固定交给月华。
+// 结构化提示不参与随机：显式指定的人格优先。
 func TestRoutePersonaHintBypassesRandom(t *testing.T) {
 	resetRouteState(t)
 	routeRandHook = fixedRand(99) // 随机必选琉璃
-	messages := []PostMessage{{Role: RoleUser, Content: "有人在评论区回复你", Persona: PersonaLunar}}
+	messages := []PostMessage{{Role: RoleUser, Content: "有人点名你", Persona: PersonaLunar}}
 	if got := RoutePersona(messages); got != PersonaLunar {
 		t.Fatalf("结构化提示应优先，实得 %q", got)
 	}
@@ -316,10 +316,10 @@ func TestPetReminderIsInternalContextMessage(t *testing.T) {
 	PushMessageFunc = func(string, any) { pushed++ }
 	t.Cleanup(func() { PushMessageFunc = previousPush })
 
-	if !isInternalSource(petReminderSource) || !isInternalSource(petInteractionSource) || !isInternalSource(wishDueSource) {
-		t.Fatalf("pet_reminder / pet_interaction / wish_due 都应属于内部调度来源")
+	if !isInternalSource(petReminderSource) || !isInternalSource(petInteractionSource) || !isInternalSource(lifeDiarySource) {
+		t.Fatalf("pet_reminder / pet_interaction / life_diary 都应属于内部运行时来源")
 	}
-	prompt := "（桌面提醒调度：现在是午餐时间，请以琉璃的身份生成一句关心提示）"
+	prompt := "## 时间提醒\n（现在是午餐时间，用户还在电脑前；请以月华自己的口吻直接提醒对方吃饭。）"
 	EnqueueMessage(PostMessage{
 		Role:    RoleUser,
 		Content: prompt,
@@ -337,11 +337,27 @@ func TestPetReminderIsInternalContextMessage(t *testing.T) {
 	if !incoming[0].ContextOnly {
 		t.Errorf("内部提醒消息应标记为 ContextOnly")
 	}
-	if !isIdleBatch(incoming) {
-		t.Errorf("内部提醒批次应走空闲人格路由（按 Persona 字段路由）")
+	if isIdleBatch(incoming) {
+		t.Errorf("桌面提醒是月华与用户的对话，不应被当作空闲人格批次")
 	}
-	if incoming[0].Persona != "lunar" {
-		t.Errorf("提醒消息应指定给月华，实得 %q", incoming[0].Persona)
+	if got := RoutePersona(incoming); got != PersonaLunar {
+		t.Errorf("提醒批次应固定路由到月华，实得 %s", got)
+	}
+	if got := lastConversationPartner(incoming); got != currentUserName() {
+		t.Errorf("提醒批次的对话者应是真实用户 %q，实得 %q", currentUserName(), got)
+	}
+	// 与真实用户消息同批时拆开处理：提醒归月华，@琉璃 的消息仍归琉璃
+	reminder := PostMessage{Role: RoleUser, Source: petReminderSource, Persona: "lunar", Content: prompt}
+	real := PostMessage{Role: RoleUser, Content: "@琉璃 帮我看下配置"}
+	pets, rest := splitPetDirectMessages([]PostMessage{reminder, real})
+	if len(pets) != 1 || len(rest) != 1 || pets[0].Source != petReminderSource || rest[0].Content != real.Content {
+		t.Fatalf("桌宠运行时事件应与真实消息拆开: pets=%+v rest=%+v", pets, rest)
+	}
+	if got := RoutePersona(pets); got != PersonaLunar {
+		t.Errorf("拆出的提醒应归月华，实得 %s", got)
+	}
+	if got := RoutePersona(rest); got != PersonaCrystal {
+		t.Errorf("拆出的 @琉璃 消息仍应归琉璃，实得 %s", got)
 	}
 
 	// 对比：真实用户消息仍会广播

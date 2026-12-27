@@ -16,10 +16,15 @@ import (
 func Init() {
 	mu.Lock()
 	loadStateLocked()
-	pending := len(state.BiliPending)
-	unsolved := len(state.BiliReplyPending)
+	active := state.Event.Active
+	resumePending = active != nil && !active.Completed && active.Day == state.Event.Day &&
+		active.StepRounds > 0 && active.StepRound >= 1 && active.StepRound < active.StepRounds
+	resuming := resumePending
 	mu.Unlock()
-	logger.Info(Module, "[生活] 初始化完成，待投递 B 站消息 %d 条，待回帖 %d 条", pending, unsolved)
+	logger.Info(Module, "[生活] 初始化完成")
+	if resuming {
+		logger.Info(Module, "[生活] 检测到未演完的事件步骤，将在昼夜允许时续演剩余轮次")
+	}
 }
 
 // IdleThreshold 返回生活激活阈值（空闲 Tick 数）。
@@ -50,6 +55,7 @@ func loadStateLocked() {
 func saveStateLocked() {
 	state.Version = 1
 	state.UpdatedAt = time.Now().Unix()
+	eventStateDirty = false
 	raw, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		logger.Warn(Module, "[生活] 状态序列化失败: %v", err)

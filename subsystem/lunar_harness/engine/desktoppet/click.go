@@ -1,11 +1,14 @@
 package desktoppet
 
-// click.go 摸摸头互动逻辑：单次点击按基础概率，连续点击按次数与间隔递进提升概率。
+// click.go 摸摸头互动逻辑：每次点击都抽取一个亲近动作并直接 100% 透传给月华。
 //
-// 命中后不是用户口吻的透传，而是以琉璃身份写给月华的内部互动提示（不录入正常
-// 聊天上下文、不广播）：随机挑选摸头 / 捏脸 / 牵手 / 撩头发等拟人化小动作，让月华
-// 自然地做出反应。同一次互动只抽取一个动作，桌宠本体标签与写给月华的提示共用该
-// 动作，避免「显示摸头、消息却是捏脸」的不一致。
+// 透传内容不是琉璃名义的发言，而是「用户隔着桌宠做了什么」的运行时上下文：
+// 只进入月华的模型上下文（不录入前端记录、不广播、不写记忆），由月华直接
+// 回应界面外的用户。一轮应答只触发一次由 persona 层的入队闸门保证：
+// 月华回应前重复点击不会再触发第二次入队。
+//
+// 同一次互动只抽取一个动作，桌宠本体标签与写给月华的提示共用该动作，
+// 避免「显示摸头、消息却是捏脸」的不一致。
 
 import (
 	"fmt"
@@ -37,21 +40,17 @@ func pickPetInteraction(rng petRNG) petInteraction {
 	return petInteractions[rng.Intn(len(petInteractions))]
 }
 
-// clickOutcome 一次点击的判定结果。
+// clickOutcome 一次点击的结果。
 type clickOutcome struct {
 	// Streak 连续点击累计次数（含本次）。
 	Streak int
 	// IntervalMS 与上一次点击的间隔毫秒（单次点击时为表示窗口外的哨兵值）。
 	IntervalMS int64
-	// Chance 本次透传概率。
-	Chance float64
 	// Label 桌宠本体本次显示的互动标签（与 Action 一一对应）。
 	Label string
 	// Action 本次抽取到的亲近动作，供消息与展示共用。
 	Action petInteraction
-	// Send 是否透传消息。
-	Send bool
-	// Content 透传内容（Send 为 true 时以琉璃身份写给月华）。
+	// Content 透传给月华的运行时互动提示（每次点击都有）。
 	Content string
 }
 
@@ -70,8 +69,6 @@ type clickTracker struct {
 	lastClickMS int64
 	hasLast     bool
 	streak      int
-	lastSendMS  int64
-	hasSent     bool
 }
 
 // newClickTracker 创建点击追踪器。
@@ -83,36 +80,7 @@ func newClickTracker(cfg petConfig, rng petRNG) *clickTracker {
 	return &clickTracker{cfg: cfg, rng: rng}
 }
 
-// chanceFor 计算在累计次数与点击间隔下的透传概率。
-func (c *clickTracker) chanceFor(streak int, intervalMS int64) float64 {
-	chance := c.cfg.clickBaseChance
-	if streak >= 2 {
-		// 累计点击次数越高，递进概率越高。
-		chance += float64(streak-1) * c.cfg.clickPerClickBonus
-		// 点击间隔越短，额外提升越多。
-		window := float64(c.cfg.clickStreakWindowMS)
-		speed := 0.0
-		if window > 0 && intervalMS < c.cfg.clickStreakWindowMS {
-			speed = 1 - float64(intervalMS)/window
-		}
-		if speed < 0 {
-			speed = 0
-		}
-		if speed > 1 {
-			speed = 1
-		}
-		chance += speed * c.cfg.clickFastBonus
-	}
-	if chance > c.cfg.clickMaxChance {
-		chance = c.cfg.clickMaxChance
-	}
-	if chance < 0 {
-		chance = 0
-	}
-	return chance
-}
-
-// OnClick 处理一次摸摸头互动并返回判定结果。
+// OnClick 处理一次点击：100% 透传，连续点击只影响动作措辞。
 func (c *clickTracker) OnClick(nowMS int64) clickOutcome {
 	intervalMS := c.cfg.clickStreakWindowMS + 1
 	if c.hasLast && nowMS >= c.lastClickMS && nowMS-c.lastClickMS <= c.cfg.clickStreakWindowMS {
@@ -125,36 +93,29 @@ func (c *clickTracker) OnClick(nowMS int64) clickOutcome {
 	c.hasLast = true
 
 	action := pickPetInteraction(c.rng)
-	chance := c.chanceFor(c.streak, intervalMS)
 	outcome := clickOutcome{
 		Streak:     c.streak,
 		IntervalMS: intervalMS,
-		Chance:     chance,
 		Label:      action.label,
 		Action:     action,
 	}
-	if c.rng.Float64() >= chance {
-		return outcome
-	}
-	// 低打扰保护：成功触发后的冷却期内不再重复打扰月华。
-	if c.hasSent && nowMS-c.lastSendMS < c.cfg.clickSendCooldownMS {
-		return outcome
-	}
-	c.lastSendMS = nowMS
-	c.hasSent = true
-	outcome.Send = true
 	outcome.Content = buildClickMessage(c.streak, action, userDisplayName())
 	return outcome
 }
 
-// buildClickMessage 生成以琉璃身份写给月华的互动提示（不出现毫秒、不做按钮点击式汇报）。
+// buildClickMessage 生成给月华的运行时互动提示：点明用户隔着桌宠做了什么，
+// 让月华直接回应用户（不出现毫秒、不做按钮点击式汇报，也不带说话人前缀）。
 func buildClickMessage(streak int, action petInteraction, userName string) string {
 	name := strings.TrimSpace(userName)
 	if name == "" {
 		name = "对方"
 	}
+	var desc string
 	if streak <= 1 {
-		return fmt.Sprintf("琉璃：%s刚才%s，月华你给出一点自然的回应吧～", name, action.single)
+		desc = fmt.Sprintf("%s刚才隔着桌宠%s", name, action.single)
+	} else {
+		desc = fmt.Sprintf("%s刚才%s", name, action.multi)
 	}
-	return fmt.Sprintf("琉璃：%s刚才%s，看起来很喜欢和你亲近呢，月华你也自然回应一下吧～", name, action.multi)
+	return "## 桌面互动\n（这是用户隔着桌宠做出的亲近动作，不是一条文字消息：" + desc +
+		"。请以月华自己的口吻直接回应" + name + "一句，不要复述这条提示。）"
 }

@@ -7,7 +7,10 @@ package life
 // 也不改变下一次事件的安静压力与冷却。
 
 import (
+	"strings"
 	"time"
+
+	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 const (
@@ -61,6 +64,25 @@ func MaybeTopicContinuation(now time.Time, persona, partner string) *TopicContin
 		continuation.AnchorLead = state.Event.LastLead
 	}
 	state.Event.LastContinueAt = now.Unix()
-	markEventStateDirtyLocked()
+	eventStateDirty = true
 	return continuation
+}
+
+// isPersonaPair 判断两个称呼是否恰好是不同的人格。
+func isPersonaPair(persona, partner string) bool {
+	left := personaIDOf(persona)
+	right := personaIDOf(partner)
+	return left != "" && right != "" && left != right
+}
+
+// personaIDOf 人格标识或说话人名 → 人格标识。
+func personaIDOf(value string) string {
+	switch strings.TrimSpace(value) {
+	case agentinfo.PersonaLunar, agentinfo.SpeakerLunar:
+		return agentinfo.PersonaLunar
+	case agentinfo.PersonaCrystal, agentinfo.SpeakerCrystal:
+		return agentinfo.PersonaCrystal
+	default:
+		return ""
+	}
 }

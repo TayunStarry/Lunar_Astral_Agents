@@ -47,6 +47,7 @@ func (role *DialogueRole) speakAssistantText(content string) {
 	audio := synthesizeSpeechFor(role.Persona, cleanTextForTTS(content))
 	// 中间正文同样属于当前人格：Sender 为空会被前端当成默认人格月华。
 	assistantTextPushHook(fastAckSender(role.Persona), "text", content, audio, true)
+	notifyLunarSpeech(role.Persona, content)
 }
 
 func (role *DialogueRole) fail(err error) {
@@ -98,7 +99,10 @@ func analyzeModelResponse(body ModelResponseBody, cache *ChatCache) {
 // 装配提示词时不剥离或补写（见 model.go 的 dialogMessage），
 // 因此谁说的在记录里本来就是明确的，重启后从缓存重放也不丢说话人。
 func historyReply(persona, text string) PostMessage {
-	body := displayAnswerText(text)
+	body := displayAnswerText(personaReplyBody(persona, text))
+	if body != "" {
+		body = personaReplyBody(persona, body)
+	}
 	if body == "" {
 		return PostMessage{Role: RoleAssistant, Speaker: personaSpeaker(persona)}
 	}

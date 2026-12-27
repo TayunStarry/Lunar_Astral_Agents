@@ -13,13 +13,12 @@ import (
 // admitResource 统一入库：归一来源 → 落盘 → 登记资源目录 → 返回句柄
 //
 // 图片入库失败属于可预期的资源缺失（历史消息里的旧地址、渠道临时文件等），
-// 按系统规范直接跳过并销毁可能残留的句柄，不把错误级别抛到日志面板。
+// 按系统规范直接跳过并记日志，不回滚删除来源对应的既有句柄（可能是其他消息仍在引用的有效资源）。
 func admitResource(input resource.AdmitInput) (*resource.AdmitResult, error) {
 	result, err := resource.Admit(input)
 	if err != nil {
 		if input.KindHint == resource.KindImage || input.KindHint == resource.KindAnimated {
-			forgetResourceSource(input.Source)
-			logger.Info(lunarCoreModule, "[资源] 图片入库失败，已跳过并销毁句柄（%s）: %v", resource.ShortURLForLog(input.Source), err)
+			logger.Info(lunarCoreModule, "[资源] 图片入库失败，已跳过（%s）: %v", resource.ShortURLForLog(input.Source), err)
 		} else {
 			logger.Error(lunarCoreModule, "[资源] 入库失败: %v", err)
 		}
@@ -28,28 +27,10 @@ func admitResource(input resource.AdmitInput) (*resource.AdmitResult, error) {
 	return &result, nil
 }
 
-// forgetResourceSource 资源入库失败时销毁来源对应的句柄映射。
-//
-// 接受两类来源：已经是 @X.nnn 句柄，或 /file/read/<rel>、multimedia/<rel> 形式的本机路径。
-// 只清句柄与目录行，不删除可能仍被其它资源引用的物理实体。
+// forgetResourceSource 销毁本次新建但校验失败的句柄（只接受 @X.nnn 句柄，不触碰来源路径对应的既有资源）。
 func forgetResourceSource(source string) {
-	raw := strings.TrimSpace(source)
-	if raw == "" {
-		return
-	}
-	if parsed := parseHandle(raw); parsed != nil {
+	if parsed := parseHandle(strings.TrimSpace(source)); parsed != nil {
 		_ = resource.Delete(formatHandle(*parsed))
-		return
-	}
-	rel := ""
-	if index := strings.Index(raw, fileReadPath); index >= 0 {
-		rel = raw[index+len(fileReadPath):]
-	} else if strings.HasPrefix(raw, "multimedia/") {
-		rel = raw
-	}
-	rel = strings.TrimPrefix(strings.TrimSpace(rel), "/")
-	if rel != "" {
-		resource.ForgetPath(rel)
 	}
 }
 

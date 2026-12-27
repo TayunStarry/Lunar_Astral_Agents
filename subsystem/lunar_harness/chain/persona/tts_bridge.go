@@ -1,37 +1,21 @@
 package persona
 
-// frontend_tts_bridge.go 前端在线判定与语音合成桥接。
+// tts_bridge.go 语音合成桥接与主控端桌宠门槛。
 //
-// 动作匹配由前端引擎完成：消息推送后由 lunar.live2d_engine / lunar.rendering_engine
-// 各自调用嵌入模型匹配自己的动作列表；后端不读取 animation_list / telemetry，
-// 也不下发 action / movement 指令。
+// TTS 是否合成只看主控端桌面悬浮窗（engine/desktoppet）是否打开：
+// 主控端桌宠关闭时直接跳过 TTS 模型加载与合成，消息只下发文本；
+// 网页聊天页、访客端、Android 悬浮窗、代理与远程在线都不再作为触发条件。
 
 import (
 	"LunarSubsystem/LunarHarness/agents/Crystal"
-	proxy "LunarSubsystem/LunarHarness/engine/proxy"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
-	"LunarSubsystem/LunarHarness/engine/remote"
-	"LunarSubsystem/LunarHarness/engine/websocket"
-	"LunarSubsystem/LunarHarness/engine/wishchain"
+	"LunarSubsystem/LunarHarness/engine/emotion"
 	broadcaster "LunarSubsystem/SelenodeRuntime/broadcaster"
 	hconfig "LunarSubsystem/SelenodeRuntime/config"
 )
 
-// ttsConsumerOnline 是否存在可能消费 TTS 的终端：
-// 桌面悬浮窗、Android 悬浮窗与移动端桌宠都会自动朗读；网页聊天页自身不朗读，
-// 但它与悬浮实例共用 message-terminal 频道，因此以频道连接数作为合成门槛，
-// 没有任何终端在线时跳过合成，避免无意义的后端音频产出。
-func ttsConsumerOnline() bool {
-	if frontendConsumerOnline() || proxy.IsRunning() || remote.Available() || desktoppet.IsOpen() {
-		return true
-	}
-	return false
-}
-
-// frontendConsumerOnline message-terminal 频道是否有活跃连接（含 Android / 移动端悬浮实例）。
-func frontendConsumerOnline() bool {
-	return websocket.Instance != nil && websocket.Instance.ChannelClientCount(websocket.ChannelLunarTerminal) > 0
-}
+// ttsDesktopPetOpen 主控端桌面悬浮窗是否已打开；测试可替换。
+var ttsDesktopPetOpen = desktoppet.IsOpen
 
 // synthesizeText 经统一播报链路合成语音（月华音色，使用内嵌模板参考音）
 func synthesizeText(persona, text string) (string, error) {
@@ -53,7 +37,7 @@ func synthesizeCrystalSpeech(persona, text string) (string, error) {
 func synthesizeWithVoice(persona, text string, refAudio []byte) (string, error) {
 	return broadcaster.SynthesizeAudioURL(broadcaster.TTSRequest{
 		Text:              text,
-		Mood:              wishchain.SnapshotMood(persona).Label,
+		Mood:              emotion.SnapshotMood(persona).Label,
 		RefAudioBytes:     refAudio,
 		Temperature:       0.8,
 		TopK:              50,

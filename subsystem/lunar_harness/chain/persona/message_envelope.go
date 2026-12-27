@@ -16,6 +16,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
+	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
 // inboundResult 一批入站消息的准备结果
@@ -188,12 +189,28 @@ func admitAudioEnvelope(ref *mediaobject.Ref) (ContentItem, string, error) {
 	return audioHandleContextItem(admitted.Handle, text, name), admitted.Handle, nil
 }
 
-// admitWebpageEnvelope 网页：先做可达性校验，再按平台声明登记 U / V 句柄
+// admitWebpageEnvelope 网页信封：普通网页登记 U 句柄（视频平台声明登记 V 句柄）；
+// B 站视频链接不在这里观看，只做本地登记并透传链接，由消息进入模型上下文前的
+// 统一资源转换走一次标准观看流程，避免入站阶段阻塞发送与并发重复观看。
 func admitWebpageEnvelope(webpage *mediaobject.WebpagePayload) (ContentItem, string, error) {
 	if webpage == nil {
 		return ContentItem{}, "", fmt.Errorf("网页载荷为空")
 	}
 	source := strings.TrimSpace(webpage.URL)
+	title := strings.TrimSpace(webpage.Name)
+	origin := envelopeOrigin(webpage.Source)
+	if textutil.ExtractBVID(source) != "" {
+		_, _ = resource.AdmitURL(resource.URLAdmitInput{
+			URL:      source,
+			Title:    title,
+			Name:     title,
+			Origin:   origin,
+			KindHint: resource.KindVideo,
+		})
+		return textItem(source), "", nil
+	}
+	videoPlatform := strings.TrimSpace(webpage.Platform) == mediaobject.WebPlatformVideo ||
+		mediaobject.IsVideoPlatformURL(source)
 	// 已登记过的链接不再逐轮探测可达性（历史消息重放会反复带来同一链接）
 	if existing, ok := resource.FindByURL(source); ok && existing.Handle != "" {
 		return textItem(existing.Handle), "", nil
@@ -202,14 +219,14 @@ func admitWebpageEnvelope(webpage *mediaobject.WebpagePayload) (ContentItem, str
 		return ContentItem{}, "", fmt.Errorf("网页不可达：%w", err)
 	}
 	kindCode := resource.KindURL
-	if strings.TrimSpace(webpage.Platform) == mediaobject.WebPlatformVideo {
+	if videoPlatform {
 		kindCode = resource.KindVideo
 	}
 	result, err := resource.AdmitURL(resource.URLAdmitInput{
 		URL:      source,
-		Title:    strings.TrimSpace(webpage.Name),
-		Name:     strings.TrimSpace(webpage.Name),
-		Origin:   envelopeOrigin(webpage.Source),
+		Title:    title,
+		Name:     title,
+		Origin:   origin,
 		KindHint: kindCode,
 	})
 	if err != nil {

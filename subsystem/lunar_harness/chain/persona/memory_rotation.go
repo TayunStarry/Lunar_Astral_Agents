@@ -31,6 +31,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/persistence"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 )
 
 const (
@@ -62,11 +63,10 @@ type rotationItem struct {
 
 // rotationJob 一次窗口轮转对应的完整整理任务。
 type rotationJob struct {
-	ID           string         `json:"id"`
-	CreatedAt    int64          `json:"created_at"`
-	Attempts     int            `json:"attempts,omitempty"`
-	Items        []rotationItem `json:"items"`
-	EmojiHandles []string       `json:"emoji_handles,omitempty"`
+	ID        string         `json:"id"`
+	CreatedAt int64          `json:"created_at"`
+	Attempts  int            `json:"attempts,omitempty"`
+	Items     []rotationItem `json:"items"`
 }
 
 // rotationQueueState 轮转队列与后台协程状态。
@@ -148,15 +148,14 @@ func stopMemoryRotation(timeout time.Duration) {
 //
 // 只做取料与入队：不调用模型、不写记忆库，额外的开销只有一次队列落盘。
 func enqueueRotation(messages []PostMessage) {
-	items, handles := rotationItemsFromMessages(messages)
+	items := rotationItemsFromMessages(messages)
 	if len(items) == 0 {
 		return
 	}
 	job := rotationJob{
-		ID:           newID(),
-		CreatedAt:    time.Now().Unix(),
-		Items:        items,
-		EmojiHandles: handles,
+		ID:        newID(),
+		CreatedAt: time.Now().Unix(),
+		Items:     items,
 	}
 	rotationQueue.mu.Lock()
 	rotationQueue.jobs = append(rotationQueue.jobs, job)
@@ -185,13 +184,18 @@ func notifyRotation() {
 }
 
 // rotationLoop 串行消费轮转任务。
+// 每轮先排空队列再等待唤醒：启动时恢复的未完成任务不需要等下一次入队才开始处理。
 func rotationLoop(stop <-chan struct{}, wake <-chan struct{}) {
 	defer rotationQueue.wg.Done()
 	for {
-		select {
-		case <-stop:
-			return
-		case <-wake:
+		// 纯服务器模式：暂停人格记忆整理，不消费队列；关闭后自动继续。
+		if runmode.PureServerMode() {
+			select {
+			case <-stop:
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+			continue
 		}
 		for {
 			job, ok := peekRotationJob()
@@ -218,6 +222,11 @@ func rotationLoop(stop <-chan struct{}, wake <-chan struct{}) {
 			}
 			finishRotationJob(job.ID)
 		}
+		select {
+		case <-stop:
+			return
+		case <-wake:
+		}
 	}
 }
 
@@ -241,7 +250,6 @@ func processRotationJob(job rotationJob) error {
 	if !ensureMemoryReady() {
 		return fmt.Errorf("记忆库未就绪")
 	}
-	registerRotationEmoji(job.EmojiHandles)
 
 	ctx, cancel := context.WithTimeout(context.Background(), rotationJobTimeout)
 	defer cancel()
@@ -315,7 +323,7 @@ type rotationFilterStats struct {
 // filterRotationItems 以发言人为单位过滤无留存价值的条目。
 //
 // 丢弃规则只覆盖明确没有信息量的内容：空正文、纯标点/表情、纯资源句柄、
-// 纯寒暄应答、愿望到期提醒，以及同一分区内逐字符重复的记录（保留最早一条）。
+// 纯寒暄应答，以及同一分区内逐字符重复的记录（保留最早一条）。
 func filterRotationItems(items []rotationItem) ([]rotationItem, rotationFilterStats) {
 	stats := rotationFilterStats{Total: len(items), Dropped: make(map[string]int)}
 	kept := make([]rotationItem, 0, len(items))

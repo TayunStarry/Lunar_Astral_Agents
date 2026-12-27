@@ -24,10 +24,10 @@ import (
 
 // loadPetFrame 从内嵌图集读取人物帧并缩放到当前尺寸（按 帧名@尺寸 缓存）。
 func loadPetFrame(name string, sizeValue int) (*image.RGBA, error) {
-	return loadPetAssetImage(path.Join("lunar.atlas_engine/atlas", name), sizeValue)
+	return loadPetAssetImage(path.Join("atlas", name), sizeValue)
 }
 
-// loadPetAssetImage 从内嵌 frontend 资源读取图片（webp / png）并缩放到指定边长。
+// loadPetAssetImage 从内嵌桌宠资源读取图片（webp / png）并缩放到指定边长。
 func loadPetAssetImage(assetPath string, sizeValue int) (*image.RGBA, error) {
 	key := fmt.Sprintf("%s@%d", assetPath, sizeValue)
 	petMu.Lock()
@@ -37,7 +37,7 @@ func loadPetAssetImage(assetPath string, sizeValue int) (*image.RGBA, error) {
 	}
 	petMu.Unlock()
 
-	fsys := assets_embed.FrontendFS()
+	fsys := assets_embed.DesktoppetFS()
 	data, err := fs.ReadFile(fsys, assetPath)
 	if err != nil {
 		return nil, err

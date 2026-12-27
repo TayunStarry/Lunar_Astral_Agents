@@ -6,6 +6,7 @@ import (
 	"io"
 	"math/rand"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,13 +17,13 @@ import (
 	memory "LunarSubsystem/LunarHarness/engine/memory"
 	persistence "LunarSubsystem/LunarHarness/engine/persistence"
 	"LunarSubsystem/LunarHarness/engine/resource"
+	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 var (
 	// 以下正则都由 engine/resource 的权威文法拼出，禁止另写类型码集合
-	fileRefRegex = regexp.MustCompile(resource.HandlePattern)
-	noticeRegex  = regexp.MustCompile(`^\[已收录\]\s*(` + resource.HandlePattern + `)\s*(.*)$`)
+	noticeRegex = regexp.MustCompile(`^\[已收录\]\s*(` + resource.HandlePattern + `)\s*(.*)$`)
 )
 
 // newID 生成消息 ID（时间戳 + 随机后缀）
@@ -216,7 +217,15 @@ func buildUserRecordWithID(id string, content any) *CachedMessage {
 	if hasVoice {
 		categories = append(categories, "voice")
 	}
-	if fileRefRegex.MatchString(text) {
+	hasFileRef := false
+	for _, rawHandle := range resource.ExtractHandles(text) {
+		parsed, ok := resource.ParseHandle(rawHandle)
+		if ok && parsed.Kind != resource.KindVideo && parsed.Kind != resource.KindURL {
+			hasFileRef = true
+			break
+		}
+	}
+	if hasFileRef {
 		categories = append(categories, "file")
 	}
 	if len(categories) == 0 {
@@ -255,16 +264,77 @@ func appendUserRecord(record *CachedMessage) {
 	persistConversation()
 }
 
+// syncUserRecord 把资源转换后的用户消息同步到展示缓存并广播。
+//
+// 用户消息入队时会先按原文广播；若原文只含被前端抽成信封的链接，入队阶段
+// 甚至没有可展示正文。进入模型上下文前资源化完成后，这里按同一 ID 补建或
+// 更新记录并重新广播，前端据此把同一条气泡换成句柄卡片；内容未变化不写盘、不广播。
+func syncUserRecord(record *CachedMessage) bool {
+	if record == nil || record.ID == "" {
+		return false
+	}
+	cacheMu.Lock()
+	index := -1
+	for i := len(cachedMessages) - 1; i >= 0; i-- {
+		if cachedMessages[i].ID == record.ID && cachedMessages[i].Role == RoleUser {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		cachedMessages = append(cachedMessages, *record)
+		if len(cachedMessages) > maxCacheMessages {
+			cachedMessages = cachedMessages[len(cachedMessages)-maxCacheMessages:]
+		}
+		cacheMu.Unlock()
+		persistConversation()
+		PushMessageFunc("user_message", *record)
+		return true
+	}
+	existing := cachedMessages[index]
+	unchanged := existing.Content == record.Content && existing.Pending == record.Pending && (existing.Sender != "" || record.Sender == "")
+	if unchanged {
+		for _, category := range record.Categories {
+			if !slices.Contains(existing.Categories, category) {
+				unchanged = false
+				break
+			}
+		}
+	}
+	if unchanged {
+		cacheMu.Unlock()
+		return false
+	}
+	merged := existing
+	merged.Content = record.Content
+	merged.Pending = record.Pending
+	// 资源转换只改展示正文；引用、附件、语音、到达时间等入队阶段字段原样保留。
+	merged.Categories = append([]string(nil), existing.Categories...)
+	for _, category := range record.Categories {
+		if !slices.Contains(merged.Categories, category) {
+			merged.Categories = append(merged.Categories, category)
+		}
+	}
+	if merged.Sender == "" && record.Sender != "" {
+		merged.Sender = record.Sender
+	}
+	cachedMessages[index] = merged
+	cacheMu.Unlock()
+	persistConversation()
+	PushMessageFunc("user_message", merged)
+	return true
+}
+
 // recordAssistantContextFrom 记录一条带发言者的助手消息（sender 为空表示默认人格）
 //
 // 正文入库时已带说话人前缀：月华由 pushAssistantContextFrom 统一补，琉璃由
 // agents/Crystal 在产出时自带。
 func recordAssistantContextFrom(sender, kind, content, audio string) {
-	appendCachedMessage(buildAssistantContextCard(sender, kind, content, audio, "", ""))
+	appendCachedMessage(buildAssistantContextCard(sender, kind, content, audio))
 }
 
-// buildAssistantContextCard 构造一条带发言者的助手消息记录，可附带视频卡片字段。
-func buildAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle string) CachedMessage {
+// buildAssistantContextCard 构造一条带发言者的助手消息记录。
+func buildAssistantContextCard(sender, kind, content, audio string) CachedMessage {
 	record := CachedMessage{
 		ID:         newID(),
 		Role:       RoleAssistant,
@@ -293,13 +363,14 @@ func buildAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle 
 	default:
 		record.Categories = []string{kind}
 	}
-	record.BiliURL = biliURL
-	record.BiliTitle = biliTitle
 	return record
 }
 
 // pushContext 推送上下文数据
 func pushContext(kind, content, audio string, auto bool) bool {
+	if runmode.PureServerMode() {
+		return false
+	}
 	PushMessageFunc("context", PushContextData{
 		Type: kind, Content: content, Audio: audio, Auto: auto,
 	})
@@ -319,27 +390,36 @@ func pushAssistantContextFrom(sender, kind, content, audio string, auto bool) bo
 
 // pushAssistantRaw 推送一条已经带好发言者前缀的正文，不再改写内容。
 func pushAssistantRaw(sender, kind, content, audio string, auto bool) bool {
-	return pushAssistantRawCard(sender, kind, content, audio, auto, "", "")
-}
-
-// pushAssistantRawCard 同上，并把一张视频卡片挂在正文上一起推送。
-//
-// 卡片字段独立于正文：正文可以只说她自己的感受，片子名与地址由代码填，
-// 前端据此出卡，不依赖模型是否把链接写进正文。
-func pushAssistantRawCard(sender, kind, content, audio string, auto bool, biliURL, biliTitle string) bool {
+	if runmode.PureServerMode() {
+		return false
+	}
 	// 正式正文（含配音）即将推给前端与 QQ：在发送点上报「发消息」。
 	// 过程块（auto）不改变人物状态：它属于当前推理，仍由回合起始的「思考中」表示。
 	if !auto && kind == "text" {
 		agentstatus.Push(agentstatus.Message)
 	}
-	record := buildAssistantContextCard(sender, kind, content, audio, biliURL, biliTitle)
+	record := buildAssistantContextCard(sender, kind, content, audio)
 	PushMessageFunc("context", PushContextData{
 		ID: record.ID, Type: kind, Content: content, Audio: audio, Auto: auto, Sender: sender,
-		BiliURL: biliURL, BiliTitle: biliTitle,
 	})
 	appendCachedMessage(record)
 	persistConversation()
 	return true
+}
+
+// PushResourceCard 把一条网络资源句柄作为月华的独立卡片消息推给前端。
+//
+// 观影工具看完视频后调用：正文只有规范句柄（@V / @U），标题、站点与摘要
+// 由前端沿用资源解析接口补全，不另设卡片字段或专用消息类型。
+func PushResourceCard(handle string) bool {
+	parsed, ok := resource.ParseHandle(strings.TrimSpace(handle))
+	if !ok || parsed.Seq <= 0 {
+		return false
+	}
+	if parsed.Kind != resource.KindVideo && parsed.Kind != resource.KindURL {
+		return false
+	}
+	return pushAssistantRaw("", "text", parsed.Text(), "", true)
 }
 
 // PushAssistantMusic 推送一条音乐消息并写入缓存。
@@ -349,6 +429,9 @@ func pushAssistantRawCard(sender, kind, content, audio string, auto bool, biliUR
 // 渲染页面，无需用户去本地目录里找文件。
 // lyrics 是带演唱时间轴的歌词行，与音频同批下发，前端播放时据此同步高亮。
 func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string, lyrics []lyricsync.Line) bool {
+	if runmode.PureServerMode() {
+		return false
+	}
 	record := CachedMessage{
 		ID:            newID(),
 		Role:          RoleAssistant,
@@ -377,6 +460,9 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 // sender 是本轮人格的发言者显示名：表情包、插图都必须以产出它的角色身份出现，
 // 不能统一落到默认人格月华头上。
 func pushAssistantImage(images []string, isSticker bool, sender string) []string {
+	if runmode.PureServerMode() {
+		return nil
+	}
 	canonical := RegisterPainterImages(images)
 	ids := make([]string, len(canonical))
 	records := make([]CachedMessage, 0, len(canonical))
@@ -542,13 +628,25 @@ func persistConversation() {
 // normalizeRecord 规整缓存条目
 func normalizeRecord(raw map[string]any) *CachedMessage {
 	role, _ := raw["role"].(string)
-	if role != RoleUser && role != RoleAssistant {
+	if role != RoleUser && role != RoleAssistant && role != RoleEvent {
 		return nil
 	}
 	content, _ := raw["content"].(string)
 	sender, _ := raw["sender"].(string)
-	if parsedSender, _ := splitUserPrefix(content); sender == "" {
-		sender = parsedSender
+	switch role {
+	case RoleUser:
+		content = normalizeInboundUserText(content)
+		if parsedSender, _ := splitUserPrefix(content); parsedSender != "" {
+			sender = parsedSender
+		}
+	case RoleEvent:
+		// 事件气泡没有发送者用户名，正文原样保留。
+		sender = ""
+	default:
+		content = cleanAssistantRecordContent(sender, content)
+		if parsedSender, _ := splitUserPrefix(content); sender == "" {
+			sender = parsedSender
+		}
 	}
 	record := &CachedMessage{
 		ID:        randomIDFrom(raw["id"]),
@@ -565,7 +663,11 @@ func normalizeRecord(raw map[string]any) *CachedMessage {
 		}
 	}
 	if len(record.Categories) == 0 {
-		record.Categories = []string{"text"}
+		if role == RoleEvent {
+			record.Categories = []string{"life_event"}
+		} else {
+			record.Categories = []string{"text"}
+		}
 	}
 	if attachments, ok := raw["attachments"].([]any); ok {
 		for _, item := range attachments {
@@ -608,6 +710,14 @@ func randomIDFrom(value any) string {
 
 // cachedToContext 把一条缓存消息还原成对话者上下文消息
 func cachedToContext(record CachedMessage) *PostMessage {
+	if record.Role == RoleEvent {
+		text := strings.TrimSpace(record.Content)
+		if text == "" {
+			return nil
+		}
+		// 事件气泡以无说话人前缀的用户侧上下文进入共享历史，与前端展示内容保持一致。
+		return &PostMessage{Role: RoleUser, Content: text}
+	}
 	if record.Role == RoleUser {
 		sender, body := splitUserPrefix(record.Content)
 		if sender == "" {
@@ -652,8 +762,8 @@ func cachedToContext(record CachedMessage) *PostMessage {
 			}
 			return nil
 		}
-		// 历史重放与首次进入共用同一清洗入口；重放模式只登记视频句柄，不重新下载落盘
-		converted := convertMessageResources(PostMessage{Role: RoleUser, Content: items})
+		// 历史重放只恢复已有资源句柄，不重新触发 B 站观看流程
+		converted := convertMessageResourcesForReplay(PostMessage{Role: RoleUser, Content: items})
 		if convertedItems := asItems(converted.Content); len(convertedItems) == 1 && convertedItems[0].Type == ContentText {
 			return &PostMessage{Role: RoleUser, Content: convertedItems[0].Text}
 		}

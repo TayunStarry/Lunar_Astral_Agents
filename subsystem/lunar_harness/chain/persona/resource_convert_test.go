@@ -2,7 +2,7 @@ package persona
 
 // resource_convert_test.go 未读上下文的资源句柄化与 fetch_resources 分流
 //
-// 新体系：B 站链接 → @V 视频句柄（指向完整页面 URL）；普通网页 → @U 网页句柄；
+// 新体系：聊天里的 BV 号 / B 站链接 → 标准观看流程 → @V 视频句柄；普通网页 → @U 网页句柄；
 // 已有解析文本直接返回，缺失才按类型触发解读。
 
 import (
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"LunarSubsystem/LunarHarness/agents/Watch"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
@@ -78,18 +79,109 @@ func TestVideoItemRetained(t *testing.T) {
 	}
 }
 
-// TestTextStaysPure 文本信封保持纯文本：URL 抽取由发送侧负责，接收侧不再猜测
-func TestTextStaysPure(t *testing.T) {
+// TestTextWithoutBVStaysPure 不含 BV 号的纯文本保持原样
+func TestTextWithoutBVStaysPure(t *testing.T) {
 	message := PostMessage{
 		Role:    RoleUser,
-		Content: "https://www.bilibili.com/video/BV1o4xg6RE9m 讲述了啥？",
+		Content: "今天天气怎么样？",
 	}
 	converted := ResourcesConversionHandle([]PostMessage{message})
 	if len(converted) != 1 {
 		t.Fatalf("应保留 1 条消息，实际 %d", len(converted))
 	}
 	if converted[0].Content != message.Content {
-		t.Fatalf("纯文本不应被改写，实际 %v", converted[0].Content)
+		t.Fatalf("不含 BV 号的纯文本不应被改写，实际 %v", converted[0].Content)
+	}
+}
+
+// TestBilibiliBVReplacedWithHandle 用户消息里的 BV 号 / B 站视频链接走标准观看流程并替换为 @V 句柄
+func TestBilibiliBVReplacedWithHandle(t *testing.T) {
+	old := bilibiliWatchHook
+	var called []string
+	bilibiliWatchHook = func(bvid string) (Watch.Result, error) {
+		called = append(called, bvid)
+		switch bvid {
+		case "BV1DLpF6r6pH":
+			return Watch.Result{Handle: "@V.101"}, nil
+		case "BV1xx411c7mD":
+			return Watch.Result{Handle: "@V.102"}, nil
+		default:
+			return Watch.Result{}, errors.New("unknown")
+		}
+	}
+	t.Cleanup(func() { bilibiliWatchHook = old })
+
+	raw := PostMessage{Role: RoleUser, Content: "看看 BV1DLpF6r6pH 和 https://www.bilibili.com/video/BV1xx411c7mD?t=3，讲了啥，BV1DLpF6r6pH"}
+	converted := ResourcesConversionHandle([]PostMessage{raw})
+	if len(converted) != 1 {
+		t.Fatalf("应保留 1 条消息，实际 %d", len(converted))
+	}
+	got, _ := converted[0].Content.(string)
+	if !strings.Contains(got, "@V.101") || !strings.Contains(got, "@V.102") {
+		t.Fatalf("应替换为句柄，实际 %q", got)
+	}
+	if !strings.Contains(got, "，讲了啥") {
+		t.Fatalf("链接后的中文标点不应被吞掉，实际 %q", got)
+	}
+	if strings.Contains(got, "BV1DLpF6r6pH") || strings.Contains(got, "BV1xx411c7mD") || strings.Contains(got, "bilibili.com") {
+		t.Fatalf("原文中的 BV 号与链接应被替换，实际 %q", got)
+	}
+	if len(called) != 2 {
+		t.Fatalf("同一 BV 号应只观看一次，实际调用 %v", called)
+	}
+}
+
+// TestBilibiliWatchFailureKeepsOriginal 观看失败时保留原文，不阻断消息入上下文
+func TestBilibiliWatchFailureKeepsOriginal(t *testing.T) {
+	old := bilibiliWatchHook
+	bilibiliWatchHook = func(string) (Watch.Result, error) {
+		return Watch.Result{}, errors.New("timeout")
+	}
+	t.Cleanup(func() { bilibiliWatchHook = old })
+
+	content := "看看 BV1DLpF6r6pH"
+	converted := ResourcesConversionHandle([]PostMessage{{Role: RoleUser, Content: content}})
+	if converted[0].Content != content {
+		t.Fatalf("观看失败应保留原文，实际 %v", converted[0].Content)
+	}
+}
+
+// TestBilibiliBVNotConvertedForNonUser 非用户消息不触发观看替换
+func TestBilibiliBVNotConvertedForNonUser(t *testing.T) {
+	old := bilibiliWatchHook
+	bilibiliWatchHook = func(string) (Watch.Result, error) {
+		t.Fatalf("非用户消息不应触发观看")
+		return Watch.Result{}, nil
+	}
+	t.Cleanup(func() { bilibiliWatchHook = old })
+
+	content := "BV1DLpF6r6pH"
+	for _, role := range []string{RoleTool, RoleAssistant} {
+		converted := ResourcesConversionHandle([]PostMessage{{Role: role, Content: content}})
+		if converted[0].Content != content {
+			t.Fatalf("%s 消息不应被改写，实际 %v", role, converted[0].Content)
+		}
+	}
+}
+
+// TestBilibiliBVNotWatchedOnHistoryReplay 重启恢复历史缓存时不触发 B 站观看，避免阻塞启动
+func TestBilibiliBVNotWatchedOnHistoryReplay(t *testing.T) {
+	old := bilibiliWatchHook
+	bilibiliWatchHook = func(string) (Watch.Result, error) {
+		t.Fatalf("历史重放不应触发 B 站观看流程")
+		return Watch.Result{}, nil
+	}
+	t.Cleanup(func() { bilibiliWatchHook = old })
+
+	content := "【铁：我们细胞里的远祖残躯】https://www.bilibili.com/video/BV1qxBiBRENm/?share_source=copy_web"
+	record := CachedMessage{ID: "m-replay", Role: RoleUser, Content: content, Sender: "钛宇星光阁", Timestamp: 1797945129781}
+	message := cachedToContext(record)
+	if message == nil {
+		t.Fatal("历史消息不应被丢弃")
+	}
+	got, _ := message.Content.(string)
+	if !strings.Contains(got, "BV1qxBiBRENm") {
+		t.Fatalf("历史重放应保留原文，实际 %q", got)
 	}
 }
 
@@ -110,33 +202,28 @@ func TestUseResourceLinkReturnsParsedText(t *testing.T) {
 	t.Cleanup(func() { readPageHook = old })
 
 	admitted, err := resource.AdmitURL(resource.URLAdmitInput{
-		URL:     "https://example.com/a",
-		Title:   "海边的日落",
-		Summary: "讲的是海边日落与潮汐。",
-		Origin:  channelOrigin,
+		URL:    "https://example.com/a",
+		Title:  "海边的日落",
+		Origin: channelOrigin,
 	})
 	if err != nil {
 		t.Fatalf("链接入仓失败: %v", err)
 	}
+	if err := resource.SetDescription(admitted.ID, "讲的是海边日落与潮汐。", resource.DescriptionSourceWeb); err != nil {
+		t.Fatalf("写入链接描述失败: %v", err)
+	}
 	if admitted.Kind != resource.KindURL {
 		t.Fatalf("普通网页应为 @U，实际 %s", admitted.Kind)
 	}
-	text := renderHandleForTest(t, admitted.Handle, "描述一下这个内容。")
+	text := renderHandleForTest(t, admitted.Handle, "")
 	if !strings.Contains(text, "海边日落与潮汐") {
 		t.Fatalf("应直接返回解析文本，实际 %q", text)
 	}
 }
 
-// TestUseResourceUnwatchedBilibiliDirectImpression 未看过的 B 站视频走直驱印象并写入解析文本
-func TestUseResourceUnwatchedBilibiliDirectImpression(t *testing.T) {
+// TestUseResourceBilibiliWithoutDescription 未生成切片描述的 B 站视频句柄只给占位说明
+func TestUseResourceBilibiliWithoutDescription(t *testing.T) {
 	setupConvertTest(t)
-	old := bilibiliImpressionHook
-	calls := 0
-	bilibiliImpressionHook = func(string, string) (string, error) {
-		calls++
-		return "视频印象：讲的是本地部署模型实测，弹幕多在讨论显卡占用。", nil
-	}
-	t.Cleanup(func() { bilibiliImpressionHook = old })
 
 	admitted, err := resource.AdmitURL(resource.URLAdmitInput{
 		URL:      "https://www.bilibili.com/video/BV1DLpF6r6pH",
@@ -150,69 +237,29 @@ func TestUseResourceUnwatchedBilibiliDirectImpression(t *testing.T) {
 	if admitted.Kind != resource.KindVideo {
 		t.Fatalf("B 站链接应为 @V，实际 %s", admitted.Kind)
 	}
-	text := renderHandleForTest(t, admitted.Handle, "这个视频讲了啥？")
-	if !strings.Contains(text, "显卡占用") {
-		t.Fatalf("未看过的视频应返回视频印象，实际 %q", text)
-	}
-	if strings.TrimSpace(resource.ParseTextOf(admitted.URL)) == "" {
-		t.Fatalf("视频印象应写入 URL 主表")
-	}
-
-	// 第二次读取直接命中解析文本，不再触发直驱
-	again := renderHandleForTest(t, admitted.Handle, "再说一遍")
-	if calls != 1 {
-		t.Fatalf("已有解析文本后不应重复直驱，实际调用 %d 次", calls)
-	}
-	if !strings.Contains(again, "显卡占用") {
-		t.Fatalf("第二次读取应命中解析文本，实际 %q", again)
+	text := renderHandleForTest(t, admitted.Handle, "")
+	if !strings.Contains(text, "视频暂无可用描述") {
+		t.Fatalf("缺描述时应明确说明，实际 %q", text)
 	}
 }
 
-// TestUseResourceBilibiliImpressionFailure 直驱失败时只给一句说明，不冒充印象
-func TestUseResourceBilibiliImpressionFailure(t *testing.T) {
-	setupConvertTest(t)
-	old := bilibiliImpressionHook
-	bilibiliImpressionHook = func(string, string) (string, error) {
-		return "", errors.New("读取视频信息失败: timeout")
-	}
-	t.Cleanup(func() { bilibiliImpressionHook = old })
-
-	admitted, err := resource.AdmitURL(resource.URLAdmitInput{
-		URL:      "https://www.bilibili.com/video/BV1DLpF6r6pH",
-		Title:    "分享一个视频",
-		Origin:   channelOrigin,
-		KindHint: resource.KindVideo,
-	})
-	if err != nil {
-		t.Fatalf("链接入仓失败: %v", err)
-	}
-	text := renderHandleForTest(t, admitted.Handle, "这个视频讲了啥？")
-	if !strings.Contains(text, "视频印象获取失败") {
-		t.Fatalf("直驱失败时应明确说明，实际 %q", text)
-	}
-}
-
-// TestUseResourceWatchedBilibiliKeepsSummary 已有解析文本的视频直接返回，不重复直驱
+// TestUseResourceWatchedBilibiliKeepsSummary 已有解析文本的视频直接返回，不重复观看
 func TestUseResourceWatchedBilibiliKeepsSummary(t *testing.T) {
 	setupConvertTest(t)
-	old := bilibiliImpressionHook
-	bilibiliImpressionHook = func(string, string) (string, error) {
-		t.Fatalf("已有解析文本时不应重复直驱")
-		return "", nil
-	}
-	t.Cleanup(func() { bilibiliImpressionHook = old })
 
 	admitted, err := resource.AdmitURL(resource.URLAdmitInput{
 		URL:      "https://www.bilibili.com/video/BV1DLpF6r6pH",
 		Title:    "分享一个视频",
-		Summary:  "讲的是本地部署模型实测。",
 		Origin:   channelOrigin,
 		KindHint: resource.KindVideo,
 	})
 	if err != nil {
 		t.Fatalf("链接入仓失败: %v", err)
 	}
-	text := renderHandleForTest(t, admitted.Handle, "这个视频讲了啥？")
+	if err := resource.SetDescription(admitted.ID, "讲的是本地部署模型实测。", resource.DescriptionSourceBilibiliWatch); err != nil {
+		t.Fatalf("写入视频描述失败: %v", err)
+	}
+	text := renderHandleForTest(t, admitted.Handle, "")
 	if !strings.Contains(text, "本地部署模型实测") {
 		t.Fatalf("应直接返回已有解析文本，实际 %q", text)
 	}
@@ -238,12 +285,12 @@ func TestUseResourceUnreadPageFetchesOnDemand(t *testing.T) {
 		t.Fatalf("链接入仓失败: %v", err)
 	}
 
-	text := renderHandleForTest(t, admitted.Handle, "看看这个页面讲了什么")
+	text := renderHandleForTest(t, admitted.Handle, "")
 	if !strings.Contains(text, "本地部署模型实测") {
 		t.Fatalf("未读过的网页应现场读取并返回摘要，实际 %q", text)
 	}
 
-	again := renderHandleForTest(t, admitted.Handle, "再说一遍")
+	again := renderHandleForTest(t, admitted.Handle, "")
 	if calls != 1 {
 		t.Fatalf("解析文本回填后不应重复开页面，实际调用 %d 次", calls)
 	}
@@ -270,9 +317,45 @@ func TestUseResourceUnreadPageFetchFailure(t *testing.T) {
 		t.Fatalf("链接入仓失败: %v", err)
 	}
 
-	text := renderHandleForTest(t, admitted.Handle, "看看这个页面讲了什么")
+	text := renderHandleForTest(t, admitted.Handle, "")
 	if !strings.Contains(text, "打不开") {
 		t.Fatalf("读取失败时应明确说明，实际 %q", text)
+	}
+}
+
+// TestTargetedAskBypassesCacheAndDoesNotPersist 定向问题绕过缓存、不覆盖也不写回共用描述
+func TestTargetedAskBypassesCacheAndDoesNotPersist(t *testing.T) {
+	setupConvertTest(t)
+	old := readPageHook
+	calls := 0
+	readPageHook = func(string, string) (string, string, error) {
+		calls++
+		return "示例页", "定向回答：只针对本次问题。", nil
+	}
+	t.Cleanup(func() { readPageHook = old })
+
+	admitted, err := resource.AdmitURL(resource.URLAdmitInput{
+		URL:    "https://example.com/targeted",
+		Title:  "示例页",
+		Origin: channelOrigin,
+	})
+	if err != nil {
+		t.Fatalf("链接入仓失败: %v", err)
+	}
+	if err := resource.SetDescription(admitted.ID, "既有的共用描述。", resource.DescriptionSourceWeb); err != nil {
+		t.Fatalf("写入既有描述失败: %v", err)
+	}
+
+	text := renderHandleForTest(t, admitted.Handle, "这篇具体在讲什么？")
+	if calls != 1 || !strings.Contains(text, "定向回答") {
+		t.Fatalf("定向问题应现场生成定向回答，calls=%d text=%q", calls, text)
+	}
+	if got := resource.ParseTextOf(admitted.URL); got != "既有的共用描述。" {
+		t.Fatalf("定向回答不得覆盖共用描述，got %q", got)
+	}
+	again := renderHandleForTest(t, admitted.Handle, "")
+	if calls != 1 || !strings.Contains(again, "既有的共用描述") {
+		t.Fatalf("无定向问题时应命中既有描述且不再调用读取，calls=%d text=%q", calls, again)
 	}
 }
 
@@ -360,5 +443,48 @@ func TestLiveImageReferenceKept(t *testing.T) {
 	}
 	if items[0].ImageURL == nil || items[0].ImageURL.URL != source {
 		t.Fatalf("视觉引用应原样保留，实际 %+v", items[0].ImageURL)
+	}
+}
+
+// TestBilibiliWebpageEnvelopeDefersWatchToContextConversion B 站分享链接入站只登记并透传，
+// 等消息进入模型上下文前统一资源转换时再走一次标准观看流程，不在 HTTP 入站阶段阻塞或并发观看。
+func TestBilibiliWebpageEnvelopeDefersWatchToContextConversion(t *testing.T) {
+	setupConvertTest(t)
+	raw := json.RawMessage(`{"type":"webpage","webpage":{"source":"qq_group","url":"https://www.bilibili.com/video/BV1xx411c7mD","name":"分享视频","platform":"web_video"}}`)
+	var item ContentItem
+	if err := json.Unmarshal(raw, &item); err != nil {
+		t.Fatalf("解析网页信封失败: %v", err)
+	}
+	old := bilibiliWatchHook
+	var called []string
+	bilibiliWatchHook = func(bvid string) (Watch.Result, error) {
+		called = append(called, bvid)
+		return Watch.Result{Handle: "@V.200"}, nil
+	}
+	t.Cleanup(func() { bilibiliWatchHook = old })
+
+	prepared := prepareInboundMessages([]PostMessage{{Role: RoleUser, Content: []ContentItem{item}}})
+	if len(called) != 0 {
+		t.Fatalf("入站阶段不应触发观看流程，实际调用 %v", called)
+	}
+	if len(prepared.Messages) != 1 {
+		t.Fatalf("应保留 1 条消息，实际 %d", len(prepared.Messages))
+	}
+	items := asItems(prepared.Messages[0].Content)
+	if len(items) != 1 || items[0].Type != ContentText || items[0].Text != "https://www.bilibili.com/video/BV1xx411c7mD" {
+		t.Fatalf("B 站链接在入站阶段应原样透传，实际 %+v", items)
+	}
+	admitted, found := resource.FindByURL("https://www.bilibili.com/video/BV1xx411c7mD")
+	if !found || admitted.Handle == "" || admitted.Title != "分享视频" {
+		t.Fatalf("入站阶段应完成本地句柄登记并保留分享标题，实际 found=%v res=%+v", found, admitted)
+	}
+
+	converted := ResourcesConversionHandle(prepared.Messages)
+	if len(called) != 1 || called[0] != "BV1xx411c7mD" {
+		t.Fatalf("进入上下文前应只观看一次，实际调用 %v", called)
+	}
+	convertedItems := asItems(converted[0].Content)
+	if len(convertedItems) != 1 || convertedItems[0].Type != ContentText || convertedItems[0].Text != "@V.200" {
+		t.Fatalf("标准观看后应替换为视频句柄，实际 %+v", convertedItems)
 	}
 }

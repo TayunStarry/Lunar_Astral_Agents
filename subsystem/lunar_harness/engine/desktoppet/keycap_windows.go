@@ -16,7 +16,7 @@ import (
 	"unsafe"
 )
 
-const keycapAssetDir = "lunar.desktoppet/keycap"
+const keycapAssetDir = "keycap"
 
 type keycapRawFrame struct {
 	width  int
@@ -69,7 +69,7 @@ func (r *keycapRenderer) initLocked() error {
 	if r.thumbCache == nil {
 		r.thumbCache = map[keycapThumbKey]*keycapFrame{}
 	}
-	fsys := assets_embed.FrontendFS()
+	fsys := assets_embed.DesktoppetFS()
 	keymapData, err := fs.ReadFile(fsys, keycapAssetDir+"/keymap.json")
 	if err != nil {
 		return fmt.Errorf("读取键帽 keymap 失败: %w", err)

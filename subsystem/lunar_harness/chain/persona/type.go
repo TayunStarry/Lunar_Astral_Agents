@@ -7,7 +7,6 @@ import (
 
 	"LunarSubsystem/LunarHarness/agents/Dialogue"
 	"LunarSubsystem/LunarHarness/chain/persona/tickloop"
-	"LunarSubsystem/LunarHarness/engine/bilibili"
 	"LunarSubsystem/LunarHarness/engine/lyricsync"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
@@ -39,6 +38,7 @@ const (
 const (
 	RoleUser      = "user"
 	RoleAssistant = "assistant"
+	RoleEvent     = "event"
 	RoleSystem    = "system"
 	RoleTool      = "tool"
 )
@@ -168,14 +168,12 @@ type PostMessage struct {
 	Source     string         `json:"source,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
 	ToolCalls  []ToolCallItem `json:"tool_calls,omitempty"`
-	// Persona 结构化路由提示：非空时优先于正文里的 @ 判定（系统代发与 B 站回复使用）
+	// Persona 结构化路由提示：非空时优先于正文里的 @ 判定（系统代发使用）
 	Persona string `json:"persona,omitempty"`
 	// Speaker 人格发言的归属（月华 / 琉璃），只用于记忆写入，不进提示词与持久化缓存
 	Speaker string `json:"-"`
 	// Audio 消息附带的语音地址（系统代发消息使用，先合成再入队）
 	Audio string `json:"audio,omitempty"`
-	// ReplyTarget B 站回帖坐标：非空时回合结束把终稿发回该评论区
-	ReplyTarget *bilibili.ReplyTarget `json:"reply_target,omitempty"`
 	// ReasoningContent 已生成段的思考正文：纯追加模型按原样回填，
 	// 让下一轮提示词与引擎快照里的 token 序列保持一致。
 	ReasoningContent string `json:"reasoning_content,omitempty"`
@@ -298,11 +296,10 @@ type CachedMessage struct {
 	MVPath    string `json:"mvPath,omitempty"`
 	FileRef   string `json:"fileRef,omitempty"`
 	FileLabel string `json:"fileLabel,omitempty"`
-	// BiliURL 挂在正文上的视频卡片地址（B 站，带 ?t=<秒> 观看起点）
-	BiliURL string `json:"biliUrl,omitempty"`
-	// BiliTitle 视频卡片标题（片子名）
-	BiliTitle string `json:"biliTitle,omitempty"`
-	Timestamp int64  `json:"timestamp"`
+	// Pending 入站即登记但内容仍在处理中的网络句柄（B 站视频观看中）；
+	// 前端据此在卡片上显示处理中提示，观看完成后按同一 ID 重推去掉该标记。
+	Pending   bool  `json:"pending,omitempty"`
+	Timestamp int64 `json:"timestamp"`
 }
 
 // ==== 统一资源句柄系统类型别名 ====
@@ -330,8 +327,9 @@ type MessageBatchRequest struct {
 
 // BatchResponse 批量操作响应
 type BatchResponse struct {
-	Success bool `json:"success"`
-	Length  int  `json:"length"`
+	Success bool   `json:"success"`
+	Error   string `json:"error,omitempty"`
+	Length  int    `json:"length"`
 	// Handles 本批音频落盘后生成的句柄（按消息内音频顺序；无音频时为空）
 	Handles []string `json:"handles,omitempty"`
 	// Invalid 本批被丢弃的无效信封数量
@@ -361,12 +359,8 @@ type PushContextData struct {
 	// MVPath MV 页面相对 local_data 的路径
 	MVPath string `json:"mvPath,omitempty"`
 	// Lyrics 带演唱时间轴的歌词行：前端播放时按时间高亮并滚动。
-	// 纯音乐为空；历史消息与本轮推送使用同一结构。
+	// 历史消息与本轮推送使用同一结构。
 	Lyrics []lyricsync.Line `json:"lyrics,omitempty"`
-	// BiliURL 视频卡片打开地址（B 站，带 ?t=<秒> 观看起点）；两个前端优先用它建卡
-	BiliURL string `json:"biliUrl,omitempty"`
-	// BiliTitle 视频卡片标题（片子名）；缺省时前端退回 BV 号
-	BiliTitle string `json:"biliTitle,omitempty"`
 	// Sender 发言者显示名（省略时由前端按默认人格推断；琉璃回复标注为「琉璃」）
 	Sender string `json:"sender,omitempty"`
 }

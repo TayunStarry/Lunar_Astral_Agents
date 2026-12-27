@@ -11,7 +11,7 @@ package persona
 // 只有「明确单点一人」会更新「上次被点名」：同时 @ 与都没 @ 都不更新，
 // 否则一次全员 @ 就会把历史偏好冲掉。
 //
-// 结构化字段 Persona（系统代发与 B 站回复使用）优先于正文 @ 判定，
+// 结构化字段 Persona（系统代发使用）优先于正文 @ 判定，
 // 这条通道不参与随机：它表达的是「这条消息就是对某人说的」。
 
 import (
@@ -26,6 +26,13 @@ import (
 
 // RoutePersona 判定本批消息归属的人格。
 func RoutePersona(messages []PostMessage) string {
+	// 桌面提醒与点击互动固定交给月华：它们表达的是月华与用户的对话时机 / 用户动作，
+	// 不参与点名与随机分派，也不更新「上次被点名」。
+	for _, message := range messages {
+		if isPetDirectSource(message.Source) {
+			return PersonaLunar
+		}
+	}
 	// 空闲唤醒与人格转发是调度消息：Persona 字段直接决定归属，且不更新「上次被点名」，
 	// 否则内部接话会污染真实用户无点名时的路由偏好。
 	if isIdleBatch(messages) {

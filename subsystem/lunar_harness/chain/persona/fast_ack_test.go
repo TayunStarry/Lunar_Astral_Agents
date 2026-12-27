@@ -51,9 +51,9 @@ func TestFastAckBookCoversBothPersonas(t *testing.T) {
 		}
 	}
 	wantTools := []string{
-		Dialogue.ToolPaint, Dialogue.ToolSing, Dialogue.ToolScreenshot, Dialogue.ToolPerform,
-		Dialogue.ToolForum, Dialogue.ToolWeb, Dialogue.ToolQQSend,
-		Crystal.ToolFileEdit, Crystal.ToolStory, Crystal.ToolDesktop, Crystal.ToolUseTheProgram, Crystal.ToolDiary,
+		Dialogue.ToolPaint, Dialogue.ToolSing, Dialogue.ToolScreenshot,
+		Dialogue.ToolWeb, Dialogue.ToolQQSend,
+		Crystal.ToolFileEdit, Crystal.ToolStory, Crystal.ToolDesktop, Crystal.ToolUseTheProgram,
 	}
 	for _, name := range wantTools {
 		if len(book.actions[name]) < 2 {
@@ -91,7 +91,7 @@ func TestFastAckTriggersForRegisteredTools(t *testing.T) {
 
 // TestFastAckIgnoresUnregisteredTools 没有登记正文的工具不触发。
 func TestFastAckIgnoresUnregisteredTools(t *testing.T) {
-	for _, name := range []string{"read_file", "notify_user", "unknown_tool", "", Dialogue.ToolWish} {
+	for _, name := range []string{"read_file", "notify_user", "unknown_tool", ""} {
 		t.Run(name, func(t *testing.T) {
 			resetDialogueGlobals(t)
 			pushes := captureFastAck(t)

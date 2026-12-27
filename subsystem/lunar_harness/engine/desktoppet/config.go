@@ -94,18 +94,8 @@ type petConfig struct {
 	moodGainPerFood int
 
 	// ==== 点击互动 ====
-	// clickBaseChance 单次点击透传消息的基础概率。
-	clickBaseChance float64
-	// clickMaxChance 连续点击递进后的概率上限。
-	clickMaxChance float64
-	// clickStreakWindowMS 两次点击间隔不超过该值时视为连续点击。
+	// clickStreakWindowMS 两次点击间隔不超过该值时视为连续点击（只影响动作措辞）。
 	clickStreakWindowMS int64
-	// clickPerClickBonus 每多一次累计点击提升的概率。
-	clickPerClickBonus float64
-	// clickFastBonus 点击间隔越短带来的额外提升（间隔为 0 时取满值）。
-	clickFastBonus float64
-	// clickSendCooldownMS 成功透传后的最短发送间隔。
-	clickSendCooldownMS int64
 
 	// ==== 待机小动作（仅外观，不改变行为状态） ====
 	// idleActivityIntervalMinMS / idleActivityIntervalMaxMS 两次待机小动作掷点之间的间隔。
@@ -165,12 +155,7 @@ func defaultPetConfig() petConfig {
 		itemSizeFactor:             0.44,
 		moodGainPerFood:            5,
 
-		clickBaseChance:     0.25,
-		clickMaxChance:      0.9,
 		clickStreakWindowMS: 1800,
-		clickPerClickBonus:  0.12,
-		clickFastBonus:      0.15,
-		clickSendCooldownMS: 2500,
 
 		idleActivityIntervalMinMS: 45000,
 		idleActivityIntervalMaxMS: 90000,
@@ -241,22 +226,8 @@ func (c *petConfig) normalize() {
 	if c.moodGainPerFood <= 0 {
 		c.moodGainPerFood = 5
 	}
-	c.clickBaseChance = clampUnit(c.clickBaseChance)
-	c.clickMaxChance = clampUnit(c.clickMaxChance)
-	if c.clickMaxChance < c.clickBaseChance {
-		c.clickMaxChance = c.clickBaseChance
-	}
 	if c.clickStreakWindowMS <= 0 {
 		c.clickStreakWindowMS = 1800
-	}
-	if c.clickPerClickBonus < 0 {
-		c.clickPerClickBonus = 0
-	}
-	if c.clickFastBonus < 0 {
-		c.clickFastBonus = 0
-	}
-	if c.clickSendCooldownMS < 0 {
-		c.clickSendCooldownMS = 0
 	}
 	clampRange(&c.idleActivityIntervalMinMS, &c.idleActivityIntervalMaxMS, 1000)
 	clampRange(&c.idleActivityDurationMinMS, &c.idleActivityDurationMaxMS, 200)

@@ -65,10 +65,10 @@ func (p *petWindow) onMouseUp() {
 }
 
 // handlePetClick 单击 / 「摸摸头」统一互动事件：
-//   - 每次点击先抽取一个具体亲近动作，桌宠本体显示与之对应的互动标签（摸摸头 / 捏捏脸 / 牵牵手 ...）；
-//   - 按基础 / 连续点击递进概率，向月华发送一条以琉璃身份写的内部互动提示，
-//     内容使用同一次抽取的动作（不写入上下文记录、不广播，仅本轮让月华自然回应）；
-//   - 未达到发送概率时只展示桌宠反应，不打扰月华。
+//   - 每次点击抽取一个具体亲近动作，桌宠本体显示与之对应的互动标签（摸摸头 / 捏捏脸 / 牵牵手 ...）；
+//   - 每次都 100% 向月华透传一条运行时互动提示（说明用户隔着桌宠做了什么），
+//     内容使用同一次抽取的动作；是否一轮只触发一次由 persona 层入队闸门保证；
+//   - 提示不写前端记录、不广播，只让月华直接回应用户。
 func (p *petWindow) handlePetClick() {
 	if p.clicks == nil || p.brain == nil {
 		return
@@ -88,7 +88,7 @@ func (p *petWindow) handlePetClick() {
 	p.refreshStatusLabel()
 	p.syncFrame(nowMS)
 
-	if !outcome.Send || strings.TrimSpace(outcome.Content) == "" {
+	if strings.TrimSpace(outcome.Content) == "" {
 		return
 	}
 	content := outcome.Content

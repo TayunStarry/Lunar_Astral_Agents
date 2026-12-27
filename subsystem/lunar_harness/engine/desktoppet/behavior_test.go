@@ -14,7 +14,7 @@ import (
 
 func loadTestKeymap(t *testing.T) *keycapKeymap {
 	t.Helper()
-	data, err := fs.ReadFile(assets_embed.FrontendFS(), keycapAssetDir+"/keymap.json")
+	data, err := fs.ReadFile(assets_embed.DesktoppetFS(), keycapAssetDir+"/keymap.json")
 	if err != nil {
 		t.Fatalf("读取 keymap 失败: %v", err)
 	}
@@ -710,36 +710,20 @@ func TestExternalDisplayCancelsMoveAndResumesIdle(t *testing.T) {
 
 // ==== 点击互动 ====
 
-func TestClickProbabilityProgressionAndCooldown(t *testing.T) {
+func TestClickAlwaysPassesThroughWithRuntimePrompt(t *testing.T) {
 	cfg := defaultPetConfig()
 	tracker := newClickTracker(cfg, fixedRNG{0.0})
-	base := tracker.chanceFor(1, cfg.clickStreakWindowMS+1)
-	if math.Abs(base-cfg.clickBaseChance) > 1e-9 {
-		t.Fatalf("单次点击概率应等于基础概率 %.2f，实际 %.2f", cfg.clickBaseChance, base)
-	}
-	c2 := tracker.chanceFor(2, 900)
-	c2Fast := tracker.chanceFor(2, 100)
-	c3Fast := tracker.chanceFor(3, 100)
-	if c2 <= base {
-		t.Errorf("连续点击第 2 次概率 %.3f 应高于基础概率 %.3f", c2, base)
-	}
-	if c2Fast <= c2 {
-		t.Errorf("点击间隔更短时概率应更高：%.3f vs %.3f", c2Fast, c2)
-	}
-	if c3Fast <= c2Fast {
-		t.Errorf("累计点击次数更多时概率应更高：%.3f vs %.3f", c3Fast, c2Fast)
-	}
-	if capped := tracker.chanceFor(100, 0); math.Abs(capped-cfg.clickMaxChance) > 1e-9 {
-		t.Errorf("递进概率应封顶 %.2f，实际 %.2f", cfg.clickMaxChance, capped)
-	}
 
-	// 单击触发：内容是以琉璃身份写给月华的拟人化互动提示
+	// 单击触发：每次都透传，内容是月华直接回应用户的运行时上下文，而不是琉璃发言
 	outcome := tracker.OnClick(1000)
-	if !outcome.Send {
-		t.Fatalf("单击应触发互动提示")
+	if strings.TrimSpace(outcome.Content) == "" {
+		t.Fatalf("单击应透传互动提示")
 	}
-	if !strings.HasPrefix(outcome.Content, "琉璃：") || !strings.Contains(outcome.Content, "月华") {
-		t.Fatalf("互动提示应为琉璃身份写给月华，实际 %q", outcome.Content)
+	if strings.Contains(outcome.Content, "琉璃") || strings.Contains(outcome.Content, "[用户:") {
+		t.Fatalf("点击互动不应借琉璃名义发送，实际 %q", outcome.Content)
+	}
+	if !strings.Contains(outcome.Content, "桌面互动") || !strings.Contains(outcome.Content, "月华自己的口吻") {
+		t.Fatalf("互动提示应是月华与用户的运行时上下文，实际 %q", outcome.Content)
 	}
 	if strings.Contains(outcome.Content, "@月华") || strings.Contains(outcome.Content, "毫秒") || strings.Contains(outcome.Content, "「") {
 		t.Errorf("互动提示不应是按钮点击式汇报或带状态标签/毫秒，实际 %q", outcome.Content)
@@ -755,41 +739,26 @@ func TestClickProbabilityProgressionAndCooldown(t *testing.T) {
 			t.Errorf("互动动作缺少标签或文案: %+v", action)
 		}
 	}
-	// 冷却期内连续点击不重复发送
-	if second := tracker.OnClick(1200); second.Send {
-		t.Errorf("冷却期内不应再次发送")
-	}
-	if third := tracker.OnClick(1400); third.Streak != 3 {
-		t.Errorf("连续点击次数应累计为 3，实际 %d", third.Streak)
-	}
-	// 冷却结束后且已超出连续点击窗口 → 重新计数发送
-	if fourth := tracker.OnClick(3800); !fourth.Send || fourth.Streak != 1 {
-		t.Fatalf("冷却结束后应可再次发送，实际 %+v", fourth)
-	}
 
-	// 关闭冷却以验证连续点击文案（递进概率提升）
-	cfgText := defaultPetConfig()
-	cfgText.clickSendCooldownMS = 0
-	textTracker := newClickTracker(cfgText, fixedRNG{0.0})
-	first := textTracker.OnClick(1000)
-	if !first.Send {
-		t.Fatalf("首次点击应发送")
+	// 连续点击同样 100% 透传，仅动作措辞改为连续版本
+	second := tracker.OnClick(1200)
+	if strings.TrimSpace(second.Content) == "" || second.Streak != 2 || second.IntervalMS != 200 {
+		t.Fatalf("连续点击应继续透传并累计次数: %+v", second)
 	}
-	second := textTracker.OnClick(1200)
-	if !second.Send || second.Streak != 2 || second.IntervalMS != 200 {
-		t.Fatalf("连续点击判定错误: %+v", second)
-	}
-	if second.Chance <= first.Chance {
-		t.Errorf("连续点击概率应递进提升：%.3f vs %.3f", first.Chance, second.Chance)
-	}
-	if !strings.HasPrefix(second.Content, "琉璃：") || !strings.Contains(second.Content, "月华") {
-		t.Errorf("连续互动也应为琉璃身份写给月华，实际 %q", second.Content)
+	if strings.Contains(second.Content, "琉璃") || strings.Contains(second.Content, "[用户:") {
+		t.Errorf("连续互动也不应借琉璃名义发送，实际 %q", second.Content)
 	}
 	if strings.Contains(second.Content, "毫秒") || strings.Contains(second.Content, "下啦") || strings.Contains(second.Content, "@月华") {
 		t.Errorf("连续互动文案应自然拟人，不出现毫秒或计数汇报: %q", second.Content)
 	}
 	if !strings.Contains(second.Content, "又摸了摸月华的头") {
 		t.Errorf("连续互动应使用对应的连续动作描述，实际 %q", second.Content)
+	}
+
+	// 超出连续点击窗口后重新计数，仍照常透传
+	fourth := tracker.OnClick(1200 + cfg.clickStreakWindowMS + 1)
+	if strings.TrimSpace(fourth.Content) == "" || fourth.Streak != 1 {
+		t.Fatalf("超窗后应重新计数并照常透传: %+v", fourth)
 	}
 }
 
@@ -859,7 +828,7 @@ func TestItemSpawnAtRandomReasonablePositionWhenMoving(t *testing.T) {
 		t.Errorf("留在原地的应是独立食物贴图而非人物帧，实际 image=%q frame=%q", item.Image, item.Frame)
 	}
 	for _, spec := range itemCatalog {
-		data, err := fs.ReadFile(assets_embed.FrontendFS(), spec.Image)
+		data, err := fs.ReadFile(assets_embed.DesktoppetFS(), spec.Image)
 		if err != nil {
 			t.Errorf("物品 %s 的贴图 %s 不可读取: %v", spec.Kind, spec.Image, err)
 			continue
@@ -995,7 +964,7 @@ func TestItemAutoSeekEatsWithoutMoodAndUserDeliveryAddsMood(t *testing.T) {
 func TestDisplayLayerPriorityAndExpiry(t *testing.T) {
 	display := newDisplayController()
 	display.Set(displayLayer{Kind: displayLayerAgent, Priority: displayPriorityAgent, Frame: "agent", Label: "思考中", UntilMS: 1000})
-	display.Set(displayLayer{Kind: displayLayerReminder, Priority: displayPriorityReminder, Frame: "reminder", Label: "琉璃提醒", UntilMS: 900})
+	display.Set(displayLayer{Kind: displayLayerReminder, Priority: displayPriorityReminder, Frame: "reminder", Label: "时间提醒", UntilMS: 900})
 	display.Set(displayLayer{Kind: displayLayerFeedback, Priority: displayPriorityFeedback, Frame: "food", Label: "吃到蛋糕", UntilMS: 800})
 	if !display.Active(500) {
 		t.Fatalf("存在活动层时 Active 应为 true")
@@ -1068,19 +1037,6 @@ func TestReminderSlotBoundariesAndLateNightOwnership(t *testing.T) {
 
 func TestReminderSchedulerRules(t *testing.T) {
 	loc := time.FixedZone("CST", 8*3600)
-	oldBridge := currentReminderBridge()
-	defer SetReminderBridge(oldBridge)
-
-	allow := true
-	claims := 0
-	var claimArgs []string
-	SetReminderBridge(ReminderBridge{
-		ClaimSlot: func(now time.Time, dayKey, slotID string) bool {
-			claims++
-			claimArgs = append(claimArgs, dayKey+"|"+slotID)
-			return allow
-		},
-	})
 	cfg := defaultPetConfig()
 
 	// 用户不在电脑前：不触发，也不占用槽位
@@ -1088,9 +1044,6 @@ func TestReminderSchedulerRules(t *testing.T) {
 	lunch := time.Date(2026, 12, 19, 12, 30, 0, 0, loc)
 	if prompt := scheduler.Tick(lunch, 10*time.Minute, false); prompt != nil {
 		t.Fatalf("用户离开电脑超过阈值时不应触发提醒")
-	}
-	if claims != 0 {
-		t.Fatalf("不在电脑前不应询问生活系统占用槽位，实际调用 %d 次", claims)
 	}
 	// 忙碌：跳过
 	if prompt := scheduler.Tick(lunch, 5*time.Second, true); prompt != nil {
@@ -1101,48 +1054,21 @@ func TestReminderSchedulerRules(t *testing.T) {
 	if prompt == nil {
 		t.Fatalf("午餐时段且用户在场应触发提醒")
 	}
-	if claims != 1 {
-		t.Errorf("应询问生活系统一次，实际 %d", claims)
-	}
 	if prompt.Kind != reminderLunch || prompt.SlotID != "lunch" {
 		t.Errorf("提醒类别错误: %+v", prompt)
 	}
-	if !strings.HasPrefix(prompt.AgentPrompt, "琉璃：") {
-		t.Errorf("提醒内容应以琉璃身份写给月华: %q", prompt.AgentPrompt)
+	if !strings.Contains(prompt.AgentPrompt, "时间提醒") || !strings.Contains(prompt.AgentPrompt, "午餐时间") || !strings.Contains(prompt.AgentPrompt, "还在电脑前") || !strings.Contains(prompt.AgentPrompt, "月华自己的口吻") {
+		t.Errorf("提醒应是交给月华的运行时上下文并提示其直接对用户开口: %q", prompt.AgentPrompt)
 	}
-	if !strings.Contains(prompt.AgentPrompt, "月华") || !strings.Contains(prompt.AgentPrompt, "午餐时间") || !strings.Contains(prompt.AgentPrompt, "午饭") {
-		t.Errorf("提醒内容应提示月华在午餐时段做出关心反应: %q", prompt.AgentPrompt)
+	if strings.Contains(prompt.AgentPrompt, "琉璃") || strings.Contains(prompt.AgentPrompt, "[用户:") {
+		t.Errorf("提醒不应借琉璃名义发送，也不应伪装成用户消息: %q", prompt.AgentPrompt)
 	}
 	// 同一槽位当天只触发一次
 	if again := scheduler.Tick(lunch.Add(2*time.Minute), 5*time.Second, false); again != nil {
 		t.Errorf("同一餐点槽位当天不应重复触发")
 	}
-	if claims != 1 {
-		t.Errorf("已触发槽位不应再次询问生活系统，实际 %d 次", claims)
-	}
-
-	// 生活系统已在同槽位计划事件（ClaimSlot=false）：放弃且不再重试
-	allow = false
-	claims = 0
-	conflict := newReminderScheduler(cfg)
-	dinner := time.Date(2026, 12, 19, 18, 30, 0, 0, loc)
-	if prompt := conflict.Tick(dinner, 5*time.Second, false); prompt != nil {
-		t.Fatalf("ClaimSlot 返回 false 时应放弃本次提醒")
-	}
-	if claims != 1 {
-		t.Errorf("应只询问一次生活系统，实际 %d", claims)
-	}
-	if prompt := conflict.Tick(dinner.Add(time.Minute), 5*time.Second, false); prompt != nil {
-		t.Fatalf("放弃后本时段不应再次触发")
-	}
-	if claims != 1 {
-		t.Errorf("ClaimSlot=false 后不应重试，实际 %d 次", claims)
-	}
 
 	// 深夜跨零点归属同一天：23:30 触发后，次日 00:30 不再重复
-	allow = true
-	claims = 0
-	claimArgs = nil
 	night := newReminderScheduler(cfg)
 	late := time.Date(2026, 12, 19, 23, 30, 0, 0, loc)
 	first := night.Tick(late, 5*time.Second, false)
@@ -1151,12 +1077,6 @@ func TestReminderSchedulerRules(t *testing.T) {
 	}
 	if second := night.Tick(time.Date(2026, 12, 20, 0, 30, 0, 0, loc), 5*time.Second, false); second != nil {
 		t.Errorf("跨零点后同一晚深夜提醒不应重复触发")
-	}
-	if claims != 1 {
-		t.Errorf("跨零点重复判定应复用同一槽位，实际调用 %d 次", claims)
-	}
-	if len(claimArgs) == 0 || claimArgs[0] != "2026-12-19|latenight" {
-		t.Errorf("深夜提醒应归属开始那天，实际 %v", claimArgs)
 	}
 	// 次日早餐可以正常再次触发（不会因前一晚的已触发记录被挡住）
 	if nextDay := night.Tick(time.Date(2026, 12, 20, 6, 30, 0, 0, loc), 5*time.Second, false); nextDay == nil || nextDay.Kind != reminderBreakfast {

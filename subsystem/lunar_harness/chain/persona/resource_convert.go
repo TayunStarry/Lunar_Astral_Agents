@@ -14,13 +14,149 @@ package persona
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
+	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
+
+var (
+	// bilibiliVideoURLPattern 聊天里出现的 B 站视频页链接（含可选协议与站点前缀，
+	// 只吃 ASCII URL 字符，避免把链接后的中文标点一起替换掉）。
+	bilibiliVideoURLPattern = regexp.MustCompile(`(?i)(?:https?://)?(?:www\.|m\.)?bilibili\.com/video/BV[0-9A-Za-z]{10}(?:[/?#][A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]*)?`)
+)
+
+// convertBilibiliTokens 把聊天文本里的 BV 号 / B 站视频链接替换成 @V 句柄。
+//
+// 每个 BV 号走一次标准观看流程（拉取视频、随机看一分钟、视觉描述写回句柄），
+// 替换后的句柄由月华按需读取；观看失败时保留原文，不阻断消息入上下文。
+func convertBilibiliTokens(text string) string {
+	if textutil.ExtractBVID(text) == "" {
+		return text
+	}
+	agentstatus.Push(agentstatus.Watching)
+	defer agentstatus.Clear(agentstatus.Watching)
+	cache := make(map[string]string)
+	resolve := func(token string) string {
+		bvid := textutil.ExtractBVID(token)
+		if bvid == "" {
+			return token
+		}
+		if handle, seen := cache[bvid]; seen {
+			if handle == "" {
+				return token
+			}
+			return handle
+		}
+		result, err := bilibiliWatchHook(bvid)
+		if err != nil || strings.TrimSpace(result.Handle) == "" {
+			if err != nil {
+				logger.Warn(lunarCoreModule, "[资源转换] 观看 B 站视频 %s 失败，保留原文: %v", bvid, err)
+			}
+			cache[bvid] = ""
+			return token
+		}
+		handle := strings.TrimSpace(result.Handle)
+		cache[bvid] = handle
+		return handle
+	}
+	text = bilibiliVideoURLPattern.ReplaceAllStringFunc(text, resolve)
+	return textutil.ReplaceBVID(text, resolve)
+}
+
+// bilibiliVideoPageURL 规范化视频页地址（与标准观看流程写回描述使用的 URL 一致）。
+func bilibiliVideoPageURL(bvid string) string {
+	return "https://www.bilibili.com/video/" + bvid
+}
+
+// bilibiliVideoWatched 判断某 BV 的视频页是否已有有效切片描述。
+func bilibiliVideoWatched(bvid string) bool {
+	existing, found := resource.FindByURL(bilibiliVideoPageURL(bvid))
+	return found && resource.DescriptionOf(existing) != ""
+}
+
+// admitBilibiliTokens 入站即时登记 B 站视频页句柄，不触发下载与观看。
+//
+// 返回替换后的正文与是否仍有待观看的视频：待观看的句柄在进入模型上下文前
+// 由 convertBilibiliTokens 走标准观看流程，前端先按句柄渲染「处理中」卡片。
+func admitBilibiliTokens(text string) (string, bool) {
+	if textutil.ExtractBVID(text) == "" {
+		return text, false
+	}
+	pending := false
+	cache := make(map[string]string)
+	resolve := func(token string) string {
+		bvid := textutil.ExtractBVID(token)
+		if bvid == "" {
+			return token
+		}
+		if handle, seen := cache[bvid]; seen {
+			if handle == "" {
+				return token
+			}
+			return handle
+		}
+		pageURL := bilibiliVideoPageURL(bvid)
+		title := "哔哩哔哩视频"
+		if existing, found := resource.FindByURL(pageURL); found {
+			if current := strings.TrimSpace(existing.Title); current != "" && current != existing.URL {
+				title = current
+			}
+		}
+		result, err := resource.AdmitURL(resource.URLAdmitInput{
+			URL:      pageURL,
+			Title:    title,
+			Origin:   resource.OriginChannel,
+			KindHint: resource.KindVideo,
+		})
+		if err != nil || strings.TrimSpace(result.Handle) == "" {
+			if err != nil {
+				logger.Warn(lunarCoreModule, "[资源转换] B 站视频页预登记失败 %s: %v", bvid, err)
+			}
+			cache[bvid] = ""
+			return token
+		}
+		if !bilibiliVideoWatched(bvid) {
+			pending = true
+		}
+		handle := strings.TrimSpace(result.Handle)
+		cache[bvid] = handle
+		return handle
+	}
+	text = bilibiliVideoURLPattern.ReplaceAllStringFunc(text, resolve)
+	text = textutil.ReplaceBVID(text, resolve)
+	return text, pending
+}
+
+// admitBilibiliContentForDisplay 入站展示记录用：把正文里的 B 站视频换成句柄，
+// 同时返回是否处于待观看状态；原始入队内容保持不变，进入上下文时再走观看流程。
+func admitBilibiliContentForDisplay(content any) (any, bool) {
+	if text, ok := content.(string); ok {
+		return admitBilibiliTokens(text)
+	}
+	items := asItems(content)
+	if len(items) == 0 {
+		return content, false
+	}
+	out := make([]ContentItem, len(items))
+	copy(out, items)
+	pending := false
+	for i := range out {
+		if out[i].Type != ContentText {
+			continue
+		}
+		converted, itemPending := admitBilibiliTokens(out[i].Text)
+		out[i].Text = converted
+		if itemPending {
+			pending = true
+		}
+	}
+	return out, pending
+}
 
 // ResourcesConversionHandle 未读上下文的统一资源预处理：返回「可直接进模型上下文」的消息副本。
 func ResourcesConversionHandle(messages []PostMessage) []PostMessage {
@@ -45,11 +181,24 @@ func ResourcesConversionHandleWithReport(messages []PostMessage) ([]PostMessage,
 }
 
 // convertMessageResources 单条消息的内部内容项清洗
-//
-// replay=true 表示历史消息重放：视频只登记句柄，不重新下载落盘。
 func convertMessageResources(message PostMessage) PostMessage {
-	if _, ok := message.Content.(string); ok {
-		// 工具回传的文本与用户纯文本都保持原样
+	return convertMessageResourcesWithWatch(message, true)
+}
+
+// convertMessageResourcesForReplay 历史缓存重放时的清洗。
+//
+// 重放只恢复已有内容，不触发 B 站观看流程：否则历史里的视频链接会在每次启动时
+// 重新下载视频、调用视觉理解，阻塞启动并留下临时文件。用户新发的 BV 号仍走标准观看流程。
+func convertMessageResourcesForReplay(message PostMessage) PostMessage {
+	return convertMessageResourcesWithWatch(message, false)
+}
+
+func convertMessageResourcesWithWatch(message PostMessage, watchBilibili bool) PostMessage {
+	watchBV := watchBilibili && message.Role == RoleUser && !message.ContextOnly
+	if text, ok := message.Content.(string); ok {
+		if watchBV {
+			message.Content = convertBilibiliTokens(text)
+		}
 		return message
 	}
 	items := asItems(message.Content)
@@ -58,6 +207,9 @@ func convertMessageResources(message PostMessage) PostMessage {
 	}
 	out := make([]ContentItem, 0, len(items))
 	for _, item := range items {
+		if watchBV && item.Type == ContentText {
+			item.Text = convertBilibiliTokens(item.Text)
+		}
 		out = append(out, convertResourceItem(item))
 	}
 	message.Content = out
@@ -112,7 +264,6 @@ func convertImageResource(payload *URLPayload) ContentItem {
 		if admitted != nil && admitted.Handle != "" {
 			forgetResourceSource(admitted.Handle)
 		}
-		forgetResourceSource(source)
 		return ContentItem{Type: ContentText, Text: imageFailureText(admitErr)}
 	}
 	if err := resource.VerifyStored(resource.KindImage, resource.AbsPathOfBlob(admitted.BlobPath), payload.MIME); err != nil {

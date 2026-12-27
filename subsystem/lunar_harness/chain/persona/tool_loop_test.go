@@ -161,12 +161,17 @@ func TestProcessBlocksPushedWithoutClaimingTurn(t *testing.T) {
 	}
 }
 
-// useSpeechSynth 替换语音合成，测试结束恢复。
+// useSpeechSynth 替换语音合成并假定主控端桌宠已打开，测试结束恢复。
 func useSpeechSynth(t *testing.T, fn func(string) string) {
 	t.Helper()
-	previous := synthesizeSpeech
+	previousSynth := synthesizeSpeech
+	previousGate := ttsDesktopPetOpen
 	synthesizeSpeech = fn
-	t.Cleanup(func() { synthesizeSpeech = previous })
+	ttsDesktopPetOpen = func() bool { return true }
+	t.Cleanup(func() {
+		synthesizeSpeech = previousSynth
+		ttsDesktopPetOpen = previousGate
+	})
 }
 
 // captureAssistantText 替换模型正文推送入口，记录每次推送，测试结束恢复。

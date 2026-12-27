@@ -11,7 +11,7 @@ import (
 // TestMemorySpeakerRolePersonaIsAssistant 人格以用户身份进入队列时，
 // 记忆归属仍是该人格，角色锁定为助理。
 func TestMemorySpeakerRolePersonaIsAssistant(t *testing.T) {
-	speaker, role := memorySpeakerRole(PostMessage{Role: RoleUser}, "[用户: 琉璃]: 愿望到期")
+	speaker, role := memorySpeakerRole(PostMessage{Role: RoleUser}, "[用户: 琉璃]: 傍晚一起散步")
 	if speaker != "琉璃" || role != memory.RoleAssistant {
 		t.Fatalf("人格消息应以 assistant 归属琉璃，实得 %q / %q", speaker, role)
 	}
