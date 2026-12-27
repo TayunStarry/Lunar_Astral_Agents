@@ -83,9 +83,9 @@
 
 ### 内置角色
 
-- 月华：{lunar-appearance}。
-- 琉璃：{crystal-appearance}。
-- 语瞳（瞳瞳）：{yutong-appearance}。
+- 角色「月华」外观：{lunar-appearance}。
+- 角色「琉璃」外观：{crystal-appearance}。
+- 角色「语瞳（瞳瞳）」外观：{yutong-appearance}。
 
 通用规则：
 
