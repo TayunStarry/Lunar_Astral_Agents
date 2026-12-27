@@ -96,7 +96,7 @@ func TestMusicChain(t *testing.T) {
 		len(out.Tracks), tracks, elapsed, len(data), sec, out.SampleRate, out.Channels)
 
 	// 音乐占用 gpu_generate 槽位，出曲后必须能切回文本模型。
-	reply, err := Chat("light_reasoning",
+	reply, err := Chat("default_reasoning",
 		`{"messages":[{"role":"user","content":"只回复两个字：正常"}],"max_tokens":8,"temperature":0.2,"thinking":false}`, nil)
 	if err != nil {
 		t.Fatalf("出曲后切回 LLM 失败: %v", err)

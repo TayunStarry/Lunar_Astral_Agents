@@ -103,9 +103,9 @@ func TestSelenodeSoak(t *testing.T) {
 		roundStart := time.Now()
 
 		// 1) 两个 GPU 模型交替：切换会卸载/重载权重并寄存 KV 快照。
-		model := "primary_reasoning"
+		model := "default_reasoning"
 		if round%2 == 0 {
-			model = "light_reasoning"
+			model = "default_reasoning"
 		}
 		text, cached, prompt := soakChat(t, model, "soak_"+model, "用一句话说明月亮为什么会发光。", 64)
 		t.Logf("第 %d 轮 %s 对话：%s（cached=%d/%d）", round, model, strings.TrimSpace(text), cached, prompt)
@@ -134,7 +134,7 @@ func TestSelenodeSoak(t *testing.T) {
 			if err != nil {
 				t.Fatalf("构造图片请求失败: %v", err)
 			}
-			raw, err := Chat("primary_reasoning", string(payload), nil)
+			raw, err := Chat("default_reasoning", string(payload), nil)
 			if err != nil {
 				t.Fatalf("第 %d 轮图片理解失败: %v", round, err)
 			}
@@ -163,7 +163,7 @@ func TestSelenodeSoak(t *testing.T) {
 			if err != nil {
 				t.Fatalf("构造合成请求失败: %v", err)
 			}
-			if _, err := SpeechSynthesize("voice_cloning", string(req)); err != nil {
+			if _, err := SpeechSynthesize("default_voice", string(req)); err != nil {
 				t.Fatalf("第 %d 轮语音合成失败: %v", round, err)
 			}
 		}

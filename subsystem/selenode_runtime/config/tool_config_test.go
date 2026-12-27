@@ -11,24 +11,24 @@ func TestLoadToolModelReservesCPUToolSlot(t *testing.T) {
 	raw := `models:
   - id: qwen-primary
     kind: vlm
-    model: ./local_data/models/primary_reasoning/a.gguf
-    mmproj: ./local_data/models/primary_reasoning/mm.gguf
+    model: ./local_data/models/text-generation/a.gguf
+    mmproj: ./local_data/models/text-generation/mm.gguf
   - id: priori-routing-tool
     kind: tool
-    model: ./local_data/models/priori_routing_tool/tool-0.8b.gguf
-    mmproj: ./local_data/models/priori_routing_tool/mmproj.gguf
+    model: ./local_data/models/factor-generation/tool-0.8b.gguf
+    mmproj: ./local_data/models/factor-generation/mmproj.gguf
     audio_mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
-    audio_adapter: ./local_data/models/priori_routing_tool/audio_adapter.gguf
-    engram: ./local_data/models/priori_routing_tool/engram.bin
+    audio_adapter: ./local_data/models/factor-generation/audio_adapter.gguf
+    engram: ./local_data/models/factor-generation/engram.bin
 mapping:
-  primary_reasoning: qwen-primary
-  priori_routing: priori-routing-tool
+  default_reasoning: qwen-primary
+  default_tool: priori-routing-tool
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
 		t.Fatalf("加载失败: %v", err)
 	}
-	tool, ok := f.Find(RolePrioriRouting)
+	tool, ok := f.Find(RoleDefaultTool)
 	if !ok {
 		t.Fatal("未找到 priori_routing")
 	}
@@ -44,7 +44,7 @@ mapping:
 	if !tool.Embedding {
 		t.Fatal("tool 模型必须以 embedding 模式装载")
 	}
-	if tool.Base != "priori-routing-tool" || tool.ID != RolePrioriRouting {
+	if tool.Base != "priori-routing-tool" || tool.ID != RoleDefaultTool {
 		t.Fatalf("用途绑定身份错误: id=%s base=%s", tool.ID, tool.Base)
 	}
 	if tool.AudioAdapter == "" || tool.AudioMMProj == "" || tool.EngramPath == "" {
@@ -67,7 +67,7 @@ func TestLoadToolModelRejectsAudioAdapterWithoutMMProj(t *testing.T) {
     model: ./tool.gguf
     audio_adapter: ./adapter.gguf
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	_, err := writeModels(t, raw)
 	if err == nil || !strings.Contains(err.Error(), "audio_mmproj") {
@@ -82,7 +82,7 @@ func TestLoadToolModelRejectsAudioMMProjWithoutAdapter(t *testing.T) {
     model: ./tool.gguf
     audio_mmproj: ./asr.gguf
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	_, err := writeModels(t, raw)
 	if err == nil || !strings.Contains(err.Error(), "audio_adapter") {
@@ -97,10 +97,10 @@ func TestMappingPrioriRoutingRequiresToolKind(t *testing.T) {
     model: ./a.gguf
     mmproj: ./mm.gguf
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	_, err := writeModels(t, raw)
-	if err == nil || !strings.Contains(err.Error(), RolePrioriRouting) {
+	if err == nil || !strings.Contains(err.Error(), RoleDefaultTool) {
 		t.Fatalf("priori_routing 绑定非 tool 模型应报错，实得 %v", err)
 	}
 }
@@ -112,7 +112,7 @@ func TestLoadToolModelRejectsNonZeroNGL(t *testing.T) {
     ngl: 99
     model: ./tool.gguf
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	// 读取时先断言配置本身能写盘与解析流程被要求拒绝。
 	path := filepath.Join(t.TempDir(), "models.yaml")

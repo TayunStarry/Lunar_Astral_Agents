@@ -56,9 +56,9 @@ func TestConfigEffective(t *testing.T) {
 	defer Shutdown()
 
 	// 1) 加载参数里应当出现 sampling / normalize。
-	mdl, ok := Model("light_reasoning")
+	mdl, ok := Model("default_reasoning")
 	if !ok {
-		t.Fatal("配置里没有 light_reasoning")
+		t.Fatal("配置里没有 default_reasoning")
 	}
 	pj, err := scheduler.ParamsJSON(mdl)
 	if err != nil {
@@ -107,7 +107,7 @@ func TestConfigEffective(t *testing.T) {
 	ask := func(key string) string {
 		t.Helper()
 		payload := `{"cache_key":"` + key + `","messages":[{"role":"user","content":"用一句话描述秋天"}],"max_tokens":64,"thinking":false}`
-		raw, err := Chat("light_reasoning", payload, nil)
+		raw, err := Chat("default_reasoning", payload, nil)
 		if err != nil {
 			t.Fatalf("推理失败: %v", err)
 		}

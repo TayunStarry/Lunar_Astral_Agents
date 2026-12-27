@@ -89,7 +89,7 @@ func TestPriorMemoryMeasurement(t *testing.T) {
 		}
 	}
 	runASR := func() {
-		// 空 modelID 走用途键（audio_transcriber），由当前配置映射到对应模型。
+		// 空 modelID 走用途键（default_tool），由当前配置映射到对应模型。
 		text, callErr := Transcribe("", audioB64, "wav")
 		recordErr("transcribe", callErr)
 		if strings.TrimSpace(text) == "" {

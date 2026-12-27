@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
-	"sync"
 
 	"LunarSubsystem/AssetsEmbed"
 
@@ -99,8 +98,6 @@ func BackendForSlot(slot string) string {
 	return BackendAuto
 }
 
-// DefaultKVCacheHotAgentsTopK 自动维护热点白名单的默认名额。
-const DefaultKVCacheHotAgentsTopK = 5
 
 // TTS 长文本切片的默认策略。长度按 Unicode 字符（rune）计算，不按 UTF-8 字节。
 const (
@@ -166,65 +163,6 @@ func LoadTTSPolicy(path string) (TTSPolicy, error) {
 	return policy, nil
 }
 
-// 热点智能体白名单的运行时覆盖。
-//
-// 由装配层按调用频次自动维护（每跨 100 次模型调用重排一次），用户手写的
-// yaml 名单只是重排前的兜底：两者都进同一个下发通道，原生层只认一份。
-var (
-	kvHotMu      sync.RWMutex
-	kvHotRuntime []string
-)
-
-// SetRuntimeKVCacheHotAgents 覆盖热点白名单（传空切片表示清空覆盖，回落到 yaml）。
-func SetRuntimeKVCacheHotAgents(ids []string) {
-	cloned := make([]string, 0, len(ids))
-	for _, id := range ids {
-		if id = strings.TrimSpace(id); id != "" {
-			cloned = append(cloned, id)
-		}
-	}
-	kvHotMu.Lock()
-	kvHotRuntime = cloned
-	kvHotMu.Unlock()
-}
-
-// RuntimeKVCacheHotAgents 当前生效的运行时名单（可能为空）。
-func RuntimeKVCacheHotAgents() []string {
-	kvHotMu.RLock()
-	defer kvHotMu.RUnlock()
-	if len(kvHotRuntime) == 0 {
-		return nil
-	}
-	out := make([]string, len(kvHotRuntime))
-	copy(out, kvHotRuntime)
-	return out
-}
-
-// EffectiveKVCacheHotAgents 计算下发给原生层的热点名单：
-// 运行时名单优先，没有时用静态名单；两者都按 topK 截断（人格智能体固定保留，
-// 不占名额，由调用方在生成名单时排除）。
-func EffectiveKVCacheHotAgents(static []string, topK int) []string {
-	if topK <= 0 {
-		topK = DefaultKVCacheHotAgentsTopK
-	}
-	list := RuntimeKVCacheHotAgents()
-	if len(list) == 0 {
-		list = static
-	}
-	if len(list) > topK {
-		list = list[:topK]
-	}
-	if len(list) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(list))
-	for _, id := range list {
-		if trimmed := strings.TrimSpace(id); trimmed != "" {
-			out = append(out, trimmed)
-		}
-	}
-	return out
-}
 
 // Sampling 采样默认值。
 type Sampling struct {
@@ -292,15 +230,7 @@ type Model struct {
 	Batch   Batch   `yaml:"batch"`
 	Threads int     `yaml:"threads"`
 
-	// KVCacheHotAgents 跨调用保留 KV 快照的子智能体白名单。
-	// 这些智能体的系统提示词与工具 Schema 每次相同，快照起点稳定；
-	// 未列出的智能体只在本轮连续调用内复用现场 seq，换 key 即丢。
-	// 运行时名单（按调用频次自动维护）优先，这里是重排前的静态兜底。
-	KVCacheHotAgents []string `yaml:"kv_cache_hot_agents"`
-
-	// KVCacheHotAgentsTopK 自动维护白名单时保留的名额上限；0 表示沿用默认（5）。
-	KVCacheHotAgentsTopK int `yaml:"kv_cache_hot_agents_top_k"`
-
+	
 	// SpecDraftMax 每步最多草拟的 token 数；草拟越长单步开销越大，需结合接受率权衡。
 	// Qwen3.5/Qwen4Exp：0 关闭，正数为上限。Gemma4：0 沿用原生默认 2，负数关闭。
 	// 因此需要明确关闭 Gemma4 投机时应配置负值，不能把 Qwen 系列的 0 语义套用到它。
@@ -391,15 +321,12 @@ type Model struct {
 // yaml 里可以写成标量（只指定模型）或映射（附带策略覆盖）：
 //
 //	mapping:
-//	  primary_reasoning:
+//	  default_reasoning:
 //	    model: gemma-4-12b
-//	    kv_cache_hot_agents: [dialogue_bridging]
+//	    idle_unload_seconds: 900
 type Role struct {
-	Model string `yaml:"model"`
-
-	KVCacheHotAgents     []string `yaml:"kv_cache_hot_agents"`
-	KVCacheHotAgentsTopK *int     `yaml:"kv_cache_hot_agents_top_k"`
-	IdleUnloadSeconds    *int     `yaml:"idle_unload_seconds"`
+	Model             string `yaml:"model"`
+	IdleUnloadSeconds *int   `yaml:"idle_unload_seconds"`
 }
 
 // File models.yaml 顶层结构：models 声明物理模型，mapping 声明用途 → 模型。
@@ -412,43 +339,30 @@ type File struct {
 	order []string
 }
 
-// 语音合成占用三个用途键：克隆（默认）、音色设计、备用克隆引擎。
+// 用途键（models.yaml mapping 的新标识符规范）。
 const (
-	RoleVoiceCloning  = "voice_cloning"
-	RoleVoiceDesign   = "voice_design"
-	RoleVoiceFallback = "voice_fallback"
-	// RolePrioriRouting 先验路由工具用途键（模型必须是 kind=tool）。
-	RolePrioriRouting = "priori_routing"
+	RoleDefaultReasoning = "default_reasoning"
+	RoleDefaultTool      = "default_tool"
+	RoleDefaultRender    = "default_render"
+	RoleDefaultVoice     = "default_voice"
+	RoleDefaultPerform   = "default_perform"
+	RoleDefaultAligner   = "default_aligner"
 )
 
-// IsSpeechRole 报告用途名是否为语音合成的三个用途键之一。
+// IsSpeechRole 报告用途名是否为语音合成用途键。
 func IsSpeechRole(name string) bool {
-	switch name {
-	case RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback:
-		return true
-	}
-	return false
+	return name == RoleDefaultVoice
 }
 
 // SpeechModel 返回某语音引擎应使用的模型。
 //
-// 语义只有一条：三个用途键各绑定一个物理模型——
-//   - voice_cloning 是系统默认 TTS（声音克隆）；
-//   - voice_design 是音色设计引擎（voice_design: true）；
-//   - voice_fallback 是备用克隆引擎（engine: omnivoice）。
-//
-// 用途未配置时，按引擎特征在 tts 模型里找同类，兼容只声明模型、没写用途的配置；
-// 仍找不到即视为未配置。
+// default_voice 绑定系统默认语音（声音克隆）；音色设计与备用引擎按模型形态
+// （voice_design / engine: omnivoice）在 tts 条目中匹配，未匹配即视为未配置。
 func (f *File) SpeechModel(engine string, voiceDesign bool) (Model, bool) {
-	role := RoleVoiceCloning
-	switch {
-	case voiceDesign:
-		role = RoleVoiceDesign
-	case engine == EngineOmniVoice:
-		role = RoleVoiceFallback
-	}
-	if m, ok := f.Resolve(role); ok && m.Kind == KindTTS {
-		return m, true
+	if !voiceDesign && engine != EngineOmniVoice {
+		if m, ok := f.Resolve(RoleDefaultVoice); ok && m.Kind == KindTTS {
+			return m, true
+		}
 	}
 	for _, m := range f.Models {
 		if m.Kind != KindTTS || m.VoiceDesign != voiceDesign {
@@ -461,10 +375,10 @@ func (f *File) SpeechModel(engine string, voiceDesign bool) (Model, bool) {
 	return Model{}, false
 }
 
-// DefaultTTSModel 返回默认语音合成模型：取 voice_cloning 用途；
+// DefaultTTSModel 返回默认语音合成模型：取 default_voice 用途；
 // 未绑定时退回第一条 kind=tts 的模型。
 func (f *File) DefaultTTSModel() (Model, bool) {
-	if m, ok := f.Resolve(RoleVoiceCloning); ok && m.Kind == KindTTS {
+	if m, ok := f.Resolve(RoleDefaultVoice); ok && m.Kind == KindTTS {
 		return m, true
 	}
 	for _, m := range f.ActiveModels() {
@@ -542,12 +456,6 @@ func (f *File) RoleNames() []string {
 
 // applyRoleOverrides 把用途级策略覆盖到模型上。
 func applyRoleOverrides(m *Model, role Role) {
-	if role.KVCacheHotAgents != nil {
-		m.KVCacheHotAgents = role.KVCacheHotAgents
-	}
-	if role.KVCacheHotAgentsTopK != nil && *role.KVCacheHotAgentsTopK > 0 {
-		m.KVCacheHotAgentsTopK = *role.KVCacheHotAgentsTopK
-	}
 	if role.IdleUnloadSeconds != nil && *role.IdleUnloadSeconds > 0 {
 		m.IdleUnloadSeconds = *role.IdleUnloadSeconds
 	}
@@ -747,22 +655,10 @@ func (f *File) parseMapping(node *yaml.Node) error {
 }
 
 // validateSpeechRoleTarget 校验语音用途与模型形态一致：
-// voice_design 必须指向音色设计模型，voice_fallback 必须指向 OmniVoice 模型，
-// voice_cloning 不能指向音色设计模型。绑错形态会让合成在运行期才失败。
+// default_voice 不能指向音色设计模型，绑错形态会让合成在运行期才失败。
 func validateSpeechRoleTarget(name string, m Model) error {
-	switch name {
-	case RoleVoiceDesign:
-		if !m.VoiceDesign {
-			return fmt.Errorf("mapping.%s 指向 %s，但该模型没有 voice_design: true", name, m.ID)
-		}
-	case RoleVoiceFallback:
-		if m.Engine != EngineOmniVoice {
-			return fmt.Errorf("mapping.%s 指向 %s，但该模型的 engine 不是 %s", name, m.ID, EngineOmniVoice)
-		}
-	case RoleVoiceCloning:
-		if m.VoiceDesign {
-			return fmt.Errorf("mapping.%s 指向 %s，但该模型是音色设计模型", name, m.ID)
-		}
+	if name == RoleDefaultVoice && m.VoiceDesign {
+		return fmt.Errorf("mapping.%s 指向 %s，但该模型是音色设计模型", name, m.ID)
 	}
 	return nil
 }
@@ -771,23 +667,23 @@ func validateSpeechRoleTarget(name string, m Model) error {
 // 绑错类型会让装载在运行期才失败，这里提前拦住。
 func validateRoleKind(name, kind string) error {
 	switch {
-	case name == "primary_reasoning":
+	case name == RoleDefaultReasoning:
 		if kind != KindLLM && kind != KindVLM {
 			return fmt.Errorf("mapping.%s 需要 llm/vlm 模型，实际是 %s", name, kind)
 		}
-	case name == RolePrioriRouting:
+	case name == RoleDefaultTool:
 		if kind != KindTool {
 			return fmt.Errorf("mapping.%s 需要 tool 模型，实际是 %s", name, kind)
 		}
-	case name == "image_generation":
+	case name == RoleDefaultRender:
 		if kind != KindImage {
 			return fmt.Errorf("mapping.%s 需要 image 模型，实际是 %s", name, kind)
 		}
-	case name == "music_generation":
+	case name == RoleDefaultPerform:
 		if kind != KindMusic {
 			return fmt.Errorf("mapping.%s 需要 music 模型，实际是 %s", name, kind)
 		}
-	case name == "lyrics_aligner":
+	case name == RoleDefaultAligner:
 		if kind != KindAlign {
 			return fmt.Errorf("mapping.%s 需要 align 模型，实际是 %s", name, kind)
 		}
@@ -875,10 +771,7 @@ func applyDefaults(m *Model, present samplingPresence) {
 	if m.KVCache.V == "" {
 		m.KVCache.V = "f16"
 	}
-	if m.KVCacheHotAgentsTopK <= 0 {
-		m.KVCacheHotAgentsTopK = DefaultKVCacheHotAgentsTopK
-	}
-	if !present.temperature && m.Sampling.Temperature == 0 {
+		if !present.temperature && m.Sampling.Temperature == 0 {
 		m.Sampling.Temperature = 0.7
 	}
 	if !present.topP && m.Sampling.TopP == 0 {
@@ -969,10 +862,7 @@ func validate(m *Model) error {
 	if m.Kind != KindTTS && m.Model == "" {
 		return fmt.Errorf("缺少 model 路径")
 	}
-	if m.KVCacheHotAgentsTopK < 0 {
-		return fmt.Errorf("kv_cache_hot_agents_top_k 不能为负")
-	}
-	if m.Kind == KindTTS {
+		if m.Kind == KindTTS {
 		if m.Model == "" {
 			return fmt.Errorf("缺少模型权重")
 		}

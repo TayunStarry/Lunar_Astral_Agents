@@ -46,12 +46,12 @@
     let modelConfig = null;
 
     /**
-     * 本地部署固定模型配置：同源 /agent 端点，模型 primary_reasoning。
+     * 本地部署固定模型配置：同源 /agent 端点，模型 default_reasoning。
      * @returns {Promise<{model:string, base_url:string, api_key:string|null}>}
      */
     async function loadModelConfig() {
         if (modelConfigPromise) return modelConfigPromise;
-        modelConfig = { model: 'primary_reasoning', base_url: '/v1', api_key: null };
+        modelConfig = { model: 'default_reasoning', base_url: '/v1', api_key: null };
         modelConfigPromise = Promise.resolve(modelConfig);
         return modelConfigPromise;
     }

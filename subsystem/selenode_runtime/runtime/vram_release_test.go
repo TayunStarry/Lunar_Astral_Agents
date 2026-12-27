@@ -61,18 +61,18 @@ func TestVRAMReturnedAfterUnload(t *testing.T) {
 
 	base, total, _ := backendFreeMiB(t, "启动后（未装载）")
 
-	_, release, err := runtime.Scheduler().Acquire("light_reasoning")
+	_, release, err := runtime.Scheduler().Acquire("default_reasoning")
 	if err != nil {
-		t.Fatalf("装载 light_reasoning 失败: %v", err)
+		t.Fatalf("装载 default_reasoning 失败: %v", err)
 	}
 	release()
-	loaded, _, _ := backendFreeMiB(t, "装载 light_reasoning 后")
+	loaded, _, _ := backendFreeMiB(t, "装载 default_reasoning 后")
 	if loaded >= base {
 		t.Fatalf("装载后空闲显存没有下降（%d → %d MiB）：读数不是实时值", base, loaded)
 	}
 	t.Logf("装载后占用 %d MiB（空闲 %d / 总 %d MiB）", base-loaded, loaded, total)
 
-	if _, err := runtime.Scheduler().Unload("light_reasoning"); err != nil {
+	if _, err := runtime.Scheduler().Unload("default_reasoning"); err != nil {
 		t.Fatalf("卸载失败: %v", err)
 	}
 

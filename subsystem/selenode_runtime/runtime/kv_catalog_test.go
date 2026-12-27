@@ -2,7 +2,7 @@ package runtime
 
 // kv_catalog_test.go 阶段 0 验收：KV 观测进目录、控制台契约有数据、重启可对账。
 //
-// 需要真实引擎与权重（HT_INTEGRATION=1）。只装载最小的 light_reasoning，
+// 需要真实引擎与权重（HT_INTEGRATION=1）。只装载最小的 default_reasoning，
 // 两次同标识调用即可覆盖 live_hit 与 saved 两条关键路径。
 
 import (
@@ -19,7 +19,7 @@ func kvChat(t *testing.T, cacheKey string, priority int) string {
 	req := `{"messages":[{"role":"user","content":"只回复两个字：收到"}],` +
 		`"max_tokens":8,"temperature":0,"thinking":false,` +
 		`"cache_key":"` + cacheKey + `","cache_priority":` + itoa(priority) + `}`
-	raw, err := Chat("light_reasoning", req, nil)
+	raw, err := Chat("default_reasoning", req, nil)
 	if err != nil {
 		t.Fatalf("对话失败: %v", err)
 	}

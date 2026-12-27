@@ -24,15 +24,15 @@ func TestPrioriRoutingBindsToolModel(t *testing.T) {
     audio_mmproj: ./audio-mmproj.gguf
     audio_adapter: ./audio_adapter.gguf
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	f, err := loadTestConfig(t, raw)
 	if err != nil {
-		t.Fatalf("priori_routing 应允许绑定 tool 模型: %v", err)
+		t.Fatalf("default_tool 应允许绑定 tool 模型: %v", err)
 	}
-	m, ok := f.Resolve(RolePrioriRouting)
+	m, ok := f.Resolve(RoleDefaultTool)
 	if !ok || m.Kind != KindTool || m.Base != "priori-routing-tool" {
-		t.Fatalf("priori_routing 解析异常: ok=%v kind=%s base=%s", ok, m.Kind, m.Base)
+		t.Fatalf("default_tool 解析异常: ok=%v kind=%s base=%s", ok, m.Kind, m.Base)
 	}
 }
 
@@ -42,9 +42,9 @@ func TestPrioriRoutingRejectsNonTool(t *testing.T) {
     kind: vlm
     model: ./vlm.gguf
 mapping:
-  priori_routing: some-vlm
+  default_tool: some-vlm
 `
-	if _, err := loadTestConfig(t, raw); err == nil || !strings.Contains(err.Error(), RolePrioriRouting) {
-		t.Fatalf("priori_routing 绑定非 tool 模型应被拒绝，实得 %v", err)
+	if _, err := loadTestConfig(t, raw); err == nil || !strings.Contains(err.Error(), RoleDefaultTool) {
+		t.Fatalf("default_tool 绑定非 tool 模型应被拒绝，实得 %v", err)
 	}
 }

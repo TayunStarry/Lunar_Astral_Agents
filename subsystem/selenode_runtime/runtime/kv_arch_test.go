@@ -15,7 +15,7 @@ import (
 // kvSnapshotArchs 已实现「前缀复用 + 跨标识/跨卸载快照」的模型架构。
 //
 // 这份名单是 kv_agent_switch / kv_model_switch 两个基准子用例的隐含前提：
-// 它们断言 primary_reasoning 在换标识、换模型之后仍能拿到 cached 命中。
+// 它们断言 default_reasoning 在换标识、换模型之后仍能拿到 cached 命中。
 // 新接入的架构只有在 C++ 侧实现并验证了快照能力后才允许出现在这里；
 // 反过来，任何「把主模型换成未实现快照的架构」的配置改动都会在这里被拦下，
 // 而不是等到整片基准用例报一个看不出原因的 cached=0。
@@ -39,7 +39,7 @@ var kvSnapshotArchs = map[string]bool{
 //
 // 只有这些条目的架构必须支持快照：yaml 里并列存在的候选档（例如换卡测试用的
 // 大模型档案）可以不具备快照能力，只要它们没有被当成断言对象。
-var kvCacheAssertedModels = []string{"primary_reasoning", "light_reasoning"}
+var kvCacheAssertedModels = []string{"default_reasoning", "default_reasoning"}
 
 // TestGpuGenerateModelsSupportKVCache 守住被断言模型的快照能力。
 //

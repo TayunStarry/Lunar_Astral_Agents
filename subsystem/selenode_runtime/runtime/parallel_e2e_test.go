@@ -10,7 +10,7 @@ package runtime_test
 // 这是对「推理进行中操作 TUI / 调接口就卡死」那条缺陷的回归验证：
 // 一旦有人把观测路径接回推理锁，上面任何一步都会超时。
 //
-// 需设置 HT_INTEGRATION=1（会真实装载 light_reasoning 模型）。
+// 需设置 HT_INTEGRATION=1（会真实装载 default_reasoning 模型）。
 
 import (
 	"encoding/json"
@@ -93,7 +93,7 @@ func TestControlPlaneParallelWithInference(t *testing.T) {
 				return
 			default:
 			}
-			_, err := rt.Chat("light_reasoning",
+			_, err := rt.Chat("default_reasoning",
 				`{"messages":[{"role":"user","content":"用一段两百字的科幻短文描述一座会呼吸的城市。"}],"max_tokens":320,"temperature":0.7,"thinking":false}`,
 				func(kind, text string) bool {
 					startOnce.Do(func() { close(firstToken) })
@@ -184,7 +184,7 @@ func TestControlPlaneParallelWithInference(t *testing.T) {
 
 	// 3) 跨槽位：生成槽在推理时，另一个槽位的装载 / 卸载必须照常完成。
 	startedAt := time.Now()
-	h, release, err := rt.Scheduler().TryAcquire("audio_transcriber", 3*time.Second)
+	h, release, err := rt.Scheduler().TryAcquire("default_tool", 3*time.Second)
 	elapsed := time.Since(startedAt)
 	if errors.Is(err, scheduler.ErrSlotBusy) {
 		t.Fatalf("生成槽推理期间，其它槽位的装载被阻塞了 %s", elapsed)
@@ -196,7 +196,7 @@ func TestControlPlaneParallelWithInference(t *testing.T) {
 	} else {
 		startedAt = time.Now()
 		release()
-		if _, err := rt.Scheduler().TryUnload("audio_transcriber", 3*time.Second); err != nil {
+		if _, err := rt.Scheduler().TryUnload("default_tool", 3*time.Second); err != nil {
 			t.Fatalf("生成槽推理期间，其它槽位的卸载失败: %v", err)
 		}
 		if elapsed := time.Since(startedAt); elapsed > 5*time.Second {

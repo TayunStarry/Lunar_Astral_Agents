@@ -226,6 +226,7 @@ type loadedPart struct {
 	spec      manifestModule
 	std       standardModule
 	src       *ggufFile
+	kvs       []kv
 	ngramRaw  []byte
 	sourceSHA string
 	payloadSH string
@@ -679,6 +680,148 @@ func fileSHA256(path string) (string, int64, error) {
 	return hex.EncodeToString(h.Sum(nil)), n, nil
 }
 
+// canonicalSourceName 返回可公开写入模型元数据的逻辑来源名，不允许泄露本地构建路径或旧实验代号。
+func canonicalSourceName(p loadedPart) string {
+	if p.spec.Module == "core" {
+		return "Qwen3.5-0.8B-Q4_K_S.gguf"
+	}
+	return filepath.Base(p.spec.Source)
+}
+
+func rawKVString(k kv) (string, bool) {
+	if k.typ != ggufTypeString || len(k.raw) < 8 {
+		return "", false
+	}
+	n := binary.LittleEndian.Uint64(k.raw[:8])
+	if n > uint64(len(k.raw)-8) {
+		return "", false
+	}
+	return string(k.raw[8 : 8+n]), true
+}
+
+func rawKVStringArray(k kv) ([]string, bool) {
+	if k.typ != ggufTypeArray || len(k.raw) < 12 || binary.LittleEndian.Uint32(k.raw[:4]) != ggufTypeString {
+		return nil, false
+	}
+	count := binary.LittleEndian.Uint64(k.raw[4:12])
+	pos := 12
+	out := make([]string, 0, count)
+	for i := uint64(0); i < count; i++ {
+		if pos+8 > len(k.raw) {
+			return nil, false
+		}
+		n := binary.LittleEndian.Uint64(k.raw[pos : pos+8])
+		pos += 8
+		if n > uint64(len(k.raw)-pos) {
+			return nil, false
+		}
+		out = append(out, string(k.raw[pos:pos+int(n)]))
+		pos += int(n)
+	}
+	return out, true
+}
+
+func kvStringValues(k kv) []string {
+	if s, ok := rawKVString(k); ok {
+		return []string{s}
+	}
+	if arr, ok := rawKVStringArray(k); ok {
+		return arr
+	}
+	return nil
+}
+
+// hasLocalFilesystemPath 识别 Windows 盘符路径与 POSIX 用户目录/UNC 路径。
+func hasLocalFilesystemPath(s string) bool {
+	for i := 0; i+2 < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) {
+			continue
+		}
+		if i > 0 {
+			prev := s[i-1]
+			if (prev >= 'A' && prev <= 'Z') || (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9') {
+				continue
+			}
+		}
+		if s[i+1] == ':' && (s[i+2] == '\\' || s[i+2] == '/') {
+			return true
+		}
+	}
+	for _, marker := range []string{`\\`, "/Users/", "/home/"} {
+		if strings.Contains(s, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// sanitizeModuleKVs 统一清理模块元数据：移除任务标签/构建路径/旧实验命名，
+// 核心模块的旧架构名归一化为 qwen35；输出任何未知本地路径或旧代号都 fail-closed。
+func sanitizeModuleKVs(mod string, src *ggufFile) ([]kv, error) {
+	out := make([]kv, 0, len(src.kvs))
+	for _, k := range src.kvs {
+		key := k.key
+		if key == "general.tags" || key == "general.finetune" ||
+			strings.HasPrefix(key, "quantize.imatrix.") ||
+			strings.Contains(key, "training_report") ||
+			strings.HasPrefix(key, "minilunar.") {
+			continue
+		}
+		if mod == "core" {
+			if key == "general.architecture" {
+				if s, ok := rawKVString(k); ok && s == "minilunar-gram-lora" {
+					out = append(out, encKVString(key, "qwen35"))
+					continue
+				}
+			}
+			if strings.HasPrefix(key, "minilunar-gram-lora.") {
+				key = "qwen35." + strings.TrimPrefix(key, "minilunar-gram-lora.")
+			}
+		}
+		if strings.Contains(strings.ToLower(key), "minilunar") {
+			return nil, fmt.Errorf("模块 %s 残留旧命名元数据键: %s", mod, k.key)
+		}
+		// 词表/merges 属于原始 tokenizer 数据，不做路径扫描；其余字符串元数据逐值检查。
+		checkValues := !strings.HasPrefix(key, "tokenizer.") || key == "tokenizer.chat_template"
+		if checkValues {
+			for _, s := range kvStringValues(k) {
+				if strings.Contains(strings.ToLower(s), "minilunar") {
+					return nil, fmt.Errorf("模块 %s 元数据 %s 残留旧命名", mod, key)
+				}
+				if hasLocalFilesystemPath(s) {
+					return nil, fmt.Errorf("模块 %s 元数据 %s 残留本地路径", mod, key)
+				}
+			}
+		}
+		out = append(out, kv{key: key, typ: k.typ, raw: k.raw})
+	}
+	return out, nil
+}
+
+// verifyMetadataHygiene 对最终单文件做全局元数据卫生检查：禁止旧代号与本地绝对路径。
+func verifyMetadataHygiene(out *ggufFile) error {
+	for _, k := range out.kvs {
+		if strings.Contains(strings.ToLower(k.key), "minilunar") {
+			return fmt.Errorf("输出元数据键残留旧命名: %s", k.key)
+		}
+		if strings.HasPrefix(k.key, "tokenizer.") || strings.HasPrefix(strings.ToLower(k.key), "core.tokenizer.") {
+			if !strings.HasSuffix(k.key, ".chat_template") {
+				continue
+			}
+		}
+		for _, s := range kvStringValues(k) {
+			if strings.Contains(strings.ToLower(s), "minilunar") {
+				return fmt.Errorf("输出元数据 %s 残留旧命名", k.key)
+			}
+			if hasLocalFilesystemPath(s) {
+				return fmt.Errorf("输出元数据 %s 残留本地路径", k.key)
+			}
+		}
+	}
+	return nil
+}
+
 // payloadHash 按张量名排序后串联原始字节计算 SHA-256。
 func payloadHashFromSource(g *ggufFile) (string, error) {
 	f, err := os.Open(g.path)
@@ -842,7 +985,10 @@ func main() {
 		lp.arch = arch
 		switch std.Source {
 		case "llm":
-			if arch != "minilunar-gram-lora" && arch != "qwen35" {
+			if arch == "minilunar-gram-lora" {
+				// 旧实验基线仅在源文件元数据里沿用历史架构名；打包输出统一归一化为 qwen35。
+				lp.arch = "qwen35"
+			} else if arch != "qwen35" {
 				verboseFatal("core 模块架构不支持: %s (%s)", arch, path)
 			}
 		case "vision_mmproj":
@@ -894,6 +1040,10 @@ func main() {
 		default:
 			verboseFatal("未知模块源类型: %s", std.Source)
 		}
+		lp.kvs, err = sanitizeModuleKVs(spec.Module, src)
+		if err != nil {
+			verboseFatal("清洗 %s 模块元数据失败: %v", spec.Module, err)
+		}
 		lp.tcount = uint32(len(src.tensors))
 		for _, t := range src.tensors {
 			lp.byteSize += t.size
@@ -927,7 +1077,7 @@ func main() {
 		encKVString("priori.architecture_variant", mf.ArchitectureVariant),
 		encKVString("priori.artifact", mf.Artifact),
 		encKVU32("priori.contract.image_max_edge", 768),
-		encKVString("priori.protocol.version", "pr08v2-unified-json-v1"),
+		encKVString("priori.protocol.version", priorirouting.ProtocolVersion),
 		encKVString("priori.protocol.entry", "type:asr|embed|abstract|spleeter|reverse|auto"),
 		encKVString("priori.router.regex_version", priorirouting.RegexTableVersion),
 		encKVU32("priori.router.regex_rule_count", uint32(len(priorirouting.RegexTable()))),
@@ -946,7 +1096,7 @@ func main() {
 			encKVString(prefix+"kind", p.std.Kind),
 			encKVString(prefix+"architecture", p.arch),
 			encKVString(prefix+"contract", p.contract),
-			encKVString(prefix+"source_name", filepath.Base(p.spec.Source)),
+			encKVString(prefix+"source_name", canonicalSourceName(p)),
 			encKVString(prefix+"source_sha256", p.sourceSHA),
 			encKVString(prefix+"payload_sha256", p.payloadSH),
 			encKVU32(prefix+"tensor_count", p.tcount),
@@ -1030,7 +1180,7 @@ func main() {
 			}
 			continue
 		}
-		for _, k := range p.src.kvs {
+		for _, k := range p.kvs {
 			nk := kv{key: prefix + k.key, typ: k.typ, raw: k.raw}
 			if kvSeen[nk.key] {
 				verboseFatal("KV 键冲突: %s", nk.key)
@@ -1179,8 +1329,8 @@ func verifyOutput(outPath string, parts []loadedPart) error {
 	if out.kvU32("priori.contract.image_max_edge", 0) != 768 {
 		return fmt.Errorf("输出图片预处理契约 image_max_edge 错误")
 	}
-	if v, _ := out.kvString("priori.protocol.version"); v != "pr08v2-unified-json-v1" {
-		return fmt.Errorf("输出协议版本错误: %q", v)
+	if v, _ := out.kvString("priori.protocol.version"); v != priorirouting.ProtocolVersion {
+		return fmt.Errorf("输出协议版本错误: %q, want %q", v, priorirouting.ProtocolVersion)
 	}
 	if v, _ := out.kvString("priori.router.regex_version"); v != priorirouting.RegexTableVersion {
 		return fmt.Errorf("输出正则表版本错误: %q, want %q", v, priorirouting.RegexTableVersion)
@@ -1337,15 +1487,25 @@ func verifyOutput(outPath string, parts []loadedPart) error {
 			}
 			continue
 		}
-		// 源 GGUF 元数据必须逐键保留（仅加模块前缀，类型与值字节一致）。
+		// 源 GGUF 元数据必须与统一清洗结果逐键一致（移除非标准/泄露字段，仅加模块前缀）。
 		prefix := mod + "."
-		for _, k := range p.src.kvs {
+		expected := make(map[string]kv, len(p.kvs))
+		for _, k := range p.kvs {
+			expected[k.key] = k
 			nk, ok := out.rawOf(prefix + k.key)
 			if !ok {
 				return fmt.Errorf("模块 %s 缺少元数据键: %s", mod, prefix+k.key)
 			}
 			if nk.typ != k.typ || !bytesEqual(nk.raw, k.raw) {
 				return fmt.Errorf("模块 %s 元数据不一致: %s", mod, prefix+k.key)
+			}
+		}
+		for _, nk := range out.kvs {
+			if !strings.HasPrefix(nk.key, prefix) {
+				continue
+			}
+			if _, ok := expected[strings.TrimPrefix(nk.key, prefix)]; !ok {
+				return fmt.Errorf("模块 %s 残留未清洗元数据键: %s", mod, nk.key)
 			}
 		}
 		gotCount, gotBytes, gotHash, err := payloadStatsFromOutput(out, prefix)
@@ -1373,6 +1533,15 @@ func verifyOutput(outPath string, parts []loadedPart) error {
 				}
 			}
 		}
+	}
+	if v, _ := out.kvString("priori.module.core.architecture"); v != "qwen35" {
+		return fmt.Errorf("输出 core 架构必须归一化为 qwen35，实得 %q", v)
+	}
+	if v, _ := out.kvString("core.general.architecture"); v != "qwen35" {
+		return fmt.Errorf("输出 core 分区架构必须归一化为 qwen35，实得 %q", v)
+	}
+	if err := verifyMetadataHygiene(out); err != nil {
+		return err
 	}
 	return nil
 }

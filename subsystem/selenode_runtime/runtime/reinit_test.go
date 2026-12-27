@@ -33,7 +33,7 @@ func TestRuntimeReinit(t *testing.T) {
 	}
 	_, songErr := os.Stat(songPath)
 
-	chatModels := []string{"light_reasoning", "primary_reasoning"}
+	chatModels := []string{"default_reasoning", "default_reasoning"}
 	for round, chatModel := range chatModels {
 		round := round
 		chatModel := chatModel
@@ -166,7 +166,7 @@ func TestRuntimeLifecycleIsolation(t *testing.T) {
 	}
 	ask := func(t *testing.T) (cached, prompt int) {
 		t.Helper()
-		raw, err := Chat("light_reasoning", string(payload), nil)
+		raw, err := Chat("default_reasoning", string(payload), nil)
 		if err != nil {
 			t.Fatalf("对话失败: %v", err)
 		}

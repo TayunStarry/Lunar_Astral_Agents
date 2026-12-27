@@ -16,7 +16,7 @@ import (
 
 // TestPriorAllCapabilitiesIntegration 真实模型联测：用默认 models.yaml 的先验路由
 // 工具绑定依次验证 PR08v2 五类能力（asr / embed / abstract / spleeter / reverse）、
-// auto 三级路由与非目标能力边界，另验证 text_embedding / audio_transcriber 角色已接通。
+// auto 三级路由与非目标能力边界，另验证 default_tool / default_tool 角色已接通。
 // 需设置 HT_PRIOR_INTEGRATION=1；可选环境变量：
 //
 //	HT_PRIOR_AUDIO   转写用 WAV
@@ -432,7 +432,7 @@ func TestPriorAllCapabilitiesIntegration(t *testing.T) {
 		return map[string]any{"rejected_types": rejected, "legacy_task_rejected": true}, nil
 	})
 
-	// 默认角色绑定：嵌入与转写统一由 priori_routing 工具角色承接。
+	// 默认角色绑定：嵌入与转写统一由 default_tool 工具角色承接。
 	record("role_bindings", func() (any, error) {
 		vec, err := Embedding("", "角色绑定嵌入检查")
 		if err != nil {

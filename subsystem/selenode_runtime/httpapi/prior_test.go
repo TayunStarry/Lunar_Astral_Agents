@@ -135,10 +135,10 @@ func TestPriorHandlerFallbackEnvelope(t *testing.T) {
 
 func TestToolKindAllowedByEmbeddingAndTranscriptionValidation(t *testing.T) {
 	stubModels(t, map[string]hconfig.Model{
-		"priori_routing": {ID: "priori_routing", Kind: "tool"},
+		"default_tool": {ID: "default_tool", Kind: "tool"},
 	})
 	// 嵌入：通过 kind 校验后因单测未初始化引擎而返回 503，而不是 404 类型拒绝。
-	req := httptest.NewRequest(http.MethodPost, "/agent/embeddings", strings.NewReader(`{"model":"priori_routing","input":"hi"}`))
+	req := httptest.NewRequest(http.MethodPost, "/agent/embeddings", strings.NewReader(`{"model":"default_tool","input":"hi"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	EmbeddingHandler(rec, req)
@@ -146,7 +146,7 @@ func TestToolKindAllowedByEmbeddingAndTranscriptionValidation(t *testing.T) {
 		t.Fatalf("tool 嵌入应通过类型校验并进入引擎调用，实际 %d: %s", rec.Code, rec.Body.String())
 	}
 	// 转写：通过 kind 校验后因未初始化返回 502，同样不是 404。
-	req = httptest.NewRequest(http.MethodPost, "/agent/audio/transcriptions", strings.NewReader(`{"model":"priori_routing","audio_b64":"AA==","format":"wav"}`))
+	req = httptest.NewRequest(http.MethodPost, "/agent/audio/transcriptions", strings.NewReader(`{"model":"default_tool","audio_b64":"AA==","format":"wav"}`))
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	TranscriptionsHandler(rec, req)

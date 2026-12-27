@@ -19,7 +19,7 @@ func rewritePrimarySpec(text string, value int) string {
 	lines := strings.Split(text, "\n")
 	inPrimary := false
 	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "- id: primary_reasoning") {
+		if strings.HasPrefix(strings.TrimSpace(line), "- id: default_reasoning") {
 			inPrimary = true
 			continue
 		}
@@ -47,11 +47,11 @@ func mtpPhase(t *testing.T, root string, base string, spec int, tag string) (spe
 	defer Shutdown()
 
 	warm := `{"cache_key":"mtp_warm_` + tag + `","messages":[{"role":"user","content":"只回复数字 3"}],"max_tokens":8,"temperature":0.2,"thinking":false}`
-	if _, _, err := chatOnce("primary_reasoning", warm); err != nil {
+	if _, _, err := chatOnce("default_reasoning", warm); err != nil {
 		t.Fatalf("%s 热身失败: %v", tag, err)
 	}
 	payload := `{"cache_key":"mtp_measure_` + tag + `","messages":[{"role":"user","content":"请写一段介绍月亮与潮汐关系的文字，尽量详细"}],"max_tokens":160,"temperature":0.2,"thinking":false}`
-	r, wall, err := chatOnce("primary_reasoning", payload)
+	r, wall, err := chatOnce("default_reasoning", payload)
 	if err != nil {
 		t.Fatalf("%s 推理失败: %v", tag, err)
 	}

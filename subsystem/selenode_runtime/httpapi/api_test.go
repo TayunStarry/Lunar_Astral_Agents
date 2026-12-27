@@ -294,14 +294,14 @@ func stubModels(t *testing.T, table map[string]hconfig.Model) {
 func TestChatModelRouting(t *testing.T) {
 	resetKV(t)
 	stubModels(t, map[string]hconfig.Model{
-		"primary_reasoning": {ID: "primary_reasoning", Kind: "vlm"},
+		"default_reasoning": {ID: "default_reasoning", Kind: "vlm"},
 		"qwen-3.6":          {ID: "qwen-3.6", Kind: "vlm"},
 		"text_embedding":    {ID: "text_embedding", Kind: "embedding"},
 	})
 
 	captured := stubEngine(t, host.DirectResult{Content: "ok"}, nil)
 	postChat(t, `{"messages":[{"role":"user","content":"hi"}]}`)
-	if captured.Model != "primary_reasoning" {
+	if captured.Model != "default_reasoning" {
 		t.Fatalf("缺省模型不是主推理模型: %q", captured.Model)
 	}
 	if _, ok := captured.Params["model"]; ok {
@@ -433,7 +433,7 @@ func TestNetworkRoleLiveEntry(t *testing.T) {
 	if !sink.began || !sink.ended {
 		t.Fatalf("实况轮次没有开始/结束: begin=%v end=%v", sink.began, sink.ended)
 	}
-	if sink.lastModel != "primary_reasoning" {
+	if sink.lastModel != "default_reasoning" {
 		t.Fatalf("实况没有上报模型: %q", sink.lastModel)
 	}
 	if !strings.Contains(sink.think.String(), "想") || !strings.Contains(sink.content.String(), "答") {

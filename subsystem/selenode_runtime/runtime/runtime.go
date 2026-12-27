@@ -23,17 +23,17 @@ import (
 
 // 默认模型名（均为 models.yaml 的 mapping 用途键，不是物理模型 id）
 const (
-	DefaultChatModel  = "primary_reasoning"
-	DefaultEmbedModel = hconfig.RolePrioriRouting
+	DefaultChatModel  = hconfig.RoleDefaultReasoning
+	DefaultEmbedModel = hconfig.RoleDefaultTool
 	// DefaultASRModel 默认语音转写能力统一由先验路由工具承接
-	DefaultASRModel   = hconfig.RolePrioriRouting
-	DefaultImageModel = "image_generation"
-	DefaultMusicModel = "music_generation"
+	DefaultASRModel   = hconfig.RoleDefaultTool
+	DefaultImageModel = hconfig.RoleDefaultRender
+	DefaultMusicModel = hconfig.RoleDefaultPerform
 	// DefaultAlignerModel 歌词强制对齐模型（cpu_align 槽）。
-	DefaultAlignerModel = "lyrics_aligner"
+	DefaultAlignerModel = hconfig.RoleDefaultAligner
 	// DefaultSeparatorModel 人声分离由先验路由工具模型的同一句柄承接
 	// （首次调用时从单文件的 spleeter 分区惰性装载，不再需要独立 separate 条目）。
-	DefaultSeparatorModel = hconfig.RolePrioriRouting
+	DefaultSeparatorModel = hconfig.RoleDefaultTool
 )
 
 var (
@@ -330,7 +330,7 @@ func Model(id string) (hconfig.Model, bool) {
 
 // ModelKey 把调用方给的模型名解析成运行期可装载的键。
 //
-// 接受三类名字：用途名（primary_reasoning / priori_routing 等，原样返回）、
+// 接受三类名字：用途名（default_reasoning / priori_routing 等，原样返回）、
 // 被某个用途引用的物理 id（返回该用途名）、没被引用的备用模型物理 id（原样返回）。
 // 调度器只认 ActiveModels 暴露的键，因此 HTTP 面必须先经这里解析再交给 Acquire。
 func ModelKey(name string) (hconfig.Model, bool) {
@@ -367,7 +367,7 @@ func DefaultTTSModel() (hconfig.Model, bool) {
 	return cfg.DefaultTTSModel()
 }
 
-// SpeechModel 返回指定语音引擎应使用的模型（voice_cloning / voice_design /
+// SpeechModel 返回指定语音引擎应使用的模型（default_voice / voice_design /
 // voice_fallback 三个用途键各绑定一个物理模型）。
 func SpeechModel(engine string, voiceDesign bool) (hconfig.Model, bool) {
 	mu.RLock()

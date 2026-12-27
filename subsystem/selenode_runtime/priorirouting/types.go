@@ -50,6 +50,9 @@ const (
 	TypeAuto     RequestType = "auto"
 )
 
+// ProtocolVersion 统一 JSON 协议版本，同时写入模型根元数据 priori.protocol.version。
+const ProtocolVersion = "pr08v2-unified-json-v2"
+
 // Valid 判断能力名是否属于模型保留能力（不含 auto 调用动作）。
 func (c Capability) Valid() bool {
 	_, ok := capabilitySpecs[c]
@@ -59,7 +62,7 @@ func (c Capability) Valid() bool {
 // String 返回能力名的字符串形式。
 func (c Capability) String() string { return string(c) }
 
-// ParseCapability 解析模型能力名（仅四项能力，不接受 auto）。
+// ParseCapability 解析模型能力名（仅五项能力，不接受 auto）。
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(strings.ToLower(strings.TrimSpace(s)))
 	if !c.Valid() {

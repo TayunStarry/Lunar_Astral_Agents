@@ -31,17 +31,17 @@ func resolvePriorModelLocked() (hconfig.Model, string, bool) {
 	if cfg == nil {
 		return hconfig.Model{}, "", false
 	}
-	if _, ok := cfg.Mapping[hconfig.RolePrioriRouting]; !ok {
+	if _, ok := cfg.Mapping[hconfig.RoleDefaultTool]; !ok {
 		return hconfig.Model{}, "", false
 	}
-	m, ok := cfg.Find(hconfig.RolePrioriRouting)
+	m, ok := cfg.Find(hconfig.RoleDefaultTool)
 	if !ok || m.Kind != hconfig.KindTool {
 		return hconfig.Model{}, "", false
 	}
-	return m, hconfig.RolePrioriRouting, true
+	return m, hconfig.RoleDefaultTool, true
 }
 
-// PriorEnabled 报告先验路由工具是否已配置（priori_routing 绑定了
+// PriorEnabled 报告先验路由工具是否已配置（default_tool 绑定了
 // kind=tool 的模型）。为 true 时记忆库/搜索可走工具模型轻量链路。
 func PriorEnabled() bool {
 	mu.RLock()
@@ -143,7 +143,7 @@ func defaultPriorLoRA(role string) string {
 func priorServiceLocked() (*priorirouting.Service, error) {
 	model, role, ok := resolvePriorModelLocked()
 	if !ok {
-		return nil, fmt.Errorf("先验路由工具未配置：请在 models.yaml 将 priori_routing 绑定到 kind=tool 模型")
+		return nil, fmt.Errorf("先验路由工具未配置：请在 models.yaml 将 default_tool 绑定到 kind=tool 模型")
 	}
 	svc, _, err := ensurePriorArtifacts(model, role)
 	if err != nil {

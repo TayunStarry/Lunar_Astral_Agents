@@ -58,7 +58,7 @@ func TestSelenodeConcurrentRequests(t *testing.T) {
 	}
 	defer Shutdown()
 
-	const model = "light_reasoning"
+	const model = "default_reasoning"
 	const workers = 4
 	const rounds = 2
 

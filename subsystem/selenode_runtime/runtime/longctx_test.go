@@ -74,7 +74,7 @@ func TestSelenodeLongContext(t *testing.T) {
 	}
 	defer Shutdown()
 
-	const model = "primary_reasoning"
+	const model = "default_reasoning"
 
 	// 1) 写满上下文：约 19k token 的提示词要能完整 prefill 并正常生成，
 	//    且 needles（开头埋的口令）在深度处仍可被全注意力层看到。
@@ -83,7 +83,7 @@ func TestSelenodeLongContext(t *testing.T) {
 		needle := "芝麻开门"
 		// 0.6B 的分词约 0.22 token/字节，86000 字节约 19k token，接近 32768 上限的六成以上。
 		prompt := needle + "。" + longCtxFiller(86000) + "\n开头那句口令是什么？只回答口令本身。"
-		r := longCtxAsk(t, "light_reasoning", "longctx_fill", prompt, 16)
+		r := longCtxAsk(t, "default_reasoning", "longctx_fill", prompt, 16)
 		if r.Prompt < 15000 {
 			t.Fatalf("提示词只有 %d token，未达到长上下文规模", r.Prompt)
 		}

@@ -199,7 +199,7 @@ func askOnce(t *testing.T, modelID, cacheKey string, messages []map[string]any, 
 
 // moeModel 一个待测模型：label 是报告里的名字，key 是运行期装载键。
 //
-// 绑定到用途（mapping）的模型只按用途名装载：qwen-4 绑在 primary_reasoning 上，
+// 绑定到用途（mapping）的模型只按用途名装载：qwen-4 绑在 default_reasoning 上，
 // 物理 id 不会再出现在可装载名单里（config.ActiveModels 的口径），所以这里用用途名。
 type moeModel struct {
 	label string
@@ -207,10 +207,10 @@ type moeModel struct {
 }
 
 var moeModels = []moeModel{
-	{"gemma-4", "gemma-4"},
+	{"gemma-4-12b", "gemma-4-12b"},
 	{"qwen-3.6", "qwen-3.6"},
 	{"ternary-bonsai-2.5", "ternary-bonsai-2.5"},
-	{"qwen-4", "primary_reasoning"},
+	{"qwen-4", "default_reasoning"},
 }
 
 // engineCheckpointOnly 标明「前缀复用由引擎按自己的检查点粒度决定」的通道：

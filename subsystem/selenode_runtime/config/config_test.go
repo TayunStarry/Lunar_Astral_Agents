@@ -19,16 +19,16 @@ func TestLoadModelsYAML(t *testing.T) {
 	raw := `models:
   - id: gemma-4-12b
     kind: vlm
-    model: ./local_data/models/primary_reasoning/a.gguf
-    mmproj: ./local_data/models/primary_reasoning/mm.gguf
+    model: ./local_data/models/text-generation/a.gguf
+    mmproj: ./local_data/models/text-generation/mm.gguf
     ctx: 20480
     kv_cache: {k: q8_0, v: q8_0}
   - id: priori-routing-tool
     kind: tool
-    model: ./local_data/models/priori_routing_tool/tool.gguf
+    model: ./local_data/models/factor-generation/tool.gguf
 
 mapping:
-  primary_reasoning: gemma-4-12b
+  default_reasoning: gemma-4-12b
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -40,14 +40,14 @@ mapping:
 	if got := len(f.ActiveModels()); got != 2 {
 		t.Fatalf("可装载模型数量 = %d, want 2", got)
 	}
-	vlm, ok := f.Find("primary_reasoning")
+	vlm, ok := f.Find("default_reasoning")
 	if !ok {
-		t.Fatal("未找到 primary_reasoning")
+		t.Fatal("未找到 default_reasoning")
 	}
 	if vlm.Slot != SlotGPUGenerate || vlm.NGL != 99 {
 		t.Fatalf("GPU 槽位默认值不符合预期: slot=%s ngl=%d", vlm.Slot, vlm.NGL)
 	}
-	if vlm.Base != "gemma-4-12b" || vlm.ID != "primary_reasoning" {
+	if vlm.Base != "gemma-4-12b" || vlm.ID != "default_reasoning" {
 		t.Fatalf("用途绑定身份错误: id=%s base=%s", vlm.ID, vlm.Base)
 	}
 	tool, _ := f.Find("priori-routing-tool")
@@ -67,10 +67,8 @@ func TestRoleOverrides(t *testing.T) {
     model: ./l.gguf
 
 mapping:
-  primary_reasoning:
+  default_reasoning:
     model: gemma-4-12b
-    kv_cache_hot_agents_top_k: 3
-    kv_cache_hot_agents: [a, b]
     idle_unload_seconds: 600
   auxiliary: qwen-3-0.6b
 `
@@ -78,12 +76,9 @@ mapping:
 	if err != nil {
 		t.Fatalf("加载失败: %v", err)
 	}
-	primary, ok := f.Find("primary_reasoning")
+	primary, ok := f.Find("default_reasoning")
 	if !ok {
-		t.Fatal("未找到 primary_reasoning")
-	}
-	if primary.KVCacheHotAgentsTopK != 3 || len(primary.KVCacheHotAgents) != 2 {
-		t.Fatalf("用途级热点名单未生效: %+v", primary.KVCacheHotAgents)
+		t.Fatal("未找到 default_reasoning")
 	}
 	if primary.IdleUnloadSeconds != 600 {
 		t.Fatalf("用途级 idle_unload_seconds 未生效: %d", primary.IdleUnloadSeconds)
@@ -100,8 +95,8 @@ func TestLoadTTSEffectDefaults(t *testing.T) {
   - id: omnivoice-base
     kind: tts
     engine: omnivoice
-    model: ./local_data/models/speech_generation/base.gguf
-    codec: ./local_data/models/speech_generation/codec.gguf
+    model: ./local_data/models/voice-generation/base.gguf
+    codec: ./local_data/models/voice-generation/codec.gguf
     language: zh
     instruct: 女声，温柔
     ref_text: 参考音频的转写
@@ -109,7 +104,7 @@ func TestLoadTTSEffectDefaults(t *testing.T) {
     disable_postproc: true
 
 mapping:
-  voice_fallback: omnivoice-base
+  default_voice: omnivoice-base
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -166,7 +161,7 @@ tts:
   chunk_timeout_seconds: 60
 
 mapping:
-  voice_cloning: qwen-tts-test
+  default_voice: qwen-tts-test
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -187,7 +182,7 @@ func TestLoadRejectsDuplicateID(t *testing.T) {
     model: ./b.gguf
 
 mapping:
-  primary_reasoning: a
+  default_reasoning: a
 `
 	if _, err := writeModels(t, raw); err == nil {
 		t.Fatal("重复 id 应当报错")
@@ -209,16 +204,16 @@ func TestMappingErrors(t *testing.T) {
 		"缺少 mapping": base,
 		"指向不存在的模型": base + `
 mapping:
-  primary_reasoning: missing
+  default_reasoning: missing
 `,
 		"用途与类型不符": base + `
 mapping:
-  primary_reasoning: qwen-tts-3
+  default_reasoning: qwen-tts-3
 `,
 		"用途重复": base + `
 mapping:
-  primary_reasoning: gemma-4-12b
-  primary_reasoning: gemma-4-12b
+  default_reasoning: gemma-4-12b
+  default_reasoning: gemma-4-12b
 `,
 	}
 	for name, raw := range cases {
@@ -236,36 +231,34 @@ func TestModelIDStyle(t *testing.T) {
     model: ./a.gguf
 
 mapping:
-  primary_reasoning: Qwen4_35B
+  default_reasoning: Qwen4_35B
 `
 	if _, err := writeModels(t, raw); err == nil {
 		t.Fatal("不合规的模型 id 应当报错")
 	}
 }
 
-// TestSpeechRoles 语音占三个用途键：克隆、音色设计、备用克隆引擎各绑定一个模型，
-// 解析按引擎名落到对应用途，三个用途条目都可装载。
+// TestSpeechRoles 语音只占 default_voice 一个用途键（默认克隆引擎）；
+// 音色设计与备用引擎按模型形态在 tts 条目中匹配。
 func TestSpeechRoles(t *testing.T) {
 	raw := `models:
   - id: qwen-tts-3-0.6b
     kind: tts
     engine: qwen
-    model: ./local_data/models/speech_generation/clone.gguf
+    model: ./local_data/models/voice-generation/clone.gguf
   - id: qwen-tts-3-1.7b-voicedesign
     kind: tts
     engine: qwen
     voice_design: true
-    model: ./local_data/models/speech_generation/design.gguf
+    model: ./local_data/models/voice-generation/design.gguf
   - id: omnivoice-base
     kind: tts
     engine: omnivoice
-    model: ./local_data/models/speech_generation/base.gguf
-    codec: ./local_data/models/speech_generation/codec.gguf
+    model: ./local_data/models/voice-generation/base.gguf
+    codec: ./local_data/models/voice-generation/codec.gguf
 
 mapping:
-  voice_cloning: qwen-tts-3-0.6b
-  voice_design: qwen-tts-3-1.7b-voicedesign
-  voice_fallback: omnivoice-base
+  default_voice: qwen-tts-3-0.6b
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -275,25 +268,23 @@ mapping:
 	for _, name := range f.RoleNames() {
 		names[name] = true
 	}
-	for _, name := range []string{RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback} {
-		if !names[name] {
-			t.Fatalf("缺少语音用途键 %s: %v", name, f.RoleNames())
-		}
+	if !names[RoleDefaultVoice] {
+		t.Fatalf("缺少语音用途键 %s: %v", RoleDefaultVoice, f.RoleNames())
 	}
-	if m, ok := f.SpeechModel(EngineQwenTTS, false); !ok || m.ID != RoleVoiceCloning {
-		t.Fatalf("克隆语音应取 voice_cloning 用途条目: %+v", m)
+	if m, ok := f.SpeechModel(EngineQwenTTS, false); !ok || m.ID != RoleDefaultVoice {
+		t.Fatalf("默认语音应取 default_voice 用途条目: %+v", m)
 	}
-	if m, ok := f.SpeechModel(EngineQwenTTS, true); !ok || m.ID != RoleVoiceDesign {
-		t.Fatalf("音色设计应取 voice_design 用途条目: %+v", m)
+	if m, ok := f.SpeechModel(EngineQwenTTS, true); !ok || m.ID != "qwen-tts-3-1.7b-voicedesign" {
+		t.Fatalf("音色设计应匹配 voice_design 模型: %+v", m)
 	}
-	if m, ok := f.SpeechModel(EngineOmniVoice, false); !ok || m.ID != RoleVoiceFallback {
-		t.Fatalf("OmniVoice 应取 voice_fallback 用途条目: %+v", m)
+	if m, ok := f.SpeechModel(EngineOmniVoice, false); !ok || m.ID != "omnivoice-base" {
+		t.Fatalf("OmniVoice 应匹配 omnivoice 引擎模型: %+v", m)
 	}
 	active := map[string]bool{}
 	for _, m := range f.ActiveModels() {
 		active[m.ID] = true
 	}
-	for _, id := range []string{RoleVoiceCloning, RoleVoiceDesign, RoleVoiceFallback} {
+	for _, id := range []string{RoleDefaultVoice, "qwen-tts-3-1.7b-voicedesign", "omnivoice-base"} {
 		if !active[id] {
 			t.Fatalf("%s 应可装载: %v", id, active)
 		}
@@ -322,21 +313,13 @@ func TestSpeechMappingErrors(t *testing.T) {
     model: ./g.gguf
 `
 	cases := map[string]string{
-		"音色设计用途指向非设计模型": models + `
+		"默认语音用途指向音色设计模型": models + `
 mapping:
-  voice_design: qwen-tts-3-0.6b
-`,
-		"备用用途指向 qwen 模型": models + `
-mapping:
-  voice_fallback: qwen-tts-3-1.7b-voicedesign
-`,
-		"克隆用途指向音色设计模型": models + `
-mapping:
-  voice_cloning: qwen-tts-3-1.7b-voicedesign
+  default_voice: qwen-tts-3-1.7b-voicedesign
 `,
 		"语音用途指向非 tts 模型": models + `
 mapping:
-  voice_cloning: gemma-4-12b
+  default_voice: gemma-4-12b
 `,
 	}
 	for name, raw := range cases {
@@ -358,7 +341,7 @@ func TestActiveModelsSkipsBoundPhysicalID(t *testing.T) {
     model: ./t.gguf
 
 mapping:
-  primary_reasoning: gemma-4-12b
+  default_reasoning: gemma-4-12b
 `
 	f, err := writeModels(t, raw)
 	if err != nil {
@@ -368,7 +351,7 @@ mapping:
 	for _, m := range f.ActiveModels() {
 		got[m.ID] = true
 	}
-	if !got["primary_reasoning"] {
+	if !got["default_reasoning"] {
 		t.Fatal("用途条目应出现在可装载名单")
 	}
 	if got["gemma-4-12b"] {
@@ -393,7 +376,7 @@ func TestSamplingExplicitZero(t *testing.T) {
     model: ./b.gguf
 
 mapping:
-  primary_reasoning: explicit-zero
+  default_reasoning: explicit-zero
   auxiliary: omitted
 `
 	f, err := writeModels(t, raw)

@@ -83,7 +83,7 @@ func TestMediaPipeline(t *testing.T) {
 			"temperature": 0,
 			"thinking":    false,
 		})
-		return mediaChatText(t, "primary_reasoning", string(req))
+		return mediaChatText(t, "default_reasoning", string(req))
 	}
 	img1, img2 := askImage("media_webp_1"), askImage("media_webp_2")
 	if img1 == "" || img2 == "" {
@@ -122,7 +122,7 @@ func TestMediaPipeline(t *testing.T) {
 			"temperature": 0,
 			"thinking":    false,
 		})
-		return mediaChatText(t, "primary_reasoning", string(req))
+		return mediaChatText(t, "default_reasoning", string(req))
 	}
 	vid1, vid2 := askVideo("media_mp4_1"), askVideo("media_mp4_2")
 	if vid1 == "" || vid2 == "" {

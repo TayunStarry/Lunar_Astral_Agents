@@ -7,7 +7,7 @@ import (
 
 // Config 先验路由服务配置。
 type Config struct {
-	// Model 工具模型在 models.yaml 中的用途键（默认 priori_routing）。
+	// Model 工具模型在 models.yaml 中的用途键（默认 default_tool）。
 	Model string
 	// Loras 能力角色（asr / abstract / route）→ 已注册的 LoRA ID。
 	Loras map[string]string
@@ -18,7 +18,7 @@ var LoRARoles = []string{"asr", "abstract", "route"}
 
 func (c Config) normalized() Config {
 	if strings.TrimSpace(c.Model) == "" {
-		c.Model = "priori_routing"
+		c.Model = "default_tool"
 	}
 	if c.Loras == nil {
 		c.Loras = map[string]string{}

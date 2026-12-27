@@ -50,7 +50,7 @@ func TestTTSPreview(t *testing.T) {
 	// 参考文本：GPT-SoVITS 与 OmniVoice 的克隆都需要。
 	refText := ""
 	func() {
-		if _, rel, err := Scheduler().Acquire("audio_transcriber"); err != nil {
+		if _, rel, err := Scheduler().Acquire("default_tool"); err != nil {
 			return
 		} else {
 			rel()
@@ -121,8 +121,8 @@ func TestTTSPreview(t *testing.T) {
 
 	// 1) Qwen3-TTS 0.6B 音色克隆：greedy 两次，验证缓存与重新提取完全等价。
 	reqClone := map[string]any{"text": text, "lang": "zh", "ref_wav_b64": refB64, "temperature": 0.0}
-	a, rate, m1 := synth("voice_cloning", reqClone, "1_qwen_clone.wav")
-	b, _, m2 := synth("voice_cloning", reqClone, "")
+	a, rate, m1 := synth("default_voice", reqClone, "1_qwen_clone.wav")
+	b, _, m2 := synth("default_voice", reqClone, "")
 	if rate != 24000 || len(a) != len(b) {
 		t.Fatalf("两次克隆结果不一致: rate=%d len=%d/%d", rate, len(a), len(b))
 	}

@@ -51,7 +51,7 @@
     /** 外部日志回调（runSelfPlan 时注入） */
     var emitLog = null;
 
-    // ================= 模型配置（本地部署固定：同源 /agent 端点，模型 primary_reasoning） =================
+    // ================= 模型配置（本地部署固定：同源 /agent 端点，模型 default_reasoning） =================
 
     /** 配置缓存与加载 Promise（一次加载，后续复用） */
     let modelConfigPromise = null;
@@ -59,7 +59,7 @@
 
     async function loadModelConfig() {
         if (modelConfigPromise) return modelConfigPromise;
-        modelConfig = { model: 'primary_reasoning', base_url: '/v1', api_key: null };
+        modelConfig = { model: 'default_reasoning', base_url: '/v1', api_key: null };
         modelConfigPromise = Promise.resolve(modelConfig);
         return modelConfigPromise;
     }

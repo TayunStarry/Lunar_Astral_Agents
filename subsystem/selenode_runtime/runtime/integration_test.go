@@ -60,7 +60,7 @@ func TestSelenodeIntegration(t *testing.T) {
 
 	t.Run("chat", func(t *testing.T) {
 		var got int
-		raw, err := Chat("light_reasoning",
+		raw, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"只回复两个字：收到"}],"max_tokens":16,"temperature":0.2,"thinking":false}`,
 			func(kind, text string) bool {
 				got++
@@ -94,7 +94,7 @@ func TestSelenodeIntegration(t *testing.T) {
 	t.Run("throughput", func(t *testing.T) {
 		var tokens int
 		start := time.Now()
-		_, err := Chat("light_reasoning",
+		_, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"请连续输出关于人工智能历史的文字"}],"max_tokens":128,"temperature":0.2,"thinking":false}`,
 			func(kind, text string) bool {
 				if kind == "content" {
@@ -115,7 +115,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		var thinkChars, contentChars int
 		start := time.Now()
-		raw, err := Chat("primary_reasoning",
+		raw, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"计算 17 乘以 23，只回复结果"}],"max_tokens":512}`,
 			func(kind, text string) bool {
 				if kind == "think" {
@@ -166,7 +166,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		run := func(label, req string) {
 			var n int
 			start := time.Now()
-			raw, err := Chat("primary_reasoning", req, func(kind, text string) bool {
+			raw, err := Chat("default_reasoning", req, func(kind, text string) bool {
 				n++
 				return true
 			})
@@ -227,7 +227,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			}
 			modelID := os.Getenv("HT_INTEGRATION_CHAT_MODEL")
 			if modelID == "" {
-				modelID = "primary_reasoning"
+				modelID = "default_reasoning"
 			}
 			raw, err := Chat(modelID, string(payload), nil)
 			if err != nil {
@@ -307,7 +307,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Helper()
 			modelID := os.Getenv("HT_INTEGRATION_CHAT_MODEL")
 			if modelID == "" {
-				modelID = "primary_reasoning"
+				modelID = "default_reasoning"
 			}
 			raw, err := Chat(modelID, string(payload), nil)
 			if err != nil {
@@ -324,7 +324,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 
 		// 先确保主模型处于卸载后的冷状态。
-		if _, err := s.Unload("primary_reasoning"); err != nil {
+		if _, err := s.Unload("default_reasoning"); err != nil {
 			t.Fatalf("卸载模型失败: %v", err)
 		}
 		cached1, prompt1 := ask(t)
@@ -332,7 +332,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Fatalf("卸载后首次请求不应命中: cached=%d/%d", cached1, prompt1)
 		}
 
-		if _, err := s.Unload("primary_reasoning"); err != nil {
+		if _, err := s.Unload("default_reasoning"); err != nil {
 			t.Fatalf("第二次卸载模型失败: %v", err)
 		}
 		cached2, prompt2 := ask(t)
@@ -375,7 +375,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		ask := func(t *testing.T) (cached, prompt int, prefill float64, text string) {
 			t.Helper()
-			raw, err := Chat("primary_reasoning", string(payload), nil)
+			raw, err := Chat("default_reasoning", string(payload), nil)
 			if err != nil {
 				t.Fatalf("图像理解失败: %v", err)
 			}
@@ -420,7 +420,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		// 不传 max_tokens：生成只能由 EOG 或上下文余量收尾，
 		// 不允许再被引擎内部固定上限截断。
 		start := time.Now()
-		raw, err := Chat("primary_reasoning",
+		raw, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"写一篇八百字左右的短文，介绍月亮与潮汐的关系"}],`+
 				`"temperature":0.2,"thinking":false}`,
 			nil)
@@ -451,7 +451,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		// reasoning_strength 这类字符串 kwarg 必须以合法 JSON 字面量传给模板，
 		// 否则模板构建会抛异常并退回原文，正文会带出 <|channel> 标记。
-		raw, err := Chat("primary_reasoning",
+		raw, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"只回复：当然是真的呀"}],`+
 				`"chat_template_kwargs":{"reasoning_strength":"medium","enable_thinking":false},`+
 				`"max_tokens":64}`,
@@ -482,7 +482,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		var tokens int
 		start := time.Now()
-		raw, err := Chat("primary_reasoning",
+		raw, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"只回复两个字：收到"}],"max_tokens":32,"temperature":0.2,"thinking":false}`,
 			func(kind, text string) bool {
 				if kind == "content" {
@@ -502,7 +502,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			`"tools":[{"type":"function","function":{"name":"get_weather","description":"查询天气",` +
 			`"parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}],` +
 			`"tool_choice":"auto","max_tokens":64,"temperature":0.2,"thinking":false}`
-		raw, err := Chat("light_reasoning", req, nil)
+		raw, err := Chat("default_reasoning", req, nil)
 		if err != nil {
 			t.Fatalf("工具调用失败: %v", err)
 		}
@@ -529,7 +529,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			`"tools":[{"type":"function","function":{"name":"get_weather","description":"查询天气",` +
 			`"parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}],` +
 			`"tool_choice":"required","max_tokens":64,"temperature":0.2,"thinking":false}`
-		raw, err := Chat("light_reasoning", req, nil)
+		raw, err := Chat("default_reasoning", req, nil)
 		if err != nil {
 			t.Fatalf("强制工具调用失败: %v", err)
 		}
@@ -562,7 +562,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			`{"type":"text","text":"用一句话描述这张图"},`+
 			`{"type":"image_url","image_url":{"url":%q}}]}],`+
 			`"max_tokens":64,"temperature":0.2,"thinking":false}`, uri)
-		raw, err := Chat("primary_reasoning", req, nil)
+		raw, err := Chat("default_reasoning", req, nil)
 		if err != nil {
 			t.Fatalf("图像理解失败: %v", err)
 		}
@@ -594,7 +594,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			`"tools":[{"type":"function","function":{"name":"get_weather","description":"查询天气",`+
 			`"parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}}],`+
 			`"tool_choice":"auto","max_tokens":96,"temperature":0.2,"thinking":false}`, uri)
-		raw, err := Chat("primary_reasoning", req, nil)
+		raw, err := Chat("default_reasoning", req, nil)
 		if err != nil {
 			t.Fatalf("图片+工具同轮失败: %v", err)
 		}
@@ -690,7 +690,7 @@ func TestSelenodeIntegration(t *testing.T) {
 			sha256.Sum256(upBytes))
 
 		// 跨类型切换：出图后立刻回到 LLM，验证 GPU 槽互斥。
-		reply, err := Chat("light_reasoning",
+		reply, err := Chat("default_reasoning",
 			`{"messages":[{"role":"user","content":"只回复两个字：正常"}],"max_tokens":8,"temperature":0.2,"thinking":false}`, nil)
 		if err != nil {
 			t.Fatalf("出图后切回 LLM 失败: %v", err)
@@ -846,7 +846,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		}
 		req := fmt.Sprintf(`{"text":"你好，这是统一语音引擎的测试。","lang":"zh","ref_wav_b64":%q}`,
 			base64.StdEncoding.EncodeToString(data))
-		raw, err := SpeechSynthesize("voice_cloning", req)
+		raw, err := SpeechSynthesize("default_voice", req)
 		if err != nil {
 			t.Fatalf("Qwen 合成失败: %v", err)
 		}
@@ -870,7 +870,7 @@ func TestSelenodeIntegration(t *testing.T) {
 		if s == nil {
 			t.Fatal("调度器为空")
 		}
-		unloaded, err := s.Unload("light_reasoning")
+		unloaded, err := s.Unload("default_reasoning")
 		if err != nil {
 			t.Fatalf("卸载失败: %v", err)
 		}

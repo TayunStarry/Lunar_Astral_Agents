@@ -61,7 +61,7 @@ type ModuleSpec struct {
 // StandardModules PR08v2 重置版标准模块目录（顺序即 GGUF 与打包清单顺序）。
 var StandardModules = []ModuleSpec{
 	{ID: ModuleCore, Kind: ModuleKindBackbone, Contract: "llm.qwen35", Required: true,
-		Description: "Qwen3.5 0.8B 文本主干（MiniLunar GramLoRA 权重）"},
+		Description: "Qwen3.5 0.8B 文本主干（Q4_K_S 基座权重）"},
 	{ID: ModuleVision, Kind: ModuleKindPerception, Contract: "clip.vision", Required: true,
 		Description: "视觉 mmproj 投影"},
 	{ID: ModuleAudio, Kind: ModuleKindPerception, Contract: "clip.audio", Required: true,

@@ -3,7 +3,7 @@ package runtime
 // conv_spill_test.go 阶段 3 端到端：引擎会话缓存的 SSD 层真的落进了 kvstore 块仓库，
 // 并在重启后按 manifest 召回。
 //
-// 需要真机权重（HT_INTEGRATION=1 且 HT_CONV_SPILL=1）：装载 primary_reasoning（35B-A3B，
+// 需要真机权重（HT_INTEGRATION=1 且 HT_CONV_SPILL=1）：装载 default_reasoning（35B-A3B，
 // 约 19 GiB，装载 ~1 分钟），随后用多段长会话把驻留预算/物理内存门槛顶到淘汰，
 // 被淘汰的会话经 set_evict_sink → ConversationSpill → kvstore 的块仓库落盘。
 //
@@ -39,7 +39,7 @@ func convSpillChat(t *testing.T, key string) {
 	if err != nil {
 		t.Fatalf("构造请求失败: %v", err)
 	}
-	if _, err := Chat("primary_reasoning", string(req), nil); err != nil {
+	if _, err := Chat("default_reasoning", string(req), nil); err != nil {
 		t.Fatalf("%s 对话失败: %v", key, err)
 	}
 }

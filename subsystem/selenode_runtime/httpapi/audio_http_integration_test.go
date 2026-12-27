@@ -111,7 +111,7 @@ mapping:
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			body, err := json.Marshal(map[string]any{
-				"model":       "primary_reasoning",
+				"model":       "default_reasoning",
 				"messages":    []any{map[string]any{"role": "user", "content": tc.content}},
 				"max_tokens":  8,
 				"temperature": 0,
