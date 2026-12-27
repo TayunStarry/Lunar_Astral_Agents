@@ -89,7 +89,7 @@ dependencies {
  * - frontend/core、styles 与第三方依赖       → web/assets/（与桌面端共用同一份消息渲染）
  * - icons/                                   → web/assets/icon/（月华 / 琉璃头像）
  * - frontend/background/tree-water.webp      → 安卓默认壁纸
- * - frontend/lunar.atlas_engine/atlas        → 悬浮窗人物的动作贴图
+ * - assets/desktoppet/                       → 悬浮窗人物的动作贴图、食物与按键资源
  * 用户自选壁纸保存在应用私有目录。
  */
 val syncWebUI = tasks.register<Sync>("syncWebUI") {
@@ -123,8 +123,8 @@ val syncWebUI = tasks.register<Sync>("syncWebUI") {
     from(assetsRoot.resolve("frontend/background/tree-water.webp")) {
         into("web/assets/background")
     }
-    from(assetsRoot.resolve("frontend/lunar.atlas_engine/atlas")) {
-        into("web/assets/lunar.atlas_engine/atlas")
+    from(assetsRoot.resolve("desktoppet")) {
+        into("web/assets/desktoppet")
     }
     into(layout.buildDirectory.dir("generated/webuiAssets"))
 }

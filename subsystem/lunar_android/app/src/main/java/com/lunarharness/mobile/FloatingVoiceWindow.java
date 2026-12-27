@@ -67,7 +67,7 @@ final class FloatingVoiceWindow {
     /** 待机小动作（吃蛋糕 / 喝可乐等）的显示时长：比普通待机朝向更久。 */
     private static final long IDLE_ACTIVITY_MIN_MS = 12000;
     private static final long IDLE_ACTIVITY_MAX_MS = 20000;
-    private static final String BASE = "web/assets/lunar.atlas_engine/atlas/";
+    private static final String BASE = "web/assets/desktoppet/atlas/";
     private static final String LIFTED = "lifted.webp";
     /** 与 manifest.json 的 idle.views 一致（正/左前/右前/左/右）。 */
     private static final String[][] IDLE_VIEWS = {
@@ -105,9 +105,7 @@ final class FloatingVoiceWindow {
         AGENT_GROUPS.put("message", new String[]{
                 "reply_event/phone.webp", "reply_event/sitting.webp", "reply_event/tablet.webp"});
         AGENT_GROUPS.put("drawing", new String[]{
-                "draw_event/drawing.webp", "draw_event/storyboard.webp", "draw_event/comic.webp"});
-        AGENT_GROUPS.put("storyboard", new String[]{
-                "draw_event/storyboard.webp", "draw_event/comic.webp", "draw_event/drawing.webp"});
+                "draw_event/drawing.webp", "draw_event/comic.webp"});
         AGENT_GROUPS.put("searching", new String[]{
                 "network_event/browsing.webp", "network_event/laptop.webp",
                 "network_event/tablet.webp", "network_event/hologram.webp"});
@@ -123,7 +121,6 @@ final class FloatingVoiceWindow {
                 "nap_event/dozing.webp", "nap_event/sleeping.webp", "nap_event/yawn.webp"});
         AGENT_GROUPS.put("reading", new String[]{"read.webp"});
         AGENT_GROUPS.put("music", new String[]{"music.webp"});
-        AGENT_GROUPS.put("forum", new String[]{"forum.webp"});
         AGENT_GROUPS.put("eating", new String[]{
                 "idle_event/cake.webp", "idle_event/burger.webp",
                 "idle_event/drink.webp", "idle_event/watermelon.webp"});
@@ -133,7 +130,6 @@ final class FloatingVoiceWindow {
         AGENT_LABELS.put("dazing", "发呆");
         AGENT_LABELS.put("message", "发消息");
         AGENT_LABELS.put("drawing", "绘画中");
-        AGENT_LABELS.put("storyboard", "分镜中");
         AGENT_LABELS.put("searching", "搜索中");
         AGENT_LABELS.put("sysop", "操作中");
         AGENT_LABELS.put("coding", "写代码");
@@ -142,7 +138,6 @@ final class FloatingVoiceWindow {
         AGENT_LABELS.put("napping", "小憩");
         AGENT_LABELS.put("reading", "阅读中");
         AGENT_LABELS.put("music", "演奏中");
-        AGENT_LABELS.put("forum", "逛论坛");
         AGENT_LABELS.put("eating", "吃东西");
         AGENT_LABELS.put("screenshot", "截图中");
     }

@@ -1,7 +1,7 @@
 /* ============================================================
  *  星月智能 · 安卓端 — 消息线程适配层
  *
- *  基础形态来自 /assets/styles/message-thread.css（与桌面端共用同一份），
+ *  基础形态来自 /assets/styles/message-thread.css（与主控端共用同一份），
  *  这里只做安卓端的尺寸、分组、触控与日期分隔补充；
  *  消息内容块（图片 / 视频 / 语音 / 文件 / 音乐 / B 站卡）全部复用
  *  /assets/styles/message-view.css，不在此重写。
@@ -102,29 +102,16 @@
 	border-top-right-radius: 6px;
 }
 
-/* 触屏没有 hover：按下时轻微内缩，给出可长按的暗示 */
-.thread-list .message.is-pressing .message-bubble {
-	transform: scale(0.986);
-	box-shadow: 0 0 0 2px var(--qq-accent-line);
-}
-
 /* 整表重排（翻页 / 搜索定位）时关掉入场动画，避免一屏几十条同时淡入 */
 .thread-list.is-restoring .message {
 	animation: none;
 }
 
-/* 长按与系统文本选择互斥：气泡默认不可选，长按只出操作面板；
-   需要局部复制时由操作面板的「选择文本」为单条气泡临时放开。 */
+/* 气泡不参与系统文本选择：右拖引用、双击复制是唯一手势 */
 .thread-list .message-bubble {
 	-webkit-user-select: none;
 	user-select: none;
 	-webkit-touch-callout: none;
-}
-
-.thread-list .message-bubble.is-selectable {
-	-webkit-user-select: text;
-	user-select: text;
-	-webkit-touch-callout: default;
 }
 
 .thread-list .message.is-flashing .message-bubble {
@@ -232,10 +219,6 @@
 	max-width: 100%;
 }
 
-.thread-list .bili-card {
-	width: min(100%, 320px);
-}
-
 .thread-list .voice-transcript-text {
 	font-size: 13px;
 }
@@ -244,7 +227,7 @@
 	margin-top: 4px;
 }
 
-/* 用户气泡里的引用底色与桌面端一致，但触屏下更淡 */
+/* 用户气泡里的引用底色与主控端一致，但触屏下更淡 */
 .thread-list .user-message .message-quote {
 	background: rgba(255, 255, 255, 0.18);
 }
@@ -312,6 +295,41 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* ===== 生活事件场景气泡：居中虚线边框，覆盖安卓端的左右消息布局 ===== */
+.thread-list .message.event-message {
+	display: flex;
+	justify-content: center;
+	align-items: flex-start;
+	gap: 0;
+	padding: 10px 0;
+}
+
+.thread-list .message.event-message .event-bubble-wrap {
+	width: 100%;
+}
+
+.thread-list .message.event-message .event-bubble {
+	width: min(86%, 680px);
+	padding: 10px 14px;
+	border-radius: var(--qq-r-lg, 14px);
+	font-size: 12.5px;
+	line-height: 1.7;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.thread-list .message.event-message .event-bubble-caption {
+	font-size: 11px;
+}
+
+.thread-list .message.event-message .event-bubble-content {
+	white-space: pre-wrap;
+}
+
+.thread-list .message.event-message.is-flashing .event-bubble {
+	animation: messageFlash 1.2s var(--qq-ease);
 }
 
 /* ===== 系统提示 ===== */

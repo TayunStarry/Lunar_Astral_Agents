@@ -2,13 +2,13 @@
  * 星月智能 · 安卓端 — 消息线程
  *
  * 消息 DOM 的每一块都来自共享渲染层：
- *   文本 / 图片 / 视频 / 音频 / 语音转写 / 文件 / B 站卡 / 音乐卡
+ *   文本 / 图片 / 视频 / 音频 / 语音转写 / 文件 / 音乐卡
  *   → /assets/core/message-view.js
  *   身份与头像 → /assets/core/avatar.js
  *   文档入口 → /assets/core/html-viewer.js
  *
- * 本文件只负责安卓端特有的组装：日期分隔、同发言人合并、长按操作、
- * 发送状态与引用块。桌面端与移动端使用同一套内容块，因此气泡里的
+ * 本文件只负责安卓端特有的组装：日期分隔、同发言人合并、消息手势、
+ * 发送状态与引用块。主控端与访客端使用同一套内容块，因此气泡里的
  * 媒体、Markdown、音乐卡表现完全一致。
  */
 
@@ -25,13 +25,13 @@ import {
 	buildFileAttachmentBlock,
 	buildAudioReplay,
 	buildMusicCard,
-	splitBilibiliVideos,
-	buildBilibiliCard,
-	videoCardLinks
+	splitResourceCards,
+	buildResourceCard
 } from '/assets/core/message-view.js';
 import { insertMention } from '/assets/core/mentions.js';
 import { openHandle, resolveHtmlUrl } from '/assets/core/html-viewer.js';
-import { attachLongPress } from './ui.js';
+import { attachSwipeQuote, attachDoubleClickCopy } from '/assets/core/message-gestures.js';
+import { quotePreview } from '/assets/core/quotes.js';
 import { openExternal, haptic } from './bridge.js';
 
 /** 同一条发言人的消息在这个时间窗内合并头像与名称 */
@@ -88,24 +88,17 @@ function displayContent(message) {
 		.replace(/^\s+|\s+$/g, '');
 }
 
-function quotePreview(quote) {
-	if (!quote) return '[消息]';
-	if (quote.text) return `[语音] ${quote.text}`;
-	const content = String(quote.content || '').replace(/\s+/g, ' ').trim();
-	if (content) return content.length > 60 ? `${Array.from(content).slice(0, 60).join('')}…` : content;
-	const categories = Array.isArray(quote.categories) ? quote.categories : [];
-	if (categories.includes('image')) return '[图片]';
-	if (categories.includes('video')) return '[视频]';
-	if (categories.includes('voice')) return '[语音]';
-	if (categories.includes('music')) return '[音乐]';
-	if (categories.includes('file')) return '[文件]';
-	return '[消息]';
-}
-
 function applyIdentityClass(element, kind) {
 	if (kind === 'lunar') element.classList.add('lunar-message');
 	else if (kind === 'crystal') element.classList.add('crystal-message');
 	else if (kind === 'human') element.classList.add('human-message');
+}
+
+/** 判断一条记录是否为生活事件场景气泡 */
+function isEventRecord(record) {
+	if (!record) return false;
+	if (record.role === 'event') return true;
+	return Array.isArray(record.categories) && record.categories.includes('life_event');
 }
 
 export class MessageThread {
@@ -118,7 +111,6 @@ export class MessageThread {
 	 * @param {(record:object, identity:object)=>void} [options.onQuote]
 	 * @param {(record:object)=>void} [options.onCopy]
 	 * @param {(record:object)=>void} [options.onRetry]
-	 * @param {(record:object, element:HTMLElement)=>void} [options.onAction]
 	 * @param {(id:string)=>void} [options.onJumpToQuote]
 	 */
 	constructor(options = {}) {
@@ -129,7 +121,6 @@ export class MessageThread {
 		this.onQuote = options.onQuote || null;
 		this.onCopy = options.onCopy || null;
 		this.onRetry = options.onRetry || null;
-		this.onAction = options.onAction || null;
 		this.onJumpToQuote = options.onJumpToQuote || null;
 
 		this.rendered = new Map();
@@ -269,6 +260,7 @@ export class MessageThread {
 	/** 是否与上一条属于同一组 */
 	isGrouped(record, previous, identity) {
 		if (!previous) return false;
+		if (isEventRecord(record) || isEventRecord(previous)) return false;
 		const previousIdentity = resolveMessageIdentity(previous, this.selfName);
 		if (previousIdentity.name !== identity.name) return false;
 		if (previousIdentity.kind !== identity.kind) return false;
@@ -289,6 +281,7 @@ export class MessageThread {
 	 * @param {object|null} previous
 	 */
 	buildMessage(record, previous) {
+		if (isEventRecord(record)) return this.buildEventMessage(record);
 		const identity = resolveMessageIdentity(record, this.selfName);
 		const isSelf = identity.kind === 'self';
 		const content = displayContent(record);
@@ -351,33 +344,35 @@ export class MessageThread {
 
 		// 气泡
 		const hasMusic = Array.isArray(record.categories) && record.categories.includes('music');
-		const bili = splitBilibiliVideos(content);
-		const biliCards = videoCardLinks(record, bili.links);
 
 		const bubble = document.createElement('div');
 		bubble.className = 'message-bubble';
 
 		this.mountQuotes(bubble, record);
 
-		if (bili.text) {
-			bubble.appendChild(buildTextBlock(bili.text, {
+		// 正文里的网络句柄（@V / @U）抽出来，统一渲染为可点击网页卡片
+		const parsed = splitResourceCards(content);
+		if (parsed.text) {
+			bubble.appendChild(buildTextBlock(parsed.text, {
 				className: 'markdown-content',
 				isPlain: isSelf,
 				processThink: false
 			}));
-		} else if (!biliCards.length && hasMusic) {
+		} else if (!parsed.handles.length && hasMusic) {
 			bubble.appendChild(buildTextBlock(`为你放一首《${record.musicTitle || '月华演奏曲'}》`, {
 				className: 'markdown-content',
 				isPlain: false,
 				processThink: false
 			}));
 		}
-
-		biliCards.forEach(link => {
-			bubble.appendChild(buildBilibiliCard(link, {
-				onOpen: url => openExternal(url)
-			}));
-		});
+		if (parsed.handles.length) {
+			const list = document.createElement('div');
+			list.className = 'resource-card-list';
+			parsed.handles.forEach(handle => {
+				list.appendChild(buildResourceCard(handle, { onOpen: url => openExternal(url), pending: !!record.pending }));
+			});
+			bubble.appendChild(list);
+		}
 
 		const media = this.buildMedia(record);
 		if (media) bubble.appendChild(media);
@@ -404,113 +399,48 @@ export class MessageThread {
 		// 发送状态
 		this.mountStatus(main, record);
 
-		// 长按 / 右键 → 消息操作
-		attachLongPress(bubble, () => {
-			haptic(8);
-			this.onAction?.(record, item);
-		}, { duration: 480 });
-
-		// 右滑 → 直接引用，省掉「长按 → 面板 → 引用」三步
-		this.attachSwipeQuote(item, main, bubble, record, identity);
+		// 手势：双击气泡复制正文；右拖消息直接引用 / 取消引用
+		attachDoubleClickCopy(bubble, () => this.onCopy?.(record), { haptic: () => haptic(6) });
+		if (this.onQuote) {
+			attachSwipeQuote(item, main, {
+				onQuote: () => {
+					haptic(10);
+					this.onQuote(record, identity);
+				}
+			});
+		}
 
 		return item;
 	}
 
-	/**
-	 * 气泡右滑引用。
-	 * 纵向意图交给浏览器滚动（.message 上 touch-action:pan-y），
-	 * 横向超过 14px 才接管，滑过 52px 松手即引用。
-	 * @param {HTMLElement} item 消息行
-	 * @param {HTMLElement} surface 跟随位移的内容块（message-main）
-	 * @param {HTMLElement} bubble 气泡（指针捕获放在这里，长按的位移取消才收得到）
-	 * @param {object} record
-	 * @param {object} identity
-	 */
-	attachSwipeQuote(item, surface, bubble, record, identity) {
-		if (!this.onQuote || !surface) return;
-		const THRESHOLD = 52;
-		let pointerId = null;
-		let startX = 0;
-		let startY = 0;
-		let offset = 0;
-		let swiping = false;
-		let hideTimer = 0;
+	/** 生活事件场景气泡：居中虚线边框，无头像、无名称行，不参与左右布局与消息分组 */
+	buildEventMessage(record) {
+		const item = document.createElement('div');
+		item.className = 'message event-message';
+		if (record.id) item.dataset.id = record.id;
+		item.dataset.role = 'event';
+		item.dataset.timestamp = String(record.timestamp || '');
 
-		const hintEl = () => document.getElementById('swipeHint');
+		const wrap = document.createElement('div');
+		wrap.className = 'event-bubble-wrap';
 
-		const clearHint = () => {
-			const hint = hintEl();
-			if (!hint) return;
-			hint.classList.remove('is-ready');
-			hint.hidden = true;
-		};
+		const bubble = document.createElement('div');
+		bubble.className = 'event-bubble';
 
-		const release = () => {
-			swiping = false;
-			item.classList.remove('is-swiping');
-			surface.style.transition = 'transform 0.2s var(--qq-ease)';
-			surface.style.transform = '';
-			clearTimeout(hideTimer);
-			hideTimer = setTimeout(() => {
-				if (!swiping) surface.style.transition = '';
-			}, 220);
-		};
+		const caption = document.createElement('div');
+		caption.className = 'event-bubble-caption';
+		caption.textContent = `生活片段 · ${formatClock(record.timestamp)}`;
 
-		item.addEventListener('pointerdown', event => {
-			if (event.pointerType === 'mouse' && event.button !== 0) return;
-			pointerId = event.pointerId;
-			startX = event.clientX;
-			startY = event.clientY;
-			offset = 0;
-			swiping = false;
-			// 捕获放在气泡上：指针移出气泡后长按的位移取消仍能收到
-			bubble.setPointerCapture?.(event.pointerId);
-		}, { passive: true });
+		const body = document.createElement('div');
+		body.className = 'event-bubble-content';
+		body.textContent = String(record.content || '');
 
-		item.addEventListener('pointermove', event => {
-			if (pointerId !== event.pointerId) return;
-			const deltaX = event.clientX - startX;
-			const deltaY = event.clientY - startY;
+		bubble.append(caption, body);
+		wrap.appendChild(bubble);
+		item.appendChild(wrap);
 
-			if (!swiping) {
-				// 先判方向：纵向位移更大就交还给滚动
-				if (Math.abs(deltaY) > 10 && Math.abs(deltaY) > deltaX) {
-					pointerId = null;
-					return;
-				}
-				if (deltaX < 14 || deltaX < Math.abs(deltaY) * 1.4) return;
-				swiping = true;
-				item.classList.add('is-swiping');
-				surface.style.transition = 'none';
-				const hint = hintEl();
-				const rect = surface.getBoundingClientRect();
-				if (hint) {
-					hint.style.left = `${Math.max(8, rect.left - 34)}px`;
-					hint.style.top = `${rect.top + rect.height / 2}px`;
-					hint.hidden = false;
-				}
-			}
-
-			offset = Math.min(deltaX, 64);
-			surface.style.transform = `translate3d(${offset}px, 0, 0)`;
-			hintEl()?.classList.toggle('is-ready', offset >= THRESHOLD);
-		});
-
-		const finish = event => {
-			if (pointerId !== event.pointerId) return;
-			pointerId = null;
-			if (!swiping) return;
-			// 系统接管手势（滚动/来电等）时不算松手引用
-			const triggered = event.type !== 'pointercancel' && offset >= THRESHOLD;
-			clearHint();
-			release();
-			if (!triggered) return;
-			haptic(10);
-			this.onQuote(record, identity);
-		};
-
-		item.addEventListener('pointerup', finish);
-		item.addEventListener('pointercancel', finish);
+		attachDoubleClickCopy(bubble, () => this.onCopy?.(record), { haptic: () => haptic(6) });
+		return item;
 	}
 
 	/** 引用块：点按可跳回原消息 */

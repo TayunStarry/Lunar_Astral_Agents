@@ -156,19 +156,6 @@
 			</section>
 		</div>
 
-		<!-- ===== 消息操作 ===== -->
-		<div class="layer layer--action" id="actionSheet" hidden>
-			<div class="layer-scrim" data-close></div>
-			<section class="action-sheet" id="actionPanel" role="dialog" aria-label="消息操作">
-				<header class="action-preview">
-					<span class="action-preview-sender" id="actionSender"></span>
-					<span class="action-preview-text" id="actionPreview"></span>
-				</header>
-				<div class="action-grid" id="actionGrid"></div>
-				<button class="action-cancel" type="button" data-close>取消</button>
-			</section>
-		</div>
-
 		<!-- ===== 搜索页 ===== -->
 		<div class="layer layer--page" id="searchPage" hidden>
 			<section class="page page--search" role="dialog" aria-label="搜索聊天记录">
@@ -274,7 +261,7 @@
 						<h2 class="settings-title">关于</h2>
 						<p>星月智能 · 安卓端</p>
 						<p class="settings-version" id="settingsVersion">网页预览</p>
-						<p class="settings-note">消息渲染与桌面端、移动端共用同一套样式与内容块。</p>
+						<p class="settings-note">消息渲染与主控端、访客端共用同一套样式与内容块。</p>
 					</section>
 				</div>
 			</section>
@@ -297,7 +284,7 @@
 							<input id="connBackend" type="url" inputmode="url" autocomplete="off"
 								placeholder="http://192.168.1.10:8080">
 						</label>
-						<p class="form-hint">电脑端启动后显示的地址，手机与电脑需在同一局域网。</p>
+						<p class="form-hint">主控端启动后显示的地址，访客端与主控端需在同一局域网。</p>
 					</section>
 
 					<section class="settings-card">

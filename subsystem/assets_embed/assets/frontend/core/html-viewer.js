@@ -1,7 +1,7 @@
 /**
  * 星月智能 · HTML 内嵌查看器（Web 端等价于 WebView）
  *
- * 桌面端与移动端共用同一份行为：全屏浮层的 DOM 由各自 index.html 提供
+ * 主控端与访客端共用同一份行为：全屏浮层的 DOM 由各自 index.html 提供
  * （#lunarHtmlViewer / #lunarHtmlViewerTitle / #lunarHtmlViewerFrame），
  * 这里只负责打开、关闭、焦点与滚动还原，以及「资源句柄 → HTML 地址」解析。
  *
@@ -100,11 +100,14 @@ function baseHandle(handle) {
 	return String(handle || '').trim().replace(/\|\S+$/, '');
 }
 
-/** 按句柄取资源条目：命中缓存直接返回，失败返回 null（不抛错） */
-async function resolveEntry(handle) {
+/** 按句柄取资源条目：命中缓存直接返回，失败返回 null（不抛错）
+ *
+ * 资源目录条目只读不变，HTML 查看器与网络句柄卡片共用这一份缓存与接口。
+ */
+export async function resolveResource(handle, { force = false } = {}) {
 	const key = baseHandle(handle);
 	if (!key) return null;
-	if (entryCache.has(key)) return entryCache.get(key);
+	if (!force && entryCache.has(key)) return entryCache.get(key);
 	try {
 		const res = await fetch('/file/resource/resolve?handle=' + encodeURIComponent(key), {
 			headers: { Accept: 'application/json' }
@@ -141,7 +144,7 @@ function isHtmlEntry(entry) {
  * @returns {Promise<{url:string,title:string}|null>} 非 HTML 文档或解析失败返回 null
  */
 export async function resolveHtmlUrl(handle) {
-	const entry = await resolveEntry(handle);
+	const entry = await resolveResource(handle);
 	if (!entry || !isHtmlEntry(entry)) return null;
 	const path = String(entry.blob_path || '');
 	if (!path) return null;

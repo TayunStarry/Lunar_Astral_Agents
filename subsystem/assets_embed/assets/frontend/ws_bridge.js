@@ -9,7 +9,7 @@
 // 兼容性：API 与 BroadcastChannel 完全一致，迁移时无需修改业务逻辑
 //
 // 总线订阅：本客户端即引擎总线参与者，连接默认声明 /ws?bus=1 以接收原始总线帧。
-// 宿主页面可用 ?bus=0 显式退出订阅（例如消息终端内嵌的渲染引擎：它只消费结构化
+// 宿主页面可用 ?bus=0 显式退出订阅（例如主控端内嵌的渲染引擎：它只消费结构化
 // engine 指令，不需要总线原始帧，退出可避免与总线噪声互相干扰）。
 //
 // 特性：
@@ -51,7 +51,7 @@ class WsBridge {
     constructor(name) {
         this.#name = name || 'lunar-engine-bus';
         // WebSocket 连接地址：默认同源 /ws（与常规前端一致的标准通道）
-        // 支持 URL 参数 ?ws=host[:port] 覆盖目标后端（如消息终端嵌入引擎时指向智能体所在端口 36789）
+        // 支持 URL 参数 ?ws=host[:port] 覆盖目标后端（如主控端嵌入引擎时指向智能体所在端口 36789）
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const params = new URLSearchParams(window.location.search);
         // 总线订阅声明：默认订阅（本客户端即总线参与者）；宿主页面 ?bus=0 显式退出

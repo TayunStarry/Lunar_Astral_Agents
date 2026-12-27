@@ -126,6 +126,7 @@ export class EntriesView {
     rowHtml(entry) {
         const isImage = entry.type === 'image' && entry.url;
         const content = escapeHtml(entry.content || '');
+        const summary = content || (isImage ? '以图片本体生成向量' : '');
         const url = isImage ? escapeHtml(resolveImageUrl(entry.url)) : '';
         const thumb = isImage
             ? `<a class="entry-thumb" href="${url}" target="_blank" rel="noopener" title="在新窗口查看图片">
@@ -140,7 +141,7 @@ export class EntriesView {
                         <span class="kind-tag${isImage ? ' image' : ''}">${isImage ? '图片记忆' : '文本记忆'}</span>
                         <span class="row-meta">${formatTime(entry.timestamp)}</span>
                     </div>
-                    <p class="entry-text">${content || (isImage ? '（暂无描述）' : '')}</p>
+                    <p class="entry-text">${summary}</p>
                 </div>
                 <div class="row-actions">
                     <button class="qq-iconbtn" type="button" data-action="edit" title="编辑" aria-label="编辑条目">

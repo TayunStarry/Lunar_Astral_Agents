@@ -1,8 +1,8 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享文件能力
+ * 星月智能 · 主控端 / 访客端共享文件能力
  *
  * 统一两端的文件分类、哈希命名与保存。
- * 仅移动端使用的缩略图能力留在 mobile/scripts/file.js。
+ * 仅访客端使用的缩略图能力留在 guest/scripts/file.js。
  */
 import { ENDPOINTS } from './constants.js';
 import { encodeFilePath, formatFileSize } from './utils.js';

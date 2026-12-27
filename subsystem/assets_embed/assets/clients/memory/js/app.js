@@ -3,6 +3,7 @@
  */
 
 import { memoryApi } from './api.js';
+import { applyBackground } from '/assets/core/background.js';
 import { CollectionsView } from './collections.js';
 import { EntriesView } from './entries.js';
 import { openEntryEditor } from './editor.js';
@@ -187,6 +188,7 @@ async function refreshAfterEntryChange() {
 
 // ===== 启动 =====
 applyTheme();
+applyBackground();
 
 document.getElementById('theme-btn').addEventListener('click', toggleTheme);
 document.getElementById('refresh-btn').addEventListener('click', refreshCurrentView);

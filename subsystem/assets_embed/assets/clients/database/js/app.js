@@ -3,6 +3,7 @@
  */
 
 import { databaseApi } from './api.js';
+import { applyBackground } from '/assets/core/background.js';
 import { DatabasesView } from './databases.js';
 import { WorkspaceView } from './workspace.js';
 import { openRowEditor } from './row-editor.js';
@@ -164,6 +165,7 @@ function openConsole() {
 
 // ===== 启动 =====
 applyTheme();
+applyBackground();
 
 document.getElementById('theme-btn').addEventListener('click', toggleTheme);
 document.getElementById('refresh-btn').addEventListener('click', refreshCurrentView);

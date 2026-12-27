@@ -1,14 +1,14 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享 Markdown 渲染
+ * 星月智能 · 主控端 / 访客端共享 Markdown 渲染
  *
  * Markdown 解析、think 块转换、代码高亮、ECharts / Mermaid / KaTeX 增强。
- * 各端按需加载对应库：库不存在时对应增强自动跳过（移动端只做基础 Markdown）。
+ * 各端按需加载对应库：库不存在时对应增强自动跳过（访客端只做基础 Markdown）。
  */
 import { escapeHtml } from './utils.js';
 
 let mermaidInitialized = false;
 
-/** 等待 marked 就绪（桌面端历史脚本加载顺序兜底） */
+/** 等待 marked 就绪（主控端历史脚本加载顺序兜底） */
 export async function ensureMarked(retries = 50, interval = 100) {
 	if (window.marked) return true;
 	for (let i = 0; i < retries; i++) {
@@ -54,7 +54,7 @@ export async function renderMarkdown(rawContent, { processThink = true } = {}) {
 	return html;
 }
 
-/** 同步 Markdown 渲染（移动端历史列表等同步构建 DOM 的场景） */
+/** 同步 Markdown 渲染（访客端历史列表等同步构建 DOM 的场景） */
 export function renderMarkdownSync(rawContent, { processThink = true } = {}) {
 	const source = processThink ? processThinkTags(rawContent) : rawContent;
 	if (!window.marked) {

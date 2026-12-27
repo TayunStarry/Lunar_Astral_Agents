@@ -20,6 +20,12 @@ final class UserConfig {
     /** 与前端 assets/core/constants.js 的 DEFAULT_USER_NAME 保持一致。 */
     static final String DEFAULT_NAME = "子幽";
 
+    /** 用户名最大字符数（按 Unicode 码点计，与后端 textutil.MaxUserNameRunes 一致）。 */
+    private static final int MAX_NAME_RUNES = 32;
+
+    /** 会破坏 `[用户: 名字]: ` 前缀语法或路径的非法字符（与后端 textutil 一致）。 */
+    private static final String INVALID_NAME_CHARS = "[]:：\\/:*?\"<>|";
+
     private static final String PREFS = "lunar_android_prefs";
     private static final String KEY_NAME = "user_name";
     private static final String KEY_SHOW_SEND = "float_show_send";
@@ -38,25 +44,44 @@ final class UserConfig {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** 是否显式保存过称呼；用于区分「用户设过」与「回落到默认子幽」。 */
+    /** 去掉首尾空白后是否为合法用户名（非空、不过长、不含非法字符）。 */
+    static boolean isValidName(String name) {
+        if (name == null) return false;
+        String value = name.trim();
+        if (value.isEmpty() || value.equals(".") || value.equals("..")) return false;
+        if (value.codePointCount(0, value.length()) > MAX_NAME_RUNES) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (Character.isISOControl(c) || INVALID_NAME_CHARS.indexOf(c) >= 0) return false;
+        }
+        return true;
+    }
+
+    /** 合法称呼原样返回；空值或不合规统一回落到「子幽」。 */
+    static String normalizeName(String name) {
+        String value = name == null ? "" : name.trim();
+        return isValidName(value) ? value : DEFAULT_NAME;
+    }
+
+    /** 是否显式保存过合法称呼；用于区分「用户设过」与「回落到默认子幽」。 */
     static boolean hasUserName(Context context) {
         String value = prefs(context).getString(KEY_NAME, "");
-        return value != null && !value.trim().isEmpty();
+        return isValidName(value);
     }
 
-    /** 当前称呼；未设置时回落到「子幽」。 */
+    /** 当前称呼；未设置或不合规时回落到「子幽」。 */
     static String getUserName(Context context) {
-        String value = prefs(context).getString(KEY_NAME, "");
-        return value == null || value.trim().isEmpty() ? DEFAULT_NAME : value.trim();
+        return normalizeName(prefs(context).getString(KEY_NAME, ""));
     }
 
-    /** 保存称呼；空串表示恢复默认称呼。 */
+    /** 保存称呼；空串或不合规称呼表示恢复默认称呼。 */
     static void setUserName(Context context, String name) {
         String value = name == null ? "" : name.trim();
+        if (!isValidName(value)) value = "";
         prefs(context).edit().putString(KEY_NAME, value).apply();
     }
 
-    /** 发送消息时使用的称呼前缀（与 QQ 适配器入站格式一致）。 */
+    /** 发送消息时使用的称呼前缀（与 QQ 适配器入站格式一致，非法称呼回落默认）。 */
     static String prefix(Context context) {
         return "[用户: " + getUserName(context) + "]: ";
     }

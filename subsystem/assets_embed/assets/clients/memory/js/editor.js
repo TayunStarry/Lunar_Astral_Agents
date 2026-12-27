@@ -1,9 +1,9 @@
 /**
  * 星月智能 · 记忆库 — 统一内容录入 / 编辑窗口
  *
- * 文本与图片共用同一个弹窗；文本超过 512 字符时给出两个明确选择：
- * 自行修改，或调用后端 /memory/condense 自动精简。保存改写后的条目时，
- * 后端会基于新正文重新生成嵌入向量。
+ * 文本与图片共用同一个弹窗；文本超过 512 字符时可调用后端 /memory/condense 自动精简。
+ * 图片条目不需要填写描述，保存时后端会直接读取图片本体生成嵌入向量；
+ * 文本条目保存时按正文重新生成嵌入向量。
  */
 
 import { memoryApi } from './api.js';
@@ -40,7 +40,7 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
                     <span class="counter" data-role="text-counter">0 / ${CONTENT_LIMIT}</span>
                 </div>
                 <div class="limit-warning hidden" data-role="text-limit">
-                    <p>内容超过 ${CONTENT_LIMIT} 字符。可以自行修改为简短版本，或交给通用应答自动精简。</p>
+                    <p>内容超过 ${CONTENT_LIMIT} 字符。可以自行修改为简短版本，或交给智能精简。</p>
                     <button class="qq-btn sm" type="button" data-role="text-focus">自行修改</button>
                     <button class="qq-btn sm danger" type="button" data-role="text-condense">智能精简</button>
                 </div>
@@ -99,7 +99,6 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
             container: imageContainer,
             mode,
             entry,
-            getGuidance: () => imageContainer.querySelector('#image-guidance')?.value || '',
             onValidityChange: updateSaveState,
         });
         return imageEditor;
@@ -230,13 +229,13 @@ export function openEntryEditor({ collection, entry = null, onSaved }) {
                     content: first.content,
                     url: first.url,
                 });
-                toast('条目已更新，嵌入向量已重新生成', 'success');
+                toast('条目已更新，图片嵌入向量已重新生成', 'success');
             } else {
                 for (const item of entries) {
                     await memoryApi.createEntry({ collection, content: item.content, url: item.url });
                     created += 1;
                 }
-                toast(`已新增 ${created} 条记忆`, 'success');
+                toast(`已新增 ${created} 条记忆，图片嵌入向量已生成`, 'success');
             }
             handle.close();
             onSaved?.();

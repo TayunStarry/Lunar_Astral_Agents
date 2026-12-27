@@ -1,12 +1,12 @@
 /**
- * 星月智能 · 智能体运行状态（桌面端 / 移动端 / 安卓端共用）
+ * 星月智能 · 智能体运行状态（主控端 / 访客端 / 安卓端共用）
  *
  * 消费状态点广播：
  *   {"type":"engine","data":{"type":"agent_status","payload":{"state":"thinking"}}}
  * 状态由智能体自己上报（engine/agentstatus），这里只做状态 → 文案的映射与一处轻量视图，
  * 不根据聊天消息、代码块或活动记录反推。
  *
- * 文案与 lunar.atlas_engine 的 actions 标签保持一致：人物引擎和聊天界面说的是同一件事，
+ * 文案与桌宠动作标签保持一致：人物引擎和聊天界面说的是同一件事，
  * 不能一边叫「思考中」另一边叫「正在想」。
  */
 
@@ -15,7 +15,6 @@ export const AGENT_STATE_LABELS = {
 	thinking: '思考中',
 	message: '发消息',
 	drawing: '绘画中',
-	storyboard: '分镜中',
 	searching: '搜索中',
 	screenshot: '截图中',
 	sysop: '操作中',
@@ -27,7 +26,6 @@ export const AGENT_STATE_LABELS = {
 	dazing: '发呆',
 	napping: '小憩',
 	eating: '吃东西',
-	forum: '逛论坛',
 	lifted: '移动中'
 };
 
@@ -57,7 +55,7 @@ export function parseAgentStatus(frame) {
  * 状态视图：把当前状态写进一个已有的状态栏元素。
  *
  * 两种落位方式，取决于宿主那一行的排版约束：
- *   - replace：整行由状态独占（桌面端 / 移动端的「N 人 · 成员」行），待机时还原原文
+ *   - replace：整行由状态独占（主控端 / 访客端的「N 人 · 成员」行），待机时还原原文
  *   - append：宿主行里已有连接状态，只在其后追加一段（安卓端顶栏）
  */
 export class AgentStatusView {

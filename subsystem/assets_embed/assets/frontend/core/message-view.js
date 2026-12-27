@@ -2,7 +2,7 @@
  * 星月智能 · 共享消息内容块
  *
  * 只负责「一条消息内部的内容块」DOM 构建：文本、图片、视频、音频、
- * 语音转写、语音重播胶囊、音乐卡、哔哩哔哩视频卡。
+ * 语音转写、语音重播胶囊、音乐卡、网络句柄卡片（@V / @U）。
  *
  * 设计边界：
  * - 不绑定任何端内全局状态（消息列表、筛选、引用、发送状态都不在这里）
@@ -11,6 +11,7 @@
  */
 
 import { renderMarkdownSync } from './markdown.js';
+import { resolveResource } from './html-viewer.js';
 
 const DEFAULT_PREVIEW = (src, label) => {
 	if (typeof globalThis.previewImage === 'function') globalThis.previewImage(src, label);
@@ -23,6 +24,127 @@ const DEFAULT_VIDEO_PREVIEW = (src, label) => {
 	}
 	DEFAULT_PREVIEW(src, label);
 };
+
+const NETWORK_HANDLE_PATTERN = /@([VU])\.(\d{3,})/g;
+
+function hostLabelOf(rawUrl) {
+	try {
+		return new URL(rawUrl).hostname.replace(/^www\./i, '') || '网页';
+	} catch {
+		return '网页';
+	}
+}
+
+/**
+ * 从正文拆出网络句柄（@V 视频页 / @U 网页），返回剩余文本与去重后的句柄。
+ *
+ * 网络句柄在前端统一渲染为可点击的网页卡片：用户发的 BV 号转换后的 @V、
+ * 月华观影工具自动发出的 @V 都走这一条路径，不需要专用卡片字段。
+ */
+export function splitResourceCards(content) {
+	const raw = String(content ?? '');
+	const handles = [];
+	const seen = new Set();
+	let text = raw.replace(NETWORK_HANDLE_PATTERN, match => {
+		if (!seen.has(match)) {
+			seen.add(match);
+			handles.push(match);
+		}
+		return '';
+	});
+	if (!handles.length) return { text: raw, handles };
+	text = text.split('\n').map(line => {
+		// 保留代码块的缩进；普通行只收掉句柄留下的多余空白
+		if (/^ {2,}/.test(line)) return line.replace(/[ \t]+$/, '');
+		return line
+			.replace(/[ \t]{2,}/g, ' ')
+			.replace(/[ \t]+([，。！？；：、,.!?;:])/g, '$1')
+			.replace(/[ \t]+$/, '');
+	}).join('\n').replace(/^\s*\n+/, '').trim();
+	return { text, handles };
+}
+
+/**
+ * 网络句柄卡片：通过统一资源解析接口取标题、站点与摘要，点击打开原始网页。
+ *
+ * @param {string} handle 规范网络句柄（@V.003 / @U.002）
+ * @param {{onOpen?:(url:string)=>void}} [options] 打开方式由调用端注入；缺省新窗口打开
+ * @returns {HTMLButtonElement}
+ */
+export function buildResourceCard(handle, { onOpen, pending = false } = {}) {
+	const normalized = String(handle || '').trim();
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'resource-card is-loading';
+	if (pending) button.classList.add('is-watching');
+	button.dataset.handle = normalized;
+	button.disabled = true;
+	button.setAttribute('aria-busy', 'true');
+	button.innerHTML = `
+		<span class="resource-card-icon"><i class="fas fa-globe"></i></span>
+		<span class="resource-card-main">
+			<span class="resource-card-title">正在读取网页…</span>
+			<span class="resource-card-summary" hidden></span>
+			<span class="resource-card-meta">
+				<span class="resource-card-site">网络句柄</span>
+				<span class="resource-card-open" hidden>点击打开 <i class="fas fa-arrow-up-right-from-square"></i></span>
+			</span>
+		</span>`;
+	const titleEl = button.querySelector('.resource-card-title');
+	const summaryEl = button.querySelector('.resource-card-summary');
+	const siteEl = button.querySelector('.resource-card-site');
+	const openEl = button.querySelector('.resource-card-open');
+	let url = '';
+	const markUnavailable = title => {
+		button.classList.remove('is-loading', 'is-watching');
+		button.classList.add('is-unavailable');
+		button.setAttribute('aria-busy', 'false');
+		titleEl.textContent = title || normalized;
+		siteEl.textContent = '链接不可用';
+		openEl.hidden = true;
+		button.title = normalized;
+	};
+	button.addEventListener('click', () => {
+		if (!url) return;
+		if (typeof onOpen === 'function') {
+			onOpen(url);
+			return;
+		}
+		window.open(url, '_blank', 'noopener,noreferrer');
+	});
+	resolveResource(normalized, { force: true }).then(entry => {
+		const rawUrl = String(entry?.url || '').trim();
+		if (!/^https?:\/\//i.test(rawUrl)) {
+			markUnavailable(String(entry?.title || entry?.name || normalized));
+			return;
+		}
+		url = rawUrl;
+		const title = String(entry?.title || entry?.name || '').trim() || rawUrl;
+		button.classList.remove('is-loading');
+		button.classList.add('is-ready');
+		button.disabled = false;
+		button.setAttribute('aria-busy', 'false');
+		titleEl.textContent = title;
+		siteEl.textContent = hostLabelOf(rawUrl);
+		openEl.hidden = false;
+		if (pending) {
+			// 视频仍在下载/抽帧/视觉理解：卡片先可点击打开，并明确显示处理中。
+			summaryEl.textContent = '正在观看视频并生成切片描述，请稍候…';
+			summaryEl.hidden = false;
+			siteEl.textContent = `${hostLabelOf(rawUrl)} · 处理中`;
+			button.classList.add('is-watching');
+		} else {
+			const summary = String(entry?.summary || '').trim();
+			if (summary) {
+				summaryEl.textContent = summary;
+				summaryEl.hidden = false;
+			}
+		}
+		button.title = `${title}\n${rawUrl}`;
+		button.setAttribute('aria-label', `打开网页：${title}`);
+	}).catch(() => markUnavailable(normalized));
+	return button;
+}
 
 /**
  * 把视频解码成首帧缩略图（data URL）。
@@ -231,7 +353,7 @@ export function buildAttachmentBlock(att, options = {}) {
  *
  * @param {string} content 原始正文
  * @param {{className?:string, isPlain?:boolean, processThink?:boolean, render?:boolean}} [options]
- *        render=false 时只创建容器，交给调用方后续填充（桌面端异步渲染 Markdown）
+ *        render=false 时只创建容器，交给调用方后续填充（主控端异步渲染 Markdown）
  */
 export function buildTextBlock(content, { className = 'markdown-content', isPlain = false, processThink = true, render = true } = {}) {
 	const div = document.createElement('div');
@@ -315,208 +437,10 @@ export function buildAudioReplay({ audio, onReplay, className = 'audio-replay-bt
 	return btn;
 }
 
-// ============================================================
-//  哔哩哔哩视频卡片
-//
-//  正文里出现 B 站视频链接（bilibili.com / b23.tv）或独立 BV 号时，
-//  链接本身从正文抽走，改渲染成一张可点击的视频卡片。
-//  标题与 UP 主一律从消息文本里取（Markdown 链接的文字 / BV 号 / 链接本身），
-//  不请求任何外部接口，也不抓封面图；拿不到封面就显示占位。
-// ============================================================
-
-/** B 站域名（含短链）；只用于识别，不代替后端的视频平台域名表 */
-const BILI_DOMAINS = ['bilibili.com', 'b23.tv'];
-
-/** 视频页规范地址前缀 */
-const BILI_VIDEO_PREFIX = 'https://www.bilibili.com/video/';
-
-/** BV 号：BV1 + 9 位字母数字（共 12 位） */
-const BILI_BV_BODY = 'BV1[0-9A-Za-z]{9}';
-
-/** Markdown 链接：[标题](链接)；标题就是卡片标题 */
-const BILI_MARKDOWN_LINK = /\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/gu;
-
-/** 正文里的裸链接：遇到空白与中英文标点即截断（允许中文路径） */
-const WEB_URL = /https?:\/\/[^\s<>"'`，。；：！？、（）【】《》〈〉「」『』]+/giu;
-
-/** 独立 BV 号：前后不能紧邻字母数字，避免命中更长 token 的一部分 */
-const BILI_BARE_BV = new RegExp(`(^|[^0-9A-Za-z])(${BILI_BV_BODY})(?![0-9A-Za-z])`, 'g');
-
-/** 链接末尾常被一并匹配进来的标点 */
-const LINK_TAIL = /[.,;:!?]+$/;
-
-/** 去掉链接末尾的英文标点与不成对的右括号 */
-function trimLinkTail(raw) {
-	let url = raw;
-	for (;;) {
-		const trimmed = url.replace(LINK_TAIL, '');
-		if (trimmed !== url) {
-			url = trimmed;
-			continue;
-		}
-		// 只去掉不成对的右括号（成对出现在路径里的括号属于链接本身）
-		const opens = url.split('(').length - 1;
-		const closes = url.split(')').length - 1;
-		if (url.endsWith(')') && closes > opens) {
-			url = url.slice(0, -1);
-			continue;
-		}
-		return url;
-	}
-}
-
-/**
- * 解析单条 B 站链接
- *
- * 移动端页面（m.bilibili.com）在电脑浏览器里会被强制跳转，统一改写为 www 地址。
- * @returns {{url:string, bv:string, title:string}|null} 非 B 站链接返回 null
- */
-function parseBilibiliLink(raw, title = '') {
-	let parsed;
-	try {
-		parsed = new URL(raw);
-	} catch {
-		return null;
-	}
-	const host = parsed.hostname.toLowerCase();
-	if (!BILI_DOMAINS.some(domain => host === domain || host.endsWith('.' + domain))) return null;
-	if (host.startsWith('m.')) parsed.hostname = 'www.' + host.slice(2);
-	const bv = new RegExp(BILI_BV_BODY).exec(parsed.pathname);
-	return { url: parsed.href, bv: bv ? bv[0] : '', title: String(title || '').trim() };
-}
-
-/** 抽走链接后整理正文：合并多余空白、去掉只剩标点的行 */
-function tidyMessageText(text) {
-	return text
-		.replace(/[ \t]{2,}/g, ' ')
-		.replace(/[ \t]+([，。；：！？、）】》」』.,;!?])/g, '$1')
-		.replace(/^[ \t]+$/gm, '')
-		.replace(/\n{3,}/g, '\n\n')
-		.trim();
-}
-
-/**
- * 从正文中抽出 B 站视频，返回去掉链接的正文与卡片数据
- *
- * @param {string} raw 消息正文
- * @returns {{text:string, links:Array<{url:string,bv:string,title:string}>}}
- */
-export function splitBilibiliVideos(raw) {
-	const source = String(raw ?? '');
-	if (!source) return { text: '', links: [] };
-	const links = [];
-	// Markdown 链接整段替换，避免留下 `[标题]()` 这样的残缺文本
-	let text = source.replace(BILI_MARKDOWN_LINK, (match, label, url) => {
-		const link = parseBilibiliLink(url, label);
-		if (!link) return match;
-		links.push(link);
-		return '';
-	});
-	// 裸链接：只替换链接本身，被一并匹配进来的尾随标点原样留下
-	text = text.replace(WEB_URL, match => {
-		const url = trimLinkTail(match);
-		const link = parseBilibiliLink(url);
-		if (!link) return match;
-		links.push(link);
-		return match.slice(url.length);
-	});
-	// 独立 BV 号（前后字符原样保留）
-	text = text.replace(BILI_BARE_BV, (match, prefix, bv) => {
-		links.push({ url: `${BILI_VIDEO_PREFIX}${bv}/`, bv, title: '' });
-		return prefix;
-	});
-	const seen = new Set();
-	return {
-		text: tidyMessageText(text),
-		links: links.filter(link => {
-			const key = link.bv || link.url;
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		})
-	};
-}
-
-/**
- * 哔哩哔哩视频卡片：封面占位 + 标题 + BV 号，整卡可点击
- *
- * 封面不做外部抓取（仓库内没有离线封面资源，也不引入外部 CDN），
- * 一律用品牌色占位 + 播放键。
- *
- * @param {{url:string, bv?:string, title?:string}} link splitBilibiliVideos 产出的条目
- * @param {{onOpen?:(url:string, link:object)=>void}} [options] 打开方式由调用方注入
- * @returns {HTMLElement}
- */
-export function buildBilibiliCard(link = {}, { onOpen } = {}) {
-	const url = String(link.url || '');
-	const card = document.createElement('div');
-	card.className = 'bili-card';
-	card.setAttribute('role', 'button');
-	card.tabIndex = 0;
-	card.title = url || '哔哩哔哩视频';
-
-	const cover = document.createElement('div');
-	cover.className = 'bili-cover';
-	cover.innerHTML = '<span class="bili-play"><i class="fas fa-play"></i></span><span class="bili-tag">哔哩哔哩</span>';
-	card.appendChild(cover);
-
-	const info = document.createElement('div');
-	info.className = 'bili-info';
-	const title = document.createElement('div');
-	title.className = 'bili-title';
-	title.textContent = link.title || link.bv || url || '哔哩哔哩视频';
-	const meta = document.createElement('div');
-	meta.className = 'bili-meta';
-	// 标题已经是 BV 号时副标题不再重复；短链没有 BV 号时标出平台名
-	const metaParts = [];
-	if (link.title && link.bv) metaParts.push(link.bv);
-	if (!link.title && !link.bv) metaParts.push('哔哩哔哩');
-	metaParts.push('点击打开视频');
-	meta.textContent = metaParts.join(' · ');
-	info.appendChild(title);
-	info.appendChild(meta);
-	card.appendChild(info);
-
-	const open = () => {
-		if (typeof onOpen === 'function') {
-			onOpen(url, link);
-			return;
-		}
-		if (typeof globalThis.open === 'function') globalThis.open(url, '_blank', 'noopener');
-	};
-	card.addEventListener('click', open);
-	card.addEventListener('keydown', event => {
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			open();
-		}
-	});
-	return card;
-}
-
-/**
- * 一张消息上的视频卡清单：后端字段优先，正文里抽出来的链接补在后面
- *
- * 观影这类流程由后端把片子写进 biliUrl / biliTitle，正文只留她自己的话；
- * 正文里如果也带了同一条链接（模型复述或用户自己发的），按 BV 去重，不重复出卡。
- *
- * @param {{biliUrl?:string, biliTitle?:string}} [message] 消息（推送字段或历史记录）
- * @param {Array<{url:string,bv?:string,title?:string}>} [links] splitBilibiliVideos 产出的条目
- * @returns {Array<{url:string,bv:string,title:string}>}
- */
-export function videoCardLinks(message = {}, links = []) {
-	const fieldUrl = String(message.biliUrl || '').trim();
-	if (!fieldUrl) return links;
-	const card = parseBilibiliLink(fieldUrl, message.biliTitle || '');
-	if (!card) return links;
-	const key = card.bv || card.url;
-	return [card, ...links.filter(link => (link.bv || link.url) !== key)];
-}
-
 /**
  * 音乐卡片：后端推送的音频 + 共享播放器
  *
- * 播放器的折叠 / 关闭等桌面端专属行为通过 createOptions 注入，
+ * 播放器的折叠 / 关闭等主控端专属行为通过 createOptions 注入，
  * 不在这里判断运行端。消息带 mvUrl 时播放器会多出「打开 MV」入口。
  *
  * @param {object} msg 消息记录

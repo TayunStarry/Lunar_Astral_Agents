@@ -50,7 +50,7 @@ export const memoryApi = {
     createEntry({ collection, content, url }) {
         return request('/entries', { method: 'POST', body: { collection, content, url } });
     },
-    /** 改写条目（后端会重新生成向量） */
+    /** 改写条目（图片条目按图片本体、文本条目按正文重新生成向量） */
     updateEntry({ collection, id, content, url }) {
         return request('/entries', { method: 'PUT', body: { collection, id, content, url } });
     },

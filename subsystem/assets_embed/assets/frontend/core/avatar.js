@@ -8,11 +8,11 @@
  * - 默认头像“让月华绘制”：调用本项目 36789 端口的扩散生成入口（/generate + /generate/wait）
  * - 统一头像选择弹窗（QQNT 风格，三端复用），用户称呼也在这里设置
  *
- * 说明：称呼与本地头像缓存都属于当前浏览器（桌面布局与移动布局共用一份），
+ * 说明：称呼与本地头像缓存都属于当前浏览器（主控端与访客端共用一份），
  * 切换布局不换身份；头像地址按用户名全局映射，同名多端同一张图。
  * 绘制入口是真实后端能力，队列繁忙时明确返回错误。
  */
-import { readUserName, saveUserName } from './username.js';
+import { readUserName, saveUserName, normalizeUserName } from './username.js';
 import { writeHashedFile } from './files.js';
 import { DRAWN_AVATAR_STORAGE_PREFIX, USER_AVATAR_STORAGE_KEY } from './constants.js';
 
@@ -245,7 +245,7 @@ function applyAvatarMap(source) {
 /**
  * 读取后端「用户名 → 头像地址」映射（同一页面默认只请求一次）
  *
- * 映射由 local_data/config/user.yaml 的 avatars 段定义，手机与电脑读到同一份，
+ * 映射由 local_data/config/user.yaml 的 avatars 段定义，访客端与主控端读到同一份，
  * 因此同一个用户名在三端展示同一张头像。没有定义的用户名不进入映射，
  * 展示时仍走原有的首字头像 / 群成员图标。
  *
@@ -374,33 +374,51 @@ export function resolveSenderName(message, selfName = '我') {
 }
 
 /**
- * 去掉助手正文开头的自称前缀（如「琉璃：」）
+ * 去掉助手正文开头的自称前缀（如「琉璃：」「[月华]:」「[用户: 月华]:」）
  *
- * 服务端会给琉璃回复加名字前缀，用于月华的上下文区分；界面已有发言人
- * 标识，气泡正文里再出现一次名字属于冗余。用户自己打的文字不做处理。
+ * 服务端会给人格回复加名字前缀，用于月华的上下文区分；界面已有发言人
+ * 标识，气泡正文里再出现一次名字属于冗余。旧缓存可能残留模型自己写的
+ * `[月华]: 正文`——它在 Markdown 里会被当成链接引用定义整行隐藏，因此
+ * 展示前必须连同重复的标准前缀一起剥掉。用户自己打的文字不做处理。
  */
 function stripSpeakerLabel(content, role) {
 	if (role === 'user') return content;
-	for (const member of MEMBERS) {
-		const pattern = new RegExp(`^\\s*${member.name}\\s*[:：]\\s*`);
-		if (pattern.test(content)) return content.replace(pattern, '');
+	let text = content;
+	for (let i = 0; i < 4; i++) {
+		const before = text;
+		text = text.replace(/^\s*(?:\[群聊[:：]\s*[^\]]*\]\s*)?\[用户[:：]\s*[^\]]*\]\s*[:：]\s*/, '');
+		for (const member of MEMBERS) {
+			const name = member.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			text = text.replace(new RegExp(`^\\s*\\[用户[:：]\\s*${name}\\s*\\]\\s*(?:[:：]\\s*|\\s+|$)`), '');
+			text = text.replace(new RegExp(`^\\s*\\[\\s*${name}\\s*\\]\\s*(?:[:：]\\s*|\\s+|$)`), '');
+			text = text.replace(new RegExp(`^\\s*${name}\\s*[:：]\\s*`), '');
+		}
+		if (text === before) break;
 	}
-	return content;
+	return text;
+}
+
+// 展示用发送者名：人格名保持原样，其余名字不合规时回落默认用户名
+function displaySenderName(name) {
+	const value = String(name || '').trim();
+	if (!value) return '';
+	if (MEMBERS.some(member => member.name === value)) return value;
+	return normalizeUserName(value);
 }
 
 /** 从内容前缀解析 QQ 来源：[群聊: X][用户: Y]: 正文 */
 export function parseSenderPrefix(message) {
 	const raw = String(message.content || '');
-	const match = raw.match(/^\s*(?:\[群聊[:：]\s*([^\]]*)\])?\s*\[用户[:：]\s*([^\]]*)\]\s*[:：]\s*/);
+	const match = raw.match(/^\s*(?:\[群聊[:：]\s*([^\]]*)\])?\s*\[用户[:：]\s*(.*?)\]\s*[:：]\s*/);
 	if (match) {
 		return {
-			sender: (message.sender || match[2] || '').trim(),
+			sender: displaySenderName(message.sender || match[2] || ''),
 			sourceGroup: (match[1] || '').trim(),
 			content: stripSpeakerLabel(raw.slice(match[0].length), message.role)
 		};
 	}
 	return {
-		sender: (message.sender || '').trim(),
+		sender: displaySenderName(message.sender || ''),
 		sourceGroup: '',
 		content: stripSpeakerLabel(raw, message.role)
 	};
@@ -452,7 +470,7 @@ export function applyAvatarImage(img, role, userName) {
  */
 export function openAvatarPicker(options = {}) {
 	const name = options.name || '我';
-	let displayName = readUserName() || name;
+	let displayName = normalizeUserName(readUserName() || name);
 	return new Promise(resolve => {
 		const mask = document.createElement('div');
 		mask.className = 'qq-modal-mask';
@@ -576,7 +594,7 @@ export function openAvatarPicker(options = {}) {
 		/**
 		 * 保存称呼：写本浏览器存储后生效
 		 *
-		 * 称呼按浏览器保存一份（桌面布局与移动布局共用），不影响其它浏览器。
+		 * 称呼按浏览器保存一份（主控端与访客端共用），不影响其它浏览器。
 		 * 旧实现只比较输入框与当前值，输入事件已经改过 displayName，导致永远判定
 		 * 「未变化」而从不保存。这里以 savedName（已保存值）为基准。
 		 */

@@ -10,7 +10,7 @@ import {
 
 export { fileToRawBase64 } from '/assets/core/utils.js';
 
-/** 与移动端一致的两位小数、不取整显示 */
+/** 与访客端一致的两位小数、不取整显示 */
 export function formatFileSize(bytes) {
 	return sharedFormatFileSize(bytes, { precision: 2, compact: false });
 }

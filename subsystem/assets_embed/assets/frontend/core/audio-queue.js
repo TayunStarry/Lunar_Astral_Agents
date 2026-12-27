@@ -1,17 +1,17 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享音频播放队列（TTS）
+ * 星月智能 · 主控端 / 访客端共享音频播放队列（TTS）
  *
  * 顺序播放收到的音频来源：/file/read 或 http(s) URL（当前形态）与历史 base64。
  * decodeAndPlay / 队列 / 停止逻辑完全共用。
- * 移动端开启 enhance 走「高通 → 低架 → 高架 → 增益」处理链并支持音色参数；
- * 桌面端 enhance=false，保持直连输出。
+ * 访客端开启 enhance 走「高通 → 低架 → 高架 → 增益」处理链并支持音色参数；
+ * 主控端 enhance=false，保持直连输出。
  */
 
 export class AudioQueueManager {
 	/**
 	 * @param {object} [options]
-	 * @param {boolean} [options.enhance=false] 是否启用移动端的音频增强链路
-	 * @param {()=>void} [options.onIdle] 队列播空时回调（移动端用于通知语音识别）
+	 * @param {boolean} [options.enhance=false] 是否启用访客端的音频增强链路
+	 * @param {()=>void} [options.onIdle] 队列播空时回调（访客端用于通知语音识别）
 	 * @param {(error:Error)=>void} [options.onError]
 	 */
 	constructor(options = {}) {

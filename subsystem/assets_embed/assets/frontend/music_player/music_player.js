@@ -1,6 +1,6 @@
 // ============================================================
 //  星月智能 · 共享音乐播放器
-//  桌面端与移动端共用同一套「播放器 + 波形 + 进度高亮」。
+//  主控端与访客端共用同一套「播放器 + 波形 + 进度高亮」。
 //  数据来自后端推送：{ title, summary, duration, audio }。
 // ============================================================
 
@@ -296,7 +296,7 @@
             mv.title = '在内嵌查看器中打开 MV';
             mv.innerHTML = '<i class="fas fa-clapperboard"></i><span>打开 MV</span>';
             mv.addEventListener('click', (event) => {
-                // 桌面端卡片本体可点击折叠，这里必须阻止冒泡
+                // 主控端卡片本体可点击折叠，这里必须阻止冒泡
                 event.stopPropagation();
                 const viewer = global.LunarHtmlViewer;
                 if (viewer && typeof viewer.open === 'function') {
@@ -460,7 +460,7 @@
             toggleCard();
         });
 
-        // 桌面端可选：点击卡片本体即可展开/收起；移动端不启用，避免误触
+        // 主控端可选：点击卡片本体即可展开/收起；访客端不启用，避免误触
         if (opts.toggleOnCardClick) {
             card.classList.add('is-clickable');
             card.addEventListener('click', (event) => {

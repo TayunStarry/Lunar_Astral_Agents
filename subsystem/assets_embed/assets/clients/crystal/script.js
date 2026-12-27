@@ -4,12 +4,8 @@ let pages = [];
 function desktopPages() {
     return pages.filter(p => !p.internal);
 }
-let configData = {};
-let originalConfig = null;
-let pendingConfigChanges = null;
 
 const pageGrid = document.getElementById('pageGrid');
-const previewModal = document.getElementById('previewModal');
 const crystalToast = document.getElementById('crystalToast');
 const dropOverlay = document.getElementById('dropOverlay');
 const deleteModal = document.getElementById('deleteModal');
@@ -21,15 +17,6 @@ const exportPackageName = document.getElementById('exportPackageName');
 const exportConfirmBtn = document.getElementById('exportConfirmBtn');
 const exportCancelBtn = document.getElementById('exportCancelBtn');
 const savePathGroup = document.getElementById('savePathGroup');
-const configBtn = document.getElementById('configBtn');
-const configModal = document.getElementById('configModal');
-const configModalClose = document.getElementById('configModalClose');
-const configPages = document.getElementById('configPages');
-const configPageIndicator = document.getElementById('configPageIndicator');
-const configPrevBtn = document.getElementById('configPrevBtn');
-const configNextBtn = document.getElementById('configNextBtn');
-const configCancelBtn = document.getElementById('configCancelBtn');
-const configSaveBtn = document.getElementById('configSaveBtn');
 
 let currentPackageName = null;
 
@@ -109,55 +96,8 @@ function addCodeCopyButtons(container) {
     });
 }
 
-// ===== 配置管理：标签映射（本地化翻译） =====
-// 标签映射已抽离为独立文件，由 local_data/config/labels.yaml 提供，
-// 通过 /config/read 接口加载（后端转换 YAML → JSON）
-let labelMap = {};
-
-async function loadConfigLabels() {
-    try {
-        const response = await fetch('/config/read/labels');
-        if (response.ok) {
-            const data = await response.json();
-            labelMap = data && typeof data === 'object' ? data : {};
-        }
-    } catch (error) {
-        console.error('加载配置标签本地化文件失败，将显示原始配置键名:', error);
-    }
-}
-
-function getTopLevelKeys() {
-    return configData && typeof configData === 'object' ? Object.keys(configData) : [];
-}
-
-// ===== 配置工具函数 =====
-function getLabel(key) { return labelMap[key] || key; }
-
-function setValueByPath(path, value) {
-    const parts = path.replace(/\[(\d+)\]/g, '.$1').split('.');
-    let current = configData;
-    for (let i = 0; i < parts.length - 1; i++) {
-        if (!(parts[i] in current) || current[parts[i]] === null) {
-            current[parts[i]] = {};
-        }
-        current = current[parts[i]];
-    }
-    current[parts[parts.length - 1]] = value;
-}
-
 function encodeFileName(filename) {
     return btoa(unescape(encodeURIComponent(filename)));
-}
-
-// ===== 初始化 =====
-async function loadConfig() {
-    try {
-        const response = await fetch('/config/read/general');
-        if (response.ok) {
-            configData = await response.json();
-            originalConfig = JSON.parse(JSON.stringify(configData));
-        }
-    } catch (error) { console.error('Failed to load config:', error); }
 }
 
 async function loadPages() {
@@ -571,35 +511,6 @@ document.getElementById('quickSortBtn').addEventListener('click', quickSortLayou
 
 // 编辑运行入口已移除：文件编辑能力改由「月华-文件编辑」智能体在控制台集中承载。
 
-// 构建结构化操作指令（附加到系统提示词）：不再依赖范式函数调用（避免多模态模型后端卡死），
-// 改由琉璃在需要执行操作时输出一个 JSON 动作对象，前端解析后执行。
-function buildActionInstruction() {
-    const pageList = pages
-        .map(p => ({ id: p.id, title: p.title }))
-        .sort((a, b) => (a.title || '').localeCompare(b.title || ''));
-    return `【可打开的应用列表】
-当用户想打开某个应用/功能页面时，从以下列表中选择最匹配的 id。
-${JSON.stringify(pageList, null, 2)}
-
-【结构化操作输出规则】
-你需要用一个 JSON 对象来表达"要执行的操作"，并且只把 JSON 放在单独的代码块中(\`\`\`json ... \`\`\`)，不要夹杂其它文字。支持的动作：
-1. 打开应用：
-\`\`\`json
-{"action": "open_page", "page_id": "上面列表中的某个 id"}
-\`\`\`
-2. 查看配置（不传 section 则查看全部）：
-\`\`\`json
-{"action": "get_config", "section": "server"}
-\`\`\`
-3. 修改配置（系统会弹出确认框）：
-\`\`\`json
-{"action": "modify_config", "changes": {"server": {"port": 8080}}}
-\`\`\`
-4. 不需要执行任何操作、只是普通聊天回答时，直接正常回复文字即可，不要输出 JSON。
-
-请注意：如果用户只是闲聊或询问，请正常用文字回复；只有当用户明确要求打开应用、查看或修改配置时才输出对应的 JSON 动作。`;
-}
-
 // ===== 页面打开 =====
 // 打开统一走覆盖层 iframe（与月华调用共用同一 iframe），不再整页跳转
 function openPage(page) {
@@ -697,242 +608,8 @@ function addMessage(role, content) {
 }
 
 function renderMessage() {
-    // 对话界面已移除，历史消息不再渲染（统一由桌面端 / 移动端群聊承担）
+    // 对话界面已移除，历史消息不再渲染（统一由主控端 / 访客端群聊承担）
 }
-
-function deepMerge(target, source) {
-    const result = { ...target };
-    for (const key in source) {
-        if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key])) {
-            result[key] = key in target ? deepMerge(target[key], source[key]) : source[key];
-        } else {
-            result[key] = source[key];
-        }
-    }
-    return result;
-}
-
-function getChangedConfig(original, modified) {
-    const changes = {};
-    for (const key in modified) {
-        if (!(key in original)) {
-            changes[key] = modified[key];
-        } else if (typeof modified[key] === 'object' && typeof original[key] === 'object' && !Array.isArray(modified[key]) && !Array.isArray(original[key])) {
-            const nestedChanges = getChangedConfig(original[key], modified[key]);
-            if (Object.keys(nestedChanges).length > 0) changes[key] = nestedChanges;
-        } else if (JSON.stringify(original[key]) !== JSON.stringify(modified[key])) {
-            changes[key] = modified[key];
-        }
-    }
-    return changes;
-}
-
-// ===== 配置保存 =====
-async function saveConfig() {
-    try {
-        collectConfigFromModals();
-        const jsonString = JSON.stringify(configData, null, '\t');
-        const blob = new Blob([jsonString], { type: 'application/json' });
-        const res = await fetch('/config/write/general', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: blob
-        });
-        if (!res.ok) throw new Error('保存失败');
-        originalConfig = JSON.parse(JSON.stringify(configData));
-        addMessage('system', '配置已保存成功！');
-    } catch (e) {
-        console.error(e);
-        addMessage('system', '配置保存失败，请检查服务');
-    }
-}
-
-function collectConfigFromModals() {
-    document.querySelectorAll('[data-path]').forEach(el => {
-        const path = el.dataset.path;
-        if (!path) return;
-        if (el.type === 'checkbox') {
-            setValueByPath(path, el.checked);
-        } else if (el.type === 'number') {
-            setValueByPath(path, parseFloat(el.value));
-        } else if (el.tagName === 'INPUT' && el.type === 'text') {
-            const val = el.value.trim() === '' ? null : el.value;
-            setValueByPath(path, val);
-        }
-    });
-}
-
-// ===== 配置预览模态框 =====
-function showPreviewModal(original, modified, merged) {
-    pendingConfigChanges = { original, modified, merged };
-    const changed = getChangedConfig(original, modified);
-    document.getElementById('originalConfigPreview').textContent = JSON.stringify(original, null, 2);
-    document.getElementById('changedConfigPreview').textContent = JSON.stringify(changed, null, 2);
-    document.getElementById('mergedConfigPreview').textContent = JSON.stringify(merged, null, 2);
-    previewModal.classList.add('active');
-}
-
-function closePreviewModal() {
-    previewModal.classList.remove('active');
-    pendingConfigChanges = null;
-}
-
-function applyConfigChanges() {
-    if (pendingConfigChanges) {
-        configData = JSON.parse(JSON.stringify(pendingConfigChanges.merged));
-        originalConfig = JSON.parse(JSON.stringify(configData));
-        saveConfig();
-        addMessage('system', '配置已成功更新！');
-    }
-    closePreviewModal();
-}
-
-// ===== 配置编辑模态框（自动分页） =====
-const CONFIG_BUBBLE_MIN_WIDTH = 240; // 单个气泡最小宽度
-const CONFIG_BUBBLE_ROW_HEIGHT = 120; // 单个气泡行高
-const CONFIG_BUBBLE_GAP = 12;
-let configPageSize = 8; // 单页条数，运行时根据可用空间动态计算
-let configEntries = [];
-let configCurrentPage = 0;
-let configTotalPages = 1;
-
-// 将配置递归展开为扁平的叶子项列表
-function flattenConfigEntries(data, basePath = '') {
-    const result = [];
-    Object.keys(data).forEach(key => {
-        const value = data[key];
-        const path = basePath ? `${basePath}.${key}` : key;
-
-        if (Array.isArray(value)) {
-            value.forEach((item, idx) => {
-                const itemPath = `${path}[${idx}]`;
-                if (item !== null && typeof item === 'object') {
-                    result.push(...flattenConfigEntries(item, itemPath));
-                } else {
-                    result.push({ path: itemPath, key, index: idx, value: item });
-                }
-            });
-        } else if (value !== null && typeof value === 'object') {
-            result.push(...flattenConfigEntries(value, path));
-        } else {
-            result.push({ path, key, value });
-        }
-    });
-    return result;
-}
-
-function entryLabel(entry) {
-    const base = getLabel(entry.key);
-    return entry.index !== undefined ? `${base}[${entry.index}]` : base;
-}
-
-function createFlatEntryBubble(entry) {
-    const bubble = document.createElement('div');
-    bubble.className = 'config-bubble';
-
-    const label = document.createElement('span');
-    label.className = 'bubble-label';
-    label.textContent = entryLabel(entry);
-    bubble.appendChild(label);
-
-    const pathHint = document.createElement('span');
-    pathHint.className = 'bubble-path';
-    pathHint.textContent = entry.path;
-    bubble.appendChild(pathHint);
-
-    if (typeof entry.value === 'boolean') {
-        const sw = document.createElement('label');
-        sw.className = 'config-switch';
-        sw.innerHTML = `<input type="checkbox" data-path="${entry.path}" ${entry.value ? 'checked' : ''}><span class="config-slider"></span>`;
-        bubble.appendChild(sw);
-    } else if (typeof entry.value === 'number') {
-        const input = document.createElement('input');
-        input.type = 'number';
-        input.className = 'bubble-input';
-        input.value = entry.value;
-        input.dataset.path = entry.path;
-        bubble.appendChild(input);
-    } else {
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'bubble-input';
-        input.value = entry.value === null ? '' : entry.value;
-        input.placeholder = entry.value === null ? 'null' : '';
-        input.dataset.path = entry.path;
-        bubble.appendChild(input);
-    }
-    return bubble;
-}
-
-// 根据配置容器可用宽高，动态计算单页可容纳的条数
-function computeConfigPageSize() {
-    const w = configPages.clientWidth;
-    const h = configPages.clientHeight;
-    if (!w || !h) return configPageSize;
-
-    const cols = Math.max(1, Math.floor((w + CONFIG_BUBBLE_GAP) / (CONFIG_BUBBLE_MIN_WIDTH + CONFIG_BUBBLE_GAP)));
-    const rows = Math.max(1, Math.floor((h + CONFIG_BUBBLE_GAP) / (CONFIG_BUBBLE_ROW_HEIGHT + CONFIG_BUBBLE_GAP)));
-    return Math.max(1, cols * rows);
-}
-
-function renderConfigPage() {
-    const start = configCurrentPage * configPageSize;
-    const pageEntries = configEntries.slice(start, start + configPageSize);
-
-    configPages.innerHTML = '';
-    const grid = document.createElement('div');
-    grid.className = 'config-bubble-grid';
-    pageEntries.forEach(entry => grid.appendChild(createFlatEntryBubble(entry)));
-    configPages.appendChild(grid);
-
-    configPageIndicator.textContent = `第 ${configCurrentPage + 1} / ${configTotalPages} 页`;
-    configPrevBtn.disabled = configCurrentPage <= 0;
-    configNextBtn.disabled = configCurrentPage >= configTotalPages - 1;
-}
-
-function gotoConfigPage(page) {
-    // 先收集当前页编辑，再按最新内容重新分页
-    collectConfigFromModals();
-    configEntries = flattenConfigEntries(configData || {});
-    configTotalPages = Math.max(1, Math.ceil(configEntries.length / configPageSize));
-    configCurrentPage = Math.max(0, Math.min(page, configTotalPages - 1));
-    renderConfigPage();
-}
-
-function openConfigModal() {
-    configModal.classList.add('active');
-    // 等待布局完成后测量可用空间，确定单页条数
-    requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-            configPageSize = computeConfigPageSize();
-            configEntries = flattenConfigEntries(configData || {});
-            configTotalPages = Math.max(1, Math.ceil(configEntries.length / configPageSize));
-            configCurrentPage = 0;
-            renderConfigPage();
-        });
-    });
-}
-
-function closeConfigModal() {
-    configModal.classList.remove('active');
-}
-
-// 模态框尺寸变化时，重新计算单页条数并重排
-const configResizeObserver = new ResizeObserver(() => {
-    if (!configModal.classList.contains('active')) return;
-    const newSize = computeConfigPageSize();
-    if (newSize !== configPageSize) {
-        collectConfigFromModals();
-        configEntries = flattenConfigEntries(configData || {});
-        configPageSize = newSize;
-        configTotalPages = Math.max(1, Math.ceil(configEntries.length / configPageSize));
-        configCurrentPage = Math.min(configCurrentPage, configTotalPages - 1);
-        renderConfigPage();
-    }
-});
-configResizeObserver.observe(configPages);
 
 // ===== 安装扩展包 =====
 async function installPackage(file) {
@@ -967,22 +644,6 @@ function isPackageFile(file) {
 
 // ===== 事件绑定 =====
 
-// 查看配置按钮 → 打开自动分页配置模态框
-configBtn.addEventListener('click', openConfigModal);
-
-// 配置模态框：关闭 / 分页 / 保存
-configModalClose.addEventListener('click', closeConfigModal);
-configCancelBtn.addEventListener('click', closeConfigModal);
-configModal.addEventListener('click', (e) => {
-    if (e.target === configModal) closeConfigModal();
-});
-configPrevBtn.addEventListener('click', () => gotoConfigPage(configCurrentPage - 1));
-configNextBtn.addEventListener('click', () => gotoConfigPage(configCurrentPage + 1));
-configSaveBtn.addEventListener('click', async () => {
-    await saveConfig();
-    closeConfigModal();
-});
-
 // 全局拖拽上传（仅文件拖入时显示覆盖层；应用图标内部的拖动摆放不触发）
 document.addEventListener('dragover', (e) => {
     const types = e.dataTransfer ? e.dataTransfer.types : [];
@@ -1006,7 +667,7 @@ document.addEventListener('drop', async (e) => {
             await installPackage(file);
             continue;
         }
-        addMessage('system', `【${file.name}】未发送：对话已统一由桌面端群聊界面承担`);
+        addMessage('system', `【${file.name}】未发送：对话已统一由主控端群聊界面承担`);
     }
 });
 
@@ -1136,14 +797,6 @@ exportConfirmBtn.addEventListener('click', async () => {
         exportConfirmBtn.disabled = false;
         exportConfirmBtn.textContent = '确认导出';
     }
-});
-
-// ===== 预览模态框事件 =====
-document.getElementById('previewCloseBtn').addEventListener('click', closePreviewModal);
-document.getElementById('cancelChangesBtn').addEventListener('click', closePreviewModal);
-document.getElementById('applyChangesBtn').addEventListener('click', applyConfigChanges);
-previewModal.addEventListener('click', (e) => {
-    if (e.target === previewModal) closePreviewModal();
 });
 
 // ===== 包执行覆盖层（LTPX AtoA：包页面在 iframe 中执行，琉璃仅中转展示与回执） =====
@@ -1884,8 +1537,6 @@ createModuleSubmitBtn.addEventListener('click', submitCreateModule);
 
 // ===== 启动 =====
 async function initApp() {
-    await loadConfigLabels();
-    await loadConfig();
     await loadPages();
     initMarked();
     setupGridDrag();

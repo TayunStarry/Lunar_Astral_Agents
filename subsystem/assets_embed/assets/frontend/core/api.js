@@ -1,5 +1,5 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享后端接口
+ * 星月智能 · 主控端 / 访客端共享后端接口
  */
 import { ENDPOINTS } from './constants.js';
 

@@ -6,11 +6,10 @@
  */
 
 import { FilePreviewManager } from './file-manager.js';
-import { stripDisplayPrefix } from '/assets/core/avatar.js';
+import { MAX_QUOTED_MESSAGES, quoteSnapshotOf, quotePreview } from '/assets/core/quotes.js';
 import { formatFileSize } from './files.js';
 
 const DRAFT_KEY = 'lunar.android.draft';
-const MAX_QUOTES = 5;
 
 function safeReadDraft() {
 	try {
@@ -135,7 +134,7 @@ export class Composer {
 	}
 
 	get hasContent() {
-		return !!this.text || this.hasFiles;
+		return !!this.text || this.hasFiles || this.quotes.length > 0;
 	}
 
 	autoResize() {
@@ -230,16 +229,7 @@ export class Composer {
 	// ==== 引用 ====
 
 	quoteSnapshot(record, identity) {
-		const audio = (record.attachments || []).find(item => item?.type === 'audio' && (item.handle || item.text || item.src));
-		return {
-			id: record.id || '',
-			role: record.role || 'assistant',
-			sender: identity?.name || (record.role === 'user' ? '我' : '月华'),
-			content: stripDisplayPrefix(record.content || '', record.role),
-			categories: Array.isArray(record.categories) ? record.categories : [],
-			audio_handle: audio?.handle || record.audioHandle || '',
-			text: audio?.text || ''
-		};
+		return quoteSnapshotOf(record, identity);
 	}
 
 	addQuote(record, identity) {
@@ -248,8 +238,8 @@ export class Composer {
 		if (index >= 0) {
 			this.quotes.splice(index, 1);
 		} else {
-			if (this.quotes.length >= MAX_QUOTES) {
-				this.onError?.(`最多同时引用 ${MAX_QUOTES} 条消息`);
+			if (this.quotes.length >= MAX_QUOTED_MESSAGES) {
+				this.onError?.(`最多同时引用 ${MAX_QUOTED_MESSAGES} 条消息`);
 				return;
 			}
 			this.quotes.push(this.quoteSnapshot(record, identity));
@@ -272,25 +262,14 @@ export class Composer {
 		return { type: 'quote', quote: { messages: this.quotes.slice() } };
 	}
 
-	/** 引用预览：正文 → 语音转写 → 媒体类型 */
+	/** 引用预览：语音转写 → 正文 → 媒体类型 */
 	previewOf(quote) {
-		if (quote.text) return `[语音] ${quote.text}`;
-		const content = String(quote.content || '').replace(/\s+/g, ' ').trim();
-		if (content) {
-			const runes = Array.from(content);
-			return runes.length > 56 ? `${runes.slice(0, 56).join('')}…` : content;
-		}
-		const categories = quote.categories || [];
-		if (categories.includes('image')) return '[图片]';
-		if (categories.includes('video')) return '[视频]';
-		if (categories.includes('voice')) return '[语音]';
-		if (categories.includes('music')) return '[音乐]';
-		if (categories.includes('file')) return '[文件]';
-		return '[消息]';
+		return quotePreview(quote, 56);
 	}
 
 	renderQuotes() {
 		if (!this.quoteTray || !this.quoteList) return;
+		this.refresh();
 		if (!this.quotes.length) {
 			this.quoteTray.hidden = true;
 			this.quoteList.innerHTML = '';

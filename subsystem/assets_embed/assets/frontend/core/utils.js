@@ -1,5 +1,5 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享工具
+ * 星月智能 · 主控端 / 访客端共享工具
  *
  * 只包含无端差异的纯函数：ID、时间、转义、路径编码、文件大小、剪贴板。
  */
@@ -15,7 +15,7 @@ export function generateId() {
 	return `msg-${uuid}`;
 }
 
-/** 本地时间字符串；withSeconds=false 时只到分钟（移动端历史列表） */
+/** 本地时间字符串；withSeconds=false 时只到分钟（访客端历史列表） */
 export function formatTime(timestamp, withSeconds = true) {
 	if (!timestamp) {
 		const now = new Date();
@@ -94,12 +94,25 @@ export function fileToRawBase64(file) {
 	});
 }
 
-/** 复制文本到剪贴板 */
+/** 复制文本到剪贴板（Clipboard API 不可用时退回选中文本复制） */
 export async function copyToClipboard(text) {
+	const value = text || '';
 	try {
-		await navigator.clipboard.writeText(text || '');
+		await navigator.clipboard.writeText(value);
 		return true;
 	} catch {
-		return false;
+		try {
+			const area = document.createElement('textarea');
+			area.value = value;
+			area.setAttribute('readonly', '');
+			area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+			document.body.appendChild(area);
+			area.select();
+			const ok = document.execCommand('copy');
+			area.remove();
+			return ok;
+		} catch {
+			return false;
+		}
 	}
 }

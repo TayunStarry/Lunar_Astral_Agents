@@ -1,8 +1,8 @@
 /**
  * 星月智能 · 安卓端 — 应用装配
  *
- * 单页结构：顶栏 / 消息流 / 输入区 + 附件、消息操作、搜索与设置层。
- * 消息渲染、音频队列、连续语音、用户称呼、头像与媒体信封全部来自
+ * 单页结构：顶栏 / 消息流 / 输入区 + 附件、搜索与设置层。
+ * 消息渲染、消息手势、音频队列、连续语音、用户称呼、头像与媒体信封全部来自
  * /assets/core 共享层；本文件只负责把它们接到安卓端的壳层上。
  */
 
@@ -10,15 +10,16 @@ import { WebSocketClient } from '/assets/core/socket.js';
 import { AudioQueueManager } from '/assets/core/audio-queue.js';
 import { VoiceChatManager } from '/assets/core/voice-chat.js';
 import { ToastController } from '/assets/core/toast.js';
-import { UserName, readUserName, saveUserName } from '/assets/core/username.js';
+import { UserName, readUserName, saveUserName, normalizeUserName } from '/assets/core/username.js';
 import { attachMentionMenu } from '/assets/core/mentions.js';
 import { extractWebpageEnvelopes, audioEnvelope } from '/assets/core/media.js';
+import { copyToClipboard } from '/assets/core/utils.js';
+import { copyableMessageText } from '/assets/core/message-gestures.js';
 import * as Avatar from '/assets/core/avatar.js';
 import { AgentStatusView } from '/assets/core/agent-status.js';
 import { sendMessages } from './fetch.js';
 
 import { LayerStack, watchTheme } from './ui.js';
-import { computePopoverPosition } from './placement.js';
 import { MessageThread } from './thread.js';
 import { History } from './history.js';
 import { Composer } from './composer.js';
@@ -50,7 +51,6 @@ class AndroidApp {
 		this.sending = false;
 		this.socket = null;
 		this.socketReady = false;
-		this.actionRecord = null;
 		// 顶栏运行状态（思考 / 绘画 / 搜索…）：连接状态由 settings.js 维护，这里只追加
 		this.agentStatus = new AgentStatusView(document.getElementById('peerStatus'), { mode: 'append' });
 
@@ -65,8 +65,8 @@ class AndroidApp {
 			listEl: document.getElementById('threadList'),
 			selfName: '我',
 			onReplay: audio => this.audioQueue.enqueue(audio),
-			onAction: (record, element) => this.openActions(record, element),
 			onQuote: (record, identity) => this.composer.addQuote(record, identity),
+			onCopy: record => this.copy(record),
 			onRetry: record => this.retry(record),
 			onJumpToQuote: id => this.jumpTo(id),
 			onMention: () => this.composer?.focus()
@@ -162,10 +162,11 @@ class AndroidApp {
 	async resolveIdentity() {
 		const nativeName = this.readNativeName();
 		const localName = readUserName();
-		const name = nativeName || localName;
-		if (!name) return;
+		const rawName = nativeName || localName;
+		if (!rawName) return;
+		const name = normalizeUserName(rawName);
 
-		if (name !== this.userName.name) {
+		if (name !== this.userName.get()) {
 			this.userName.name = name;
 			saveUserName(name);
 		}
@@ -178,7 +179,7 @@ class AndroidApp {
 	}
 
 	refreshIdentity() {
-		const name = this.userName.name || '我';
+		const name = this.userName.get() || '我';
 		const button = document.getElementById('profileBtn');
 		const avatar = document.getElementById('profileAvatar');
 		if (button) {
@@ -201,10 +202,6 @@ class AndroidApp {
 
 	registerLayers() {
 		this.layers.register('attachSheet', { kind: 'sheet' });
-		this.layers.register('actionSheet', {
-			kind: 'action',
-			onClose: () => this.clearActionRecord()
-		});
 		this.layers.register('cachePreview', {
 			kind: 'action',
 			onClose: () => {
@@ -255,11 +252,6 @@ class AndroidApp {
 				this.layers.close('attachSheet');
 				this.composer.pickFiles(tile.dataset.accept, tile.dataset.multiple === '1');
 			});
-		});
-
-		// 消息操作取消后恢复气泡状态
-		document.querySelectorAll('#actionSheet [data-close]').forEach(node => {
-			node.addEventListener('click', () => this.clearActionRecord());
 		});
 
 		window.addEventListener('lunar:user-name-change', event => {
@@ -420,7 +412,6 @@ class AndroidApp {
 			this.toast.warning('这条消息的附件已释放，请重新发送');
 			return;
 		}
-		this.layers.close('actionSheet');
 		this.send(record.snapshot, record.id);
 	}
 
@@ -437,172 +428,17 @@ class AndroidApp {
 		});
 	}
 
-	// ==== 消息操作 ====
+	// ==== 双击复制 ====
 
-	openActions(record, element) {
-		if (!record) return;
-		this.actionRecord = record;
-		const identity = Avatar.resolveMessageIdentity(record, this.userName.name);
-		const preview = document.getElementById('actionPreview');
-		const sender = document.getElementById('actionSender');
-		if (sender) sender.textContent = identity.name;
-		if (preview) preview.textContent = this.previewOf(record);
-
-		const grid = document.getElementById('actionGrid');
-		if (!grid) return;
-		grid.innerHTML = '';
-
-		const actions = [];
-		actions.push({ icon: 'fa-copy', label: '复制', run: () => this.copy(record) });
-		if (String(record.content || '').trim()) {
-			actions.push({ icon: 'fa-i-cursor', label: '选择文本', run: () => this.selectText(record) });
-		}
-		actions.push({ icon: 'fa-quote-left', label: '引用', run: () => this.composer.addQuote(record, identity) });
-		if (record.audio && !record.categories?.includes('music')) {
-			actions.push({ icon: 'fa-play', label: '朗读', run: () => this.audioQueue.enqueue(record.audio) });
-		}
-		const image = record.imageSrc || record.attachments?.find(item => item?.type === 'image')?.src;
-		if (image) {
-			actions.push({
-				icon: 'fa-up-right-and-down-left-from-center',
-				label: '查看图片',
-				run: () => window.previewImage?.(image, record.imageLabel || '图片')
-			});
-		}
-		if (record.status === 'failed') {
-			actions.push({ icon: 'fa-rotate-right', label: '重新发送', run: () => this.retry(record) });
-		}
-
-		actions.forEach(action => {
-			const cell = document.createElement('button');
-			cell.type = 'button';
-			cell.className = 'action-cell';
-			cell.innerHTML = `<i class="fas ${action.icon}"></i><span>${action.label}</span>`;
-			cell.addEventListener('click', () => {
-				this.layers.close('actionSheet');
-				this.clearActionRecord();
-				setTimeout(() => action.run(), 120);
-			});
-			grid.appendChild(cell);
-		});
-
-		// 有锚点就浮在气泡旁边，没有就回落到原来的底部面板
-		const panel = document.getElementById('actionPanel');
-		const layer = document.getElementById('actionSheet');
-		panel?.classList.remove('is-placed');
-		if (panel && element) {
-			panel.classList.add('is-anchored');
-			layer?.classList.add('is-popover');
-			this.layers.open('actionSheet');
-			requestAnimationFrame(() => this.placeActionPanel(panel, element));
-			return;
-		}
-		panel?.classList.remove('is-anchored');
-		layer?.classList.remove('is-popover');
-		this.layers.open('actionSheet');
-	}
-
-	/**
-	 * 浮层定位：优先贴在气泡上方，上方放不下就翻到下方。
-	 * 水平方向按气泡的对齐边收口，小三角随后指向气泡中心附近。
-	 * @param {HTMLElement} panel 浮层
-	 * @param {HTMLElement} element 消息行
-	 */
-	placeActionPanel(panel, element) {
-		const bubble = element.querySelector('.message-bubble') || element;
-		const rect = bubble.getBoundingClientRect();
-		const placement = computePopoverPosition({
-			rect,
-			width: panel.offsetWidth,
-			height: panel.offsetHeight,
-			viewportWidth: window.innerWidth,
-			viewportHeight: window.innerHeight,
-			align: element.classList.contains('user-message') ? 'end' : 'start'
-		});
-
-		panel.classList.toggle('is-below', placement.below);
-		panel.style.left = `${placement.left}px`;
-		panel.style.top = `${placement.top}px`;
-		panel.style.setProperty('--pop-arrow-x', `${placement.arrowX}px`);
-		panel.classList.add('is-placed');
-	}
-
-	clearActionRecord() {
-		this.actionRecord = null;
-		document.querySelectorAll('.message.is-pressing').forEach(node => node.classList.remove('is-pressing'));
-		// 「选择文本」只对单条气泡临时放开选择；选区收起或换成别的气泡时撤掉
-		const selection = window.getSelection();
-		document.querySelectorAll('.message-bubble.is-selectable').forEach(node => {
-			if (selection && !selection.isCollapsed && selection.containsNode(node, true)) return;
-			node.classList.remove('is-selectable');
-		});
-	}
-
-	previewOf(record) {
-		const content = String(record.content || '').replace(/\s+/g, ' ').trim();
-		if (content) {
-			const runes = Array.from(content);
-			return runes.length > 50 ? `${runes.slice(0, 50).join('')}…` : content;
-		}
-		const categories = record.categories || [];
-		if (categories.includes('music')) return `[音乐] ${record.musicTitle || ''}`;
-		if (categories.includes('image')) return '[图片]';
-		if (categories.includes('video')) return '[视频]';
-		if (categories.includes('voice')) return '[语音]';
-		if (categories.includes('file')) return '[文件]';
-		return '[消息]';
-	}
-
-	async copy(record) {
-		const text = String(record.content || '').trim();
+async copy(record) {
+		const text = copyableMessageText(record);
 		if (!text) {
 			this.toast.info('这条消息没有可复制的文本');
 			return;
 		}
-		try {
-			await navigator.clipboard.writeText(text);
-			this.toast.success('已复制');
-		} catch {
-			const area = document.createElement('textarea');
-			area.value = text;
-			area.setAttribute('readonly', '');
-			area.style.position = 'fixed';
-			area.style.opacity = '0';
-			document.body.appendChild(area);
-			area.select();
-			document.execCommand('copy');
-			area.remove();
-			this.toast.success('已复制');
-		}
-	}
-
-	/**
-	 * 为单条气泡临时放开文本选择并整段选中。
-	 * 气泡默认 user-select:none（否则长按会和系统选区打架），
-	 * 这里只在用户明确选择「选择文本」时解除，选区收起后自动恢复。
-	 */
-	selectText(record) {
-		const item = record?.id ? this.thread.find(record.id) : null;
-		const bubble = item?.querySelector('.message-bubble');
-		if (!bubble) {
-			this.toast.info('这条消息没有可选文本');
-			return;
-		}
-		bubble.classList.add('is-selectable');
-		const range = document.createRange();
-		range.selectNodeContents(bubble);
-		const selection = window.getSelection();
-		if (!selection) return;
-		selection.removeAllRanges();
-		selection.addRange(range);
-
-		const release = () => {
-			const current = window.getSelection();
-			if (current && !current.isCollapsed) return;
-			bubble.classList.remove('is-selectable');
-			document.removeEventListener('selectionchange', release);
-		};
-		document.addEventListener('selectionchange', release);
+		const ok = await copyToClipboard(text);
+		if (ok) this.toast.success('已复制');
+		else this.toast.error('复制失败');
 	}
 
 	// ==== 滚动 ====
@@ -859,6 +695,7 @@ class AndroidApp {
 			sender: data.sender || '',
 			categories: Array.isArray(data.categories) && data.categories.length ? data.categories : ['text'],
 			content: data.content || '',
+			pending: !!data.pending,
 			attachments: data.attachments,
 			quotes: data.quotes,
 			timestamp: Number(data.timestamp) || Date.now(),
@@ -871,6 +708,20 @@ class AndroidApp {
 		const content = data.content || '';
 		const audio = data.audio || '';
 		const voiceActive = this.voiceChat.enabled;
+
+		// 生活事件场景气泡：居中虚线气泡展示场景上下文，不参与本轮回复收尾判定。
+		if (subType === 'life_event') {
+			if (content) {
+				this.history.appendLive({
+					id: data.id || undefined,
+					role: 'event',
+					categories: ['life_event'],
+					content,
+					timestamp: Date.now()
+				});
+			}
+			return;
+		}
 
 		if (!data.auto) {
 			this.voiceChat.notifyAssistantReply({
@@ -907,8 +758,6 @@ class AndroidApp {
 				content,
 				audio,
 				sender: data.sender || '',
-				biliUrl: data.biliUrl || '',
-				biliTitle: data.biliTitle || '',
 				timestamp: Date.now()
 			});
 		}

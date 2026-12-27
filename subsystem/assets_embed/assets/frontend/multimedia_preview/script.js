@@ -627,7 +627,7 @@ class MultimediaPreview {
 	 */
 	setScale(nextScale, centerX, centerY, animate = false) {
 		if (!this.img || this.mediaType !== 'image') return;
-		// 下限留一点余量（0.5）保持桌面端「缩小」按钮的手感，上限 10 倍
+		// 下限留一点余量（0.5）保持主控端「缩小」按钮的手感，上限 10 倍
 		const clamped = Math.min(10, Math.max(0.5, nextScale));
 		if (!Number.isFinite(clamped)) return;
 		const oldScale = this.currentScale;

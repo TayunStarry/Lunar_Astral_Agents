@@ -663,8 +663,7 @@ body.has-bg {
     font-weight: 500;
 }
 
-.modal-input,
-.bubble-input {
+.modal-input {
     width: 100%;
     padding: 9px 12px;
     border: 1px solid var(--qq-line-strong);
@@ -678,14 +677,12 @@ body.has-bg {
         box-shadow var(--crystal-duration) var(--qq-ease);
 }
 
-.modal-input:focus,
-.bubble-input:focus {
+.modal-input:focus {
     border-color: var(--qq-accent);
     box-shadow: 0 0 0 3px var(--qq-accent-soft);
 }
 
-.modal-input::placeholder,
-.bubble-input::placeholder {
+.modal-input::placeholder {
     color: var(--qq-text-3);
 }
 
@@ -820,76 +817,6 @@ body.has-bg {
     min-height: 0;
 }
 
-/* ===== 配置弹层 ===== */
-.config-modal {
-    width: min(640px, 92vw);
-    height: min(78vh, 720px);
-    max-height: 92vh;
-}
-
-.config-modal-body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    padding: 16px 20px;
-    min-height: 0;
-    overflow: hidden;
-}
-
-.config-pages {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.config-bubble-grid {
-    display: grid;
-    flex: 1;
-    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    grid-auto-rows: 120px;
-    gap: 12px;
-    align-content: start;
-    padding-right: 4px;
-    overflow-y: auto;
-    min-height: 0;
-}
-
-.config-bubble {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    padding: 14px 18px;
-    border: 1px solid var(--qq-line);
-    border-radius: var(--qq-r-lg);
-    background: var(--qq-bg-field);
-    transition: box-shadow var(--crystal-duration) var(--qq-ease),
-        border-color var(--crystal-duration) var(--qq-ease);
-}
-
-.config-bubble:hover {
-    border-color: var(--qq-line-strong);
-    box-shadow: var(--qq-shadow-1);
-}
-
-.bubble-label {
-    display: block;
-    margin-bottom: 7px;
-    color: var(--qq-text-2);
-    font-size: var(--qq-fs-caption);
-    font-weight: 600;
-}
-
-.bubble-path {
-    display: block;
-    margin-top: -2px;
-    margin-bottom: 8px;
-    color: var(--qq-text-3);
-    font-family: var(--qq-font-mono);
-    font-size: var(--qq-fs-caption);
-    word-break: break-all;
-}
-
 /* 开关 */
 .config-switch {
     position: relative;
@@ -932,65 +859,6 @@ body.has-bg {
 
 .config-switch input:checked + .config-slider::before {
     transform: translateX(20px);
-}
-
-.config-pagination {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    padding: 10px 20px 4px;
-    border-top: 1px solid var(--qq-line);
-}
-
-.config-page-indicator {
-    min-width: 88px;
-    color: var(--qq-text-2);
-    font-size: var(--qq-fs-body);
-    text-align: center;
-}
-
-/* ===== 预览弹层 ===== */
-.preview-modal {
-    width: min(720px, 92vw);
-    height: min(82vh, 760px);
-    max-height: 92vh;
-}
-
-#previewModal {
-    z-index: 2100;
-}
-
-.preview-body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 16px;
-    min-height: 0;
-    padding: 18px 20px;
-    overflow-y: auto;
-}
-
-.preview-section h4 {
-    margin-bottom: 6px;
-    color: var(--qq-text-2);
-    font-size: var(--qq-fs-body);
-    font-weight: 600;
-}
-
-.preview-section pre {
-    max-height: 180px;
-    padding: 12px 14px;
-    border: 1px solid var(--qq-line);
-    border-radius: var(--qq-r-md);
-    background: var(--qq-bg-field);
-    color: var(--qq-text-2);
-    font-family: var(--qq-font-mono);
-    font-size: var(--qq-fs-caption);
-    line-height: 1.6;
-    white-space: pre-wrap;
-    word-break: break-all;
-    overflow: auto;
 }
 
 /* ===== 拖放覆盖层 ===== */
@@ -1137,13 +1005,6 @@ body.has-bg {
         --grid-cols: 3;
         gap: 14px;
         padding: 20px 20px 20px 80px;
-    }
-
-    .config-modal,
-    .preview-modal {
-        width: 95vw;
-        height: 92vh;
-        max-height: 92vh;
     }
 
     .sidebar {

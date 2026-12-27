@@ -1,7 +1,7 @@
 /**
  * 星月智能 · 安卓端 — 层栈与系统外观
  *
- * 抽屉、底部面板、消息操作、整页共用一套开合状态：
+ * 抽屉、底部面板、缓存预览、整页共用一套开合状态：
  *   - 打开：先取消 hidden，再在下一帧加 is-open，保证过渡从初始位移开始；
  *   - 关闭：移除 is-open，等过渡结束再收起，避免闪断；
  *   - 返回键只关闭最上层，没有层时交还原生（退出确认由宿主处理）。
@@ -76,7 +76,7 @@ export class LayerStack {
 		requestAnimationFrame(() => {
 			if (entry.open) entry.el.classList.add('is-open');
 		});
-		// 延迟到过渡结束再聚焦，避免移动端键盘立刻弹出
+		// 延迟到过渡结束再聚焦，避免访客端键盘立刻弹出
 		setTimeout(() => {
 			if (entry.open) entry.el.querySelector('[autofocus], input, textarea, button')?.focus?.({ preventScroll: true });
 		}, 340);
@@ -199,65 +199,4 @@ export function watchTheme(metaThemeColor) {
 	if (typeof query.addEventListener === 'function') query.addEventListener('change', apply);
 	else query.addListener?.(apply);
 	return apply;
-}
-
-/** 把长按/滑动判定与点击隔离开：一次长按之后忽略紧随的 click */
-export function attachLongPress(element, handler, { duration = 460, moveTolerance = 10 } = {}) {
-	let timer = null;
-	let startX = 0;
-	let startY = 0;
-	let fired = false;
-
-	const clear = () => {
-		if (timer) {
-			clearTimeout(timer);
-			timer = null;
-		}
-	};
-
-	element.addEventListener('pointerdown', event => {
-		if (event.button !== undefined && event.button !== 0) return;
-		if (event.target.closest('a, .message-quote-item, .bili-card, .video-container, audio')) return;
-		fired = false;
-		startX = event.clientX;
-		startY = event.clientY;
-		timer = setTimeout(() => {
-			timer = null;
-			fired = true;
-			element.classList.add('is-pressing');
-			handler();
-		}, duration);
-	}, { passive: true });
-
-	element.addEventListener('pointermove', event => {
-		if (!timer) return;
-		if (Math.abs(event.clientX - startX) > moveTolerance || Math.abs(event.clientY - startY) > moveTolerance) clear();
-	}, { passive: true });
-
-	element.addEventListener('pointerup', () => {
-		if (timer) clear();
-		element.classList.remove('is-pressing');
-	}, { passive: true });
-
-	element.addEventListener('pointercancel', () => {
-		clear();
-		element.classList.remove('is-pressing');
-	}, { passive: true });
-
-	element.addEventListener('contextmenu', event => {
-		event.preventDefault();
-		if (fired) {
-			fired = false;
-			return;
-		}
-		element.classList.add('is-pressing');
-		handler();
-	});
-
-	element.addEventListener('click', event => {
-		if (!fired) return;
-		fired = false;
-		event.preventDefault();
-		event.stopImmediatePropagation();
-	}, true);
 }

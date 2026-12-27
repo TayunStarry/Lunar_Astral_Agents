@@ -31,9 +31,6 @@
 
     <!-- 常驻侧边栏：仅图标、无边框 -->
     <aside class="sidebar">
-        <button class="sidebar-btn sidebar-btn-config" id="configBtn" title="查看配置">
-            <i class="fas fa-sliders-h"></i>
-        </button>
         <button class="sidebar-btn sidebar-btn-create" id="createModuleBtn" title="创建模块">
             <i class="fas fa-plus-circle"></i>
         </button>
@@ -187,56 +184,6 @@
             <div class="modal-footer">
                 <button class="btn-glass btn-glass-cancel" id="createModuleCancelBtn">取消</button>
                 <button class="btn-glass btn-glass-primary" id="createModuleSubmitBtn">创建模块</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 配置编辑模态框（自动分页） -->
-    <div class="modal-overlay" id="configModal">
-        <div class="modal config-modal">
-            <div class="modal-header">
-                <h3><i class="fas fa-sliders-h"></i> 查看配置</h3>
-                <button class="modal-close" id="configModalClose">&times;</button>
-            </div>
-            <div class="modal-body config-modal-body">
-                <div class="config-pages" id="configPages"></div>
-            </div>
-            <div class="config-pagination">
-                <button class="btn-glass btn-glass-cancel" id="configPrevBtn" title="上一页"><i class="fas fa-chevron-left"></i></button>
-                <span class="config-page-indicator" id="configPageIndicator">第 1 / 1 页</span>
-                <button class="btn-glass btn-glass-cancel" id="configNextBtn" title="下一页"><i class="fas fa-chevron-right"></i></button>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-glass btn-glass-cancel" id="configCancelBtn">取消</button>
-                <button class="btn-glass btn-glass-primary" id="configSaveBtn">保存</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- 配置修改确认预览模态框 -->
-    <div class="modal-overlay" id="previewModal">
-        <div class="modal preview-modal">
-            <div class="modal-header">
-                <h3><i class="fas fa-wrench"></i> 配置变更预览</h3>
-                <button class="modal-close" id="previewCloseBtn">&times;</button>
-            </div>
-            <div class="modal-body preview-body">
-                <div class="preview-section">
-                    <h4><i class="fas fa-file"></i> 原配置</h4>
-                    <pre id="originalConfigPreview"></pre>
-                </div>
-                <div class="preview-section">
-                    <h4><i class="fas fa-edit"></i> 变更部分</h4>
-                    <pre id="changedConfigPreview"></pre>
-                </div>
-                <div class="preview-section">
-                    <h4><i class="fas fa-code-branch"></i> 合并后配置</h4>
-                    <pre id="mergedConfigPreview"></pre>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button class="btn-glass btn-glass-cancel" id="cancelChangesBtn">取消变更</button>
-                <button class="btn-glass btn-glass-primary" id="applyChangesBtn">应用变更</button>
             </div>
         </div>
     </div>

@@ -1,5 +1,5 @@
 /**
- * 星月智能 · 桌面端 / 移动端共享连续语音对话
+ * 星月智能 · 主控端 / 访客端共享连续语音对话
  *
  * 状态机：idle → listening ⇄ capturing → waiting → listening
  *   - waiting 覆盖「上传中 / 等模型推理 / 等 TTS 播放」三种情况，期间完全不收音；
@@ -7,8 +7,8 @@
  *   - 新回复没有 TTS 或关闭自动播放时，推理结束即恢复。
  *
  * AEC + VAD 自动录音发送机制完全一致；各端通过 onUtterance 注入发送逻辑：
- * - 桌面端：本地历史渲染、引用块、离线提示、句柄回填
- * - 移动端：直接发送 Standard 消息
+ * - 主控端：本地历史渲染、引用块、离线提示、句柄回填
+ * - 访客端：直接发送 Standard 消息
  */
 import { fileToRawBase64 } from './utils.js';
 

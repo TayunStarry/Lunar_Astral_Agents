@@ -1,8 +1,143 @@
 /* ========== 星月智能 · 共享消息内容块样式（QQNT） ==========
  *
- * 桌面端与移动端共同加载：图片、视频、音频、语音转写、语音重播胶囊。
+ * 主控端与访客端共同加载：图片、视频、音频、语音转写、语音重播胶囊。
  * 只使用统一令牌（--qq-*）与其兼容别名，不包含任何端内布局规则。
  */
+
+/* ========== 网络句柄卡片（@V / @U） ========== */
+.resource-card-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: min(360px, 72vw);
+	max-width: 100%;
+	margin-top: 6px;
+}
+
+.resource-card {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	width: 100%;
+	max-width: 100%;
+	padding: 10px 12px;
+	border: 1px solid var(--qq-line-strong);
+	border-radius: var(--qq-r-md);
+	background: var(--qq-bg-panel);
+	color: var(--qq-text-1);
+	font-family: inherit;
+	font-size: 13px;
+	line-height: 1.45;
+	text-align: left;
+	cursor: pointer;
+	box-shadow: var(--qq-shadow-1);
+	transition: border-color var(--qq-dur) var(--qq-ease), box-shadow var(--qq-dur) var(--qq-ease), transform var(--qq-dur) var(--qq-ease);
+}
+
+.resource-card.is-loading {
+	cursor: progress;
+	opacity: 0.82;
+}
+
+.resource-card.is-watching {
+	border-color: var(--qq-accent-line);
+}
+
+.resource-card.is-watching .resource-card-icon {
+	animation: resource-card-watching 1.4s ease-in-out infinite;
+}
+
+@keyframes resource-card-watching {
+	0%, 100% { opacity: 1; }
+	50% { opacity: 0.45; }
+}
+
+.resource-card.is-ready:hover {
+	border-color: var(--qq-accent-line);
+	box-shadow: var(--qq-shadow-2);
+}
+
+.resource-card.is-ready:active {
+	transform: scale(0.995);
+}
+
+.resource-card.is-unavailable {
+	cursor: default;
+	opacity: 0.72;
+}
+
+.resource-card-icon {
+	flex: 0 0 auto;
+	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	border-radius: var(--qq-r-sm);
+	background: var(--qq-accent-soft);
+	color: var(--qq-accent);
+	font-size: 14px;
+}
+
+.resource-card-main {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	flex: 1;
+	min-width: 0;
+}
+
+.resource-card-title {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	color: var(--qq-text-1);
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.4;
+	word-break: break-word;
+}
+
+.resource-card-summary {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	color: var(--qq-text-2);
+	font-size: 12px;
+	line-height: 1.45;
+	word-break: break-word;
+}
+
+.resource-card-summary[hidden],
+.resource-card-open[hidden] {
+	display: none;
+}
+
+.resource-card-meta {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-width: 0;
+	color: var(--qq-text-3);
+	font-size: 11px;
+}
+
+.resource-card-site {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.resource-card-open {
+	flex-shrink: 0;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	color: var(--qq-accent);
+}
 
 /* ========== 图片 ========== */
 .image-grid {
@@ -255,117 +390,4 @@
 @keyframes voiceBarPulse {
 	from { transform: scaleY(0.6); }
 	to { transform: scaleY(1.25); }
-}
-
-/* ========== 哔哩哔哩视频卡片 ========== */
-.bili-card {
-	display: flex;
-	align-items: stretch;
-	gap: 10px;
-	width: min(100%, 320px);
-	max-width: 100%;
-	margin: 6px 0;
-	padding: 8px;
-	border-radius: var(--qq-r-md);
-	border: 1px solid var(--qq-line);
-	background: var(--qq-bg-panel);
-	color: var(--qq-text-1);
-	cursor: pointer;
-	-webkit-tap-highlight-color: transparent;
-	transition: background var(--qq-dur) var(--qq-ease), border-color var(--qq-dur) var(--qq-ease);
-}
-
-.bili-card:hover,
-.bili-card:focus-visible {
-	border-color: var(--qq-accent-line);
-	background: var(--qq-bg-field);
-}
-
-.bili-card:active {
-	transform: scale(0.995);
-}
-
-/* 封面位：仓库内没有离线封面资源，也不引入外部 CDN，统一品牌色占位 */
-.bili-cover {
-	position: relative;
-	flex: 0 0 auto;
-	width: 96px;
-	aspect-ratio: 16 / 10;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	border-radius: var(--qq-r-sm);
-	background: linear-gradient(135deg, #fb7299 0%, #e05a83 100%);
-	overflow: hidden;
-}
-
-.bili-play {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	border-radius: 50%;
-	background: rgba(0, 0, 0, 0.42);
-	color: #fff;
-	font-size: 12px;
-}
-
-.bili-play i {
-	margin-left: 2px;
-}
-
-.bili-tag {
-	position: absolute;
-	left: 0;
-	bottom: 0;
-	padding: 1px 6px;
-	border-top-right-radius: var(--qq-r-sm);
-	background: rgba(0, 0, 0, 0.5);
-	color: #fff;
-	font-size: 10px;
-	line-height: 1.5;
-}
-
-.bili-info {
-	flex: 1 1 auto;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	justify-content: center;
-	gap: 4px;
-}
-
-.bili-title {
-	font-size: 13px;
-	font-weight: 600;
-	line-height: 1.45;
-	color: var(--qq-text-1);
-	word-break: break-word;
-	overflow-wrap: anywhere;
-}
-
-.bili-meta {
-	font-family: var(--qq-font-mono);
-	font-size: 11px;
-	color: var(--qq-text-3);
-	word-break: break-all;
-}
-
-/* 用户气泡（渐变蓝底）里改回白字，保持卡片与气泡的对比 */
-.user-message .bili-card,
-.history-item.is-user .bili-card {
-	border-color: rgba(255, 255, 255, 0.42);
-	background: rgba(255, 255, 255, 0.16);
-	color: var(--qq-accent-fg);
-}
-
-.user-message .bili-title,
-.history-item.is-user .bili-title {
-	color: var(--qq-accent-fg);
-}
-
-.user-message .bili-meta,
-.history-item.is-user .bili-meta {
-	color: rgba(255, 255, 255, 0.82);
 }

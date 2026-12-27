@@ -43,7 +43,7 @@ final class FloatingSession {
     }
 
     private static final String TAG = "LunarFloatingSession";
-    /** 与网页聊天端同一个接入频道：后端据该频道连接数判定语音消费方是否在线。 */
+    /** 与网页聊天端同一个接入频道（用于消息收发）。 */
     private static final String CHANNEL = "message-terminal";
     private static final int FRAME_MAX_BYTES = 8 * 1024 * 1024;
     private static final long RECONNECT_MIN_MS = 2000;

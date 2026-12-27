@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+	<meta name="theme-color" content="#eef6fd">
+	<title>『 星月智能 』前端群聊</title>
+	<link rel="icon" type="image/x-icon" href="/assets/icon/icon.ico">
+	<!-- 访客端入口固定为 /guest/；主控端只允许本机 WebView 打开 -->
+	<!-- 标准样式库 -->
+	<link rel="stylesheet" href="/assets/fontAwesome/css/all.min.css">
+	<link rel="stylesheet" href="/assets/multimedia_preview/styles.css">
+	<link rel="stylesheet" href="/assets/music_player/music_player.css">
+	<!-- 共享样式：设计令牌 + 组件 + 消息内容块 -->
+	<link rel="stylesheet" href="/assets/styles/tokens.css">
+	<link rel="stylesheet" href="/assets/styles/qqnt.css">
+	<link rel="stylesheet" href="/assets/styles/message-view.css">
+	<link rel="stylesheet" href="/assets/styles/background.css">
+	<link rel="stylesheet" href="/assets/styles/message-thread.css">
+	<!-- 标准脚本库 -->
+	<script src="/assets/multimedia_preview/script.js"></script>
+	<!-- 共享音乐播放器（后端推送音频 + 波形显示） -->
+	<script src="/assets/music_player/music_player.js"></script>
+	<!-- 项目私有样式 -->
+	<link rel="stylesheet" href="styles/variables.css">
+	<link rel="stylesheet" href="styles/base.css">
+	<link rel="stylesheet" href="styles/history.css">
+	<link rel="stylesheet" href="styles/input-area.css">
+	<!-- Markdown 渲染（与主控端共用同一份依赖） -->
+	<script src="/assets/marked.min.js"></script>
+	<!-- 项目私有脚本 -->
+	<script src="./scripts/app.js" type="module"></script>
+</head>
+
+<body class="guest-app">
+	<!-- 访客端只保留对话功能；壁纸仍随全端统一配置同步 -->
+	<div class="app" id="mainContainerPanel" data-view="chat">
+		<!-- 顶部群聊信息栏 -->
+		<header class="m-head" id="guestHeader">
+			<div class="m-head-title">
+				<div class="member-stack" aria-hidden="true">
+					<img class="qq-avatar" src="/assets/icon/icon.ico" alt="月华">
+					<img class="qq-avatar" src="/assets/icon/icon_crystal.ico" alt="琉璃">
+					<img class="qq-avatar" id="groupSelfAvatar" alt="我">
+				</div>
+				<div class="m-head-text">
+					<b>星月智能</b>
+					<span id="headStatus">3 人 · 月华 / 琉璃 / 我</span>
+				</div>
+			</div>
+			<div class="m-head-actions">
+				<button class="m-head-tool android-only" type="button" id="floatingBtn" title="悬浮窗语音">
+					<i class="fas fa-window-restore"></i>
+				</button>
+				<button class="m-head-avatar qq-avatar-btn" id="userAvatarBtn" type="button" title="更换我的头像">
+					<img class="qq-avatar qq-avatar--sm" id="userAvatarImg" alt="我的头像">
+				</button>
+			</div>
+		</header>
+
+		<!-- 聊天 / 文本输出区 -->
+		<section class="history-view" id="historyView" aria-label="聊天记录" aria-hidden="false">
+			<div class="history-scroll" id="historyScroll">
+				<div class="history-status" id="historyStatus"></div>
+				<div class="history-list" id="historyList"></div>
+			</div>
+		</section>
+
+		<!-- 右拖引用的落点提示，位置由脚本按气泡计算 -->
+		<div class="swipe-hint" id="swipeHint" hidden aria-hidden="true">
+			<i class="fas fa-quote-left"></i>
+		</div>
+
+		<!-- 底部输入区 -->
+		<div class="input-container" id="inputContainer">
+			<div class="quote-tray" id="quoteTray" hidden>
+				<div class="quote-tray-head">
+					<span class="quote-tray-title"><i class="fas fa-quote-left"></i> 引用消息</span>
+					<button class="quote-tray-clear" id="quoteClearBtn" type="button">全部取消</button>
+				</div>
+				<div class="quote-tray-list" id="quoteTrayList"></div>
+			</div>
+			<div class="qq-file-bubbles" id="filePreviewArea"></div>
+			<div class="mention-menu" id="mentionMenu" hidden></div>
+			<div class="input-wrapper">
+				<button class="btn-glass btn-voice" id="voiceBtn" title="开启连续语音对话">
+					<i class="fas fa-microphone"></i>
+				</button>
+				<textarea class="message-input" id="messageInput" placeholder="说点什么…（@ 可点名）" rows="1"
+					enterkeyhint="send" autocomplete="off"></textarea>
+				<input type="file" id="fileInput" multiple accept="*/*" hidden>
+				<button class="btn-glass btn-file" id="fileImportBtn" title="导入文件">
+					<i class="fas fa-paperclip"></i>
+				</button>
+				<button class="btn-glass btn-send" id="sendButton" title="消息发送" hidden>
+					<i class="fas fa-paper-plane"></i>
+				</button>
+			</div>
+		</div>
+	</div>
+
+	<!-- 通用悬浮消息组件 -->
+	<div class="toast-container" id="toastContainer"></div>
+	<!-- 错误提示条 -->
+	<div class="error-toast" id="errorToast"></div>
+
+	<!-- HTML 内嵌查看器：音乐 MV 与聊天里的 HTML 文件都在本页浮层内渲染（等价 WebView） -->
+	<div class="html-viewer" id="lunarHtmlViewer" aria-hidden="true">
+		<div class="html-viewer-mask" data-viewer-close></div>
+		<div class="html-viewer-panel" role="dialog" aria-modal="true" aria-labelledby="lunarHtmlViewerTitle">
+			<header class="html-viewer-head">
+				<span class="html-viewer-title" id="lunarHtmlViewerTitle">HTML 预览</span>
+				<button class="html-viewer-close" id="lunarHtmlViewerClose" type="button" data-viewer-close title="关闭">
+					<i class="fas fa-xmark"></i>
+				</button>
+			</header>
+			<iframe class="html-viewer-frame" id="lunarHtmlViewerFrame" title="HTML 内容"
+				sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+				referrerpolicy="no-referrer"></iframe>
+		</div>
+	</div>
+</body>
+
+</html>

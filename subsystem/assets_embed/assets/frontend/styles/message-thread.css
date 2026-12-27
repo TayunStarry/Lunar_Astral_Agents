@@ -1,9 +1,9 @@
 /* ============================================================
- *  星月智能 · 消息线程基础样式（桌面端 / 安卓端共用）
+ *  星月智能 · 消息线程基础样式（主控端 / 访客端 / 安卓端共用）
  *  QQNT：头像 + 名称行 + 单层气泡；外部用户与群成员用头像/来源标签区分
  *
  *  本文件只描述消息行、气泡、引用与 Markdown 正文的通用形态；
- *  悬浮操作条（桌面鼠标交互）与各端尺寸差异由各自页面覆盖。
+ *  各端尺寸与触控差异由各自页面覆盖。
  * ============================================================ */
 
 /* ===== 消息行 ===== */
@@ -13,6 +13,8 @@
 	align-items: flex-start;
 	gap: 10px;
 	padding: 6px 0;
+	/* 纵向滚动交给浏览器，横向留给右拖引用 */
+	touch-action: pan-y;
 	animation: messageIn 0.16s var(--qq-ease);
 }
 
@@ -195,54 +197,86 @@
 	max-width: 100%;
 }
 
-/* ===== 悬浮操作条 ===== */
-.message-actions-panel {
-	position: absolute;
-	top: -28px;
-	right: 0;
-	display: flex;
-	gap: 2px;
-	padding: 2px;
-	border: 1px solid var(--qq-line);
-	border-radius: var(--qq-r-sm);
-	background: var(--qq-bg-elevated);
-	box-shadow: var(--qq-shadow-1);
-	opacity: 0;
-	pointer-events: none;
-	transition: opacity 0.12s var(--qq-ease);
-	z-index: 6;
-}
-
-.user-message .message-actions-panel {
-	right: auto;
-	left: 0;
-}
-
-.message:hover .message-actions-panel,
-.message:focus-within .message-actions-panel {
-	opacity: 1;
-	pointer-events: auto;
-}
-
-.chat-action-button {
-	display: inline-flex;
-	align-items: center;
+/* ===== 生活事件场景气泡：居中虚线边框，与常规消息明显区分 ===== */
+.message.event-message {
 	justify-content: center;
-	width: 26px;
-	height: 26px;
-	padding: 0;
-	border: none;
-	border-radius: var(--qq-r-xs);
-	background: transparent;
-	color: var(--qq-text-3);
-	font-size: 12px;
-	cursor: pointer;
-	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease);
+	padding: 10px 0;
 }
 
-.chat-action-button:hover {
-	background: var(--qq-bg-hover);
-	color: var(--qq-accent);
+.event-bubble-wrap {
+	display: flex;
+	justify-content: center;
+	width: 100%;
+}
+
+.event-bubble {
+	width: min(72%, 680px);
+	padding: 12px 18px;
+	border: 1.5px dashed var(--qq-line-strong);
+	border-radius: var(--qq-r-lg, 14px);
+	background: var(--qq-bg-field);
+	color: var(--qq-text-2);
+	font-size: 12.5px;
+	line-height: 1.75;
+	box-shadow: none;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+.event-bubble-caption {
+	margin-bottom: 6px;
+	font-size: 11px;
+	letter-spacing: 0.08em;
+	color: var(--qq-text-3);
+	text-align: center;
+	user-select: none;
+}
+
+.event-bubble-content {
+	white-space: pre-wrap;
+	text-align: left;
+}
+
+@media (max-width: 720px) {
+	.event-bubble {
+		width: 88%;
+		padding: 10px 14px;
+		font-size: 12px;
+	}
+}
+
+/* ===== 右拖引用 ===== */
+.swipe-hint {
+	position: fixed;
+	z-index: 40;
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	background: var(--qq-bg-panel);
+	box-shadow: var(--qq-shadow-2);
+	color: var(--qq-text-3);
+	font-size: 11px;
+	transform: translate3d(0, -50%, 0);
+	transition: color 0.12s var(--qq-ease), background 0.12s var(--qq-ease);
+	pointer-events: none;
+}
+
+.swipe-hint[hidden] {
+	display: none;
+}
+
+.swipe-hint.is-ready {
+	background: var(--qq-accent);
+	color: #fff;
+}
+
+/* 拖动中的消息行不参与选中 */
+.message.is-swiping,
+.message.is-swiping * {
+	-webkit-user-select: none;
+	user-select: none;
 }
 
 /* ===== 引用块 ===== */

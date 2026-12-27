@@ -1,11 +1,11 @@
 /**
  * 星月智能 · 安卓端 — 历史记录与增量
  *
- * 数据接口与移动端一致：/chat/history?since=&limit= 拿增量，
+ * 数据接口与访客端一致：/chat/history?since=&limit= 拿增量，
  * ?before=&limit= 拿更早的一页。页面内只保留内存记录，不落盘。
  *
- * 与移动端的差别：
- *   - 渲染交给 MessageThread（日期分隔、同发言人合并、长按操作）；
+ * 与访客端的差别：
+ *   - 渲染交给 MessageThread（日期分隔、同发言人合并、右拖引用 / 双击复制）；
  *   - 向上翻页真正请求服务端，并用「首条可见消息」锚定滚动位置，
  *     避免整表重建后阅读位置跳动；
  *   - 为服务端未带 id 的历史记录补一个稳定 id，供搜索定位与引用跳转使用；
@@ -273,8 +273,11 @@ export class History {
 		if (fresh.length) {
 			if (stick) requestAnimationFrame(() => this.scrollToBottom(true));
 			else {
-				this.awayCount += fresh.length;
-				this.onAwayCount?.(this.awayCount);
+				const unread = fresh.filter(record => record.role === 'assistant' || record.role === 'user').length;
+				if (unread > 0) {
+					this.awayCount += unread;
+					this.onAwayCount?.(this.awayCount);
+				}
 			}
 		}
 		this.updateFooter();
@@ -562,6 +565,7 @@ export class History {
 		const parts = [];
 		const content = String(record.content || '')
 			.replace(/^\s*(?:\[群聊[:：][^\]]*\])?\s*\[用户[:：][^\]]*\]\s*[:：]\s*/, '')
+			.replace(/^\s*(?:\[月华\]|月华|\[琉璃\]|琉璃)\s*[:：]\s*/, '')
 			.replace(/<think>[\s\S]*?<\/think>/gi, '');
 		if (content) parts.push(content);
 		(record.attachments || []).forEach(attachment => {
@@ -569,7 +573,6 @@ export class History {
 			if (attachment?.label) parts.push(String(attachment.label));
 		});
 		if (record.musicTitle) parts.push(String(record.musicTitle));
-		if (record.biliTitle) parts.push(String(record.biliTitle));
 		return parts.join(' ').trim();
 	}
 
