@@ -4,8 +4,8 @@
 //   - Go 原生月华人格层（lunar 包，经 prompts.Read 读取）；
 //   - Go 侧内置智能体（agents/Vision 视觉理解、agents/DocumentReader 文献解析、
 //     executors/ArchiveReader 归档解析、agents/SearchPlanner 搜索者-规划、
-//     agents/SearchSummarizer 搜索者-摘要、agents/viewer 哔哩观影、agents/desktop 桌面操纵、
-//     agents/DialogueBridging 通讯桥接、agents/MutualForum 互助论坛、
+//     agents/SearchSummarizer 搜索者-摘要、agents/desktop 桌面操纵、
+//     agents/DialogueBridging 通讯桥接、
 //     agents/file/ManipulateFiles 文件操纵、agents/file/ManipulateArchive 归档操纵、
 //     agents/file/CodeExecution 代码执行、agents/file/ContentRollback 内容回滚、
 //     agents/file/FileOperations 文件操作）。
@@ -40,7 +40,7 @@ const (
 // 前缀的写法——TypeScript 侧的调用形态正是 `fileView('prompts/lunarRole.md')`。
 //
 // 含 {base-persona} 时自动注入 lunarRole.md 的基础人设段落，
-// 让生活 / 创作 / 演绎等链共用同一份人格描述，避免出现第二套人设；
+// 让生活 / 创作等链共用同一份人格描述，避免出现第二套人设；
 // 含 {persona-shared} 时注入两个人格共用的行为约定。
 func Read(name string) ([]byte, error) {
 	if name == "" {
@@ -100,7 +100,7 @@ func ReadOr(name, fallback string) string {
 
 // BasePersona 返回人格对话提示词中的基础人设（「我是谁」段落）。
 //
-// 只提取跨场景通用的名字、性格、家人与厌恶，供生活 / 创作 / 演绎提示词
+// 只提取跨场景通用的名字、性格、家人与厌恶，供生活 / 创作提示词
 // 通过 {base-persona} 引用；资源句柄说明由 sharedResources.md 单独提供。
 func BasePersona() string {
 	data, err := readEmbedded("lunarRole.md")

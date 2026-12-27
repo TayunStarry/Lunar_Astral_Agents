@@ -5,9 +5,10 @@ import (
 	"testing"
 )
 
-// 六个前端的入口页与关键资源必须都能在内嵌树中解析出来。
+// 五个前端的入口页与关键资源必须都能在内嵌树中解析出来。
 //
-// 六个前端现在各自独占 clients/ 下的子树（crystal/、lunar/、mobile/、library/、memory/、database/），
+// 五个前端各自独占 clients/ 下的子树（crystal/、host/、guest/、memory/、database/），
+// 资源库与艺术创作已由独立应用 Lunar_ArtStudio 替代，不再挂载于主控端；
 // 入口页取不到就等于整个前端白屏——资源统一由 assets_embed 嵌入，
 // 只有真去 Open 一次才会暴露资源缺失或目录结构变化。
 func TestFrontendEntrypointsAreEmbedded(t *testing.T) {
@@ -16,15 +17,13 @@ func TestFrontendEntrypointsAreEmbedded(t *testing.T) {
 		fs   http.FileSystem
 		path string
 	}{
-		{"月华消息终端入口", LunarFS(), "/index.html"},
-		{"月华消息终端脚本", LunarFS(), "/js/main.js"},
-		{"月华消息终端样式", LunarFS(), "/css/layout.css"},
-		{"月华移动端入口", MobileFS(), "/index.html"},
-		{"月华移动端脚本", MobileFS(), "/scripts/app.js"},
+		{"月华主控端入口", HostFS(), "/index.html"},
+		{"月华主控端脚本", HostFS(), "/js/main.js"},
+		{"月华主控端样式", HostFS(), "/css/layout.css"},
+		{"月华访客端入口", GuestFS(), "/index.html"},
+		{"月华访客端脚本", GuestFS(), "/scripts/app.js"},
 		{"琉璃桌面入口", CrystalFS(), "/index.html"},
 		{"琉璃桌面脚本", CrystalFS(), "/script.js"},
-		{"资源库入口", LibraryFS(), "/index.html"},
-		{"资源库脚本", LibraryFS(), "/js/app.js"},
 		{"记忆库入口", MemoryFS(), "/index.html"},
 		{"记忆库脚本", MemoryFS(), "/js/app.js"},
 		{"记忆库样式", MemoryFS(), "/styles/base.css"},
@@ -61,20 +60,24 @@ func TestFrontendEntrypointsAreEmbedded(t *testing.T) {
 // assets/ 目录下、靠文件名前缀区分，任何一个前缀写错都会静默取到另一套前端
 // 的资源（页面能打开、样式与脚本却是别人的），比 404 难排查得多。
 func TestFrontendTreesAreDisjoint(t *testing.T) {
-	if f, err := LunarFS().Open("/script.js"); err == nil {
+	if f, err := HostFS().Open("/script.js"); err == nil {
 		f.Close()
-		t.Fatal("月华消息终端不应包含琉璃桌面的 script.js")
+		t.Fatal("月华主控端不应包含琉璃桌面的 script.js")
 	}
-	if f, err := LunarFS().Open("/mobile/index.html"); err == nil {
+	if f, err := HostFS().Open("/guest/index.html"); err == nil {
 		f.Close()
-		t.Fatal("月华消息终端不应包含移动端子目录")
+		t.Fatal("月华主控端不应包含访客端子目录")
 	}
-	if f, err := CrystalFS().Open("/mobile/index.html"); err == nil {
+	if f, err := CrystalFS().Open("/guest/index.html"); err == nil {
 		f.Close()
-		t.Fatal("琉璃桌面不应包含月华移动端的 mobile/ 子树")
+		t.Fatal("琉璃桌面不应包含月华访客端的 guest/ 子树")
 	}
 	if f, err := CrystalFS().Open("/js/main.js"); err == nil {
 		f.Close()
-		t.Fatal("琉璃桌面不应包含月华消息终端的 js/ 子树")
+		t.Fatal("琉璃桌面不应包含月华主控端的 js/ 子树")
+	}
+	if f, err := HostFS().Open("/version_manager/index.html"); err == nil {
+		f.Close()
+		t.Fatal("月华主控端不应包含版本管理器前端")
 	}
 }

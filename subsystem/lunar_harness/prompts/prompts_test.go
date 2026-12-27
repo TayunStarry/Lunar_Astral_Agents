@@ -11,8 +11,6 @@ import (
 func TestBasePersonaInjectedIntoChains(t *testing.T) {
 	consumers := []string{
 		"lifeRole.md",
-		"storyboardPlanner.md",
-		"diaryWrite.md",
 	}
 	for _, name := range consumers {
 		data, err := Read(name)
@@ -128,54 +126,7 @@ func TestSharedResourcesInjected(t *testing.T) {
 	}
 }
 
-// TestViewerPromptsStructure 观影链提示词统一用 # 标题与 ## 分节，并保留工具与占位符约定。
-//
-// 只钉结构与关键标记，不钉具体措辞。
-func TestViewerPromptsStructure(t *testing.T) {
-	all := []string{
-		"viewerRemark.md",
-		"viewerCriticInbox.md",
-		"viewerCriticMemory.md",
-		"viewerShareDynamic.md",
-		"viewerShareComment.md",
-		"viewerScreeningImpress.md",
-		"viewerScreeningQuick.md",
-		"viewerScreeningDirect.md",
-		"viewerScreeningKeywords.md",
-		"viewerCensorReview.md",
-	}
-	for _, name := range all {
-		text := mustReadPrompt(t, name)
-		if !strings.HasPrefix(text, "# ") || !strings.Contains(text, "## ") {
-			t.Fatalf("%s 应使用 # 标题与 ## 分节", name)
-		}
-	}
-
-	tools := map[string]string{
-		"viewerRemark.md":           "submit_remark",
-		"viewerScreeningImpress.md": "submit_impression",
-		"viewerCensorReview.md":     "submit_review",
-	}
-	for name, tool := range tools {
-		if !strings.Contains(mustReadPrompt(t, name), tool) {
-			t.Fatalf("%s 缺少工具约定 %s", name, tool)
-		}
-	}
-
-	inbox := mustReadPrompt(t, "viewerCriticInbox.md")
-	if strings.Count(inbox, "{scene}") != 1 {
-		t.Fatalf("viewerCriticInbox.md 必须恰好包含一个 {scene}，实际 %d", strings.Count(inbox, "{scene}"))
-	}
-
-	keywords := mustReadPrompt(t, "viewerScreeningKeywords.md")
-	for _, placeholder := range []string{"{defaultsLine}{moodLine}", "{memory}"} {
-		if !strings.Contains(keywords, placeholder) {
-			t.Fatalf("viewerScreeningKeywords.md 缺少占位符 %s", placeholder)
-		}
-	}
-}
-
-// TestMusicianPromptStructure 音乐创作提示词必须区分 mv / song / instrumental 三种形态。
+// TestMusicianPromptStructure 音乐创作提示词只区分 mv / song 两种形态。
 func TestMusicianPromptStructure(t *testing.T) {
 	text := mustReadPrompt(t, "musicianRole.md")
 	if !strings.HasPrefix(text, "# ") || !strings.Contains(text, "## ") {
@@ -186,10 +137,13 @@ func TestMusicianPromptStructure(t *testing.T) {
 			t.Fatalf("musicianRole.md 缺少字段 %s", field)
 		}
 	}
-	for _, mode := range []string{"`mv`", "`song`", "`instrumental`"} {
+	for _, mode := range []string{"`mv`", "`song`"} {
 		if !strings.Contains(text, mode) {
 			t.Fatalf("musicianRole.md 缺少形态 %s", mode)
 		}
+	}
+	if strings.Contains(text, "`instrumental`") || strings.Contains(text, "纯音乐") {
+		t.Fatal("musicianRole.md 不应再包含纯音乐形态")
 	}
 	if !strings.Contains(text, "必须传空数组") {
 		t.Fatal("musicianRole.md 应说明非 MV 形态不产出分镜")
