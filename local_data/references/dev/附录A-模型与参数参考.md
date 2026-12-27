@@ -15,9 +15,9 @@
 
 三个要点：
 
-1. **用途是能力位，不是模型名**：`primary_reasoning` 收 `llm` / `vlm`，`image_generation` 只收 `image`，`priori_routing` 只收 `tool`。
-2. **用途可以覆盖运行策略**：`idle_unload_seconds`、`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k` 写在 `mapping` 条目里，只影响该用途。
-3. **没绑定的模型不是死配置**：`gemma-4`、`qwen-3.6`、`ternary-bonsai-2.5` 未被任何用途引用，按物理 id 直接装载，用于换档试跑。
+1. **用途是能力位，不是模型名**：`default_reasoning` 收 `llm` / `vlm`，`default_render` 只收 `image`，`default_tool` 只收 `tool`，`default_perform` 只收 `music`，`default_aligner` 只收 `align`，`default_voice` 只收 `tts`。
+2. **用途可以覆盖运行策略**：`idle_unload_seconds` 写在 `mapping` 条目里，只影响该用途。
+3. **没绑定的模型不是死配置**：`gemma-4-12b`、`gemma-4-26b-a4b`、`qwen-3.5-9b`、`qwen-3.6`、`z-image-turbo`、`z-image-abliterated`、`ternary-bonsai-2.5` 未被任何用途引用，按物理 id 直接装载，用于换档试跑。
 
 ---
 
@@ -25,17 +25,22 @@
 
 | id | kind | 权重与附属 | 关键参数 | 绑定用途 |
 |---|---|---|---|---|
-| `qwen-4` | vlm | Qwen4-35B-A3B UD-Q4_K_M（两片）+ PLE 分片 + mmproj BF16 + STRP 专家热度表 | `ctx 32768`、`threads 8`、`spec_window 12` | `primary_reasoning` |
-| `gemma-4` | vlm | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP 草稿 | `ctx 20480`、`ngl 99`、`flash_attn`、KV `q8_0`、`spec_draft_max 2` | —（备选） |
-| `qwen-3.6` | vlm | Qwen3.6-35B-A3B Genesis-APEX MTP + mmproj F16 | `ctx 32768`、`ngl 16`、`flash_attn`、`spec_sampled` | —（备选） |
+| `qwen-4` | vlm | Qwen4-35B-A3B UD-Q4_K_M（两片）+ PLE 分片 + mmproj BF16 + STRP 专家热度表 | `ctx 32768`、`threads 8`、`spec_window 12` | `default_reasoning` |
+| `gemma-4-12b` | vlm | Gemma-4-12B-it-qat Q4_K_XL + mmproj BF16 + MTP 草稿 | `ctx 20480`、`ngl 99`、`flash_attn`、KV `q8_0`、`spec_draft_max 2` | —（备选） |
+| `gemma-4-26b-a4b` | vlm | Gemma-4-26B-A4B-it UD-Q4_K_M + mmproj BF16 + MTP 草稿 Q8_0 | `ctx 20480`、`ngl 99`、`flash_attn`、KV `q8_0`、`spec_draft_max 2` | —（备选） |
+| `qwen-3.5-9b` | vlm | Qwen3.5-9B UD-Q4_K_XL + mmproj BF16 | `ctx 32768`、`ngl 99`、`threads 8`、`flash_attn`、KV `q8_0` | —（备选） |
+| `qwen-3.6-35b-a3b` | vlm | Qwen3.6-35B-A3B UD-Q4_K_M + mmproj F16 | `ctx 32768`、`ngl 16`、`flash_attn`、`spec_sampled` | —（备选） |
+| `gemma-4-e4b` / `gemma-4-e2b` | vlm | Gemma-4-E4B / E2B it-qat Q4_K_XL + mmproj BF16 + MTP 草稿 | `ctx 20480`、`ngl 99`、`spec_draft_max 2` | —（备选） |
 | `ternary-bonsai-2.5` | vlm | Ternary-Bonsai-2.5-27B PTQ1_0 + mmproj Q8_0 | `ctx 20480`、`ngl 99`、`spec_draft_max 0` | —（备选） |
-| `qwen-image-2.1` | image | Qwen-Image-2.1 Q4_K_M + Qwen3-VL-8B 文本编码 + VAE bf16 + 4x-AnimeSharp | `steps 40`、`cfg_scale 1.0`、`sampler euler`、`vram.max_gib 10` | `image_generation` |
-| `qwen-tts-3` | tts | Qwen3-TTS 0.6B Q8_0，`engine: qwen` | `threads 8`、`language zh` | `voice_cloning` |
-| `qwen-tts-voicedesign-3` | tts | Qwen3-TTS 1.7B VoiceDesign Q4_K | `voice_design: true`、`threads 8` | `voice_design` |
-| `omnivoice-base` | tts | OmniVoice base Q8_0 + tokenizer F32，`engine: omnivoice` | `seed 0`、`ref_text: null`（走 ASR 转写） | `voice_fallback` |
-| `minimax-music-3` | music | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | `steps 30`、`duration 300`、`lm_cfg 1.5`、`dit_cfg 1.7`、`keep_loaded false` | `music_generation` |
-| `qwen-aligner-3-0.6b` | align | Qwen3-ForcedAligner 0.6B Q8_0 | — | `lyrics_aligner` |
-| `priori-routing-tool` | tool | Priori-Routing-1-0.8b-tool（十分区单文件，含 spleeter 分区） | `threads 4`，全程 CPU | `priori_routing` |
+| `qwen-image-2.1` | image | Qwen-Image-2.1 Q4_K_M + Qwen3-VL-8B 文本编码 + VAE bf16 + 4x-AnimeSharp | `steps 40`、`cfg_scale 1.0`、`sampler euler`、`vram.max_gib 10` | `default_render` |
+| `z-image-turbo` | image | Z-Image-Turbo Q4_K + Qwen3-4B-Instruct 文本编码 + VAE + 4x-AnimeSharp | `steps 8`、`cfg_scale 1.0`、`sampler euler`、`vram.max_gib 10` | —（备选） |
+| `z-image-abliterated` | image | Z-Image-Turbo UD-Q4_K_M + Z-Image-AbliteratedV1 文本编码 + VAE + 4x-AnimeSharp | `steps 8`、`cfg_scale 1.0`、`sampler euler`、`vram.max_gib 10` | —（备选） |
+| `qwen-tts-3` | tts | Qwen3-TTS 0.6B Q8_0，`engine: qwen` | `threads 8`、`language zh` | `default_voice` |
+| `qwen-tts-voicedesign-3` | tts | Qwen3-TTS 1.7B VoiceDesign Q4_K | `voice_design: true`、`threads 8` | —（按形态匹配） |
+| `omnivoice-base` | tts | OmniVoice base Q8_0 + tokenizer F32，`engine: omnivoice` | `seed 0`、`ref_text: null`（走 ASR 转写） | —（按引擎匹配） |
+| `minimax-music-3` | music | 语言模型 Q5_K_M + depth Q8_0 + cond F32 + DiT Q4_K_M + vocoder F32 | `steps 30`、`duration 300`、`lm_cfg 1.5`、`dit_cfg 1.7`、`keep_loaded false` | `default_perform` |
+| `qwen-aligner-3-0.6b` | align | Qwen3-ForcedAligner 0.6B Q8_0 | — | `default_aligner` |
+| `priori-routing-tool` | tool | Priori-Routing-2-0.8b-tool（十分区单文件，含 spleeter 分区） | `threads 4`，全程 CPU | `default_tool` |
 
 几点容易踩的：
 
@@ -67,7 +72,7 @@
 | `align` | 900 秒 |
 | 其他（`cpu_tool`、`tool`） | 0，不自动卸载 |
 
-KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`），**不在 `models.yaml` 里配**。默认内存 4096 MiB、SSD 8192 MiB；写 `0` 即关闭快照。热点名单名额默认 5 个，每 100 次模型调用重排一次。
+KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`），**不在 `models.yaml` 里配**。默认内存 4096 MiB、SSD 8192 MiB；写 `0` 即关闭快照。跨轮快照只针对人格智能体保留；非人格请求使用 `cache_priority=0` 并携带 `ckpt=0`，不驻留会话缓存、不写 SSD。
 
 ---
 
@@ -104,8 +109,6 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 |---|---|---|
 | `kv_cache.k` / `.v` | 模型默认 | KV 量化，如 `q8_0` / `f16` |
 | `batch.n_batch` / `n_ubatch` | 模型默认 | 批处理规模 |
-| `kv_cache_hot_agents` | — | 静态热点名单（自动名单重排前的兜底） |
-| `kv_cache_hot_agents_top_k` | 5 | 自动名单名额上限 |
 
 > KV 内存预算、SSD 目录与淘汰策略都属于仓库（`cpp/kvstore`），不从这里下发。
 
@@ -180,16 +183,14 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 
 | 用途键 | 允许 kind | 特殊校验 | 允许的覆盖项 |
 |---|---|---|---|
-| `primary_reasoning` | `llm` / `vlm` | — | `idle_unload_seconds`、热点名单两项 |
-| `priori_routing` | `tool` | — | 同上 |
-| `image_generation` | `image` | — | 同上 |
-| `voice_cloning` | `tts` | 不能是音色设计模型 | 同上 |
-| `voice_design` | `tts` | 必须 `voice_design: true` | 同上 |
-| `voice_fallback` | `tts` | 必须 `engine: omnivoice` | 同上 |
-| `music_generation` | `music` | — | 同上 |
-| `lyrics_aligner` | `align` | — | 同上 |
+| `default_reasoning` | `llm` / `vlm` | — | `idle_unload_seconds` |
+| `default_tool` | `tool` | — | 同上 |
+| `default_render` | `image` | — | 同上 |
+| `default_voice` | `tts` | 不能是音色设计模型 | 同上 |
+| `default_perform` | `music` | — | 同上 |
+| `default_aligner` | `align` | — | 同上 |
 
-用途绑定非法（kind 不匹配、缺 `voice_design`、`engine` 写错）会在**加载时直接报错**，不会静默退回。`/broadcaster/synthesize` 未指定引擎时取 `voice_cloning`；`QwenDesign` 取 `voice_design`；`OmniVoice` 取 `voice_fallback`。
+用途绑定非法（kind 不匹配、语音形态写错）会在**加载时直接报错**，不会静默退回。`/broadcaster/synthesize` 未指定引擎时取 `default_voice`；`QwenDesign` 匹配 `voice_design: true` 模型；`OmniVoice` 匹配 `engine: omnivoice` 模型。
 
 ---
 
@@ -197,7 +198,7 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 
 ![配置从模板到运行](../assets/config-pipeline.svg)
 
-`local_data/config` 下的九份配置（`models`、`general`、`layout`、`labels`、`bilibili`、`forum`、`napcat`、`user`、`remote`）共用同一套生成机制，模板是内嵌的 `subsystem/assets_embed/assets/config/*.yaml`：
+`local_data/config` 下的配置（`models`、`general`、`layout`、`napcat`、`user`、`remote` 等）共用同一套生成机制，模板是内嵌的 `subsystem/assets_embed/assets/config/*.yaml`：
 
 - 缺失时写出模板；已存在时只补缺失键（已有值含显式 `null` 保留）；损坏的文件报错且不覆盖；
 - 写盘前统一注入文件头与逐行说明；前端保存与智能体改写走同一路径，反复写盘内容稳定；
@@ -210,21 +211,17 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 | 项 | 默认 | 说明 |
 |---|---|---|
 | `system.allow_lan` | false | 只绑 `127.0.0.1` |
-| `system.auto_https_proxy` | true | 启动自签证书反代，供手机接入 |
-| `system.character_renderer` | `atlas` | 桌宠渲染器：atlas / bedrock / live2d / gif |
-| `system.chat_vram_guard` | true | 聊天显存守卫，不足时先卸载本地模型 |
-| `system.chat_vram_guard_mib` | 1024 | 守卫触发阈值 |
-| `system.developer` | false | 开发者模式 |
+| `system.auto_https_proxy` | false | 显式开启后启动自签证书反代，供手机接入（重启生效） |
+| `system.developer` | false | 开发诊断模式（告警调试快照 / WebView 开发者工具 / 跳过自动弹前端；不控制日志输出） |
 | `system.loop_node_runes` | 1024 | 重复检测节点字数 |
 | `system.loop_segment_runes` | 128 | 每节点字段数 |
 | `system.loop_similarity` | 0.65 | 平均相似度阈值 |
 | `agent.disable_thinking` | false | 关闭人格回合思考 |
-| `agent.vision_max_side` | 1024 | 视觉输入长边 |
 | `document_reader.section_threshold` | 24000 | 超过则强制按段落号读取 |
 | `web_search.max_pages` | 5 | 页面总数（首页恒占 1 条） |
 | `web_search.max_results` | 15 | 结果页解析条数 |
 | `web_search.max_run_seconds` | 420 | 单次检索总时长 |
-| `web_search.text_total_chars` | 60000 | 全部页面正文总字符上限（均分） |
+| `web_search.text_total_chars` | 48000 | 全部页面正文总字符上限（有效范围 6000~48000，均分） |
 | `web_search.scroll_max_steps` / `scroll_settle_ms` | 12 / 280 | 单页滚动步数与等待 |
 | `web_search.cache_enabled` / `cache_ttl_days` | true / 7 | 近期访问标记 |
 
@@ -253,7 +250,7 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 | 序号最小宽度 | 3（不足补零，永不复用） |
 | 单次取回上限 | 256 KiB |
 | 网页 / 搜索结果 TTL | 7 天 |
-| B 站视频印象 TTL | 30 天 |
+| B 站视频切片描述 TTL | 30 天 |
 | GC 周期 | 12 小时 |
 | GC 积分区间 | -20..20（每轮未用 -1 / 使用 +1） |
 | 存储根 | documents / multimedia / unknown |
@@ -264,8 +261,6 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 |---|---|
 | `kvcache.DefaultPolicy().RAMMiB` | 4096 |
 | `kvcache.DefaultPolicy().SSDMiB` | 8192 |
-| `DefaultKVCacheHotAgentsTopK` | 5 |
-| 热点重排间隔 | 每 100 次模型调用 |
 | Tick | 200 ms（5 Hz） |
 | 对话 / 分镜 / 生活优先级 | 300 / 200 / 100 |
 | `HT_ABI_VERSION` | 1 |
@@ -276,7 +271,7 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 
 | 症状 | 调整 |
 |---|---|
-| 启动即 OOM | 降 `ngl`、缩 `ctx`、KV 改 `q8_0`，或把 `primary_reasoning` 换成 `gemma-4` |
+| 启动即 OOM | 降 `ngl`、缩 `ctx`、KV 改 `q8_0`，或把 `default_reasoning` 换成 `gemma-4-12b` |
 | 解码慢、显存频繁换页 | 确认只有一个生成模型驻留；降 `vram.max_gib`；缩短上下文 |
 | 首 token 慢 | 调大 kvstore 策略的 `ram_mib`；减少同时活跃的智能体 |
 | 画图后聊天卡 | 正常换入换出；减少图文交替，或换更小的图像模型 |

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880" role="img" aria-label="智能体阵列">
   <title>智能体阵列</title>
-  <desc>两个人格、工具入口、统一四输入三输出契约与专职智能体分工。</desc>
+  <desc>两个人格、工具入口、统一输入输出契约与专职智能体分工。</desc>
   <defs>
     <marker id="arr-7A8CA0" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7A8CA0"/></marker><marker id="arr-9A6A1F" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A6A1F"/></marker><marker id="arr-2C5C96" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2C5C96"/></marker><marker id="arr-1F6F78" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#1F6F78"/></marker><marker id="arr-624589" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#624589"/></marker><marker id="arr-236B4E" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#236B4E"/></marker><marker id="arr-9A4B36" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#9A4B36"/></marker>
   </defs>
@@ -10,15 +10,15 @@
   </style>
   <rect width="1200" height="880" fill="#FFFFFF"/>
   <text x="36" y="42" font-size="23" font-weight="700" fill="#142132" text-anchor="start">智能体阵列 · Agent Matrix</text>
-  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">人格只面对工具；工具背后是一族专职智能体；每次接力都走同一套四输入三输出契约</text>
+  <text x="36" y="67" font-size="12" font-weight="500" fill="#5F6E82" text-anchor="start">人格只面对工具；工具背后是一族专职智能体；非分支工具不带 type，统一输入输出契约</text>
   <rect x="1051.6" y="24" width="112.4" height="28" rx="14.0" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.1"/>
   <text x="1107.8" y="41.78" font-size="10.5" font-weight="600" fill="#9A6A1F" text-anchor="middle">11 + 7 tools</text>
   <rect x="36" y="96" width="440" height="122" rx="10" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
   <text x="54" y="122" font-size="14" font-weight="700" fill="#9A6A1F" text-anchor="start">月华 · lunar</text>
-  <text x="54" y="142" font-size="10" font-weight="500" fill="#5F6E82" text-anchor="start">对话者 ｜ 聊天 / 创作 / 观影 / 论坛 / 主动</text>
+  <text x="54" y="142" font-size="10" font-weight="500" fill="#5F6E82" text-anchor="start">对话者 ｜ 聊天 / 创作 / 观影 / 主动</text>
   <text x="54" y="164" font-size="9.8" font-weight="600" fill="#142132" text-anchor="start">11 个工具 · 快照档位 2（固定保留）</text>
-  <text x="54" y="184" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">fetch_resources · paint · sing · screenshot · perform</text>
-  <text x="54" y="200" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">forum · web · wish · diary · watch · qq_send（条件）</text>
+  <text x="54" y="184" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">fetch_resources · paint · sing · screenshot · watch</text>
+  <text x="54" y="200" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start" class="mono">web · wish · diary · watch · qq_send（条件）</text>
   <rect x="492" y="96" width="440" height="122" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
   <text x="510" y="122" font-size="14" font-weight="700" fill="#624589" text-anchor="start">琉璃 · crystal</text>
   <text x="510" y="142" font-size="10" font-weight="500" fill="#5F6E82" text-anchor="start">对话者 ｜ 文件 / 配置 / 故事 / 桌面 / 扩展应用</text>
@@ -42,9 +42,7 @@
   <rect x="196" y="318" width="92" height="22" rx="5" fill="#FCF6E8" stroke="#E3C78F" stroke-width="0.9"/>
   <text x="242.0" y="333" font-size="8.9" font-weight="600" fill="#9A6A1F" text-anchor="middle" class="mono">screenshot</text>
   <rect x="294" y="318" width="78" height="22" rx="5" fill="#FCF6E8" stroke="#E3C78F" stroke-width="0.9"/>
-  <text x="333.0" y="333" font-size="8.9" font-weight="600" fill="#9A6A1F" text-anchor="middle" class="mono">perform</text>
-  <rect x="378" y="318" width="68" height="22" rx="5" fill="#FCF6E8" stroke="#E3C78F" stroke-width="0.9"/>
-  <text x="412.0" y="333" font-size="8.9" font-weight="600" fill="#9A6A1F" text-anchor="middle" class="mono">forum</text>
+  <text x="333.0" y="333" font-size="8.9" font-weight="600" fill="#9A6A1F" text-anchor="middle" class="mono">watch</text>
   <rect x="452" y="318" width="56" height="22" rx="5" fill="#FCF6E8" stroke="#E3C78F" stroke-width="0.9"/>
   <text x="480.0" y="333" font-size="8.9" font-weight="600" fill="#9A6A1F" text-anchor="middle" class="mono">web</text>
   <rect x="54" y="346" width="60" height="22" rx="5" fill="#FCF6E8" stroke="#E3C78F" stroke-width="0.9"/>
@@ -80,14 +78,14 @@
   <text x="430" y="432" font-size="12.2" font-weight="700" fill="#1F6F78" text-anchor="start">创作</text>
   <text x="430" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Painter 图像 · Musician 音乐</text>
   <text x="430" y="474" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">MusicArchitect / Lyricist / Cast / Shot</text>
-  <text x="430" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Storyboard：Planner + Research 演绎分镜</text>
+  <text x="430" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Musician：MV 分镜绘制</text>
   <text x="430" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">StoryWriter 故事创作（新建 / 续写）</text>
   <rect x="796" y="406" width="368" height="126" rx="10" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.2"/>
   <text x="810" y="432" font-size="12.2" font-weight="700" fill="#9A4B36" text-anchor="start">检索与外部世界</text>
   <text x="810" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner：宿主独立判定天气 / 搜索，不调模型</text>
   <text x="810" y="474" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer：检索结果交 abstract 有损摘要</text>
-  <text x="810" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Watch / ViewerScreening 观影筛选</text>
-  <text x="810" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">MutualForum 互助论坛 · DialogueBridging 通讯桥</text>
+  <text x="810" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Watch 观影（搜索随机一分钟）</text>
+  <text x="810" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">DialogueBridging 通讯桥</text>
   <rect x="36" y="542" width="368" height="126" rx="10" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.2"/>
   <text x="50" y="568" font-size="12.2" font-weight="700" fill="#624589" text-anchor="start">记忆与生活</text>
   <text x="50" y="592" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">MemoryTagger 记忆标签 · MemoryOrganizer 整理</text>
@@ -135,5 +133,5 @@
   <text x="794" y="767.0" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 只有职责真正独立才拆新智能体</text>
   <text x="794" y="783.5" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 新增工具：toolreg.Register + 执行器注册</text>
   <text x="794" y="800.0" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">• 链决定何时调谁，智能体决定怎么完成</text>
-  <text x="36" y="856" font-size="8.9" font-weight="500" fill="#8A97A8" text-anchor="start">接力模式：同步接力（绘画/检索/解析）· 异步受理（音乐/演绎）· 静默接力（逐镜/MV 分镜）· 条件接力（QQ 桥）· 否决接力（参数非法）。</text>
+  <text x="36" y="856" font-size="8.9" font-weight="500" fill="#8A97A8" text-anchor="start">接力模式：同步接力（绘画/检索/解析）· 异步受理（音乐/观看）· 静默接力（逐镜/MV 分镜）· 条件接力（QQ 桥）· 否决接力（参数非法）。</text>
 </svg>

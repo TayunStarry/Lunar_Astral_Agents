@@ -54,7 +54,7 @@
   <text x="82" y="334" font-size="13" font-weight="700" fill="#142132" text-anchor="start">推理与工具接力</text>
   <text x="52" y="364" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">protocol/agentbase 统一发模型请求</text>
   <text x="52" y="385" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">cache_key = AgentID，按需挂工具循环</text>
-  <text x="52" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">四输入：type / instruction / handle / details</text>
+  <text x="52" y="406" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">统一输入：instruction / handle / details（聚合工具另有 type）</text>
   <text x="52" y="427" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">输出：result / handle / error</text>
   <text x="52" y="448" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">子智能体中间过程不进入人格上下文</text>
   <line x1="302" y1="388" x2="322" y2="388" stroke="#7A8CA0" stroke-width="1.5" marker-end="url(#arr-7A8CA0)"/>

@@ -72,7 +72,7 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 | 生命周期 | `ht_abi_version`、`ht_init`、`ht_shutdown`、`ht_set_log_callback` |
 | 后端探测 | `ht_backend_info` |
 | 模型 | `ht_load_model`、`ht_unload_model`、`ht_cancel`、`ht_status` |
-| 热点名单 | `ht_set_kv_hot_agents` |
+| KV 快照观测 | `ht_kv_stats`、`ht_kv_inventory`、`ht_kv_policy_get/set`（`ht_set_kv_hot_agents` 为底层兼容能力，宿主不再调用） |
 | 文本推理 | `ht_chat`（流式回调）、`ht_tokenize`、`ht_token_completion` |
 | 向量 | `ht_embedding` |
 | 语音 | `ht_transcribe`、`ht_speech_synthesize`、`ht_speech_languages`、`ht_speech_version` |
@@ -90,27 +90,25 @@ Selenode 的做法是**把所有模态收进一个原生库**：
 `local_data/config/models.yaml` 是唯一模型清单，分两段：
 
 - `models`：物理模型，每条至少声明 `id`（模型自己的名字，如 `gemma-4-12b`）、`kind`、权重路径与装载参数。槽位由 `kind` 推导，执行后端由槽位推导：CPU 槽固定 CPU，其余由引擎按 `ht_init` 的探测结果决定（有 CUDA 用 CUDA，否则回落 CPU）。
-- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`primary_reasoning`、`priori_routing`、`image_generation`、`voice_cloning`、`voice_design`、`voice_fallback`、`music_generation`、`lyrics_aligner`）。
+- `mapping`：用途 → 模型，决定"什么场景用哪个模型"。用途是系统的能力位（`default_reasoning`、`default_tool`、`default_render`、`default_voice`、`default_perform`、`default_aligner`）。
 
-换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（`kv_cache_hot_agents`、`kv_cache_hot_agents_top_k`、`idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
+换模型只改 `mapping` 的一行，不需要动其它条目，也没有条目级参数覆写。用途级运行策略（如 `idle_unload_seconds`）可写在 `mapping` 条目里，写成标量则只指定模型、策略沿用模型自身配置：
 
 ```yaml
 mapping:
-  priori_routing: priori-routing-tool
-  primary_reasoning:
-    model: gemma-4-12b
-    kv_cache_hot_agents: [dialogue_bridging, memory_tagger]
+  default_tool: priori-routing-tool
+  default_reasoning:
+    model: qwen-4
+    idle_unload_seconds: 900
 ```
 
-语音占三个独立用途键 `voice_cloning` / `voice_design` / `voice_fallback`，各绑定一个物理模型：
+语音只占 `default_voice` 一个用途键（默认克隆引擎）：
 
 ```yaml
-  voice_cloning: qwen-tts-3-0.6b
-  voice_design: qwen-tts-3-1.7b-voicedesign
-  voice_fallback: omnivoice-base
+  default_voice: qwen-tts-3
 ```
 
-`voice_design` 必须指向 `voice_design: true` 的模型，`voice_fallback` 必须指向 `engine: omnivoice` 的模型，写错在加载期报错；`/broadcaster/synthesize` 未指定引擎时取 `voice_cloning`，传入 `QwenDesign` / `OmniVoice` 时分别取 `voice_design` / `voice_fallback`。
+音色设计（`voice_design: true`）与备用引擎（`engine: omnivoice`）按模型形态在 `tts` 条目中匹配，写错形态在加载期报错；`/broadcaster/synthesize` 未指定引擎时取 `default_voice`，传入 `QwenDesign` / `OmniVoice` 时分别匹配对应形态模型。
 
 
 ### 能力类型（kind）
@@ -130,8 +128,8 @@ mapping:
 ### 校验规则
 
 - 物理模型 `id` 只用小写字母、数字、点与连字符（与 `mapping` 的写法一致），重复或不合规在加载期报错。
-- `mapping` 指向的模型必须存在，用途与模型类型必须匹配（如 `image_generation` 只能绑 `kind: image`）。
-- 语音用途必须绑 `kind: tts` 且形态匹配：`voice_design` 要求 `voice_design: true`，`voice_fallback` 要求 `engine: omnivoice`，`voice_cloning` 不能是音色设计模型。
+- `mapping` 指向的模型必须存在，用途与模型类型必须匹配（如 `default_render` 只能绑 `kind: image`）。
+- 语音用途必须绑 `kind: tts` 且形态匹配：`default_voice` 不能是音色设计模型；音色设计与备用引擎按 `voice_design: true` 与 `engine: omnivoice` 形态匹配。
 - 已被用途引用的物理模型不会再以物理 id 单独出现在可装载名单里，同一份权重不会装两遍；没有被任何用途引用的模型作为备用档保留，可按物理 id 直接装载。
 
 ### 配置文件与默认模板
@@ -219,9 +217,9 @@ mapping:
 
 状态查询走 `Peek`，不会把闲置模型重新拉回显存——否则状态轮询会让空闲卸载形同虚设。
 
-### 热点名单
+### 跨轮 KV 保留范围
 
-`ht_set_kv_hot_agents` 接收一个 JSON 数组，声明哪些子智能体的 KV 快照允许跨调用保留。名单与每个句柄参数里的 `kv_cache_hot_agents` 取并集，运行时推送立即生效。详见 [04-KV缓存快照.md](04-KV缓存快照.md)。
+宿主只让人格智能体（`lunar` / `crystal`，`cache_priority=2`）保留跨轮 KV 快照。非人格智能体与一次性请求使用 `cache_priority=0`，qwen4exp 通道在生成参数里追加 `ckpt=0`，不切尾部检查点、不驻留会话缓存、不写 SSD 仓库。宿主不再维护热点名单，也不再读取 `kv_cache_hot_agents` / `kv_cache_hot_agents_top_k`。详见 [04-KV缓存快照.md](04-KV缓存快照.md)。
 
 ---
 
@@ -286,7 +284,7 @@ caption（英文描述）+ lyrics（带结构标签）
   → vocoder 出 44.1kHz WAV
 ```
 
-`song` 与 `instrumental` 的差别在歌词是否为空；MV 则在此之上加分镜绘制与页面拼装。人声分离与强制对齐用于"已知歌词、要逐行时间轴"的场景：先分离人声，再对齐，得到真实起唱点，而不是按字数估算。
+`song`（演唱）与 `mv`（音乐 MV）都带歌词与人声；MV 在演唱基础上增加分镜绘制与页面拼装。人声分离与强制对齐用于"已知歌词、要逐行时间轴"的场景：先分离人声，再对齐，得到真实起唱点，而不是按字数估算。
 
 ### 7. 媒体
 
@@ -327,7 +325,6 @@ Spleeter 2stems 是纯卷积 U-Net，两个 stem 装在同一份 F16 GGUF 里，
 | `threads` | CPU 线程 | 缺省动态（逻辑线程数一半，上限总核心数−1，最低 1 核）；显式配置优先，不要超过物理核数 |
 | `keep_loaded` | 音乐两组常驻 | 16GB 以上再开，否则严格轮换 |
 | `idle_unload_seconds` | 空闲卸载 | 越短越省显存，越频繁重载 |
-| `kv_cache_hot_agents` | 跨调用保留快照的子智能体名单 | 主推理 6 个子智能体 |
 
 ---
 
@@ -343,7 +340,7 @@ ht_init(cfg) 末尾 → store().initialize() 打开 SSD 层、按 manifest 重�
 首次请求 → Acquire → ht_load_model → 推理 → release
 空闲超时 → ht_unload_model → 只释放显存；kvstore 里的条目原地不动
 再次请求 → 同模型重载 → 按同一组键直接命中 → 校验前缀与媒体指纹 → 恢复
-ht_shutdown → 清空仓库与热点名单 → 下次冷启动（manifest 仍在盘上，重启后可命中）
+ht_shutdown → 清空仓库内存索引 → 下次冷启动（manifest 仍在盘上，重启后可命中）
 ```
 
 `ht_shutdown` 必须清空进程内仓库，否则下一次 `Init` 会带着上一轮的 KV 进新实例，状态不干净；盘上的 manifest 不受影响，靠 `initialize()` 重新装载。
@@ -378,7 +375,7 @@ ht_shutdown → 清空仓库与热点名单 → 下次冷启动（manifest 仍�
 | `POST /broadcaster/synthesize` | 语音合成统一入口 |
 | `GET /broadcaster/capabilities|status` | 能力矩阵与槽位观测 |
 
-`/agent/chat/completions` 的模型名固定 `primary_reasoning`，嵌入固定 `priori_routing`。外部调用方不需要理解槽位，引擎自己排队与换入换出。
+`/agent/chat/completions` 的模型名固定 `default_reasoning`，嵌入固定 `default_tool`。外部调用方不需要理解槽位，引擎自己排队与换入换出。
 
 ### OpenAI v1 兼容面
 
@@ -493,9 +490,9 @@ JSON 字符串（为空时补 `{}`），随后才是 `finish_reason: "tool_calls
 内容项类型同样 400（消息指出第几条消息第几项），不认识的文字类型请改用 `text`。浏览器与
 QQ 渠道保持宽松策略：丢弃并在消息里留占位文本。
 
-纯服务模式（`-ai-server`）与主程序共用同一条入站链路，并额外挂 `/file/read/`：信封落盘后
-模型拿到的是本机视觉引用 `http://host:port/file/read/<仓库路径>`，这条地址在纯服务模式下
-必须真实可读，否则引擎取不到原图。
+纯服务器模式与完整主程序共用同一条入站链路，并挂载 `/file/read/`：信封落盘后
+模型拿到的是本机视觉引用 `http://host:port/file/read/<仓库路径>`，这条地址必须真实可读，
+否则引擎取不到原图。
 
 ### KV 缓存凭据
 
@@ -517,17 +514,21 @@ QQ 渠道保持宽松策略：丢弃并在消息里留占位文本。
 网络请求的 `cache_priority` 恒为 0：句柄只复用连续调用之间的现场上下文，
 **不写进程级 KV 仓库**。
 
-### 纯 AI 服务模式与实况屏
+### 纯服务器模式与 Astral Deck 控制台
 
-同一个可执行文件 `Lunar_Harness.exe` 加 `-ai-server` 就是纯 AI 服务器：不启动人格、
-生活、分镜与前端，只装载统一推理引擎、监听推理端点并在控制台展示服务指标。
-监听地址沿用配置的 `basic_port`，与主程序共用同一次独占绑定（不再有第二个端口）。
+同一个可执行文件 `Lunar_Harness.exe` 始终完成全量装配，由 `engine/runmode` 门控区分完整模式与纯服务器模式：
+纯服务器模式不再另起轻量进程，而是在完整宿主上暂停人格思维 Tick、生活/空闲回合、人格消息入口
+（`/write/message` 返回 503）、前端/桌宠窗口与出站推送、QQ 桥接与人物状态更新，仅保留模型推理、
+任务与资源库等非人格核心能力；关闭后完整恢复。主开关位于 Astral Deck 总览「运行模式」条
+（点击、`m`、`server.mode.toggle` 或配置页 `general.system.pure_server_mode` 热项），状态持久化到
+`general.yaml`；`-ai-server` 仅作为本次进程启动时的一次性覆盖入口。监听地址沿用配置的 `basic_port`
+并与主程序共用同一次独占绑定。没有终端时 Astral Deck 降级为无界面服务并等待中断信号，
+不再需要额外的轻量服务程序或旧 TUI。
 
-两种形态共用同一套端点与处理器，也共用「推理实况」：HTTP 请求不携带智能体 ID，
+两种运行模式共用同一套端点与处理器，也共用「推理实况」：HTTP 请求不携带智能体 ID，
 运行时统一以 `网络请求` 登记一条实况轮次（思考与正文分通道），与智能体调用同屏显示；
-它不参与人格侧模型计量与热点名单，也不会改写 KV 快照统计的归属。纯服务模式的控制台
-复用宿主 TUI 的主题与框体（`engine/console`），左栏实况、右栏输出速度/缓存命中/
-显存与槽位；没有终端时降级为「只服务、不画界面」，不需要额外参数。
+它不参与人格侧模型计量与跨轮 KV 快照，也不会改写 KV 快照统计的归属。控制台统一为
+Astral Deck 的八页观测台，不再保留旧 `engine/console` 实况屏。
 
 ---
 

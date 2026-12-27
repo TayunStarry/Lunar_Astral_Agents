@@ -45,7 +45,7 @@
   <text x="54" y="351" font-size="9.9" font-weight="500" fill="#5F6E82" text-anchor="start">异步受理：先回执，后台流水线推进；完成后回填句柄与播放入口</text>
   <rect x="54" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
   <text x="64" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">① 意图</text>
-  <text x="64" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">歌曲 / 纯音乐 / MV</text>
+  <text x="64" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">演唱 / 音乐 MV</text>
   <text x="64" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">主题与形式</text>
   <line x1="218" y1="410" x2="226" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
   <rect x="227" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
@@ -56,7 +56,7 @@
   <rect x="400" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
   <text x="410" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">③ Lyricist</text>
   <text x="410" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">按结构写歌词</text>
-  <text x="410" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">（纯音乐跳过）</text>
+  <text x="410" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">（音乐 MV）</text>
   <line x1="564" y1="410" x2="572" y2="410" stroke="#1F6F78" stroke-width="1.2" marker-end="url(#arr-1F6F78)"/>
   <rect x="573" y="368" width="163" height="100" rx="8" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.1"/>
   <text x="583" y="390" font-size="10.4" font-weight="700" fill="#1F6F78" text-anchor="start">④ Cast / Shot</text>
@@ -73,6 +73,6 @@
   <text x="929" y="409.0" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">人声分离 / 对齐</text>
   <text x="929" y="422.5" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">登记 @A 或 MV 页</text>
   <rect x="36" y="510" width="1048" height="52" rx="9" fill="#F6F8FB" stroke="#D5DEE8" stroke-width="1.0"/>
-  <text x="54" y="532" font-size="10.2" font-weight="600" fill="#142132" text-anchor="start">静默接力：演绎逐镜 / MV 分镜只登记句柄，不推送、不写近期记忆，由最终页面统一引用。</text>
+  <text x="54" y="532" font-size="10.2" font-weight="600" fill="#142132" text-anchor="start">静默接力：音乐 MV 分镜只登记句柄，不推送、不写近期记忆，由最终页面统一引用。</text>
   <text x="54" y="550" font-size="9.6" font-weight="500" fill="#5F6E82" text-anchor="start">长任务运行期间，4 个引擎槽位按空闲回收；不并发加载多个生成模型。</text>
 </svg>

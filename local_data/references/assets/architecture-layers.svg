@@ -37,7 +37,7 @@
   <text x="1079.0" y="209.672" font-size="10.2" font-weight="600" fill="#9A6A1F" text-anchor="middle">Go + CGO 宿主</text>
   <rect x="52" y="226" width="394" height="84" rx="9" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.3"/>
   <text x="68" y="252" font-size="13.5" font-weight="700" fill="#9A6A1F" text-anchor="start">月华 · lunar</text>
-  <text x="68" y="274" font-size="10.4" font-weight="500" fill="#142132" text-anchor="start">对话者 ｜ 聊天 / 创作 / 观影 / 论坛 / 主动</text>
+  <text x="68" y="274" font-size="10.4" font-weight="500" fill="#142132" text-anchor="start">对话者 ｜ 聊天 / 创作 / 观影 / 主动</text>
   <text x="68" y="294" font-size="9.8" font-weight="500" fill="#5F6E82" text-anchor="start">工具 11 个（含条件可用 qq_send） · KV 快照档位 2</text>
   <rect x="458" y="226" width="394" height="84" rx="9" fill="#F3EEF8" stroke="#CBB8DF" stroke-width="1.3"/>
   <text x="474" y="252" font-size="13.5" font-weight="700" fill="#624589" text-anchor="start">琉璃 · crystal</text>
@@ -45,19 +45,19 @@
   <text x="474" y="294" font-size="9.8" font-weight="500" fill="#5F6E82" text-anchor="start">工具 7 个（含 LTPX use_the_program） · KV 快照档位 2</text>
   <rect x="52" y="322" width="800" height="168" rx="10" fill="#FFFFFF" stroke="#E3C78F" stroke-width="1.2"/>
   <text x="68" y="347" font-size="13.2" font-weight="700" fill="#9A6A1F" text-anchor="start">智能体阵列 · agents/&lt;Name&gt;</text>
-  <text x="286" y="347" font-size="9.7" font-weight="500" fill="#5F6E82" text-anchor="start">唯一模型入口 protocol/agentbase · 统一四输入三输出契约</text>
+  <text x="286" y="347" font-size="9.7" font-weight="500" fill="#5F6E82" text-anchor="start">唯一模型入口 protocol/agentbase · 统一输入输出契约</text>
   <rect x="64" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.0"/>
   <text x="74" y="380" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">对话与理解</text>
   <text x="74" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Dialogue · Crystal · Vision · DocumentReader</text>
   <text x="74" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">AudioTranscriber · AudioAligner</text>
   <rect x="322" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#9CC9CC" stroke-width="1.0"/>
   <text x="332" y="380" font-size="10.3" font-weight="700" fill="#1F6F78" text-anchor="start">创作</text>
-  <text x="332" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Painter · Musician · Storyboard</text>
+  <text x="332" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Painter · Musician · Vision</text>
   <text x="332" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Planner / Research · StoryWriter</text>
   <rect x="580" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.0"/>
   <text x="590" y="380" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">检索与外部</text>
   <text x="590" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner（宿主独立规则）</text>
-  <text x="590" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer · Watch · Forum · QQ 桥</text>
+  <text x="590" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer · Watch · QQ 桥</text>
   <rect x="64" y="422" width="250" height="54" rx="7" fill="#F6F8FB" stroke="#CBB8DF" stroke-width="1.0"/>
   <text x="74" y="440" font-size="10.3" font-weight="700" fill="#624589" text-anchor="start">记忆与生活</text>
   <text x="74" y="454.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">MemoryTagger · MemoryOrganizer</text>

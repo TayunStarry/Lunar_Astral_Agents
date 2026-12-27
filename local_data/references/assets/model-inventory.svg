@@ -20,7 +20,7 @@
   <text x="68" y="179" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">Qwen4 35B-A3B · ctx 32768 · 主推理 VLM</text>
   <text x="68" y="194" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">两片权重 + PLE + mmproj + 专家配置</text>
   <rect x="390" y="134" width="326" height="78" rx="8" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.2"/>
-  <text x="404" y="158" font-size="12" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">gemma-4</text>
+  <text x="404" y="158" font-size="12" font-weight="700" fill="#9A6A1F" text-anchor="start" class="mono">gemma-4-12b</text>
   <text x="404" y="179" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">Gemma 4 12B · ctx 20480 · 备用 VLM</text>
   <text x="404" y="194" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">MTP 草稿 + KV q8_0</text>
   <rect x="54" y="222" width="326" height="78" rx="8" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.2"/>
@@ -70,12 +70,12 @@
   <text x="430" y="460" font-size="12.4" font-weight="700" fill="#142132" text-anchor="start">KV 与调度参数</text>
   <text x="430" y="486" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">全局 KV 预算：ram_mib 4096 MiB</text>
   <text x="430" y="507" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SSD 仓库：ssd_dir database/kv · ssd_mib 8192 MiB</text>
-  <text x="430" y="528" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">人格档位 2 固定保留；热点名单 Top-5 每 100 次重排</text>
+  <text x="430" y="528" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">人格档位 2 固定保留跨轮快照；非人格请求 ckpt=0 不驻留</text>
   <text x="430" y="549" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">gpu 切换等显存最长 30s；每 100ms 采样</text>
   <text x="430" y="570" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">空闲卸载按 idle_unload_seconds；Peek 不重载</text>
   <rect x="780" y="432" width="344" height="204" rx="11" fill="#FCF6E8" stroke="#E3C78F" stroke-width="1.2"/>
   <text x="798" y="460" font-size="12.4" font-weight="700" fill="#9A6A1F" text-anchor="start">先验路由工具 · PR08v2</text>
-  <text x="798" y="486" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">1 个 GGUF 文件：1,195,433,856 B（1140.05 MiB）</text>
+  <text x="798" y="486" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">1 个 GGUF 文件：1,195,432,768 B（1140.05 MiB）</text>
   <text x="798" y="505" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">10 模块：core / vision / audio / bridge.audio</text>
   <text x="798" y="524" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">adapter.asr / abstract / route / reverse · spleeter · ngram</text>
   <text x="798" y="543" font-size="9.1" font-weight="500" fill="#5F6E82" text-anchor="start">5 能力：asr / embed / abstract / spleeter / reverse</text>

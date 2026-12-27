@@ -52,11 +52,11 @@
   <text x="54" y="320" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_layout.json        布局迁移完成标记（v5）</text>
   <text x="54" y="341" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_embedding.json     向量重建完成标记</text>
   <text x="54" y="362" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">memory_topics.json        语义质心与话题画像（每 100 条有效向量）</text>
-  <text x="54" y="383" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">emoji_candidates.json     表情包候选队列（运行状态）</text>
+  <text x="54" y="383" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">multimedia/memory/        表情包本体（扁平目录）</text>
   <text x="54" y="404" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">rotation_queue.json       窗口轮转队列（运行状态）</text>
   <text x="54" y="425" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">&lt;用户名&gt;.bin               每个聊天 / 分组分区一个扁平文件</text>
   <text x="54" y="446" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">EMOTIONAL_EXPRESSION.bin  表情包分区</text>
-  <text x="54" y="467" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">月华·观影.bin / 月华·创作.bin / 月华·演绎.bin / …</text>
+  <text x="54" y="467" font-size="9.4" font-weight="500" fill="#142132" text-anchor="start">月华·观影.bin / 月华·创作.bin / 月华·日记.bin / …</text>
   <text x="54" y="512" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">二进制头 32B（magic / 版本 / CRC32 / createdAt / 记录数）+ 顺序记录；UTF-8 + float32 小端。</text>
   <text x="54" y="530" font-size="8.9" font-weight="500" fill="#5F6E82" text-anchor="start">分区名避开 Windows 保留设备名（CON / PRN / AUX / NUL / COM1…）。</text>
   <rect x="608" y="266" width="516" height="276" rx="11" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.2"/>
@@ -65,7 +65,7 @@
   <text x="626" y="338" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">清除工具回执 → 单条超长消息压成开头 + 句柄</text>
   <text x="626" y="356" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">→ 仍吃紧则移出最早历史 → 后台摘要 / 价值过滤 /</text>
   <text x="626" y="374" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">  记忆整理智能体标准化 → AppendRotationRecords → 向量化</text>
-  <text x="626" y="406" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">表情包：图像 embed 与文本同空间；命中阈值 0.62；</text>
+  <text x="626" y="406" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">表情包：图片本体直接视觉嵌入，与文本同空间；</text>
   <text x="626" y="425" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">入库准入相似度 0.45；裁剪分数下限 0.45。</text>
   <text x="626" y="444" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">话题画像：每 100 条有效向量触发；质心合并阈值 0.72。</text>
   <text x="626" y="463" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">上下文顺序：提示词 → 持久历史 → 当前窗口 → 本轮批次。</text>

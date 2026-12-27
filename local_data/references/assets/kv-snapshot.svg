@@ -50,9 +50,9 @@
   <text x="190" y="332" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">月华 / 琉璃</text>
   <text x="68" y="356" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">预算耗尽时最后换出；人格连续性优先</text>
   <rect x="54" y="384" width="516" height="66" rx="8" fill="#EEF4FB" stroke="#B5CBE6" stroke-width="1.1"/>
-  <text x="68" y="406" font-size="10.5" font-weight="700" fill="#2C5C96" text-anchor="start">档位 1 · 热点名单</text>
+  <text x="68" y="406" font-size="10.5" font-weight="700" fill="#2C5C96" text-anchor="start">档位 1 · 显式申请（宿主不再自动分配）</text>
   <text x="190" y="406" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">Top-5 非人格智能体</text>
-  <text x="68" y="430" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">每 100 次模型调用按频次重排；动态推送 ht_set_kv_hot_agents</text>
+  <text x="68" y="430" font-size="9.3" font-weight="500" fill="#5F6E82" text-anchor="start">仅显式 cache_priority=1；非人格请求默认 0 且 ckpt=0</text>
   <rect x="54" y="458" width="516" height="66" rx="8" fill="#FFFFFF" stroke="#D5DEE8" stroke-width="1.1"/>
   <text x="68" y="480" font-size="10.5" font-weight="700" fill="#5F6E82" text-anchor="start">档位 0 · 其它智能体</text>
   <text x="190" y="480" font-size="9.6" font-weight="600" fill="#142132" text-anchor="start">同一标识连续调用才复用</text>
@@ -89,5 +89,5 @@
   <text x="590" y="734.0" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">ht_kv_stats / ht_kv_inventory / ht_kv_policy_*；Go 侧 200ms 轮询</text>
   <text x="590" y="747.5" font-size="8.8" font-weight="500" fill="#5F6E82" text-anchor="start">与 kv_catalog.db 对账，目录不可用只丢观测。</text>
   <text x="36" y="794" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">卸载与恢复：模型卸载只释放显存，KV 表与仓库条目原地保留；切回原模型后从快照前缀末尾直接续算。</text>
-  <text x="36" y="816" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">ht_shutdown 清空仓库与热点名单；重新 Init 从冷状态开始。</text>
+  <text x="36" y="816" font-size="9.8" font-weight="500" fill="#8A97A8" text-anchor="start">ht_shutdown 清空仓库内存索引（盘上 manifest 保留）；重新 Init 从冷状态开始。</text>
 </svg>
