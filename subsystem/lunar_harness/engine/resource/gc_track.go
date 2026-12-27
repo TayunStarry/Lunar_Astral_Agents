@@ -1,9 +1,10 @@
 package resource
 
-// gc_track.go GC 专用表 1 / 表 2 的读写原语与句柄空闲池。
+// gc_track.go GC 专用表 1 / 表 2 的读写原语。
 //
-// 表 1（gc_orphan_handle）：源文件不存在且没有任何文本描述的句柄。启动时从主表
-// 移除，但行本身保留为「空闲句柄池」，新资源优先复用这些句柄序号。
+// 表 1（gc_orphan_handle）：源文件不存在且没有任何文本描述的句柄归档记录。
+// 启动时从主表移除并登记在此处；序号永不复用，归档记录仅用于审计与孤儿统计，
+// 新资源不会拿回已归档的旧句柄/旧序号（避免历史引用静默指向新内容）。
 //
 // 表 2（gc_media_score）：可清理的根目录媒体档案（multimedia 根的图片 / 动图 /
 // 视频 / 音频），记录调用积分与本轮是否被查询。
@@ -25,12 +26,10 @@ func (d *store) pointsOf(handle string) int {
 	return points
 }
 
-// takeFreeOrNextSeqLocked 优先从 GC 表 1 的空闲池取句柄，池空时分配新序号。
+// takeFreeOrNextSeqLocked 为资源分配全新序号与句柄。
+// 序号永不复用：gc_orphan_handle 只做归档记录，不作为可复用句柄池。
 // 调用方须持有 archiveMu。
 func (d *store) takeFreeOrNextSeqLocked(kind string) (seq int64, handle string, err error) {
-	if freeSeq, freeHandle, ok := d.takeFreeHandleLocked(kind); ok {
-		return freeSeq, freeHandle, nil
-	}
 	seq, err = d.nextSeqLocked(kind)
 	if err != nil {
 		return 0, "", err
@@ -38,44 +37,15 @@ func (d *store) takeFreeOrNextSeqLocked(kind string) (seq int64, handle string, 
 	return seq, FormatHandle(kind, seq), nil
 }
 
-// takeFreeHandleLocked 从 GC 表 1 取一个空闲句柄；池空或记录失效时返回 false。
-// 调用方须持有 archiveMu。
-func (d *store) takeFreeHandleLocked(kind string) (seq int64, handle string, ok bool) {
-	table := handleTable(kind)
-	if table == "" {
-		return 0, "", false
-	}
-	for {
-		row := d.db.QueryRow(`SELECT handle, seq FROM gc_orphan_handle
-			WHERE kind = ? ORDER BY created_at ASC, seq ASC LIMIT 1`, kind)
-		var candidateHandle string
-		var candidateSeq int64
-		if err := row.Scan(&candidateHandle, &candidateSeq); err != nil {
-			return 0, "", false
-		}
-		// 先摘除池行，避免并发分配同一句柄
-		if _, err := d.db.Exec(`DELETE FROM gc_orphan_handle WHERE handle = ?`, candidateHandle); err != nil {
-			return 0, "", false
-		}
-		// 失效记录（序号或句柄仍被主表占用）直接丢弃，继续取下一个
-		var occupied int
-		_ = d.db.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE seq = ? OR handle = ?`,
-			candidateSeq, candidateHandle).Scan(&occupied)
-		if occupied == 0 {
-			return candidateSeq, candidateHandle, true
-		}
-	}
-}
-
-// rollbackSeqLocked 分配失败时回收序号缓存（仅回退「刚刚分配的最新序号」）。
+// rollbackSeqLocked 保留给历史调用点：序号高水位只增不减，分配失败也不回收序号，
+// 确保任何情况下都不会重新发放已用过的 @X.nnn。
 func (d *store) rollbackSeqLocked(kind string, seq int64) {
-	if archiveSeqCache[kind] == seq {
-		archiveSeqCache[kind] = seq - 1
-	}
+	_ = kind
+	_ = seq
 }
 
-// addOrphanLocked 把「源丢失且无文本描述」的资源移出句柄体系，并把句柄留在空闲池。
-// 调用方须持有 archiveMu。
+// addOrphanLocked 把「源丢失且无文本描述」的资源移出句柄体系，并保留一条归档记录。
+// 归档不等于可复用：新资源始终分配全新序号。调用方须持有 archiveMu。
 func (d *store) addOrphanLocked(res Resource, reason string) error {
 	if res.Handle == "" || hasTextDescription(res) {
 		return nil
@@ -120,7 +90,7 @@ func (d *store) ArchiveOrphan(res Resource, reason string) error {
 }
 
 // preserveOrArchive 源不可用时统一处置：
-// 有文本描述 → 只标记 lost；无描述 → 移出主表并进入空闲池。
+// 有文本描述 → 只标记 lost；无描述 → 移出主表并写入孤儿归档。
 func (d *store) preserveOrArchive(res Resource, reason string) error {
 	archiveMu.Lock()
 	defer archiveMu.Unlock()
@@ -198,7 +168,7 @@ func gcTrackablePath(rel, kind string) bool {
 // hasTextDescription 句柄是否已关联文本描述（解析文本 / 摘要）。
 // 只要存在描述，该句柄永远不会因源文件丢失被移除。
 func hasTextDescription(res Resource) bool {
-	return strings.TrimSpace(res.ParseText) != ""
+	return HasDescription(res)
 }
 
 // sourceMissing 资源的本地源是否不存在；外部链接（无本地实体）不按源丢失处理。

@@ -47,8 +47,9 @@ type folderEntry struct {
 
 // Hooks 资源解读能力注入点。
 //
-// 每个字段都允许为 nil：未注入时对应类型的资源只返回已缓存的解析文本或纯文本内容，
-// 不会因为缺少智能体而阻塞其他模式。
+// 每个字段都允许为 nil：未注入时对应类型的资源只返回已缓存的统一描述或纯文本内容，
+// 不会因为缺少智能体而阻塞其他模式。生成类钩子只负责产出文本，不读写描述缓存；
+// 缓存命中、跨副本复用与唯一写回由 RenderHandle 统一调度。
 type Hooks struct {
 	// DescribeMedia 图片 / 动图的视觉描述
 	DescribeMedia func(handle, ask string) string
@@ -58,8 +59,6 @@ type Hooks struct {
 	InspectText func(handle, ask string) string
 	// ReadPage 指定网页的现场读取
 	ReadPage func(rawURL, ask string) (title, summary string, err error)
-	// BilibiliImpression B 站地址的直驱印象
-	BilibiliImpression func(rawURL, ask string) (string, error)
 	// IsArchiveExt 判断扩展名是否属于归档类（压缩包 / GGUF）
 	IsArchiveExt func(ext string) bool
 	// InspectArchive 归档实体的确定性解析

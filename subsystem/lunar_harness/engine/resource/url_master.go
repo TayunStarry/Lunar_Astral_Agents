@@ -5,18 +5,20 @@ package resource
 // 约定：
 //   - 本地资源的目标 URL 是服务相对路由 /file/read/<rel>（不带主机与端口）；
 //   - 外部链接按 url_norm.go 的规则规范化，同一内容只留一行；
-//   - 解析文本（parse_text）是这条 URL 的唯一解读结果，一旦 ready 不再重跑；
+//   - 描述（parse_text / parse_state / parse_source / parsed_at）是这条 URL 的唯一解读结果，
+//     写入只经 description.go 的 SetDescription，读取统一经 DescriptionOf；
 //   - bound_handle 记录占用该 URL 的句柄，偏唯一索引保证全局一对一。
 
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
 
 // urlMasterColumns url_master 的扫描列（与 scanURLRecord 严格对齐）
-const urlMasterColumns = `id, url, parse_text, parse_state, bound_handle, kind, name, ext, mime,
+const urlMasterColumns = `id, url, parse_text, parse_state, parse_source, bound_handle, kind, name, ext, mime,
 	content_hash, blob_path, size_bytes, width, height, duration_ms, title, tags, origin, retain,
 	state, section_count, created_at, used_at, parsed_at, blob_owned`
 
@@ -26,7 +28,7 @@ func scanURLRecord(scanner interface{ Scan(...any) error }) (Resource, error) {
 	var tagsJSON, bound string
 	var blobOwned int
 	var parsedAt int64
-	err := scanner.Scan(&res.ID, &res.URL, &res.ParseText, &res.ParseState, &bound, &res.Kind,
+	err := scanner.Scan(&res.ID, &res.URL, &res.ParseText, &res.ParseState, &res.ParseSource, &bound, &res.Kind,
 		&res.Name, &res.Ext, &res.MIME, &res.ContentHash, &res.BlobPath, &res.SizeBytes,
 		&res.Width, &res.Height, &res.DurationMS, &res.Title, &tagsJSON, &res.Origin, &res.Retain,
 		&res.State, &res.SectionCount, &res.CreatedAt, &res.UsedAt, &parsedAt, &blobOwned)
@@ -36,8 +38,6 @@ func scanURLRecord(scanner interface{ Scan(...any) error }) (Resource, error) {
 	res.BlobOwned = blobOwned != 0
 	res.ParsedAt = parsedAt
 	res.Tags = []string{}
-	// API 兼容：摘要字段直接映射唯一解析文本
-	res.Summary = res.ParseText
 	if tagsJSON != "" {
 		_ = json.Unmarshal([]byte(tagsJSON), &res.Tags)
 	}
@@ -48,6 +48,8 @@ func scanURLRecord(scanner interface{ Scan(...any) error }) (Resource, error) {
 			res.Seq = handle.Seq
 		}
 	}
+	// API 兼容：Summary 只暴露有效期内的统一描述，避免 UI 展示已过期/失败文本。
+	res.Summary = DescriptionOf(res)
 	return res, nil
 }
 
@@ -67,7 +69,7 @@ func (d *store) findURLRecord(raw string) (Resource, bool) {
 
 // upsertURLRecord 写入或用元数据刷新 URL 记录（不含句柄绑定）
 //
-// 已有 ready 解析文本时绝不覆盖；只有显式 parse 操作才改解析文本。
+// 既有记录保留原描述、状态与来源；描述变更只经 SetDescription 显式写入。
 func (d *store) upsertURLRecord(res *Resource) error {
 	now := time.Now().Unix()
 	if res.ParseState == "" {
@@ -94,11 +96,11 @@ func (d *store) upsertURLRecord(res *Resource) error {
 			parsedAt = now
 		}
 		result, err := d.db.Exec(`INSERT INTO url_master
-			(url, parse_text, parse_state, kind, name, ext, mime, content_hash, blob_path, size_bytes,
+			(url, parse_text, parse_state, parse_source, kind, name, ext, mime, content_hash, blob_path, size_bytes,
 			 width, height, duration_ms, title, tags, origin, retain, state, section_count,
 			 created_at, used_at, parsed_at, blob_owned)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			res.URL, res.ParseText, res.ParseState, res.Kind, res.Name, res.Ext, res.MIME,
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			res.URL, res.ParseText, res.ParseState, res.ParseSource, res.Kind, res.Name, res.Ext, res.MIME,
 			res.ContentHash, res.BlobPath, res.SizeBytes, res.Width, res.Height, res.DurationMS,
 			res.Title, tagsJSON, res.Origin, res.Retain, res.State, res.SectionCount,
 			res.CreatedAt, res.UsedAt, parsedAt, boolToInt(res.BlobOwned))
@@ -108,10 +110,11 @@ func (d *store) upsertURLRecord(res *Resource) error {
 		res.ID, _ = result.LastInsertId()
 		return nil
 	}
-	// 既有记录：复用 ID，刷新可变的元数据；解析文本只在空时补写
+	// 既有记录：复用 ID，刷新可变的元数据；已有描述及其来源原样保留
 	res.ID = existing.ID
 	res.ParseText = existing.ParseText
 	res.ParseState = existing.ParseState
+	res.ParseSource = existing.ParseSource
 	if res.ParseState == ParseNone && strings.TrimSpace(res.ParseText) != "" {
 		res.ParseState = ParseReady
 	}
@@ -123,13 +126,10 @@ func (d *store) upsertURLRecord(res *Resource) error {
 	tagsJSON := tagsToJSON(res.Tags)
 	_, err := d.db.Exec(`UPDATE url_master SET kind = ?, name = ?, ext = ?, mime = ?, content_hash = ?,
 		blob_path = ?, size_bytes = ?, width = ?, height = ?, duration_ms = ?, title = ?, tags = ?,
-		origin = ?, retain = ?, state = ?, section_count = ?, used_at = ?,
-		parse_text = CASE WHEN parse_text = '' THEN ? ELSE parse_text END,
-		parse_state = CASE WHEN parse_state = 'none' THEN ? ELSE parse_state END
-		WHERE id = ?`,
+		origin = ?, retain = ?, state = ?, section_count = ?, used_at = ? WHERE id = ?`,
 		kind, res.Name, res.Ext, res.MIME, res.ContentHash, res.BlobPath, res.SizeBytes,
 		res.Width, res.Height, res.DurationMS, res.Title, tagsJSON, res.Origin, res.Retain,
-		res.State, res.SectionCount, now, res.ParseText, res.ParseState, existing.ID)
+		res.State, res.SectionCount, now, existing.ID)
 	if err != nil {
 		return err
 	}
@@ -138,30 +138,42 @@ func (d *store) upsertURLRecord(res *Resource) error {
 	return nil
 }
 
-// setURLParseText 写入唯一解析文本并置 ready（同一 URL 只留一份）
-func (d *store) setURLParseText(raw, text string) error {
-	norm := NormalizeURL(raw)
-	if norm == "" {
-		return nil
-	}
-	text = strings.TrimSpace(text)
+// UpdateResourceDescription 按资源 ID 写入描述（唯一 SQL 写入口）
+//
+// 只有非空文本才会写入；文本变化或状态从非 ready 恢复时更新 parsed_at。
+func (d *store) UpdateResourceDescription(id int64, text, source string) error {
 	now := time.Now().Unix()
-	state := ParseReady
-	if text == "" {
-		state = ParseFailed
+	result, err := d.db.Exec(`UPDATE url_master SET parse_text = ?, parse_state = ?, parse_source = ?,
+		parsed_at = CASE WHEN parse_text <> ? OR parse_state <> ? THEN ? ELSE parsed_at END,
+		used_at = ? WHERE id = ?`,
+		text, ParseReady, source, text, ParseReady, now, now, id)
+	if err != nil {
+		return err
 	}
-	_, err := d.db.Exec(`UPDATE url_master SET parse_text = ?, parse_state = ?, parsed_at = ?, used_at = ?
-		WHERE url = ?`, text, state, now, now, norm)
-	return err
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("资源不存在: %d", id)
+	}
+	return nil
 }
 
-// markURLParseFailed 标记解析失败（保留失败状态供人工重试）
-func (d *store) markURLParseFailed(raw string) {
-	norm := NormalizeURL(raw)
-	if norm == "" {
-		return
+// MarkResourceDescriptionFailed 标记资源描述失败（保留已有文本但令其不再命中）
+func (d *store) MarkResourceDescriptionFailed(id int64) error {
+	result, err := d.db.Exec(`UPDATE url_master SET parse_state = ? WHERE id = ?`, ParseFailed, id)
+	if err != nil {
+		return err
 	}
-	_, _ = d.db.Exec(`UPDATE url_master SET parse_state = ? WHERE url = ?`, ParseFailed, norm)
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("资源不存在: %d", id)
+	}
+	return nil
 }
 
 // tagsToJSON 序列化标签（nil 视为空数组）

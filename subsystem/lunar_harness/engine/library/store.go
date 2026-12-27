@@ -9,6 +9,7 @@ package library
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/logger"
@@ -215,4 +216,77 @@ func broadcastSync(seq uint64, path, op string) {
 		return
 	}
 	fn("library_sync", map[string]any{"version": seq, "path": path, "op": op})
+}
+
+// RenameTrackedPath 在重命名 / 移动文件或目录后，把变更库里的旧路径整体改写为新路径。
+// 目录移动会同步改写其下所有已追踪文件的记录与状态，避免历史状态滞留在旧路径。
+func RenameTrackedPath(oldRel, newRel string) {
+	oldRel = normalizeRel(oldRel)
+	newRel = normalizeRel(newRel)
+	if oldRel == "" || newRel == "" || oldRel == newRel || rootOf(oldRel) == "" || rootOf(newRel) == "" {
+		return
+	}
+	conn, err := ensureDB()
+	if err != nil {
+		logger.Warn(Module, "变更库不可用，路径改写跳过: %v", err)
+		return
+	}
+	tx, err := conn.Begin()
+	if err != nil {
+		logger.Warn(Module, "改写变更记录路径失败: %v", err)
+		return
+	}
+	defer tx.Rollback()
+
+	pattern := escapeLike(oldRel) + "/%"
+	rewrite := func(table string) error {
+		rows, err := tx.Query(`SELECT path FROM `+table+` WHERE path = ? OR path LIKE ? ESCAPE '\'`, oldRel, pattern)
+		if err != nil {
+			return err
+		}
+		paths := make([]string, 0, 4)
+		for rows.Next() {
+			var path string
+			if scanErr := rows.Scan(&path); scanErr != nil {
+				rows.Close()
+				return scanErr
+			}
+			paths = append(paths, path)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, path := range paths {
+			target := newRel + strings.TrimPrefix(path, oldRel)
+			if table == fileStateTable {
+				var exists int
+				if err := tx.QueryRow(`SELECT COUNT(*) FROM `+fileStateTable+` WHERE path = ?`, target).Scan(&exists); err != nil {
+					return err
+				}
+				if exists > 0 {
+					if _, err := tx.Exec(`DELETE FROM `+fileStateTable+` WHERE path = ?`, path); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if _, err := tx.Exec(`UPDATE `+table+` SET path = ? WHERE path = ?`, target, path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := rewrite(editTable); err != nil {
+		logger.Warn(Module, "改写变更记录路径失败: %v", err)
+		return
+	}
+	if err := rewrite(fileStateTable); err != nil {
+		logger.Warn(Module, "改写文件状态路径失败: %v", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		logger.Warn(Module, "提交路径改写失败: %v", err)
+	}
 }

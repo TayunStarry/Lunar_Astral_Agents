@@ -3,7 +3,7 @@ package resource
 // gc_run.go 启动 GC 的唯一编排入口。
 //
 // 每次进程启动（Init 成功后）执行一次：
-//  1. 处理 GC 表 1：把仍在主表的孤儿句柄移除，空闲句柄行保留供后续复用；
+//  1. 处理 GC 表 1：把仍在主表的孤儿句柄移除并保留归档记录（句柄与序号永不复用）；
 //  2. 扫描全库，把「源丢失且无文本描述」的句柄补登进表 1（有描述的一律保留）；
 //  3. 建立 / 校准 GC 表 2：只覆盖 multimedia 根媒体（图片 / 动图 / 视频 / 音频）；
 //  4. 结算调用积分：上一轮未用 -1、用过 +1，硬限制 [-20, 20]，归零当前调用；
@@ -40,12 +40,12 @@ func RunStartupGC() error {
 	tracked := archiveDB.seedGCMediaScoresLocked()
 	quotaRemoved := archiveDB.runQuotaGCLocked()
 
-	logger.Info("Persistence", "启动 GC 完成：空闲句柄池=%d 清理孤儿=%d 新登记孤儿=%d 可清理媒体=%d 失效档案=%d 积分删除=%d 配额回收=%d", orphans, removed, archived, tracked, pruned, scoreRemoved, quotaRemoved)
+	logger.Info("Persistence", "启动 GC 完成：孤儿归档=%d 清理孤儿=%d 新登记孤儿=%d 可清理媒体=%d 失效档案=%d 积分删除=%d 配额回收=%d", orphans, removed, archived, tracked, pruned, scoreRemoved, quotaRemoved)
 	return nil
 }
 
 // processOrphanFreeListLocked 处理 GC 表 1 的既有记录：
-// 主表仍存在的孤儿句柄移除；已恢复 / 已有描述的记录从池中剔除。
+// 主表仍存在的孤儿句柄移出主表；已恢复 / 已有描述的记录从归档表中剔除。
 func (d *store) processOrphanFreeListLocked() (pool int, removed int) {
 	rows, err := d.db.Query(`SELECT handle, kind, seq FROM gc_orphan_handle ORDER BY created_at ASC`)
 	if err != nil {
@@ -68,7 +68,7 @@ func (d *store) processOrphanFreeListLocked() (pool int, removed int) {
 	for _, row := range list {
 		res, found := d.GetResourceByHandle(row.kind, row.seq)
 		if !found {
-			// 主表已无该句柄：池行继续保留，后续分配优先复用
+			// 主表已无该句柄：归档记录保留用于审计/统计；序号永不复用
 			pool++
 			continue
 		}

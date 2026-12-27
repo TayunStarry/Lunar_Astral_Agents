@@ -31,73 +31,21 @@ func normalizeMIME(raw string) string {
 	return strings.ToLower(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]))
 }
 
-// kindFromMIME 由 MIME 声明的类型族推断类型码与首选扩展名
+// kindFromMIME 由 MIME 声明的类型族推断类型码与首选扩展名（映射表见 classify_registry.go）
 func kindFromMIME(raw string) (string, string) {
 	mimeType := normalizeMIME(raw)
 	switch mimeType {
 	case "", "application/octet-stream", "binary/octet-stream", "application/unknown":
 		return "", ""
-	case "image/gif", "image/apng":
-		return KindAnimated, ".gif"
-	case "image/jpeg":
-		return KindImage, ".jpg"
-	case "image/png":
-		return KindImage, ".png"
-	case "image/webp":
-		return KindImage, ".webp"
-	case "image/svg+xml":
-		return KindImage, ".svg"
-	case "image/bmp":
-		return KindImage, ".bmp"
-	case "image/tiff":
-		return KindImage, ".tiff"
-	case "image/avif":
-		return KindImage, ".avif"
-	case "image/heic", "image/heif":
-		return KindImage, ".heic"
-	case "image/x-icon", "image/vnd.microsoft.icon":
-		return KindImage, ".ico"
-	case "video/mp4":
-		return KindVideo, ".mp4"
-	case "video/webm":
-		return KindVideo, ".webm"
-	case "video/quicktime":
-		return KindVideo, ".mov"
-	case "video/x-msvideo":
-		return KindVideo, ".avi"
-	case "video/x-matroska":
-		return KindVideo, ".mkv"
-	case "video/x-flv":
-		return KindVideo, ".flv"
-	case "video/mpeg":
-		return KindVideo, ".mpg"
-	case "audio/mpeg", "audio/mp3":
-		return KindAudio, ".mp3"
-	case "audio/wav", "audio/x-wav", "audio/wave":
-		return KindAudio, ".wav"
-	case "audio/flac", "audio/x-flac":
-		return KindAudio, ".flac"
-	case "audio/ogg":
-		return KindAudio, ".ogg"
-	case "audio/mp4", "audio/x-m4a":
-		return KindAudio, ".m4a"
-	case "audio/aac":
-		return KindAudio, ".aac"
-	case "audio/opus":
-		return KindAudio, ".opus"
-	case "text/html", "application/xhtml+xml":
-		return KindURL, ".html"
-	case "application/pdf":
-		return KindDocument, ".pdf"
-	case "application/zip":
-		return KindDocument, ".zip"
-	case "application/json":
-		return KindDocument, ".json"
-	case "text/plain":
-		return KindDocument, ".txt"
+	}
+	if rule, ok := mimeRules[mimeType]; ok {
+		return rule.Kind, rule.Ext
 	}
 	switch {
 	case strings.HasPrefix(mimeType, "image/"):
+		if rule, ok := extRuleOf(".webp"); ok && rule.Kind != "" {
+			return KindImage, ""
+		}
 		return KindImage, ""
 	case strings.HasPrefix(mimeType, "video/"):
 		return KindVideo, ""

@@ -34,7 +34,7 @@ import (
 
 // ConfigSpec 一份可编辑配置：磁盘上的 <Name>.yaml 与同名内嵌模板。
 type ConfigSpec struct {
-	// Name 配置名（磁盘文件名去掉 .yaml，同时也是 assets/config 下的模板名）。
+	// Name 配置名（磁盘文件名去掉 .yaml，同时也是 assets/config 顶层的模板名）。
 	Name string
 }
 
@@ -49,12 +49,10 @@ var configSpecs = []ConfigSpec{
 	{Name: "models"},
 	{Name: "general"},
 	{Name: "layout"},
-	{Name: "labels"},
-	{Name: "bilibili"},
-	{Name: "forum"},
 	{Name: "napcat"},
 	{Name: "user"},
 	{Name: "remote"},
+	{Name: "appearance"},
 }
 
 // ConfigSpecs 返回全部可编辑配置（副本，调用方修改不影响内部清单）。

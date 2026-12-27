@@ -37,7 +37,7 @@ func videoPart(res resource.Resource, start, end float64) agentbase.ContentPart 
 	}
 }
 
-// watchSlices 观看切片序列，返回整体感受（无定向问题时写回资源目录）
+// watchSlices 观看切片序列，返回整体感受（纯生成；写回由调用方统一负责）
 func watchSlices(res resource.Resource, slices []multimodal.WatchSlice, label, question string) (string, error) {
 	if len(slices) == 0 {
 		return "", fmt.Errorf("未从 %s 中抽取到可用画面", res.Handle)
@@ -71,7 +71,6 @@ func watchSlices(res resource.Resource, slices []multimodal.WatchSlice, label, q
 			result = strings.Join(parts, "\n\n")
 		}
 	}
-	storeResourceSummary(res, result)
 	return result, nil
 }
 

@@ -21,9 +21,15 @@ func DetectStorageKind(in ClassifyInput) ClassifyResult {
 		if info, sniffed := sniffMagic(head); sniffed {
 			kind := info.Kind
 			if kind == KindImage {
-				if localAbs, hasLocal := classifiableLocalPath(in); hasLocal && isAnimatedFile(localAbs, info.Ext) {
-					kind = KindAnimated
-				} else if info.Ext == ".gif" || info.Ext == ".apng" || imagefmt.IsAnimated(head) {
+				animated := false
+				if localAbs, hasLocal := classifiableLocalPath(in); hasLocal {
+					// 本地实体按文件级探针判定（静态 GIF / 静态 WebP 归 I，多帧 / ANIM 才升级 G）
+					animated = isAnimatedFile(localAbs, info.Ext)
+				} else {
+					// 只有文件头时：APNG / GIF 按魔数与能力标记判定，WebP 需 ANIM 块
+					animated = info.Ext == ".gif" || info.Ext == ".apng" || imagefmt.IsAnimated(head)
+				}
+				if animated {
 					kind = KindAnimated
 				}
 			}
@@ -73,19 +79,9 @@ func classifiableLocalPath(in ClassifyInput) (string, bool) {
 	return "", false
 }
 
-// kindFromExtension 扩展名到类型码的映射（仅内部归位使用）
+// kindFromExtension 扩展名到存储层兜底类型码的映射（规则表见 classify_registry.go）
 func kindFromExtension(ext string) string {
-	if ext == "" {
-		return ""
-	}
-	kind := KindOfExt(ext)
-	if kind == KindImage {
-		switch ext {
-		case ".gif", ".apng", ".webp":
-			return KindAnimated
-		}
-	}
-	return kind
+	return storageKindOfExt(ext)
 }
 
 func hasRelPrefix(rel, root string) bool {

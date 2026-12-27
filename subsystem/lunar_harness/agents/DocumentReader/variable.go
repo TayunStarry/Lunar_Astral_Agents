@@ -14,8 +14,6 @@ const (
 	agentID = "document_reader"
 	// roleLabel TUI 实况屏显示的角色标签
 	roleLabel = agentinfo.NameDocumentReader
-	// summaryStoreChars 写回资源目录的摘要最大字符数
-	summaryStoreChars = 1000
 	// maxToolRounds 文件探查的最大工具轮次（段落号读取需要足够轮次）
 	maxToolRounds = 16
 	// inlineContentLimit 初始消息内联正文的最大字符数（超过即必须分批处理）

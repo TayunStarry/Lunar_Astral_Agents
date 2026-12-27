@@ -21,16 +21,37 @@ import (
 // FrontendFS 返回前端公共资源树（挂载于 /assets/，三端与扩展包共用一份）。
 func FrontendFS() fs.FS { return mustSubEmbed(frontendAssets, "assets/frontend") }
 
+// ---- 桌宠资源 ----
+
+// DesktoppetFS 返回桌宠资源树（atlas、manifest.json、items、keycap）。
+// Win 原生桌面悬浮窗与安卓悬浮窗共用这一份资源，不再走前端模块路径。
+func DesktoppetFS() fs.FS { return mustSubEmbed(desktoppetAssets, "assets/desktoppet") }
+
+// ReadBackgroundPreset 读取内嵌背景预设（frontend/background 下的扁平文件，主程序与版本管理器共用）。
+func ReadBackgroundPreset(name string) ([]byte, error) {
+	if name == "" || name != path.Base(name) || strings.Contains(name, "..") {
+		return nil, fmt.Errorf("assets_embed: 背景名称非法: %q", name)
+	}
+	data, err := readEmbedded(frontendTreeAssets, path.Join(DomainFrontend, "background"), name)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, fmt.Errorf("assets_embed: 背景预设 %s 为空", name)
+	}
+	return data, nil
+}
+
 // ---- 六个前端站点 ----
 
 // 客户端站点名（clients/ 下的子树名）。
 const (
-	ClientCrystal  = "crystal"
-	ClientLunar    = "lunar"
-	ClientMobile   = "mobile"
-	ClientLibrary  = "library"
-	ClientMemory   = "memory"
-	ClientDatabase = "database"
+	ClientCrystal        = "crystal"
+	ClientHost           = "host"
+	ClientGuest          = "guest"
+	ClientMemory         = "memory"
+	ClientDatabase       = "database"
+	ClientVersionManager = "version_manager"
 )
 
 // ClientsFS 返回全部前端站点的父资源树。
@@ -86,22 +107,7 @@ func ReadVoice(name string) ([]byte, error) {
 	return readFlat(voiceAssets, DomainVoice, name, "内嵌音频")
 }
 
-// ---- 离线文档 ----
-
-// ModelsGuideFile 模型下载指南在内嵌资源中的文件名。
-const ModelsGuideFile = "models-guide.html"
-
-// GuideFS 返回离线文档资源树。
-func GuideFS() fs.FS { return mustSubEmbed(guideAssets, "assets/guide") }
-
-// ModelsGuide 返回模型下载指南的 HTML 内容。
-func ModelsGuide() string {
-	data, err := readEmbedded(guideAssets, DomainGuide, ModelsGuideFile)
-	if err != nil {
-		panic(err)
-	}
-	return string(data)
-}
+// ---- 端点文档 ----
 
 // 端点自述文档在内嵌资源中的文件名（由 lunar_harness 的 cmd/endpointdocs 生成）。
 const endpointDocsFile = "endpoint_docs.gen.json"
@@ -159,7 +165,7 @@ func ReadScript(name string) ([]byte, error) {
 
 // ---- 配置文件 ----
 
-// ConfigFS 返回默认配置资源树（模板名与配置名一致）。
+// ConfigFS 返回默认配置资源树（顶层模板名与配置名一致；子目录 version_manager/catalog 为版本管理器模型链接表）。
 func ConfigFS() fs.FS { return mustSubEmbed(configAssets, "assets/config") }
 
 // ---- 许可证 ----
@@ -184,14 +190,16 @@ func ReadLicense(name string) ([]byte, error) {
 
 // ---- 版本管理器 ----
 
-// VersionManagerWebFS 返回版本管理器界面静态资源树（web/：index.html、assets/、backgrounds/）。
+// VersionManagerWebFS 返回版本管理器界面静态资源树（clients/version_manager：index.html、assets/）。
+// 使用独立的子资源嵌入变量，版本管理器二进制不会携带其余前端站点。
 func VersionManagerWebFS() fs.FS {
-	return mustSubEmbed(versionManagerAssets, "assets/version_manager/web")
+	return mustSubEmbed(versionManagerClientAssets, "assets/clients/version_manager")
 }
 
-// VersionManagerCatalog 返回版本管理器内嵌模型链接表 YAML。
+// VersionManagerCatalog 返回版本管理器内嵌模型链接表 YAML（config/version_manager/catalog/models.yaml）。
+// 使用独立的子资源嵌入变量，版本管理器二进制不会携带运行时配置模板。
 func VersionManagerCatalog() ([]byte, error) {
-	data, err := readEmbedded(versionManagerAssets, DomainVersionManager, "catalog/models.yaml")
+	data, err := readEmbedded(versionManagerCatalogAssets, DomainConfig, "version_manager/catalog/models.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -201,20 +209,9 @@ func VersionManagerCatalog() ([]byte, error) {
 	return data, nil
 }
 
-// VersionManagerBackground 读取版本管理器内置背景图。
-// 星月之树两张主推背景与主程序共用 frontend/background 中的资源，其余预设位于本域 web/backgrounds。
+// VersionManagerBackground 读取版本管理器内置背景图（与主程序共用 frontend/background 预设）。
 func VersionManagerBackground(name string) ([]byte, error) {
-	if name == "" || name != path.Base(name) {
-		return nil, fmt.Errorf("assets_embed: 背景名称非法: %q", name)
-	}
-	data, err := readEmbedded(versionManagerAssets, path.Join(DomainVersionManager, "web"), path.Join("backgrounds", name))
-	if err == nil {
-		return data, nil
-	}
-	if name == "tree-water.webp" || name == "tree-fire.webp" {
-		return readEmbedded(frontendTreeAssets, path.Join(DomainFrontend, "background"), name)
-	}
-	return nil, err
+	return ReadBackgroundPreset(name)
 }
 
 // readFlat 读取某个 embed 变量中域根下的单层文件，拒绝任何带目录成分的名字。

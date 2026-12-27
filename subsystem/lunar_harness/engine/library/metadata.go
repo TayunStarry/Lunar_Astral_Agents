@@ -5,7 +5,6 @@ package library
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
@@ -41,11 +40,11 @@ func MetaOf(rel string) (Metadata, error) {
 	meta.CreatedAt = res.CreatedAt
 	meta.MIME = res.MIME
 	meta.State = res.State
-	meta.Summary = res.Summary
-	meta.HasDescription = strings.TrimSpace(res.Summary) != "" || res.ParseState == resource.ParseReady
+	meta.Summary = resource.DescriptionOf(res)
+	meta.HasDescription = resource.HasDescription(res)
 	meta.Points = resource.PointsOf(res.Handle)
 	meta.GCTracked = resource.GCTrackedPath(res.BlobPath, res.Kind)
-	meta.GCProtected = strings.TrimSpace(res.ParseText) != ""
+	meta.GCProtected = resource.GCProtected(res)
 	if meta.GCTracked {
 		meta.GCCyclesLeft = resource.GCCyclesLeft(meta.Points)
 	}

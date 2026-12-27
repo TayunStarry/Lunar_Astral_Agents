@@ -40,7 +40,7 @@ func TestResolveLocalSourceStripsServiceRoutePrefix(t *testing.T) {
 	}
 }
 
-// TestResolveLocalSourceAcceptsLANServiceURL 手机端以局域网地址访问客户端时，
+// TestResolveLocalSourceAcceptsLANServiceURL 访客端以局域网地址访问客户端时，
 // `${origin}/file/read/<rel>` 必须直接映射到本地文件，不能当作远程 URL 回源自签 HTTPS。
 func TestResolveLocalSourceAcceptsLANServiceURL(t *testing.T) {
 	oldDir := config.LocalDir

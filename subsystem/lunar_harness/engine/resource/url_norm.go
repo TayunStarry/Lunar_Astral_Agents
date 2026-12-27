@@ -22,15 +22,6 @@ func normalizeLocalURL(raw string) string {
 	return FileReadPrefix + rel
 }
 
-// isLoopbackHost 判断主机是否为本机
-func isLoopbackHost(host string) bool {
-	switch strings.ToLower(host) {
-	case "127.0.0.1", "localhost", "::1", "0.0.0.0":
-		return true
-	}
-	return false
-}
-
 // isBilibiliHost 判断域名是否属于 B 站
 func isBilibiliHost(host string) bool {
 	host = strings.ToLower(host)
@@ -53,7 +44,9 @@ func NormalizeURL(raw string) string {
 			return s
 		}
 		host := parsed.Hostname()
-		if isLoopbackHost(host) && strings.HasPrefix(parsed.Path, FileReadPrefix) {
+		// 本地读取路由与访问 origin 无关：局域网 / 反向代理 / 访客端访问同一文件时
+		// origin 会变化，必须统一归一为服务相对路由，避免同一实体生成多条 URL 与多个句柄。
+		if strings.HasPrefix(parsed.Path, FileReadPrefix) {
 			return normalizeLocalURL(parsed.Path)
 		}
 		if bvid := BilibiliBvid(s); bvid != "" && isBilibiliHost(host) {

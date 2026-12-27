@@ -36,6 +36,17 @@ const (
 	separationResultRate = 16000
 )
 
+// audioSourceFor 返回原生媒体层可读取的音轨来源。
+// /file/read/... 是宿主路由地址，原生媒体层会当成本机路径直接打开，必须先解析为绝对路径；
+// 远程地址原样交给原生层读取。
+func audioSourceFor(res resource.Resource) string {
+	source := mediaURLFor(res)
+	if local, ok := resource.LocalPathURL(source); ok {
+		return local
+	}
+	return source
+}
+
 // sliceSpeech 听一个视频切片的音轨，返回可并入观看材料的语音段落；
 // 没有音轨、没有人声或链路不可用时返回空串。
 func sliceSpeech(res resource.Resource, start, end float64) string {
@@ -43,7 +54,7 @@ func sliceSpeech(res resource.Resource, start, end float64) string {
 	if res.Kind != resource.KindVideo {
 		return ""
 	}
-	source := mediaURLFor(res)
+	source := audioSourceFor(res)
 	wavB64, err := runtime.MediaAudioWindow(source, int64(math.Round(start*1000)),
 		int64(math.Round(end*1000)))
 	if err != nil || strings.TrimSpace(wavB64) == "" {

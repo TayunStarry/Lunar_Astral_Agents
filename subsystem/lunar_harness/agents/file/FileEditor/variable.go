@@ -15,12 +15,6 @@ const (
 	documentsRootRel = "documents"
 	// maxFileReadBytes 单次文件读取上限
 	maxFileReadBytes = 256 << 10
-	// libraryHostWindowID 资源库窗口标识（浏览器端代码的主页面，已存在时重载）
-	libraryHostWindowID = "library"
-	// libraryHostWindowWidth 资源库窗口宽度
-	libraryHostWindowWidth = 1180
-	// libraryHostWindowHeight 资源库窗口高度
-	libraryHostWindowHeight = 820
 	// fileReadChunkRunes 单次 file_read 返回给模型的默认字符数
 	fileReadChunkRunes = 4000
 	// fileReadChunkLimit 单次 file_read 允许的最大字符数

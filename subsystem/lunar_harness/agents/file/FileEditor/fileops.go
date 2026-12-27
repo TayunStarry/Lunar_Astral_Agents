@@ -148,18 +148,6 @@ func publish(localRel, op, added, removed string, startLine, addedLines int) {
 	})
 }
 
-// publishRun 上报一次「运行项目文件」的结果（failed=true 时文件名标红）。
-func publishRun(localRel string, failed bool) {
-	_, handle := registerPath(localRel)
-	library.PublishEdit(library.EditNotice{
-		Path:   filepath.ToSlash(localRel),
-		Op:     "run",
-		Handle: handle,
-		Failed: failed,
-		At:     time.Now(),
-	})
-}
-
 // existingText 读取操作前的内容（不存在、目录或超过读取上限时返回空串）。
 func existingText(rel string) string {
 	text, err := readDocument(rel)
@@ -302,6 +290,8 @@ func appendDocument(rel, addition string) (string, int, error) {
 		return "", 0, fmt.Errorf("追加文件失败: %w", err)
 	}
 	resourcehub.Invalidate()
+	// 追加写绕过 persistence 写原语，需显式通知落盘观察者以刷新句柄哈希与段落元数据
+	persistence.NotifyWrite(localRel)
 	return localRel, startLine, nil
 }
 

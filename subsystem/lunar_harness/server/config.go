@@ -92,9 +92,15 @@ func validateConfigWrite(name string, body []byte) error {
 		if _, ok := value.([]any); !ok {
 			return fmt.Errorf("layout 必须是数组")
 		}
-	case "labels":
-		if _, ok := value.(map[string]any); !ok {
-			return fmt.Errorf("labels 必须是对象")
+	case "appearance":
+		obj, ok := value.(map[string]any)
+		if !ok {
+			return fmt.Errorf("appearance 必须是对象")
+		}
+		if bg, exists := obj["background"]; exists {
+			if _, isString := bg.(string); !isString {
+				return fmt.Errorf("appearance.background 必须是字符串")
+			}
 		}
 	}
 	return nil

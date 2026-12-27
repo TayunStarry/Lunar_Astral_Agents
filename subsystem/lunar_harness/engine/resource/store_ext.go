@@ -11,6 +11,13 @@ import (
 	"strings"
 )
 
+// likeSubtreePattern 构造「prefix 子树」的 LIKE 模式并转义通配符：
+// 路径中的 `_`、`%` 与转义符 `\` 必须按字面匹配，否则删除/移动 `a_b` 会误伤 `axb`。
+func likeSubtreePattern(prefix string) string {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix)
+	return escaped + `/%`
+}
+
 // ListAllResources 列出全部已绑定句柄的资源（启动扫描清理使用）
 func (d *store) ListAllResources() ([]Resource, error) {
 	rows, err := d.db.Query(`SELECT ` + urlMasterColumns + ` FROM url_master WHERE bound_handle <> ''`)
@@ -88,8 +95,8 @@ func (d *store) DeleteResourcesByBlobPrefix(prefix string) error {
 	if prefix == "" {
 		return nil
 	}
-	rows, err := d.db.Query(`SELECT id FROM url_master WHERE blob_path = ? OR blob_path LIKE ?`,
-		prefix, prefix+"/%")
+	rows, err := d.db.Query(`SELECT id FROM url_master WHERE blob_path = ? OR blob_path LIKE ? ESCAPE '\'`,
+		prefix, likeSubtreePattern(prefix))
 	if err != nil {
 		return err
 	}
@@ -118,8 +125,8 @@ func (d *store) RewriteBlobPrefix(oldRel, newRel string) (int, error) {
 	if oldRel == "" || oldRel == newRel {
 		return 0, nil
 	}
-	rows, err := d.db.Query(`SELECT id, blob_path FROM url_master WHERE blob_path = ? OR blob_path LIKE ?`,
-		oldRel, oldRel+"/%")
+	rows, err := d.db.Query(`SELECT id, blob_path FROM url_master WHERE blob_path = ? OR blob_path LIKE ? ESCAPE '\'`,
+		oldRel, likeSubtreePattern(oldRel))
 	if err != nil {
 		return 0, err
 	}
@@ -146,6 +153,9 @@ func (d *store) RewriteBlobPrefix(oldRel, newRel string) (int, error) {
 }
 
 // cleanupDerivedRows 清除历史遗留的派生缓存 / 临时件索引行（只删索引行，不删文件）
+//
+// 只处理内容仓库树内的非空 blob_path。外部链接句柄（@U/@V 页面等）没有本地实体，
+// blob_path 为空，不属于派生缓存，绝不能在启动同步时被当作「被忽略路径」删掉。
 func (d *store) cleanupDerivedRows() {
 	rows, err := d.db.Query(`SELECT id, blob_path FROM url_master WHERE bound_handle <> ''`)
 	if err != nil {
@@ -155,7 +165,8 @@ func (d *store) cleanupDerivedRows() {
 	for rows.Next() {
 		var id int64
 		var blob string
-		if scanErr := rows.Scan(&id, &blob); scanErr == nil && IsIgnoredStoragePath(blob) {
+		if scanErr := rows.Scan(&id, &blob); scanErr == nil &&
+			strings.TrimSpace(blob) != "" && IsStoragePath(blob) && IsIgnoredStoragePath(blob) {
 			ids = append(ids, id)
 		}
 	}

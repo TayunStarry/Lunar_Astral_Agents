@@ -101,29 +101,9 @@ func parseInt64(s string) int64 {
 	return v
 }
 
-// KindOfExt 按扩展名推断资源类型码，未知返回空字符串
+// KindOfExt 按扩展名推断资源类型码，未知返回空字符串（规则表见 classify_registry.go）
 func KindOfExt(ext string) string {
-	switch strings.ToLower(strings.TrimPrefix(ext, ".")) {
-	case "png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "tif", "svg", "ico", "apng":
-		return KindImage
-	case "mp4", "webm", "avi", "mov", "mkv", "wmv", "flv", "m4v", "mpg", "mpeg":
-		return KindVideo
-	case "wav", "mp3", "flac", "ogg", "m4a", "aac", "opus", "wma":
-		return KindAudio
-	case "csv", "tsv", "xlsx", "xls":
-		return KindDocument
-	case "pdf", "doc", "docx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "epub", "mobi",
-		"zip", "rar", "7z", "tar", "gz", "bz2", "xz", "zst", "exe", "msi", "apk",
-		"dmg", "iso", "bin", "db", "sqlite", "psd", "ai", "ttf", "otf", "woff",
-		"woff2", "srt", "ass", "vtt":
-		return KindDocument
-	case "txt", "md", "markdown", "json", "xml", "yaml", "yml", "toml", "ini", "cfg",
-		"log", "go", "ts", "tsx", "js", "jsx", "py", "rs", "java", "c", "h", "cpp", "cxx",
-		"hpp", "cs", "rb", "sh", "ps1", "bat", "sql", "html", "htm", "css", "vue", "kt",
-		"swift", "php", "lua", "r", "m", "mm", "scala", "pl", "dart", "proto", "gradle":
-		return KindDocument
-	}
-	return ""
+	return kindOfExt(ext)
 }
 
 // KindLabel 类型码的中文名（未知类型原样返回）
@@ -134,11 +114,11 @@ func KindLabel(kind string) string {
 	return kind
 }
 
-// IsTextKind 判断资源是否按文本取回（文档 / 表格 / 链接）
+// IsTextKind 判断资源是否按文本取回（文档 / 链接；表格按文件归入文档）
 //
 // 链接只含地址与摘要，同样按文本直接取回。
 func IsTextKind(kind string) bool {
-	return kind == KindDocument || kind == KindTable || kind == KindURL
+	return kind == KindDocument || kind == KindURL
 }
 
 // DefaultRetain 按来源推断默认保留等级
@@ -162,7 +142,7 @@ func MayBeAnimated(ext string) bool {
 
 // IsMediaExtension 判断扩展名是否属媒体类（图片 / 视频 / 音频）
 func IsMediaExtension(ext string) bool {
-	return mediaExtensions[strings.ToLower(ext)]
+	return isMediaExt(ext)
 }
 
 // IsStoragePath 判断相对路径是否位于三棵内容仓库树内

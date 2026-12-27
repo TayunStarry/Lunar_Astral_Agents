@@ -98,12 +98,14 @@ func TestArchiveAdmitURLHandle(t *testing.T) {
 	first, err := AdmitURL(URLAdmitInput{
 		URL:      "https://www.bilibili.com/video/BV1xx411c7mD",
 		Title:    "一段视频",
-		Summary:  "看完了，讲的是海边日落。",
 		Origin:   OriginChannel,
 		KindHint: KindVideo,
 	})
 	if err != nil {
 		t.Fatalf("链接入仓失败: %v", err)
+	}
+	if err := SetDescription(first.ID, "看完了，讲的是海边日落。", DescriptionSourceManual); err != nil {
+		t.Fatalf("写入链接描述失败: %v", err)
 	}
 	if first.Handle != "@V.001" || first.Kind != KindVideo {
 		t.Fatalf("B 站链接应为视频句柄 @V.001，实际 %s / %s", first.Handle, first.Kind)
@@ -133,6 +135,43 @@ func TestArchiveAdmitURLHandle(t *testing.T) {
 	}
 	if read.Title != "一段视频" {
 		t.Errorf("有标题时应保留标题，实际 %q", read.Title)
+	}
+}
+
+// TestBoundURLSurvivesRestart 外部链接句柄（无本地 blob_path）不得在启动同步时被当成派生缓存删除。
+func TestBoundURLSurvivesRestart(t *testing.T) {
+	setupArchiveTest(t)
+
+	admitted, err := AdmitURL(URLAdmitInput{
+		URL:      "https://www.bilibili.com/video/BV1cG41157hx",
+		Title:    "发电动物：为什么会发电的都是鱼？",
+		Origin:   OriginToolOutput,
+		KindHint: KindVideo,
+	})
+	if err != nil {
+		t.Fatalf("链接入仓失败: %v", err)
+	}
+	if err := SetDescription(admitted.ID, "电鳗切片描述", DescriptionSourceBilibiliWatch); err != nil {
+		t.Fatalf("写入链接描述失败: %v", err)
+	}
+
+	// 模拟进程重启：重新初始化句柄库并执行启动同步 / GC。
+	if err := Close(); err != nil {
+		t.Fatalf("关闭句柄库失败: %v", err)
+	}
+	if err := Init(config.ArchiveDBPath); err != nil {
+		t.Fatalf("重新初始化句柄库失败: %v", err)
+	}
+
+	resolved, err := Resolve(admitted.Handle)
+	if err != nil {
+		t.Fatalf("重启后链接句柄不得丢失: %v", err)
+	}
+	if resolved.URL != "https://www.bilibili.com/video/BV1cG41157hx" {
+		t.Errorf("重启后链接地址错误: %s", resolved.URL)
+	}
+	if got := DescriptionOf(resolved); got != "电鳗切片描述" {
+		t.Errorf("重启后描述应保留，实际 %q", got)
 	}
 }
 
@@ -294,8 +333,8 @@ func TestArchiveLostDegrade(t *testing.T) {
 	}
 
 	read, err := Read(result.Handle, 0)
-	if err != nil {
-		t.Fatalf("回收后句柄应仍可解析，实际报错: %v", err)
+	if err == nil || !strings.Contains(err.Error(), ErrFileLost) {
+		t.Fatalf("回收后读取必须返回 %q，实际 err=%v", ErrFileLost, err)
 	}
 	if !read.Lost {
 		t.Errorf("回收后应标记 lost")

@@ -123,7 +123,7 @@ func TestWebPageFreshUsesUnifiedTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("登记链接失败: %v", err)
 	}
-	if err := SetParseText(res.URL, "网页正文"); err != nil {
+	if err := SetDescription(res.ID, "网页正文", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入解析文本失败: %v", err)
 	}
 	old := time.Now().Add(-8 * 24 * time.Hour).Unix()
@@ -145,20 +145,20 @@ func TestWebPageFreshUsesUnifiedTTL(t *testing.T) {
 	}
 }
 
-// TestUpdateResourceURLExtrasKeepsParsedAtOnTitleOnly 只改标题不能续期
-func TestUpdateResourceURLExtrasKeepsParsedAtOnTitleOnly(t *testing.T) {
+// TestUpdateResourceTitleKeepsParsedAt 只改标题不能续期，描述写入才续期
+func TestUpdateResourceTitleKeepsParsedAt(t *testing.T) {
 	setupArchiveTest(t)
 	res, err := AdmitURL(URLAdmitInput{URL: "https://example.com/post", KindHint: KindURL})
 	if err != nil {
 		t.Fatalf("登记链接失败: %v", err)
 	}
-	if err := SetParseText(res.URL, "旧正文"); err != nil {
+	if err := SetDescription(res.ID, "旧正文", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入解析文本失败: %v", err)
 	}
 	if _, err := archiveDB.db.Exec(`UPDATE url_master SET parsed_at = 1000 WHERE id = ?`, res.ID); err != nil {
 		t.Fatalf("回填 parsed_at 失败: %v", err)
 	}
-	if err := archiveDB.UpdateResourceURLExtras(res.ID, "新标题", "旧正文"); err != nil {
+	if err := archiveDB.UpdateResourceTitle(res.ID, "新标题"); err != nil {
 		t.Fatalf("更新标题失败: %v", err)
 	}
 	got, found := archiveDB.GetResourceByID(res.ID)
@@ -168,7 +168,7 @@ func TestUpdateResourceURLExtrasKeepsParsedAtOnTitleOnly(t *testing.T) {
 	if got.ParsedAt != 1000 {
 		t.Fatalf("只改标题不应续期 parsed_at，got %d", got.ParsedAt)
 	}
-	if err := archiveDB.UpdateResourceURLExtras(res.ID, "新标题", "新正文"); err != nil {
+	if err := SetDescription(res.ID, "新正文", DescriptionSourceManual); err != nil {
 		t.Fatalf("更新正文失败: %v", err)
 	}
 	got, found = archiveDB.GetResourceByID(res.ID)
@@ -187,7 +187,7 @@ func TestRefreshResourceContentInvalidatesOnHashChange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("登记链接失败: %v", err)
 	}
-	if err := SetParseText(res.URL, "旧描述"); err != nil {
+	if err := SetDescription(res.ID, "旧描述", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入解析文本失败: %v", err)
 	}
 	if _, err := archiveDB.db.Exec(`UPDATE url_master SET content_hash = 'oldhash' WHERE id = ?`, res.ID); err != nil {
@@ -204,7 +204,7 @@ func TestRefreshResourceContentInvalidatesOnHashChange(t *testing.T) {
 		t.Fatalf("指纹变化应清空解析文本，got text=%q state=%q", got.ParseText, got.ParseState)
 	}
 	// 指纹相同：保留
-	if err := SetParseText(res.URL, "新描述"); err != nil {
+	if err := SetDescription(res.ID, "新描述", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入解析文本失败: %v", err)
 	}
 	if err := archiveDB.RefreshResourceContent(res.ID, "doc.txt", ".txt", "text/plain", "newhash", 10); err != nil {

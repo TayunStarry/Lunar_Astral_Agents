@@ -4,43 +4,26 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 )
 
-// TestDesktopEntryRouting 校验桌面 / 移动入口判定：
-// 仅本机 WebView 携带进程令牌的 http 请求可进入桌面端，其余一律跳转移动端。
-func TestDesktopEntryRouting(t *testing.T) {
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-	handler := desktopEntryOnly(next)
+// TestRemovedLegacyClientsAreNotMounted 旧资源库 / 艺术创作前端已由独立应用 Lunar_ArtStudio 替代，
+// 主控端不得再挂载 /library/ 与 /art/ 静态入口。
+func TestRemovedLegacyClientsAreNotMounted(t *testing.T) {
+	host := http.FS(fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("host")}})
+	mux := http.NewServeMux()
+	registerStatic(mux, StaticRoots{Host: host})
 
-	cases := []struct {
-		name       string
-		path       string
-		https      bool
-		wantStatus int
-	}{
-		{"无令牌入口跳转移动端", "/", false, http.StatusFound},
-		{"带令牌入口进入桌面端", DesktopEntryPath(), false, http.StatusNoContent},
-		{"HTTPS 桥接即使带令牌也跳转移动端", DesktopEntryPath(), true, http.StatusFound},
-		{"index.html 无令牌跳转移动端", "/index.html", false, http.StatusFound},
-		{"静态资源不受入口判定影响", "/js/app.js", false, http.StatusNoContent},
-		{"错误令牌跳转移动端", "/?ui=desktop&token=wrong", false, http.StatusFound},
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusFound && rec.Code != http.StatusOK {
+		t.Fatalf("主控端根路径应正常跳转或提供首页: %d", rec.Code)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			if tc.https {
-				req.Header.Set("X-Forwarded-Proto", "https")
-			}
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("状态码 = %d，期望 %d", rec.Code, tc.wantStatus)
-			}
-			if tc.wantStatus == http.StatusFound && rec.Header().Get("Location") != MobilePrefix {
-				t.Fatalf("跳转目标 = %q，期望 %q", rec.Header().Get("Location"), MobilePrefix)
-			}
-		})
+	for _, path := range []string{"/library/", "/art/"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("已移除的静态入口 %s 不应再被挂载，状态码=%d", path, rec.Code)
+		}
 	}
 }

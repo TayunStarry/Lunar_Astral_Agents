@@ -50,7 +50,7 @@ func InspectTextContext(ctx context.Context, input, request string) (string, err
 	if res.State != resource.StateActive {
 		return "", fmt.Errorf("%s 的本体已丢失", handle)
 	}
-	if res.Kind != resource.KindDocument && res.Kind != resource.KindTable {
+	if res.Kind != resource.KindDocument {
 		return "", fmt.Errorf("%s 不是文本类资源", handle)
 	}
 	doc, err := loadDoc(res)
@@ -93,7 +93,7 @@ func ProfileOf(handle string) (string, error) {
 	if res.State != resource.StateActive {
 		return "", fmt.Errorf("%s 的本体已丢失", handle)
 	}
-	if res.Kind != resource.KindDocument && res.Kind != resource.KindTable {
+	if res.Kind != resource.KindDocument {
 		return "", fmt.Errorf("%s 不是文本类资源", handle)
 	}
 	doc, err := loadDoc(res)

@@ -84,7 +84,7 @@ func TestEnsureConfigFileCompletesOnlyMissingKeys(t *testing.T) {
 	if doc.System["developer"] != true {
 		t.Fatalf("已有值被改写: %v", doc.System["developer"])
 	}
-	if _, ok := doc.System["chat_vram_guard_mib"]; !ok {
+	if _, ok := doc.System["auto_https_proxy"]; !ok {
 		t.Fatal("缺失键没有补齐")
 	}
 

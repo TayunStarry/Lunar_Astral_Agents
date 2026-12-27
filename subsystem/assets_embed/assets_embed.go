@@ -1,7 +1,7 @@
 // Package assets_embed 是全部子系统共用的**唯一**内嵌资源入口。
 //
 // 定位：内嵌资源（随可执行文件发布的静态前端、图标、音频、提示词、注入脚本、
-// 端点文档、默认模型配置、版本管理器界面与许可证）在本模块的 assets/ 目录下统一收纳，
+// 端点文档、默认配置、版本管理器界面与模型链接表、许可证）在本模块的 assets/ 目录下统一收纳，
 // 并按资源域分别声明 go:embed 打入二进制。其他子系统不再各自声明 go:embed，
 // 只通过本包的接口取资源。
 //
@@ -21,17 +21,16 @@
 //
 // 资源域布局（assets/ 之下）：
 //
-//	frontend/  前端公共资源（core、styles、第三方依赖、渲染引擎、背景图库）
-//	clients/   六个前端站点（crystal、lunar、mobile、library、memory、database）
+//	frontend/  前端公共资源（core、styles、第三方依赖、Live2D 视图、背景图库）
+//	desktoppet/ 桌宠资源（Win 原生悬浮窗与安卓悬浮窗共用的动作贴图、食物与按键资源）
+//	clients/   六个前端站点（crystal、host、guest、memory、database、version_manager）
 //	icons/     窗口与应用图标
 //	voice/     提示音与 TTS 参考音色
-//	guide/     离线文档（模型下载指南）
 //	prompts/   人格与智能体提示词
 //	ltpxhost/  页面注入型智能体脚本
 //	server/    生成的端点自述文档
-//	config/    运行时默认模型配置
+//	config/    运行时默认配置（*.yaml）与版本管理器模型链接表（version_manager/catalog/）
 //	licenses/  项目许可证与第三方许可证登记、全文
-//	version_manager/ 版本管理器界面（web/）与内嵌模型链接表（catalog/）
 package assets_embed
 
 import (
@@ -50,23 +49,29 @@ import (
 //go:embed all:assets/frontend
 var frontendAssets embed.FS
 
-// 两张主推树背景是主程序与版本管理器共用的公共图库文件；
-// 单独嵌入同一路径，版本管理器只取这两张时不会连带整个 frontend 域。
+// 背景预设（星月之树两张主推图与四张轻量 WebP）是主程序与版本管理器共用的公共图库；
+// 单独嵌入同一路径，只取背景的二进制（如版本管理器）不会连带整个 frontend 域。
 //
-//go:embed assets/frontend/background/tree-water.webp assets/frontend/background/tree-fire.webp
+//go:embed assets/frontend/background/tree-water.webp assets/frontend/background/tree-fire.webp assets/frontend/background/mist.webp assets/frontend/background/moonsea.webp assets/frontend/background/starfield.webp assets/frontend/background/ink.webp
 var frontendTreeAssets embed.FS
+
+//go:embed all:assets/desktoppet
+var desktoppetAssets embed.FS
 
 //go:embed all:assets/clients
 var clientsAssets embed.FS
+
+// 版本管理器界面收纳在 clients/version_manager，但单独嵌入同一子树：
+// 版本管理器只引用本变量，链接器不会连带其余前端站点；通用 ClientsFS 仍覆盖完整 clients/ 域。
+//
+//go:embed all:assets/clients/version_manager
+var versionManagerClientAssets embed.FS
 
 //go:embed all:assets/icons
 var iconsAssets embed.FS
 
 //go:embed all:assets/voice
 var voiceAssets embed.FS
-
-//go:embed all:assets/guide
-var guideAssets embed.FS
 
 //go:embed all:assets/prompts
 var promptsAssets embed.FS
@@ -80,25 +85,27 @@ var serverAssets embed.FS
 //go:embed all:assets/config
 var configAssets embed.FS
 
+// 版本管理器模型链接表收纳在 config/version_manager/catalog，单独嵌入：
+// 版本管理器只引用本变量，不会携带运行时配置模板；通用 ConfigFS 仍覆盖完整 config/ 域。
+//
+//go:embed assets/config/version_manager/catalog/models.yaml
+var versionManagerCatalogAssets embed.FS
+
 //go:embed all:assets/licenses
 var licensesAssets embed.FS
 
-//go:embed all:assets/version_manager
-var versionManagerAssets embed.FS
-
 // 资源域常量。取子树、读文件都以此为准，不要在调用方硬编码目录名。
 const (
-	DomainFrontend       = "frontend"
-	DomainClients        = "clients"
-	DomainIcons          = "icons"
-	DomainVoice          = "voice"
-	DomainGuide          = "guide"
-	DomainPrompts        = "prompts"
-	DomainLtpx           = "ltpxhost"
-	DomainServer         = "server"
-	DomainConfig         = "config"
-	DomainLicenses       = "licenses"
-	DomainVersionManager = "version_manager"
+	DomainFrontend   = "frontend"
+	DomainDesktoppet = "desktoppet"
+	DomainClients    = "clients"
+	DomainIcons      = "icons"
+	DomainVoice      = "voice"
+	DomainPrompts    = "prompts"
+	DomainLtpx       = "ltpxhost"
+	DomainServer     = "server"
+	DomainConfig     = "config"
+	DomainLicenses   = "licenses"
 )
 
 // domainEmbed 返回资源域对应的 embed 变量与它在包目录下的路径前缀。
@@ -107,14 +114,14 @@ func domainEmbed(domain string) (embed.FS, string, error) {
 	switch domain {
 	case DomainFrontend:
 		return frontendAssets, "assets/frontend", nil
+	case DomainDesktoppet:
+		return desktoppetAssets, "assets/desktoppet", nil
 	case DomainClients:
 		return clientsAssets, "assets/clients", nil
 	case DomainIcons:
 		return iconsAssets, "assets/icons", nil
 	case DomainVoice:
 		return voiceAssets, "assets/voice", nil
-	case DomainGuide:
-		return guideAssets, "assets/guide", nil
 	case DomainPrompts:
 		return promptsAssets, "assets/prompts", nil
 	case DomainLtpx:
@@ -125,8 +132,6 @@ func domainEmbed(domain string) (embed.FS, string, error) {
 		return configAssets, "assets/config", nil
 	case DomainLicenses:
 		return licensesAssets, "assets/licenses", nil
-	case DomainVersionManager:
-		return versionManagerAssets, "assets/version_manager", nil
 	}
 	return embed.FS{}, "", fmt.Errorf("assets_embed: 资源域 %s 不存在", domain)
 }
@@ -218,9 +223,8 @@ func readEmbedded(src embed.FS, domain, name string) ([]byte, error) {
 type allDomainsFS struct{}
 
 var allDomainOrder = []string{
-	DomainFrontend, DomainClients, DomainIcons, DomainVoice,
-	DomainGuide, DomainPrompts, DomainLtpx, DomainServer, DomainConfig,
-	DomainLicenses, DomainVersionManager,
+	DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
+	DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses,
 }
 
 func (allDomainsFS) Open(name string) (fs.File, error) {

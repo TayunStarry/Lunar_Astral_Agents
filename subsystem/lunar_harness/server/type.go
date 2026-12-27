@@ -5,30 +5,28 @@ import (
 	"net/http"
 )
 
-// StaticRoots 前端静态资源根（各前端 + 共享依赖）
+// StaticRoots 前端静态资源根（主控端 / 访客端 / 琉璃桌面 / 记忆库 / 数据库）
 type StaticRoots struct {
-	// Lunar 月华消息终端（挂载于 /）
-	Lunar http.FileSystem
-	// Mobile 月华移动端（挂载于 /mobile/）
-	Mobile http.FileSystem
+	// Host 月华主控端（挂载于 /）
+	Host http.FileSystem
+	// Guest 月华访客端（挂载于 /guest/）
+	Guest http.FileSystem
 	// Crystal 琉璃桌面（挂载于 /desktop/）
 	Crystal http.FileSystem
-	// Library 资源库（挂载于 /library/）
-	Library http.FileSystem
 	// Memory 记忆库内容管理（挂载于 /memory-ui/）
 	Memory http.FileSystem
 	// Database 数据库管理（挂载于 /database-ui/）
 	Database http.FileSystem
 }
 
-// Ready 月华消息终端与琉璃桌面的静态资源是否均已就绪
+// Ready 月华主控端与琉璃桌面的静态资源是否均已就绪
 func (r StaticRoots) Ready() bool {
-	return r.Lunar != nil && r.Crystal != nil
+	return r.Host != nil && r.Crystal != nil
 }
 
 // WindowOpenRequest /window/open 请求体
 type WindowOpenRequest struct {
-	// ID 目标前端窗口标识（chat / crystal / library / memory / database / float）
+	// ID 目标前端窗口标识（chat / crystal / memory / database / float）
 	ID string `json:"id"`
 }
 
@@ -38,14 +36,6 @@ type WindowOpenResponse struct {
 	Success bool `json:"success"`
 	// Message 结果说明
 	Message string `json:"message"`
-}
-
-// RendererOption 人物渲染引擎选项（GET /renderer/options）。
-type RendererOption struct {
-	// ID 引擎标识（atlas / bedrock / live2d / gif）
-	ID string `json:"id"`
-	// Label 展示名
-	Label string `json:"label"`
 }
 
 // MediaPlatformHostsResponse 共享媒体平台域名表响应（前端抽取 webpage 信封时使用）
@@ -133,106 +123,6 @@ type LibraryCreationListResponse struct {
 	Error string                `json:"error,omitempty"`
 }
 
-// LibraryStoryboardRequest 演绎提交请求体（WS 命令 storyboard.submit）：故事文本或资源句柄。
-type LibraryStoryboardRequest struct {
-	// Text 故事正文
-	Text string `json:"text"`
-	// Handle 故事正文所在的资源句柄（如 @D.001）
-	Handle string `json:"handle"`
-	// Title 作品标题（可空）
-	Title string `json:"title"`
-	// Style 统一画风约束（可空）
-	Style string `json:"style"`
-	// Ratio 统一画幅（可空，默认 16:9）
-	Ratio string `json:"ratio"`
-}
-
-// LibraryStoryboardShot 分镜执行结果。
-type LibraryStoryboardShot struct {
-	Index     int    `json:"index"`
-	Act       string `json:"act,omitempty"`
-	Scene     string `json:"scene"`
-	Narration string `json:"narration"`
-	// Original 本镜对应的故事原文（配音朗读文本）
-	Original string `json:"original,omitempty"`
-	Prompt   string `json:"prompt"`
-	Ratio    string `json:"ratio,omitempty"`
-	Status   string `json:"status"`
-	Handle   string `json:"handle,omitempty"`
-	File     string `json:"file,omitempty"`
-	// VoiceStatus 配音状态 pending / voicing / ready / failed
-	VoiceStatus string `json:"voice_status,omitempty"`
-	// VoiceFile 配音 WAV 相对 LocalDir 的路径
-	VoiceFile string `json:"voice_file,omitempty"`
-	// VoiceDurationMs 配音时长（毫秒）：幻灯片展示时长以它为准
-	VoiceDurationMs int `json:"voice_duration_ms,omitempty"`
-	// VoiceError 配音失败原因
-	VoiceError string `json:"voice_error,omitempty"`
-	Error      string `json:"error,omitempty"`
-}
-
-// LibraryStoryboardShotInput 审查稿中的单镜输入（确认接口回传）。
-type LibraryStoryboardShotInput struct {
-	// Index 原稿镜头序号；新增镜头填 0
-	Index int `json:"index"`
-	// Act 幕名
-	Act string `json:"act,omitempty"`
-	// Scene 镜次
-	Scene string `json:"scene,omitempty"`
-	// Narration 本镜叙事
-	Narration string `json:"narration,omitempty"`
-	// Original 本镜对应的故事原文（配音朗读文本；为空时继承原稿）
-	Original string `json:"original,omitempty"`
-	// Prompt 画面描述（为空时按叙事重新拼装）
-	Prompt string `json:"prompt,omitempty"`
-	// Ratio 单镜画幅（为空时用任务默认画幅）
-	Ratio string `json:"ratio,omitempty"`
-}
-
-// LibraryStoryboardActionRequest 演绎任务控制请求（确认 / 暂停 / 继续 / 终止）。
-type LibraryStoryboardActionRequest struct {
-	// TaskID 任务标识
-	TaskID string `json:"task_id"`
-	// Reason 终止原因（可空）
-	Reason string `json:"reason,omitempty"`
-	// Title 确认时覆盖作品标题（可空）
-	Title string `json:"title,omitempty"`
-	// Shots 确认时的完整审查稿
-	Shots []LibraryStoryboardShotInput `json:"shots,omitempty"`
-}
-
-// LibraryStoryboardTask 演绎任务对外状态。
-type LibraryStoryboardTask struct {
-	TaskID    string                  `json:"task_id"`
-	Status    string                  `json:"status"`
-	Stage     string                  `json:"stage,omitempty"`
-	Progress  int                     `json:"progress"`
-	Summary   string                  `json:"summary,omitempty"`
-	Title     string                  `json:"title,omitempty"`
-	DocPath   string                  `json:"doc_path,omitempty"`
-	DocHandle string                  `json:"doc_handle,omitempty"`
-	Shots     []LibraryStoryboardShot `json:"shots,omitempty"`
-	Handles   []string                `json:"handles,omitempty"`
-	Error     string                  `json:"error,omitempty"`
-	// Event 最近一次增量事件名，ShotIndex 该事件对应的镜头序号（0 表示不指向具体镜头）。
-	Event     string `json:"event,omitempty"`
-	ShotIndex int    `json:"shot_index,omitempty"`
-	// Thought 规划阶段主智能体的累计可读过程文本。
-	Thought string `json:"thought,omitempty"`
-	// Seq 同一 epoch 内单调递增的快照序号，前端据此丢弃乱序快照。
-	Seq uint64 `json:"seq,omitempty"`
-	// Epoch 进程启动标识，重启后前端据此重置本地序号。
-	Epoch string `json:"epoch,omitempty"`
-	// V 推送协议版本：2 表示增量推送（shot_patch 为差异、shots 为全量）。
-	V int `json:"v,omitempty"`
-	// ShotPatch 本次推送中发生变化的镜头（仅增量推送出现）。
-	ShotPatch []LibraryStoryboardShot `json:"shot_patch,omitempty"`
-	// ShotCount 任务当前镜头总数，前端据此裁剪本地多出的镜头。
-	ShotCount int    `json:"shot_count,omitempty"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
-}
-
 // LibraryWSEnvelope 资源库 WebSocket 上行命令信封。
 //
 // 前端只发这一种上行结构；服务端以 {"type":"library_reply","data":{...}}
@@ -256,20 +146,6 @@ type LibraryWSReply struct {
 type LibraryTaskQuery struct {
 	TaskID string `json:"task_id,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
-}
-
-// LibraryStoryboardResponse 提交 / 查询单个任务的响应。
-type LibraryStoryboardResponse struct {
-	OK    bool                   `json:"ok"`
-	Task  *LibraryStoryboardTask `json:"task,omitempty"`
-	Error string                 `json:"error,omitempty"`
-}
-
-// LibraryStoryboardListResponse 最近演绎任务列表响应。
-type LibraryStoryboardListResponse struct {
-	OK    bool                    `json:"ok"`
-	Tasks []LibraryStoryboardTask `json:"tasks,omitempty"`
-	Error string                  `json:"error,omitempty"`
 }
 
 // DataDumpKind 数据导出类型

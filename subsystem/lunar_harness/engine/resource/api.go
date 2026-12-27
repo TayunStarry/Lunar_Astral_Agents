@@ -57,14 +57,11 @@ func Outline(rawHandle string) ([]Section, string, error) {
 	if !found {
 		return nil, "", fmt.Errorf("%s", ErrHandleInvalid)
 	}
-	if res.BlobPath != "" {
-		if !fileExists(localAbs(res.BlobPath)) {
-			// 有文本描述：句柄保留（只降级 lost）；无描述：进入 GC 表 1
-			_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
-			if !hasTextDescription(res) {
-				return nil, "", fmt.Errorf("%s", ErrFileLost)
-			}
-		}
+	if entityUnavailable(res) {
+		// 有文本描述：句柄保留（只降级 lost）；无描述：归档孤儿。
+		// 无论是否有描述，实体丢失都统一透出 ErrFileLost，不得吞掉错误。
+		_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
+		return nil, "", fmt.Errorf("%s", ErrFileLost)
 	}
 	archiveDB.markGCCurrentCall(res.Handle)
 	sections, err := archiveDB.ListSectionsByURL(res.URL)
@@ -99,14 +96,9 @@ func Resolve(rawHandle string) (Resource, error) {
 	if !found {
 		return Resource{}, fmt.Errorf("%s", ErrHandleInvalid)
 	}
-	if res.BlobPath != "" {
-		if !fileExists(localAbs(res.BlobPath)) {
-			_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
-			if !hasTextDescription(res) {
-				return Resource{}, fmt.Errorf("%s", ErrFileLost)
-			}
-			res.State = StateLost
-		}
+	if entityUnavailable(res) {
+		_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
+		return Resource{}, fmt.Errorf("%s", ErrFileLost)
 	}
 	archiveDB.markGCCurrentCall(res.Handle)
 	return res, nil
@@ -187,44 +179,39 @@ func ByHash(kind, hash string) (Resource, bool) {
 	return archiveDB.FindResourceByHash(kind, hash)
 }
 
-// ParsedTextByHash 取同一内容任一资源的既有解析文本。
-//
-// 同一张图可能在聊天、表情包、生成产物三处各有一条记录（路径不同，内容哈希相同）：
-// 其中一条已经看过并写了描述，另一条副本不应该再花一次视觉模型调用，更不该因为
-// 那一次调用返回空内容就永远卡在「没收到描述」。
-func ParsedTextByHash(kind, hash string) string {
-	hash = strings.TrimSpace(hash)
-	if hash == "" {
-		return ""
-	}
-	if err := EnsureReady(); err != nil {
-		return ""
-	}
-	for _, res := range archiveDB.ListResourcesByHash(hash) {
-		text := strings.TrimSpace(res.ParseText)
-		if text == "" || res.Kind != kind {
-			continue
-		}
-		if ParseTextFresh(res, ParseCategoryOf(res)) {
-			return text
-		}
-	}
-	return ""
-}
-
-// SetSummary 写入资源解析文本 / 标题标签
-func SetSummary(id int64, summary string, tags []string) error {
+// SetResourceContentHash 为尚无内容指纹的资源回填已知指纹（远程媒体落盘后使用）
+func SetResourceContentHash(id int64, hash string) error {
 	if err := EnsureReady(); err != nil {
 		return err
 	}
-	res, found := archiveDB.GetResourceByID(id)
-	if !found {
-		return fmt.Errorf("资源不存在: %d", id)
+	return archiveDB.UpdateResourceContentHash(id, hash)
+}
+
+// ParsedDescriptionByHash 取同一内容任一资源的既有有效描述及其来源。
+//
+// 同一张图可能在聊天、表情包、生成产物三处各有一条记录（路径不同，内容哈希相同）：
+// 其中一条已经看过并写了描述，另一条副本不应该再花一次视觉模型调用。
+func ParsedDescriptionByHash(kind, hash string) (string, string) {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return "", ""
 	}
-	if tags == nil {
-		tags = res.Tags
+	if err := EnsureReady(); err != nil {
+		return "", ""
 	}
-	return archiveDB.UpdateResourceExtras(id, res.Title, summary, tags)
+	for _, res := range archiveDB.ListResourcesByHash(hash) {
+		if res.Kind != kind {
+			continue
+		}
+		if text := DescriptionOf(res); text != "" {
+			source := strings.TrimSpace(res.ParseSource)
+			if source == "" {
+				source = DescriptionSourceManual
+			}
+			return text, source
+		}
+	}
+	return "", ""
 }
 
 // MarkLost 标记资源实体已丢失（GC 回收后调用）
@@ -282,13 +269,24 @@ func ForgetPath(rel string) {
 	RemoveHandlesForPath(rel)
 }
 
-// ParseTextOfResource 读取资源记录上的解析文本（未解析返回空串）
+// HasDescription 资源是否带有当前有效的统一描述。
+// UI 展示、渲染命中与 GC 保护共用 DescriptionOf 口径，避免各模块自行判定。
+func HasDescription(res Resource) bool {
+	return DescriptionOf(res) != ""
+}
+
+// GCProtected 资源是否受描述保护（有有效描述时实体丢失也不得按孤儿清理）
+func GCProtected(res Resource) bool {
+	return HasDescription(res)
+}
+
+// ParseTextOfResource 读取资源记录上的有效描述（未解析、失败或过期返回空串）
 func ParseTextOfResource(rawHandle string) string {
 	res, ok := Lookup(rawHandle)
-	if !ok || res.ParseState != ParseReady {
+	if !ok {
 		return ""
 	}
-	return strings.TrimSpace(res.ParseText)
+	return DescriptionOf(res)
 }
 
 // RefreshDocumentSections 重新解析文档段落（阅读者导入后调用）

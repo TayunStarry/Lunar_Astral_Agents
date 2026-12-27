@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
@@ -177,7 +178,7 @@ func loadStates(conn *sql.DB, query EditQuery) ([]FileState, error) {
 
 // loadRecentRecords 读取单个文件最近 limit 条记录（按时间正序返回）。
 func loadRecentRecords(conn *sql.DB, path string, limit int) ([]EditRecord, error) {
-	rows, err := conn.Query(`SELECT op, added, removed, start_line, lines, at
+	rows, err := conn.Query(`SELECT seq, op, added, removed, start_line, lines, handle, failed, at
 		FROM `+editTable+` WHERE path = ? ORDER BY seq DESC LIMIT ?`, path, limit)
 	if err != nil {
 		return nil, fmt.Errorf("读取最近操作失败: %w", err)
@@ -186,10 +187,13 @@ func loadRecentRecords(conn *sql.DB, path string, limit int) ([]EditRecord, erro
 	records := make([]EditRecord, 0, limit)
 	for rows.Next() {
 		var record EditRecord
-		if err := rows.Scan(&record.Op, &record.Added, &record.Removed,
-			&record.StartLine, &record.Lines, &record.At); err != nil {
+		var seq, failed int64
+		if err := rows.Scan(&seq, &record.Op, &record.Added, &record.Removed,
+			&record.StartLine, &record.Lines, &record.Handle, &failed, &record.At); err != nil {
 			return nil, err
 		}
+		record.Seq = uint64(seq)
+		record.Failed = failed != 0
 		records = append(records, record)
 	}
 	if err := rows.Err(); err != nil {
@@ -203,7 +207,8 @@ func loadRecentRecords(conn *sql.DB, path string, limit int) ([]EditRecord, erro
 
 // loadHistoryRecords 按游标读取单文件历史页，返回下一页游标与是否还有更早记录。
 func loadHistoryRecords(conn *sql.DB, path string, before uint64, limit int) ([]EditRecord, uint64, bool, error) {
-	statement := `SELECT seq, op, added, removed, start_line, lines, at FROM ` + editTable + ` WHERE path = ?`
+	statement := `SELECT seq, op, added, removed, start_line, lines, handle, failed, at
+		FROM ` + editTable + ` WHERE path = ?`
 	args := []any{path}
 	if before > 0 {
 		statement += ` AND seq < ?`
@@ -220,11 +225,13 @@ func loadHistoryRecords(conn *sql.DB, path string, before uint64, limit int) ([]
 	seqs := make([]uint64, 0, limit)
 	for rows.Next() {
 		var record EditRecord
-		var seq int64
+		var seq, failed int64
 		if err := rows.Scan(&seq, &record.Op, &record.Added, &record.Removed,
-			&record.StartLine, &record.Lines, &record.At); err != nil {
+			&record.StartLine, &record.Lines, &record.Handle, &failed, &record.At); err != nil {
 			return nil, 0, false, err
 		}
+		record.Seq = uint64(seq)
+		record.Failed = failed != 0
 		records = append(records, record)
 		seqs = append(seqs, uint64(seq))
 	}
@@ -241,4 +248,68 @@ func loadHistoryRecords(conn *sql.DB, path string, before uint64, limit int) ([]
 		nextBefore = seqs[len(seqs)-1]
 	}
 	return records, nextBefore, hasMore, nil
+}
+
+// Changes 跨文件读取变更总览（按全局序号倒序，支持路径关键词与分页）。
+func Changes(query ChangesQuery) (ChangesPage, error) {
+	conn, err := ensureDB()
+	if err != nil {
+		return ChangesPage{}, err
+	}
+	if query.Offset < 0 {
+		query.Offset = 0
+	}
+	if query.Limit <= 0 {
+		query.Limit = defaultHistoryPageSize
+	}
+	if query.Limit > maxPageSize {
+		query.Limit = maxPageSize
+	}
+	keyword := strings.TrimSpace(query.Path)
+	where := ""
+	args := make([]any, 0, 3)
+	if keyword != "" {
+		where = ` WHERE path LIKE ? ESCAPE '\'`
+		args = append(args, "%"+escapeLike(keyword)+"%")
+	}
+	var total int
+	if err := conn.QueryRow(`SELECT COUNT(*) FROM `+editTable+where, args...).Scan(&total); err != nil {
+		return ChangesPage{}, fmt.Errorf("统计变更总览失败: %w", err)
+	}
+	statement := `SELECT seq, path, op, added, removed, start_line, lines, handle, failed, at
+		FROM ` + editTable + where + ` ORDER BY seq DESC LIMIT ? OFFSET ?`
+	listArgs := append(append([]any{}, args...), query.Limit, query.Offset)
+	rows, err := conn.Query(statement, listArgs...)
+	if err != nil {
+		return ChangesPage{}, fmt.Errorf("读取变更总览失败: %w", err)
+	}
+	defer rows.Close()
+	records := make([]EditRecord, 0, query.Limit)
+	for rows.Next() {
+		var record EditRecord
+		var seq, failed int64
+		if err := rows.Scan(&seq, &record.Path, &record.Op, &record.Added, &record.Removed,
+			&record.StartLine, &record.Lines, &record.Handle, &failed, &record.At); err != nil {
+			return ChangesPage{}, err
+		}
+		record.Seq = uint64(seq)
+		record.Failed = failed != 0
+		records = append(records, record)
+	}
+	if err := rows.Err(); err != nil {
+		return ChangesPage{}, err
+	}
+	return ChangesPage{
+		Records: records,
+		Total:   total,
+		Offset:  query.Offset,
+		Limit:   query.Limit,
+		HasMore: query.Offset+len(records) < total,
+	}, nil
+}
+
+// escapeLike 转义 LIKE 模式中的通配符。
+func escapeLike(value string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return replacer.Replace(value)
 }

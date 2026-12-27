@@ -1,10 +1,10 @@
 package resource
 
-// parse_fresh.go 解析文本有效期判定（全仓唯一实现）
+// parse_fresh.go 描述有效期底层判定（全仓唯一实现；对外统一经 DescriptionOf）
 //
 // 分档口径：
 //   - 网页 / 搜索结果：7 天（WebParseTTL）
-//   - B 站视频直驱印象：30 天（BilibiliParseTTL）
+//   - B 站视频切片描述：30 天（BilibiliParseTTL）
 //   - 本地文件 / 本地视频：不设 TTL，内容变化由 content_hash 指纹触发失效
 //
 // 过期即视为未命中：调用方必须走重新生成路径并覆盖旧文本，
@@ -29,7 +29,7 @@ func ParseCategoryOf(res Resource) ParseCategory {
 	return ParseCategoryWeb
 }
 
-// ParseTextFresh 判断解析文本是否仍可用（唯一对外判定入口）。
+// ParseTextFresh 判断描述是否仍可用（资源层底层判定；消费方统一调用 DescriptionOf）。
 func ParseTextFresh(res Resource, category ParseCategory) bool {
 	return parseTextFreshWithin(res, parseTTL(category))
 }

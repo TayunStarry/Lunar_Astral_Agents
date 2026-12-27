@@ -1,9 +1,15 @@
 package resourcehub
 
-// render.go 单个句柄 / 路径的取回与解读。
+// render.go 单个句柄 / 路径的取回与解读（统一描述调度中心）。
 //
-// 顺序严格遵循规范：已有解析文本直接返回；否则按类型分流到
-// 视觉描述 / 音频转写 / 网页现场读取 / B 站直驱 / 归档解析 / 文档原文。
+// 顺序严格遵循规范：无定向问题时有效描述直接返回；否则按类型分流到
+// 视觉描述 / 音频转写 / 网页现场读取 / 归档解析 / 文档原文。
+//
+// 描述生命周期只在这里与 Watch 调用方收口：
+//   - 读取统一走 resource.DescriptionOf（状态与 TTL 的判定只在资源层）；
+//   - 生成成功后经 persistDescription 写回一次，并声明生产者来源；
+//   - 定向问题（ask 非空）绕过缓存读取且绝不写回，避免污染资源描述；
+//   - 失败/占位文案不入库；同一内容哈希的跨副本复用在这里完成。
 //
 // 所有跨包能力都经 Hooks 注入，engine 不 import 任何 agents 包。
 
@@ -12,15 +18,21 @@ import (
 	"fmt"
 	"strings"
 
+	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
+
+func videoDescriptionText(entry resource.Resource) string {
+	return strings.TrimSpace(resource.DescriptionOf(entry))
+}
 
 // RenderHandle 读取单个句柄或文件名 / 路径，返回模型可见的资源块。
 //
 // 输入不是句柄时，先经统一定位器解析并登记为句柄，再走同一套渲染逻辑。
 // 返回块文本、实际句柄与错误；错误发生时调用方可把它归入「无法取回」列表。
 func RenderHandle(input, ask string) (string, string, error) {
+	ask = strings.TrimSpace(ask)
 	handle := parseHandleText(input)
 	if handle == "" {
 		match, err := ResolveToHandle(input, nil)
@@ -51,11 +63,12 @@ func RenderHandle(input, ask string) (string, string, error) {
 	if hooks.IsArchiveExt != nil && hooks.IsArchiveExt(entryExt(entry)) {
 		return archiveBlock(normalized, entry, ask, hooks), normalized, nil
 	}
-	// 解析文本优先（文件类直接读原文，不在此短路）；
-	// 过期文本视为未命中，继续走下面的重新生成分支并覆盖旧文本
-	if entry.Kind != resource.KindDocument &&
-		resource.ParseTextFresh(entry, resource.ParseCategoryOf(entry)) {
-		return resourceBlockHeader(normalized, entry) + entry.ParseText, normalized, nil
+	// 统一描述优先（文件类直接读原文，不在此短路）；
+	// 定向问题绕过既有描述，过期文本视为未命中并走重新生成覆盖旧文本
+	if entry.Kind != resource.KindDocument && ask == "" {
+		if desc := resource.DescriptionOf(entry); desc != "" {
+			return resourceBlockHeader(normalized, entry) + desc, normalized, nil
+		}
 	}
 	switch entry.Kind {
 	case resource.KindImage, resource.KindAnimated:
@@ -71,73 +84,121 @@ func RenderHandle(input, ask string) (string, string, error) {
 	}
 }
 
-// imageBlock 图片 / 动图：本地已有副本直接解读；远程直链先下载再解读
+// imageBlock 图片 / 动图：本地已有副本直接解读；远程直链先下载再解读。
+//
+// 远程直链下载后以落盘副本为内容主体（缓存与描述写回都归它），
+// 返回块仍沿用调用方传入的句柄，保证同一次查询的身份稳定。
 func imageBlock(handle string, entry resource.Resource, ask string, hooks Hooks) string {
-	originalURL := entry.URL
+	mediaHandle, subject := handle, entry
+	// 远程句柄落盘过一次后已回填内容指纹：直接复用同内容副本的既有描述，避免重复下载
+	if ask == "" && entry.ContentHash != "" {
+		if desc, _ := resource.ParsedDescriptionByHash(entry.Kind, entry.ContentHash); desc != "" {
+			return resourceBlockHeader(handle, entry) + desc
+		}
+	}
 	if entry.BlobPath == "" && resource.IsRemoteURL(entry.URL) {
 		if admitted := admitMedia(entry.URL, mediaName(entry.URL, ".gif"), entry.Origin, entry.Kind); admitted != nil && admitted.Handle != "" {
 			if local, ok := resource.Lookup(admitted.Handle); ok {
-				handle, entry = admitted.Handle, local
+				mediaHandle, subject = admitted.Handle, local
+				linkContentFingerprint(entry, subject)
+			}
+		}
+	}
+	// 内容主体已有描述（例如远程句柄二次渲染时副本已生成过）：直接复用
+	if ask == "" {
+		if desc := resource.DescriptionOf(subject); desc != "" {
+			return resourceBlockHeader(handle, entry) + desc
+		}
+		if subject.ContentHash != "" {
+			if text, source := resource.ParsedDescriptionByHash(subject.Kind, subject.ContentHash); text != "" {
+				persistDescription(subject, text, source)
+				return resourceBlockHeader(handle, entry) + text
 			}
 		}
 	}
 	desc := ""
 	if hooks.DescribeMedia != nil {
-		desc = hooks.DescribeMedia(handle, ask)
+		desc = hooks.DescribeMedia(mediaHandle, ask)
 	}
+	desc = strings.TrimSpace(desc)
 	if desc == "" {
-		if _, ok := resource.Lookup(handle); !ok {
+		if _, ok := resource.Lookup(mediaHandle); !ok {
 			return resourceBlockHeader(handle, entry) + lostFileNotice
 		}
-		desc = "（暂无描述，且本体不可直接解读）"
+		return resourceBlockHeader(handle, entry) + "（暂无描述，且本体不可直接解读）"
 	}
-	// 远程来源的解析文本同时写回原 URL，保证同一链接下次直接命中
-	if originalURL != "" && resource.IsRemoteURL(originalURL) {
-		_ = resource.SetParseText(originalURL, desc)
+	if ask == "" {
+		source := resource.DescriptionSourceVisionImage
+		if subject.Kind == resource.KindAnimated {
+			source = resource.DescriptionSourceVisionAnimated
+		}
+		persistDescription(subject, desc, source)
 	}
 	return resourceBlockHeader(handle, entry) + desc
 }
 
 // audioBlock 音频：读取接入阶段写入的转写描述（无实体音频可解码）
 func audioBlock(handle string, entry resource.Resource) string {
-	text := resource.ParseTextOfResource(handle)
-	if strings.TrimSpace(text) == "" {
+	text := resource.DescriptionOf(entry)
+	if text == "" {
 		text = resource.ASRFallbackText
 	}
 	return resourceBlockHeader(handle, entry) + text
 }
 
-// videoBlock 视频：无本地副本视为发送侧声明的平台页面，走直驱印象；有副本走观看管线
+// videoBlock 视频：平台页面（无本地副本）直接读取已写入的切片描述；有副本走视觉理解管线。
+//
+// 远程视频下载落盘后以本地副本为内容主体（缓存与描述写回归它），
+// 同一视频不会在页面句柄与本地副本句柄上各自保存一份描述。
 func videoBlock(handle string, entry resource.Resource, ask string, hooks Hooks) string {
 	rawURL := entry.URL
 	if strings.TrimSpace(entry.BlobPath) == "" && mediaobject.IsVideoPlatformURL(rawURL) {
-		impression, err := bilibiliImpression(rawURL, ask, hooks)
-		if err != nil {
-			return resourceBlockHeader(handle, entry) + "视频印象获取失败：" + err.Error()
+		desc := videoDescriptionText(entry)
+		if desc == "" {
+			return resourceBlockHeader(handle, entry) + "（视频暂无可用描述）"
 		}
-		if strings.TrimSpace(impression) != "" {
-			_ = resource.SetParseText(rawURL, impression)
-		}
-		return resourceBlockHeader(handle, entry) + impression
+		return resourceBlockHeader(handle, entry) + desc
 	}
 	source := rawURL
-	remote := !resource.IsLocalURL(rawURL)
-	if remote {
+	subject := entry
+	// 远程句柄落盘过一次后已回填内容指纹：直接复用同内容副本的既有描述，避免重复下载
+	if ask == "" && entry.ContentHash != "" {
+		if desc, _ := resource.ParsedDescriptionByHash(entry.Kind, entry.ContentHash); desc != "" {
+			return resourceBlockHeader(handle, entry) + desc
+		}
+	}
+	if !resource.IsLocalURL(rawURL) {
 		admitted := admitMedia(rawURL, mediaName(rawURL, ".mp4"), entry.Origin, entry.Kind)
 		if admitted == nil || admitted.Handle == "" {
 			return resourceBlockHeader(handle, entry) + "视频读取失败：本地副本未能下载落盘"
 		}
 		source = admitted.URL
+		if local, ok := resource.Lookup(admitted.Handle); ok {
+			subject = local
+			linkContentFingerprint(entry, subject)
+		}
+	}
+	if ask == "" {
+		if desc := resource.DescriptionOf(subject); desc != "" {
+			return resourceBlockHeader(handle, entry) + desc
+		}
+		if subject.ContentHash != "" {
+			if text, source := resource.ParsedDescriptionByHash(subject.Kind, subject.ContentHash); text != "" {
+				persistDescription(subject, text, source)
+				return resourceBlockHeader(handle, entry) + text
+			}
+		}
 	}
 	desc, err := describeVideo(source, ask, hooks)
 	if err != nil {
 		return resourceBlockHeader(handle, entry) + "视频读取失败：" + err.Error()
 	}
+	desc = strings.TrimSpace(desc)
 	if desc == "" {
-		desc = "（视频暂无可用描述）"
+		return resourceBlockHeader(handle, entry) + "（视频暂无可用描述）"
 	}
-	if entry.URL != "" {
-		_ = resource.SetParseText(entry.URL, desc)
+	if ask == "" {
+		persistDescription(subject, desc, resource.DescriptionSourceVisionVideo)
 	}
 	return resourceBlockHeader(handle, entry) + desc
 }
@@ -152,14 +213,46 @@ func webBlock(handle string, entry resource.Resource, ask string, hooks Hooks) s
 	if err != nil {
 		return resourceBlockHeader(handle, entry) + "这个链接现在打不开：" + err.Error()
 	}
-	if strings.TrimSpace(summary) == "" {
+	summary = strings.TrimSpace(summary)
+	if summary == "" {
 		return resourceBlockHeader(handle, entry) + "（这个链接没有读取出可用内容）"
 	}
-	_ = resource.SetParseText(rawURL, summary)
+	if ask == "" {
+		persistDescription(entry, summary, resource.DescriptionSourceWeb)
+	}
 	if strings.TrimSpace(title) != "" {
 		_, _ = resource.AdmitURL(resource.URLAdmitInput{URL: rawURL, Title: title, Origin: entry.Origin, KindHint: resource.KindURL})
 	}
 	return resourceBlockHeader(handle, entry) + summary
+}
+
+// linkContentFingerprint 把落盘副本的内容指纹回填到远程源记录，供后续同内容描述复用。
+//
+// 只在源记录尚无指纹、且确实切换到本地副本时回填；描述本身仍只保存在本地副本，
+// 不向源记录复制第二份描述正文。
+func linkContentFingerprint(entry, subject resource.Resource) {
+	if entry.ID <= 0 || subject.ID <= 0 || entry.ID == subject.ID {
+		return
+	}
+	if entry.ContentHash != "" || subject.ContentHash == "" {
+		return
+	}
+	if err := resource.SetResourceContentHash(entry.ID, subject.ContentHash); err != nil {
+		logger.Warn("FileManager", "回填资源 %s 内容指纹失败: %v", entry.Handle, err)
+	}
+}
+
+// persistDescription 统一描述写回落点：成功生成的描述按资源 ID 写入一次。
+//
+// 空文本（占位/失败文案）与无 ID 的临时资源不写；写入失败只告警不阻断渲染。
+func persistDescription(entry resource.Resource, text, source string) {
+	text = strings.TrimSpace(text)
+	if text == "" || entry.ID <= 0 {
+		return
+	}
+	if err := resource.SetDescription(entry.ID, text, source); err != nil {
+		logger.Warn("FileManager", "写入资源 %s 描述失败: %v", entry.Handle, err)
+	}
 }
 
 // documentBlock 文件：按单次上下文预算分段取回原文，并在片段末尾给出续读锚点；带 ask 时交给文献解析智能体探查
@@ -234,14 +327,6 @@ func archiveBlock(handle string, entry resource.Resource, ask string, hooks Hook
 		return resourceBlockHeader(handle, entry) + "解析失败：" + err.Error()
 	}
 	return resourceBlockHeader(handle, entry) + text
-}
-
-// bilibiliImpression 调用注入的 B 站直驱能力
-func bilibiliImpression(rawURL, ask string, hooks Hooks) (string, error) {
-	if hooks.BilibiliImpression == nil {
-		return "", errors.New("当前没有可用的视频印象能力")
-	}
-	return hooks.BilibiliImpression(rawURL, ask)
 }
 
 // describeVideo 调用注入的视频描述能力

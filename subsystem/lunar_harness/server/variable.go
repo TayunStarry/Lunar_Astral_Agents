@@ -22,15 +22,15 @@ const AssetsIconPrefix = "/assets/icon/"
 // httpMux HTTP 路由复用器实例（Start 中创建）
 var httpMux *http.ServeMux
 
-// desktopEntryToken 桌面 WebView 入口令牌（每次进程启动重新生成）。
-// 只有持有该令牌的 http 请求才允许打开桌面端 Web；HTTPS 桥接与普通浏览器一律进入移动端。
+// desktopEntryToken 主控端 WebView 入口令牌（每次进程启动重新生成）。
+// 只有持有该令牌的 http 请求才允许打开主控端 Web；HTTPS 桥接与普通浏览器一律进入访客端。
 var desktopEntryToken = generateDesktopEntryToken()
 
-// OpenDesktopWindowFunc 打开前端桌面窗口的注入钩子。
+// OpenDesktopWindowFunc 打开前端主控端窗口的注入钩子。
 // 窗口规格（URL / 标题 / 尺寸 / 图标）归装配层持有，server 只做请求转发与错误回传。
 var OpenDesktopWindowFunc func(id string) error
 
-// CloseDesktopWindowFunc 关闭前端桌面窗口的注入钩子。
+// CloseDesktopWindowFunc 关闭前端主控端窗口的注入钩子。
 var CloseDesktopWindowFunc func(id string) error
 
 // systemEndpoints 宿主自有端点（自述 / 窗口 / 消息 / 资源 / 数据库 / 截图 / 代理 / 工具包）。
@@ -40,10 +40,9 @@ var CloseDesktopWindowFunc func(id string) error
 var systemEndpoints = []SystemEndpoint{
 	// ==================== 宿主平台（自述 / 窗口） ====================
 	{Path: "/api-docs", Handler: docsHandler, Method: "GET", Description: "服务自述文档"},
-	{Path: "/window/open", Handler: WindowOpenHandler, Method: "POST", Description: "打开前端窗口（id: chat/crystal/library/memory/database/float）"},
-	{Path: "/window/close", Handler: WindowCloseHandler, Method: "POST", Description: "关闭前端窗口（id: crystal/library/memory/database/float；chat 为主窗口不支持关闭）"},
-	{Path: "/renderer/options", Handler: RendererOptionsHandler, Method: "GET", Description: "人物渲染引擎可用列表（atlas/bedrock/live2d/gif，仅返回本机已具备模型资源的引擎）"},
-	{Path: "/config/read/", Handler: ConfigReadHandler, Method: "GET", Description: "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）"},
+	{Path: "/window/open", Handler: WindowOpenHandler, Method: "POST", Description: "打开前端窗口（id: chat/crystal/memory/database/float）"},
+	{Path: "/window/close", Handler: WindowCloseHandler, Method: "POST", Description: "关闭前端窗口（id: crystal/memory/database/float；chat 为主窗口不支持关闭）"},
+	{Path: "/config/read/", Handler: ConfigReadHandler, Method: "GET", Description: "读取配置文件（YAML 转 JSON；name: general/layout/napcat/user/appearance）"},
 	{Path: "/config/write/", Handler: ConfigWriteHandler, Method: "POST", Description: "覆盖写入配置文件（JSON 转 YAML，写入前按结构校验）"},
 
 	// ==================== 消息队列 ====================
@@ -57,7 +56,10 @@ var systemEndpoints = []SystemEndpoint{
 	{Path: "/avatar/defaults", Handler: image.AvatarDefaultsHandler, Method: "GET", Description: "头像绘制默认正/负面提示词（读取 prompts/avatarPortrait.md）"},
 	{Path: "/avatar/users", Handler: file.UserAvatarsHandler, Method: "ANY", Description: "用户名到头像地址映射（统一配置 local_data/config/user.yaml 的 avatars 段；GET 读取 / PUT 写入 / DELETE 删除）"},
 	{Path: "/user/profile", Handler: file.UserProfileHandler, Method: "ANY", Description: "用户称呼（统一配置 local_data/config/user.yaml 的 profile.name 段；GET 读取 / PUT 写入）"},
-	{Path: "/background", Handler: file.RandomBackgroundHandler, Method: "GET", Description: "随机背景图片（内嵌 frontend/background 图库）"},
+	{Path: "/appearance", Handler: file.AppearanceHandler, Method: "ANY", Description: "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）"},
+	{Path: "/appearance/background/upload", Handler: file.BackgroundUploadHandler, Method: "POST", Description: "导入本地背景图片并立即设为全端壁纸（local_data/config/backgrounds/）"},
+	{Path: "/backgrounds/preset/", Handler: file.PresetBackgroundHandler, Method: "GET", Description: "内嵌背景预设（frontend/background 公共图库）"},
+	{Path: "/backgrounds/custom/", Handler: file.CustomBackgroundHandler, Method: "GET", Description: "主控端导入的背景图片"},
 	{Path: "/load/application", Handler: ltpxhost.LoadApplicationHandler, Method: "POST", Description: "加载应用"},
 
 	// ==================== 文件操作 ====================
@@ -74,14 +76,19 @@ var systemEndpoints = []SystemEndpoint{
 	{Path: "/file/organize", Handler: file.OrganizeHandler, Method: "POST", Description: "批量文件整理操作"},
 	{Path: "/file/hash-rename", Handler: file.HashRenameHandler, Method: "POST", Description: "哈希命名（MD5前16位）"},
 
-	// ==================== 资源库（内嵌前端） ====================
+	// ==================== 资源库（供独立应用 Lunar_ArtStudio 调用） ====================
 	{Path: "/library/api/tree", Handler: library.TreeHandler, Method: "GET", Description: "资源库递归清单（documents / multimedia / unknown）"},
 	{Path: "/library/api/edits", Handler: library.EditsHandler, Method: "GET", Description: "资源库文件状态与最近 10 次操作（支持 since 增量、offset/limit 分页）"},
+	{Path: "/library/api/history", Handler: library.HistoryHandler, Method: "GET", Description: "资源库单文件完整操作历史（支持 before 游标与 limit 分页）"},
+	{Path: "/library/api/changes", Handler: library.ChangesHandler, Method: "GET", Description: "资源库跨文件变更总览（按全局序号倒序，支持 path 过滤与 offset/limit 分页）"},
 	{Path: "/library/api/meta", Handler: library.MetaHandler, Method: "GET", Description: "资源库文件详情（入库时间 / 句柄 / 引用积分 / 描述状态）"},
 	{Path: "/library/api/rename", Handler: library.RenameHandler, Method: "POST", Description: "资源库重命名（限 3 个存储根）"},
 	{Path: "/library/api/move", Handler: library.MoveHandler, Method: "POST", Description: "资源库移动（限 3 个存储根）"},
 	{Path: "/library/api/delete", Handler: library.DeleteHandler, Method: "POST", Description: "资源库删除文件（同步清理句柄）"},
 	{Path: "/library/api/archive", Handler: library.ArchiveHandler, Method: "GET", Description: "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）"},
+
+	// ==================== 艺术创作后台进度（供独立应用 Lunar_ArtStudio 调用） ====================
+	{Path: "/art/api/tasks", Handler: ArtTasksHandler, Method: "GET", Description: "艺术创作后台任务进度（key / prefix 过滤，供节点图显示真实创作进度）"},
 
 	// ==================== 文件归档（ZIP） ====================
 	{Path: "/file/archive", Handler: file.ArchiveHandler, Method: "POST", Description: "文件归档"},
@@ -100,7 +107,7 @@ var systemEndpoints = []SystemEndpoint{
 	// ==================== 控制台数据导出 ====================
 	{Path: "/debug/dump/logs", Handler: DataDumpLogsHandler, Method: "POST", Description: "导出原始日志为 JSON Lines（.log）"},
 	{Path: "/debug/dump/transcript", Handler: DataDumpTranscriptHandler, Method: "POST", Description: "导出核心智能实况的模型调用轮次（输出/工具序列/时长）为 Markdown（.md）"},
-	{Path: "/debug/dump/context", Handler: DataDumpContextHandler, Method: "POST", Description: "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / bilibili / desktop / dialogue_bridging 通讯桥接 / mutual_forum 互助论坛）"},
+	{Path: "/debug/dump/context", Handler: DataDumpContextHandler, Method: "POST", Description: "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / desktop / dialogue_bridging 通讯桥接）"},
 
 	// ==================== 知识库与记忆库 ====================
 	{Path: "/knowledge/", Handler: file.KnowledgeHandler, Method: "POST", Description: "知识库管理"},
@@ -171,27 +178,6 @@ var LibraryCreationStatusFunc func(taskID string) (LibraryCreationTask, bool)
 
 // LibraryCreationListFunc 资源库创作任务列表（装配层注入文件操作智能体任务入口）
 var LibraryCreationListFunc func(limit int) []LibraryCreationTask
-
-// LibraryStoryboardSubmitFunc 演绎任务受理（装配层注入 agents/Storyboard.SubmitTask）
-var LibraryStoryboardSubmitFunc func(req LibraryStoryboardRequest) (LibraryStoryboardTask, error)
-
-// LibraryStoryboardStatusFunc 演绎任务状态查询（装配层注入 agents/Storyboard.TaskStatus）
-var LibraryStoryboardStatusFunc func(taskID string) (LibraryStoryboardTask, bool)
-
-// LibraryStoryboardListFunc 演绎任务列表（装配层注入 agents/Storyboard.TaskList）
-var LibraryStoryboardListFunc func(limit int) []LibraryStoryboardTask
-
-// LibraryStoryboardConfirmFunc 审查稿确认（装配层注入 agents/Storyboard.ConfirmTask）
-var LibraryStoryboardConfirmFunc func(taskID, title string, shots []LibraryStoryboardShotInput) (LibraryStoryboardTask, error)
-
-// LibraryStoryboardPauseFunc 暂停演绎任务（装配层注入 agents/Storyboard.PauseTask）
-var LibraryStoryboardPauseFunc func(taskID string) (LibraryStoryboardTask, error)
-
-// LibraryStoryboardResumeFunc 继续演绎任务（装配层注入 agents/Storyboard.ResumeTask）
-var LibraryStoryboardResumeFunc func(taskID string) (LibraryStoryboardTask, error)
-
-// LibraryStoryboardCancelFunc 终止演绎任务（装配层注入 agents/Storyboard.CancelTask）
-var LibraryStoryboardCancelFunc func(taskID, reason string) (LibraryStoryboardTask, error)
 
 // ==== 数据导出类型常量 ====
 

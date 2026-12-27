@@ -20,7 +20,7 @@ type ParseCategory int
 // Resource 资源目录中的一行（模型与前端可见的资源视图）
 type Resource struct {
 	ID           int64    `json:"id"`
-	Kind         string   `json:"kind"`   // 类型码 D/I/V/A/T/U
+	Kind         string   `json:"kind"`   // 类型码 D/I/G/V/A/U
 	Seq          int64    `json:"seq"`    // 资源序号（句柄主体）
 	Handle       string   `json:"handle"` // 规范句柄文本，形如 @D.003
 	Name         string   `json:"name"`   // 原始文件名（可空）
@@ -28,13 +28,13 @@ type Resource struct {
 	MIME         string   `json:"mime"`
 	ContentHash  string   `json:"content_hash"` // sha16（SHA-256 前 16 位十六进制）
 	BlobPath     string   `json:"blob_path"`    // 相对 LocalDir 的物理路径（内容仓库位置）
-	URL          string   `json:"url"`          // 链接地址（仅 @U：网页 / 网络视频 / BV 号）
+	URL          string   `json:"url"`          // 网络地址（@U 网页 / @V 视频页 / BV 号；本地资源为 /file/read/...）
 	SizeBytes    int64    `json:"size_bytes"`
 	Width        int      `json:"width,omitempty"`
 	Height       int      `json:"height,omitempty"`
 	DurationMS   int64    `json:"duration_ms,omitempty"`
 	Title        string   `json:"title"`   // 标题（文档取首个标题或文件名）
-	Summary      string   `json:"summary"` // 摘要/描述（图片为视觉描述，文档可空）
+	Summary      string   `json:"summary"` // 统一描述视图（仅有效期内非空；等价于 DescriptionOf）
 	Tags         []string `json:"tags"`
 	Origin       string   `json:"origin"`        // 来源
 	Retain       string   `json:"retain"`        // 保留等级
@@ -42,11 +42,13 @@ type Resource struct {
 	SectionCount int      `json:"section_count"` // 段落数（文档）
 	CreatedAt    int64    `json:"created_at"`
 	UsedAt       int64    `json:"used_at"`
-	// ParseText 该 URL 的唯一解析文本（fetch_resources 命中即直接返回）
+	// ParseText 资源统一描述正文（唯一存储字段；读取请走 DescriptionOf，写入请走 SetDescription）
 	ParseText string `json:"-"`
-	// ParseState 解析状态：none / ready / failed
+	// ParseState 描述状态：none / ready / failed
 	ParseState string `json:"-"`
-	// ParsedAt 解析文本写入时间（Unix 秒，0 表示从未写入）
+	// ParseSource 描述生产者标识（vision-image / vision-video / bilibili-watch / ...）
+	ParseSource string `json:"-"`
+	// ParsedAt 描述写入时间（Unix 秒，0 表示从未写入）
 	ParsedAt int64 `json:"-"`
 	// BlobOwned 实体是否为「归档私有副本」：true = 归档自己写入、配额回收可清理；
 	// false = 前端/引擎写入的实体，回收器不得删除（防止误删用户可见文件）
@@ -84,7 +86,7 @@ type SearchHit struct {
 	Title     string    `json:"title"`
 	Summary   string    `json:"summary"`
 	Sections  []Section `json:"sections,omitempty"` // 命中章节（文档）
-	MatchedIn string    `json:"matched_in"`         // title / summary / tag / section / name
+	MatchedIn string    `json:"matched_in"`         // title / summary / tag / name / section
 }
 
 // StatsReport 目录统计（GC 与运维视图）
@@ -98,7 +100,7 @@ type StatsReport struct {
 
 // Handle 解析后的资源句柄
 type Handle struct {
-	// Kind 类型码（D/I/V/A/T/U）
+	// Kind 类型码（D/I/G/V/A/U）
 	Kind string
 	// Seq 资源序号（持久化主键，永不复用）
 	Seq int64
@@ -137,8 +139,13 @@ type ReadResult struct {
 	BlobPath string `json:"blob_path"`
 	// Lost blob 已丢失：句柄有效但本体不可取，调用方应降级为描述
 	Lost bool `json:"lost"`
-	// Truncated 本次片段受单次读取预算限制未覆盖全文；可按行/章节锚点继续取回完整原文（分页标记，不是丢弃内容）
+	// Truncated 本次片段受单次读取预算限制未覆盖全文（分页标记，不是丢弃内容）：
+	// 文本按行锚点续读；二进制不支持锚点续读，返回 TotalBytes/NextOffset 供调用方另取剩余字节。
 	Truncated bool `json:"truncated"`
+	// TotalBytes 二进制资源总字节数（二进制取回时填写）
+	TotalBytes int64 `json:"total_bytes,omitempty"`
+	// NextOffset 二进制资源下次续读的字节偏移（等于本次已返回字节数）
+	NextOffset int64 `json:"next_offset,omitempty"`
 	// SectionTitle 命中的章节标题（携带锚点时）
 	SectionTitle string `json:"section_title,omitempty"`
 	// LineStart / LineEnd 实际返回的行区间（1 基，含端点）
@@ -243,29 +250,12 @@ type URLAdmitInput struct {
 	URL string
 	// Title 标题（可空：优先缓存标题，其次 URL）
 	Title string
-	// Summary 摘要（可空：按 URL / BV 号查已缓存的观影感受或网页摘要）
-	Summary string
 	// Name 展示名（可空：取标题或 URL）
 	Name string
 	// Origin 来源语义（channel / tool-output / ...）
 	Origin string
 	// KindHint 类型码建议值（可空：按 URL 形态推断 V / G / U）
 	KindHint string
-}
-
-// AudioTranscriptInput 音频转写悬空句柄登记请求。
-//
-// 语音不再落盘：音频接入时调用 audio_transcriber 完成文本转写，仅在资源目录
-// 登记「有描述、无实体」的音频句柄；句柄只在用户引用包含音频的消息时被读取。
-type AudioTranscriptInput struct {
-	// Name 展示文件名（可空：使用「语音.wav」）
-	Name string
-	// Transcript 转写文本（句柄的描述信息）
-	Transcript string
-	// ContentHash 音频内容哈希（sha16；可空：按转写文本计算）
-	ContentHash string
-	// Origin 来源语义（client-upload / channel / ...）
-	Origin string
 }
 
 // store 统一句柄库（SQLite handles.db）

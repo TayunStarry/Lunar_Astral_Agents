@@ -1,13 +1,13 @@
 package resource
 
-// search.go 跨资源搜索（标题 / 解析文本 / 标签 / 文件名 / 段落标题）
+// search.go 跨资源搜索（标题 / 统一描述 / 标签 / 文件名 / 段落标题）
 
 import (
 	"fmt"
 	"strings"
 )
 
-// SearchResources 跨资源搜索：标题 / 解析文本 / 标签 / 文件名 / 段落标题 子串匹配
+// SearchResources 跨资源搜索：标题 / 统一描述 / 标签 / 文件名 / 段落标题 子串匹配
 func (d *store) SearchResources(query string, kind string, limit int) ([]SearchHit, error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
@@ -24,8 +24,9 @@ func (d *store) SearchResources(query string, kind string, limit int) ([]SearchH
 		sqlText += ` AND kind = ?`
 		args = append(args, kind)
 	}
-	sqlText += ` ORDER BY id DESC LIMIT ?`
-	args = append(args, limit)
+	// 不在 SQL 层截断：过期/失败描述可能在 SQL 命中但经 DescriptionOf 被过滤，
+	// 若先 LIMIT 会挤占有效结果名额；流式读取并在 Go 侧凑满 limit 后停止。
+	sqlText += ` ORDER BY id DESC`
 
 	rows, err := d.db.Query(sqlText, args...)
 	if err != nil {
@@ -34,16 +35,27 @@ func (d *store) SearchResources(query string, kind string, limit int) ([]SearchH
 	defer rows.Close()
 	hits := []SearchHit{}
 	seen := map[string]bool{}
+	lowerQuery := strings.ToLower(query)
 	for rows.Next() {
 		res, scanErr := scanURLRecord(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
 		seen[res.URL] = true
+		summary := DescriptionOf(res)
+		if summary == "" &&
+			!strings.Contains(strings.ToLower(res.Title), lowerQuery) &&
+			!strings.Contains(strings.ToLower(strings.Join(res.Tags, ",")), lowerQuery) &&
+			!strings.Contains(strings.ToLower(res.Name), lowerQuery) {
+			continue
+		}
 		hits = append(hits, SearchHit{
 			Handle: res.Handle, Kind: res.Kind, Title: displayTitle(res),
-			Summary: res.ParseText, MatchedIn: "card",
+			Summary: summary, MatchedIn: matchedField(res, query),
 		})
+		if len(hits) >= limit {
+			break
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -87,13 +99,35 @@ func (d *store) SearchResources(query string, kind string, limit int) ([]SearchH
 		}
 		hits = append(hits, SearchHit{
 			Handle: res.Handle, Kind: res.Kind, Title: displayTitle(res),
-			Summary: res.ParseText, Sections: byURL[rawURL], MatchedIn: "section",
+			Summary: DescriptionOf(res), Sections: byURL[rawURL], MatchedIn: "section",
 		})
 	}
 	if len(hits) > limit {
 		hits = hits[:limit]
 	}
 	return hits, nil
+}
+
+// matchedField 返回主查询命中的字段枚举（title / summary / tag / name，与 SearchHit 注释一致）
+func matchedField(res Resource, query string) string {
+	needle := strings.ToLower(query)
+	contains := func(value string) bool {
+		return strings.Contains(strings.ToLower(value), needle)
+	}
+	if contains(res.Title) {
+		return "title"
+	}
+	if contains(DescriptionOf(res)) {
+		return "summary"
+	}
+	if contains(strings.Join(res.Tags, ",")) {
+		return "tag"
+	}
+	if contains(res.Name) {
+		return "name"
+	}
+	// SQLite LIKE 对 ASCII 大小写不敏感等边界情况兜底为标题命中，保证枚举封闭
+	return "title"
 }
 
 // displayTitle 资源的展示标题（标题为空时退回文件名，再退回句柄）

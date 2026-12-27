@@ -3,7 +3,7 @@ package resource
 // handles.go 六张句柄表的唯一读写入口 + 统一入库写入
 //
 // 句柄表只存 (seq, handle, url)：类型由表名表达，元数据与解析文本在 url_master。
-// 任何句柄分配都必须经过 InsertResource，写入句柄行与 url_master.bound_handle 在同一事务内完成。
+// 任何句柄分配都必须经过 InsertResource，旧句柄解绑、新句柄行写入与 url_master.bound_handle 切换在同一事务内完成。
 
 import (
 	"fmt"
@@ -80,22 +80,22 @@ func (d *store) InsertResource(res *Resource) error {
 			return nil
 		}
 		if existing.Handle != "" {
-			// 类型码变化：旧句柄语义失效，删除后重新分配
-			if err := d.deleteHandleLocked(existing.Kind, existing.Seq); err != nil {
-				return err
-			}
-			_, _ = d.db.Exec(`UPDATE url_master SET bound_handle = '' WHERE id = ?`, existing.ID)
+			// 类型码变化：旧句柄语义失效，将在下方事务内与新句柄绑定一并切换
 		}
-		// 保留既有解析文本
+		// 保留既有描述及其来源/时间
 		if res.ParseText == "" {
 			res.ParseText = existing.ParseText
+			res.ParseSource = existing.ParseSource
 		}
 		if res.ParseState == ParseNone && existing.ParseState != "" {
 			res.ParseState = existing.ParseState
 		}
+		if res.ParsedAt == 0 {
+			res.ParsedAt = existing.ParsedAt
+		}
 	}
 
-	// 句柄分配：优先复用 GC 表 1 标记的空闲句柄，池空时才分配新序号。
+	// 句柄分配：序号严格单调递增，永不复用（见 nextSeqLocked）
 	seq, handle, err := d.takeFreeOrNextSeqLocked(res.Kind)
 	if err != nil {
 		return err
@@ -103,39 +103,43 @@ func (d *store) InsertResource(res *Resource) error {
 
 	tx, err := d.db.Begin()
 	if err != nil {
-		d.rollbackSeqLocked(res.Kind, seq)
 		return err
 	}
 	if found {
+		if existing.Handle != "" && existing.Kind != res.Kind {
+			// 类型码变化：旧句柄行与 url_master 重绑在同一事务内完成
+			if _, err = tx.Exec(`DELETE FROM `+handleTable(existing.Kind)+` WHERE seq = ?`, existing.Seq); err != nil {
+				rollbackTx(tx)
+				return err
+			}
+		}
 		if _, err = tx.Exec(`UPDATE url_master SET kind = ?, name = ?, ext = ?, mime = ?, content_hash = ?,
 			blob_path = ?, size_bytes = ?, width = ?, height = ?, duration_ms = ?, title = ?, tags = ?,
 			origin = ?, retain = ?, state = ?, section_count = ?, used_at = ?,
 			parse_text = CASE WHEN parse_text = '' THEN ? ELSE parse_text END,
 			parse_state = CASE WHEN parse_state = 'none' THEN ? ELSE parse_state END,
+			parse_source = CASE WHEN parse_text = '' THEN ? ELSE parse_source END,
+			parsed_at = CASE WHEN parse_text = '' AND ? <> '' THEN ? ELSE parsed_at END,
 			bound_handle = ?
 			WHERE id = ?`,
 			res.Kind, res.Name, res.Ext, res.MIME, res.ContentHash, res.BlobPath, res.SizeBytes,
 			res.Width, res.Height, res.DurationMS, res.Title, tagsToJSON(res.Tags), res.Origin,
 			res.Retain, res.State, res.SectionCount, now, res.ParseText, res.ParseState,
-			handle, existing.ID); err != nil {
+			res.ParseSource, res.ParseText, now, handle, existing.ID); err != nil {
 			rollbackTx(tx)
-			d.rollbackSeqLocked(res.Kind, seq)
 			return err
 		}
 		// 句柄表里可能残留同 URL 的旧行（异常数据），先清掉再写
 		if _, err = tx.Exec(`DELETE FROM `+handleTable(res.Kind)+` WHERE url = ?`, res.URL); err != nil {
 			rollbackTx(tx)
-			d.rollbackSeqLocked(res.Kind, seq)
 			return err
 		}
 		if _, err = tx.Exec(`INSERT INTO `+handleTable(res.Kind)+` (seq, handle, url) VALUES (?, ?, ?)`,
 			seq, handle, res.URL); err != nil {
 			rollbackTx(tx)
-			d.rollbackSeqLocked(res.Kind, seq)
 			return err
 		}
 		if err = tx.Commit(); err != nil {
-			d.rollbackSeqLocked(res.Kind, seq)
 			return err
 		}
 		res.ID = existing.ID
@@ -153,27 +157,24 @@ func (d *store) InsertResource(res *Resource) error {
 		parsedAt = now
 	}
 	result, err := tx.Exec(`INSERT INTO url_master
-		(url, parse_text, parse_state, bound_handle, kind, name, ext, mime, content_hash, blob_path,
+		(url, parse_text, parse_state, parse_source, bound_handle, kind, name, ext, mime, content_hash, blob_path,
 		 size_bytes, width, height, duration_ms, title, tags, origin, retain, state, section_count,
 		 created_at, used_at, parsed_at, blob_owned)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		res.URL, res.ParseText, res.ParseState, handle, res.Kind, res.Name, res.Ext, res.MIME,
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		res.URL, res.ParseText, res.ParseState, res.ParseSource, handle, res.Kind, res.Name, res.Ext, res.MIME,
 		res.ContentHash, res.BlobPath, res.SizeBytes, res.Width, res.Height, res.DurationMS,
 		res.Title, tagsToJSON(res.Tags), res.Origin, res.Retain, res.State, res.SectionCount,
 		res.CreatedAt, res.UsedAt, parsedAt, boolToInt(res.BlobOwned))
 	if err != nil {
 		rollbackTx(tx)
-		d.rollbackSeqLocked(res.Kind, seq)
 		return fmt.Errorf("写入 URL 主表失败: %v", err)
 	}
 	if _, err = tx.Exec(`INSERT INTO `+handleTable(res.Kind)+` (seq, handle, url) VALUES (?, ?, ?)`,
 		seq, handle, res.URL); err != nil {
 		rollbackTx(tx)
-		d.rollbackSeqLocked(res.Kind, seq)
 		return fmt.Errorf("写入句柄表失败: %v", err)
 	}
 	if err = tx.Commit(); err != nil {
-		d.rollbackSeqLocked(res.Kind, seq)
 		return err
 	}
 	res.ID, _ = result.LastInsertId()

@@ -1,12 +1,13 @@
 package resource
 
-// store.go 统一句柄库（SQLite handles.db）—— 单库承载 URL 主表、六类句柄映射、段落与缓存
+// store.go 统一句柄库（SQLite handles.db）—— 单库承载 URL 主表、六类句柄映射、段落与序号高水位
 //
 // 与旧实现的关键差异：
 //   - 不再拆 archive.db / media.db / web.db，URL、解析文本、句柄、缓存全部在一库；
 //   - 句柄表只存 (seq, handle, url) 三列纯映射，元数据与解析文本在 url_master；
 //   - url_master.bound_handle 的偏唯一索引保证「一条 URL 最多被一个句柄指向」；
-//   - 序号按类型表 MAX(seq) 重建，永不复用。
+//   - 各类型序号高水位持久化在 handle_seq_high_water，单调递增、永不复用
+//     （删除句柄、孤儿归档或进程重启都不会让旧序号回流）。
 
 import (
 	"database/sql"
@@ -109,6 +110,7 @@ func (d *store) ensureSchema() error {
 			url           TEXT NOT NULL,
 			parse_text    TEXT NOT NULL DEFAULT '',
 			parse_state   TEXT NOT NULL DEFAULT 'none',
+			parse_source  TEXT NOT NULL DEFAULT '',
 			bound_handle  TEXT NOT NULL DEFAULT '',
 			kind          TEXT NOT NULL DEFAULT '',
 			name          TEXT NOT NULL DEFAULT '',
@@ -188,8 +190,9 @@ func (d *store) ensureSchema() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_doc_sections_title ON doc_sections(title)`,
 
-		// GC 专用表 1：源文件不存在/URL 不可达且没有任何文本描述的句柄。
-		// 启动时把这些句柄从主表移除；行本身保留为「空闲句柄池」，新资源优先复用。
+		// GC 专用表 1：源文件不存在/URL 不可达且没有任何文本描述的句柄归档记录。
+		// 启动时把这些句柄从主表移除并记录于此；序号永不复用，本表仅保留归档信息，
+		// 新资源不会复用已归档的旧句柄或旧序号。
 		`CREATE TABLE IF NOT EXISTS gc_orphan_handle (
 			handle     TEXT PRIMARY KEY,
 			kind       TEXT NOT NULL,
@@ -213,19 +216,65 @@ func (d *store) ensureSchema() error {
 			updated_at   INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_gc_media_score_path ON gc_media_score(blob_path)`,
+
+		// 各类型序号高水位：nextSeq 在分配时原子推进，永不回退。
+		// 旧序号即使对应句柄已被删除或归档进 gc_orphan_handle，也不会再发放给新资源，
+		// 避免历史聊天/记忆中残留的 @X.nnn 静默指向新内容。
+		`CREATE TABLE IF NOT EXISTS handle_seq_high_water (
+			kind     TEXT PRIMARY KEY,
+			last_seq INTEGER NOT NULL DEFAULT 0
+		)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := d.db.Exec(stmt); err != nil {
 			return fmt.Errorf("句柄库建表失败: %v", err)
 		}
 	}
-	// 序号缓存一律从各句柄表重建
+	// 既有 handles.db 补列：parse_source 记录描述生产者，缺列时幂等补齐。
+	if err := d.ensureColumn("url_master", "parse_source", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	// 序号缓存从各句柄表 + 孤儿归档表 + 持久化高水位三者的最大值重建：
+	// 仅按句柄表 MAX(seq) 重建会在删除最高序号后回落，导致旧序号被重新发放。
 	archiveSeqLoaded = false
 	archiveSeqCache = map[string]int64{}
 	return nil
 }
 
-// loadSeqCache 从六张句柄表重建各类型码的下一可用序号（序号永不复用）
+// ensureColumn 幂等补齐既有表的列（只用于单库结构演进，不保留旧格式读写分支）。
+func (d *store) ensureColumn(table, column, definition string) error {
+	rows, err := d.db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return fmt.Errorf("检查表结构失败(%s): %v", table, err)
+	}
+	found := false
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, columnType string
+		var defaultValue sql.NullString
+		if scanErr := rows.Scan(&cid, &name, &columnType, &notNull, &defaultValue, &pk); scanErr != nil {
+			continue
+		}
+		if name == column {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("检查表结构失败(%s): %v", table, err)
+	}
+	rows.Close()
+	if found {
+		return nil
+	}
+	if _, err := d.db.Exec(`ALTER TABLE ` + table + ` ADD COLUMN ` + column + ` ` + definition); err != nil {
+		return fmt.Errorf("补齐句柄库列失败(%s.%s): %v", table, column, err)
+	}
+	return nil
+}
+
+// loadSeqCache 重建各类型码的下一可用序号：取句柄表、孤儿归档表与持久化高水位的最大值。
+// 序号永不复用，高水位只增不减。
 func (d *store) loadSeqCache() error {
 	cache := map[string]int64{}
 	for _, kind := range []string{KindDocument, KindImage, KindAudio, KindVideo, KindAnimated, KindURL} {
@@ -233,14 +282,37 @@ func (d *store) loadSeqCache() error {
 		if err := d.db.QueryRow(`SELECT MAX(seq) FROM ` + handleTable(kind)).Scan(&maxSeq); err != nil {
 			return err
 		}
-		cache[kind] = maxSeq.Int64
+		highest := maxSeq.Int64
+		var orphanMax sql.NullInt64
+		if err := d.db.QueryRow(`SELECT MAX(seq) FROM gc_orphan_handle WHERE kind = ?`, kind).Scan(&orphanMax); err != nil {
+			return err
+		}
+		if orphanMax.Int64 > highest {
+			highest = orphanMax.Int64
+		}
+		var saved int64
+		err := d.db.QueryRow(`SELECT last_seq FROM handle_seq_high_water WHERE kind = ?`, kind).Scan(&saved)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if saved > highest {
+			highest = saved
+		}
+		if highest > saved {
+			if _, err := d.db.Exec(`INSERT INTO handle_seq_high_water (kind, last_seq) VALUES (?, ?)
+				ON CONFLICT(kind) DO UPDATE SET last_seq = excluded.last_seq`, kind, highest); err != nil {
+				return err
+			}
+		}
+		cache[kind] = highest
 	}
 	archiveSeqCache = cache
 	archiveSeqLoaded = true
 	return nil
 }
 
-// nextSeqLocked 分配下一个序号（调用方须持有 archiveMu）
+// nextSeqLocked 分配下一个序号并立即持久化高水位（调用方须持有 archiveMu）。
+// 高水位只增不减：即使后续写入失败，该序号也不会被回收再发。
 func (d *store) nextSeqLocked(kind string) (int64, error) {
 	if !archiveSeqLoaded {
 		if err := d.loadSeqCache(); err != nil {
@@ -248,6 +320,10 @@ func (d *store) nextSeqLocked(kind string) (int64, error) {
 		}
 	}
 	next := archiveSeqCache[kind] + 1
+	if _, err := d.db.Exec(`INSERT INTO handle_seq_high_water (kind, last_seq) VALUES (?, ?)
+		ON CONFLICT(kind) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq)`, kind, next); err != nil {
+		return 0, err
+	}
 	archiveSeqCache[kind] = next
 	return next, nil
 }

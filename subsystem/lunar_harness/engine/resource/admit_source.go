@@ -151,7 +151,7 @@ func resolveLocalSource(source string) (string, error) {
 // localPathFromServiceURL 从本机服务地址中提取相对 LocalDir 的路径
 //
 // 前端上传后返回 `${origin}/file/read/<relative>`，其中 relative 即 LocalDir 下的路径。
-// origin 可能是回环地址，也可能是手机端的局域网访问地址（自签 HTTPS 代理）；
+// origin 可能是回环地址，也可能是访客端的局域网访问地址（自签 HTTPS 代理）；
 // 两者指向的都是本机服务，必须直接映射到本地文件。
 func localPathFromServiceURL(raw string) (string, bool) {
 	return netsource.FileReadRel(raw)

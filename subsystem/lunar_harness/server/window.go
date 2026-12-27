@@ -6,7 +6,7 @@ import (
 )
 
 // WindowOpenHandler 打开指定前端桌面窗口（POST /window/open）。
-// 同 ID 窗口已存在时由窗口层改为置前；前端群聊的资源库 / 记忆库 / 数据库 / 琉璃应用入口走这里，
+// 同 ID 窗口已存在时由窗口层改为置前；前端群聊的记忆库 / 数据库 / 琉璃应用入口走这里，
 // 保证打开的是可操作的桌面窗口而不是普通浏览器标签页。
 func WindowOpenHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

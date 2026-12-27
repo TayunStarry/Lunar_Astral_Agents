@@ -15,9 +15,8 @@ import (
 // 运行期 404 或 panic，而这里在 go test 阶段就会失败。
 func TestDomainsPresent(t *testing.T) {
 	domains := []string{
-		DomainFrontend, DomainClients, DomainIcons, DomainVoice,
-		DomainGuide, DomainPrompts, DomainLtpx, DomainServer, DomainConfig,
-		DomainLicenses, DomainVersionManager,
+		DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
+		DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses,
 	}
 	for _, domain := range domains {
 		sub, err := Sub(domain)
@@ -44,9 +43,9 @@ func TestDomainsPresent(t *testing.T) {
 	}
 }
 
-// TestClientsPresent 六个前端站点必须各自可挂载。
+// TestClientsPresent 六个前端站点必须各自可挂载，已移除的旧前端不得再暴露。
 func TestClientsPresent(t *testing.T) {
-	for _, name := range []string{ClientCrystal, ClientLunar, ClientMobile, ClientLibrary, ClientMemory, ClientDatabase} {
+	for _, name := range []string{ClientCrystal, ClientHost, ClientGuest, ClientMemory, ClientDatabase, ClientVersionManager} {
 		sub := ClientFS(name)
 		entries, err := fs.ReadDir(sub, ".")
 		if err != nil {
@@ -54,6 +53,12 @@ func TestClientsPresent(t *testing.T) {
 		}
 		if len(entries) == 0 {
 			t.Fatalf("站点 %s 为空", name)
+		}
+	}
+	// clients/library 与 clients/art 已由独立应用 Lunar_ArtStudio 替代，不得继续内嵌。
+	for _, name := range []string{"library", "art"} {
+		if _, err := fs.Stat(ClientsFS(), name); err == nil {
+			t.Fatalf("已移除的旧前端 clients/%s 仍留在资源树中", name)
 		}
 	}
 }
@@ -76,11 +81,7 @@ func TestFrontendEntries(t *testing.T) {
 		"multimedia_preview/viewer.html",
 		"music_player/music_player.js",
 		"tool_viewer/index.html",
-		"lunar.atlas_engine/index.html",
-		"lunar.atlas_engine/manifest.json",
-		"lunar.gif_engine/index.html",
-		"lunar.live2d_engine/index.html",
-		"lunar.rendering_engine/index.html",
+		"live2d_viewer/index.html",
 	}
 	for _, name := range cases {
 		info, err := fs.Stat(FrontendFS(), name)
@@ -92,6 +93,31 @@ func TestFrontendEntries(t *testing.T) {
 		}
 		if info.Size() == 0 {
 			t.Fatalf("前端资源 %s 内容为空", name)
+		}
+	}
+
+	// 废弃前端模块与旧路径不得继续暴露在前端资源树中。
+	for _, name := range []string{
+		"lunar.atlas_engine",
+		"lunar.desktoppet",
+		"lunar.gif_engine",
+		"lunar.live2d_engine",
+		"lunar.rendering_engine",
+	} {
+		if _, err := fs.Stat(FrontendFS(), name); err == nil {
+			t.Fatalf("废弃前端模块 %s 仍留在前端资源树中", name)
+		}
+	}
+	// 桌宠资源迁移到独立域后必须完整可用，Win 原生与安卓悬浮窗都从这里取图。
+	for _, name := range []string{
+		"manifest.json",
+		"atlas/idle_S/default.webp",
+		"items/cake.png",
+		"keycap/keymap.json",
+	} {
+		info, err := fs.Stat(DesktoppetFS(), name)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			t.Fatalf("桌宠资源 %s 不可用: %v", name, err)
 		}
 	}
 
@@ -116,9 +142,6 @@ func TestBinaryAccessors(t *testing.T) {
 		if err != nil || len(data) == 0 {
 			t.Fatalf("ReadVoice(%s) 失败: %v", name, err)
 		}
-	}
-	if guide := ModelsGuide(); !strings.Contains(guide, "<html") {
-		t.Fatalf("模型指南不是 HTML 文档（长度 %d）", len(guide))
 	}
 	if docs := EndpointDocs(); len(docs) == 0 || docs[0] != '{' {
 		t.Fatalf("端点文档不是 JSON（长度 %d）", len(docs))
@@ -155,8 +178,14 @@ func TestAllDomainsFS(t *testing.T) {
 			t.Fatalf("FS() 缺少资源域 %s", d)
 		}
 	}
-	if data, err := fs.ReadFile(FS(), "version_manager/catalog/models.yaml"); err != nil || len(data) == 0 {
-		t.Fatalf("FS() 读取 version_manager 文件失败: %v", err)
+	if seen["version_manager"] {
+		t.Fatal("version_manager 已收纳到 clients/ 与 config/，不应继续作为独立资源域")
+	}
+	if data, err := fs.ReadFile(FS(), "config/version_manager/catalog/models.yaml"); err != nil || len(data) == 0 {
+		t.Fatalf("FS() 读取 config/version_manager/catalog/models.yaml 失败: %v", err)
+	}
+	if data, err := fs.ReadFile(FS(), "clients/version_manager/index.html"); err != nil || len(data) == 0 {
+		t.Fatalf("FS() 读取 clients/version_manager/index.html 失败: %v", err)
 	}
 }
 
@@ -204,8 +233,6 @@ func TestVersionManagerAssets(t *testing.T) {
 		"assets/app.css",
 		"assets/vendor/tokens.css",
 		"assets/vendor/qqnt.css",
-		"backgrounds/mist.svg",
-		"backgrounds/ink.svg",
 	} {
 		info, err := fs.Stat(sub, name)
 		if err != nil || info.IsDir() || info.Size() == 0 {
@@ -216,7 +243,14 @@ func TestVersionManagerAssets(t *testing.T) {
 	if err != nil || !strings.Contains(string(catalog), "priori-routing-tool") {
 		t.Fatalf("版本管理器模型链接表不可用（长度 %d）: %v", len(catalog), err)
 	}
-	for _, name := range []string{"tree-water.webp", "tree-fire.webp", "mist.svg"} {
+	// 资源本体必须分别收纳在 clients/ 与 config/ 域下，并由独立子资源嵌入变量提供。
+	if info, err := fs.Stat(ClientsFS(), "version_manager/index.html"); err != nil || info.IsDir() || info.Size() == 0 {
+		t.Fatalf("clients/version_manager/index.html 未收纳到 clients 域: %v", err)
+	}
+	if info, err := fs.Stat(ConfigFS(), "version_manager/catalog/models.yaml"); err != nil || info.IsDir() || info.Size() == 0 {
+		t.Fatalf("config/version_manager/catalog/models.yaml 未收纳到 config 域: %v", err)
+	}
+	for _, name := range []string{"tree-water.webp", "tree-fire.webp", "mist.webp", "moonsea.webp", "starfield.webp", "ink.webp"} {
 		data, err := VersionManagerBackground(name)
 		if err != nil || len(data) == 0 {
 			t.Fatalf("版本管理器背景 %s 不可用: %v", name, err)
@@ -253,6 +287,9 @@ func TestNoStrayEmbed(t *testing.T) {
 		t.Fatalf("定位仓库根失败: %v", err)
 	}
 	self := filepath.Join(repoRoot, "subsystem", "assets_embed")
+	// Lunar_ArtStudio 是与主程序平行的独立应用（独立 go.mod 与独立发布二进制），
+	// 其 web/ 前端随自身二进制嵌入，不经过 assets_embed。
+	artStudio := filepath.Join(repoRoot, "subsystem", "art_studio")
 	var offenders []string
 	walkErr := filepath.WalkDir(filepath.Join(repoRoot, "subsystem"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -263,7 +300,7 @@ func TestNoStrayEmbed(t *testing.T) {
 			case "vendor", "testdata", "node_modules", ".git":
 				return fs.SkipDir
 			}
-			if p == self {
+			if p == self || p == artStudio {
 				return fs.SkipDir
 			}
 			return nil

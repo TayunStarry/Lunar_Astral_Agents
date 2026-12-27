@@ -55,17 +55,16 @@ func TestVoicePathExtractsEmbeddedAudio(t *testing.T) {
 	}
 }
 
-// TestRandomBackgroundEmbedsImages 随机背景必须来自内嵌图库，
-// 发布版没有 local_data 图片目录也能取到画面。
-func TestRandomBackgroundEmbedsImages(t *testing.T) {
-	name, data, contentType, err := RandomBackground()
-	if err != nil {
-		t.Fatalf("随机内嵌背景图失败: %v", err)
+// TestBackgroundPresetsEmbedded 背景预设必须来自内嵌公共图库，
+// 发布版没有 local_data 图片目录也能取到画面，且拒绝越界名称。
+func TestBackgroundPresetsEmbedded(t *testing.T) {
+	for _, name := range []string{"tree-water.webp", "tree-fire.webp", "mist.webp", "moonsea.webp", "starfield.webp", "ink.webp"} {
+		data, err := ReadBackgroundPreset(name)
+		if err != nil || len(data) == 0 {
+			t.Fatalf("内嵌背景预设 %s 不可用: %v", name, err)
+		}
 	}
-	if name == "" || len(data) == 0 {
-		t.Fatalf("随机背景图内容为空: %q (%d bytes)", name, len(data))
-	}
-	if contentType == "" {
-		t.Fatal("随机背景图缺少 Content-Type")
+	if _, err := ReadBackgroundPreset("../icon/icon.ico"); err == nil {
+		t.Fatal("ReadBackgroundPreset 接受了越界路径")
 	}
 }

@@ -1,6 +1,6 @@
 package server
 
-// static.go 前端静态资源挂载（消息终端 / 移动端 / 琉璃桌面 / 资源库 / 记忆库 / 数据库 / 公共资源）。
+// static.go 前端静态资源挂载（主控端 / 访客端 / 琉璃桌面 / 记忆库 / 数据库 / 公共资源）。
 
 import (
 	"crypto/rand"
@@ -14,12 +14,10 @@ import (
 
 // 前端静态挂载路径
 const (
-	// DesktopPrefix 琉璃桌面的挂载前缀（月华消息终端占用根路径 /）
+	// DesktopPrefix 琉璃桌面的挂载前缀（月华主控端占用根路径 /）
 	DesktopPrefix = "/desktop/"
-	// MobilePrefix 月华移动端的挂载前缀
-	MobilePrefix = "/mobile/"
-	// LibraryPrefix 资源库的挂载前缀（只手动打开，不随程序自动弹出）
-	LibraryPrefix = "/library/"
+	// GuestPrefix 月华访客端的挂载前缀
+	GuestPrefix = "/guest/"
 	// MemoryPrefix 记忆库内容管理的挂载前缀（与 /memory/ 数据端点分开，避免静态资源与 API 抢路径）
 	MemoryPrefix = "/memory-ui/"
 	// DatabasePrefix 数据库管理的挂载前缀（与 /database/api/ 数据端点分开）
@@ -44,13 +42,13 @@ func noStoreHandler(h http.Handler) http.Handler {
 	})
 }
 
-// DesktopEntryPath 桌面 WebView 的入口路径（带一次性进程令牌）。
-// 网页端不按窗口宽度切换桌面 / 移动布局，入口由服务端严格判定。
+// DesktopEntryPath 主控端 WebView 的入口路径（带一次性进程令牌）。
+// 网页端不按窗口宽度切换主控端 / 访客端布局，入口由服务端严格判定。
 func DesktopEntryPath() string {
 	return "/?ui=desktop&token=" + desktopEntryToken
 }
 
-// generateDesktopEntryToken 生成桌面入口令牌（32 位十六进制）。
+// generateDesktopEntryToken 生成主控端入口令牌（32 位十六进制）。
 func generateDesktopEntryToken() string {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
@@ -60,8 +58,8 @@ func generateDesktopEntryToken() string {
 	return hex.EncodeToString(buf)
 }
 
-// desktopEntryRequested 是否为桌面 WebView 的入口请求：
-//   - HTTPS 桥接（X-Forwarded-Proto=https）一律拒绝，远端只能使用移动端；
+// desktopEntryRequested 是否为主控端 WebView 的入口请求：
+//   - HTTPS 桥接（X-Forwarded-Proto=https）一律拒绝，远端只能使用访客端；
 //   - 必须显式携带 ui=desktop 与本次进程的入口令牌。
 func desktopEntryRequested(r *http.Request) bool {
 	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
@@ -73,13 +71,13 @@ func desktopEntryRequested(r *http.Request) bool {
 	return r.URL.Query().Get("token") == desktopEntryToken
 }
 
-// desktopEntryOnly 只放行桌面 WebView 的入口文档请求，其余入口请求重定向到移动端。
-// 静态资源（/js、/css 等）不受影响，桌面页面仍可正常加载自己的依赖。
+// desktopEntryOnly 只放行主控端 WebView 的入口文档请求，其余入口请求重定向到访客端。
+// 静态资源（/js、/css 等）不受影响，主控端页面仍可正常加载自己的依赖。
 func desktopEntryOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
 			if !desktopEntryRequested(r) {
-				http.Redirect(w, r, MobilePrefix, http.StatusFound)
+				http.Redirect(w, r, GuestPrefix, http.StatusFound)
 				return
 			}
 		}
@@ -89,19 +87,18 @@ func desktopEntryOnly(next http.Handler) http.Handler {
 
 // registerStatic 挂载全部前端静态资源。
 func registerStatic(mux *http.ServeMux, roots StaticRoots) {
-	// ==== 月华消息终端：根路径 ====
-	// 桌面端只允许本机 WebView 带令牌打开；普通浏览器 / HTTPS 桥接统一进入移动端。
+	// ==== 月华主控端：根路径 ====
+	// 主控端只允许本机 WebView 带令牌打开；普通浏览器 / HTTPS 桥接统一进入访客端。
 	// noStoreHandler 必须在 FileServer 之前设置响应头；http.ServeContent 不会覆盖已设置的
 	// Cache-Control，因此"禁止缓存"对 HTML / JS / CSS 全部生效。
-	if roots.Lunar != nil {
-		mux.Handle("/", noStoreHandler(desktopEntryOnly(http.FileServer(roots.Lunar))))
+	if roots.Host != nil {
+		mux.Handle("/", noStoreHandler(desktopEntryOnly(http.FileServer(roots.Host))))
 	} else {
-		logger.Warn("LunarHarness", "月华前端静态资源未就绪，根路径暂不可访问")
+		logger.Warn("LunarHarness", "月华主控端静态资源未就绪，根路径暂不可访问")
 	}
 
-	mountSubtree(mux, MobilePrefix, roots.Mobile, "月华移动端")
+	mountSubtree(mux, GuestPrefix, roots.Guest, "月华访客端")
 	mountSubtree(mux, DesktopPrefix, roots.Crystal, "琉璃桌面")
-	mountSubtree(mux, LibraryPrefix, roots.Library, "资源库")
 	mountSubtree(mux, MemoryPrefix, roots.Memory, "记忆库")
 	mountSubtree(mux, DatabasePrefix, roots.Database, "数据库")
 

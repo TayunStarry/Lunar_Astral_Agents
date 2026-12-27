@@ -12,8 +12,6 @@ const (
 	agentID = "vision"
 	// roleLabel TUI 实况屏显示的角色标签
 	roleLabel = agentinfo.NameVision
-	// summaryStoreChars 写回资源目录的摘要最大字符数
-	summaryStoreChars = 1000
 	// visualFactRulesPrompt 图片描述与影像观看共用的判定标准（唯一来源）
 	visualFactRulesPrompt = "visualFactRules.md"
 	// minWatchSegmentSeconds 片段观看的最短时长（秒）：更短的视频没有观看价值

@@ -152,7 +152,7 @@ func dumpTranscript() (DataDumpResponse, error) {
 // dumpContext 导出 Go 智能体上下文/状态为 JSON。
 //
 // agent 取值来自 protocol/agentdump 的注册表：lunar（月华人格 + 双人格共享上下文）、
-// dialogue_bridging、mutual_forum 等；空值按 lunar 处理。
+// dialogue_bridging 等；空值按 lunar 处理。
 // includeImages 为真时保留图片原始 base64（体积很大，仅深度排查用）。
 func dumpContext(agent string, includeImages bool) (DataDumpResponse, error) {
 	agent = strings.TrimSpace(agent)

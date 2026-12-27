@@ -4,8 +4,8 @@ package resource
 //
 // 规则：
 //   - 链接进入系统时只做登记与句柄化，不在接入阶段解析内容；
-//   - 解析文本（parse_text）是该 URL 的唯一解读结果，写一次后 fetch_resources 直接返回；
-//   - B 站立句柄指向完整页面 URL（不使用分片地址、不用 BV 号做主键）；
+//   - 描述统一存入 url_master.parse_text，写入只经 description.go 的 SetDescription；
+//   - B 站句柄指向完整页面 URL（不使用分片地址、不用 BV 号做主键）；
 //   - 同一规范化 URL 复用同一句柄，数据库唯一索引兜底。
 
 import (
@@ -22,7 +22,7 @@ import (
 // RememberWebPage 登记一条检索访问记录（不建句柄，仅写 URL 主表）
 //
 // WebSearch 的「近期已访问」与页面摘要共用同一张 URL 主表，
-// 因此检索详情页不会额外占用句柄，但解析文本仍可被 fetch_resources 命中。
+// 因此检索详情页不会额外占用句柄，但统一描述仍可被 fetch_resources 命中。
 func RememberWebPage(rawURL, title, summary string) error {
 	if err := EnsureReady(); err != nil {
 		return err
@@ -35,31 +35,37 @@ func RememberWebPage(rawURL, title, summary string) error {
 	if summary == "" {
 		return nil
 	}
-	// B 站链接的解析文本只能由直驱印象 / 正式观看写入，检索摘要不得覆盖
+	// B 站链接的描述只能由标准观看流程（随机一分钟切片描述）写入，检索摘要不得覆盖
 	if BilibiliBvid(norm) != "" {
 		_, _ = AdmitURL(URLAdmitInput{URL: norm, Title: title, Origin: "web-search"})
 		return nil
 	}
-	// 已绑定句柄且已有解析文本：保持唯一绑定，不覆盖
+	// 已绑定句柄且已有有效描述：保持唯一绑定，不覆盖
 	if existing, found := archiveDB.FindResourceByURL(norm); found &&
-		existing.Handle != "" && existing.ParseState == ParseReady {
+		existing.Handle != "" && HasDescription(existing) {
 		return nil
 	}
 	res := &Resource{
-		Kind:       KindURL,
-		URL:        norm,
-		Name:       textutil.FirstNonEmpty(title, norm),
-		Title:      textutil.FirstNonEmpty(title, norm),
-		ParseText:  summary,
-		ParseState: ParseReady,
-		Origin:     "web-search",
-		Retain:     RetainSoft,
-		State:      StateActive,
+		Kind:   KindURL,
+		URL:    norm,
+		Name:   textutil.FirstNonEmpty(title, norm),
+		Title:  textutil.FirstNonEmpty(title, norm),
+		Origin: "web-search",
+		Retain: RetainSoft,
+		State:  StateActive,
 	}
 	if err := archiveDB.upsertURLRecord(res); err != nil {
 		return err
 	}
-	return archiveDB.setURLParseText(norm, summary)
+	if res.ID <= 0 {
+		if existing, found := archiveDB.FindResourceByURL(norm); found {
+			res.ID = existing.ID
+		}
+	}
+	if res.ID <= 0 {
+		return fmt.Errorf("登记页面记录失败: %s", norm)
+	}
+	return archiveDB.UpdateResourceDescription(res.ID, textutil.CutRunes(summary, DescriptionMaxRunes), DescriptionSourceSearch)
 }
 
 // WebPageFresh 判断某 URL 的解析文本是否在 TTL 内（供「近期已访问」过滤）
@@ -99,24 +105,15 @@ func AdmitURL(in URLAdmitInput) (AdmitResult, error) {
 		origin = OriginChannel
 	}
 	title := strings.TrimSpace(in.Title)
-	summary := strings.TrimSpace(in.Summary)
 
 	if existing, found := archiveDB.FindResourceByURL(rawURL); found {
 		archiveDB.TouchResource(existing.ID)
 		newTitle := textutil.FirstNonEmpty(title, existing.Title)
-		newSummary := existing.ParseText
-		if strings.TrimSpace(newSummary) == "" {
-			newSummary = summary
-		}
-		if newTitle != existing.Title || newSummary != existing.ParseText {
-			if err := archiveDB.UpdateResourceURLExtras(existing.ID, newTitle, newSummary); err != nil {
-				logger.Warn("FileManager", "更新链接解析文本失败(%s): %v", rawURL, err)
+		if newTitle != existing.Title {
+			if err := archiveDB.UpdateResourceTitle(existing.ID, newTitle); err != nil {
+				logger.Warn("FileManager", "更新链接标题失败(%s): %v", rawURL, err)
 			}
 			existing.Title = newTitle
-			existing.ParseText = newSummary
-			if newSummary != "" {
-				existing.ParseState = ParseReady
-			}
 		}
 		if existing.Handle != "" {
 			return admitResultOf(existing, true), nil
@@ -134,16 +131,12 @@ func AdmitURL(in URLAdmitInput) (AdmitResult, error) {
 		Name:       name,
 		MIME:       linkMIME(kind),
 		Title:      textutil.FirstNonEmpty(title, name),
-		ParseText:  summary,
 		ParseState: ParseNone,
 		Origin:     origin,
 		Retain:     DefaultRetain(origin),
 		State:      StateActive,
 		CreatedAt:  time.Now().Unix(),
 		UsedAt:     time.Now().Unix(),
-	}
-	if summary != "" {
-		res.ParseState = ParseReady
 	}
 	if err := archiveDB.InsertResource(res); err != nil {
 		return AdmitResult{}, err
@@ -164,12 +157,12 @@ func linkMIME(kind string) string {
 	return URLMIME
 }
 
-// URLSummaryOf 读取已登记的解析文本（未登记或未解析返回空串）
+// URLSummaryOf 读取已登记链接的有效描述（未登记、未解析或过期返回空串）
 func URLSummaryOf(rawURL string) string {
 	return ParseTextOf(rawURL)
 }
 
-// ParseTextOf 读取某 URL 的唯一解析文本
+// ParseTextOf 读取某 URL 的有效描述（统一走 DescriptionOf 判定）
 func ParseTextOf(rawURL string) string {
 	if EnsureReady() != nil {
 		return ""
@@ -178,41 +171,10 @@ func ParseTextOf(rawURL string) string {
 	if !found {
 		return ""
 	}
-	if existing.ParseState != ParseReady {
-		return ""
-	}
-	return strings.TrimSpace(existing.ParseText)
+	return DescriptionOf(existing)
 }
 
-// SetParseText 写入某 URL 的解析文本（唯一绑定，失败时置 failed）
-func SetParseText(rawURL, text string) error {
-	if err := EnsureReady(); err != nil {
-		return err
-	}
-	return archiveDB.setURLParseText(rawURL, text)
-}
-
-// MarkParseFailed 标记解析失败
-func MarkParseFailed(rawURL string) {
-	if err := EnsureReady(); err != nil {
-		return
-	}
-	archiveDB.markURLParseFailed(rawURL)
-}
-
-// SetURLSummary 给已登记链接补写解析文本
-func SetURLSummary(id int64, summary string) error {
-	if err := EnsureReady(); err != nil {
-		return err
-	}
-	res, found := archiveDB.GetResourceByID(id)
-	if !found {
-		return fmt.Errorf("链接资源不存在: %d", id)
-	}
-	return archiveDB.setURLParseText(res.URL, summary)
-}
-
-// LookupURLCache 按地址查解析文本与标题（未解析时只返回标题）
+// LookupURLCache 按地址查有效描述与标题（过期/未解析时只返回标题）
 func LookupURLCache(rawURL string) (summary, title string) {
 	if EnsureReady() != nil {
 		return "", ""
@@ -221,9 +183,7 @@ func LookupURLCache(rawURL string) (summary, title string) {
 	if !found {
 		return "", ""
 	}
-	if res.ParseState == ParseReady {
-		summary = strings.TrimSpace(res.ParseText)
-	}
+	summary = DescriptionOf(res)
 	return summary, strings.TrimSpace(res.Title)
 }
 
@@ -265,7 +225,7 @@ func ShortURLForLog(raw string) string {
 	return trimmed
 }
 
-// formatURLContent 链接的取回文本：地址 + 站点 + 标题 + 解析文本
+// formatURLContent 链接的取回文本：地址 + 站点 + 标题 + 统一描述
 func formatURLContent(res Resource) string {
 	var builder strings.Builder
 	builder.WriteString("地址: ")
@@ -281,14 +241,14 @@ func formatURLContent(res Resource) string {
 		builder.WriteString("\n标题: ")
 		builder.WriteString(title)
 	}
-	// 解析文本过期即视为未命中：只提示需要重新获取，不回吐旧内容
-	if summary := strings.TrimSpace(res.ParseText); summary != "" {
-		if ParseTextFresh(res, ParseCategoryOf(res)) {
-			builder.WriteString("\n解析: ")
-			builder.WriteString(summary)
-		} else {
-			builder.WriteString("\n解析: （之前的解析已过期，需要重新获取）")
-		}
+	// 统一读取口径：过期、失败或未解析都不回吐旧内容，只说明当前状态
+	if summary := DescriptionOf(res); summary != "" {
+		builder.WriteString("\n解析: ")
+		builder.WriteString(summary)
+	} else if res.ParseState == ParseFailed {
+		builder.WriteString("\n解析: （上次解析失败，需要重新获取）")
+	} else if strings.TrimSpace(res.ParseText) != "" {
+		builder.WriteString("\n解析: （之前的解析已过期，需要重新获取）")
 	} else {
 		builder.WriteString("\n解析: （这条链接还没有读到内容）")
 	}

@@ -35,13 +35,14 @@ func (d *store) FindResourceByBlobPath(rel string) (Resource, bool) {
 	return d.findURLRecord(FileReadURL(rel))
 }
 
-// FindResourceByHash 按类型码 + 内容哈希解析已绑定句柄的资源
+// FindResourceByHash 按类型码 + 内容哈希解析已绑定句柄且持有本地实体的资源
 func (d *store) FindResourceByHash(kind, hash string) (Resource, bool) {
 	if hash == "" {
 		return Resource{}, false
 	}
 	row := d.db.QueryRow(`SELECT `+urlMasterColumns+` FROM url_master
-		WHERE kind = ? AND content_hash = ? AND bound_handle <> '' ORDER BY id DESC LIMIT 1`, kind, hash)
+		WHERE kind = ? AND content_hash = ? AND bound_handle <> '' AND blob_path <> ''
+		ORDER BY id DESC LIMIT 1`, kind, hash)
 	res, err := scanURLRecord(row)
 	if err != nil {
 		return Resource{}, false
@@ -49,13 +50,13 @@ func (d *store) FindResourceByHash(kind, hash string) (Resource, bool) {
 	return res, true
 }
 
-// ListResourcesByHash 列出同一内容哈希的全部已绑定句柄资源（哈希去重收敛使用）
+// ListResourcesByHash 列出同一内容哈希的全部已绑定句柄且持有本地实体的资源
 func (d *store) ListResourcesByHash(hash string) []Resource {
 	if hash == "" {
 		return nil
 	}
 	rows, err := d.db.Query(`SELECT `+urlMasterColumns+` FROM url_master
-		WHERE content_hash = ? AND bound_handle <> ''`, hash)
+		WHERE content_hash = ? AND bound_handle <> '' AND blob_path <> ''`, hash)
 	if err != nil {
 		return nil
 	}
@@ -211,36 +212,37 @@ func (d *store) FindResourceByURL(rawURL string) (Resource, bool) {
 	return d.findURLRecord(rawURL)
 }
 
-// UpdateResourceURLExtras 更新链接资源的标题与解析文本
+// UpdateResourceContentHash 为尚无内容指纹的资源回填已知指纹（不改描述）
 //
-// parsed_at 只在解析文本真的发生变化时续期：仅改标题不能刷新 TTL，
-// 否则旧文本会被永久续命。
-func (d *store) UpdateResourceURLExtras(id int64, title, summary string) error {
+// 远程媒体句柄首次落盘后记录副本哈希，后续取回可经同内容描述复用直接命中，
+// 不必重复下载；已有指纹时不覆盖。
+func (d *store) UpdateResourceContentHash(id int64, hash string) error {
+	hash = strings.TrimSpace(hash)
+	if hash == "" {
+		return nil
+	}
 	archiveMu.Lock()
 	defer archiveMu.Unlock()
-	now := time.Now().Unix()
-	text, state := summary, ParseNone
-	if text != "" {
-		state = ParseReady
+	result, err := d.db.Exec(`UPDATE url_master SET content_hash = ? WHERE id = ? AND content_hash = ''`, hash, id)
+	if err != nil {
+		return err
 	}
-	_, err := d.db.Exec(`UPDATE url_master SET title = ?, parse_text = CASE WHEN ? <> '' THEN ? ELSE parse_text END,
-		parse_state = CASE WHEN ? <> '' THEN ? ELSE parse_state END,
-		parsed_at = CASE WHEN ? <> '' AND ? <> parse_text THEN ? ELSE parsed_at END, used_at = ? WHERE id = ?`,
-		title, text, text, text, state, text, text, now, now, id)
-	return err
+	if affected, _ := result.RowsAffected(); affected > 0 {
+		return nil
+	}
+	var exists int
+	if err := d.db.QueryRow(`SELECT 1 FROM url_master WHERE id = ?`, id).Scan(&exists); err != nil {
+		return fmt.Errorf("资源不存在: %d", id)
+	}
+	return nil
 }
 
-// UpdateResourceExtras 更新标题 / 解析文本 / 标签
-func (d *store) UpdateResourceExtras(id int64, title, summary string, tags []string) error {
+// UpdateResourceTitle 只更新资源标题（描述只能经 description.go 的 SetDescription 写入）
+func (d *store) UpdateResourceTitle(id int64, title string) error {
 	archiveMu.Lock()
 	defer archiveMu.Unlock()
-	now := time.Now().Unix()
-	_, err := d.db.Exec(`UPDATE url_master SET title = ?, tags = ?,
-		parse_text = CASE WHEN ? <> '' THEN ? ELSE parse_text END,
-		parse_state = CASE WHEN ? <> '' THEN 'ready' ELSE parse_state END,
-		parsed_at = CASE WHEN ? <> '' THEN ? ELSE parsed_at END, used_at = ?
-		WHERE id = ?`,
-		title, tagsToJSON(tags), summary, summary, summary, summary, now, now, id)
+	_, err := d.db.Exec(`UPDATE url_master SET title = ?, used_at = ? WHERE id = ?`,
+		title, time.Now().Unix(), id)
 	return err
 }
 
@@ -256,19 +258,59 @@ func (d *store) UpdateResourceMeta(id int64, width, height int, durationMS int64
 // RefreshResourceContent 刷新与文件内容相关的列
 //
 // 复用 content_hash 作为文件指纹：旧指纹非空且发生变化时，说明文件被替换，
-// 旧解析文本立即失效（清空文本并置回 none），避免继续使用旧理解；
-// 指纹未变或新旧任一为空时保留解析文本。
+// 旧解析文本、段落表与尺寸/时长等派生元数据全部失效，随后按新实体重新解析回填；
+// 指纹未变或新旧任一为空时保留既有解析文本与派生元数据。
 func (d *store) RefreshResourceContent(id int64, name, ext, mime, hash string, size int64) error {
 	archiveMu.Lock()
-	defer archiveMu.Unlock()
-	_, err := d.db.Exec(`UPDATE url_master SET name = ?, ext = ?, mime = ?, content_hash = ?,
-		size_bytes = ?, state = ?, used_at = ?,
-		parse_text = CASE WHEN content_hash <> '' AND ? <> '' AND content_hash <> ? THEN '' ELSE parse_text END,
-		parse_state = CASE WHEN content_hash <> '' AND ? <> '' AND content_hash <> ? THEN ? ELSE parse_state END
-		WHERE id = ?`,
-		name, ext, mime, hash, size, StateActive, time.Now().Unix(),
-		hash, hash, hash, hash, ParseNone, id)
-	return err
+	existing, ok := d.GetResourceByID(id)
+	if !ok {
+		archiveMu.Unlock()
+		return nil
+	}
+	// 指纹变化：解析文本、段落表、尺寸等派生元数据全部视为过期
+	changed := existing.ContentHash != "" && hash != "" && existing.ContentHash != hash
+	tx, err := d.db.Begin()
+	if err != nil {
+		archiveMu.Unlock()
+		return err
+	}
+	if changed {
+		if _, err = tx.Exec(`UPDATE url_master SET name = ?, ext = ?, mime = ?, content_hash = ?,
+			size_bytes = ?, state = ?, used_at = ?, parse_text = '', parse_state = ?, parse_source = '',
+			parsed_at = 0, section_count = 0, width = 0, height = 0, duration_ms = 0
+			WHERE id = ?`,
+			name, ext, mime, hash, size, StateActive, time.Now().Unix(), ParseNone, id); err != nil {
+			rollbackTx(tx)
+			archiveMu.Unlock()
+			return err
+		}
+		if _, err = tx.Exec(`DELETE FROM doc_sections WHERE url = ?`, existing.URL); err != nil {
+			rollbackTx(tx)
+			archiveMu.Unlock()
+			return err
+		}
+	} else {
+		if _, err = tx.Exec(`UPDATE url_master SET name = ?, ext = ?, mime = ?, content_hash = ?,
+			size_bytes = ?, state = ?, used_at = ? WHERE id = ?`,
+			name, ext, mime, hash, size, StateActive, time.Now().Unix(), id); err != nil {
+			rollbackTx(tx)
+			archiveMu.Unlock()
+			return err
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		archiveMu.Unlock()
+		return err
+	}
+	var refreshed Resource
+	if updated, found := d.GetResourceByID(id); found {
+		refreshed = updated
+	}
+	archiveMu.Unlock()
+	if changed {
+		refreshDerivedMetadata(refreshed)
+	}
+	return nil
 }
 
 // TouchResource 记录最近取用（GC 的 LRU 依据）

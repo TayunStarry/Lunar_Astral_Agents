@@ -10,7 +10,7 @@ package resource
 //   - handle_file / handle_image / handle_audio / handle_video / handle_animated / handle_web
 //     六张纯映射表：句柄 ⇄ 目标 URL（本地资源统一指向 /file/read/ 路由）
 //   - doc_sections 文档段落（按 URL 关联）
-//   - cache       统一缓存表：视频抽帧 / 图片缩影 → 源文件 URL
+//   - handle_seq_high_water 各类型序号高水位（单调递增，永不复用）
 //   - 派生缓存已扁平到 local_data/cache/（三棵树之外），不入句柄索引
 
 import (
@@ -27,8 +27,7 @@ const (
 	KindAudio    = "A" // 音频
 	KindAnimated = "G" // 动图（多帧 GIF / APNG / 动态 WebP）
 	KindURL      = "U" // 网页（链接：只记录地址与解析文本）
-	// KindTable 表格类型码：与 KindDocument 按同一套文本资源处理
-	KindTable = "T"
+	// 表格按文件处理（@D），不单独占类型码。
 )
 
 // 资源生命周期状态（本地实体存在性）
@@ -53,7 +52,7 @@ const (
 const (
 	// WebParseTTL 网页 / 搜索结果：7 天
 	WebParseTTL = 7 * 24 * time.Hour
-	// BilibiliParseTTL B 站视频直驱印象：30 天
+	// BilibiliParseTTL B 站视频随机一分钟切片描述：30 天
 	BilibiliParseTTL = 30 * 24 * time.Hour
 )
 
@@ -61,7 +60,7 @@ const (
 const (
 	// ParseCategoryWeb 网页 / 搜索结果
 	ParseCategoryWeb ParseCategory = iota
-	// ParseCategoryBilibili B 站视频直驱印象
+	// ParseCategoryBilibili B 站视频切片描述
 	ParseCategoryBilibili
 	// ParseCategoryLocal 本地文件 / 本地视频
 	ParseCategoryLocal
@@ -109,7 +108,7 @@ const (
 // 句柄文法正则：唯一权威定义
 const (
 	// HandlePattern 完整句柄（含可选锚点）
-	HandlePattern = `@([DIVAGTU])\.(\d{3,})(?:\|(?:§(\d+)|L(\d+)-(\d+)))?`
+	HandlePattern = `@([DIVAGU])\.(\d{3,})(?:\|(?:§(\d+)|L(\d+)-(\d+)))?`
 	// SeqPadWidth 句柄序号最小宽度（不足补零）
 	SeqPadWidth = 3
 	// seqOverflowWidth 序号超出三位后的宽度
@@ -193,14 +192,20 @@ var StorageRoots = []string{
 
 // OpaqueStorageRoots 内容仓库内由其它子系统自有生命周期的目录（相对 LocalDir）
 //
-// 记忆库会把聊天图片复制到 multimedia/memory/ 作为表情包本体。这些副本与用户
+// 记忆库管理界面把表情包图片写入 multimedia/memory/ 作为表情包本体。这些副本与用户
 // 原图内容完全相同，如果进句柄体系，就会被「同内容只留一份」的判重收敛：
 // 运行期新写入让位删除副本，启动扫描则按更深路径保留副本、反过来删掉原图。
 // 两个方向都不对，因此整棵子树交给记忆库自己管理：仍可经 /file/read/ 访问，
 // 但不登记句柄、不参与哈希判重，启动扫描直接跳过。
 var OpaqueStorageRoots = []string{
 	StorageRootMultimedia + "/memory",
+	// 观影工具下载的 B 站本地副本只是临时观看介质，业务身份归属视频页 @V，
+	// 不能作为独立资源重复建句柄、重复生成描述（同一视频的客观描述只留页面一条）。
+	StorageRootMultimedia + "/watch",
 }
+
+// WatchMediaDir 观影临时视频副本目录（相对 LocalDir，属于不透明存储根）
+const WatchMediaDir = StorageRootMultimedia + "/watch"
 
 // 缓存类型
 
@@ -209,26 +214,6 @@ var handleExactRegexp = regexp.MustCompile("^" + HandlePattern + "$")
 
 // handleGlobalRegexp 文本内句柄提取
 var handleGlobalRegexp = regexp.MustCompile(HandlePattern)
-
-// kindLabels 类型码 → 中文类型名
-var kindLabels = map[string]string{
-	KindDocument: "文件",
-	KindImage:    "图片",
-	KindVideo:    "视频",
-	KindAudio:    "音频",
-	KindAnimated: "动图",
-	KindURL:      "网页",
-}
-
-// mediaExtensions 媒体类扩展名
-var mediaExtensions = map[string]bool{
-	".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true,
-	".tiff": true, ".tif": true, ".svg": true, ".ico": true, ".apng": true,
-	".mp4": true, ".webm": true, ".avi": true, ".mov": true, ".mkv": true, ".wmv": true,
-	".flv": true, ".m4v": true, ".mpg": true, ".mpeg": true,
-	".wav": true, ".mp3": true, ".flac": true, ".ogg": true, ".m4a": true, ".aac": true,
-	".opus": true, ".wma": true,
-}
 
 // animatedExtensions 可能承载动图的扩展名（真实是否动图由字节探针判定）
 var animatedExtensions = map[string]bool{
@@ -298,9 +283,9 @@ var (
 	archiveInitMu sync.Mutex
 	// archiveMu 串行化序号分配与目录写入
 	archiveMu sync.Mutex
-	// archiveSeqCache 各类型码的下一个可用序号缓存
+	// archiveSeqCache 各类型码的下一可用序号缓存
 	archiveSeqCache = map[string]int64{}
-	// archiveSeqLoaded 序号缓存是否已从库中重建
+	// archiveSeqLoaded 序号缓存是否已从库中加载
 	archiveSeqLoaded bool
 	// storageScanMu 串行化启动同步
 	storageScanMu sync.Mutex

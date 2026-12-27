@@ -3,8 +3,9 @@ package resource
 // read.go 按句柄取回内容
 //
 // 语义：
-//   - 本地实体在位 → 文本按锚点展开，二进制返回 base64；
-//   - 实体丢失 → Lost=true；有描述保留句柄，无描述进入 GC 表 1；
+//   - 本地实体在位 → 文本按锚点展开，二进制返回 base64（超预算时附总字节与下次偏移）；
+//   - 实体丢失 → Lost=true 且返回 ErrFileLost（有描述保留句柄，无描述进入 GC 归档），
+//     不得吞掉错误返回空内容；
 //   - 外部链接（无本地实体）→ 返回「地址 + 标题 + 解析文本」，不触发加载。
 
 import (
@@ -14,6 +15,23 @@ import (
 	"strings"
 	"unicode/utf8"
 )
+
+// entityUnavailable 资源的本地实体是否不可用（已标记 lost 或物理文件缺失）。
+// Read / Resolve / Outline 共用同一判定，保证失效语义一致。
+func entityUnavailable(res Resource) bool {
+	if strings.TrimSpace(res.BlobPath) == "" {
+		return false
+	}
+	return res.State != StateActive || !fileExists(localAbs(res.BlobPath))
+}
+
+// lostReadResult 统一处置实体丢失：保留描述（如有），标记 Lost 并返回 ErrFileLost。
+func lostReadResult(res Resource, result ReadResult, reason string) (ReadResult, error) {
+	_ = archiveDB.preserveOrArchive(res, reason)
+	result.Lost = true
+	result.Content = DescriptionOf(res)
+	return result, fmt.Errorf("%s", ErrFileLost)
+}
 
 // Read 按句柄取回资源内容（带锚点时按锚点定位）
 func Read(rawHandle string, maxBytes int) (ReadResult, error) {
@@ -41,25 +59,25 @@ func Read(rawHandle string, maxBytes int) (ReadResult, error) {
 	}
 
 	// 无本地实体：外部链接按「地址 + 标题 + 解析文本」取回；
-	// 悬空句柄（如音频转写）直接返回其描述文本，不标记丢失。
+	// 其余无实体句柄若状态已丢失或没有描述文本，按实体丢失透出 ErrFileLost。
 	if res.BlobPath == "" {
 		if res.Kind == KindURL || IsRemoteURL(res.URL) {
 			result.Content = formatURLContent(res)
 			result.TotalLines = strings.Count(result.Content, "\n") + 1
 			return result, nil
 		}
-		result.Content = strings.TrimSpace(res.ParseText)
-		result.Lost = res.State == StateLost || result.Content == ""
+		result.Content = DescriptionOf(res)
+		if res.State == StateLost || result.Content == "" {
+			result.Lost = true
+			return result, fmt.Errorf("%s", ErrFileLost)
+		}
 		return result, nil
 	}
 
 	abs := localAbs(res.BlobPath)
-	if res.State != StateActive || !fileExists(abs) {
-		// 有文本描述：句柄保留并降级为 lost；无描述：移出主表并进入 GC 表 1
-		_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
-		result.Lost = true
-		result.Content = strings.TrimSpace(res.ParseText)
-		return result, nil
+	if entityUnavailable(res) {
+		// 有文本描述：句柄保留并降级为 lost；无描述：移出主表并进入 GC 归档
+		return lostReadResult(res, result, gcOrphanReason(res))
 	}
 
 	if maxBytes <= 0 {
@@ -70,14 +88,13 @@ func Read(rawHandle string, maxBytes int) (ReadResult, error) {
 	}
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
-		result.Lost = true
-		result.Content = strings.TrimSpace(res.ParseText)
-		return result, nil
+		return lostReadResult(res, result, gcOrphanReason(res))
 	}
+	result.TotalBytes = int64(len(data))
 	if len(data) > maxBytes {
 		data = data[:maxBytes]
 		result.Truncated = true
+		result.NextOffset = int64(len(data))
 	}
 	result.Base64 = base64.StdEncoding.EncodeToString(data)
 	return result, nil
@@ -87,10 +104,7 @@ func Read(rawHandle string, maxBytes int) (ReadResult, error) {
 func readTextResource(res Resource, base ReadResult, handle Handle, abs string, maxBytes int) (ReadResult, error) {
 	data, err := os.ReadFile(abs)
 	if err != nil {
-		_ = archiveDB.preserveOrArchive(res, gcOrphanReason(res))
-		base.Lost = true
-		base.Content = strings.TrimSpace(res.ParseText)
-		return base, nil
+		return lostReadResult(res, base, gcOrphanReason(res))
 	}
 	text := stripBOM(string(data))
 	lines := strings.Split(text, "\n")
@@ -103,13 +117,13 @@ func readTextResource(res Resource, base ReadResult, handle Handle, abs string, 
 			start = 1
 		}
 		if end < start {
-			end = start
+			return base, fmt.Errorf("行区间无效: 起始行 %d 大于结束行 %d（文件共 %d 行）", start, end, len(lines))
+		}
+		if start > len(lines) {
+			return base, fmt.Errorf("行区间超出范围: 起始行 %d 超过文件总行数 %d", start, len(lines))
 		}
 		if end > len(lines) {
 			end = len(lines)
-		}
-		if start > len(lines) {
-			start = len(lines)
 		}
 		base.Content = strings.Join(lines[start-1:end], "\n")
 		base.LineStart, base.LineEnd = start, end
@@ -151,6 +165,7 @@ func fitTextWithinBudget(content string, maxBytes int) string {
 	if index := strings.LastIndex(cut, "\n"); index > 0 {
 		cut = cut[:index]
 	}
+	// 超长单行没有换行边界时保留 UTF-8 安全前缀，避免返回空片段无法推进阅读。
 	return cut
 }
 

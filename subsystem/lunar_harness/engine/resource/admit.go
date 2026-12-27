@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/imagefmt"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/internal/textutil"
@@ -102,7 +101,7 @@ func Admit(in AdmitInput) (AdmitResult, error) {
 	//     本次写入与已存盘实体重复时让位，路径与句柄沿用既有实体。
 	placedRel := blobRel
 	deduped := false
-	if kept, merged, dedupeErr := reconcileDuplicate(blobRel, hash, ext, size, dedupeNewWrite); dedupeErr != nil {
+	if kept, merged, dedupeErr := reconcileDuplicateWithPolicy(blobRel, hash, ext, size, dedupeNewWrite, !moved); dedupeErr != nil {
 		return AdmitResult{}, dedupeErr
 	} else if merged {
 		deduped = true
@@ -143,35 +142,52 @@ func Admit(in AdmitInput) (AdmitResult, error) {
 	}
 	existing, existed := archiveDB.FindResourceByURL(res.URL)
 	if existed && existing.Handle != "" {
-		// 既有记录：保留原有解析文本 / 标题 / 归属
-		_ = archiveDB.UpdateResourceScan(existing.ID, res.Name, res.Ext, res.MIME, res.ContentHash, res.SizeBytes)
-		archiveDB.TouchResource(existing.ID)
 		if existing.Kind != kind {
 			return admitFlexibleKind(existing, res)
 		}
-		existing.Name, existing.Ext, existing.MIME = res.Name, res.Ext, res.MIME
-		existing.ContentHash, existing.SizeBytes = res.ContentHash, res.SizeBytes
-		return admitResultOf(existing, true), nil
+		// 既有记录：保留原有解析文本 / 标题 / 归属；内容变化时由刷新原语重建派生元数据
+		if err := archiveDB.UpdateResourceScan(existing.ID, res.Name, res.Ext, res.MIME, res.ContentHash, res.SizeBytes); err != nil {
+			return AdmitResult{}, err
+		}
+		archiveDB.TouchResource(existing.ID)
+		fresh, ok := archiveDB.GetResourceByID(existing.ID)
+		if !ok {
+			fresh = existing
+		}
+		fresh.Name, fresh.Ext, fresh.MIME = res.Name, res.Ext, res.MIME
+		fresh.ContentHash, fresh.SizeBytes = res.ContentHash, res.SizeBytes
+		return admitResultOf(fresh, true), nil
 	}
 	if err := archiveDB.InsertResource(res); err != nil {
 		return AdmitResult{}, err
 	}
-	blobAbs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(blobRel))
-	if kind == KindDocument {
-		refreshDocumentSections(*res, blobAbs)
-	}
-	probeResourceMeta(res, blobAbs)
+	refreshDerivedMetadata(*res)
 	return admitResultOf(*res, !moved || deduped), nil
 }
 
-// admitFlexibleKind 类型码变化时按新类型重建句柄（保留原解析文本）
+// admitFlexibleKind 类型码变化时按新类型重建句柄（保留原描述及来源）并重建派生元数据
 func admitFlexibleKind(existing Resource, res *Resource) (AdmitResult, error) {
 	res.ParseText = existing.ParseText
 	res.ParseState = existing.ParseState
+	res.ParseSource = existing.ParseSource
+	res.ParsedAt = existing.ParsedAt
 	if err := archiveDB.InsertResource(res); err != nil {
 		return AdmitResult{}, err
 	}
+	refreshDerivedMetadata(*res)
 	return admitResultOf(*res, false), nil
+}
+
+// refreshDerivedMetadata 按当前实体重建段落表与尺寸等派生元数据（失败仅告警）
+func refreshDerivedMetadata(res Resource) {
+	if len(res.Handle) == 0 || res.BlobPath == "" {
+		return
+	}
+	abs := localAbs(res.BlobPath)
+	if res.Kind == KindDocument {
+		refreshDocumentSections(res, abs)
+	}
+	probeResourceMeta(&res, abs)
 }
 
 // AdmitDocument 以「documents/原文件名」为业务身份入库或刷新文档；

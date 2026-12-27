@@ -35,13 +35,10 @@ func resolveMIME(hint, ext string) string {
 	if mimeType, ok := persistence.PreviewMIME(strings.ToLower(ext)); ok {
 		return mimeType
 	}
+	if mimeType := mimeOfExt(ext); mimeType != "" {
+		return mimeType
+	}
 	switch KindOfExt(ext) {
-	case KindImage:
-		return "image/" + strings.TrimPrefix(strings.ToLower(ext), ".")
-	case KindVideo:
-		return "video/" + strings.TrimPrefix(strings.ToLower(ext), ".")
-	case KindAudio:
-		return "audio/" + strings.TrimPrefix(strings.ToLower(ext), ".")
 	case KindDocument:
 		return "text/plain"
 	}

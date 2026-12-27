@@ -101,8 +101,8 @@ func renderResourceList(entries []resource.Resource, head, emptyHint string) (st
 	handles := make([]string, 0, len(valid))
 	for _, entry := range valid {
 		desc := ""
-		if entry.Summary != "" {
-			desc = "：" + strings.Join(strings.Fields(entry.Summary), " ")
+		if summary := resource.DescriptionOf(entry); summary != "" {
+			desc = "：" + strings.Join(strings.Fields(summary), " ")
 		}
 		sectionNote := ""
 		if entry.SectionCount > 0 {

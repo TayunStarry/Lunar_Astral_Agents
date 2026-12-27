@@ -38,11 +38,11 @@ func VerifyStored(kind, abs, declaredMIME string) error {
 	}
 	switch kind {
 	case KindImage:
-		if info.Kind != KindImage || isAnimatedMagic(head, info) {
+		if info.Kind != KindImage || isAnimatedMagic(head, info, abs) {
 			return fmt.Errorf("声明为静态图，实际字节为 %s", info.MIME)
 		}
 	case KindAnimated:
-		if info.Kind != KindImage || !isAnimatedMagic(head, info) {
+		if info.Kind != KindImage || !isAnimatedMagic(head, info, abs) {
 			return fmt.Errorf("声明为动图，实际字节为 %s", info.MIME)
 		}
 	case KindVideo:
@@ -64,16 +64,26 @@ func VerifyStored(kind, abs, declaredMIME string) error {
 	return nil
 }
 
-// isAnimatedMagic 按文件头判定图片是否具备动画能力
-func isAnimatedMagic(head []byte, info magicInfo) bool {
+// isAnimatedMagic 按文件头与文件级探针判定图片是否为多帧动图。
+//
+// 本地实体优先用 imagefmt.ProbeFile 精确统计：GIF 需多于 1 帧，APNG 需 acTL，
+// WebP 需 ANIM 块；只有文件头可用时退回魔数/容器块判定（GIF 无法在头部区分单帧，
+// 按可动画格式接受，这一限制仅影响无本地实体的纯头部校验路径）。
+func isAnimatedMagic(head []byte, info magicInfo, abs string) bool {
 	switch info.Ext {
-	case ".gif", ".apng":
-		return true
-	case ".webp":
-		return imagefmt.IsAnimated(head)
-	default:
-		return false
+	case ".gif", ".webp", ".png", ".apng":
+		if abs != "" {
+			probed, err := imagefmt.ProbeFile(abs)
+			return err == nil && probed.Animated
+		}
+		switch info.Ext {
+		case ".gif", ".apng":
+			return true
+		case ".webp":
+			return imagefmt.IsAnimated(head)
+		}
 	}
+	return false
 }
 
 // verifyMIMEFamily 声明 MIME 必须与实际字节 MIME 一致（允许同义写法）；未声明时跳过

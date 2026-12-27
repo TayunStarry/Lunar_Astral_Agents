@@ -46,7 +46,10 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 	if err := os.WriteFile(firstAbs, body, 0644); err != nil {
 		t.Fatalf("写入首个产物失败: %v", err)
 	}
-	rel, handle := RegisterAbsPath(firstAbs)
+	rel, handle, err := RegisterAbsPath(firstAbs)
+	if err != nil {
+		t.Fatalf("首次登记失败: %v", err)
+	}
 	if rel != "multimedia/generated/20260101_120000.png" {
 		t.Errorf("首次登记应保留原路径: %s", rel)
 	}
@@ -60,7 +63,10 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 	if err := os.WriteFile(dupAbs, body, 0644); err != nil {
 		t.Fatalf("写入重复产物失败: %v", err)
 	}
-	dupRel, dupHandle := RegisterAbsPath(dupAbs)
+	dupRel, dupHandle, err := RegisterAbsPath(dupAbs)
+	if err != nil {
+		t.Fatalf("重复登记失败: %v", err)
+	}
 	if dupRel != rel || dupHandle != handle {
 		t.Errorf("重复产物应沿用既有实体: %s/%s → %s/%s", rel, handle, dupRel, dupHandle)
 	}
@@ -75,8 +81,8 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 	if err := os.WriteFile(outside, testPNG(t, 1, 2, 3), 0644); err != nil {
 		t.Fatalf("写入外部文件失败: %v", err)
 	}
-	if outsideRel, outsideHandle := RegisterAbsPath(outside); outsideRel != "" || outsideHandle != "" {
-		t.Errorf("LocalDir 之外的路径不应登记: %s/%s", outsideRel, outsideHandle)
+	if outsideRel, outsideHandle, outsideErr := RegisterAbsPath(outside); outsideErr != nil || outsideRel != "" || outsideHandle != "" {
+		t.Errorf("LocalDir 之外的路径不应登记: %s/%s err=%v", outsideRel, outsideHandle, outsideErr)
 	}
 }
 
@@ -84,12 +90,12 @@ func TestRegisterAbsPathGeneratedProduct(t *testing.T) {
 // 同内容的表情包副本与聊天原图必须各自存活，不能被「同内容只留一份」收敛掉。
 func TestOpaqueStoragePathKeepsMemoryCopy(t *testing.T) {
 	tmp := setupArchiveTest(t)
-	if !IsIgnoredStoragePath("multimedia/memory/表情包/abc.png") {
+	if !IsIgnoredStoragePath("multimedia/memory/abc.png") {
 		t.Fatalf("multimedia/memory 应被排除在句柄体系与哈希判重之外")
 	}
 
 	originDir := filepath.Join(tmp, "multimedia", "qq")
-	emojiDir := filepath.Join(tmp, "multimedia", "memory", "表情包")
+	emojiDir := filepath.Join(tmp, "multimedia", "memory")
 	for _, dir := range []string{originDir, emojiDir} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatalf("准备目录失败: %v", err)
@@ -100,16 +106,16 @@ func TestOpaqueStoragePathKeepsMemoryCopy(t *testing.T) {
 	if err := os.WriteFile(originAbs, body, 0644); err != nil {
 		t.Fatalf("写入聊天原图失败: %v", err)
 	}
-	if _, handle := RegisterAbsPath(originAbs); handle == "" {
+	if _, handle, _ := RegisterAbsPath(originAbs); handle == "" {
 		t.Fatalf("聊天原图未拿到句柄")
 	}
 
-	emojiRel := "multimedia/memory/表情包/copy.png"
+	emojiRel := "multimedia/memory/copy.png"
 	emojiAbs := filepath.Join(tmp, filepath.FromSlash(emojiRel))
 	if err := os.WriteFile(emojiAbs, body, 0644); err != nil {
 		t.Fatalf("写入表情包副本失败: %v", err)
 	}
-	if _, handle := RegisterAbsPath(emojiAbs); handle != "" {
+	if _, handle, _ := RegisterAbsPath(emojiAbs); handle != "" {
 		t.Errorf("表情包副本不应进入句柄体系: %s", handle)
 	}
 	if !fileExists(emojiAbs) {

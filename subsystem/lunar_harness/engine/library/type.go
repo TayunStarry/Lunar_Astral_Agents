@@ -51,12 +51,17 @@ type Metadata struct {
 }
 
 // EditRecord 一次由 AI 触发的文件操作，携带新增与删除的文本片段。
+// Seq 为全局序号（变更日志倒序游标）；Path 仅在跨文件变更总览中填充。
 type EditRecord struct {
+	Seq       uint64 `json:"seq,omitempty"`
+	Path      string `json:"path,omitempty"`
 	Op        string `json:"op"`
 	Added     string `json:"added,omitempty"`
 	Removed   string `json:"removed,omitempty"`
 	StartLine int    `json:"start_line,omitempty"`
 	Lines     int    `json:"lines,omitempty"`
+	Handle    string `json:"handle,omitempty"`
+	Failed    bool   `json:"failed,omitempty"`
 	At        int64  `json:"at"`
 }
 
@@ -111,6 +116,22 @@ type HistoryPage struct {
 	Total      int          `json:"total"`
 	NextBefore uint64       `json:"next_before,omitempty"`
 	HasMore    bool         `json:"has_more"`
+}
+
+// ChangesQuery 跨文件变更总览的查询条件（Path 按路径片段过滤）。
+type ChangesQuery struct {
+	Path   string
+	Offset int
+	Limit  int
+}
+
+// ChangesPage 跨文件变更总览的一页（按全局序号倒序，最新在前）。
+type ChangesPage struct {
+	Records []EditRecord `json:"records"`
+	Total   int          `json:"total"`
+	Offset  int          `json:"offset"`
+	Limit   int          `json:"limit"`
+	HasMore bool         `json:"has_more"`
 }
 
 // EditNotice 文件编辑智能体的一次上报。

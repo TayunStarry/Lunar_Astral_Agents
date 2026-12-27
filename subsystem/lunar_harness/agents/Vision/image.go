@@ -1,8 +1,9 @@
 package Vision
 
-// image.go 静态图片描述：原图地址交给引擎媒体层缩放与叠印，结论写回资源目录
+// image.go 静态图片描述：原图地址交给引擎媒体层缩放与叠印，只返回描述文本
 //
-// 图片进入模型时只携带原始资源 URL 与句柄，解码/缩放/叠印都在原生媒体层完成。
+// 图片进入模型时只携带原始资源 URL 与句柄，解码/缩放/叠印都在原生媒体层完成；
+// 描述持久化与来源声明由统一调用方（resourcehub.RenderHandle）负责。
 
 import (
 	"strings"
@@ -34,13 +35,11 @@ func describeStaticImage(res resource.Resource, abs, question string) (string, e
 	}
 	// 视觉理解是看图取事实，显式关闭思考；空正文的重试由 ChatWithRetryOptions 统一负责，
 	// 这里不再叠加多轮换提示词的重发，避免同一张图被连续判失败。
+	// 描述写回由统一调用方（resourcehub.RenderHandle）负责，本函数只产出文本。
 	text, err := agentbase.ChatWithRetryOptions(roleLabel, messages, nil, res.Handle,
 		agentbase.ChatOptions{Agent: agentID})
 	if err != nil {
 		return "", err
-	}
-	if question == "" {
-		storeResourceSummary(res, text)
 	}
 	return text, nil
 }

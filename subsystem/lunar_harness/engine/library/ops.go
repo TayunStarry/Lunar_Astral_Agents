@@ -38,6 +38,7 @@ func Rename(rel, newName string) (string, error) {
 		return "", fmt.Errorf("重命名失败: %w", err)
 	}
 	persistence.NotifyMove(rel, targetRel)
+	RenameTrackedPath(rel, targetRel)
 	logger.Info(Module, "[资源库] 重命名: %s → %s", rel, targetRel)
 	PublishEdit(EditNotice{Path: targetRel, Op: "rename", At: time.Now()})
 	return targetRel, nil
@@ -71,6 +72,7 @@ func Move(rel, targetDir string) (string, error) {
 		return "", fmt.Errorf("移动失败: %w", err)
 	}
 	persistence.NotifyMove(rel, targetRel)
+	RenameTrackedPath(rel, targetRel)
 	logger.Info(Module, "[资源库] 移动: %s → %s", rel, targetRel)
 	PublishEdit(EditNotice{Path: targetRel, Op: "move", At: time.Now()})
 	return targetRel, nil

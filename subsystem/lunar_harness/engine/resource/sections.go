@@ -13,9 +13,13 @@ import (
 // ParseMarkdownSections 解析文本的段落结构（1 基行号，含端点）
 //
 // 行为：
-//   - 存在 Markdown 标题 → 每个标题一节，正文为标题行之后到下一标题行之前
+//   - 存在 Markdown 标题 → 每个标题一节，行区间从标题行本身开始（包含标题行），
+//     到下一标题行之前结束；空文本返回空切片
 //   - 无标题 → 按 SectionBlockLines 行分块，标题为空
 func ParseMarkdownSections(text string) []SectionDraft {
+	if text == "" {
+		return nil
+	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	if len(lines) == 0 {
 		return nil

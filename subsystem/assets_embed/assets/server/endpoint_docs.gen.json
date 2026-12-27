@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1220.2234",
+    "version": "26.1227.1153",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -21,8 +21,8 @@
   "paths": {
     "/": {
       "get": {
-        "summary": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
-        "description": "月华消息终端静态前端（内嵌 clients/lunar 资源）",
+        "summary": "月华主控端静态前端（内嵌 clients/host 资源）",
+        "description": "月华主控端静态前端（内嵌 clients/host 资源）",
         "responses": {
           "200": {
             "description": "成功"
@@ -84,8 +84,8 @@
     },
     "/agent/chat/completions": {
       "post": {
-        "summary": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 primary_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
-        "description": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 primary_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
+        "summary": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 default_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
+        "description": "对话补全（OpenAI v1 形状的超集：id/created/usage/finish_reason 齐全，stream: true 走 SSE；model 不填走主推理模型 default_reasoning，填了按用途名或物理 id 换模型并按槽位规则装载；扩展 thinking / reasoning_content / kv_cache，多模态：OpenAI 的 image_url 在入口折算为 image_static 信封（声明为 image/gif、image/apng 的动图直接 400），其余旧信封直接 400）",
         "operationId": "httpapi.ChatHandler",
         "x-handler": "httpapi.ChatHandler",
         "responses": {
@@ -123,10 +123,23 @@
     },
     "/agent/images/generations": {
       "post": {
-        "summary": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
-        "description": "图像生成（OpenAI images 兼容，扩展 negative_prompt/steps/cfg_scale/seed）",
+        "summary": "图像生成（OpenAI images 兼容，扩展 model/negative_prompt/steps/cfg_scale/seed/init_image/strength；init_image 传原始 base64 PNG/JPEG）",
+        "description": "图像生成（OpenAI images 兼容，扩展 model/negative_prompt/steps/cfg_scale/seed/init_image/strength；init_image 传原始 base64 PNG/JPEG）",
         "operationId": "httpapi.ImagesHandler",
         "x-handler": "httpapi.ImagesHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/images/upscales": {
+      "post": {
+        "summary": "图像超分放大（JSON：model/image 或 init_image；使用模型配置的 ESRGAN 放大链，返回文件 URL、输出尺寸与耗时）",
+        "description": "图像超分放大（JSON：model/image 或 init_image；使用模型配置的 ESRGAN 放大链，返回文件 URL、输出尺寸与耗时）",
+        "operationId": "httpapi.ImageUpscalesHandler",
+        "x-handler": "httpapi.ImageUpscalesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -201,8 +214,8 @@
     },
     "/agent/music/generations": {
       "post": {
-        "summary": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
-        "description": "整曲生成（JSON：caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
+        "summary": "整曲生成（JSON：model/caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
+        "description": "整曲生成（JSON：model/caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）",
         "operationId": "httpapi.MusicHandler",
         "x-handler": "httpapi.MusicHandler",
         "responses": {
@@ -283,6 +296,118 @@
         "description": "扫描包目录",
         "operationId": "ltpxhost.ScanPackagesHandler",
         "x-handler": "ltpxhost.ScanPackagesHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/appearance": {
+      "delete": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_delete",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "get": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_get",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "head": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_head",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "options": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_options",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "patch": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_patch",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "post": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_post",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "put": {
+        "summary": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "description": "全端统一背景壁纸（local_data/config/appearance.yaml；GET 读取当前背景与预设 / POST 选择背景）",
+        "operationId": "file.AppearanceHandler_put",
+        "x-handler": "file.AppearanceHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/appearance/background/upload": {
+      "post": {
+        "summary": "导入本地背景图片并立即设为全端壁纸（local_data/config/backgrounds/）",
+        "description": "导入本地背景图片并立即设为全端壁纸（local_data/config/backgrounds/）",
+        "operationId": "file.BackgroundUploadHandler",
+        "x-handler": "file.BackgroundUploadHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/art/api/tasks": {
+      "get": {
+        "summary": "艺术创作后台任务进度（key / prefix 过滤，供节点图显示真实创作进度）",
+        "description": "艺术创作后台任务进度（key / prefix 过滤，供节点图显示真实创作进度）",
+        "operationId": "ArtTasksHandler",
+        "x-handler": "ArtTasksHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -413,12 +538,25 @@
         }
       }
     },
-    "/background": {
+    "/backgrounds/custom/": {
       "get": {
-        "summary": "随机背景图片（内嵌 frontend/background 图库）",
-        "description": "随机背景图片（内嵌 frontend/background 图库）",
-        "operationId": "file.RandomBackgroundHandler",
-        "x-handler": "file.RandomBackgroundHandler",
+        "summary": "主控端导入的背景图片",
+        "description": "主控端导入的背景图片",
+        "operationId": "file.CustomBackgroundHandler",
+        "x-handler": "file.CustomBackgroundHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/backgrounds/preset/": {
+      "get": {
+        "summary": "内嵌背景预设（frontend/background 公共图库）",
+        "description": "内嵌背景预设（frontend/background 公共图库）",
+        "operationId": "file.PresetBackgroundHandler",
+        "x-handler": "file.PresetBackgroundHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -618,8 +756,8 @@
     },
     "/config/read/": {
       "get": {
-        "summary": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）",
-        "description": "读取配置文件（YAML 转 JSON；name: general/painter/archive/layout/labels/bilibili/forum/napcat/user/release）",
+        "summary": "读取配置文件（YAML 转 JSON；name: general/layout/napcat/user/appearance）",
+        "description": "读取配置文件（YAML 转 JSON；name: general/layout/napcat/user/appearance）",
         "operationId": "ConfigReadHandler",
         "x-handler": "ConfigReadHandler",
         "responses": {
@@ -845,8 +983,8 @@
     },
     "/debug/dump/context": {
       "post": {
-        "summary": "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / bilibili / desktop / dialogue_bridging 通讯桥接 / mutual_forum 互助论坛）",
-        "description": "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / bilibili / desktop / dialogue_bridging 通讯桥接 / mutual_forum 互助论坛）",
+        "summary": "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / desktop / dialogue_bridging 通讯桥接）",
+        "description": "导出 Go 智能体上下文/状态为 JSON（dialogue 对话者 / web_search / desktop / dialogue_bridging 通讯桥接）",
         "operationId": "DataDumpContextHandler",
         "x-handler": "DataDumpContextHandler",
         "responses": {
@@ -1153,6 +1291,17 @@
         }
       }
     },
+    "/guest/": {
+      "get": {
+        "summary": "月华访客端静态前端（内嵌 clients/guest 资源）",
+        "description": "月华访客端静态前端（内嵌 clients/guest 资源）",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
     "/knowledge/": {
       "post": {
         "summary": "知识库管理",
@@ -1166,10 +1315,12 @@
         }
       }
     },
-    "/library/": {
+    "/library/api/archive": {
       "get": {
-        "summary": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
-        "description": "资源库静态前端（内嵌 clients/library 资源，需手动打开）",
+        "summary": "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）",
+        "description": "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）",
+        "operationId": "library.ArchiveHandler",
+        "x-handler": "library.ArchiveHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1177,12 +1328,12 @@
         }
       }
     },
-    "/library/api/archive": {
+    "/library/api/changes": {
       "get": {
-        "summary": "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）",
-        "description": "资源库压缩包条目分页（只读元数据，支持 zip / tar / tar.gz / gz）",
-        "operationId": "library.ArchiveHandler",
-        "x-handler": "library.ArchiveHandler",
+        "summary": "资源库跨文件变更总览（按全局序号倒序，支持 path 过滤与 offset/limit 分页）",
+        "description": "资源库跨文件变更总览（按全局序号倒序，支持 path 过滤与 offset/limit 分页）",
+        "operationId": "library.ChangesHandler",
+        "x-handler": "library.ChangesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1209,6 +1360,19 @@
         "description": "资源库文件状态与最近 10 次操作（支持 since 增量、offset/limit 分页）",
         "operationId": "library.EditsHandler",
         "x-handler": "library.EditsHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/library/api/history": {
+      "get": {
+        "summary": "资源库单文件完整操作历史（支持 before 游标与 limit 分页）",
+        "description": "资源库单文件完整操作历史（支持 before 游标与 limit 分页）",
+        "operationId": "library.HistoryHandler",
+        "x-handler": "library.HistoryHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1443,36 +1607,12 @@
         }
       }
     },
-    "/mobile/": {
-      "get": {
-        "summary": "月华移动端静态前端（内嵌 clients/mobile 资源）",
-        "description": "月华移动端静态前端（内嵌 clients/mobile 资源）",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
     "/proxy": {
       "post": {
         "summary": "代理访问服务",
         "description": "代理访问服务",
         "operationId": "proxyHandler",
         "x-handler": "proxyHandler",
-        "responses": {
-          "200": {
-            "description": "成功"
-          }
-        }
-      }
-    },
-    "/renderer/options": {
-      "get": {
-        "summary": "人物渲染引擎可用列表（atlas/bedrock/live2d/gif，仅返回本机已具备模型资源的引擎）",
-        "description": "人物渲染引擎可用列表（atlas/bedrock/live2d/gif，仅返回本机已具备模型资源的引擎）",
-        "operationId": "RendererOptionsHandler",
-        "x-handler": "RendererOptionsHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1594,8 +1734,8 @@
     },
     "/window/close": {
       "post": {
-        "summary": "关闭前端窗口（id: crystal/library/memory/database/float；chat 为主窗口不支持关闭）",
-        "description": "关闭前端窗口（id: crystal/library/memory/database/float；chat 为主窗口不支持关闭）",
+        "summary": "关闭前端窗口（id: crystal/memory/database/float；chat 为主窗口不支持关闭）",
+        "description": "关闭前端窗口（id: crystal/memory/database/float；chat 为主窗口不支持关闭）",
         "operationId": "WindowCloseHandler",
         "x-handler": "WindowCloseHandler",
         "responses": {
@@ -1607,8 +1747,8 @@
     },
     "/window/open": {
       "post": {
-        "summary": "打开前端窗口（id: chat/crystal/library/memory/database/float）",
-        "description": "打开前端窗口（id: chat/crystal/library/memory/database/float）",
+        "summary": "打开前端窗口（id: chat/crystal/memory/database/float）",
+        "description": "打开前端窗口（id: chat/crystal/memory/database/float）",
         "operationId": "WindowOpenHandler",
         "x-handler": "WindowOpenHandler",
         "responses": {

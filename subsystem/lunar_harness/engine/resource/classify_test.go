@@ -3,6 +3,10 @@ package resource
 // classify_test.go 声明优先、存储层归位与强制校验（不联网）
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/gif"
 	"os"
 	"path/filepath"
 	"testing"
@@ -119,14 +123,37 @@ func TestVerifyStoredRejectsMismatch(t *testing.T) {
 		t.Fatalf("声明 MIME 与实际字节不一致应判定无效")
 	}
 
+	frame := image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette{color.Black})
+	encodeGIF := func(frames int) []byte {
+		g := &gif.GIF{}
+		for i := 0; i < frames; i++ {
+			g.Image = append(g.Image, frame)
+			g.Delay = append(g.Delay, 10)
+		}
+		var buf bytes.Buffer
+		if err := gif.EncodeAll(&buf, g); err != nil {
+			t.Fatalf("编码 GIF 失败: %v", err)
+		}
+		return buf.Bytes()
+	}
 	gif := filepath.Join(dir, "a.gif")
-	if err := os.WriteFile(gif, []byte("GIF89a...."), 0o644); err != nil {
+	if err := os.WriteFile(gif, encodeGIF(3), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyStored(KindAnimated, gif, "image/gif"); err != nil {
-		t.Fatalf("GIF 动图声明应通过校验: %v", err)
+		t.Fatalf("多帧 GIF 动图声明应通过校验: %v", err)
 	}
 	if err := VerifyStored(KindImage, gif, "image/gif"); err == nil {
-		t.Fatalf("动图声明为静态图应判定无效")
+		t.Fatalf("多帧 GIF 声明为静态图应判定无效")
+	}
+	staticGIF := filepath.Join(dir, "static.gif")
+	if err := os.WriteFile(staticGIF, encodeGIF(1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyStored(KindAnimated, staticGIF, "image/gif"); err == nil {
+		t.Fatalf("单帧 GIF 声明为动图应判定无效")
+	}
+	if err := VerifyStored(KindImage, staticGIF, "image/gif"); err != nil {
+		t.Fatalf("单帧 GIF 声明为静态图应通过: %v", err)
 	}
 }

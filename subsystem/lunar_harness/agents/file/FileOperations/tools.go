@@ -243,7 +243,7 @@ func resolveHandle(handle string) (string, error) {
 }
 
 // handlePattern 资源句柄文法（与 engine/resource 保持一致）。
-var handlePattern = regexp.MustCompile(`@[DIVAGTU]\.\d{3,}`)
+var handlePattern = regexp.MustCompile(`@[DIVAGU]\.\d{3,}`)
 
 // handlesFromText 从自然语言里提取资源句柄，保证子智能体拿到明确目标。
 func handlesFromText(text string) []string {

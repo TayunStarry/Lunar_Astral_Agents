@@ -154,13 +154,18 @@ func assertStructured(t *testing.T, result OpResult, wantOp string) {
 	}
 }
 
-func TestLibraryRunnerURL(t *testing.T) {
-	target := libraryRunnerURL("demo.js", "js")
-	if !strings.Contains(target, "/library/?") || !strings.Contains(target, "run=documents%2Fdemo.js") {
-		t.Fatalf("资源库自动运行地址不正确: %s", target)
+func TestRunProjectUnavailable(t *testing.T) {
+	withTempLocalDir(t)
+	created := CreateFile("demo.js", "console.log(1)\n")
+	if !created.OK {
+		t.Fatalf("创建测试脚本失败: %s", created.Summary)
 	}
-	if !strings.Contains(target, "kind=js") {
-		t.Fatalf("地址应带上运行类型: %s", target)
+	result := RunProjectPath("documents/demo.js")
+	if result.OK {
+		t.Fatalf("主控端不应提供项目运行能力: summary=%q", result.Summary)
+	}
+	if strings.Contains(result.Summary, "迁移") || strings.Contains(result.Summary, "Lunar_ArtStudio") {
+		t.Fatalf("失败结果不应包含迁移提示: summary=%q", result.Summary)
 	}
 }
 

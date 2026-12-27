@@ -53,8 +53,8 @@ func writeUniqueImage(t *testing.T, root, name string, tail byte) string {
 	return rel
 }
 
-// TestGC orphanFreeHandleReuse 孤儿句柄进入表 1，并被后续分配优先复用
-func TestGC_OrphanFreeHandleReuse(t *testing.T) {
+// TestGC_OrphanHandleNotReused 孤儿句柄进入表 1 归档；序号永不复用，新资源分配全新序号。
+func TestGC_OrphanHandleNotReused(t *testing.T) {
 	tmp := setupArchiveTest(t)
 	rel := writeRootImage(t, tmp, "orphan.png")
 	if err := SyncStorageHandles(); err != nil {
@@ -86,13 +86,34 @@ func TestGC_OrphanFreeHandleReuse(t *testing.T) {
 		t.Fatalf("孤儿句柄的 GC 表 2 记录应同步移除，实际 %d", scores)
 	}
 
-	// 新图片优先复用空闲句柄 @I.001
+	// 新图片必须分配新序号：孤儿句柄 @I.001 不得被复用
 	admitted, err := Admit(AdmitInput{SourceKind: SourceKindBytes, Data: []byte{0x89, 'P', 'N', 'G'}, Name: "new.png"})
 	if err != nil {
 		t.Fatalf("新资源入库失败: %v", err)
 	}
-	if admitted.Handle != "@I.001" {
-		t.Fatalf("应优先复用空闲句柄 @I.001，实际 %s", admitted.Handle)
+	if admitted.Handle != "@I.002" {
+		t.Fatalf("孤儿句柄不得复用：期望新句柄 @I.002，实际 %s", admitted.Handle)
+	}
+
+	// 再删除最高序号资源并模拟进程重启：序号高水位持久化，下一资源必须是 @I.003
+	if err := Delete(admitted.Handle); err != nil {
+		t.Fatalf("删除资源失败: %v", err)
+	}
+	_ = archiveDB.close()
+	archiveDB = nil
+	archiveSeqLoaded = false
+	archiveSeqCache = map[string]int64{}
+	if err := Init(config.ArchiveDBPath); err != nil {
+		t.Fatalf("重启初始化失败: %v", err)
+	}
+	// 启动同步会把目录里的既有图片重新登记，但不影响序号高水位测试：
+	// 找一个未被占用的序号，确认新入库句柄大于历史最高分配序号 @I.002。
+	third, err := Admit(AdmitInput{SourceKind: SourceKindBytes, Data: []byte{0x89, 'P', 'N', 'G', 0x01}, Name: "third.png"})
+	if err != nil {
+		t.Fatalf("重启后入库失败: %v", err)
+	}
+	if third.Seq <= 2 {
+		t.Fatalf("重启后序号必须继续递增（>2），实际 %s", third.Handle)
 	}
 }
 
@@ -107,7 +128,7 @@ func TestGC_DescribedHandleNeverRemoved(t *testing.T) {
 	if !ok {
 		t.Fatal("登记失败")
 	}
-	if err := SetSummary(res.ID, "这是一张测试图片", nil); err != nil {
+	if err := SetDescription(res.ID, "这是一张测试图片", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入描述失败: %v", err)
 	}
 	if err := os.Remove(localAbs(rel)); err != nil {
@@ -195,7 +216,7 @@ func TestGC_DescribedHandleAtMinKeepsHandle(t *testing.T) {
 	if !ok {
 		t.Fatal("登记失败")
 	}
-	if err := SetSummary(res.ID, "保留描述", nil); err != nil {
+	if err := SetDescription(res.ID, "保留描述", DescriptionSourceManual); err != nil {
 		t.Fatalf("写入描述失败: %v", err)
 	}
 	if _, err := archiveDB.db.Exec(`UPDATE gc_media_score SET call_points = -19, current_call = 0 WHERE handle = ?`, res.Handle); err != nil {

@@ -56,6 +56,7 @@ func AdmitAudio(source, name, origin, declaredMIME, sourceKind string) (AdmitRes
 	wav, err := runtime.MediaAudioWav(local)
 	if err != nil || wav == "" {
 		logger.Warn(audioModule, "[语音] 音频转码失败: %v", err)
+		markAudioParseFailed(admitted)
 		return admitted, ASRFallbackText, nil
 	}
 	transcript, err := transcribeAudio(wav)
@@ -63,20 +64,32 @@ func AdmitAudio(source, name, origin, declaredMIME, sourceKind string) (AdmitRes
 		logger.Warn(audioModule, "[语音] 转写失败: %v", err)
 		transcript = ""
 	}
-	text := "【语音转写】" + strings.TrimSpace(transcript)
-	if strings.TrimSpace(transcript) == "" {
-		text = ASRFallbackText
+	clean := strings.TrimSpace(transcript)
+	if clean == "" {
+		// 转写失败不写入 ParseReady 的 fallback 文本，否则去重命中时会永久复用
+		// 失败结果并跳过重试；只标记 ParseFailed，让下次接入重新尝试 ASR。
+		markAudioParseFailed(admitted)
+		return admitted, ASRFallbackText, nil
 	}
-	if admitted.URL != "" {
-		if err := archiveDB.setURLParseText(admitted.URL, text); err != nil {
-			logger.Warn(audioModule, "[语音] 转写写回句柄失败: %v", err)
-		}
+	text := "【语音转写】" + clean
+	if err := SetDescription(admitted.ID, text, DescriptionSourceAudio); err != nil {
+		logger.Warn(audioModule, "[语音] 转写写回句柄失败: %v", err)
 	}
 	logger.Info(audioModule, "[语音] 已落盘并转写音频句柄 %s（%d 字）", admitted.Handle, utf8.RuneCountInString(text))
 	return admitted, text, nil
 }
 
+// markAudioParseFailed 音频转写/转码失败：仅标记解析失败，不写入伪解析文本。
+func markAudioParseFailed(admitted AdmitResult) {
+	if admitted.ID > 0 {
+		if err := MarkDescriptionFailed(admitted.ID); err != nil {
+			logger.Warn(audioModule, "[语音] 标记音频转写失败状态失败: %v", err)
+		}
+	}
+}
+
 // IngestAudio 兼容旧入口：按来源自动判定 SourceKind，走同一套落盘与转写流程。
+// 没有声明 MIME 的调用方（如渠道附件）走同一 AdmitAudio，仅跳过声明 MIME 族校验。
 func IngestAudio(source, name, origin string) (string, string, error) {
 	admitted, text, err := AdmitAudio(source, name, origin, "", classifySourceKind(source))
 	if err != nil || admitted.Handle == "" {

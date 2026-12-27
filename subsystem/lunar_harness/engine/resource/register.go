@@ -31,7 +31,7 @@ func RegisterPath(rel string) (canonicalRel string, handle string, err error) {
 		return rel, "", nil
 	}
 	if err := EnsureReady(); err != nil {
-		return rel, "", nil
+		return rel, "", err
 	}
 	abs := filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(rel))
 	info, statErr := os.Stat(abs)
@@ -42,26 +42,25 @@ func RegisterPath(rel string) (canonicalRel string, handle string, err error) {
 	return canonicalRel, handle, err
 }
 
-// RegisterAbsPath 按绝对路径登记内容仓库内的文件，返回最终保留路径与句柄
+// RegisterAbsPath 按绝对路径登记内容仓库内的文件，返回最终保留路径、句柄与错误
 //
 // 供「统一引擎直写产物」的衔接点使用（绘图引擎直接把图片写进 multimedia/generated）：
-// 落在 LocalDir 之外的路径不登记，返回空路径，由调用方保留原路径。
-func RegisterAbsPath(path string) (canonicalRel string, handle string) {
+// 落在 LocalDir 之外的路径不登记，返回空路径与 nil error，由调用方保留原路径。
+func RegisterAbsPath(path string) (canonicalRel string, handle string, err error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
-		return "", ""
+		return "", "", nil
 	}
 	rel, ok := pathutil.RelativeToLocalDir(filepath.Clean(path))
 	if !ok {
 		// 也接受已是相对 LocalDir 的写法（少数调用方直接传相对路径）
 		candidate := pathutil.NormalizeRel(path)
 		if !IsStoragePath(candidate) {
-			return "", ""
+			return "", "", nil
 		}
 		rel = candidate
 	}
-	canonicalRel, handle, _ = RegisterPath(rel)
-	return canonicalRel, handle
+	return RegisterPath(rel)
 }
 
 // UpsertPath 为内容仓库内的文件登记 / 刷新句柄
@@ -108,7 +107,7 @@ func upsertHandleForPath(rel, abs string, mode dedupeMode) (handle string, canon
 		return "", rel, false, nil
 	}
 	if err := EnsureReady(); err != nil {
-		return "", rel, false, nil
+		return "", rel, false, err
 	}
 	info, err := os.Stat(abs)
 	if err != nil {
@@ -129,7 +128,14 @@ func upsertHandleForPath(rel, abs string, mode dedupeMode) (handle string, canon
 	if err != nil {
 		return "", rel, false, err
 	}
-	if kept, deduped, dedupeErr := reconcileDuplicate(rel, hash, ext, size, mode); dedupeErr != nil {
+	// 已有资源行的实体（既有文件被编辑 / 追加后自身登记）不得因内容与他处重复而被删除
+	protectCandidate := false
+	if mode == dedupeNewWrite {
+		if _, hadRow := archiveDB.FindResourceByBlobPath(rel); hadRow {
+			protectCandidate = true
+		}
+	}
+	if kept, deduped, dedupeErr := reconcileDuplicateWithPolicy(rel, hash, ext, size, mode, protectCandidate); dedupeErr != nil {
 		return "", rel, false, dedupeErr
 	} else if deduped {
 		merged = true
@@ -192,13 +198,10 @@ func isAnimatedFile(abs, ext string) bool {
 	}
 	info, err := os.Stat(abs)
 	if err != nil || info.Size() > 50*1024*1024 {
-		return ext == ".gif" || ext == ".apng"
-	}
-	data, err := os.ReadFile(abs)
-	if err != nil {
 		return false
 	}
-	return imagefmt.IsAnimated(data)
+	probed, err := imagefmt.ProbeFile(abs)
+	return err == nil && probed.Animated
 }
 
 // TouchHandlesForRead 读路径命中时刷新句柄；实体已缺失则清除失效句柄
@@ -216,9 +219,17 @@ func TouchHandlesForRead(rel string) {
 		return
 	}
 	if existing, found := archiveDB.FindResourceByBlobPath(rel); found {
-		// 实体被外部改写（大小变化）时刷新哈希缓存，判重依据始终是实时内容哈希
+		// 实体被外部改写（大小变化）时刷新哈希缓存，判重依据始终是实时内容哈希。
+		// 重新登记可能因类型变化重绑句柄或因去重收敛到其他路径，必须使用最新结果续期。
 		if existing.SizeBytes != info.Size() {
-			_, _, _, _ = upsertHandleForPath(rel, abs, dedupeNewWrite)
+			_, canonicalRel, _, err := upsertHandleForPath(rel, abs, dedupeNewWrite)
+			if err != nil {
+				return
+			}
+			existing, found = archiveDB.FindResourceByBlobPath(canonicalRel)
+			if !found {
+				return
+			}
 		}
 		archiveDB.TouchResource(existing.ID)
 		// 读取即视为一次取用：资源库预览也会把「本轮已使用」记到 GC 档案，
