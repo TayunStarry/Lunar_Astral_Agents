@@ -1,9 +1,9 @@
 /* ============================================================
- *  星月智能 · 共享背景层与背景设置控件
+ *  星月智能 · 共享背景壁纸层与背景选择控件
  *
- *  桌面端与移动端共同加载：
+ *  主控端选择、全端共用（主控端 / 访客端 / 资源库 / 记忆库 / 数据库 / 琉璃）：
  *   - 背景固定层 .lunar-bg 铺满窗口，内容面板经 body.has-bg 半透明化
- *   - 背景设置控件（随机图 / 自选图）两端共用同一套结构
+ *   - 设置面板使用 .bg-grid / .bg-opt 预设缩略图网格 + 导入按钮
  * ============================================================ */
 
 body {
@@ -18,9 +18,9 @@ body.dark-mode,
 	--bg-glass: rgba(28, 32, 39, 0.78);
 }
 
-/* 仅移动端（body 带 data-mode）跟随系统深色 */
+/* 访客端跟随系统深色 */
 @media (prefers-color-scheme: dark) {
-	body[data-mode] {
+	body.guest-app {
 		--bg-scrim: rgba(10, 13, 18, 0.6);
 		--bg-glass: rgba(28, 32, 39, 0.78);
 	}
@@ -45,9 +45,7 @@ body.dark-mode,
 	background: var(--bg-scrim);
 }
 
-/* 桌宠模式沿用与其他模式相同的背景层，共用同一套背景实现 */
-
-/* ===== 内容面板半透明化（桌面端 + 移动端） ===== */
+/* ===== 内容面板半透明化（主控端 + 访客端） ===== */
 body.has-bg {
 	background: transparent;
 }
@@ -64,67 +62,161 @@ body.has-bg .chat-head,
 body.has-bg .chat-search,
 body.has-bg .composer,
 body.has-bg .m-head,
-body.has-bg .mode-bar,
 body.has-bg .input-container {
 	background: var(--bg-glass);
 	backdrop-filter: blur(14px);
 	-webkit-backdrop-filter: blur(14px);
 }
 
-/* ===== 背景设置控件 ===== */
+/* ===== 应用外壳页面（资源库 / 记忆库 / 数据库）：壁纸铺底、面板玻璃化 ===== */
+body.has-bg > .background {
+	display: none;
+}
+
+body.has-bg .app-shell .app-header,
+body.has-bg .app-shell .panel.view,
+body.has-bg .app-shell .panel.pane,
+body.has-bg .app-shell .panel.details,
+body.has-bg .app-shell .pager,
+body.has-bg .app-shell .modal-card,
+body.has-bg .app-shell .dialog-card {
+	background: var(--bg-glass);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
+}
+
+body.has-bg .app-shell .panel.view,
+body.has-bg .app-shell .panel.details,
+body.has-bg .app-shell .pager {
+	border-color: var(--qq-line);
+}
+
+body.has-bg .app-shell .list-row:hover,
+body.has-bg .app-shell .file-row:hover,
+body.has-bg .app-shell .data-row:hover {
+	background: var(--qq-bg-hover);
+}
+
+/* ===== 主控端设置面板：背景预设网格 ===== */
 .bg-controls {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
 }
 
-.bg-sources {
+.bg-grid {
 	display: grid;
 	grid-template-columns: repeat(3, minmax(0, 1fr));
-	gap: 6px;
+	gap: 8px;
+	padding: 0 4px;
 }
 
-.bg-source {
+.bg-opt {
+	position: relative;
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 4px;
-	padding: 8px 4px;
+	gap: 6px;
+	padding: 0;
 	border: 1px solid var(--qq-line);
 	border-radius: var(--qq-r-sm);
 	background: var(--qq-bg-field);
 	color: var(--qq-text-2);
 	font-family: inherit;
-	font-size: 12px;
+	text-align: left;
 	cursor: pointer;
-	transition: background var(--qq-dur) var(--qq-ease), color var(--qq-dur) var(--qq-ease),
-		border-color var(--qq-dur) var(--qq-ease);
+	overflow: hidden;
+	transition: border-color var(--qq-dur) var(--qq-ease), box-shadow var(--qq-dur) var(--qq-ease),
+		transform var(--qq-dur) var(--qq-ease);
 }
 
-.bg-source i {
-	font-size: 13px;
-	color: var(--qq-text-3);
-	transition: color var(--qq-dur) var(--qq-ease);
-}
-
-.bg-source:hover {
-	background: var(--qq-bg-hover);
+.bg-opt:hover {
 	border-color: var(--qq-line-strong);
 }
 
-.bg-source.active {
+.bg-opt.active {
 	border-color: var(--qq-accent-line);
-	background: var(--qq-accent-soft);
+	box-shadow: 0 0 0 1px var(--qq-accent-line);
+}
+
+.bg-thumb {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	aspect-ratio: 16 / 10;
+	background: var(--qq-bg-app);
+	color: var(--qq-text-3);
+	font-size: 16px;
+	overflow: hidden;
+}
+
+.bg-thumb img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.bg-name {
+	display: block;
+	padding: 0 6px 6px;
+	font-size: 11px;
+	line-height: 1.3;
+	color: var(--qq-text-2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.bg-opt.active .bg-name {
 	color: var(--qq-text-1);
 }
 
-.bg-source.active i {
-	color: var(--qq-accent);
+.bg-check {
+	position: absolute;
+	top: 5px;
+	right: 5px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 17px;
+	height: 17px;
+	border-radius: 50%;
+	background: var(--qq-accent);
+	color: #fff;
+	font-size: 9px;
+	opacity: 0;
+	transform: scale(0.7);
+	transition: opacity var(--qq-dur) var(--qq-ease), transform var(--qq-dur) var(--qq-ease);
+}
+
+.bg-opt.active .bg-check {
+	opacity: 1;
+	transform: none;
+}
+
+.bg-actions {
+	display: flex;
+	gap: 8px;
+	padding: 0 4px;
+}
+
+.bg-import-btn {
+	flex: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+}
+
+.bg-import-btn.is-busy {
+	opacity: 0.65;
+	cursor: progress;
 }
 
 .bg-hint {
 	margin: 0;
+	padding: 0 4px;
 	font-size: 11px;
 	line-height: 1.5;
 	color: var(--qq-text-3);
@@ -134,7 +226,7 @@ body.has-bg .input-container {
 	color: var(--qq-danger, #e5484d);
 }
 
-/* ===== 外观设置分区 ===== */
+/* ===== 外观设置分区（访客端只读说明等） ===== */
 .appearance-section {
 	display: flex;
 	flex-direction: column;

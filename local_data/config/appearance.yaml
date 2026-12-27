@@ -1,0 +1,4 @@
+# 星月智能 · 外观配置（主控端选择、全端共用的背景壁纸）
+
+# 统一背景壁纸：preset:<预设 id> / custom:<导入文件名> / none
+background: preset:tree-water
