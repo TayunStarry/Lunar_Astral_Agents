@@ -13,7 +13,7 @@ import (
 
 // TestYAMLRoundTrip 覆盖 YAML → JSON → YAML 的 null 与数字语义。
 func TestYAMLRoundTrip(t *testing.T) {
-	raw := []byte("system:\n  character_renderer: atlas\n  loop_similarity: 0.65\n")
+	raw := []byte("system:\n  loop_similarity: 0.65\n")
 	jsonDoc, err := YAMLToJSON(raw)
 	if err != nil {
 		t.Fatalf("YAML 转 JSON 失败: %v", err)
@@ -55,7 +55,7 @@ func TestEnsureConfigFiles(t *testing.T) {
 	if err := EnsureConfigFiles(dir); err != nil {
 		t.Fatalf("补齐配置文件失败: %v", err)
 	}
-	for _, name := range []string{"general", "labels", "layout", "bilibili", "forum", "napcat", "user"} {
+	for _, name := range []string{"general", "layout", "napcat", "user"} {
 		if _, err := os.Stat(filepath.Join(dir, name+".yaml")); err != nil {
 			t.Fatalf("缺少默认配置文件 %s.yaml: %v", name, err)
 		}
@@ -108,7 +108,7 @@ func TestEnsureConfigFiles(t *testing.T) {
 func TestDescribeConfigItems(t *testing.T) {
 	raw := []byte(`# 文件头
 system:
-  # 开发者模式：输出调试日志
+  # 开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）
   developer: false
   nest:
     # 子项说明
@@ -130,7 +130,7 @@ system:
 			t.Fatalf("缺少配置项 %s：%v", path, got)
 		}
 	}
-	if got["system.developer"] != "开发者模式：输出调试日志" {
+	if got["system.developer"] != "开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）" {
 		t.Fatalf("未取到 system.developer 的说明: %q", got["system.developer"])
 	}
 }

@@ -11,21 +11,18 @@ import (
 
 // SystemSettings 系统级设置的统一根对象。
 //
-// 把原先分散的 server / logs / chat / client 四节扁平收拢到 system 下：
-// 运行与安全、控制台日志、聊天显存守卫、前端显示共用同一个根对象。
+// 运行与安全、重复输出检测统一收拢在 system 下；所有字段均由 Go 宿主消费。
 type SystemSettings struct {
-	Developer bool `json:"developer"` // 是否为开发者模式
+	Developer bool `json:"developer"` // 开发诊断模式：告警调试快照 / WebView 开发者工具 / 启动不自动弹前端
 	// 是否允许局域网访问引擎 HTTP/WS 服务：未配置默认仅绑定 127.0.0.1 回环地址，
 	// 显式置 true 时才绑定全部网卡（跨机部署琉璃/月华时开启）
 	AllowLAN *bool `json:"allow_lan,omitempty"`
 	// 启动时是否自动用默认参数启动 HTTPS 桥接（自签证书反向代理，供手机等外部设备接入）。
 	// 未配置默认关闭；开启后后端端口取 BasicPort、代理端口取 ProxyPort、绑定首个本机 IP。
 	AutoHTTPSProxy *bool `json:"auto_https_proxy,omitempty"`
-	// 聊天（LLM）显存守卫：可用显存不足时卸载本地模型释放 KV 缓存
-	ChatVRAMGuard    *bool `json:"chat_vram_guard,omitempty"`     // 守卫开关
-	ChatVRAMGuardMiB *int  `json:"chat_vram_guard_mib,omitempty"` // 触发阈值（MiB）
-	// 月华客户端显示：控制桌面端/移动端角色的渲染方式（bedrock 默认 / live2d / gif）
-	CharacterRenderer string `json:"character_renderer"`
+	// 纯服务器模式：暂停人格 Tick、前端/桌宠窗口与人格消息交互，仅保留模型、任务与资源库等核心能力。
+	// 未配置默认 false；命令行显式传入 -ai-server 时以命令行值为准。
+	PureServerMode *bool `json:"pure_server_mode,omitempty"`
 	// 模型重复输出检测（loopguard）：节点字数 / 片段字数 / 平均相似度阈值。
 	// 未配置时沿用 loopguard 默认值（1024 / 128 / 0.65），便于按实际效果调参。
 	LoopNodeRunes    *int     `json:"loop_node_runes,omitempty"`
@@ -38,11 +35,11 @@ type SystemSettings struct {
 // 模型清单与生成参数统一由统一推理引擎的 models.yaml 承载，这里只保留与模型无关的配置节；
 // 每组对应且仅对应一个功能域，避免出现职责混杂的「杂项组」。
 type ModelConfig struct {
-	// 系统级设置：运行/安全、日志、聊天显存守卫、前端显示共用同一个根对象
+	// 系统级设置：运行与安全、重复输出检测
 	System SystemSettings `json:"system"`
-	// 月华 Agent：多模态输入默认参数 + 追加设定（模型路由为本地固定值，不开放配置）
+	// 人格共享设置：月华与琉璃共用（模型路由为本地固定值，不开放配置）
 	Agent struct {
-		// 追加设定：逐行附加到「月华 · 对话者」系统提示词末尾（由 Go 人格层读取；
+		// 追加设定：逐行附加到月华与琉璃系统提示词末尾（由 Go 人格层读取；
 		// 未配置或空数组时不追加任何内容）
 		AppendSettings []string `json:"append_settings"`
 		// 禁用思考：显式关闭人格回合的模型思考；未配置或 false 时沿用模型默认行为
@@ -83,8 +80,13 @@ func init() {
 		}
 	}
 	// 解析命令行参数（仅业务标志；无可解析参数时跳过）
+	// 记录显式给出的命令行标志：applyConfig 据此避免 YAML 值覆盖 CLI 开关（如 --developer / --allow-lan）。
 	if len(filtered) > 1 {
 		_ = flag.CommandLine.Parse(filtered[1:])
+		cliFlagsSet = make(map[string]bool)
+		flag.Visit(func(f *flag.Flag) {
+			cliFlagsSet[f.Name] = true
+		})
 	}
 	// 获取当前可执行文件的路径
 	exePath, err := os.Executable()
@@ -130,6 +132,10 @@ func init() {
 	loadRemoteConfig(configDir)
 }
 
+// cliFlagsSet 本次启动显式传入的命令行标志名集合（由 init 解析后填充）。
+// 命令行覆盖 YAML 的配置项必须在此登记，否则 applyConfig 会把它写回配置值。
+var cliFlagsSet map[string]bool
+
 // applyConfig 把解析结果写入全局配置。
 //
 // 独立成函数：配置文件读的是 exe 同级的 config/general.yaml，init 的文件路径无法在测试中
@@ -143,16 +149,6 @@ func applyConfig(parameter *ModelConfig) {
 	AgentAppendSettings = append([]string(nil), parameter.Agent.AppendSettings...)
 	// 人格回合的思考开关：显式配置为 true 时才关闭，未配置沿用模型默认行为
 	AgentDisableThinking = parameter.Agent.DisableThinking
-	// ==== 月华客户端显示配置（system.character_renderer） ====
-	// 渲染器枚举：仅接受 atlas / bedrock / live2d / gif，未配置保持默认 atlas，非法取值告警并保留默认
-	switch parameter.System.CharacterRenderer {
-	case "atlas", "bedrock", "live2d", "gif":
-		CharacterRenderer = parameter.System.CharacterRenderer
-	case "":
-		// 未配置时保持默认渲染器
-	default:
-		log.Printf("[Config][WARN] -> system.character_renderer 取值非法: %q（允许 atlas/bedrock/live2d/gif），保持默认 %s", parameter.System.CharacterRenderer, CharacterRenderer)
-	}
 	// ==== 网络搜索智能体（web_search） ====
 	// 搜索规划与摘要优先走先验路由工具，失败时回落主模型，不卸载主模型。
 	// 未配置或非法（<=0）的数值字段沿用默认值；布尔字段仅在显式给出时覆盖。
@@ -189,19 +185,25 @@ func applyConfig(parameter *ModelConfig) {
 		DocumentSectionThreshold = 10000
 	}
 	// ==== 服务运行与调试（system） ====
-	// 如果配置文件中 Developer 字段非空，则更新全局配置
-	if parameter.System.Developer == true {
-		Developer = true
-	} else {
-		Developer = false
+	// 命令行显式给出 --developer 时优先于 YAML；否则以配置文件为准。
+	if !cliFlagsSet["developer"] {
+		Developer = parameter.System.Developer
 	}
-	// 引擎服务绑定范围：仅在配置文件中显式给出时才覆盖安全默认值
-	if parameter.System.AllowLAN != nil {
+	// 引擎服务绑定范围：仅在配置文件中显式给出且命令行未覆盖时更新安全默认值
+	if parameter.System.AllowLAN != nil && !cliFlagsSet["allow-lan"] {
 		AllowLAN = *parameter.System.AllowLAN
 	}
 	// 启动时自动启动 HTTPS 桥接：未配置保持关闭（默认不对外暴露代理端口）
 	if parameter.System.AutoHTTPSProxy != nil {
 		AutoHTTPSProxy = *parameter.System.AutoHTTPSProxy
+	}
+	// 纯服务器模式：命令行 -ai-server 显式给出时覆盖 YAML；否则以 general.yaml 持久化值为准。
+	if cliFlagsSet["ai-server"] {
+		PureServerMode = AIServerMode
+	} else if parameter.System.PureServerMode != nil {
+		PureServerMode = *parameter.System.PureServerMode
+	} else {
+		PureServerMode = false
 	}
 	// 远程桥接（中转地址与密钥）在独立文件 remote.yaml 中读取，见 loadRemoteConfig。
 	// ==== 模型重复输出检测（system.loop_*） ====
@@ -215,7 +217,6 @@ func applyConfig(parameter *ModelConfig) {
 	if parameter.System.LoopSimilarity != nil && *parameter.System.LoopSimilarity > 0 && *parameter.System.LoopSimilarity < 1 {
 		LoopSimilarity = *parameter.System.LoopSimilarity
 	}
-	// ==== 聊天显存守卫与 QQ 桥接 ====
-	// chat（system.chat_vram_guard 聊天显存守卫）仅由月华 TypeScript 读取，
-	// bridging（QQ 桥接）由 lunar_astral/bridging/napcat 自行解析，均不落 Go 全局。
+	// ==== QQ 桥接 ====
+	// bridging（QQ 桥接）由 agents/DialogueBridging 自行解析 local_data/config/napcat.yaml，不落 Go 全局。
 }

@@ -8,7 +8,7 @@ import (
 )
 
 const validateGeneralFixture = `{
-  "system": {"developer": false, "character_renderer": "bedrock"},
+  "system": {"developer": false, "loop_similarity": 0.65},
   "agent": {},
   "web_search": {"max_pages": 3},
   "document_reader": {"section_threshold": 24000}
@@ -43,7 +43,31 @@ func TestValidateGeneralRejectsUnknownField(t *testing.T) {
 }
 
 func TestValidateGeneralRejectsBadEnum(t *testing.T) {
-	if err := ValidateGeneral([]byte(`{"system": {"character_renderer": "webgl"}}`)); err == nil {
-		t.Fatal("非法渲染器枚举应被拒绝")
+	if err := ValidateGeneral([]byte(`{"system": {"loop_similarity": 2}}`)); err == nil {
+		t.Fatal("越界阈值应被拒绝")
+	}
+}
+
+// chat_vram_guard 系列已无运行时消费者，写回时必须按未知字段拒绝。
+func TestValidateGeneralRejectsRemovedChatVRAMGuard(t *testing.T) {
+	err := ValidateGeneral([]byte(`{"system": {"chat_vram_guard": true}}`))
+	if err == nil || !strings.Contains(err.Error(), "chat_vram_guard") {
+		t.Fatalf("已移除的配置项应被拒绝，实际: %v", err)
+	}
+}
+
+// web_search 越界值在写回前拒绝，避免落盘后运行期被静默夹取。
+func TestValidateGeneralRejectsWebSearchOutOfRange(t *testing.T) {
+	cases := []string{
+		`{"web_search": {"max_pages": 11}}`,
+		`{"web_search": {"text_total_chars": 48001}}`,
+		`{"web_search": {"text_total_chars": 5999}}`,
+		`{"web_search": {"scroll_settle_ms": 99}}`,
+		`{"web_search": {"scroll_max_steps": 4}}`,
+	}
+	for _, raw := range cases {
+		if err := ValidateGeneral([]byte(raw)); err == nil {
+			t.Fatalf("越界 web_search 配置应被拒绝: %s", raw)
+		}
 	}
 }

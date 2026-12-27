@@ -18,7 +18,6 @@ const (
 	Searching  = "searching"
 	Screenshot = "screenshot"
 	Coding     = "coding"
-	Storyboard = "storyboard"
 	Watching   = "watching"
 	Reading    = "reading"
 	Music      = "music"
@@ -59,7 +58,6 @@ var (
 		Reading:    3 * time.Minute,
 		Music:      3 * time.Minute,
 		Sysop:      3 * time.Minute,
-		Storyboard: 5 * time.Minute,
 		Watching:   5 * time.Minute,
 		Napping:    5 * time.Minute,
 	}

@@ -7,7 +7,7 @@ package config
 
 var (
 	// WebSearchMaxPages 单次搜索的页面条目总数：首页（浏览器引擎页）恒占 1 条，其余为详情页
-	WebSearchMaxPages = 6
+	WebSearchMaxPages = 5
 	// WebSearchMaxResults 结果页解析的检索结果条数
 	WebSearchMaxResults = 15
 	// WebSearchMaxRunSeconds 单次检索总时长软上限（秒）
@@ -17,9 +17,9 @@ var (
 	// WebSearchCacheTTLDays 近期访问标记的有效期（天）
 	WebSearchCacheTTLDays = 7
 	// WebSearchTextTotalChars 全部页面正文的总提取硬上限（由所有页面均分）
-	WebSearchTextTotalChars = 30000
+	WebSearchTextTotalChars = 48000
 	// WebSearchScrollSettleMS 滚动走查中每步之间的等待毫秒数（中途只滚动不提取，短等待即可）
-	WebSearchScrollSettleMS = 120
+	WebSearchScrollSettleMS = 280
 	// WebSearchScrollMaxSteps 单页滚动步数上限
-	WebSearchScrollMaxSteps = 40
+	WebSearchScrollMaxSteps = 12
 )

@@ -1,6 +1,7 @@
 package config
 
-// Developer 调试模式开关，用于开启调试日志
+// Developer 开发诊断模式开关：告警调试快照、WebView 开发者工具、启动时不自动弹前端。
+// 不控制日志输出——日志始终全量进入 logbuf 管线（落盘与 Astral Deck 日志视图）。
 var Developer = false
 
 // SyncFetchTimeout 模型与宿主内部请求超时时间（秒），默认 300 秒。
@@ -9,8 +10,12 @@ var SyncFetchTimeout = 300
 // AllowLAN 是否允许局域网访问引擎 HTTP/WS 服务。
 var AllowLAN = false
 
-// AIServerMode 纯 AI 服务模式：只提供统一推理引擎的模型服务，不启动人格与生活系统。
+// AIServerMode 命令行 -ai-server 显式覆盖：以纯服务器模式启动本次进程（兼容既有脚本）。
+// 运行时真实模式以 PureServerMode 为准；TUI 总览开关可在运行期切换并持久化到 general.yaml。
 var AIServerMode = false
+
+// PureServerMode 当前运行模式：true 为纯服务器模式（暂停人格与前端交互，仅保留非人格核心能力）。
+var PureServerMode = false
 
 // InsecureTLS 插件沙箱网络是否跳过 TLS 证书校验。
 var InsecureTLS = false
@@ -65,7 +70,7 @@ var MimeMap = map[string]string{
 	".gif":            "image/gif",
 	".svg":            "image/svg+xml",
 	".ico":            "image/x-icon",
-	// 演绎幻灯片逐镜配音是 WAV：显式给出 MIME，避免依赖系统注册表导致 <audio> 无法播放
+	// 音频资源部分格式如 WAV 需要显式给出 MIME，避免依赖系统注册表导致 <audio> 无法播放
 	".wav":   "audio/wav",
 	".mp3":   "audio/mpeg",
 	".txt":   "text/plain",

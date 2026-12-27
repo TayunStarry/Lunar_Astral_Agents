@@ -9,11 +9,7 @@ import "flag"
 func RegisterFlags() {
 	registerAstralFlags()
 	// ==== 运行开关 ====
-	flag.BoolVar(&AIServerMode, "ai-server", AIServerMode, "以纯 AI 服务模式启动：只提供 Selenode 模型服务，不启动人格与生活系统")
-
-	// ==== 客户端显示 ====
-	flag.StringVar(&CharacterRenderer, "client-character-renderer", CharacterRenderer, "客户端角色渲染器（atlas/bedrock/live2d/gif）")
-	flag.StringVar(&Live2DModel, "client-live2d-model", Live2DModel, "Live2D 模型基址（空则用引擎层默认）")
+	flag.BoolVar(&AIServerMode, "ai-server", AIServerMode, "以纯服务器模式启动本次进程（等价于启动时打开控制台总览的纯服务器模式开关）")
 
 	// ==== 引擎路径 ====
 	flag.StringVar(&SelenodeModelsPath, "selenode-models", SelenodeModelsPath, "统一推理引擎模型清单路径")
@@ -37,14 +33,12 @@ func RegisterFlags() {
 	flag.IntVar(&ProxyPort, "proxy-port", ProxyPort, "系统Web服务的代理监听口, 界定了系统Web服务的端口范围")
 
 	// ==== 系统运行 ====
-	flag.BoolVar(&Developer, "developer", Developer, "启用调试模式, 显示详细日志")
+	flag.BoolVar(&Developer, "developer", Developer, "启用开发诊断模式（告警调试快照、WebView 开发者工具、启动时不自动弹前端）")
 	flag.IntVar(&SyncFetchTimeout, "sync-fetch-timeout", SyncFetchTimeout, "内部模型请求超时时间(秒)")
 	flag.BoolVar(&AllowLAN, "allow-lan", AllowLAN, "允许局域网访问引擎服务（默认仅本机回环可访问）")
 	flag.BoolVar(&InsecureTLS, "insecure-tls", InsecureTLS, "插件网络请求跳过 TLS 证书校验（不推荐）")
 
 	// ==== 图像与视觉 ====
-	flag.IntVar(&MaxWidth, "max-width", MaxWidth, "最大宽度")
-	flag.IntVar(&MaxHeight, "max-height", MaxHeight, "最大高度")
 	flag.IntVar(&JPEGQuality, "jpeg-quality", JPEGQuality, "JPEG 压缩质量 (1-100)")
 	flag.StringVar(&Format, "format", Format, "图片格式 (png, jpg, jpeg)")
 

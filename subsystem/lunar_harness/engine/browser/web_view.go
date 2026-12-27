@@ -125,6 +125,7 @@ func createWebView() webview.WebView {
 		return webviewInstance
 	}
 
+	// 开发诊断模式下开放 WebView 开发者工具（F12 / 右键检查）
 	w := webview.New(config.Developer)
 	if w == nil {
 		logger.SubError("browser", "createWebView", "webview.New 返回 nil")

@@ -3,7 +3,7 @@ package config
 // remote.go 远程桥接配置（独立文件 local_data/config/remote.yaml）。
 //
 // 远程桥接密钥是设备身份凭证：放在可提交的 general.yaml 会随仓库公开，
-// 因此单独落盘并 gitignore；本机与手机端填写同一组地址与密钥。
+// 因此单独落盘并 gitignore；本机与访客端填写同一组地址与密钥。
 
 import (
 	"encoding/json"

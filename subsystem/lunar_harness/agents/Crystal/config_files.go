@@ -28,9 +28,6 @@ var configWriteMu sync.Mutex
 var configFiles = []configFileSpec{
 	{Name: "general.yaml", Description: "系统与智能体运行参数：system / agent / tts / web_search / document_reader", Validate: config.ValidateGeneral},
 	{Name: "layout.yaml", Description: "控制台界面布局"},
-	{Name: "labels.yaml", Description: "会话标签"},
-	{Name: "bilibili.yaml", Description: "哔哩观影参数"},
-	{Name: "forum.yaml", Description: "互助论坛参数"},
 	{Name: "napcat.yaml", Description: "QQ 通讯桥接参数"},
 	{Name: "user.yaml", Description: "用户信息 / 用户名到头像映射 / 桌面悬浮窗参数（profile / avatars / desktoppet 三节）", Validate: userconfig.Validate},
 }

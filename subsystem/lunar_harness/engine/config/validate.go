@@ -23,9 +23,7 @@ func fieldSet(names ...string) map[string]bool {
 // generalSectionFields general.yaml 各配置节允许出现的字段（与 ModelConfig 一致）。
 var generalSectionFields = map[string]map[string]bool{
 	"system": fieldSet(
-		"developer", "allow_lan", "auto_https_proxy",
-		"chat_vram_guard", "chat_vram_guard_mib",
-		"character_renderer",
+		"developer", "allow_lan", "auto_https_proxy", "pure_server_mode",
 		"loop_node_runes", "loop_segment_runes", "loop_similarity",
 	),
 	"agent": fieldSet(
@@ -92,14 +90,6 @@ func ValidateGeneral(raw []byte) error {
 
 // validateGeneralValues 检查枚举与数值边界；与 applyConfig 的接受范围保持一致。
 func validateGeneralValues(cfg *ModelConfig) error {
-	switch cfg.System.CharacterRenderer {
-	case "", "atlas", "bedrock", "live2d", "gif":
-	default:
-		return fmt.Errorf("system.character_renderer 只能是 atlas / bedrock / live2d / gif，当前 %q", cfg.System.CharacterRenderer)
-	}
-	if cfg.System.ChatVRAMGuardMiB != nil && *cfg.System.ChatVRAMGuardMiB <= 0 {
-		return fmt.Errorf("system.chat_vram_guard_mib 必须大于 0，当前 %d", *cfg.System.ChatVRAMGuardMiB)
-	}
 	if cfg.System.LoopNodeRunes != nil && *cfg.System.LoopNodeRunes <= 0 {
 		return fmt.Errorf("system.loop_node_runes 必须大于 0，当前 %d", *cfg.System.LoopNodeRunes)
 	}
@@ -110,18 +100,31 @@ func validateGeneralValues(cfg *ModelConfig) error {
 		return fmt.Errorf("system.loop_similarity 必须在 (0,1) 之间，当前 %v", *cfg.System.LoopSimilarity)
 	}
 	for name, value := range map[string]int{
-		"web_search.max_pages":           cfg.WebSearch.MaxPages,
-		"web_search.max_results":         cfg.WebSearch.MaxResults,
-		"web_search.max_run_seconds":     cfg.WebSearch.MaxRunSeconds,
-		"web_search.cache_ttl_days":      cfg.WebSearch.CacheTTLDays,
-		"web_search.text_total_chars":    cfg.WebSearch.TextTotalChars,
-		"web_search.scroll_settle_ms":    cfg.WebSearch.ScrollSettleMS,
-		"web_search.scroll_max_steps":    cfg.WebSearch.ScrollMaxSteps,
+		"web_search.max_pages":              cfg.WebSearch.MaxPages,
+		"web_search.max_results":            cfg.WebSearch.MaxResults,
+		"web_search.max_run_seconds":        cfg.WebSearch.MaxRunSeconds,
+		"web_search.cache_ttl_days":         cfg.WebSearch.CacheTTLDays,
+		"web_search.text_total_chars":       cfg.WebSearch.TextTotalChars,
+		"web_search.scroll_settle_ms":       cfg.WebSearch.ScrollSettleMS,
+		"web_search.scroll_max_steps":       cfg.WebSearch.ScrollMaxSteps,
 		"document_reader.section_threshold": cfg.DocumentReader.SectionThreshold,
 	} {
 		if value < 0 {
 			return fmt.Errorf("%s 不能为负数，当前 %d", name, value)
 		}
+	}
+	// 与 WebCrawler 运行期夹取范围保持一致，避免配置看似写入、运行时被静默改值。
+	if v := cfg.WebSearch.MaxPages; v != 0 && (v < 1 || v > 10) {
+		return fmt.Errorf("web_search.max_pages 必须在 1~10 之间，当前 %d", v)
+	}
+	if v := cfg.WebSearch.TextTotalChars; v != 0 && (v < 6000 || v > 48000) {
+		return fmt.Errorf("web_search.text_total_chars 必须在 6000~48000 之间，当前 %d", v)
+	}
+	if v := cfg.WebSearch.ScrollSettleMS; v != 0 && (v < 100 || v > 2000) {
+		return fmt.Errorf("web_search.scroll_settle_ms 必须在 100~2000 之间，当前 %d", v)
+	}
+	if v := cfg.WebSearch.ScrollMaxSteps; v != 0 && (v < 5 || v > 120) {
+		return fmt.Errorf("web_search.scroll_max_steps 必须在 5~120 之间，当前 %d", v)
 	}
 	if cfg.DocumentReader.SectionThreshold > 0 && cfg.DocumentReader.SectionThreshold < 10000 {
 		return fmt.Errorf("document_reader.section_threshold 不能小于 10000，当前 %d", cfg.DocumentReader.SectionThreshold)

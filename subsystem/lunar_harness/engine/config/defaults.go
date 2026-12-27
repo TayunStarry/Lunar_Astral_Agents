@@ -13,8 +13,7 @@ import "strings"
 
 // EditableConfigNames 可被前端 / 智能体读取与写回的配置文件名（不含扩展名）。
 var EditableConfigNames = []string{
-	"general", "layout", "labels",
-	"bilibili", "forum", "napcat", "user",
+	"general", "layout", "napcat", "user", "appearance",
 }
 
 // IsEditableConfig 判断配置名是否在白名单内。

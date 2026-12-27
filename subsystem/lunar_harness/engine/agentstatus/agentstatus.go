@@ -12,19 +12,20 @@ package agentstatus
 //   - 新的状态上报立即覆盖旧状态，以新状态为准；
 //   - 顶层工作结束时调用 Clear 主动收尾，不必等状态到期。
 //
-// 帧格式与前端 lunar.atlas_engine 的指令解包一致：
+// 帧格式与前端人物引擎的指令解包一致：
 // WSResponse{Type:"engine", Data:{type, source, payload}}。
 
 import (
 	"time"
 
+	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 )
 
 // Push 上报一次人物状态：立即下发，并启动 5 秒心跳。
 // 状态名与前端 ACTIONS 表一一对应；空串忽略，idle 等同于主动收尾。
 func Push(state string) {
-	if state == "" {
+	if state == "" || runmode.PureServerMode() {
 		return
 	}
 	if state == Idle {
@@ -52,7 +53,7 @@ func Current() string {
 // Touch 续期同一状态；当前状态不同则按新状态上报。
 // 供周期性推进的链路使用：已处于目标状态时只续期，不反复广播。
 func Touch(state string) {
-	if state == "" || state == Idle {
+	if state == "" || state == Idle || runmode.PureServerMode() {
 		return
 	}
 	stateMu.Lock()
@@ -69,6 +70,9 @@ func Touch(state string) {
 // Clear 主动结束状态；仅当当前状态仍为 expected 时才恢复待机。
 // expected 为空表示不校验当前状态（用于显式 idle）。
 func Clear(expected string) {
+	if runmode.PureServerMode() {
+		return
+	}
 	stateMu.Lock()
 	if currentState == "" || (expected != "" && currentState != expected) {
 		stateMu.Unlock()
@@ -79,6 +83,14 @@ func Clear(expected string) {
 	stateMu.Unlock()
 
 	broadcastState(Idle)
+}
+
+// PauseForPureServerMode 进入纯服务器模式：静默收尾当前人物状态，不向前端广播。
+func PauseForPureServerMode() {
+	stateMu.Lock()
+	currentState = ""
+	expiresAt = time.Time{}
+	stateMu.Unlock()
 }
 
 // holdFor 返回状态的基础保持时长。
@@ -105,6 +117,14 @@ func startHeartbeatLoop() {
 // heartbeatTick 判定一次当前状态是否仍然有效。
 func heartbeatTick() {
 	current := now()
+
+	if runmode.PureServerMode() {
+		stateMu.Lock()
+		currentState = ""
+		expiresAt = time.Time{}
+		stateMu.Unlock()
+		return
+	}
 
 	stateMu.Lock()
 	state := currentState
@@ -135,7 +155,7 @@ func heartbeatTick() {
 // pushStateToHub 把状态广播给全部前端。
 // 集线器未初始化（测试 / 无前端模式）时静默忽略。
 func pushStateToHub(state string) {
-	if websocket.Instance == nil {
+	if runmode.PureServerMode() || websocket.Instance == nil {
 		return
 	}
 	websocket.Instance.BroadcastMessage("engine", map[string]any{

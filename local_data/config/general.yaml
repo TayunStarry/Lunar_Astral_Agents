@@ -1,38 +1,24 @@
 # 星月智能 · 通用配置
 
-# 月华智能体：多模态输入默认值、追加设定与思考开关
+# 月华与琉璃：追加设定与思考开关（共用）
 agent:
-  # 逐行追加到「月华 · 对话者」系统提示词末尾的设定；空数组表示不追加
+  # 逐行追加到月华与琉璃系统提示词末尾的设定；空数组表示不追加
   append_settings: []
   # 禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）
   disable_thinking: false
-  # 视觉输入最大边长（像素）
-  vision_max_side: 1024
 
 # 文献解析：大文件段落号读取阈值
 document_reader:
   # 启用强制资源句柄段落号读取的字符阈值（低于此值按常规方式读取）
   section_threshold: 24000
-  # 扫描单片字符上限
-  scan_chunk_runes: 8000
-  # 单次扫描最多处理的片数
-  scan_max_chunks: 60
-  # 启用轻量扫描的字符阈值（低于此值直读原文）
-  scan_threshold: 24000
 
-# 系统级设置：运行与安全、聊天显存守卫、客户端显示
+# 系统级设置：运行与安全、重复输出检测
 system:
   # 允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1
   allow_lan: false
-  # 启动时自动开启 HTTPS 自签证书反向代理，供手机等外部设备接入
+  # 启动时自动开启 HTTPS 自签证书反向代理，供手机等外部设备接入（重启生效）
   auto_https_proxy: true
-  # 桌宠角色渲染器：atlas / bedrock / live2d / gif
-  character_renderer: atlas
-  # 聊天显存守卫：可用显存不足时卸载本地模型释放 KV 缓存
-  chat_vram_guard: true
-  # 显存守卫触发阈值（MiB）
-  chat_vram_guard_mib: 1024
-  # 开发者模式：输出调试日志
+  # 开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）
   developer: false
   # 重复输出检测：节点字数（null 沿用 loopguard 默认 1024）
   loop_node_runes: 1024
@@ -40,6 +26,8 @@ system:
   loop_segment_runes: 128
   # 重复输出检测：平均相似度阈值（0~1，默认 0.65）
   loop_similarity: 0.65
+  # 纯服务器模式：暂停人格思维 Tick、前端/桌宠窗口与人格消息交互，仅保留模型/任务/资源库等核心能力（控制台总览可按 m 实时切换）
+  pure_server_mode: true
 
 # 网络搜索智能体：检索词提炼、页面抓取与摘要预算
 web_search:
@@ -47,15 +35,15 @@ web_search:
   cache_enabled: true
   # 近期访问标记有效期（天）
   cache_ttl_days: 7
-  # 单次搜索的页面条目总数：首页恒占 1 条，其余为详情页
+  # 单次搜索的页面条目总数：首页恒占 1 条，其余为详情页（1~10）
   max_pages: 5
   # 结果页解析的检索结果条数
   max_results: 15
   # 单次检索总时长上限（秒）
   max_run_seconds: 420
-  # 单页滚动步数上限
+  # 单页滚动步数上限（5~120）
   scroll_max_steps: 12
-  # 滚动走查每步之间的等待毫秒数
+  # 滚动走查每步之间的等待毫秒数（100~2000）
   scroll_settle_ms: 280
-  # 全部页面正文的总字符上限（由所有页面均分）
-  text_total_chars: 60000
+  # 全部页面正文的总字符上限（6000~48000，由所有页面均分）
+  text_total_chars: 48000

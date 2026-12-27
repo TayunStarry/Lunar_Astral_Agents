@@ -88,6 +88,7 @@ func OpenWebViewSession(url string, title string, width int, height int) (*WebVi
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
+		// 搜索会话窗口固定不开放开发者工具，避免与调试用的主前端窗口混淆
 		w := webview.New(false)
 		if w == nil {
 			logger.SubError("browser", "OpenWebViewSession", "创建 webview 失败")
