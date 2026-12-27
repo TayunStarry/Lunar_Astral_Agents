@@ -770,10 +770,8 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 
 		"spec_draft_max": m.SpecDraftMax,
 		"spec_sampled":   m.SpecSampled,
-		// 跨调用保留快照的子智能体白名单；空列表表示只有人格快照跨轮保留。
-		// 名单按调用频次自动维护（装配层每跨百次调用重排一次），没有运行时名单时
-		// 才回落到 yaml 里的静态名单。
-		"kv_cache_hot_agents": hconfig.EffectiveKVCacheHotAgents(m.KVCacheHotAgents, m.KVCacheHotAgentsTopK),
+		// 注意：跨轮 KV 快照仅由人格智能体（cache_priority >= 1）写入；
+		// 非人格 / 一次性请求默认 priority=0，由通道侧以 ckpt=0 禁止会话缓存驻留与 SSD 溢出。
 		// 图像生成专属
 		"vae":     m.VAE,
 		"clip_l":  m.ClipL,

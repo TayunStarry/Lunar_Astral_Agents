@@ -13,13 +13,13 @@ func TestParamsJSONForToolKind(t *testing.T) {
 	raw := `models:
   - id: priori-routing-tool
     kind: tool
-    model: ./local_data/models/priori_routing_tool/tool-0.8b.gguf
-    mmproj: ./local_data/models/priori_routing_tool/mmproj.gguf
+    model: ./local_data/models/factor-generation/tool-0.8b.gguf
+    mmproj: ./local_data/models/factor-generation/mmproj.gguf
     audio_mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
-    audio_adapter: ./local_data/models/priori_routing_tool/audio_adapter.gguf
-    engram: ./local_data/models/priori_routing_tool/engram.bin
+    audio_adapter: ./local_data/models/factor-generation/audio_adapter.gguf
+    engram: ./local_data/models/factor-generation/engram.bin
 mapping:
-  priori_routing: priori-routing-tool
+  default_tool: priori-routing-tool
 `
 	path := filepath.Join(t.TempDir(), "models.yaml")
 	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
@@ -29,9 +29,9 @@ mapping:
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, ok := f.Find("priori_routing")
+	model, ok := f.Find("default_tool")
 	if !ok {
-		t.Fatal("未找到 priori_routing")
+		t.Fatal("未找到 default_tool")
 	}
 	params, err := ParamsJSON(model)
 	if err != nil {

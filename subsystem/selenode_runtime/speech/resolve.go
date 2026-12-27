@@ -25,7 +25,7 @@ func normalizeEngine(name string) (string, bool) {
 
 // Resolve 按上层引擎名解析本次要用的 TTS 模型。
 //
-// 解析规则全部落在配置侧（config.File.SpeechModel）：克隆引擎取 voice_cloning，
+// 解析规则全部落在配置侧（config.File.SpeechModel）：克隆引擎取 default_voice，
 // 音色设计取 voice_design，OmniVoice 取 voice_fallback；未配置时按引擎特征
 // 回退到同类的 tts 模型。
 func Resolve(name string) (hconfig.Model, bool) {

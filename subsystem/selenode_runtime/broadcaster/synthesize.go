@@ -16,7 +16,7 @@ import (
 //
 // Synthesize 是播报链路的唯一合成入口（HTTP 端点与进程内调用共用）：
 //   1. cacheLookup     先查统一合成缓存；命中直接返回，不触碰引擎槽位；
-//   2. resolveEngine   解析本次调用的引擎（请求覆写 → models.yaml 的 voice_cloning 用途）；
+//   2. resolveEngine   解析本次调用的引擎（请求覆写 → models.yaml 的 default_voice 用途）；
 //   3. ensureSlot      槽位对齐——目标引擎未在位时执行「卸载在位 → 加载目标」热切换；
 //   4. synthSpeech     经本模块 speech 的统一语音 ABI 执行合成；
 //   5. cacheStore      成功结果回写缓存，并向同一请求的等待者广播（单飞防击穿）。
@@ -196,7 +196,7 @@ func ptrOr[T any](req *T, def T) T {
 
 // synthSpeech 统一语音层适配：统一参数 → speech.Request → WAV。
 //
-// 效果默认值跟着模型条目走（本次引擎对应的语音用途解析出的模型：voice_cloning / voice_design /
+// 效果默认值跟着模型条目走（本次引擎对应的语音用途解析出的模型：default_voice / voice_design /
 // voice_fallback）：语言、音色关键词、
 // 参考音频转写、种子与后处理开关都按本次引擎解析到的模型取值，请求里显式给出的优先。
 func synthSpeech(engine string, req TTSRequest) (map[string]any, int) {
