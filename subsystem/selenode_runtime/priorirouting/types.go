@@ -1,15 +1,15 @@
-// Package priorirouting 实现 Lunar-UniTool（PR09）显式能力工具协议的引擎分支。
+// Package priorirouting 实现 Lunar-QuadCore（PR11）显式四能力工具协议的引擎分支。
 //
-// PR09 能力集合严格限定为显式调用，不存在自动路由、正则路由或 n-gram 机制：
+// PR11 只有四个显式能力，由高层引擎按任务类型直接调度，不存在自动路由：
 //   - asr：语音转写（core + audio + bridge.audio + adapter.asr）
-//   - embed：文本/图片/多帧序列向量化（文本 core / 图片 core + vision，共享 1024 维空间）
-//   - abstract：兼容宿主搜索摘要的纯模型有损摘要（core + adapter.abstract，无 n-gram）
+//   - embed：单段/多段文本、单张/多帧图片 → 1024 维 L2 嵌入向量数组
+//            （文本 core + embed.text；图片 core + vision + embed.image）
+//   - reverse：单向量逐个反向理解（reverse.concept 概念头 + 同模态记忆检索，
+//              core 按固定提示词逐条语言化为“印象”；不做多向量融合）
 //   - spleeter：人声提取（tool.spleeter）
-//   - reverse：嵌入向量集合反向理解（adapter.reverse 投影 soft token 前缀，
-//     core + adapter.abstract 生成粗粒度全局印象）
 //
-// 本包只负责「显式能力规划 → 单一入口分派 → 统一 JSON 响应」，原生推理由 Backend
-// 注入（运行期由 runtime 包接到 Selenode 原生库）。
+// 协议里若 embed 请求同时混入 embedding/embeddings/vector/vectors 等向量字段，
+// 引擎自动清洗过滤：仅处理其中的文本/图片并逐项输出嵌入向量，忽略向量部分。
 package priorirouting
 
 import (
@@ -18,37 +18,34 @@ import (
 	"strings"
 )
 
-// Capability 工具模型保留的五项能力之一。
+// Capability 工具模型保留的四项能力之一。
 type Capability string
 
 const (
 	// CapASR 语音转写。
 	CapASR Capability = "asr"
-	// CapEmbed 文本/图片向量化（同一 type，按输入模态分派）。
+	// CapEmbed 图文嵌入（文本与图片共用一个 type，按输入模态分别处理）。
 	CapEmbed Capability = "embed"
-	// CapAbstract 长文有损摘要。
-	CapAbstract Capability = "abstract"
-	// CapSpleeter 人声提取。
-	CapSpleeter Capability = "spleeter"
-	// CapReverse 嵌入向量反向理解：从文本/图片嵌入向量生成粗粒度全局印象。
+	// CapReverse 逐向量反向语义理解。
 	CapReverse Capability = "reverse"
+	// CapSpleeter 人声分离。
+	CapSpleeter Capability = "spleeter"
 )
 
-// RequestType 请求 type 字段：必须显式为五项能力之一。
+// RequestType 请求 type 字段：必须显式为四项能力之一。
 type RequestType string
 
 const (
 	TypeASR      RequestType = RequestType(CapASR)
 	TypeEmbed    RequestType = RequestType(CapEmbed)
-	TypeAbstract RequestType = RequestType(CapAbstract)
-	TypeSpleeter RequestType = RequestType(CapSpleeter)
 	TypeReverse  RequestType = RequestType(CapReverse)
+	TypeSpleeter RequestType = RequestType(CapSpleeter)
 )
 
 // ProtocolVersion 统一 JSON 协议版本，同时写入模型根元数据 priori.protocol.version。
-const ProtocolVersion = "unitool-json-v1"
+const ProtocolVersion = "quadcore-json-v1"
 
-// Valid 判断能力名是否属于模型保留能力（不含 auto 调用动作）。
+// Valid 判断能力名是否属于模型保留能力。
 func (c Capability) Valid() bool {
 	_, ok := capabilitySpecs[c]
 	return ok
@@ -57,7 +54,7 @@ func (c Capability) Valid() bool {
 // String 返回能力名的字符串形式。
 func (c Capability) String() string { return string(c) }
 
-// ParseCapability 解析模型能力名（仅五项能力，不接受 auto）。
+// ParseCapability 解析模型能力名（仅四项能力，不接受 auto）。
 func ParseCapability(s string) (Capability, bool) {
 	c := Capability(strings.ToLower(strings.TrimSpace(s)))
 	if !c.Valid() {
@@ -66,10 +63,10 @@ func ParseCapability(s string) (Capability, bool) {
 	return c, true
 }
 
-// Valid 判断请求 type 是否合法（五项显式能力，不接受 auto）。
+// Valid 判断请求 type 是否合法（四项显式能力，不接受 auto）。
 func (t RequestType) Valid() bool {
 	switch t {
-	case TypeASR, TypeEmbed, TypeAbstract, TypeSpleeter, TypeReverse:
+	case TypeASR, TypeEmbed, TypeReverse, TypeSpleeter:
 		return true
 	default:
 		return false
@@ -83,36 +80,37 @@ func (t RequestType) Capability() (Capability, bool) {
 
 // ValidTypes 返回 type 允许值（稳定顺序，无自动路由）。
 func ValidTypes() []string {
-	return []string{"asr", "embed", "abstract", "spleeter", "reverse"}
+	return []string{"asr", "embed", "reverse", "spleeter"}
 }
 
-// InvokeTypes 返回 type 允许值（ValidTypes 的别名，供错误详情与文档引用）。
+// InvokeTypes 返回 type 允许值（ValidTypes 的别名）。
 func InvokeTypes() []string { return ValidTypes() }
 
 // AllowedTypeList 返回逗号分隔的 type 允许值，供错误消息使用。
 func AllowedTypeList() string { return strings.Join(ValidTypes(), ", ") }
 
-// Message 一条文本对话消息（仅内部摘要与路由推理使用）。
+// Message 一条对话消息（仅内部提示词语言化使用）。
 type Message struct {
 	Role    string `json:"role"`
 	Content string `json:"content,omitempty"`
 }
 
-// Input 统一输入体。不同能力使用其中不同字段；未用到的字段必须为空。
+// Input 统一输入体。不同能力使用其中不同字段。
 type Input struct {
-	Text         string   `json:"text,omitempty"`
-	Texts        []string `json:"texts,omitempty"`
-	Prompt       string   `json:"prompt,omitempty"`
-	ImageBase64  string   `json:"image_base64,omitempty"`
-	Images       []string `json:"images,omitempty"`
-	ImageMime    string   `json:"image_mime,omitempty"`
+	Text        string   `json:"text,omitempty"`
+	Texts       []string `json:"texts,omitempty"`
+	ImageBase64 string   `json:"image_base64,omitempty"`
+	Images      []string `json:"images,omitempty"`
+	ImageMime   string   `json:"image_mime,omitempty"`
 	AudioBase64 string   `json:"audio_base64,omitempty"`
 	AudioFormat string   `json:"audio_format,omitempty"`
 	WAVPath     string   `json:"wav_path,omitempty"`
-	// Embedding / Embeddings 供 reverse 直接消费已算好的文本或图片嵌入向量：
-	// embedding 为单向量，embeddings 为多窗口向量数组（按文档窗口顺序）。
-	Embedding  []float64   `json:"embedding,omitempty"`
-	Embeddings [][]float64 `json:"embeddings,omitempty"`
+	// 向量输入（reverse 使用；embed 遇到这些字段自动清洗忽略）：
+	Embedding  []float64     `json:"embedding,omitempty"`
+	Embeddings [][]float64   `json:"embeddings,omitempty"`
+	Vector     []float64     `json:"vector,omitempty"`
+	Vectors    [][]float64   `json:"vectors,omitempty"`
+	VectorSets [][][]float64 `json:"vector_sets,omitempty"`
 }
 
 // Options 调用级可选项。
@@ -120,9 +118,9 @@ type Options struct {
 	// Backend 只接受空值或 "cpu"；任何其他值都返回 ERR_CPU_ONLY。
 	Backend string `json:"backend,omitempty"`
 	// LoRA 取值："auto"（缺省）、"none"（仅限不挂适配器的能力）或本能力对应的
-	// 已注册专项适配器名称/ID；不接受跨能力适配器。
+	// 已注册专项适配器名称/ID；PR11 只有 asr 一个 LoRA 角色。
 	LoRA string `json:"lora,omitempty"`
-	// MaxTokens 生成类能力（abstract / reverse）的输出上限。
+	// MaxTokens 生成类能力（reverse）的输出上限。
 	MaxTokens int `json:"max_tokens,omitempty"`
 	// Temperature 生成类能力的采样温度；nil 表示按能力默认。
 	Temperature *float64 `json:"temperature,omitempty"`
@@ -130,8 +128,8 @@ type Options struct {
 
 // InvokeRequest 唯一统一输入协议（JSON）。
 //
-// 所有能力调用必须通过 type 显式指定（asr/embed/abstract/spleeter/reverse），不存在旧版
-// task 字段，也不存在任何按能力拆分的独立接口或自动路由分支。
+// 四项能力都必须通过 type 显式指定（asr/embed/reverse/spleeter），不存在 task 字段，
+// 也不存在自动路由分支。
 type InvokeRequest struct {
 	Type    RequestType     `json:"type"`
 	Input   Input           `json:"input"`
@@ -141,10 +139,9 @@ type InvokeRequest struct {
 
 // EmbedParams embed 能力参数。
 type EmbedParams struct {
-	// Modality 可选空/auto（默认按输入字段自动判定）、text、image。
-	Modality  string `json:"modality,omitempty"`
-	Prompt    string `json:"prompt,omitempty"`
-	Normalize *bool  `json:"normalize,omitempty"`
+	// Modality 可选空/auto、text、image。空/auto 时处理所有非空文本与图片字段；
+	// 显式 text 仅处理文本，显式 image 仅处理图片。嵌入向量始终 L2 归一化输出。
+	Modality string `json:"modality,omitempty"`
 }
 
 // TranscribeParams asr 能力参数。
@@ -153,16 +150,6 @@ type TranscribeParams struct {
 	Prompt   string `json:"prompt,omitempty"`
 	// VocalsOnly 为 true 时先调用 spleeter 提取人声，再送入转写。
 	VocalsOnly bool `json:"vocals_only,omitempty"`
-}
-
-// AbstractParams abstract 能力参数。
-type AbstractParams struct {
-	Query       string   `json:"query,omitempty"`
-	Instruction string   `json:"instruction,omitempty"`
-	TopK        int      `json:"top_k,omitempty"`
-	MinSim      *float64 `json:"min_sim,omitempty"`
-	MaxTokens   int      `json:"max_tokens,omitempty"`
-	Temperature *float64 `json:"temperature,omitempty"`
 }
 
 // SpleeterParams spleeter 能力参数。
@@ -174,57 +161,46 @@ type SpleeterParams struct {
 
 // ReverseParams reverse 能力参数。
 type ReverseParams struct {
-	// Modality text（默认）/ image：image 时先经 adapter.reverse 的图文对齐器映射。
+	// Modality auto（默认：两概念头平均 + 全记忆库）/ text / image。
 	Modality string `json:"modality,omitempty"`
-	// MaxTokens 全局印象输出上限（默认 64）。
+	// MaxTokens 单向量印象输出上限（默认 64）。
 	MaxTokens int `json:"max_tokens,omitempty"`
-	// Temperature 生成温度；缺省 0（确定性全局印象）。
+	// Temperature 生成温度；缺省 0（确定性印象）。
 	Temperature *float64 `json:"temperature,omitempty"`
 }
 
-// Backend 先验路由执行后端；由宿主注入（runtime 包实现为 Selenode 原生调用）。
+// Backend PR11 显式能力执行后端；由宿主注入（runtime 包实现为 Selenode 原生调用）。
 type Backend interface {
+	// EmbedText 文本原始语义向量（已按 PR11 embed.text 投影并 L2 归一化）。
 	EmbedText(ctx context.Context, model, text string, normalize bool) ([]float64, error)
-	EmbedVision(ctx context.Context, model string, req VisionEmbedRequest) ([]float64, error)
+	// EmbedImage 单帧/多帧图片嵌入（每帧一个向量；C++ 侧完成 PR10 预算缩放与 embed.image 对齐）。
+	EmbedImage(ctx context.Context, model string, req VisionEmbedRequest) (VisionEmbedResult, error)
+	// ReverseConcepts 批量逐向量概念头 + 同模态语义记忆检索（不生成文本）。
+	ReverseConcepts(ctx context.Context, model string, req ReverseConceptRequest) (ReverseConceptResult, error)
 	Transcribe(ctx context.Context, model string, req TranscribeRequest) (string, error)
+	// Chat 文本主干生成（reverse 的印象语言化使用）。
 	Chat(ctx context.Context, model string, req ChatRequest) (ChatResponse, error)
 	Separate(ctx context.Context, model string, req SeparateRequest) (SeparateResult, error)
-	// PrepareImage 引擎层图片预处理：大图（任一边 > maxEdge）用引擎 ffmpeg 等比缩放，
-	// 小图原样返回。模型层不实现缩放，只消费引擎处理后的图片。
-	PrepareImage(ctx context.Context, model string, req ImagePrepareRequest) (PreparedImage, error)
 }
 
-// ImagePrepareRequest 图片预处理输入。
-type ImagePrepareRequest struct {
-	ImageBase64 string
-	ImageMime   string
-	MaxEdge     int
-}
-
-// ImagePreprocessInfo 图片预处理观测信息（写入响应结果，便于引擎层核验）。
-type ImagePreprocessInfo struct {
-	OriginalWidth  int  `json:"original_width,omitempty"`
-	OriginalHeight int  `json:"original_height,omitempty"`
-	Width          int  `json:"width,omitempty"`
-	Height         int  `json:"height,omitempty"`
-	MaxEdge        int  `json:"max_edge,omitempty"`
-	Resized        bool `json:"resized"`
-}
-
-// PreparedImage 引擎层预处理后的图片。
-type PreparedImage struct {
-	ImageBase64 string
-	ImageMime   string
-	Info        ImagePreprocessInfo
-}
-
-// VisionEmbedRequest 视觉嵌入后端请求。
+// VisionEmbedRequest 视觉嵌入后端请求：单张图片（data URI 或路径）。
 type VisionEmbedRequest struct {
-	ImageBase64 string
-	ImageMime   string
-	Prompt      string
-	Normalize   bool
-	Preprocess  *ImagePreprocessInfo
+	ImageDataURL string
+}
+
+// VisionEmbedFrame 一帧的尺寸信息。
+type VisionEmbedFrame struct {
+	Width     int `json:"width,omitempty"`
+	Height    int `json:"height,omitempty"`
+	SrcWidth  int `json:"src_width,omitempty"`
+	SrcHeight int `json:"src_height,omitempty"`
+}
+
+// VisionEmbedResult 视觉嵌入后端结果：每帧一个 1024 维向量。
+type VisionEmbedResult struct {
+	Embeddings [][]float64
+	Frames     []VisionEmbedFrame
+	Dim        int
 }
 
 // TranscribeRequest 语音转写后端请求。
@@ -237,31 +213,42 @@ type TranscribeRequest struct {
 	LoRA        string
 }
 
-// ChatRequest 文本生成后端请求（abstract 与 reverse 内部使用）。
+// ChatRequest 文本生成后端请求。
 type ChatRequest struct {
 	Messages    []Message
 	LoRA        string
 	MaxTokens   int
 	Temperature float64
 	Thinking    bool
-	// Reverse 非空时表示嵌入向量前缀注入请求：后端把向量经 C++ adapter.reverse
-	// 投影为 soft token 前缀送入主干。
-	Reverse *ReversePrefix
-}
-
-// ReversePrefix 嵌入向量回退到主干的前缀描述。
-type ReversePrefix struct {
-	Vectors  []float64 // 行主序 [Count, dim] 展平
-	Count    int
-	Modality string // text | image
 }
 
 // ChatResponse 文本生成后端结果。
 type ChatResponse struct {
-	Text              string
-	ReverseUsed       bool
-	ReverseSoftTokens int
-	ReverseModality   string
+	Text string
+}
+
+// ReverseConceptRequest 逐向量反向概念请求（每个向量独立推理）。
+type ReverseConceptRequest struct {
+	Vectors  [][]float64
+	Modality string // auto | text | image
+}
+
+// ReverseConceptItem 向量级反向概念结果。
+type ReverseConceptItem struct {
+	Index            int      `json:"index"`
+	Modality         string   `json:"modality"`
+	Concepts         []string `json:"concepts"`
+	MemoryRef        string   `json:"memory_ref"`
+	MemorySimilarity float64  `json:"memory_similarity"`
+	TopConceptProb   float64  `json:"top_concept_prob"`
+}
+
+// ReverseConceptResult 批量逐向量概念结果。
+type ReverseConceptResult struct {
+	Dim      int                  `json:"dim"`
+	Count    int                  `json:"count"`
+	Modality string               `json:"modality"`
+	Results  []ReverseConceptItem `json:"results"`
 }
 
 // SeparateRequest 人声提取后端请求。
@@ -278,7 +265,7 @@ type SeparateResult struct {
 }
 
 // RoutePlan 本次显式能力调用的执行计划：模块组合、专项适配器、引擎预处理。
-// 保留 route 字段名仅为响应结构兼容；tier 恒为 explicit，不存在自动路由判定。
+// 保留 route 字段名仅为响应结构；tier 恒为 explicit，不存在自动路由判定。
 type RoutePlan struct {
 	Model      string   `json:"model"`
 	Tier       string   `json:"tier"` // 固定 explicit

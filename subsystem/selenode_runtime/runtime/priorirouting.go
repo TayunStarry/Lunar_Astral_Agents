@@ -19,13 +19,11 @@ import (
 )
 
 const (
-	priorChatCacheKey     = "priori-routing-tool"
-	priorVisionCacheKey   = "priori-routing-vision-embed"
-	priorVisionPrompt     = "描述这张图片"
+	priorChatCacheKey     = "lunar-quadcore-tool"
 	priorTranscribePrompt = "请准确转写这段音频中的语音内容，只输出转写文本，不要解释。"
 )
 
-// resolvePriorModelLocked 返回当前绑定的先验路由工具模型与用途键。
+// resolvePriorModelLocked 返回当前绑定的工具模型与用途键。
 // 调用方需持有 mu 读锁。模型必须是 kind=tool。
 func resolvePriorModelLocked() (hconfig.Model, string, bool) {
 	if cfg == nil {
@@ -41,8 +39,7 @@ func resolvePriorModelLocked() (hconfig.Model, string, bool) {
 	return m, hconfig.RoleDefaultTool, true
 }
 
-// PriorEnabled 报告先验路由工具是否已配置（default_tool 绑定了
-// kind=tool 的模型）。为 true 时记忆库/搜索可走工具模型轻量链路。
+// PriorEnabled 报告工具模型是否已配置（default_tool 绑定了 kind=tool 的模型）。
 func PriorEnabled() bool {
 	mu.RLock()
 	defer mu.RUnlock()
@@ -50,13 +47,13 @@ func PriorEnabled() bool {
 	return ok
 }
 
-// loraRolesFromModel 从 PR09 单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
+// loraRolesFromModel 从 PR11 单文件 GGUF 根元数据读取角色 → LoRA ID 映射。
 // 映射由模型文件自身发布（priori.module.adapter.<role>.lora_id），不依赖外部配置；
-// 两个标准适配器角色（asr/abstract）缺一不可（fail-closed）；route 已移除。
+// PR11 只有 asr 一个适配器角色（fail-closed），abstract / route 已移除。
 func loraRolesFromModel(modelPath string) (map[string]string, error) {
 	path := strings.TrimSpace(modelPath)
 	if path == "" {
-		return nil, fmt.Errorf("先验路由工具缺少模型路径")
+		return nil, fmt.Errorf("Lunar-QuadCore 工具模型缺少模型路径")
 	}
 	raw, err := ggufmeta.ReadStrings(path, "priori.module.adapter.")
 	if err != nil {
@@ -75,14 +72,13 @@ func loraRolesFromModel(modelPath string) (map[string]string, error) {
 	}
 	for _, role := range priorirouting.LoRARoles {
 		if out[role] == "" {
-			return nil, fmt.Errorf("模型 %s 缺少 PR09 适配器元数据 priori.module.adapter.%s.lora_id", path, role)
+			return nil, fmt.Errorf("模型 %s 缺少 PR11 适配器元数据 priori.module.adapter.%s.lora_id", path, role)
 		}
 	}
 	return out, nil
 }
 
-// priorRuntimeCache 按模型文件指纹缓存先验路由服务与 LoRA 映射。
-// 工具模型体积小但元数据读取仍需打开 GGUF，不能放在每次请求的热路径上重复做。
+// priorRuntimeCache 按模型文件指纹缓存工具服务与 LoRA 映射。
 var (
 	priorCacheMu sync.Mutex
 	priorCache   struct {
@@ -100,8 +96,7 @@ func priorCacheKey(modelPath string) string {
 	return modelPath
 }
 
-// ensurePriorArtifacts 返回缓存的先验路由服务与角色映射；未命中时读取一次 GGUF 并构建。
-// 调用方不得修改返回的 map。
+// ensurePriorArtifacts 返回缓存的服务与角色映射；未命中时读取一次 GGUF 并构建。
 func ensurePriorArtifacts(model hconfig.Model, role string) (*priorirouting.Service, map[string]string, error) {
 	key := priorCacheKey(model.Model)
 	priorCacheMu.Lock()
@@ -111,7 +106,7 @@ func ensurePriorArtifacts(model hconfig.Model, role string) (*priorirouting.Serv
 	}
 	loras, err := loraRolesFromModel(model.Model)
 	if err != nil {
-		return nil, nil, fmt.Errorf("读取先验路由工具 LoRA 元数据失败: %w", err)
+		return nil, nil, fmt.Errorf("读取工具模型 LoRA 元数据失败: %w", err)
 	}
 	svc, err := priorirouting.New(&runtimePriorBackend{}, priorirouting.Config{
 		Model: role,
@@ -124,7 +119,7 @@ func ensurePriorArtifacts(model hconfig.Model, role string) (*priorirouting.Serv
 	return svc, loras, nil
 }
 
-// defaultPriorLoRA 返回当前先验路由单文件随附的指定角色 LoRA ID。
+// defaultPriorLoRA 返回当前 PR11 单文件随附的指定角色 LoRA ID。
 func defaultPriorLoRA(role string) string {
 	mu.RLock()
 	model, modelRole, ok := resolvePriorModelLocked()
@@ -139,11 +134,11 @@ func defaultPriorLoRA(role string) string {
 	return loras[role]
 }
 
-// priorServiceLocked 返回先验路由服务；调用方需持有 mu 读锁。
+// priorServiceLocked 返回工具服务；调用方需持有 mu 读锁。
 func priorServiceLocked() (*priorirouting.Service, error) {
 	model, role, ok := resolvePriorModelLocked()
 	if !ok {
-		return nil, fmt.Errorf("先验路由工具未配置：请在 models.yaml 将 default_tool 绑定到 kind=tool 模型")
+		return nil, fmt.Errorf("工具模型未配置：请在 models.yaml 将 default_tool 绑定到 kind=tool 模型")
 	}
 	svc, _, err := ensurePriorArtifacts(model, role)
 	if err != nil {
@@ -152,9 +147,8 @@ func priorServiceLocked() (*priorirouting.Service, error) {
 	return svc, nil
 }
 
-// PriorInvoke 通过统一 type 协议调用先验路由工具（唯一入口）。
+// PriorInvoke 通过统一 type 协议调用 PR11 工具模型（唯一入口）。
 // 返回统一 JSON 信封；工具模型只运行在 CPU 槽位，不会卸载 GPU 主模型。
-// 服务不可用时也返回携带 ERR_BACKEND_UNAVAILABLE 的标准 JSON 错误信封。
 func PriorInvoke(ctx context.Context, rawJSON string) (string, error) {
 	mu.RLock()
 	svc, err := priorServiceLocked()
@@ -165,7 +159,7 @@ func PriorInvoke(ctx context.Context, rawJSON string) (string, error) {
 		}
 		_ = json.Unmarshal([]byte(rawJSON), &probe)
 		perr := priorirouting.NewProtocolError(priorirouting.ErrorCodeBackendUnavailable, "service",
-			priorirouting.ErrBackendUnavailable, err, nil, "先验路由服务不可用: %v", err)
+			priorirouting.ErrBackendUnavailable, err, nil, "工具模型服务不可用: %v", err)
 		resp := priorirouting.ErrorResponse(probe.Type, "", perr)
 		if body, mErr := json.Marshal(resp); mErr == nil {
 			return string(body), err
@@ -177,12 +171,12 @@ func PriorInvoke(ctx context.Context, rawJSON string) (string, error) {
 
 // runtimePriorBackend 把 priorirouting.Backend 接到 Selenode 原生调用。
 //
-// 所有文本/视觉/音频/生成能力都走同一个工具模型句柄（CPU 槽位）：
-//   - 文本嵌入：ht_embedding；
-//   - 视觉嵌入与图片指令：ht_chat + 图片内容片段（return_token_hidden 用于向量）；
-//   - 语音转写：ht_chat + input_audio 片段，音频经 ASR mmproj 与 audio adapter
-//     直接投影为 Qwen3.5 token，不经过转写文本再分词；
-//   - 人声提取：由先验路由工具模型句柄内的 selenode_spleeter 子能力执行（懒加载）。
+// 所有能力走同一个 PR11 工具模型句柄（CPU 槽位），由本层按任务显式分发：
+//   - 文本嵌入：ht_embedding（PR11 embed.text 投影）；
+//   - 图像嵌入：ht_embed_image（PR11 embed.image 对齐）；
+//   - 逐向量反向：ht_reverse_concepts（reverse.concept）→ ht_chat（core 语言化）；
+//   - 语音转写：ht_chat + input_audio + adapter.asr；
+//   - 人声分离：ht_separate（tool.spleeter）。
 type runtimePriorBackend struct{}
 
 func (runtimePriorBackend) EmbedText(_ context.Context, model, text string, normalize bool) ([]float64, error) {
@@ -210,76 +204,59 @@ func normalizeFloat64(vec []float64) {
 	}
 }
 
-func (runtimePriorBackend) EmbedVision(_ context.Context, model string, req priorirouting.VisionEmbedRequest) ([]float64, error) {
-	mime := strings.TrimSpace(req.ImageMime)
-	if mime == "" {
-		mime = "image/png"
+func (runtimePriorBackend) EmbedImage(_ context.Context, model string, req priorirouting.VisionEmbedRequest) (priorirouting.VisionEmbedResult, error) {
+	if strings.TrimSpace(req.ImageDataURL) == "" {
+		return priorirouting.VisionEmbedResult{}, fmt.Errorf("图像嵌入缺少图片数据")
 	}
-	prompt := strings.TrimSpace(req.Prompt)
-	if prompt == "" {
-		prompt = priorVisionPrompt
+	rawJSON, err := embedImageNativeJSON(model, req.ImageDataURL)
+	if err != nil {
+		return priorirouting.VisionEmbedResult{}, err
+	}
+	var out priorirouting.VisionEmbedResult
+	if err := json.Unmarshal([]byte(rawJSON), &out); err != nil {
+		return priorirouting.VisionEmbedResult{}, fmt.Errorf("解析图像嵌入响应失败: %w", err)
+	}
+	return out, nil
+}
+
+func (runtimePriorBackend) ReverseConcepts(_ context.Context, model string, req priorirouting.ReverseConceptRequest) (priorirouting.ReverseConceptResult, error) {
+	if len(req.Vectors) == 0 {
+		return priorirouting.ReverseConceptResult{}, fmt.Errorf("反向概念缺少向量")
+	}
+	dim := len(req.Vectors[0])
+	if dim <= 0 {
+		return priorirouting.ReverseConceptResult{}, fmt.Errorf("反向向量维度非法")
+	}
+	raw := make([]byte, 0, len(req.Vectors)*dim*4)
+	var buf [4]byte
+	for i, vec := range req.Vectors {
+		if len(vec) != dim {
+			return priorirouting.ReverseConceptResult{}, fmt.Errorf("第 %d 个向量维度 %d 与首个 %d 不一致", i, len(vec), dim)
+		}
+		for _, v := range vec {
+			binary.LittleEndian.PutUint32(buf[:], math.Float32bits(float32(v)))
+			raw = append(raw, buf[:]...)
+		}
 	}
 	body := map[string]any{
-		"messages": []any{
-			map[string]any{
-				"role": "user",
-				"content": []any{
-					map[string]any{"type": "text", "text": prompt},
-					map[string]any{
-						"type": "image_url",
-						"image_url": map[string]any{
-							"url": "data:" + mime + ";base64," + req.ImageBase64,
-						},
-					},
-				},
-			},
-		},
-		"thinking":            false,
-		"max_tokens":          1,
-		"temperature":         0.0,
-		"top_p":               1.0,
-		"top_k":               1,
-		"repeat_penalty":      1.0,
-		"return_token_hidden": true,
-		"apply_reverse_aligner": true,
-		"cache_key":           priorVisionCacheKey,
-		"cache_priority":      0,
+		"vectors_b64": base64.StdEncoding.EncodeToString(raw),
+		"count":       len(req.Vectors),
+		"dim":         dim,
+		"modality":    req.Modality,
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return nil, err
+		return priorirouting.ReverseConceptResult{}, err
 	}
-	raw, err := Chat(model, string(payload), nil)
+	outJSON, err := reverseConceptsNative(model, string(payload))
 	if err != nil {
-		return nil, err
+		return priorirouting.ReverseConceptResult{}, err
 	}
-	var out struct {
-		TokenHiddenB64   string `json:"token_hidden_b64"`
-		TokenHiddenWidth int    `json:"token_hidden_width"`
+	var out priorirouting.ReverseConceptResult
+	if err := json.Unmarshal([]byte(outJSON), &out); err != nil {
+		return priorirouting.ReverseConceptResult{}, fmt.Errorf("解析反向概念响应失败: %w", err)
 	}
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return nil, fmt.Errorf("解析视觉嵌入响应失败: %w", err)
-	}
-	if out.TokenHiddenB64 == "" || out.TokenHiddenWidth <= 0 {
-		return nil, fmt.Errorf("模型未返回 token_hidden，无法生成视觉嵌入")
-	}
-	bytesData, err := base64.StdEncoding.DecodeString(out.TokenHiddenB64)
-	if err != nil {
-		return nil, fmt.Errorf("视觉嵌入向量解码失败: %w", err)
-	}
-	width := out.TokenHiddenWidth
-	if len(bytesData) < width*4 {
-		return nil, fmt.Errorf("视觉嵌入向量长度不足: %d 字节，宽度 %d", len(bytesData), width)
-	}
-	vec := make([]float64, width)
-	for i := 0; i < width; i++ {
-		bits := binary.LittleEndian.Uint32(bytesData[i*4 : i*4+4])
-		vec[i] = float64(math.Float32frombits(bits))
-	}
-	if req.Normalize {
-		normalizeFloat64(vec)
-	}
-	return vec, nil
+	return out, nil
 }
 
 // priorInvokeDecode 通过唯一统一入口 PriorInvoke 调用能力并提取标准信封中的 result。
@@ -304,13 +281,13 @@ func priorInvokeDecode(ctx context.Context, payload map[string]any, result any) 
 		if env.Error != nil && strings.TrimSpace(env.Error.Message) != "" {
 			return fmt.Errorf("%s: %s", env.Error.Code, env.Error.Message)
 		}
-		return fmt.Errorf("先验路由调用失败")
+		return fmt.Errorf("工具模型调用失败")
 	}
 	if result == nil || len(env.Result) == 0 {
 		return nil
 	}
 	if err := json.Unmarshal(env.Result, result); err != nil {
-		return fmt.Errorf("解析先验路由结果失败: %w", err)
+		return fmt.Errorf("解析工具模型结果失败: %w", err)
 	}
 	return nil
 }
@@ -372,7 +349,6 @@ func (runtimePriorBackend) Transcribe(_ context.Context, model string, req prior
 	if loraID != "" {
 		body["lora_id"] = loraID
 	}
-	// PR09：转写请求结构上不携带 Engram 开关，绝不下发 engram 字段。
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -405,8 +381,10 @@ func buildPriorMessages(messages []priorirouting.Message) []any {
 func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouting.ChatRequest) (priorirouting.ChatResponse, error) {
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 {
-		maxTokens = 256
+		maxTokens = 64
 	}
+	// PR11 反向印象语言化：贪心解码、repeat_penalty=1.0、thinking=false，
+	// 不使用跨请求 KV 快照（避免不同向量的提示互相污染，与 PR10 评测口径一致）。
 	body := map[string]any{
 		"messages":       buildPriorMessages(req.Messages),
 		"thinking":       req.Thinking,
@@ -414,32 +392,8 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 		"temperature":    req.Temperature,
 		"top_p":          1.0,
 		"top_k":          1,
-		"repeat_penalty": 1.05,
-		"cache_key":      priorChatCacheKey,
-		"cache_priority": 1,
-	}
-	if req.Reverse != nil {
-		if req.Reverse.Count <= 0 || len(req.Reverse.Vectors) == 0 ||
-			len(req.Reverse.Vectors)%req.Reverse.Count != 0 {
-			return priorirouting.ChatResponse{}, fmt.Errorf("reverse 向量数量与长度不匹配")
-		}
-		dim := len(req.Reverse.Vectors) / req.Reverse.Count
-		raw := make([]byte, 0, len(req.Reverse.Vectors)*4)
-		var buf [4]byte
-		for _, v := range req.Reverse.Vectors {
-			binary.LittleEndian.PutUint32(buf[:], math.Float32bits(float32(v)))
-			raw = append(raw, buf[:]...)
-		}
-		body["reverse_embedding_b64"] = base64.StdEncoding.EncodeToString(raw)
-		body["reverse_vector_count"] = req.Reverse.Count
-		body["reverse_modality"] = req.Reverse.Modality
-		body["reverse_vector_dim"] = dim
-		// reverse 不使用跨请求 KV 快照，且强制关闭 n-gram；repeat_penalty 设为 1.0
-		// 与训练评估的贪心解码口径一致。
-		delete(body, "cache_key")
-		delete(body, "cache_priority")
-		delete(body, "engram")
-		body["repeat_penalty"] = 1.0
+		"repeat_penalty": 1.0,
+		"cache_priority": 0,
 	}
 	if strings.TrimSpace(req.LoRA) != "" {
 		body["lora_id"] = req.LoRA
@@ -453,24 +407,15 @@ func (runtimePriorBackend) Chat(_ context.Context, model string, req priorirouti
 		return priorirouting.ChatResponse{}, err
 	}
 	var out struct {
-		Text              string `json:"text"`
-		ReverseUsed       bool   `json:"reverse_used"`
-		ReverseSoftTokens int    `json:"reverse_soft_tokens"`
-		ReverseModality   string `json:"reverse_modality"`
+		Text string `json:"text"`
 	}
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
 		return priorirouting.ChatResponse{}, fmt.Errorf("解析生成响应失败: %w", err)
 	}
-	return priorirouting.ChatResponse{
-		Text:              out.Text,
-		ReverseUsed:       out.ReverseUsed,
-		ReverseSoftTokens: out.ReverseSoftTokens,
-		ReverseModality:   out.ReverseModality,
-	}, nil
+	return priorirouting.ChatResponse{Text: out.Text}, nil
 }
 
-// Separate 调用 selenode_spleeter（CPU）提取人声，并把 16 kHz 单声道结果写成 WAV
-// 文件（供单独输出或继续送入语音转写 / 歌词匹配）。
+// Separate 调用 selenode_spleeter（CPU）提取人声，并把 16 kHz 单声道结果写成 WAV 文件。
 func (runtimePriorBackend) Separate(_ context.Context, model string, req priorirouting.SeparateRequest) (priorirouting.SeparateResult, error) {
 	path := strings.TrimSpace(req.WAVPath)
 	if path == "" {
@@ -512,7 +457,7 @@ func (runtimePriorBackend) Separate(_ context.Context, model string, req priorir
 	outDir := strings.TrimSpace(req.OutputDir)
 	fileName := "vocals.wav"
 	if outDir == "" {
-		outDir = filepath.Join(os.TempDir(), "priori-routing-tool")
+		outDir = filepath.Join(os.TempDir(), "lunar-quadcore-tool")
 		fileName = fmt.Sprintf("vocals-%d.wav", time.Now().UnixNano())
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {

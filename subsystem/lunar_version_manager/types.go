@@ -122,7 +122,7 @@ type Volume struct {
 }
 
 // RuntimeRef 运行库与先验路由模型的统一外部来源（ModelScope）。
-// Gitee 只分发可执行文件，引擎 DLL 与 Priori-Routing 模型按此来源下载。
+// Gitee 只分发可执行文件，引擎 DLL 与 Lunar-QuadCore 专用工具模型按此来源下载。
 type RuntimeRef struct {
 	Provider string `json:"provider" yaml:"provider"`
 	Repo     string `json:"repo" yaml:"repo"`

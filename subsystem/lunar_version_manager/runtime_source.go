@@ -1,8 +1,8 @@
 package main
 
-// ModelScope 统一承载推理引擎 DLL 与 Lunar-UniTool 专用工具模型。
+// ModelScope 统一承载推理引擎 DLL 与 Lunar-QuadCore 专用工具模型。
 // Gitee 仓库只发布可执行文件（exe / apk）及包描述文件，不再承载引擎与模型权重。
-// ModelScope 仓库名沿用已有发布桶（运行库文件路径保持不变）；模型条目按 PR09 文件名分发。
+// ModelScope 仓库名沿用已有发布桶（运行库文件路径保持不变）；模型条目按 PR11 文件名分发。
 const (
 	runtimeModelOwner    = "TayunStarry"
 	runtimeModelRepoName = "Priori-Routing-1-0.8b-tool"
@@ -11,7 +11,7 @@ const (
 	runtimeModelHomepage = "https://www.modelscope.cn/models/" + runtimeModelRepo
 	runtimeCatalogID     = "selenode-engine"
 	prioriCatalogID      = "priori-routing-tool"
-	prioriModelFileName  = "Priori-Routing-2-0.8b-tool.gguf"
+	prioriModelFileName  = "Lunar-QuadCore-0.8b.gguf"
 	prioriModelTarget    = "local_data/models/factor-generation/" + prioriModelFileName
 )
 

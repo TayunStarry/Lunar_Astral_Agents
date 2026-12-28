@@ -172,9 +172,12 @@ models:
 		}
 		lastRank = rank
 	}
-	if !(idx["qwen-4-35b-a3b"] < idx["gemma-4-12b"] && idx["gemma-4-12b"] < idx["z-image-turbo"] &&
-		idx["z-image-turbo"] < idx["qwen-tts-3-base"] && idx["qwen-tts-3-base"] < idx["priori-routing-tool"]) {
+	if !(idx["qwen-4-35b-a3b"] < idx["gemma-4-12b"] && idx["gemma-4-12b"] < idx["priori-routing-tool"] &&
+		idx["priori-routing-tool"] < idx["z-image-turbo"] && idx["z-image-turbo"] < idx["qwen-tts-3-base"]) {
 		t.Fatalf("同槽位推荐优先、跨槽位按能力顺序排序异常: %v", idx)
+	}
+	if idx["priori-routing-tool"] == len(resolved)-1 {
+		t.Fatalf("工具模型不应排在列表最后: %v", idx)
 	}
 }
 
@@ -184,7 +187,7 @@ func TestResolveModelsShowsPrioriRoutingWithVocalSeparation(t *testing.T) {
 models:
   - id: priori-routing-tool
     kind: tool
-    model: ./local_data/models/factor-generation/Priori-Routing-2-0.8b-tool.gguf
+    model: ./local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
 `
 	if err := os.WriteFile(filepath.Join(app.root, "local_data", "config", "models.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
@@ -196,10 +199,10 @@ models:
 	}
 	tool := byID["priori-routing-tool"]
 	if tool == nil {
-		t.Fatal("缺少 Priori-Routing 卡片")
+		t.Fatal("缺少 Lunar-QuadCore 工具模型卡片")
 	}
-	if tool.dto.SlotLabel != "Lunar-UniTool 专用工具模型" {
-		t.Fatalf("Lunar-UniTool 卡片应标明承接人声分离等工具能力: %q", tool.dto.SlotLabel)
+	if tool.dto.SlotLabel != "Lunar-QuadCore 专用工具模型" {
+		t.Fatalf("Lunar-QuadCore 卡片应标明承接四项工具能力: %q", tool.dto.SlotLabel)
 	}
 	if strings.Contains(tool.dto.Note, "独立人声") {
 		t.Fatalf("说明中不应出现独立人声模型: %q", tool.dto.Note)

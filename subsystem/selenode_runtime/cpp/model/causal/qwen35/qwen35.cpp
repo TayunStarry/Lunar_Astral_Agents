@@ -120,7 +120,10 @@ void Qwen35Model::unload() {
     vision_.reset();
     audio_.reset();
     audio_adapter_.reset();
-    reverse_projector_.reset();
+    text_projector_.reset();
+    image_projector_.reset();
+    concept_reverse_.reset();
+    pr11_bundle_ = false;
     lora_adapters_.clear();
     active_lora_ = nullptr;
     base_fingerprint_.clear();
@@ -172,10 +175,10 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         return error(channel::StatusCode::InvalidArgument, open_error);
     }
 
-    // Lunar-UniTool PR09 单文件：general.architecture=priori_routing，内部按
-    // `core` / `vision` / `audio` / `bridge.audio` / `adapter.*` / `tool.spleeter`
-    // 八模块分区；所有子组件通过共享同一映射的零拷贝分区视图装载。
-    // 只接受 PR09 + format_version=2，分区缺失或旧版格式一律 fail-closed。
+    // Lunar-QuadCore PR11 单文件：general.architecture=priori_routing，内部按
+    // `core` / `vision` / `audio` / `bridge.audio` / `adapter.asr` / `embed.text` /
+    // `embed.image` / `reverse.concept` / `tool.spleeter` 九模块分区；所有子组件
+    // 通过共享同一映射的零拷贝分区视图装载，仅接受 PR11 + format_version=3。
     const bool bundle = opened->kv_str("general.architecture") == "priori_routing";
     const std::string bundle_variant = bundle ? opened->kv_str("priori.architecture_variant") : "";
     std::shared_ptr<GgufFile> bundle_root;
@@ -184,32 +187,37 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
     std::string bundle_vision_part;
     std::string bundle_audio_part;
     std::string bundle_adapter_part;
-    std::string bundle_reverse_part;
+    std::string bundle_embed_text_part;
+    std::string bundle_embed_image_part;
+    std::string bundle_reverse_concept_part;
     if (bundle) {
-        if (opened->kv_u32("priori.format_version", 0) != 2 || bundle_variant != "PR09") {
+        if (opened->kv_u32("priori.format_version", 0) != 3 || bundle_variant != "PR11") {
             return error(channel::StatusCode::Unsupported,
-                         "Lunar-UniTool 单文件格式不受支持（仅支持 PR09 / format_version=2）");
+                         "Lunar-QuadCore 单文件格式不受支持（仅支持 PR11 / format_version=3）");
         }
+        pr11_bundle_ = true;
         bundle_root = std::shared_ptr<GgufFile>(std::move(opened));
         const auto module_part = [&](const char* id) {
             return bundle_root->kv_str((std::string("priori.module.") + id + ".partition").c_str());
         };
-        // PR09（Lunar-UniTool）：八模块，无自动路由 adapter.route 与 n-gram 记忆 tool.ngram。
-        static const char* kModulesPR09[] = {
-            "core", "vision", "audio", "bridge.audio",
-            "adapter.asr", "adapter.abstract", "adapter.reverse", "tool.spleeter",
+        // PR11 四能力标准模块：ASR / 图文嵌入 / 反向理解 / 人声分离；无 abstract、无自动路由、无 Engram。
+        static const char* kModulesPR11[] = {
+            "core", "vision", "audio", "bridge.audio", "adapter.asr",
+            "embed.text", "embed.image", "reverse.concept", "tool.spleeter",
         };
-        for (const char* mod : kModulesPR09) {
+        for (const char* mod : kModulesPR11) {
             if (module_part(mod).empty()) {
                 return error(channel::StatusCode::Unsupported,
-                             std::string("Lunar-UniTool PR09 单文件缺少标准模块: ") + mod);
+                             std::string("Lunar-QuadCore PR11 单文件缺少标准模块: ") + mod);
             }
         }
         bundle_llm_part = module_part("core");
         bundle_vision_part = module_part("vision");
         bundle_audio_part = module_part("audio");
         bundle_adapter_part = module_part("bridge.audio");
-        bundle_reverse_part = module_part("adapter.reverse");
+        bundle_embed_text_part = module_part("embed.text");
+        bundle_embed_image_part = module_part("embed.image");
+        bundle_reverse_concept_part = module_part("reverse.concept");
         file = GgufFile::open_part_view(bundle_root, bundle_llm_part, &open_error);
         if (!file) {
             return error(channel::StatusCode::InvalidArgument, open_error);
@@ -846,59 +854,76 @@ channel::Status Qwen35Model::load(const channel::LoadConfig& config) {
         if (!status.ok()) return status;
     }
 
-    // PR09 adapter.reverse：单文件模式从 adapter.reverse 分区装载反向投影器与
-    // 图文对齐器；独立文件模式由 reverse_projector_path 指定。
+    // PR11：embed.text / embed.image 残差模块与 reverse.concept 逐向量概念模块从单文件分区装载。
     if (bundle) {
-        std::string reverse_error;
-        auto reverse_view = GgufFile::open_part_view(bundle_root, bundle_reverse_part, &reverse_error);
-        if (!reverse_view) {
-            return error(channel::StatusCode::InvalidArgument,
-                         reverse_error.empty() ? "adapter.reverse 分区视图无法打开" : reverse_error);
-        }
-        reverse_projector_ = std::make_unique<Qwen35ReverseProjector>();
-        const auto status = reverse_projector_->load_from_file(reverse_view.get(), embd_width());
-        if (!status.ok()) {
-            reverse_projector_.reset();
-            return status;
-        }
-    } else if (!config.reverse_projector_path.empty()) {
-        reverse_projector_ = std::make_unique<Qwen35ReverseProjector>();
-        const auto status = reverse_projector_->load(config.reverse_projector_path, embd_width());
-        if (!status.ok()) {
-            reverse_projector_.reset();
-            return status;
-        }
+        const auto open_part = [&](const std::string& part, std::shared_ptr<GgufFile>* out) {
+            std::string view_error;
+            *out = GgufFile::open_part_view(bundle_root, part, &view_error);
+            if (!*out) {
+                return error(channel::StatusCode::InvalidArgument,
+                             view_error.empty() ? ("模块分区视图无法打开: " + part) : view_error);
+            }
+            return channel::Status::success();
+        };
+        std::shared_ptr<GgufFile> embed_text_view;
+        std::shared_ptr<GgufFile> embed_image_view;
+        std::shared_ptr<GgufFile> reverse_view;
+        channel::Status st = open_part(bundle_embed_text_part, &embed_text_view);
+        if (!st.ok()) return st;
+        st = open_part(bundle_embed_image_part, &embed_image_view);
+        if (!st.ok()) return st;
+        st = open_part(bundle_reverse_concept_part, &reverse_view);
+        if (!st.ok()) return st;
+        text_projector_ = std::make_unique<Qwen35ResidualProjector>();
+        st = text_projector_->load_from_file(embed_text_view.get(), embd_width(), "text");
+        if (!st.ok()) return st;
+        image_projector_ = std::make_unique<Qwen35ResidualProjector>();
+        st = image_projector_->load_from_file(embed_image_view.get(), embd_width(), "image");
+        if (!st.ok()) return st;
+        concept_reverse_ = std::make_unique<Qwen35ConceptReverse>();
+        st = concept_reverse_->load_from_file(reverse_view.get(), embd_width());
+        if (!st.ok()) return st;
     }
     return channel::Status::success();
 }
 
-channel::Status Qwen35Model::encode_reverse_prefix(const std::vector<float>& vectors,
-                                                   int n_vectors,
-                                                   std::vector<float>* soft_tokens) const {
-    if (reverse_projector_ == nullptr || !reverse_projector_->loaded()) {
-        return channel::Status::error(channel::StatusCode::Unsupported,
-                                      "模型未装载 adapter.reverse 投影器");
+channel::Status Qwen35Model::image_embedding(const channel::ImageInput& image,
+                                             std::vector<float>* out) {
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "图像嵌入输出为空");
     }
-    const size_t dim = static_cast<size_t>(reverse_projector_->dim());
-    if (n_vectors <= 0 ||
-        vectors.size() != static_cast<size_t>(n_vectors) * dim) {
-        return channel::Status::error(channel::StatusCode::InvalidArgument,
-                                      "reverse 向量数量或宽度与投影器不匹配");
+    if (image_projector_ == nullptr || !image_projector_->loaded()) {
+        return error(channel::StatusCode::Unsupported, "模型未装载 embed.image 图像对齐模块");
     }
-    return reverse_projector_->project(vectors.data(), n_vectors, soft_tokens);
+    channel::MediaEmbedding raw;
+    const channel::Status st = encode_image(image, &raw);
+    if (!st.ok()) return st;
+    const int width = embd_width();
+    if (raw.n_tokens <= 0 || raw.values.size() < static_cast<size_t>(raw.n_tokens) * width) {
+        return error(channel::StatusCode::Internal, "图像视觉 token 输出尺寸异常");
+    }
+    std::vector<float> pooled(static_cast<size_t>(width), 0.0f);
+    for (int t = 0; t < raw.n_tokens; ++t) {
+        const float* row = raw.values.data() + static_cast<size_t>(t) * width;
+        for (int i = 0; i < width; ++i) pooled[static_cast<size_t>(i)] += row[i];
+    }
+    const float inv = 1.0f / static_cast<float>(raw.n_tokens);
+    for (float& v : pooled) v *= inv;
+    out->assign(static_cast<size_t>(width), 0.0f);
+    image_projector_->apply(pooled.data(), out->data());
+    return channel::Status::success();
 }
 
-channel::Status Qwen35Model::align_image_embedding(const std::vector<float>& raw,
-                                                   std::vector<float>* out) const {
-    if (reverse_projector_ == nullptr || !reverse_projector_->loaded()) {
-        return channel::Status::error(channel::StatusCode::Unsupported,
-                                      "模型未装载 adapter.reverse 投影器");
+channel::Status Qwen35Model::concept_reverse(const std::vector<float>& vector,
+                                             const std::string& modality,
+                                             Qwen35ConceptReverse::Result* out) const {
+    if (concept_reverse_ == nullptr || !concept_reverse_->loaded()) {
+        return error(channel::StatusCode::Unsupported, "模型未装载 reverse.concept 概念模块");
     }
-    if (raw.size() != static_cast<size_t>(reverse_projector_->dim())) {
-        return channel::Status::error(channel::StatusCode::InvalidArgument,
-                                      "图片视觉向量宽度与对齐器不匹配");
+    if (vector.size() != static_cast<size_t>(concept_reverse_->dim())) {
+        return error(channel::StatusCode::InvalidArgument, "reverse 向量宽度与概念模块不匹配");
     }
-    return reverse_projector_->align_image(raw.data(), static_cast<int>(raw.size()), out);
+    return concept_reverse_->infer(vector.data(), modality, out);
 }
 
 uint64_t Qwen35Model::tokenizer_fingerprint(const GgufFile& file) {
@@ -1001,11 +1026,11 @@ channel::Status Qwen35Model::load_lora_adapters(const channel::LoadConfig& confi
     }
     const auto targets = lora_targets();
     if (bundle_root != nullptr) {
-        // PR09（Lunar-UniTool）单文件只有 adapter.{asr,abstract} 两个显式角色，
-        // 自动路由 LoRA 已移除。
-        static const char* kRolesPR09[] = {"asr", "abstract"};
-        for (size_t ri = 0; ri < 2; ++ri) {
-            const char* role = kRolesPR09[ri];
+        // PR11（Lunar-QuadCore）单文件只有 adapter.asr 一个显式 LoRA 角色；
+        // abstract / 自动路由 LoRA 已移除。
+        static const char* kRolesPR11[] = {"asr"};
+        for (size_t ri = 0; ri < 1; ++ri) {
+            const char* role = kRolesPR11[ri];
             const std::string module_id = std::string("adapter.") + role;
             const std::string part = bundle_root->kv_str(
                 ("priori.module." + module_id + ".partition").c_str());
@@ -2645,6 +2670,14 @@ channel::Status Qwen35Model::embed(const std::string& text, channel::EmbeddingRe
         }
         const float inv = 1.0f / static_cast<float>(T);
         for (float& v : out->values) v *= inv;
+    }
+    if (text_projector_ != nullptr && text_projector_->loaded()) {
+        // PR11 文本嵌入：原始 mean-pool 特征 → 输入 L2 → 残差投影 → 输出 L2（embed.text 契约）。
+        std::vector<float> projected(static_cast<size_t>(d), 0.0f);
+        text_projector_->apply(out->values.data(), projected.data());
+        out->values.swap(projected);
+        out->dim = d;
+        return channel::Status::success();
     }
     if (normalize_) {
         double sq = 0.0;

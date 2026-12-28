@@ -98,13 +98,14 @@ func TestRuntimeAndPrioriRoutingOnModelScope(t *testing.T) {
 		t.Fatalf("先验路由模型应由 ModelScope 目录提供: %+v", priori)
 	}
 	if priori.Files[0].Target != prioriModelTarget || !strings.HasSuffix(priori.Files[0].URL, "/"+prioriModelFileName) {
-		t.Fatalf("Lunar-UniTool 模型条目未对齐 PR09 文件: %+v", priori.Files[0])
+		t.Fatalf("Lunar-QuadCore 模型条目未对齐 PR11 文件: %+v", priori.Files[0])
 	}
-	if priori.Files[0].Size != 1151277312 || priori.Files[0].SHA256 != "d05271370e7e450c8b85743946b75f5b3eb7b9c2e287d6589509367133b4086c" {
-		t.Fatalf("Lunar-UniTool 模型校验信息不是 PR09 部署权重: %+v", priori.Files[0])
+	if priori.Files[0].Size != 1069028672 || priori.Files[0].SHA256 != "5187c50178948ad9788afc53c65cd6be7dd4822c581d8b3846ca8b9e64ff5887" {
+		t.Fatalf("Lunar-QuadCore 模型校验信息不是 PR11 部署权重: %+v", priori.Files[0])
 	}
-	if !strings.Contains(priori.Name, "Lunar-UniTool") || !strings.Contains(priori.Note, "PR09") || strings.Contains(priori.Note, "PR08v2") || strings.Contains(priori.Note, "搜索") || strings.Contains(priori.Note, "vocal_separate") {
-		t.Fatalf("Lunar-UniTool 模型目录描述未对齐当前能力: %+v", priori)
+	if !strings.Contains(priori.Name, "Lunar-QuadCore") || !strings.Contains(priori.Note, "PR11") || !strings.Contains(priori.Note, "人声分离") ||
+		strings.Contains(priori.Note, "PR09") || strings.Contains(priori.Note, "PR08v2") || strings.Contains(priori.Note, "Lunar-UniTool") || strings.Contains(priori.Note, "八模块") {
+		t.Fatalf("Lunar-QuadCore 模型目录描述未对齐当前能力: %+v", priori)
 	}
 	wantRepo := "/models/" + runtimeModelRepo + "/resolve/" + runtimeModelRevision + "/"
 	for _, id := range []string{"priori-routing-tool", "selenode-engine"} {

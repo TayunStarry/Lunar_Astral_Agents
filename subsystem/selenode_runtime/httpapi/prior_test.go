@@ -23,9 +23,9 @@ func TestPriorHandlerUnifiedEnvelopePassthrough(t *testing.T) {
 	var got string
 	stubPriorInvoke(t, func(_ context.Context, raw string) (string, error) {
 		got = raw
-		return `{"ok":true,"type":"abstract","requested_type":"abstract","route":{"modules":["core","adapter.abstract"],"lora":"unitool-abstract-r16","backend":"cpu"},"result":{"strategy":"lossy_window_topk","text":"摘要"}}`, nil
+		return `{"ok":true,"type":"embed","requested_type":"embed","route":{"modules":["core","embed.text"],"backend":"cpu"},"result":{"embeddings":[[0.1]],"dim":1,"count":1}}`, nil
 	})
-	body := `{"type":"abstract","input":{"texts":["南京今天多云转晴。适合户外散步。"]},"params":{"query":"南京天气"}}`
+	body := `{"type":"embed","input":{"text":"南京今天多云转晴，适合户外散步。"}}`
 	req := httptest.NewRequest(http.MethodPost, "/agent/tools/prior-routing", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	PriorHandler(rec, req)
@@ -35,7 +35,7 @@ func TestPriorHandlerUnifiedEnvelopePassthrough(t *testing.T) {
 	if got != body {
 		t.Fatalf("handler 应原样传递统一 JSON，实际 %q", got)
 	}
-	if !strings.Contains(rec.Body.String(), `"type":"abstract"`) || !strings.Contains(rec.Body.String(), `"ok":true`) {
+	if !strings.Contains(rec.Body.String(), `"type":"embed"`) || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("响应未透传统一信封: %s", rec.Body.String())
 	}
 }

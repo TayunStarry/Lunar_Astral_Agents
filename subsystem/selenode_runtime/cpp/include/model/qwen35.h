@@ -14,7 +14,8 @@
 #include "model/qwen3vl_vision.h"
 #include "model/qwen3asr_audio.h"
 #include "model/qwen35_audio_adapter.h"
-#include "model/qwen35_reverse.h"
+#include "model/qwen35_embed.h"
+#include "model/qwen35_concept_reverse.h"
 #include "model/qwen35_lora.h"
 #include "model/qwen35_engram.h"
 
@@ -95,18 +96,17 @@ public:
     channel::Status media_tokens(channel::MediaTokens* out) const override;
 
     bool supports_audio() const override { return audio_ != nullptr && audio_adapter_ != nullptr; }
-    bool supports_reverse() const override { return reverse_projector_ != nullptr && reverse_projector_->loaded(); }
-    int reverse_dim() const override { return reverse_projector_ != nullptr ? reverse_projector_->dim() : 0; }
-    int reverse_soft_tokens_per_vector() const override {
-        return reverse_projector_ != nullptr ? reverse_projector_->k() : 0;
-    }
-    channel::Status encode_reverse_prefix(const std::vector<float>& vectors, int n_vectors,
-                                          std::vector<float>* soft_tokens) const override;
-    channel::Status align_image_embedding(const std::vector<float>& raw,
-                                          std::vector<float>* out) const override;
+    int reverse_dim() const override { return concept_reverse_ != nullptr ? concept_reverse_->dim() : 0; }
     channel::Status encode_audio(const channel::AudioInput& audio,
                                  channel::MediaEmbedding* out) override;
     channel::Status audio_tokens(channel::MediaTokens* out) const override;
+
+    // PR11 显式四能力：图像嵌入与逐向量反向概念推理（引擎层只按任务直调）。
+    // image_embedding: vision 编码 → 视觉 token mean-pool → L2 → embed.image 残差对齐。
+    channel::Status image_embedding(const channel::ImageInput& image, std::vector<float>* out);
+    // concept_reverse: 单向量 L2 → 模态概念头 + 同模态 top1 语义记忆参考。
+    channel::Status concept_reverse(const std::vector<float>& vector, const std::string& modality,
+                                    Qwen35ConceptReverse::Result* out) const;
 
     channel::Status generate_tokens(const std::vector<int32_t>& prompt, int max_tokens,
                                     const channel::SamplingConfig& sampling,
@@ -260,7 +260,10 @@ private:
     std::unique_ptr<Qwen3VLVisionEncoder> vision_;
     std::unique_ptr<Qwen3ASRAudioEncoder> audio_;
     std::unique_ptr<Qwen35AudioAdapter> audio_adapter_;
-    std::unique_ptr<Qwen35ReverseProjector> reverse_projector_;
+    std::unique_ptr<Qwen35ResidualProjector> text_projector_;
+    std::unique_ptr<Qwen35ResidualProjector> image_projector_;
+    std::unique_ptr<Qwen35ConceptReverse> concept_reverse_;
+    bool pr11_bundle_ = false;
     std::map<std::string, std::unique_ptr<Qwen35LoraAdapter>> lora_adapters_;
     const Qwen35LoraAdapter* active_lora_ = nullptr;
     Qwen35Engram engram_;

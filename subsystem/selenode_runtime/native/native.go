@@ -67,6 +67,8 @@ type Library struct {
 	backendInfo      uintptr
 	chat             uintptr
 	embedding        uintptr
+	embedImage       uintptr
+	reverseConcepts  uintptr
 	transcribe       uintptr
 	tokenComplete    uintptr
 	imageGen         uintptr
@@ -191,6 +193,8 @@ func (l *Library) bind() error {
 	}{
 		{"ht_chat", &l.chat},
 		{"ht_embedding", &l.embedding},
+		{"ht_embed_image", &l.embedImage},
+		{"ht_reverse_concepts", &l.reverseConcepts},
 		{"ht_transcribe", &l.transcribe},
 		{"ht_token_completion", &l.tokenComplete},
 		{"ht_image_generate", &l.imageGen},
@@ -430,6 +434,38 @@ func (l *Library) Embedding(h Handle, reqJSON string) (string, error) {
 	}
 	rc, out := l.callOut(l.embedding,
 		uintptr(h), uintptr(unsafe.Pointer(cj)))
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// EmbedImage 计算 PR11 图像嵌入（可返回多帧向量）。
+func (l *Library) EmbedImage(h Handle, reqJSON string) (string, error) {
+	if l.embedImage == 0 {
+		return "", fmt.Errorf("当前原生库不支持 PR11 图像嵌入（缺 ht_embed_image）")
+	}
+	cj, err := windows.BytePtrFromString(reqJSON)
+	if err != nil {
+		return "", err
+	}
+	rc, out := l.callOut(l.embedImage, uintptr(h), uintptr(unsafe.Pointer(cj)))
+	if rc != OK {
+		return "", l.err(rc)
+	}
+	return l.takeString(out), nil
+}
+
+// ReverseConcepts 计算 PR11 逐向量反向概念结果（不生成文本）。
+func (l *Library) ReverseConcepts(h Handle, reqJSON string) (string, error) {
+	if l.reverseConcepts == 0 {
+		return "", fmt.Errorf("当前原生库不支持 PR11 反向概念推理（缺 ht_reverse_concepts）")
+	}
+	cj, err := windows.BytePtrFromString(reqJSON)
+	if err != nil {
+		return "", err
+	}
+	rc, out := l.callOut(l.reverseConcepts, uintptr(h), uintptr(unsafe.Pointer(cj)))
 	if rc != OK {
 		return "", l.err(rc)
 	}

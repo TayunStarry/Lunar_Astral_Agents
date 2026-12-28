@@ -503,21 +503,21 @@ models:
     size: 994404608
     sha256: 5de69a8cfc49c95a6520f50f2f15cfce9af35bc4723a10c56fc64e51dc966b3a
 - id: priori-routing-tool
-  name: Lunar-UniTool · 0.8B 专用工具模型
+  name: Lunar-QuadCore · 0.8B 专用工具模型
   vendor: TayunStarry
   slot: default_tool
-  slot_label: Lunar-UniTool 专用工具模型
-  params: 0.8B · PR09 八模块单文件
+  slot_label: Lunar-QuadCore 专用工具模型
+  params: 0.8B · PR11 四能力单文件
   quant: GGUF
   license: 随仓库声明
   recommended: true
-  note: Lunar-UniTool（PR09）单文件专用工具模型；承接图文语义嵌入、嵌入向量反向理解、多语言 ASR、人声分离与长文摘要兼容能力，保存至 local_data/models/factor-generation/。
+  note: Lunar-QuadCore（PR11）单文件专用工具模型；显式承接 asr 语音转写、embed 图文语义嵌入、reverse 逐向量反向理解与人声分离四项能力，由引擎按任务直调（无自动路由、无摘要、无 Engram），保存至 local_data/models/factor-generation/。
   files:
   - role: 主模型
-    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Priori-Routing-2-0.8b-tool.gguf
-    target: local_data/models/factor-generation/Priori-Routing-2-0.8b-tool.gguf
-    size: 1151277312
-    sha256: d05271370e7e450c8b85743946b75f5b3eb7b9c2e287d6589509367133b4086c
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Lunar-QuadCore-0.8b.gguf
+    target: local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
+    size: 1069028672
+    sha256: 5187c50178948ad9788afc53c65cd6be7dd4822c581d8b3846ca8b9e64ff5887
 
 - id: selenode-engine
   name: Selenode 推理引擎运行库

@@ -564,6 +564,46 @@ func embedNative(modelID, text string) ([]float64, error) {
 	return out.Embedding, nil
 }
 
+// embedImageNativeJSON 调用 PR11 原生图像嵌入接口（ht_embed_image），返回原始 JSON。
+func embedImageNativeJSON(modelID, imageDataURL string) (string, error) {
+	s, l, ok := pinEngine()
+	if !ok {
+		return "", fmt.Errorf("统一推理引擎未初始化")
+	}
+	defer leaveEngine()
+	if modelID == "" {
+		modelID = DefaultEmbedModel
+	}
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	req, err := json.Marshal(map[string]any{"image": imageDataURL})
+	if err != nil {
+		return "", err
+	}
+	return l.EmbedImage(h, string(req))
+}
+
+// reverseConceptsNative 调用 PR11 原生逐向量反向概念接口（ht_reverse_concepts）。
+func reverseConceptsNative(modelID, reqJSON string) (string, error) {
+	s, l, ok := pinEngine()
+	if !ok {
+		return "", fmt.Errorf("统一推理引擎未初始化")
+	}
+	defer leaveEngine()
+	if modelID == "" {
+		modelID = DefaultEmbedModel
+	}
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return l.ReverseConcepts(h, reqJSON)
+}
+
 // TokenCount 用模型分词器统计文本 token 数（用于 OpenAI usage 口径）。
 func TokenCount(modelID, text string) (int, error) {
 	s, l, ok := pinEngine()

@@ -82,7 +82,7 @@ var kindInfo = map[string]struct{ Slot, Label string }{
 	"align":    {"default_aligner", "歌词对齐"},
 	"asr":      {"default_aligner", "语音识别"},
 	"separate": {"separate", "人声分离"},
-	"tool":     {"default_tool", "Priori Routing 先验路由"},
+	"tool":     {"default_tool", "Lunar-QuadCore 专用工具模型"},
 	"runtime":  {"runtime", "推理引擎"},
 }
 
@@ -370,6 +370,7 @@ func (a *App) resolveModels() []resolvedModel {
 var modelSlotOrder = []string{
 	"runtime",
 	"default_reasoning",
+	"default_tool",
 	"default_lite",
 	"vision",
 	"default_render",
@@ -377,7 +378,6 @@ var modelSlotOrder = []string{
 	"default_perform",
 	"default_aligner",
 	"separate",
-	"default_tool",
 }
 
 func modelSlotRank(slot string) int {

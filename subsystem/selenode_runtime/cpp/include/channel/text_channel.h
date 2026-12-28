@@ -69,9 +69,6 @@ struct LoadConfig {
     std::string mtp_path;
     // Qwen3.5 新音频连接层；ASR 音频塔仍由 mmproj_path 提供。
     std::string audio_adapter_path;
-    // Lunar-UniTool PR09 adapter.reverse：独立投影器/对齐器 GGUF 路径；单文件模式下从
-    // priori.module.adapter.reverse.partition 自动装载，无需配置。
-    std::string reverse_projector_path;
     // Qwen3.5 每请求 LoRA 注册表：ID 与 GGUF 路径一一对应。
     struct LoraSpec {
         std::string id;
@@ -295,26 +292,8 @@ public:
         (void)out;
         return Status::error(StatusCode::Unsupported, "模型不支持音频输入");
     }
-    // 嵌入向量反向理解（PR09 adapter.reverse）：模型装载投影器时返回 true。
-    // 输入 n 个已对齐向量（文本嵌入或图片经对齐器后的嵌入），输出 n*K 行 soft token 嵌入，
-    // 由 ABI 层作为输入前缀注入；PR09 单文件不含 Engram。
-    virtual bool supports_reverse() const { return false; }
+    // PR11 reverse.concept 概念头维度；装载概念头后返回统一嵌入维度（1024）。
     virtual int reverse_dim() const { return 0; }
-    virtual int reverse_soft_tokens_per_vector() const { return 0; }
-    virtual Status encode_reverse_prefix(const std::vector<float>& vectors, int n_vectors,
-                                         std::vector<float>* soft_tokens) const {
-        (void)vectors;
-        (void)n_vectors;
-        (void)soft_tokens;
-        return Status::error(StatusCode::Unsupported, "模型未装载 adapter.reverse 投影器");
-    }
-    // 图片原始视觉嵌入经 adapter.reverse 跨模态对齐器映射到文本嵌入空间。
-    virtual Status align_image_embedding(const std::vector<float>& raw,
-                                         std::vector<float>* out) const {
-        (void)raw;
-        (void)out;
-        return Status::error(StatusCode::Unsupported, "模型未装载 adapter.reverse 对齐器");
-    }
 
     // 语音转写：输入 WAV 字节（PCM16 / IEEE float32），输出识别文本。
     virtual Status transcribe(const uint8_t* wav, size_t size, std::string* text) {

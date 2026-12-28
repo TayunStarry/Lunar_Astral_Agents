@@ -9,13 +9,13 @@ import (
 type Config struct {
 	// Model 工具模型在 models.yaml 中的用途键（默认 default_tool）。
 	Model string
-	// Loras 能力角色（asr / abstract）→ 已注册的 LoRA ID。
+	// Loras 能力角色（仅 asr）→ 已注册的 LoRA ID。
 	Loras map[string]string
 }
 
-// LoRARoles PR09 标准适配器角色（与 GGUF 模块 adapter.<role> 一一对应）。
-// 自动路由角色 route 已移除；adapter.abstract 同时承担反向印象与摘要生成。
-var LoRARoles = []string{"asr", "abstract"}
+// LoRARoles PR11 标准适配器角色（与 GGUF 模块 adapter.<role> 一一对应）。
+// PR11 仅保留 ASR 的 adapter.asr；abstract / route / reverse soft-token 适配器已移除。
+var LoRARoles = []string{"asr"}
 
 func (c Config) normalized() Config {
 	if strings.TrimSpace(c.Model) == "" {
@@ -32,7 +32,7 @@ func validateBackend(options Options, stage string) error {
 	backend := strings.ToLower(strings.TrimSpace(options.Backend))
 	if backend != "" && backend != "cpu" {
 		return NewProtocolError(ErrorCodeCPUOnly, stage, ErrCPUOnly, nil,
-			map[string]any{"backend": options.Backend}, "UniTool 工具模型只允许 CPU 推理，拒绝 backend=%q", options.Backend)
+			map[string]any{"backend": options.Backend}, "Lunar-QuadCore 工具模型只允许 CPU 推理，拒绝 backend=%q", options.Backend)
 	}
 	return nil
 }
@@ -61,32 +61,44 @@ func (s *Service) planCapability(req InvokeRequest, capability Capability) (Rout
 	modules := append([]ModuleID(nil), spec.Modules...)
 	preprocess := append([]string(nil), spec.Preprocess...)
 	reason := spec.Reason
-	// embed 按输入模态收敛模块组合：文本只挂 core；图片挂 vision 与预处理契约。
-	if capability == CapEmbed {
-		if embedUsesImage(req) {
-			modules = []ModuleID{ModuleCore, ModuleVision, ModuleAdapterReverse}
-			preprocess = []string{PreprocessImageMaxEdgeTag}
-			reason = "图片/多帧嵌入：core + vision 输出视觉特征，经 adapter.reverse 内的跨模态对齐器映射到文本语义空间；引擎层先按 768 边长上限预处理每一帧"
+
+	switch capability {
+	case CapEmbed:
+		hasText := embedHasText(req)
+		hasImage := embedHasImage(req)
+		modality := strings.ToLower(strings.TrimSpace(embedParamsOf(req).Modality))
+		if modality == "" || modality == "auto" {
+			switch {
+			case hasText && hasImage:
+				modules = []ModuleID{ModuleCore, ModuleVision, ModuleEmbedText, ModuleEmbedImage}
+				reason = "文本+图片混合嵌入：文本走 core+embed.text，图片/多帧走 core+vision+embed.image；向量输入自动清洗忽略；按输入顺序输出向量数组"
+			case hasImage:
+				modules = []ModuleID{ModuleCore, ModuleVision, ModuleEmbedImage}
+				reason = "图片/多帧嵌入：vision 输出视觉 token 特征 mean-pool → embed.image 残差对齐到 1024 维 L2 语义空间；向量输入自动清洗忽略"
+			default:
+				modules = []ModuleID{ModuleCore, ModuleEmbedText}
+				reason = "文本嵌入：core 主干 hidden mean-pool → embed.text 残差投影到 1024 维 L2 语义空间；向量输入自动清洗忽略"
+			}
+		} else if modality == "text" {
+			modules = []ModuleID{ModuleCore, ModuleEmbedText}
+			reason = "文本嵌入（params.modality=text）：core + embed.text"
+		} else if modality == "image" {
+			modules = []ModuleID{ModuleCore, ModuleVision, ModuleEmbedImage}
+			reason = "图片/多帧嵌入（params.modality=image）：core + vision + embed.image"
 		} else {
-			modules = []ModuleID{ModuleCore}
-			preprocess = nil
-			reason = "文本嵌入：core 主干 hidden mean pooling，输出与图片同一语义空间向量"
+			return RoutePlan{}, InvalidRequest("params.modality", "embed.modality 仅支持 auto/text/image，实得 %q", modality)
 		}
-	}
-	if capability == CapReverse {
-		hasImage := strings.TrimSpace(req.Input.ImageBase64) != "" || len(req.Input.Images) > 0
-		hasEmbeddings := len(req.Input.Embedding) > 0 || len(req.Input.Embeddings) > 0
-		imageModality := reverseUsesImage(req)
-		if hasImage || (!hasEmbeddings && imageModality) {
-			modules = []ModuleID{ModuleCore, ModuleVision, ModuleAdapterAbstract, ModuleAdapterReverse}
-			preprocess = []string{PreprocessImageMaxEdgeTag}
-			reason = "图片反向理解：vision 输出图片嵌入 → adapter.reverse 对齐并投影为 soft token 前缀 → core + adapter.abstract 生成全局印象"
-		} else {
-			modules = []ModuleID{ModuleCore, ModuleAdapterAbstract, ModuleAdapterReverse}
-			preprocess = nil
-			reason = "文本/向量反向理解：adapter.reverse 将嵌入集合投影为 soft token 前缀 → core + adapter.abstract 生成粗粒度全局印象"
+	case CapReverse:
+		modality := strings.ToLower(strings.TrimSpace(reverseParamsOf(req).Modality))
+		if modality == "" {
+			modality = "auto"
 		}
+		if modality != "auto" && modality != "text" && modality != "image" {
+			return RoutePlan{}, InvalidRequest("params.modality", "reverse.modality 仅支持 auto/text/image，实得 %q", modality)
+		}
+		reason = "逐向量反向理解（modality=" + modality + "）：对每个输入向量独立运行 reverse.concept 概念头 + 同模态 top1 语义记忆检索，再由 core 按固定提示词逐条语言化；向量之间不融合"
 	}
+
 	plan := RoutePlan{
 		Model:      s.cfg.Model,
 		Tier:       "explicit",
@@ -139,34 +151,46 @@ func (s *Service) planCapability(req InvokeRequest, capability Capability) (Rout
 	return plan, nil
 }
 
-// reverseUsesImage 从输入字段或 params.modality 判断 reverse 是否按图片模态处理。
-func reverseUsesImage(req InvokeRequest) bool {
-	if strings.TrimSpace(req.Input.ImageBase64) != "" || len(req.Input.Images) > 0 {
+func embedParamsOf(req InvokeRequest) EmbedParams {
+	var p EmbedParams
+	if len(req.Params) > 0 {
+		_ = json.Unmarshal(req.Params, &p)
+	}
+	return p
+}
+
+func reverseParamsOf(req InvokeRequest) ReverseParams {
+	var p ReverseParams
+	if len(req.Params) > 0 {
+		_ = json.Unmarshal(req.Params, &p)
+	}
+	return p
+}
+
+func inputHasText(req InvokeRequest) bool {
+	if strings.TrimSpace(req.Input.Text) != "" {
 		return true
 	}
-	if len(req.Params) > 0 {
-		var p struct {
-			Modality string `json:"modality"`
-		}
-		if json.Unmarshal(req.Params, &p) == nil && strings.EqualFold(strings.TrimSpace(p.Modality), "image") {
+	for _, t := range req.Input.Texts {
+		if strings.TrimSpace(t) != "" {
 			return true
 		}
 	}
 	return false
 }
 
-// embedUsesImage 从输入字段或 params.modality 判断 embed 是否走视觉路径。
-func embedUsesImage(req InvokeRequest) bool {
-	if strings.TrimSpace(req.Input.ImageBase64) != "" || len(req.Input.Images) > 0 {
+func inputHasImage(req InvokeRequest) bool {
+	if strings.TrimSpace(req.Input.ImageBase64) != "" {
 		return true
 	}
-	if len(req.Params) > 0 {
-		var p struct {
-			Modality string `json:"modality"`
-		}
-		if json.Unmarshal(req.Params, &p) == nil && strings.EqualFold(strings.TrimSpace(p.Modality), "image") {
+	for _, im := range req.Input.Images {
+		if strings.TrimSpace(im) != "" {
 			return true
 		}
 	}
 	return false
 }
+
+func embedHasText(req InvokeRequest) bool { return inputHasText(req) }
+
+func embedHasImage(req InvokeRequest) bool { return inputHasImage(req) }

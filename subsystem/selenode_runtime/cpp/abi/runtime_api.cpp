@@ -11,6 +11,7 @@
 #include "media/media.h"
 #include "model/model_factory.h"
 #include "model/qwen3.h"
+#include "model/qwen35.h"
 #include "model/qwen3asr_audio.h"
 
 #include "nlohmann/json.hpp"
@@ -19,6 +20,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -1805,7 +1807,6 @@ int32_t ht_load_model(const char *id, const char *params_json,
   get_string(params, "experts_path", cfg.experts_path);
   get_string(params, "mtp_path", cfg.mtp_path);
   get_string(params, "audio_adapter_path", cfg.audio_adapter_path);
-  get_string(params, "reverse_projector_path", cfg.reverse_projector_path);
   get_string(params, "audio_mmproj_path", cfg.audio_mmproj_path);
   get_string(params, "engram_path", cfg.engram_path);
   if (params.contains("lora_adapters")) {
@@ -2337,8 +2338,7 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
   get_string(req, "lora_id", generate.lora_id);
   generate.engram = get_bool(req, "engram", false);
   generate.return_token_hidden = get_bool(req, "return_token_hidden", false);
-  const bool apply_reverse_aligner = get_bool(req, "apply_reverse_aligner", false);
-  generate.cache_priority = get_int(req, "cache_priority", 0);
+    generate.cache_priority = get_int(req, "cache_priority", 0);
   // 热点名单里的智能体即使请求没带优先级，也保留跨调用快照。
   if (generate.cache_priority < 1 && !generate.cache_key.empty()) {
     std::lock_guard<std::mutex> hot_lk(g_hot_mu);
@@ -2644,86 +2644,6 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     }
   }
 
-  // Lunar-UniTool PR09 reverse：外部已对齐嵌入向量 -> adapter.reverse 投影为 soft token 前缀。
-  // 前缀以 MediaEmbedding 覆盖 prompt 起始占位 token 的输入嵌入，与训练侧
-  // [soft tokens][prompt tokens] 的拼接顺序完全一致；PR09 单文件不含 Engram。
-  bool reverse_used = false;
-  int reverse_soft_tokens = 0;
-  std::string reverse_modality = "text";
-  {
-    std::string reverse_b64;
-    if (get_string(req, "reverse_embedding_b64", reverse_b64) && !reverse_b64.empty()) {
-      if (!h->model->supports_reverse()) {
-        set_error("ht_chat: 模型未装载 adapter.reverse 投影器，无法执行 reverse 前缀注入");
-        return HT_ERR_UNSUPPORTED;
-      }
-      std::string modality;
-      if (get_string(req, "reverse_modality", modality) && !modality.empty()) {
-        reverse_modality = modality;
-      }
-      if (reverse_modality != "text") {
-        set_error("ht_chat: PR09 reverse 外部向量必须已对齐到文本语义空间，reverse_modality 仅支持 text，实际: %s",
-                  reverse_modality.c_str());
-        return HT_ERR_ARG;
-      }
-      const int n_vectors = get_int(req, "reverse_vector_count", 0);
-      if (n_vectors <= 0) {
-        set_error("ht_chat: reverse_vector_count 必须为正整数");
-        return HT_ERR_ARG;
-      }
-      std::vector<uint8_t> raw;
-      if (!base64_decode(reverse_b64, &raw)) {
-        set_error("ht_chat: reverse_embedding_b64 不是合法 base64");
-        return HT_ERR_ARG;
-      }
-      const int dim = h->model->reverse_dim();
-      const size_t expect_bytes = static_cast<size_t>(n_vectors) *
-                                  static_cast<size_t>(dim) * sizeof(float);
-      if (dim <= 0 || raw.size() != expect_bytes) {
-        set_error("ht_chat: reverse 向量字节数 %zu 与 n=%d dim=%d 不匹配",
-                  raw.size(), n_vectors, dim);
-        return HT_ERR_ARG;
-      }
-      std::vector<float> vectors(static_cast<size_t>(n_vectors) * static_cast<size_t>(dim));
-      std::memcpy(vectors.data(), raw.data(), expect_bytes);
-      std::vector<float> soft;
-      const selenode::channel::Status rst = h->model->encode_reverse_prefix(
-          vectors, n_vectors, &soft);
-      if (!rst.ok()) {
-        set_error("ht_chat: reverse 前缀投影失败: %s", rst.message.c_str());
-        return to_rc(rst.code);
-      }
-      const int k = h->model->reverse_soft_tokens_per_vector();
-      reverse_soft_tokens = n_vectors * k;
-      if (reverse_soft_tokens <= 0 ||
-          soft.size() != static_cast<size_t>(reverse_soft_tokens) *
-                            static_cast<size_t>(dim)) {
-        set_error("ht_chat: reverse 投影输出尺寸异常");
-        return HT_ERR_INTERNAL;
-      }
-      // 前缀占位 token 用 0 号 token，其 token embedding 会被 MediaEmbedding 整段覆盖。
-      generate.prompt_tokens.insert(generate.prompt_tokens.begin(), reverse_soft_tokens, 0);
-      for (auto &item : generate.media) {
-        item.token_offset += reverse_soft_tokens;
-      }
-      selenode::channel::MediaEmbedding prefix;
-      prefix.token_offset = 0;
-      prefix.n_tokens = reverse_soft_tokens;
-      prefix.linear_positions = true;
-      uint64_t h = 1469598103934665603ull;
-      const uint8_t *soft_bytes = reinterpret_cast<const uint8_t *>(soft.data());
-      for (size_t bi = 0; bi < soft.size() * sizeof(float); ++bi) {
-        h ^= soft_bytes[bi];
-        h *= 1099511628211ull;
-      }
-      prefix.content_hash = h;
-      prefix.values = std::move(soft);
-      generate.media.insert(generate.media.begin(), std::move(prefix));
-      generate.engram = false;
-      reverse_used = true;
-    }
-  }
-
   ChatStreamer streamer(cb, ctx_id, user, stops, h->model->thinking_markers(),
                         prompt_in_thinking);
   generate.cancel = &h->cancel;
@@ -2798,28 +2718,6 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
       set_error("ht_chat: token_hidden 与生成 token 数/宽度不一致");
       return HT_ERR_INTERNAL;
     }
-    if (apply_reverse_aligner) {
-      const int hidden_w = result.token_hidden_width;
-      if (hidden_w <= 0 || hidden_w != h->model->reverse_dim()) {
-        set_error("ht_chat: apply_reverse_aligner 维度与 adapter.reverse 不匹配 (%d vs %d)",
-                  hidden_w, h->model->reverse_dim());
-        return HT_ERR_ARG;
-      }
-      const size_t rows = result.token_hidden.size() / static_cast<size_t>(hidden_w);
-      std::vector<float> raw_row(static_cast<size_t>(hidden_w));
-      std::vector<float> aligned;
-      for (size_t r = 0; r < rows; ++r) {
-        std::memcpy(raw_row.data(), result.token_hidden.data() + r * static_cast<size_t>(hidden_w),
-                    static_cast<size_t>(hidden_w) * sizeof(float));
-        const selenode::channel::Status ast = h->model->align_image_embedding(raw_row, &aligned);
-        if (!ast.ok()) {
-          set_error("ht_chat: apply_reverse_aligner 失败: %s", ast.message.c_str());
-          return HT_ERR_INTERNAL;
-        }
-        std::memcpy(result.token_hidden.data() + r * static_cast<size_t>(hidden_w), aligned.data(),
-                    static_cast<size_t>(hidden_w) * sizeof(float));
-      }
-    }
     out["token_hidden_width"] = result.token_hidden_width;
     std::vector<uint8_t> bytes(result.token_hidden.size() * sizeof(float));
     std::memcpy(bytes.data(), result.token_hidden.data(), bytes.size());
@@ -2830,12 +2728,7 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
     out["lora_fingerprint"] = result.lora_fingerprint;
     out["lora_targets"] = result.lora_targets;
   }
-  if (reverse_used) {
-    out["reverse_used"] = true;
-    out["reverse_soft_tokens"] = reverse_soft_tokens;
-    out["reverse_modality"] = reverse_modality;
-  }
-  if (generate.engram) {
+    if (generate.engram) {
     out["engram_hits"] = result.engram_hits;
     out["engram_entries"] = result.engram_entries;
     out["engram_rows"] = result.engram_rows;
@@ -2894,22 +2787,28 @@ int32_t ht_embedding(ht_handle *h, const char *req_json, char **out_json) {
     return HT_ERR_ARG;
   }
 
-  std::string text;
+  std::vector<std::string> texts;
   const auto it = req.find("input");
   if (it == req.end()) {
     set_error("ht_embedding: 缺少 input");
     return HT_ERR_ARG;
   }
   if (it->is_string()) {
-    text = it->get<std::string>();
+    texts.push_back(it->get<std::string>());
   } else if (it->is_array()) {
-    if (it->size() != 1 || !(*it)[0].is_string()) {
-      set_error("ht_embedding: 本期只支持单条字符串 input");
-      return HT_ERR_UNSUPPORTED;
+    for (const auto &item : *it) {
+      if (!item.is_string()) {
+        set_error("ht_embedding: input 数组元素必须全部是字符串");
+        return HT_ERR_ARG;
+      }
+      texts.push_back(item.get<std::string>());
     }
-    text = (*it)[0].get<std::string>();
+    if (texts.empty()) {
+      set_error("ht_embedding: input 数组不能为空");
+      return HT_ERR_ARG;
+    }
   } else {
-    set_error("ht_embedding: input 必须是字符串");
+    set_error("ht_embedding: input 必须是字符串或字符串数组");
     return HT_ERR_ARG;
   }
 
@@ -2923,16 +2822,303 @@ int32_t ht_embedding(ht_handle *h, const char *req_json, char **out_json) {
     return HT_ERR_ARG;
   }
 
-  selenode::channel::EmbeddingResult result;
-  const selenode::channel::Status st = h->model->embed(text, &result);
-  if (!st.ok()) {
-    set_error("ht_embedding: %s", st.message.c_str());
-    return to_rc(st.code);
+  json embeddings = json::array();
+  int dim = 0;
+  for (const auto &text : texts) {
+    selenode::channel::EmbeddingResult result;
+    const selenode::channel::Status st = h->model->embed(text, &result);
+    if (!st.ok()) {
+      set_error("ht_embedding: %s", st.message.c_str());
+      return to_rc(st.code);
+    }
+    if (dim == 0) dim = result.dim;
+    if (result.dim != dim) {
+      set_error("ht_embedding: 多段文本输出维度不一致");
+      return HT_ERR_INTERNAL;
+    }
+    embeddings.push_back(result.values);
   }
 
   json out;
-  out["embedding"] = result.values;
-  out["dim"] = result.dim;
+  out["embeddings"] = embeddings;
+  out["count"] = static_cast<int>(texts.size());
+  out["dim"] = dim;
+  if (texts.size() == 1) {
+    out["embedding"] = embeddings[0];
+  }
+  *out_json = dup_cstr(out.dump());
+  return HT_OK;
+}
+
+namespace {
+
+// PR10 图像 raw 特征预算：align=32，像素上下限 [16384, 25600]（即约 128–160 边长），
+// 与训练时 smart_resize 完全一致；随后 vision 编码器自带的 Qwen smart_resize 不再改变它。
+void pr10_target_size(int src_w, int src_h, int *out_w, int *out_h) {
+  constexpr int kAlign = 32;
+  constexpr int64_t kMinPixels = 128LL * 128LL;
+  constexpr int64_t kMaxPixels = 160LL * 160LL;
+  const auto round_by = [&](float x) {
+    return static_cast<int>(std::nearbyint(x / static_cast<float>(kAlign))) * kAlign;
+  };
+  const auto floor_by = [&](float x) {
+    return static_cast<int>(std::floor(x / static_cast<float>(kAlign))) * kAlign;
+  };
+  const auto ceil_by = [&](float x) {
+    return static_cast<int>(std::ceil(x / static_cast<float>(kAlign))) * kAlign;
+  };
+  int w = std::max(kAlign, round_by(static_cast<float>(src_w)));
+  int h = std::max(kAlign, round_by(static_cast<float>(src_h)));
+  if (static_cast<int64_t>(h) * w > kMaxPixels) {
+    const float beta = std::sqrt(static_cast<float>(src_h) * src_w / static_cast<float>(kMaxPixels));
+    h = std::max(kAlign, floor_by(static_cast<float>(src_h) / beta));
+    w = std::max(kAlign, floor_by(static_cast<float>(src_w) / beta));
+  } else if (static_cast<int64_t>(h) * w < kMinPixels) {
+    const float beta = std::sqrt(static_cast<float>(kMinPixels) /
+                                 (static_cast<float>(src_h) * src_w));
+    h = ceil_by(static_cast<float>(src_h) * beta);
+    w = ceil_by(static_cast<float>(src_w) * beta);
+  }
+  *out_w = std::max(kAlign, w);
+  *out_h = std::max(kAlign, h);
+}
+
+std::vector<uint8_t> resize_rgb_bilinear(const selenode::media::Image &image, int dst_w,
+                                         int dst_h) {
+  const int sw = image.width;
+  const int sh = image.height;
+  std::vector<uint8_t> out(static_cast<size_t>(dst_w) * dst_h * 3);
+  if (sw <= 0 || sh <= 0 || image.pixels.empty()) return out;
+  const auto sample = [&](int x, int y, int c) -> float {
+    x = std::min(std::max(x, 0), sw - 1);
+    y = std::min(std::max(y, 0), sh - 1);
+    return static_cast<float>(image.pixels[(static_cast<size_t>(y) * sw + x) * 3 + c]);
+  };
+  for (int y = 0; y < dst_h; ++y) {
+    // 与 PIL Image.BILINEAR 一致的半像素中心映射。
+    const float fy = (static_cast<float>(y) + 0.5f) * static_cast<float>(sh) /
+                         static_cast<float>(dst_h) -
+                     0.5f;
+    const int y0 = static_cast<int>(std::floor(fy));
+    const float wy = fy - static_cast<float>(y0);
+    for (int x = 0; x < dst_w; ++x) {
+      const float fx = (static_cast<float>(x) + 0.5f) * static_cast<float>(sw) /
+                           static_cast<float>(dst_w) -
+                       0.5f;
+      const int x0 = static_cast<int>(std::floor(fx));
+      const float wx = fx - static_cast<float>(x0);
+      for (int c = 0; c < 3; ++c) {
+        const float v00 = sample(x0, y0, c);
+        const float v10 = sample(x0 + 1, y0, c);
+        const float v01 = sample(x0, y0 + 1, c);
+        const float v11 = sample(x0 + 1, y0 + 1, c);
+        const float top = v00 * (1.0f - wx) + v10 * wx;
+        const float bot = v01 * (1.0f - wx) + v11 * wx;
+        const float v = top * (1.0f - wy) + bot * wy;
+        out[(static_cast<size_t>(y) * dst_w + x) * 3 + c] =
+            static_cast<uint8_t>(std::lround(std::min(255.0f, std::max(0.0f, v))));
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+int32_t ht_embed_image(ht_handle *h, const char *req_json, char **out_json) {
+  if (out_json == nullptr) {
+    set_error("ht_embed_image: out_json 为空");
+    return HT_ERR_ARG;
+  }
+  *out_json = nullptr;
+  if (h == nullptr || !h->loaded.load(std::memory_order_acquire)) {
+    set_error("ht_embed_image: 模型未加载");
+    return HT_ERR_NOT_LOADED;
+  }
+  if (req_json == nullptr) {
+    set_error("ht_embed_image: req_json 为空");
+    return HT_ERR_ARG;
+  }
+  json req;
+  try {
+    req = json::parse(req_json);
+  } catch (const std::exception &e) {
+    set_error("ht_embed_image: 解析请求失败: %s", e.what());
+    return HT_ERR_ARG;
+  }
+  std::string source;
+  if (get_string(req, "image", source) || get_string(req, "source", source)) {
+  } else {
+    set_error("ht_embed_image: 缺少 image（data URI 或本地媒体路径）");
+    return HT_ERR_ARG;
+  }
+  auto *qwen = dynamic_cast<selenode::model::Qwen35Model *>(h->model.get());
+  if (qwen == nullptr) {
+    set_error("ht_embed_image: 当前模型不支持 PR11 图像嵌入");
+    return HT_ERR_UNSUPPORTED;
+  }
+
+  std::unique_lock<std::mutex> lk(h->mu, std::try_to_lock);
+  if (!lk.owns_lock()) {
+    set_error("ht_embed_image: 句柄正在执行其它请求");
+    return HT_ERR_BUSY;
+  }
+
+  selenode::media::MediaRequest media_request;
+  media_request.source = source;
+  media_request.detail = selenode::media::ImageDetail::Auto;
+  selenode::media::MediaFrames media;
+  const selenode::media::Status load = selenode::media::LoadFrames(media_request, &media);
+  if (!load.ok()) {
+    set_error("ht_embed_image: 媒体解码失败: %s", load.message.c_str());
+    return HT_ERR_ARG;
+  }
+  if (media.frames.empty()) {
+    set_error("ht_embed_image: 媒体中没有可用图像帧");
+    return HT_ERR_ARG;
+  }
+
+  json embeddings = json::array();
+  json frames = json::array();
+  int dim = 0;
+  for (const auto &frame : media.frames) {
+    int tw = 0;
+    int th = 0;
+    pr10_target_size(frame.width, frame.height, &tw, &th);
+    const std::vector<uint8_t> resized = resize_rgb_bilinear(frame, tw, th);
+    selenode::channel::ImageInput input{resized.data(), tw, th};
+    std::vector<float> vec;
+    const selenode::channel::Status st = qwen->image_embedding(input, &vec);
+    if (!st.ok()) {
+      set_error("ht_embed_image: 图像嵌入失败: %s", st.message.c_str());
+      return to_rc(st.code);
+    }
+    if (dim == 0) dim = static_cast<int>(vec.size());
+    embeddings.push_back(vec);
+    json f;
+    f["width"] = tw;
+    f["height"] = th;
+    f["src_width"] = frame.width;
+    f["src_height"] = frame.height;
+    frames.push_back(std::move(f));
+  }
+  json out;
+  out["embeddings"] = std::move(embeddings);
+  out["frames"] = std::move(frames);
+  out["count"] = static_cast<int>(media.frames.size());
+  out["dim"] = dim;
+  *out_json = dup_cstr(out.dump());
+  return HT_OK;
+}
+
+int32_t ht_reverse_concepts(ht_handle *h, const char *req_json, char **out_json) {
+  if (out_json == nullptr) {
+    set_error("ht_reverse_concepts: out_json 为空");
+    return HT_ERR_ARG;
+  }
+  *out_json = nullptr;
+  if (h == nullptr || !h->loaded.load(std::memory_order_acquire)) {
+    set_error("ht_reverse_concepts: 模型未加载");
+    return HT_ERR_NOT_LOADED;
+  }
+  if (req_json == nullptr) {
+    set_error("ht_reverse_concepts: req_json 为空");
+    return HT_ERR_ARG;
+  }
+  json req;
+  try {
+    req = json::parse(req_json);
+  } catch (const std::exception &e) {
+    set_error("ht_reverse_concepts: 解析请求失败: %s", e.what());
+    return HT_ERR_ARG;
+  }
+  auto *qwen = dynamic_cast<selenode::model::Qwen35Model *>(h->model.get());
+  if (qwen == nullptr) {
+    set_error("ht_reverse_concepts: 当前模型不支持 PR11 反向概念推理");
+    return HT_ERR_UNSUPPORTED;
+  }
+  const int model_dim = h->model->reverse_dim();
+  if (model_dim <= 0) {
+    set_error("ht_reverse_concepts: 模型未装载 reverse.concept 模块");
+    return HT_ERR_UNSUPPORTED;
+  }
+  const int dim = get_int(req, "dim", model_dim);
+  if (dim != model_dim) {
+    set_error("ht_reverse_concepts: dim=%d 与模型 reverse_dim=%d 不一致", dim, model_dim);
+    return HT_ERR_ARG;
+  }
+  std::string modality = "auto";
+  if (get_string(req, "modality", modality) && !modality.empty()) {
+    // 接受上层显式指定的模态；auto 时两个概念头平均。
+  } else {
+    modality = "auto";
+  }
+
+  std::vector<float> vectors;
+  int count = 0;
+  if (req.contains("vectors_b64") && req["vectors_b64"].is_string()) {
+    count = get_int(req, "count", 0);
+    if (count <= 0) {
+      set_error("ht_reverse_concepts: count 必须为正整数");
+      return HT_ERR_ARG;
+    }
+    std::vector<uint8_t> raw;
+    if (!base64_decode(req["vectors_b64"].get<std::string>(), &raw)) {
+      set_error("ht_reverse_concepts: vectors_b64 不是合法 base64");
+      return HT_ERR_ARG;
+    }
+    const size_t expect = static_cast<size_t>(count) * static_cast<size_t>(dim) * sizeof(float);
+    if (raw.size() != expect) {
+      set_error("ht_reverse_concepts: vectors_b64 字节数 %zu 与 count=%d dim=%d 不匹配",
+                raw.size(), count, dim);
+      return HT_ERR_ARG;
+    }
+    vectors.resize(static_cast<size_t>(count) * static_cast<size_t>(dim));
+    std::memcpy(vectors.data(), raw.data(), expect);
+  } else if (req.contains("vector") && req["vector"].is_array()) {
+    vectors.resize(static_cast<size_t>(dim));
+    if (static_cast<int>(req["vector"].size()) != dim) {
+      set_error("ht_reverse_concepts: vector 长度必须等于 dim=%d", dim);
+      return HT_ERR_ARG;
+    }
+    for (int i = 0; i < dim; ++i) vectors[static_cast<size_t>(i)] = req["vector"][i].get<float>();
+    count = 1;
+  } else {
+    set_error("ht_reverse_concepts: 缺少 vector 或 vectors_b64");
+    return HT_ERR_ARG;
+  }
+
+  std::unique_lock<std::mutex> lk(h->mu, std::try_to_lock);
+  if (!lk.owns_lock()) {
+    set_error("ht_reverse_concepts: 句柄正在执行其它请求");
+    return HT_ERR_BUSY;
+  }
+
+  json results = json::array();
+  for (int i = 0; i < count; ++i) {
+    std::vector<float> vec(static_cast<size_t>(dim));
+    std::memcpy(vec.data(), vectors.data() + static_cast<size_t>(i) * dim,
+                static_cast<size_t>(dim) * sizeof(float));
+    selenode::model::Qwen35ConceptReverse::Result result;
+    const selenode::channel::Status st = qwen->concept_reverse(vec, modality, &result);
+    if (!st.ok()) {
+      set_error("ht_reverse_concepts: 第 %d 个向量反向概念推理失败: %s", i, st.message.c_str());
+      return to_rc(st.code);
+    }
+    json item;
+    item["index"] = i;
+    item["modality"] = result.modality;
+    item["concepts"] = result.concepts;
+    item["memory_ref"] = result.memory_ref;
+    item["memory_similarity"] = result.memory_similarity;
+    item["top_concept_prob"] = result.top_concept_prob;
+    results.push_back(std::move(item));
+  }
+  json out;
+  out["dim"] = dim;
+  out["count"] = count;
+  out["modality"] = modality;
+  out["results"] = std::move(results);
   *out_json = dup_cstr(out.dump());
   return HT_OK;
 }

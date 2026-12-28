@@ -9,13 +9,13 @@ import (
 	"time"
 )
 
-// Service 先验路由工具的唯一服务层入口：类型解析、能力规划与统一分派。
+// Service Lunar-QuadCore PR11 显式四能力服务的唯一入口：类型解析、能力规划与统一分派。
 type Service struct {
 	backend Backend
 	cfg     Config
 }
 
-// New 创建先验路由服务；backend 必须非空。
+// New 创建服务；backend 必须非空。
 func New(backend Backend, cfg Config) (*Service, error) {
 	if backend == nil {
 		return nil, errors.New("priorirouting: backend 不能为空")
@@ -23,17 +23,19 @@ func New(backend Backend, cfg Config) (*Service, error) {
 	return &Service{backend: backend, cfg: cfg.normalized()}, nil
 }
 
-// EmbedResult 嵌入结果（文本与图片共用同一 1024 维向量空间）。
-// 单输入时 Embedding 保留首条向量；批量/多帧输入按输入顺序输出到 Embeddings。
+// EmbedResult 图文嵌入结果（文本与图片共用同一 1024 维 L2 向量空间）。
+// 按输入顺序（先文本后图片）逐项输出到 Embeddings；单输入时 Embedding 保留首条向量。
+// IgnoredVectorInputs 记录混合输入中被自动清洗过滤掉的向量条目数量。
 type EmbedResult struct {
-	Modality          string                 `json:"modality"`
-	Embedding         []float64              `json:"embedding,omitempty"`
-	Embeddings        [][]float64            `json:"embeddings,omitempty"`
-	Modalities        []string               `json:"modalities,omitempty"`
-	Dim               int                    `json:"dim"`
-	Normalized        bool                   `json:"normalized"`
-	ImagePreprocess   *ImagePreprocessInfo   `json:"image_preprocess,omitempty"`
-	ImagePreprocesses []ImagePreprocessInfo  `json:"image_preprocesses,omitempty"`
+	Modality            string             `json:"modality"`
+	Embedding           []float64          `json:"embedding,omitempty"`
+	Embeddings          [][]float64        `json:"embeddings,omitempty"`
+	Modalities          []string           `json:"modalities,omitempty"`
+	Count               int                `json:"count"`
+	Dim                 int                `json:"dim"`
+	Normalized          bool               `json:"normalized"`
+	IgnoredVectorInputs int                `json:"ignored_vector_inputs"`
+	Frames              []VisionEmbedFrame `json:"frames,omitempty"`
 }
 
 // TranscribeResult 语音转写结果。
@@ -42,15 +44,23 @@ type TranscribeResult struct {
 	VocalsPath string `json:"vocals_path,omitempty"`
 }
 
-// ReverseResult 嵌入向量反向理解结果：对输入向量对应内容的粗粒度全局印象。
+// ReverseVectorResult 单个向量的反向语义理解结果（独立概念头 + 独立记忆检索 + 独立语言化）。
+type ReverseVectorResult struct {
+	Index            int      `json:"index"`
+	Modality         string   `json:"modality"`
+	Impression       string   `json:"impression"`
+	Concepts         []string `json:"concepts"`
+	MemoryRef        string   `json:"memory_ref"`
+	MemorySimilarity float64  `json:"memory_similarity"`
+	TopConceptProb   float64  `json:"top_concept_prob,omitempty"`
+}
+
+// ReverseResult 逐向量反向理解结果：每个输入向量独立输出一条自然语言“印象”，不做多向量融合。
 type ReverseResult struct {
-	Impression        string               `json:"impression"`
-	Modality          string               `json:"modality"`
-	VectorCount       int                  `json:"vector_count"`
-	TotalWindows      int                  `json:"total_windows,omitempty"`
-	SoftTokens        int                  `json:"soft_tokens"`
-	AlignerApplied    bool                 `json:"aligner_applied"`
-	ImagePreprocess   *ImagePreprocessInfo `json:"image_preprocess,omitempty"`
+	Modality    string                `json:"modality"`
+	VectorCount int                   `json:"vector_count"`
+	Dim         int                   `json:"dim"`
+	Results     []ReverseVectorResult `json:"results"`
 }
 
 // Invoke 执行一次统一入口调用（原始 JSON 请求）。无论成功或失败，返回的 Response
@@ -71,7 +81,7 @@ func (s *Service) Invoke(ctx context.Context, raw []byte) (Response, error) {
 		return resp, err
 	}
 	if s == nil || s.backend == nil {
-		return fail(NewProtocolError(ErrorCodeInternal, "service", nil, errors.New("priorirouting: 服务未初始化"), nil, "先验路由服务未初始化"))
+		return fail(NewProtocolError(ErrorCodeInternal, "service", nil, errors.New("priorirouting: 服务未初始化"), nil, "工具模型服务未初始化"))
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -109,8 +119,6 @@ func (s *Service) Invoke(ctx context.Context, raw []byte) (Response, error) {
 		result, err = s.handleEmbed(ctx, req, plan)
 	case CapASR:
 		result, err = s.handleASR(ctx, req, plan)
-	case CapAbstract:
-		result, err = s.handleAbstract(ctx, req, plan)
 	case CapSpleeter:
 		result, err = s.handleSpleeter(ctx, req, plan)
 	case CapReverse:
@@ -161,42 +169,54 @@ func decodeParams(raw json.RawMessage, dst any) error {
 	return nil
 }
 
-func boolOr(v *bool, def bool) bool {
-	if v == nil {
-		return def
+// countIgnoredVectors 统计 embed 混合输入里会被自动清洗忽略的向量条目数。
+func countIgnoredVectors(in Input) int {
+	n := 0
+	if len(in.Embedding) > 0 {
+		n++
 	}
-	return *v
+	n += len(in.Embeddings)
+	if len(in.Vector) > 0 {
+		n++
+	}
+	n += len(in.Vectors)
+	for _, group := range in.VectorSets {
+		n += len(group)
+	}
+	return n
 }
 
-// prepareImage 走引擎层 Backend.PrepareImage 做图片尺寸预处理（>768 自动缩放）。
-func (s *Service) prepareImage(ctx context.Context, plan RoutePlan, imageBase64, imageMime string) (PreparedImage, error) {
-	prepared, err := s.backend.PrepareImage(ctx, plan.Model, ImagePrepareRequest{
-		ImageBase64: imageBase64,
-		ImageMime:   imageMime,
-		MaxEdge:     PreprocessImageMaxEdge,
-	})
-	if err != nil {
-		return PreparedImage{}, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess, err,
-			nil, "图片预处理失败: %v", err)
-	}
-	if strings.TrimSpace(prepared.ImageBase64) == "" {
-		return PreparedImage{}, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess,
-			errors.New("图片预处理返回空数据"), nil, "图片预处理返回空数据")
-	}
-	if strings.TrimSpace(prepared.ImageMime) == "" {
-		prepared.ImageMime = strings.TrimSpace(imageMime)
-		if prepared.ImageMime == "" {
-			prepared.ImageMime = "image/png"
+// collectEmbedInputs 收集文本与图片输入（保持字段语义；text/texts 与 image_base64/images 可同时存在）。
+func collectEmbedInputs(req InvokeRequest, modality string) (texts, images []string) {
+	if modality == "" || modality == "auto" || modality == "text" {
+		if len(req.Input.Texts) > 0 {
+			for _, t := range req.Input.Texts {
+				if strings.TrimSpace(t) != "" {
+					texts = append(texts, strings.TrimSpace(t))
+				}
+			}
+		}
+		if t := strings.TrimSpace(req.Input.Text); t != "" {
+			texts = append(texts, t)
 		}
 	}
-	if prepared.Info.MaxEdge == 0 {
-		prepared.Info.MaxEdge = PreprocessImageMaxEdge
+	if modality == "" || modality == "auto" || modality == "image" {
+		if len(req.Input.Images) > 0 {
+			for _, im := range req.Input.Images {
+				if strings.TrimSpace(im) != "" {
+					images = append(images, strings.TrimSpace(im))
+				}
+			}
+		}
+		if im := strings.TrimSpace(req.Input.ImageBase64); im != "" {
+			images = append(images, im)
+		}
 	}
-	return prepared, nil
+	return texts, images
 }
 
-// handleEmbed 统一 embed 能力：支持单条/多条文本、单张/多帧图片。
-// input.embedding(s) 字段在 embed 能力中被自动忽略（只处理文本/图片输入）。
+// handleEmbed PR11 能力 1 + 能力 3：
+// 单段/多段文本、单张/多帧图片逐项输出嵌入向量数组；混合输入中的向量字段自动清洗忽略。
 func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
 	var params EmbedParams
 	if err := decodeParams(req.Params, &params); err != nil {
@@ -209,114 +229,88 @@ func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan Route
 	if modality != "auto" && modality != "text" && modality != "image" {
 		return nil, InvalidRequest("embed.params", "params.modality 只能是 auto/text/image，实际: %q", params.Modality)
 	}
-	texts := make([]string, 0, 1)
-	if len(req.Input.Texts) > 0 {
-		for _, t := range req.Input.Texts {
-			if strings.TrimSpace(t) != "" {
-				texts = append(texts, strings.TrimSpace(t))
-			}
-		}
-	} else if strings.TrimSpace(req.Input.Text) != "" {
-		texts = append(texts, strings.TrimSpace(req.Input.Text))
+	ignored := countIgnoredVectors(req.Input)
+	texts, images := collectEmbedInputs(req, modality)
+	if len(texts) == 0 && len(images) == 0 {
+		return nil, InvalidRequest("embed", "清洗后没有可处理的文本（text/texts）或图片（image_base64/images）输入（向量字段会被忽略）")
 	}
-	images := make([]string, 0, 1)
-	if len(req.Input.Images) > 0 {
-		for _, im := range req.Input.Images {
-			if strings.TrimSpace(im) != "" {
-				images = append(images, strings.TrimSpace(im))
-			}
-		}
-	} else if strings.TrimSpace(req.Input.ImageBase64) != "" {
-		images = append(images, strings.TrimSpace(req.Input.ImageBase64))
+	if modality == "text" && len(texts) == 0 {
+		return nil, InvalidRequest("embed.text", "embed 文本模态缺少 input.text 或 input.texts")
 	}
-	hasText, hasImage := len(texts) > 0, len(images) > 0
-	if hasText && hasImage {
-		return nil, NewProtocolError(ErrorCodeModalityAmbiguous, "embed", ErrModalityAmbiguous, nil,
-			map[string]any{"hint": "一次 embed 调用只接受文本输入或图片输入其中一种；向量字段会被忽略"},
-			"embed 输入同时包含文本与图片，无法确定模态")
+	if modality == "image" && len(images) == 0 {
+		return nil, InvalidRequest("embed.image", "embed 图片模态缺少 input.image_base64 或 input.images")
 	}
-	if modality == "auto" {
-		switch {
-		case hasImage:
-			modality = "image"
-		case hasText:
-			modality = "text"
-		default:
-			return nil, InvalidRequest("embed", "embed 缺少文本（text/texts）或图片（image_base64/images）输入")
-		}
-	}
-	normalize := boolOr(params.Normalize, true)
-	out := EmbedResult{Normalized: normalize}
-	if modality == "text" {
-		if !hasText {
-			return nil, InvalidRequest("embed.text", "embed 文本模态缺少 input.text 或 input.texts")
-		}
+	out := EmbedResult{Normalized: true, IgnoredVectorInputs: ignored}
+
+	if len(texts) > 0 {
 		for _, text := range texts {
-			vec, err := s.backend.EmbedText(ctx, plan.Model, text, normalize)
+			vec, err := s.backend.EmbedText(ctx, plan.Model, text, true)
 			if err != nil {
 				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, err, nil, "文本嵌入失败: %v", err)
 			}
 			if len(vec) == 0 {
 				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, errors.New("返回空向量"), nil, "文本嵌入返回空向量")
 			}
+			if out.Dim != 0 && len(vec) != out.Dim {
+				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed,
+					errors.New("向量维度不一致"), nil, "文本嵌入维度 %d 与前面向量维度 %d 不一致", len(vec), out.Dim)
+			}
+			out.Dim = len(vec)
 			out.Embeddings = append(out.Embeddings, vec)
 			out.Modalities = append(out.Modalities, "text")
 		}
-		out.Modality = "text"
-		out.Dim = len(out.Embeddings[0])
-		out.Embedding = out.Embeddings[0]
-		return out, nil
 	}
-	if !hasImage {
-		return nil, InvalidRequest("embed.image", "embed 图片模态缺少 input.image_base64 或 input.images")
-	}
-	prompt := strings.TrimSpace(params.Prompt)
-	if prompt == "" {
-		prompt = "描述这张图片"
-	}
-	for idx, imageB64 := range images {
-		prepared, err := s.prepareImage(ctx, plan, imageB64, req.Input.ImageMime)
+
+	for idx, imageInput := range images {
+		frames, err := PrepareImageFrames(imageInput, req.Input.ImageMime)
 		if err != nil {
-			if len(images) > 1 {
-				return nil, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.preprocess", ErrImagePreprocess, err,
-					map[string]any{"index": idx}, "第 %d 帧图片预处理失败: %v", idx, err)
+			return nil, NewProtocolError(ErrorCodeImagePreprocess, "embed.image.frames", ErrImagePreprocess, err,
+				map[string]any{"image_index": idx}, "第 %d 张图片解码失败: %v", idx, err)
+		}
+		for fi, dataURL := range frames {
+			res, err := s.backend.EmbedImage(ctx, plan.Model, VisionEmbedRequest{ImageDataURL: dataURL})
+			if err != nil {
+				detail := map[string]any{"image_index": idx, "frame_index": fi, "vector_count": len(out.Embeddings)}
+				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, err, detail,
+					"第 %d 张图片第 %d 帧嵌入失败: %v", idx, fi, err)
 			}
-			return nil, err
-		}
-		vec, err := s.backend.EmbedVision(ctx, plan.Model, VisionEmbedRequest{
-			ImageBase64: prepared.ImageBase64,
-			ImageMime:   prepared.ImageMime,
-			Prompt:      prompt,
-			Normalize:   normalize,
-			Preprocess:  &prepared.Info,
-		})
-		if err != nil {
-			detail := map[string]any{"index": idx, "vector_count": idx}
-			if len(images) > 1 {
-				detail["partial_dim"] = out.Dim
+			if len(res.Embeddings) == 0 {
+				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, errors.New("返回空向量"), nil, "图片嵌入返回空向量")
 			}
-			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, err, detail,
-				"第 %d 帧图片嵌入失败: %v", idx, err)
+			for k, vec := range res.Embeddings {
+				if out.Dim != 0 && len(vec) != out.Dim {
+					return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed,
+						errors.New("向量维度不一致"), nil, "图片嵌入维度 %d 与前面向量维度 %d 不一致", len(vec), out.Dim)
+				}
+				out.Dim = len(vec)
+				out.Embeddings = append(out.Embeddings, vec)
+				out.Modalities = append(out.Modalities, "image")
+				if k < len(res.Frames) {
+					out.Frames = append(out.Frames, res.Frames[k])
+				} else {
+					out.Frames = append(out.Frames, VisionEmbedFrame{})
+				}
+			}
 		}
-		if len(vec) == 0 {
-			return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.image", ErrEmbedFailed, errors.New("返回空向量"), nil, "图片嵌入返回空向量")
-		}
-		info := prepared.Info
-		out.ImagePreprocesses = append(out.ImagePreprocesses, info)
-		if out.ImagePreprocess == nil {
-			infoCopy := info
-			out.ImagePreprocess = &infoCopy
-		}
-		out.Embeddings = append(out.Embeddings, vec)
-		out.Modalities = append(out.Modalities, "image")
 	}
-	out.Modality = "image"
-	out.Dim = len(out.Embeddings[0])
+
+	out.Count = len(out.Embeddings)
+	if out.Count == 0 {
+		return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed", ErrEmbedFailed, errors.New("没有输出向量"), nil, "embed 未产生任何嵌入向量")
+	}
 	out.Embedding = out.Embeddings[0]
+	switch {
+	case len(texts) > 0 && len(images) > 0:
+		out.Modality = "mixed"
+	case len(images) > 0:
+		out.Modality = "image"
+	default:
+		out.Modality = "text"
+	}
 	return out, nil
 }
 
-// handleASR 统一 asr 能力：可选前置 spleeter 提取人声，但转写请求本身不携带 n-gram。
+// handleASR 统一 asr 能力：可选前置 spleeter 提取人声，再走 adapter.asr。
 func (s *Service) handleASR(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
 	var params TranscribeParams
 	if err := decodeParams(req.Params, &params); err != nil {
@@ -390,11 +384,159 @@ func (s *Service) handleSpleeter(ctx context.Context, req InvokeRequest, plan Ro
 	return res, nil
 }
 
-func buildTextMessages(system, user string) []Message {
-	messages := make([]Message, 0, 2)
-	if strings.TrimSpace(system) != "" {
-		messages = append(messages, Message{Role: "system", Content: system})
+// collectReverseVectors 按输入字段顺序收集所有待反向理解的向量（单向量、批量向量与向量集合展平）。
+func collectReverseVectors(in Input) ([][]float64, error) {
+	out := make([][]float64, 0, 4)
+	appendOne := func(v []float64) error {
+		if len(v) == 0 {
+			return nil
+		}
+		out = append(out, v)
+		return nil
 	}
-	messages = append(messages, Message{Role: "user", Content: user})
-	return messages
+	if err := appendOne(in.Embedding); err != nil {
+		return nil, err
+	}
+	for _, v := range in.Embeddings {
+		if err := appendOne(v); err != nil {
+			return nil, err
+		}
+	}
+	if err := appendOne(in.Vector); err != nil {
+		return nil, err
+	}
+	for _, v := range in.Vectors {
+		if err := appendOne(v); err != nil {
+			return nil, err
+		}
+	}
+	for _, group := range in.VectorSets {
+		for _, v := range group {
+			if err := appendOne(v); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func reverseMemoryRef(raw string) string {
+	ref := strings.TrimSpace(raw)
+	ref = strings.ReplaceAll(ref, "\n", " ")
+	runes := []rune(ref)
+	if len(runes) > 90 {
+		runes = runes[:90]
+	}
+	return string(runes)
+}
+
+// buildReverseUserPrompt 与 PR10 build_reverse_prompt 的 user 文本逐字一致；
+// 聊天模板（add_generation_prompt / enable_thinking=false）由 core 的 ht_chat 统一应用。
+func buildReverseUserPrompt(concepts []string, memoryRef, modality string) string {
+	kw := strings.Join(concepts, "、")
+	ref := reverseMemoryRef(memoryRef)
+	switch modality {
+	case "image":
+		return "语义关键词：" + kw + "。\n相近语义参考：" + ref + "\n" +
+			"请写一句自然通顺的中文画面印象（不超过60字）：概括关键词与参考共同指向的主体、场景和氛围；" +
+			"若参考出现具体人物数量或引号文字而关键词未支持，不要照抄数量或文字；不要编造新细节。"
+	case "text":
+		return "语义关键词：" + kw + "。\n相近语义参考：" + ref + "\n" +
+			"请写一句自然通顺的中文文本印象（不超过60字）：概括关键词与参考共同指向的人物、场景或话题；" +
+			"“琉璃”“月华”等可能是人名，不要按字面物品理解；不要编造新细节。"
+	default:
+		return "语义关键词：" + kw + "。\n相近语义参考：" + ref + "\n" +
+			"请写一句自然通顺的中文语义印象（不超过60字）：概括关键词与参考共同指向的主体、场景或话题，" +
+			"不要照抄参考中未被关键词支持的具体数量或引文，不要编造新细节。"
+	}
+}
+
+// handleReverse PR11 能力 2：每个输入向量独立执行概念头 + 同模态记忆检索 + core 语言化，
+// 输出与输入向量一一对应的自然语言“印象”列表，不做多向量均值融合。
+func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan RoutePlan) (any, error) {
+	var params ReverseParams
+	if err := decodeParams(req.Params, &params); err != nil {
+		return nil, err
+	}
+	modality := strings.ToLower(strings.TrimSpace(params.Modality))
+	if modality == "" {
+		modality = "auto"
+	}
+	if modality != "auto" && modality != "text" && modality != "image" {
+		return nil, InvalidRequest("reverse.params", "params.modality 只能是 auto/text/image，实际: %q", params.Modality)
+	}
+	vectors, err := collectReverseVectors(req.Input)
+	if err != nil {
+		return nil, err
+	}
+	if len(vectors) == 0 {
+		return nil, InvalidRequest("reverse", "reverse 需要至少一个嵌入向量（embedding/embeddings/vector/vectors/vector_sets）")
+	}
+	dim := len(vectors[0])
+	if dim <= 0 {
+		return nil, InvalidRequest("reverse", "嵌入向量不能为空")
+	}
+	for i, v := range vectors {
+		if len(v) != dim {
+			return nil, InvalidRequest("reverse", "第 %d 个向量维度 %d 与首个向量维度 %d 不一致", i, len(v), dim)
+		}
+	}
+	concepts, err := s.backend.ReverseConcepts(ctx, plan.Model, ReverseConceptRequest{Vectors: vectors, Modality: modality})
+	if err != nil {
+		return nil, NewProtocolError(ErrorCodeReverseFailed, "reverse.concepts", ErrReverseFailed, err, nil, "反向概念推理失败: %v", err)
+	}
+	if len(concepts.Results) != len(vectors) {
+		return nil, NewProtocolError(ErrorCodeReverseFailed, "reverse.concepts", ErrReverseFailed,
+			errors.New("反向概念结果数量与输入向量数量不一致"), nil,
+			"反向概念返回 %d 条，与输入向量数 %d 不一致", len(concepts.Results), len(vectors))
+	}
+	maxTokens := params.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = 64
+	}
+	if maxTokens > 256 {
+		maxTokens = 256
+	}
+	temperature := 0.0
+	if params.Temperature != nil {
+		temperature = *params.Temperature
+	}
+	results := make([]ReverseVectorResult, 0, len(vectors))
+	for i := range vectors {
+		item := concepts.Results[i]
+		itemModality := strings.ToLower(strings.TrimSpace(item.Modality))
+		if itemModality == "" {
+			itemModality = modality
+		}
+		user := buildReverseUserPrompt(item.Concepts, item.MemoryRef, itemModality)
+		chat, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
+			Messages:    []Message{{Role: "user", Content: user}},
+			MaxTokens:   maxTokens,
+			Temperature: temperature,
+			Thinking:    false,
+		})
+		if err != nil {
+			return nil, NewProtocolError(ErrorCodeReverseFailed, "reverse.language", ErrReverseFailed, err,
+				map[string]any{"index": i}, "第 %d 个向量反向印象语言化失败: %v", i, err)
+		}
+		impression := strings.TrimSpace(chat.Text)
+		if impression == "" {
+			impression = "（未形成明确语义印象）"
+		}
+		results = append(results, ReverseVectorResult{
+			Index:            i,
+			Modality:         itemModality,
+			Impression:       impression,
+			Concepts:         item.Concepts,
+			MemoryRef:        item.MemoryRef,
+			MemorySimilarity: item.MemorySimilarity,
+			TopConceptProb:   item.TopConceptProb,
+		})
+	}
+	return ReverseResult{
+		Modality:    modality,
+		VectorCount: len(vectors),
+		Dim:         dim,
+		Results:     results,
+	}, nil
 }

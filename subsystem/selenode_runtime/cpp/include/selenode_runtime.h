@@ -90,6 +90,14 @@ HT_API int32_t ht_kv_policy_set(const char * json);
 HT_API int32_t ht_chat(ht_handle * h, const char * req_json, ht_stream_cb cb,
                        uint32_t ctx_id, void * user, char ** out_json);
 HT_API int32_t ht_embedding(ht_handle * h, const char * req_json, char ** out_json);
+/* Lunar-QuadCore PR11 图像嵌入：req={"image":"data:image/...;base64,..."}；
+   返回 {"embeddings":[[...]],"count":N,"dim":1024,"frames":[{"width":w,"height":h},...]}。 */
+HT_API int32_t ht_embed_image(ht_handle * h, const char * req_json, char ** out_json);
+/* Lunar-QuadCore PR11 逐向量反向概念推理：
+   req={"vectors_b64":"<little-endian float32>","count":N,"dim":1024,"modality":"auto|text|image"}
+   或 {"vector":[...],"modality":"..."}；
+   返回每个向量独立的概念列表与同模态 top1 语义记忆参考。 */
+HT_API int32_t ht_reverse_concepts(ht_handle * h, const char * req_json, char ** out_json);
 HT_API int32_t ht_transcribe(ht_handle * h, const char * req_json, char ** out_json);
 HT_API int32_t ht_tokenize(ht_handle * h, const char * text, char ** out_json);
 

@@ -146,7 +146,7 @@ models:
 # 标准 Selenode GGUF 风格的模型
 - id: priori-routing-tool
   kind: tool
-  model: ./local_data/models/factor-generation/Priori-Routing-2-0.8b-tool.gguf
+  model: ./local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
 # 标准 Unsloth GGUF 风格的 Gemma 4 12B 模型
 - id: gemma-4-12b
   kind: vlm

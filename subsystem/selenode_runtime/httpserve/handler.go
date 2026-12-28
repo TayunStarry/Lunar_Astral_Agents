@@ -1,8 +1,7 @@
 // Package httpserve 把推理端点装配成一个 http.Handler。
 //
-// 监听由宿主承担：主程序在默认模式下与人格层共用同一个端口，在纯 AI 服务模式
-// （-ai-server）下只注册这一份处理器。两条路径共用同一个 Handler，对外暴露的
-// 推理面因此完全一致。
+// 监听由宿主承担：主程序在同一端口同时承载人格层与推理端点，宿主通过
+// system.developer（开发者模式）运行期热开关决定是否暂停人格调度，推理面始终一致。
 package httpserve
 
 import (

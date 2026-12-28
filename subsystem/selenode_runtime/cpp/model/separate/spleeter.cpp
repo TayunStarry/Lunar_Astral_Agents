@@ -278,7 +278,7 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         *err = "解析 GGUF 失败: " + gguf_path;
         return false;
     }
-    // Lunar-UniTool PR09 单文件：解析 priori.module.tool.spleeter.partition 指向的模块分区，
+    // Lunar-QuadCore PR11 单文件：解析 priori.module.tool.spleeter.partition 指向的模块分区，
     // 模块内元数据键与张量名都带 `<module>.` 前缀，偏移仍相对根文件数据区。
     std::string key_prefix;
     const int64_t arch_key = gguf_find_key(m.gguf, "general.architecture");
@@ -287,8 +287,8 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
         const std::string arch = arch_raw != nullptr ? arch_raw : "";
         if (arch == "priori_routing") {
             const int64_t fv = gguf_find_key(m.gguf, "priori.format_version");
-            if (fv < 0 || gguf_get_val_u32(m.gguf, fv) != 2) {
-                *err = "不支持的 Lunar-UniTool 格式版本（仅支持 PR09 / format_version=2）: " + gguf_path;
+            if (fv < 0 || gguf_get_val_u32(m.gguf, fv) != 3) {
+                *err = "不支持的 Lunar-QuadCore 格式版本（仅支持 PR11 / format_version=3）: " + gguf_path;
                 return false;
             }
             const int64_t av = gguf_find_key(m.gguf, "priori.architecture_variant");
@@ -296,13 +296,13 @@ bool SpleeterNet::load(const std::string & gguf_path, int threads, std::string *
                                           ? gguf_get_val_str(m.gguf, av)
                                           : nullptr;
             const std::string variant = variant_raw != nullptr ? variant_raw : "";
-            if (variant != "PR09") {
-                *err = "仅支持 Lunar-UniTool PR09 单文件（拒绝旧版架构变体: " + variant + "）: " + gguf_path;
+            if (variant != "PR11") {
+                *err = "仅支持 Lunar-QuadCore PR11 单文件（拒绝旧版架构变体: " + variant + "）: " + gguf_path;
                 return false;
             }
             const int64_t rk = gguf_find_key(m.gguf, "priori.module.tool.spleeter.partition");
             if (rk < 0 || gguf_get_kv_type(m.gguf, rk) != GGUF_TYPE_STRING) {
-                *err = "Lunar-UniTool PR09 单文件缺少 tool.spleeter 模块分区: " + gguf_path;
+                *err = "Lunar-QuadCore PR11 单文件缺少 tool.spleeter 模块分区: " + gguf_path;
                 return false;
             }
             const char* part_raw = gguf_get_val_str(m.gguf, rk);
