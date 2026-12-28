@@ -330,7 +330,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 
 	drafts := map[string]any{
 		"default_reasoning.idle_unload_seconds": float64(2048),
-		"system.developer":                      true,
+		"system.allow_lan":                      true,
 		"integrations.napcat.token":             "new-napcat-secret",
 	}
 	prev, err = d.PreviewConfig(ctx, drafts)
@@ -344,8 +344,11 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	for _, ch := range prev.Changes {
 		changes[ch.Path] = ch
 	}
-	if changes["default_reasoning.idle_unload_seconds"].NewValue != int64(2048) || changes["system.developer"].NewValue != true {
+	if changes["default_reasoning.idle_unload_seconds"].NewValue != int64(2048) || changes["system.allow_lan"].NewValue != true {
 		t.Fatalf("normalized values wrong: %+v", changes)
+	}
+	if cfgValue("system.developer").Effect != "hot" {
+		t.Fatalf("system.developer 应为热项（无需重启）: %+v", cfgValue("system.developer"))
 	}
 	if strings.Contains(changes["integrations.napcat.token"].OldText, "secret") || strings.Contains(changes["integrations.napcat.token"].NewText, "secret") {
 		t.Fatalf("secret change text must not leak values: %+v", changes["integrations.napcat.token"])
@@ -359,7 +362,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	if e.Value != int64(2048) || e.Source != "本地修改" || !e.Modified {
 		t.Fatalf("applied config entry wrong: %+v", e)
 	}
-	if cfgValue("system.developer").Value != true || cfgValue("integrations.napcat.token").Value != "new-napcat-secret" {
+	if cfgValue("system.allow_lan").Value != true || cfgValue("integrations.napcat.token").Value != "new-napcat-secret" {
 		t.Fatalf("all drafts should be applied")
 	}
 	audit, _ := d.QueryLogs(ctx, contract.LogQuery{Code: "CONFIG_APPLIED", Limit: -1})
@@ -367,7 +370,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 		t.Fatalf("apply must append audit log: before=%d after=%d audit=%d", beforeLogs, len(d.store.QueryAll(contract.LogQuery{})), audit.Total)
 	}
 	// Re-applying identical drafts is a no-op.
-	repeat, _ := d.ApplyConfig(ctx, map[string]any{"system.developer": true})
+	repeat, _ := d.ApplyConfig(ctx, map[string]any{"system.allow_lan": true})
 	if repeat.Applied || !strings.Contains(repeat.Message, "没有待应用") {
 		t.Fatalf("repeat apply should be no-op: %+v", repeat)
 	}

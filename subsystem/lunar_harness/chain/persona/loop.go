@@ -12,7 +12,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 )
 
 const failureReply = "刚才有点走神，你再说一遍好吗？"
@@ -115,8 +115,8 @@ func runLoop() {
 		case <-stopCh:
 			return
 		case <-ticker.C:
-			// 纯服务器模式：暂停人格思维 Tick 调度，仅保留非人格核心能力。
-			if runmode.PureServerMode() {
+			// 开发者模式：暂停人格思维 Tick 调度，仅保留非人格核心能力。
+			if devmode.Enabled() {
 				continue
 			}
 			scheduler := tickSchedulerInstance
@@ -142,7 +142,7 @@ func pullContext() []PostMessage {
 
 // runDialogueTurn 人格回合一次完整回合
 func runDialogueTurn(incoming []PostMessage) {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		clearTurnContext()
 		endIdleSession()
 		return
@@ -368,9 +368,6 @@ func personaFiller(persona string) string {
 // 前端不必等下一轮 Tick 才能看到自己的发言，也能按 ID 去重。
 // 回合开始时仍按同一 ID 记录，写入侧会去重，同一条消息不会落两份。
 func EnqueueMessage(messages ...PostMessage) {
-	if runmode.PureServerMode() {
-		return
-	}
 	accepted := make([]PostMessage, 0, len(messages))
 	unreadMu.Lock()
 	for _, message := range messages {
@@ -468,9 +465,6 @@ func clearTurnContext() {
 // EnqueueAudioObject 将音频多模态对象包装为 audio 信封并追加到队列。
 // 接入阶段统一完成落盘、校验与转写，这里只做协议搬运。
 func EnqueueAudioObject(object mediaobject.Object, source string) {
-	if runmode.PureServerMode() {
-		return
-	}
 	refURL := strings.TrimSpace(object.URL)
 	if refURL == "" && strings.TrimSpace(object.Data) != "" {
 		format := strings.TrimSpace(object.Format)
@@ -515,9 +509,9 @@ func UnreadCount() int {
 	return len(unreadContext)
 }
 
-// ResetForPureServerMode 进入纯服务器模式时丢弃待处理人格消息并结束空闲会话，
-// 避免关闭纯服务器模式后旧消息与旧会话被重新触发。
-func ResetForPureServerMode() {
+// ResetForDeveloperMode 开启开发者模式（纯 AI 服务器运行）时丢弃待处理人格消息并结束空闲会话，
+// 避免关闭开发者模式后旧消息与旧会话被重新触发。
+func ResetForDeveloperMode() {
 	unreadMu.Lock()
 	unreadContext = nil
 	turnContext = nil

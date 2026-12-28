@@ -15,7 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
@@ -59,7 +59,7 @@ var (
 
 // EnqueueIdleTurn 唤醒指定人格，开始一次空闲会话。
 func EnqueueIdleTurn(persona string) {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return
 	}
 	persona = normalizePersona(persona)
@@ -82,7 +82,7 @@ func EnqueueIdleTurn(persona string) {
 // EnqueueLifeEventTurn 触发一次生活事件步骤：随机选定的人格开场，
 // 本步骤先推送场景气泡，再进行 rounds 轮对话（固定 6 轮），由两个人格按先手/后手轮流接话。
 func EnqueueLifeEventTurn(persona, bubble, beat string, rounds int) {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return
 	}
 	persona = normalizePersona(persona)
@@ -120,7 +120,7 @@ func EnqueueLifeEventTurn(persona, bubble, beat string, rounds int) {
 //
 // 该消息只在对应人格的日记回合里作为临时运行时消息使用，不进入上下文历史。
 func EnqueueLifeDiaryTurn(persona, outline string) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	persona = normalizePersona(persona)
@@ -168,7 +168,7 @@ func isInternalSource(source string) bool {
 
 // forwardToPeer 把本回合交给另一个人格；没有剩余接话额度时返回 false。
 func forwardToPeer(speaker, text string) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	if strings.TrimSpace(text) == "" {
@@ -213,7 +213,7 @@ func endIdleSession() {
 
 // enqueueInternal 只写入未读队列，不广播前端、不写近期记忆。
 func enqueueInternal(message PostMessage) {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return
 	}
 	if message.Role == RoleUser && message.ID == "" {

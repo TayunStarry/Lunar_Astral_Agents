@@ -10,6 +10,7 @@ import (
 
 	"LunarSubsystem/AstralDeck/embedded"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/logbuf"
 )
 
@@ -393,14 +394,51 @@ func TestHostPathHelpers(t *testing.T) {
 }
 
 func TestConfigPathNeedsRestart(t *testing.T) {
-	for _, p := range []string{"system.developer", "system.auto_https_proxy", "system.allow_lan", "server.basic_port", "deck.proxy_port"} {
+	for _, p := range []string{"system.auto_https_proxy", "system.allow_lan", "server.basic_port", "deck.proxy_port"} {
 		if !configPathNeedsRestart(p) {
 			t.Fatalf("%s 应标为重启生效", p)
 		}
 	}
-	for _, p := range []string{"system.loop_similarity", "web_search.text_total_chars", "agent.disable_thinking", "appearance.background"} {
+	for _, p := range []string{"system.developer", "system.loop_similarity", "web_search.max_pages", "agent.disable_thinking", "appearance.background"} {
 		if configPathNeedsRestart(p) {
 			t.Fatalf("%s 不应标为重启生效", p)
 		}
+	}
+}
+
+// system.developer 是热开关：配置页写入后无需重启即同步运行时门控。
+func TestDeveloperConfigHotApply(t *testing.T) {
+	oldLocal := config.LocalDir
+	oldDeveloper := config.Developer
+	config.LocalDir = t.TempDir()
+	t.Cleanup(func() {
+		config.LocalDir = oldLocal
+		ApplyDeveloperMode(false)
+		config.Developer = oldDeveloper
+	})
+	cfgDir := config.ConfigDir()
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "general.yaml"), []byte("system:\n  developer: false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	be := newTestHostBackend(t, false)
+	ctx := context.Background()
+
+	res, err := be.ApplyConfig(ctx, map[string]any{"general.system.developer": true})
+	if err != nil || !res.Applied {
+		t.Fatalf("apply developer=true: res=%+v err=%v", res, err)
+	}
+	if !devmode.Enabled() || !config.Developer {
+		t.Fatalf("开发者模式应即时开启: devmode=%v config=%v", devmode.Enabled(), config.Developer)
+	}
+
+	res, err = be.ApplyConfig(ctx, map[string]any{"general.system.developer": false})
+	if err != nil || !res.Applied {
+		t.Fatalf("apply developer=false: res=%+v err=%v", res, err)
+	}
+	if devmode.Enabled() || config.Developer {
+		t.Fatalf("开发者模式应即时关闭: devmode=%v config=%v", devmode.Enabled(), config.Developer)
 	}
 }

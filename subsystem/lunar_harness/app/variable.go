@@ -24,6 +24,10 @@ const (
 	WindowDatabase = "database"
 	// WindowFloat 桌面悬浮窗（无边框置顶的桌面宠物，由前端群聊按需唤起）
 	WindowFloat = "float"
+	// WindowBrowser 月华的浏览器首页窗口（主控端快捷入口，复用联网搜索的常驻首页窗口）
+	WindowBrowser = "browser"
+	// WindowBilibili 哔哩哔哩首页窗口（主控端快捷入口，复用 B 站常驻浏览器会话）
+	WindowBilibili = "bilibili"
 	// libraryTerminalChannel 资源库前端的 WebSocket 频道（前端页面自行声明）
 	libraryTerminalChannel = "library"
 )

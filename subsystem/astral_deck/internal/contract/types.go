@@ -282,13 +282,12 @@ type LogStorageStatus struct {
 }
 
 type Snapshot struct {
-	Schema         string            `json:"schema"`
-	Revision       uint64            `json:"revision"`
-	Seq            uint64            `json:"seq"`
-	GeneratedAt    time.Time         `json:"generated_at"`
-	Capabilities   Capabilities      `json:"capabilities"`
-	PureServerMode bool              `json:"pure_server_mode,omitempty"`
-	Health         ServiceHealth     `json:"health"`
+	Schema       string       `json:"schema"`
+	Revision     uint64       `json:"revision"`
+	Seq          uint64       `json:"seq"`
+	GeneratedAt  time.Time    `json:"generated_at"`
+	Capabilities Capabilities `json:"capabilities"`
+	Health       ServiceHealth `json:"health"`
 	Metrics        Metrics           `json:"metrics"`
 	Runs           []Run             `json:"runs"`
 	Models         []ModelSlot       `json:"models"`

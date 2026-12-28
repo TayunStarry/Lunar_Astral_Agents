@@ -16,24 +16,38 @@ type Alert struct {
 	At      time.Time // 触发时刻
 }
 
-// Meta 写入 meta.json 的快照元信息。
+// Occurrence 同一 30 分钟窗口内被合并进归档的一次告警。
+type Occurrence struct {
+	At      string `json:"at"`
+	Level   string `json:"level"`
+	Module  string `json:"module"`
+	Sub     string `json:"sub,omitempty"`
+	Message string `json:"message"`
+}
+
+// Meta 写入归档内 meta.json 的快照元信息。
 //
-// 快照是「事后排查」用的：触发原因、时间、版本与三类数据的来源都必须自述清楚，
-// 否则拿到目录也不知道它对应哪次告警、日志是全部还是最近一段。
+// 快照是「事后排查」用的：触发原因、时间窗口、窗口内合并次数、版本与三类数据的
+// 来源都必须自述清楚，否则拿到归档也不知道它对应哪些告警。
 type Meta struct {
-	Kind            string   `json:"kind"`
-	TriggeredAt     string   `json:"triggered_at"`
-	Level           string   `json:"level"`
-	Module          string   `json:"module"`
-	Sub             string   `json:"sub,omitempty"`
-	Message         string   `json:"message"`
-	Version         string   `json:"version"`
-	Developer       bool     `json:"developer"`
-	RawLogsSource   string   `json:"raw_logs_source"`
-	ReasoningSource string   `json:"reasoning_source"`
-	AgentsSource    string   `json:"agents_source"`
-	Files           []string `json:"files"`
-	Note            string   `json:"note,omitempty"`
+	Kind            string       `json:"kind"`
+	WindowStart     string       `json:"window_start"`
+	WindowEnd       string       `json:"window_end"`
+	Signature       string       `json:"signature"`
+	TriggeredAt     string       `json:"triggered_at"`
+	LastTriggeredAt string       `json:"last_triggered_at"`
+	Count           int          `json:"count"`
+	Level           string       `json:"level"`
+	Module          string       `json:"module"`
+	Sub             string       `json:"sub,omitempty"`
+	Message         string       `json:"message"`
+	Version         string       `json:"version"`
+	RawLogsSource   string       `json:"raw_logs_source"`
+	ReasoningSource string       `json:"reasoning_source"`
+	AgentsSource    string       `json:"agents_source"`
+	Files           []string     `json:"files"`
+	Occurrences     []Occurrence `json:"occurrences"`
+	Note            string       `json:"note,omitempty"`
 }
 
 // AgentsContext 全部智能体上下文的导出载荷（agents-context.json）。

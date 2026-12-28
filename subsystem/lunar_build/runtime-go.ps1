@@ -7,7 +7,7 @@
 #   build  模块编译检查：go build ./...（CGO 需要 GCC）。原生库不在这里构建：
 #          内核与主库分别由 lunar_build/runtime-kernel.ps1 / runtime-native.ps1 产出并部署到
 #          local_data\engine，主程序的 build.ps1 会按需调用它们。
-#          纯 AI 服务模式由主程序的 -ai-server 参数提供，不再单独产出服务端 exe。
+#          纯 AI 服务运行由主程序配置项 system.developer（开发者模式）运行期热开关控制，不再单独产出服务端 exe。
 #   test   单元测试：go test ./...（重模型的集成 / 基准用例由 HT_* 环境变量单独开启，
 #          默认只跑不装载模型的单元用例）
 #

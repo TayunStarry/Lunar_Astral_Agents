@@ -28,10 +28,9 @@ var configKeyComments = map[string]map[string]string{
 
 	"general": {
 		"system":                    "系统级设置：运行与安全、重复输出检测",
-		"system.developer":          "开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）",
+		"system.developer":          "开发者模式（热切换，无需重启）：启动时不自动弹出前端、开放 WebView 内置开发者工具、暂停人格 Tick 调度与桌宠；前端界面与其他业务保持原有运行状态",
 		"system.allow_lan":          "允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1",
 		"system.auto_https_proxy":   "启动时自动开启 HTTPS 自签证书反向代理，供手机等外部设备接入（重启生效）",
-		"system.pure_server_mode":   "纯服务器模式：暂停人格思维 Tick、前端/桌宠窗口与人格消息交互，仅保留模型/任务/资源库等核心能力（控制台总览可按 m 实时切换）",
 		"system.loop_node_runes":    "重复输出检测：节点字数（null 沿用 loopguard 默认 1024）",
 		"system.loop_segment_runes": "重复输出检测：每个节点的字段数（默认 128）",
 		"system.loop_similarity":    "重复输出检测：平均相似度阈值（0~1，默认 0.65）",
@@ -40,13 +39,12 @@ var configKeyComments = map[string]map[string]string{
 		"agent.append_settings":  "逐行追加到月华与琉璃系统提示词末尾的设定；空数组表示不追加",
 		"agent.disable_thinking": "禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）",
 
-		"web_search":                  "网络搜索智能体：检索词提炼、页面抓取与摘要预算",
+		"web_search":                  "网络搜索：浏览器抓取与滚动策略（正文处理预算按模型上下文窗口动态推导）",
 		"web_search.max_pages":        "单次搜索的页面条目总数：首页恒占 1 条，其余为详情页（1~10）",
 		"web_search.max_results":      "结果页解析的检索结果条数",
 		"web_search.max_run_seconds":  "单次检索总时长上限（秒）",
 		"web_search.cache_enabled":    "近期访问标记开关：命中过的页面短期内不重复抓取",
 		"web_search.cache_ttl_days":   "近期访问标记有效期（天）",
-		"web_search.text_total_chars": "全部页面正文的总字符上限（6000~48000，由所有页面均分）",
 		"web_search.scroll_settle_ms": "滚动走查每步之间的等待毫秒数（100~2000）",
 		"web_search.scroll_max_steps": "单页滚动步数上限（5~120）",
 

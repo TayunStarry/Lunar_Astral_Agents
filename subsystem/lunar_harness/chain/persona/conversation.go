@@ -17,7 +17,7 @@ import (
 	memory "LunarSubsystem/LunarHarness/engine/memory"
 	persistence "LunarSubsystem/LunarHarness/engine/persistence"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
@@ -368,7 +368,7 @@ func buildAssistantContextCard(sender, kind, content, audio string) CachedMessag
 
 // pushContext 推送上下文数据
 func pushContext(kind, content, audio string, auto bool) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	PushMessageFunc("context", PushContextData{
@@ -390,7 +390,7 @@ func pushAssistantContextFrom(sender, kind, content, audio string, auto bool) bo
 
 // pushAssistantRaw 推送一条已经带好发言者前缀的正文，不再改写内容。
 func pushAssistantRaw(sender, kind, content, audio string, auto bool) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	// 正式正文（含配音）即将推给前端与 QQ：在发送点上报「发消息」。
@@ -429,7 +429,7 @@ func PushResourceCard(handle string) bool {
 // 渲染页面，无需用户去本地目录里找文件。
 // lyrics 是带演唱时间轴的歌词行，与音频同批下发，前端播放时据此同步高亮。
 func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, mvHandle, mvPath string, lyrics []lyricsync.Line) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	record := CachedMessage{
@@ -460,7 +460,7 @@ func PushAssistantMusic(title, summary string, duration float64, audio, mvURL, m
 // sender 是本轮人格的发言者显示名：表情包、插图都必须以产出它的角色身份出现，
 // 不能统一落到默认人格月华头上。
 func pushAssistantImage(images []string, isSticker bool, sender string) []string {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return nil
 	}
 	canonical := RegisterPainterImages(images)

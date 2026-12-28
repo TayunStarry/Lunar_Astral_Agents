@@ -1,11 +1,13 @@
 package debugsnap
 
 // snapshot_test.go 钉住调试快照的契约：
-// 开发者模式才写、目录结构完整、并发/冷却限流生效、智能体上下文汇总有效。
+// 告警全局始终写归档、zip 结构完整、30 分钟窗口内重复/相似告警合并、
+// 窗口边界区分归档、新归档冷却限流、智能体上下文汇总有效。
 
 import (
+	"archive/zip"
 	"encoding/json"
-	"os"
+	"io"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -17,25 +19,25 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentdump"
 )
 
-// withTempSnapshotEnv 准备隔离环境：临时 LocalDir、developer 开启、清空限流状态。
+// withTempSnapshotEnv 准备隔离环境：临时 LocalDir、清空限流状态与时钟。
 func withTempSnapshotEnv(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 
 	previousLocal := config.LocalDir
-	previousDeveloper := config.Developer
 	previousCooldown := snapshotCooldown
+	previousNow := nowFunc
 
 	config.LocalDir = root
-	config.Developer = true
 	snapshotCooldown = defaultCooldown
 	lastSnapshotAt.Store(0)
 	snapshotBusy.Store(false)
+	nowFunc = time.Now
 
 	t.Cleanup(func() {
 		config.LocalDir = previousLocal
-		config.Developer = previousDeveloper
 		snapshotCooldown = previousCooldown
+		nowFunc = previousNow
 		lastSnapshotAt.Store(0)
 		snapshotBusy.Store(false)
 	})
@@ -66,60 +68,71 @@ func fakeSources(calls *atomic.Int32) snapshotSources {
 	}
 }
 
-// snapshotDirs 列出快照根目录下的全部快照目录。
-func snapshotDirs(t *testing.T, root string) []string {
+// snapshotArchives 列出快照根目录下的全部 zip 归档。
+func snapshotArchives(t *testing.T, root string) []string {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(root, "logs", "debug", "*"))
+	matches, err := filepath.Glob(filepath.Join(root, "logs", "debug", "*.zip"))
 	if err != nil {
-		t.Fatalf("扫描快照目录失败: %v", err)
+		t.Fatalf("扫描快照归档失败: %v", err)
 	}
-	dirs := make([]string, 0, len(matches))
-	for _, path := range matches {
-		if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
-			dirs = append(dirs, path)
-		}
-	}
-	return dirs
+	return matches
 }
 
-// readMeta 读取并解析 meta.json
-func readMeta(t *testing.T, dir string) Meta {
+// readArchive 读取 zip 内全部条目并解析 meta.json。
+func readArchive(t *testing.T, path string) (Meta, map[string]string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, metaFile))
+	zr, err := zip.OpenReader(path)
 	if err != nil {
-		t.Fatalf("读取 meta.json 失败: %v", err)
+		t.Fatalf("打开归档失败: %v", err)
+	}
+	defer zr.Close()
+	bodies := make(map[string]string, len(zr.File))
+	for _, entry := range zr.File {
+		rc, openErr := entry.Open()
+		if openErr != nil {
+			t.Fatalf("打开条目 %s 失败: %v", entry.Name, openErr)
+		}
+		body, readErr := io.ReadAll(rc)
+		_ = rc.Close()
+		if readErr != nil {
+			t.Fatalf("读取条目 %s 失败: %v", entry.Name, readErr)
+		}
+		bodies[entry.Name] = string(body)
 	}
 	var meta Meta
-	if err := json.Unmarshal(data, &meta); err != nil {
+	raw, ok := bodies[metaFile]
+	if !ok {
+		t.Fatalf("归档缺少 %s", metaFile)
+	}
+	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
 		t.Fatalf("解析 meta.json 失败: %v", err)
 	}
-	return meta
+	return meta, bodies
 }
 
-func TestHandleAlertWritesSnapshotInDeveloperMode(t *testing.T) {
+func TestHandleAlertWritesArchiveWithoutDeveloperMode(t *testing.T) {
 	root := withTempSnapshotEnv(t)
 	var calls atomic.Int32
 	withFakeSources(t, fakeSources(&calls))
 
+	// 不开启任何"开发者模式"开关，告警快照必须全局生效。
 	HandleAlert("WARN", "TestModule", "Sub", "磁盘占用过高")
 	snapshotWG.Wait()
 
 	if calls.Load() != 1 {
 		t.Fatalf("应执行 1 次取数，实际 %d 次", calls.Load())
 	}
-	dirs := snapshotDirs(t, root)
-	if len(dirs) != 1 {
-		t.Fatalf("应生成 1 个快照目录，实际 %d 个: %v", len(dirs), dirs)
+	archives := snapshotArchives(t, root)
+	if len(archives) != 1 {
+		t.Fatalf("应生成 1 个快照归档，实际 %d 个: %v", len(archives), archives)
 	}
 
-	dir := dirs[0]
+	meta, bodies := readArchive(t, archives[0])
 	for _, name := range []string{rawLogsFile, reasoningFile, agentsFile, metaFile} {
-		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
-			t.Fatalf("快照缺少 %s: %v", name, err)
+		if _, ok := bodies[name]; !ok {
+			t.Fatalf("归档缺少 %s", name)
 		}
 	}
-
-	meta := readMeta(t, dir)
 	if meta.Kind != snapshotKind {
 		t.Fatalf("meta.kind 不符: %q", meta.Kind)
 	}
@@ -129,8 +142,8 @@ func TestHandleAlertWritesSnapshotInDeveloperMode(t *testing.T) {
 	if meta.Message != "磁盘占用过高" {
 		t.Fatalf("meta.message 不符: %q", meta.Message)
 	}
-	if !meta.Developer {
-		t.Fatal("meta.developer 应为 true")
+	if meta.Count != 1 || len(meta.Occurrences) != 1 {
+		t.Fatalf("首次归档计数应为 1: %+v", meta.Occurrences)
 	}
 	if meta.Version == "" {
 		t.Fatal("meta.version 不应为空")
@@ -141,45 +154,101 @@ func TestHandleAlertWritesSnapshotInDeveloperMode(t *testing.T) {
 	if _, err := time.Parse(time.RFC3339, meta.TriggeredAt); err != nil {
 		t.Fatalf("meta.triggered_at 不是 RFC3339: %q", meta.TriggeredAt)
 	}
-
-	raw, err := os.ReadFile(filepath.Join(dir, rawLogsFile))
-	if err != nil {
-		t.Fatalf("读取 raw-logs.log 失败: %v", err)
+	if meta.WindowStart == "" || meta.WindowEnd == "" {
+		t.Fatalf("meta 应记录 30 分钟窗口边界: %+v", meta)
 	}
-	if !strings.Contains(string(raw), "synthetic warning") {
-		t.Fatalf("raw-logs.log 内容不符: %s", raw)
+	if !strings.Contains(bodies[rawLogsFile], "synthetic warning") {
+		t.Fatalf("raw-logs.log 内容不符: %s", bodies[rawLogsFile])
 	}
 }
 
-func TestHandleAlertSkipsWhenDeveloperDisabledOrLevelTooLow(t *testing.T) {
+func TestHandleAlertSkipsInfoLevel(t *testing.T) {
 	root := withTempSnapshotEnv(t)
 	var calls atomic.Int32
 	withFakeSources(t, fakeSources(&calls))
 
-	config.Developer = false
-	HandleAlert("ERROR", "TestModule", "", "非开发者模式")
-	snapshotWG.Wait()
-	if calls.Load() != 0 {
-		t.Fatalf("非开发者模式不应取数，实际 %d 次", calls.Load())
-	}
-
-	config.Developer = true
 	HandleAlert("INFO", "TestModule", "", "级别不足")
 	snapshotWG.Wait()
 	if calls.Load() != 0 {
 		t.Fatalf("INFO 级别不应取数，实际 %d 次", calls.Load())
 	}
-
-	if dirs := snapshotDirs(t, root); len(dirs) != 0 {
-		t.Fatalf("不应生成快照目录: %v", dirs)
+	if archives := snapshotArchives(t, root); len(archives) != 0 {
+		t.Fatalf("不应生成快照归档: %v", archives)
 	}
 }
 
-func TestRateLimitAllowsOneSnapshotPerCooldown(t *testing.T) {
+// 同一 30 分钟窗口内重复/相似告警（仅数字不同）合并为同一 zip 归档。
+func TestSimilarAlertsMergeIntoOneArchiveInWindow(t *testing.T) {
+	root := withTempSnapshotEnv(t)
+	var calls atomic.Int32
+	withFakeSources(t, fakeSources(&calls))
+
+	base := time.Date(2026, 12, 28, 11, 5, 0, 0, time.Local)
+	nowFunc = func() time.Time { return base }
+
+	HandleAlert("WARN", "TestModule", "", "重试失败 第1次")
+	snapshotWG.Wait()
+
+	nowFunc = func() time.Time { return base.Add(7 * time.Minute) }
+	HandleAlert("ERROR", "TestModule", "", "重试失败 第2次")
+	snapshotWG.Wait()
+
+	nowFunc = func() time.Time { return base.Add(12 * time.Minute) }
+	HandleAlert("WARN", "TestModule", "", "重试失败 第2次")
+	snapshotWG.Wait()
+
+	if calls.Load() != 1 {
+		t.Fatalf("合并后应只取数 1 次，实际 %d 次", calls.Load())
+	}
+	archives := snapshotArchives(t, root)
+	if len(archives) != 1 {
+		t.Fatalf("30 分钟窗口内相似告警应合并为 1 个归档，实际 %d 个: %v", len(archives), archives)
+	}
+	meta, _ := readArchive(t, archives[0])
+	if meta.Count != 3 || len(meta.Occurrences) != 3 {
+		t.Fatalf("合并计数应为 3，实际 count=%d occurrences=%d", meta.Count, len(meta.Occurrences))
+	}
+	if meta.Occurrences[1].Level != "ERROR" || meta.Occurrences[1].Message != "重试失败 第2次" {
+		t.Fatalf("合并记录不符: %+v", meta.Occurrences[1])
+	}
+	if meta.LastTriggeredAt == meta.TriggeredAt {
+		t.Fatal("last_triggered_at 应更新为最后一次告警时刻")
+	}
+}
+
+// 跨越 30 分钟窗口边界的相似告警属于不同归档。
+func TestSimilarAlertsAcrossWindowBoundaryCreateNewArchive(t *testing.T) {
+	root := withTempSnapshotEnv(t)
+	var calls atomic.Int32
+	withFakeSources(t, fakeSources(&calls))
+
+	first := time.Date(2026, 12, 28, 11, 29, 0, 0, time.Local)
+	nowFunc = func() time.Time { return first }
+	HandleAlert("WARN", "TestModule", "", "网络超时 500ms")
+	snapshotWG.Wait()
+
+	nowFunc = func() time.Time { return first.Add(2 * time.Minute) } // 11:31，下一个 30 分钟窗口
+	HandleAlert("WARN", "TestModule", "", "网络超时 500ms")
+	snapshotWG.Wait()
+
+	if calls.Load() != 2 {
+		t.Fatalf("跨窗口应重新取数 2 次，实际 %d 次", calls.Load())
+	}
+	archives := snapshotArchives(t, root)
+	if len(archives) != 2 {
+		t.Fatalf("跨 30 分钟窗口应生成 2 个归档，实际 %d 个: %v", len(archives), archives)
+	}
+}
+
+// 冷却期内不同签名的新归档被限流，冷却结束后可再次生成。
+func TestNewArchiveRespectsCooldown(t *testing.T) {
 	root := withTempSnapshotEnv(t)
 	var calls atomic.Int32
 	withFakeSources(t, fakeSources(&calls))
 	snapshotCooldown = time.Hour
+
+	base := time.Date(2026, 12, 28, 11, 5, 0, 0, time.Local)
+	nowFunc = func() time.Time { return base }
 
 	HandleAlert("WARN", "TestModule", "", "第一条")
 	HandleAlert("ERROR", "TestModule", "", "冷却期内第二条")
@@ -188,39 +257,32 @@ func TestRateLimitAllowsOneSnapshotPerCooldown(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatalf("冷却期内应只取数 1 次，实际 %d 次", calls.Load())
 	}
-	if dirs := snapshotDirs(t, root); len(dirs) != 1 {
-		t.Fatalf("冷却期内应只有 1 个快照目录，实际: %v", dirs)
+	if archives := snapshotArchives(t, root); len(archives) != 1 {
+		t.Fatalf("冷却期内应只有 1 个归档，实际: %v", archives)
 	}
 
-	// 模拟冷却期结束：清空上次触发时刻后应能再次生成
-	lastSnapshotAt.Store(0)
+	// 冷却期结束：新签名应能再生成归档。
+	nowFunc = func() time.Time { return base.Add(2 * time.Hour) }
 	HandleAlert("WARN", "TestModule", "", "冷却期结束后")
 	snapshotWG.Wait()
 
 	if calls.Load() != 2 {
 		t.Fatalf("冷却结束后应累计取数 2 次，实际 %d 次", calls.Load())
 	}
-	if dirs := snapshotDirs(t, root); len(dirs) != 2 {
-		t.Fatalf("冷却结束后应有 2 个快照目录，实际: %v", dirs)
+	if archives := snapshotArchives(t, root); len(archives) != 2 {
+		t.Fatalf("冷却结束后应有 2 个归档，实际: %v", archives)
 	}
 }
 
-func TestSnapshotDirectoriesDoNotCollide(t *testing.T) {
-	withTempSnapshotEnv(t)
-	var calls atomic.Int32
-	withFakeSources(t, fakeSources(&calls))
-
-	at := time.Now()
-	first, err := writeSnapshot(Alert{Level: "WARN", Module: "TestModule", Message: "一", At: at})
-	if err != nil {
-		t.Fatalf("第一次写快照失败: %v", err)
+func TestAlertSignatureNormalizesDigits(t *testing.T) {
+	a := alertSignature("Mod", "Sub", "重试 第 1 次 失败")
+	b := alertSignature("Mod", "Sub", "重试  第 23 次   失败")
+	if a != b {
+		t.Fatalf("数字归一化后签名应一致: %s != %s", a, b)
 	}
-	second, err := writeSnapshot(Alert{Level: "WARN", Module: "TestModule", Message: "二", At: at})
-	if err != nil {
-		t.Fatalf("第二次写快照失败: %v", err)
-	}
-	if first == second {
-		t.Fatalf("同一秒内的两次快照不应写入同一目录: %s", first)
+	c := alertSignature("Mod", "Sub", "网络断开")
+	if a == c {
+		t.Fatal("不同正文的签名不应一致")
 	}
 }
 

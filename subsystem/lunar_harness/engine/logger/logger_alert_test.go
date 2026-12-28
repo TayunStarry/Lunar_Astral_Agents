@@ -1,6 +1,6 @@
 package logger
 
-// logger_alert_test.go 钉住告警钩子的触发契约：仅开发诊断模式 + 警告及以上。
+// logger_alert_test.go 钉住告警钩子的触发契约：全局始终生效，仅警告及以上。
 
 import (
 	"io"
@@ -8,9 +8,7 @@ import (
 	"testing"
 )
 
-func TestAlertHookOnlyFiresForWarnAndAboveInDiagnosticsMode(t *testing.T) {
-	previous := diagnosticsEnabled()
-	defer SetDiagnosticsMode(previous)
+func TestAlertHookAlwaysFiresForWarnAndAbove(t *testing.T) {
 	SetOutput(io.Discard)
 	defer SetOutput(os.Stdout)
 
@@ -20,16 +18,7 @@ func TestAlertHookOnlyFiresForWarnAndAboveInDiagnosticsMode(t *testing.T) {
 	})
 	defer SetAlertHook(nil)
 
-	// 非诊断模式：警告也不回调
-	SetDiagnosticsMode(false)
-	Warn("AlertTest", "warn %d", 1)
-
-	if len(got) != 0 {
-		t.Fatalf("非诊断模式不应触发告警钩子，实际: %v", got)
-	}
-
-	// 诊断模式：INFO 不回调，WARN/ERROR 各回调一次
-	SetDiagnosticsMode(true)
+	// INFO 不回调，WARN/ERROR 各回调一次（不依赖任何开发者模式开关）。
 	Info("AlertTest", "info")
 	Warn("AlertTest", "warn %d", 2)
 	SubError("AlertTest", "Sub", "error %d", 3)
@@ -46,8 +35,6 @@ func TestAlertHookOnlyFiresForWarnAndAboveInDiagnosticsMode(t *testing.T) {
 }
 
 func TestAlertHookNilIsSafe(t *testing.T) {
-	previous := diagnosticsEnabled()
-	defer SetDiagnosticsMode(previous)
 	SetOutput(io.Discard)
 	defer SetOutput(os.Stdout)
 

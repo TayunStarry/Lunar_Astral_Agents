@@ -32,7 +32,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/proxy"
-	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/SelenodeRuntime/runtime"
 )
 
@@ -50,7 +49,7 @@ type AstralDeckOptions struct {
 	ReadOnly       bool
 }
 
-// AstralOptionsFromConfig 从共享命令行配置构造主程序与纯 AI 服务模式共用的控制台选项。
+// AstralOptionsFromConfig 从共享命令行配置构造 Astral Deck 控制台选项。
 func AstralOptionsFromConfig() AstralDeckOptions {
 	maxLogBytes := int64(config.AstralLogMaxMB) << 20
 	if config.AstralLogMaxMB < 0 {
@@ -343,7 +342,6 @@ func (b *HostDeckBackend) Snapshot(ctx context.Context) (embedded.Snapshot, erro
 		Capabilities: embedded.Capabilities{
 			Observe: true, Operate: !b.readOnly, Admin: !b.readOnly,
 		},
-		PureServerMode: runmode.PureServerMode(),
 	}
 	note := "Lunar Harness 内嵌实时观测面（日志/运行/模型/KV/配置）"
 	persist := b.store.Persistence()
@@ -441,7 +439,7 @@ func (b *HostDeckBackend) buildMetrics(ps logbuf.Snapshot, now time.Time) embedd
 	}
 	stats := ps.Stats
 	if aiStatus.Stats.Calls > 0 || aiStatus.Stats.UnmeteredCalls > 0 {
-		// 完整模式与纯服务器模式共用统一模型调用计量，直接反映当前进程的实时调用统计。
+		// 统一模型调用计量直接反映当前进程（含开发者模式）的实时调用统计。
 		stats = aiStatus.Stats
 	}
 	if stats.GenerationNanos > 0 && stats.CompletionTokens > 0 {
@@ -1100,7 +1098,7 @@ func flattenHostConfig(out *[]embedded.ConfigEntry, name, prefix string, m map[s
 		effect := "next"
 		if configPathNeedsRestart(p) {
 			effect = "restart"
-		} else if p == "system.pure_server_mode" {
+		} else if p == "system.developer" {
 			effect = "hot"
 		}
 		*out = append(*out, embedded.ConfigEntry{
@@ -1117,7 +1115,6 @@ func configPathNeedsRestart(p string) bool {
 	return strings.Contains(p, "basic_port") ||
 		strings.Contains(p, "allow_lan") ||
 		strings.Contains(p, "proxy_port") ||
-		p == "system.developer" ||
 		p == "system.auto_https_proxy"
 }
 
@@ -1341,7 +1338,7 @@ func (b *HostDeckBackend) planConfig(drafts map[string]any) hostConfigPlan {
 		if configPathNeedsRestart(rest) {
 			effect = "restart"
 			plan.needsRestart = true
-		} else if rest == "system.pure_server_mode" {
+		} else if rest == "system.developer" {
 			effect = "hot"
 		}
 		plan.changes = append(plan.changes, embedded.ConfigChange{
@@ -1466,9 +1463,14 @@ func (b *HostDeckBackend) ApplyConfig(ctx context.Context, drafts map[string]any
 		res.Message, map[string]any{"changes": len(plan.changes), "restart": plan.needsRestart}, false, "")
 	for _, ch := range plan.changes {
 		b.recordChange("config", ch.Path, fmt.Sprintf("%s: %s → %s", ch.Path, shorHostText(ch.OldText), shorHostText(ch.NewText)), "ok")
-		if ch.Path == "general.system.pure_server_mode" {
+		if ch.Path == "general.system.developer" {
 			if enabled, ok := ch.NewValue.(bool); ok {
-				applyRuntimePureServerMode(enabled)
+				message := ApplyDeveloperMode(enabled)
+				code := "DEVELOPER_MODE_OFF"
+				if enabled {
+					code = "DEVELOPER_MODE_ON"
+				}
+				b.auditAction(code, message, map[string]any{"enabled": enabled})
 			}
 		}
 	}
@@ -1663,22 +1665,6 @@ func (b *HostDeckBackend) Action(ctx context.Context, req embedded.ActionRequest
 		label := frontendWindowLabel(id)
 		b.auditAction("WINDOW_OPENED", "已打开或置前前端窗口："+label, map[string]any{"window": id})
 		return embedded.ActionResult{OK: true, Message: "已打开前端窗口：" + label + "（已打开时自动置前）"}, nil
-	case "server.mode.toggle":
-		enabled := !runmode.PureServerMode()
-		if req.Params != nil {
-			if raw, ok := req.Params["enabled"]; ok {
-				if value, ok := raw.(bool); ok {
-					enabled = value
-				}
-			}
-		}
-		message := ApplyPureServerMode(enabled)
-		code := "PURE_SERVER_MODE_OFF"
-		if enabled {
-			code = "PURE_SERVER_MODE_ON"
-		}
-		b.auditAction(code, message, map[string]any{"enabled": enabled})
-		return embedded.ActionResult{OK: true, Message: message}, nil
 	default:
 		return embedded.ActionResult{}, fmt.Errorf("不支持的操作：%s", req.Action)
 	}

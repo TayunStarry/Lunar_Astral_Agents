@@ -8,8 +8,6 @@ import "flag"
 // 运行期读取不再需要解引用指针。必须在 flag.Parse 之前调用。
 func RegisterFlags() {
 	registerAstralFlags()
-	// ==== 运行开关 ====
-	flag.BoolVar(&AIServerMode, "ai-server", AIServerMode, "以纯服务器模式启动本次进程（等价于启动时打开控制台总览的纯服务器模式开关）")
 
 	// ==== 引擎路径 ====
 	flag.StringVar(&SelenodeModelsPath, "selenode-models", SelenodeModelsPath, "统一推理引擎模型清单路径")
@@ -33,7 +31,7 @@ func RegisterFlags() {
 	flag.IntVar(&ProxyPort, "proxy-port", ProxyPort, "系统Web服务的代理监听口, 界定了系统Web服务的端口范围")
 
 	// ==== 系统运行 ====
-	flag.BoolVar(&Developer, "developer", Developer, "启用开发诊断模式（告警调试快照、WebView 开发者工具、启动时不自动弹前端）")
+	flag.BoolVar(&Developer, "developer", Developer, "启用开发者模式（热切换配置 general.system.developer；启动不自动弹前端、开放 WebView 开发者工具、暂停人格 Tick 与桌宠）")
 	flag.IntVar(&SyncFetchTimeout, "sync-fetch-timeout", SyncFetchTimeout, "内部模型请求超时时间(秒)")
 	flag.BoolVar(&AllowLAN, "allow-lan", AllowLAN, "允许局域网访问引擎服务（默认仅本机回环可访问）")
 	flag.BoolVar(&InsecureTLS, "insecure-tls", InsecureTLS, "插件网络请求跳过 TLS 证书校验（不推荐）")

@@ -12,12 +12,12 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Watch"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 )
 
 // emitPersonaText 以指定人格名义输出一段文本。
 func emitPersonaText(persona, kind, text string, auto bool) bool {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return false
 	}
 	body := personaReplyBody(persona, text)

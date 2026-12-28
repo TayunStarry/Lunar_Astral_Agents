@@ -14,7 +14,6 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	image "LunarSubsystem/LunarHarness/engine/multimodal"
-	"LunarSubsystem/LunarHarness/engine/runmode"
 )
 
 // assembleLunar 装配月华人格局的生产者部分：模型代理与 QQ 桥接。
@@ -90,9 +89,6 @@ func initNapcatBridge() {
 
 	// QQ 消息（OpenAI 格式）按到达顺序推送到智能体统一未读队列
 	DialogueBridging.SendMessageToAgent = func(messages []map[string]any) {
-		if runmode.PureServerMode() {
-			return
-		}
 		for _, msg := range messages {
 			persona.EnqueueMessage(persona.PostMessage{
 				Role:    "user",
@@ -104,9 +100,6 @@ func initNapcatBridge() {
 
 	// 音频多模态对象按到达顺序写入统一未读队列
 	DialogueBridging.SendAudioToAgent = func(objects []mediaobject.Object) {
-		if runmode.PureServerMode() {
-			return
-		}
 		for _, object := range objects {
 			persona.EnqueueAudioObject(object, "qq")
 		}

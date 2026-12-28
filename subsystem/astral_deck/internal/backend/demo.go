@@ -55,7 +55,6 @@ type Demo struct {
 	persistErr     string
 	revision       uint64
 	nextRunID      int
-	pureServerMode bool
 	lastTick       time.Time
 	accumMs        int64
 	tickCount      int
@@ -330,7 +329,7 @@ func (d *Demo) seedLogs(now time.Time) {
 	events := []contract.LogEvent{
 		{Timestamp: at(80 * time.Second), Level: contract.LevelError, Kind: "error", Code: "MODEL_LOAD_FAILED", Component: "runtime/model", ModelID: "gemma-4-12b", Message: "模型装载失败：显存不足（需要 8.4 GiB，可用 3.1 GiB）", Outcome: "failed", Important: true, ImportantReason: "模型装载失败", Attrs: map[string]any{"required_mib": 8602, "available_mib": 3174}},
 		{Timestamp: at(70 * time.Second), Level: contract.LevelInfo, Kind: "state", Code: "MODEL_LOAD_DONE", Component: "runtime/model", ModelID: "qwen-4", Message: "qwen-4 装载成功，耗时 4.2s", DurationMs: 4200, Outcome: "ok", Important: true, ImportantReason: "模型装载", Attrs: map[string]any{"slot": "primary", "vram_mib": 12083, "ctx": 32768}},
-		{Timestamp: at(65 * time.Second), Level: contract.LevelWarn, Kind: "state", Code: "CONFIG_RESTART_REQUIRED", Component: "config", Message: "system.developer 为重启生效项，已写入待重启", Important: false, Attrs: map[string]any{"key": "system.developer", "effect": "restart"}, RunID: ""},
+		{Timestamp: at(65 * time.Second), Level: contract.LevelWarn, Kind: "state", Code: "CONFIG_RESTART_REQUIRED", Component: "config", Message: "system.auto_https_proxy 为重启生效项，已写入待重启", Important: false, Attrs: map[string]any{"key": "system.auto_https_proxy", "effect": "restart"}, RunID: ""},
 		{Timestamp: at(60 * time.Second), Level: contract.LevelInfo, Kind: "audit", Code: "CONFIG_APPLIED", Component: "config", Message: "已应用 2 项配置更改（热生效）", Outcome: "ok", Important: true, ImportantReason: "配置已应用", Attrs: map[string]any{"count": 2, "restart": false, "keys": []any{"default_reasoning.idle_unload_seconds", "tts.split_threshold_runes"}}},
 		{Timestamp: at(52 * time.Second), Level: contract.LevelError, Kind: "error", Code: "EXPORT_WRITE_FAILED", Component: "deck/export", Message: "导出失败：目标目录不可写，未生成最终文件", Outcome: "failed", Important: true, ImportantReason: "导出失败", Attrs: map[string]any{"format": "jsonl", "records": 1842, "destination": "local_data/exports"}},
 		{Timestamp: at(40 * time.Second), Level: contract.LevelDebug, Kind: "operation", Code: "KV_SNAPSHOT_LOOKUP", Component: "runtime/kv", ModelID: "qwen-4", AgentID: "月华", Message: "命中缓存快照，复用前缀 2,400 tokens", Attrs: map[string]any{"owner": "月华", "tokens": 2400, "hit": true, "ram_mib": 2458}},
@@ -417,9 +416,8 @@ func (d *Demo) Snapshot(_ context.Context) (contract.Snapshot, error) {
 	d.revision++
 	snap := contract.Snapshot{
 		Schema: contract.SchemaVersion, Revision: d.revision, Seq: d.store.LatestSeq(), GeneratedAt: now,
-		Capabilities:   d.caps,
-		PureServerMode: d.pureServerMode,
-		Health:         d.defaultHealth(now),
+		Capabilities: d.caps,
+		Health:       d.defaultHealth(now),
 		Metrics:        cloneMetrics(d.metrics),
 		KV:             d.kv,
 		Network:        d.network,
@@ -629,7 +627,7 @@ func (d *Demo) previewConfigLocked(drafts map[string]any) contract.ConfigPreview
 
 func (d *Demo) Action(_ context.Context, req contract.ActionRequest) (contract.ActionResult, error) {
 	switch req.Action {
-	case "run.cancel", "run.retry", "model.load", "model.unload", "kv.release", "logs.clear", "proxy.start", "proxy.stop", "desktop.unlock", "desktop.lock", "desktop.stop", "window.open", "server.mode.toggle":
+	case "run.cancel", "run.retry", "model.load", "model.unload", "kv.release", "logs.clear", "proxy.start", "proxy.stop", "desktop.unlock", "desktop.lock", "desktop.stop", "window.open":
 		if !d.caps.Operate {
 			return contract.ActionResult{OK: false, Message: "当前会话为只读能力"}, nil
 		}
@@ -785,31 +783,13 @@ func (d *Demo) Action(_ context.Context, req contract.ActionRequest) (contract.A
 		}
 		labels := map[string]string{
 			"chat": "前端群聊", "crystal": "琉璃桌面", "memory": "记忆库", "database": "数据库", "float": "桌面悬浮窗",
+			"browser": "月华的浏览器", "bilibili": "哔哩哔哩首页",
 		}
 		label, ok := labels[id]
 		if !ok {
 			return contract.ActionResult{OK: false, Message: "未知的前端窗口标识：" + id}, nil
 		}
 		return contract.ActionResult{OK: true, Message: "已打开前端窗口：" + label + "（已打开时自动置前）"}, nil
-	case "server.mode.toggle":
-		enabled := !d.pureServerMode
-		if req.Params != nil {
-			if raw, ok := req.Params["enabled"]; ok {
-				if value, ok := raw.(bool); ok {
-					enabled = value
-				}
-			}
-		}
-		d.pureServerMode = enabled
-		code, msg := "PURE_SERVER_MODE_OFF", "已关闭纯服务器模式：人格思维 Tick、前端窗口与桌宠等完整功能已恢复"
-		if enabled {
-			code = "PURE_SERVER_MODE_ON"
-			msg = "已开启纯服务器模式：人格 Tick、前端/桌宠与人格消息交互已暂停，模型、任务与资源库保持在线"
-		}
-		d.store.Append(contract.LogEvent{Timestamp: now, Level: contract.LevelInfo, Kind: "audit", Code: code, Component: "deck/action", Message: msg, Attrs: map[string]any{"enabled": enabled}})
-		d.changes = append(d.changes, contract.Change{Time: now, Kind: "config", Target: "system.pure_server_mode", Text: msg, Tone: "ok"})
-		d.trimChangesLocked()
-		return contract.ActionResult{OK: true, Message: msg}, nil
 	case "logs.clear":
 		removed, err := d.store.Clear()
 		if err != nil {
@@ -1408,7 +1388,7 @@ func f64p(v float64) *float64 { return &v }
 
 func defaultConfig() []contract.ConfigEntry {
 	return []contract.ConfigEntry{
-		{Path: "system.developer", Group: "运行与安全", Description: "开发诊断模式：告警自动写调试快照、开放 WebView 开发者工具、启动时不自动弹出前端（不控制日志输出）；需要重启服务。", Kind: "bool", Value: false, Default: false, Source: "默认", Effect: "restart"},
+		{Path: "system.developer", Group: "运行与安全", Description: "开发者模式（热切换）：不自动弹出前端、开放 WebView 开发者工具、暂停人格 Tick 调度与桌宠（前端界面与其他业务保持运行）。", Kind: "bool", Value: false, Default: false, Source: "默认", Effect: "hot"},
 		{Path: "system.allow_lan", Group: "网络与集成", Description: "允许局域网访问引擎 HTTP/WS 服务；false 时只绑定 127.0.0.1。", Kind: "bool", Value: false, Default: false, Source: "文件 · general.yaml", Effect: "restart"},
 		{Path: "system.auto_https_proxy", Group: "网络与集成", Description: "启动时自动开启 HTTPS 自签证书反向代理，供外部设备接入；需要重启服务。", Kind: "bool", Value: true, Default: false, Source: "文件 · general.yaml", Effect: "restart"},
 		{Path: "agent.disable_thinking", Group: "智能体与人格", Description: "禁用思考：true 时显式关闭人格回合的模型思考（月华与琉璃共用）。", Kind: "bool", Value: false, Default: false, Source: "文件 · general.yaml", Effect: "next"},

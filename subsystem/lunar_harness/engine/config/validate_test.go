@@ -60,8 +60,6 @@ func TestValidateGeneralRejectsRemovedChatVRAMGuard(t *testing.T) {
 func TestValidateGeneralRejectsWebSearchOutOfRange(t *testing.T) {
 	cases := []string{
 		`{"web_search": {"max_pages": 11}}`,
-		`{"web_search": {"text_total_chars": 48001}}`,
-		`{"web_search": {"text_total_chars": 5999}}`,
 		`{"web_search": {"scroll_settle_ms": 99}}`,
 		`{"web_search": {"scroll_max_steps": 4}}`,
 	}
@@ -69,5 +67,13 @@ func TestValidateGeneralRejectsWebSearchOutOfRange(t *testing.T) {
 		if err := ValidateGeneral([]byte(raw)); err == nil {
 			t.Fatalf("越界 web_search 配置应被拒绝: %s", raw)
 		}
+	}
+}
+
+// text_total_chars 已随动态上下文预算重构移除，写回时必须按未知字段拒绝。
+func TestValidateGeneralRejectsRemovedTextTotalChars(t *testing.T) {
+	err := ValidateGeneral([]byte(`{"web_search": {"text_total_chars": 48000}}`))
+	if err == nil || !strings.Contains(err.Error(), "text_total_chars") {
+		t.Fatalf("已移除的配置项应被拒绝，实际: %v", err)
 	}
 }

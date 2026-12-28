@@ -57,7 +57,7 @@ func (a *asyncStep) start(ctx context.Context, step func(context.Context) error,
 	}()
 }
 
-// cancelCurrent 取消当前在途步骤（纯服务器模式切换时中止生活链推理）。
+// cancelCurrent 取消当前在途步骤（开发者模式切换时中止生活链推理）。
 func (a *asyncStep) cancelCurrent() {
 	if a == nil {
 		return
@@ -116,7 +116,7 @@ func newLifeSystem() lifeSystem {
 	return lifeSystem{step: step}
 }
 
-// lifeStepInstance 暴露生活链在途步骤句柄，供纯服务器模式切换时取消。
+// lifeStepInstance 暴露生活链在途步骤句柄，供开发者模式切换时取消。
 var lifeStepInstance atomic.Pointer[asyncStep]
 
 func (lifeSystem) ID() string     { return "life" }

@@ -10,7 +10,6 @@ system:
   loop_node_runes: 1024
   loop_segment_runes: 128
   loop_similarity: 0.65
-  pure_server_mode: false
 web_search:
   cache_enabled: true
   cache_ttl_days: 7
@@ -19,4 +18,3 @@ web_search:
   max_run_seconds: 420
   scroll_max_steps: 12
   scroll_settle_ms: 280
-  text_total_chars: 48000

@@ -18,14 +18,14 @@ package agentstatus
 import (
 	"time"
 
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/websocket"
 )
 
 // Push 上报一次人物状态：立即下发，并启动 5 秒心跳。
 // 状态名与前端 ACTIONS 表一一对应；空串忽略，idle 等同于主动收尾。
 func Push(state string) {
-	if state == "" || runmode.PureServerMode() {
+	if state == "" || devmode.Enabled() {
 		return
 	}
 	if state == Idle {
@@ -53,7 +53,7 @@ func Current() string {
 // Touch 续期同一状态；当前状态不同则按新状态上报。
 // 供周期性推进的链路使用：已处于目标状态时只续期，不反复广播。
 func Touch(state string) {
-	if state == "" || state == Idle || runmode.PureServerMode() {
+	if state == "" || state == Idle || devmode.Enabled() {
 		return
 	}
 	stateMu.Lock()
@@ -70,7 +70,7 @@ func Touch(state string) {
 // Clear 主动结束状态；仅当当前状态仍为 expected 时才恢复待机。
 // expected 为空表示不校验当前状态（用于显式 idle）。
 func Clear(expected string) {
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		return
 	}
 	stateMu.Lock()
@@ -85,8 +85,8 @@ func Clear(expected string) {
 	broadcastState(Idle)
 }
 
-// PauseForPureServerMode 进入纯服务器模式：静默收尾当前人物状态，不向前端广播。
-func PauseForPureServerMode() {
+// PauseForDeveloperMode 进入开发者模式：静默收尾当前人物状态，不向前端广播。
+func PauseForDeveloperMode() {
 	stateMu.Lock()
 	currentState = ""
 	expiresAt = time.Time{}
@@ -118,7 +118,7 @@ func startHeartbeatLoop() {
 func heartbeatTick() {
 	current := now()
 
-	if runmode.PureServerMode() {
+	if devmode.Enabled() {
 		stateMu.Lock()
 		currentState = ""
 		expiresAt = time.Time{}
@@ -155,7 +155,7 @@ func heartbeatTick() {
 // pushStateToHub 把状态广播给全部前端。
 // 集线器未初始化（测试 / 无前端模式）时静默忽略。
 func pushStateToHub(state string) {
-	if runmode.PureServerMode() || websocket.Instance == nil {
+	if devmode.Enabled() || websocket.Instance == nil {
 		return
 	}
 	websocket.Instance.BroadcastMessage("engine", map[string]any{

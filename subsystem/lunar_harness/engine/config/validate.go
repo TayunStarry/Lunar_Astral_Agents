@@ -23,7 +23,7 @@ func fieldSet(names ...string) map[string]bool {
 // generalSectionFields general.yaml 各配置节允许出现的字段（与 ModelConfig 一致）。
 var generalSectionFields = map[string]map[string]bool{
 	"system": fieldSet(
-		"developer", "allow_lan", "auto_https_proxy", "pure_server_mode",
+		"developer", "allow_lan", "auto_https_proxy",
 		"loop_node_runes", "loop_segment_runes", "loop_similarity",
 	),
 	"agent": fieldSet(
@@ -31,7 +31,7 @@ var generalSectionFields = map[string]map[string]bool{
 	),
 	"web_search": fieldSet(
 		"max_pages", "max_results", "max_run_seconds",
-		"cache_enabled", "cache_ttl_days", "text_total_chars",
+		"cache_enabled", "cache_ttl_days",
 		"scroll_settle_ms", "scroll_max_steps",
 	),
 	"document_reader": fieldSet(
@@ -104,7 +104,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 		"web_search.max_results":            cfg.WebSearch.MaxResults,
 		"web_search.max_run_seconds":        cfg.WebSearch.MaxRunSeconds,
 		"web_search.cache_ttl_days":         cfg.WebSearch.CacheTTLDays,
-		"web_search.text_total_chars":       cfg.WebSearch.TextTotalChars,
 		"web_search.scroll_settle_ms":       cfg.WebSearch.ScrollSettleMS,
 		"web_search.scroll_max_steps":       cfg.WebSearch.ScrollMaxSteps,
 		"document_reader.section_threshold": cfg.DocumentReader.SectionThreshold,
@@ -116,9 +115,6 @@ func validateGeneralValues(cfg *ModelConfig) error {
 	// 与 WebCrawler 运行期夹取范围保持一致，避免配置看似写入、运行时被静默改值。
 	if v := cfg.WebSearch.MaxPages; v != 0 && (v < 1 || v > 10) {
 		return fmt.Errorf("web_search.max_pages 必须在 1~10 之间，当前 %d", v)
-	}
-	if v := cfg.WebSearch.TextTotalChars; v != 0 && (v < 6000 || v > 48000) {
-		return fmt.Errorf("web_search.text_total_chars 必须在 6000~48000 之间，当前 %d", v)
 	}
 	if v := cfg.WebSearch.ScrollSettleMS; v != 0 && (v < 100 || v > 2000) {
 		return fmt.Errorf("web_search.scroll_settle_ms 必须在 100~2000 之间，当前 %d", v)

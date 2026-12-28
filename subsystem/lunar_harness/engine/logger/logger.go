@@ -7,15 +7,6 @@ import (
 	"os"
 )
 
-// SetDiagnosticsMode 设置开发诊断模式开关。
-// 仅控制告警钩子（调试快照）在 WARN 及以上是否回调；日志输出始终全量进入
-// logbuf 管线（落盘与 Astral Deck 日志视图），不再由该开关过滤。
-func SetDiagnosticsMode(v bool) {
-	mu.Lock()
-	defer mu.Unlock()
-	diagnostics = v
-}
-
 // SetOutput 设置底层输出目标（默认真实 stdout）。
 // TUI 管线接管时传入 io.Discard：原始日志由日志钩子单一供源，避免同一行经两条路径重复出现。
 func SetOutput(w io.Writer) {
@@ -34,10 +25,10 @@ func SetLogHook(hook func(level, module, sub, msg string)) {
 	logHookFunc = hook
 }
 
-// SetAlertHook 注册告警钩子：仅开发诊断模式、且日志级别为警告及以上时回调。
+// SetAlertHook 注册告警钩子：日志级别为警告及以上时回调（全局始终生效，不依赖开发者模式）。
 //
 // 与 SetLogHook（全量流式日志）的区别：
-//   - 触发条件是「开发诊断模式 + level >= WARN」，非诊断模式不会收到任何回调；
+//   - 触发条件是「level >= WARN」，每次告警都会收到一次回调；
 //   - 回调发生在日志调用路径上，实现必须**轻量且非阻塞**——只做原子判定后把重活交给
 //     后台 goroutine（如调试快照的取数与落盘），否则会拖慢全部日志输出；
 //   - 去重与限流由钩子实现负责（本包只保证每次告警事件都会触发一次回调）。
@@ -74,19 +65,12 @@ func currentWarnHook() func(level string) {
 	return warnHookFunc
 }
 
-// diagnosticsEnabled 读取开发诊断模式开关
-func diagnosticsEnabled() bool {
-	mu.RLock()
-	defer mu.RUnlock()
-	return diagnostics
-}
-
-// emit 统一输出：消息格式化 → 外部流式钩子（全量） → 诊断告警钩子 → 告警副作用 → 控制台打印。
+// emit 统一输出：消息格式化 → 外部流式钩子（全量） → 告警钩子 → 告警副作用 → 控制台打印。
 // 日志级别不再过滤输出：管线接管后底层目标为 io.Discard，全量日志由钩子进入落盘与 TUI。
 func emit(level, module, sub, format string, v ...any) {
 	msg := fmt.Sprintf(format, v...)
 
-	// 外部流式钩子在底层打印之前调用：无论诊断模式与级别，TUI 管线都接收全量日志
+	// 外部流式钩子在底层打印之前调用：无论级别，TUI 管线都接收全量日志
 	hookMu.Lock()
 	hook := logHookFunc
 	hookMu.Unlock()
@@ -94,9 +78,9 @@ func emit(level, module, sub, format string, v ...any) {
 		hook(level, module, sub, msg)
 	}
 
-	// 告警钩子：开发诊断模式下把警告及以上事件交给宿主（如写入调试快照）。
-	// 只做一次持锁取函数 + 原子状态判定，具体工作由钩子实现异步完成，不阻塞日志输出。
-	if level != levelInfo && diagnosticsEnabled() {
+	// 告警钩子：把警告及以上事件交给宿主（如写入调试快照），全局始终生效。
+	// 只做一次持锁取函数，具体工作由钩子实现异步完成，不阻塞日志输出。
+	if level != levelInfo {
 		if alert := currentAlertHook(); alert != nil {
 			alert(level, module, sub, msg)
 		}

@@ -2,9 +2,9 @@ package app
 
 // ai_server.go 运行时状态投影（供 Astral Deck 总览与指标接口读取）。
 //
-// 纯服务器模式不再使用独立轻量启动路径：完整装配后的宿主进程由
-// engine/runmode 统一门控，暂停人格 Tick、前端/桌宠与人格消息交互，
-// 同时保留统一推理、资源库与任务服务。这里只维护服务状态缓存。
+// 开发者模式（system.developer）不再使用独立轻量启动路径：完整装配后的宿主进程由
+// engine/devmode 统一门控，暂停人格 Tick 与桌宠，同时保留前端界面、统一推理、
+// 资源库与任务服务。这里只维护服务状态缓存。
 
 import (
 	"encoding/json"

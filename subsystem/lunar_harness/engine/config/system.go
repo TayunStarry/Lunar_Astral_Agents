@@ -1,7 +1,7 @@
 package config
 
-// Developer 开发诊断模式开关：告警调试快照、WebView 开发者工具、启动时不自动弹前端。
-// 不控制日志输出——日志始终全量进入 logbuf 管线（落盘与 Astral Deck 日志视图）。
+// Developer 开发者模式开关（general.system.developer）：热切换，运行期以 engine/devmode 门控为准。
+// 控制：启动时不自动弹前端 / WebView 开发者工具 / 暂停人格 Tick 与桌宠（前端界面与其他业务保持运行）。
 var Developer = false
 
 // SyncFetchTimeout 模型与宿主内部请求超时时间（秒），默认 300 秒。
@@ -9,13 +9,6 @@ var SyncFetchTimeout = 300
 
 // AllowLAN 是否允许局域网访问引擎 HTTP/WS 服务。
 var AllowLAN = false
-
-// AIServerMode 命令行 -ai-server 显式覆盖：以纯服务器模式启动本次进程（兼容既有脚本）。
-// 运行时真实模式以 PureServerMode 为准；TUI 总览开关可在运行期切换并持久化到 general.yaml。
-var AIServerMode = false
-
-// PureServerMode 当前运行模式：true 为纯服务器模式（暂停人格与前端交互，仅保留非人格核心能力）。
-var PureServerMode = false
 
 // InsecureTLS 插件沙箱网络是否跳过 TLS 证书校验。
 var InsecureTLS = false

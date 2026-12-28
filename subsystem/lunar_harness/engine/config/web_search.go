@@ -2,8 +2,9 @@ package config
 
 // ==== 网络搜索智能体（config/general.yaml 的 web_search 节） ====
 //
-// 这些字段由本包的 init → applyConfig 统一解析，Web-LTP 只读取解析结果。
+// 这些字段由本包的 init → applyConfig 统一解析，搜索链与网页抓取执行体只读取解析结果。
 // 指针字段用于区分「未配置」与「显式关闭」；数值字段 0 表示未配置，沿用默认值。
+// 正文处理预算不在此配置：由 SearchSummarizer 按摘要模型实际上下文窗口动态规划。
 
 var (
 	// WebSearchMaxPages 单次搜索的页面条目总数：首页（浏览器引擎页）恒占 1 条，其余为详情页
@@ -16,8 +17,6 @@ var (
 	WebSearchCacheEnabled *bool
 	// WebSearchCacheTTLDays 近期访问标记的有效期（天）
 	WebSearchCacheTTLDays = 7
-	// WebSearchTextTotalChars 全部页面正文的总提取硬上限（由所有页面均分）
-	WebSearchTextTotalChars = 48000
 	// WebSearchScrollSettleMS 滚动走查中每步之间的等待毫秒数（中途只滚动不提取，短等待即可）
 	WebSearchScrollSettleMS = 280
 	// WebSearchScrollMaxSteps 单页滚动步数上限

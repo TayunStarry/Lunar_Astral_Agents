@@ -384,8 +384,6 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 			a.manualRefresh()
 		case 'w':
 			a.openFrontendWindow("chat")
-		case 'm':
-			a.togglePureServerMode()
 		case 'l':
 			a.jumpLogsFromContext()
 		case 'e':
@@ -1471,15 +1469,6 @@ func (a *App) openActionsForContext() {
 		items = append(items, actionItem{ID: "ui.logs", Label: "查看全局日志", Desc: "跳转日志页，按 Esc 返回创作页", Local: true})
 	case PageOverview:
 		title = "总览操作"
-		if a.snap.Capabilities.Operate {
-			label := "开启纯服务器模式"
-			desc := "暂停人格 Tick、前端/桌宠与人格消息交互，仅保留模型、任务与资源库；快捷键 m，也可点击总览运行模式条"
-			if a.snap.PureServerMode {
-				label = "关闭纯服务器模式"
-				desc = "恢复人格思维 Tick、前端窗口、桌宠与人格消息交互；快捷键 m，也可点击总览运行模式条"
-			}
-			items = append(items, actionItem{ID: "server.mode.toggle", Label: label, Desc: desc, TargetType: "server-mode"})
-		}
 		items = append(items, actionItem{ID: "window.open", Label: "重新打开前端群聊窗口", Desc: "前端页面被关闭时重新唤起；快捷键 w，命令 :前端", TargetType: "window", TargetID: "chat"})
 		items = append(items, actionItem{ID: "ui.logs", Label: "查看全局日志", Desc: "跳转日志页", Local: true})
 		items = append(items, actionItem{ID: "ui.export", Label: "导出日志", Desc: "打开导出单", Local: true})
@@ -1672,15 +1661,6 @@ func (a *App) openFrontendWindow(name string) {
 		return
 	}
 	a.performBackendAction("window.open", a.page, "window", id, nil)
-}
-
-// togglePureServerMode 切换宿主纯服务器模式；实际门控与持久化在宿主后端完成。
-func (a *App) togglePureServerMode() {
-	if !a.snap.Capabilities.Operate {
-		a.setToast("当前会话为只读能力，不能切换纯服务器模式", "error")
-		return
-	}
-	a.performBackendAction("server.mode.toggle", a.page, "server-mode", "", nil)
 }
 
 func (a *App) performBackendAction(action string, page int, targetType, targetID string, params map[string]any) {
@@ -2891,12 +2871,6 @@ func (a *App) handleLeftClick(x, y int) {
 	case "open.creative":
 		a.switchPage(PageCreative)
 		return
-	case "server.mode.toggle":
-		if double {
-			return
-		}
-		a.togglePureServerMode()
-		return
 	case "overlay.action.enter", "overlay.confirm", "overlay.apply", "overlay.close", "overlay.fulltab", "overlay.wrap", "overlay.jobs.cancel", "overlay.jobs.new":
 		a.handleFooterAction(h.Action)
 		return
@@ -3012,8 +2986,6 @@ func (a *App) handleFooterAction(action string) {
 		a.openActionsForContext()
 	case "window.open":
 		a.openFrontendWindow("chat")
-	case "server.mode.toggle":
-		a.togglePureServerMode()
 	case "focus.cycle":
 		a.cycleFocus(1)
 	case "logs.important":

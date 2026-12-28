@@ -16,9 +16,11 @@ import (
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
 	"LunarSubsystem/LunarHarness/engine/browser"
+	"LunarSubsystem/LunarHarness/engine/bilibili"
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/debugsnap"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/knowledge"
 	"LunarSubsystem/LunarHarness/engine/library"
 	"LunarSubsystem/LunarHarness/engine/logbuf"
@@ -28,8 +30,8 @@ import (
 	"LunarSubsystem/LunarHarness/engine/protocolwire"
 	"LunarSubsystem/LunarHarness/engine/remote"
 	"LunarSubsystem/LunarHarness/engine/resource"
-	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/engine/websocket"
+	"LunarSubsystem/LunarHarness/executors/WebCrawler"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/server"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
@@ -112,19 +114,13 @@ func Assemble() {
 
 	// ==== 跨层注入：结构化广播 & 下行桥接 ====
 	// 智能体下行走结构化广播（type/data），QQ 桥接挂在结构化旁路上（原始字节广播不触发）。
-	// 纯服务器模式下人格出站消息一律丢弃，避免在途回合或生活事件继续推送到前端与 QQ。
+	// 开发者模式下前端界面与其他业务机制保持原有运行状态，不在此处阻断广播或 QQ 桥接。
 	persona.PushMessageFunc = func(msgType string, data any) {
-		if runmode.PureServerMode() {
-			return
-		}
 		if websocket.Instance != nil {
 			websocket.Instance.BroadcastMessage(msgType, data)
 		}
 	}
 	websocket.OnStructuredMessage = func(response websocket.WSResponse) {
-		if runmode.PureServerMode() {
-			return
-		}
 		DialogueBridging.BridgeStructuredMessage(response)
 	}
 
@@ -288,13 +284,12 @@ func (silentPainterHost) PushImagesSilently(images []string) []string {
 	return persona.RegisterPainterImages(images)
 }
 
-// wireDebugSnapshot 装配开发诊断模式下的告警调试快照。
+// wireDebugSnapshot 装配告警调试快照。
 //
-// 触发条件由日志层把守（开发诊断模式 + WARN 及以上），本函数只负责接上钩子；
+// 告警快照全局始终生效：日志层把 WARN 及以上事件全部交给本钩子，不再依赖开发者模式；
 // 快照实现（engine/debugsnap）只读取日志缓冲 / 实况轮次 / 智能体上下文并落盘，
 // 调用链中不包含任何前端窗口打开逻辑（不弹前端界面）。
 func wireDebugSnapshot() {
-	logger.SetDiagnosticsMode(config.Developer)
 	logger.SetAlertHook(debugsnap.HandleAlert)
 }
 
@@ -368,16 +363,17 @@ func databaseWindowSpec() browser.DesktopWindowSpec {
 // openFrontendSurface 由前端群聊唤起指定前端主控端窗口（/window/open 的装配层实现）。
 // LTPX 派发前的自动唤起也复用本函数，保证两条入口走同一套窗口规格与开窗逻辑。
 // 同 ID 窗口已存在时窗口层会自动改为置前，因此重复点击/重复派发不会产生多个窗口。
+// 开发者模式只暂停桌宠与人格 Tick，前端窗口与其他业务机制保持原有运行状态。
 func openFrontendSurface(id string) error {
-	if runmode.PureServerMode() {
-		return fmt.Errorf("纯服务器模式已开启：前端窗口与桌宠已暂停，请先在控制台总览关闭纯服务器模式")
-	}
 	switch id {
 	case WindowChat:
 		return openFrontendChat()
 	case WindowCrystal:
 		return browser.OpenDesktopWindow(crystalWindowSpec())
 	case WindowFloat:
+		if devmode.Enabled() {
+			return fmt.Errorf("开发者模式已开启：桌宠已暂停，请先关闭 system.developer 后再打开桌面悬浮窗")
+		}
 		return desktoppet.Open(desktoppet.Options{
 			OnOpenChat: func() { OpenFrontendChat() },
 		})
@@ -385,6 +381,10 @@ func openFrontendSurface(id string) error {
 		return browser.OpenDesktopWindow(memoryWindowSpec())
 	case WindowDatabase:
 		return browser.OpenDesktopWindow(databaseWindowSpec())
+	case WindowBrowser:
+		return WebCrawler.OpenHomeWindow()
+	case WindowBilibili:
+		return bilibili.Default().OpenHome()
 	default:
 		return fmt.Errorf("未知的前端窗口标识: %s", id)
 	}
@@ -403,6 +403,10 @@ func frontendWindowLabel(id string) string {
 		return "数据库"
 	case WindowFloat:
 		return "桌面悬浮窗"
+	case WindowBrowser:
+		return "月华的浏览器"
+	case WindowBilibili:
+		return "哔哩哔哩"
 	default:
 		return id
 	}
@@ -420,9 +424,6 @@ func closeFrontendSurface(id string) error {
 
 // openFrontendChat 打开（或聚焦）前端群聊窗口（/）并返回错误。
 func openFrontendChat() error {
-	if runmode.PureServerMode() {
-		return fmt.Errorf("纯服务器模式已开启：前端群聊窗口已暂停，请先在控制台总览关闭纯服务器模式")
-	}
 	spec := chatWindowSpec()
 	if err := browser.OpenDesktopWindow(spec); err != nil {
 		logger.Error("LunarHarness", "前端窗口 [%s] 打开失败: %v", spec.ID, err)

@@ -13,16 +13,14 @@ import (
 //
 // 运行与安全、重复输出检测统一收拢在 system 下；所有字段均由 Go 宿主消费。
 type SystemSettings struct {
-	Developer bool `json:"developer"` // 开发诊断模式：告警调试快照 / WebView 开发者工具 / 启动不自动弹前端
+	// 开发者模式（热切换）：不自动弹前端 / 开放 WebView 开发者工具 / 暂停人格 Tick 与桌宠。
+	Developer bool `json:"developer"`
 	// 是否允许局域网访问引擎 HTTP/WS 服务：未配置默认仅绑定 127.0.0.1 回环地址，
 	// 显式置 true 时才绑定全部网卡（跨机部署琉璃/月华时开启）
 	AllowLAN *bool `json:"allow_lan,omitempty"`
 	// 启动时是否自动用默认参数启动 HTTPS 桥接（自签证书反向代理，供手机等外部设备接入）。
 	// 未配置默认关闭；开启后后端端口取 BasicPort、代理端口取 ProxyPort、绑定首个本机 IP。
 	AutoHTTPSProxy *bool `json:"auto_https_proxy,omitempty"`
-	// 纯服务器模式：暂停人格 Tick、前端/桌宠窗口与人格消息交互，仅保留模型、任务与资源库等核心能力。
-	// 未配置默认 false；命令行显式传入 -ai-server 时以命令行值为准。
-	PureServerMode *bool `json:"pure_server_mode,omitempty"`
 	// 模型重复输出检测（loopguard）：节点字数 / 片段字数 / 平均相似度阈值。
 	// 未配置时沿用 loopguard 默认值（1024 / 128 / 0.65），便于按实际效果调参。
 	LoopNodeRunes    *int     `json:"loop_node_runes,omitempty"`
@@ -45,7 +43,7 @@ type ModelConfig struct {
 		// 禁用思考：显式关闭人格回合的模型思考；未配置或 false 时沿用模型默认行为
 		DisableThinking bool `json:"disable_thinking"`
 	} `json:"agent"`
-	// 网络搜索智能体（web_search）：检索词提炼、统一摘要与浏览器滚动策略。
+	// 网络搜索智能体（web_search）：检索词整理与浏览器抓取/滚动策略（正文处理预算由模型上下文动态推导）。
 	// 仅由搜索能力（agents/Search → 网页抓取执行体 executors/WebCrawler）消费，与其余配置节统一在此解析，
 	// 智能体侧只读取解析后的全局值，不再自行读取 config/general.yaml。
 	WebSearch struct {
@@ -54,7 +52,6 @@ type ModelConfig struct {
 		MaxRunSeconds  int   `json:"max_run_seconds"`         // 单次检索总时长软上限（秒）
 		CacheEnabled   *bool `json:"cache_enabled,omitempty"` // 近期访问标记开关（未配置默认开启）
 		CacheTTLDays   int   `json:"cache_ttl_days"`          // 近期访问标记的有效期（天）
-		TextTotalChars int   `json:"text_total_chars"`        // 全部页面正文的总提取硬上限（由所有页面均分）
 		ScrollSettleMS int   `json:"scroll_settle_ms"`        // 每次滚动后的等待毫秒数
 		ScrollMaxSteps int   `json:"scroll_max_steps"`        // 单页滚动步数上限
 	} `json:"web_search"`
@@ -168,9 +165,6 @@ func applyConfig(parameter *ModelConfig) {
 	if parameter.WebSearch.CacheTTLDays > 0 {
 		WebSearchCacheTTLDays = parameter.WebSearch.CacheTTLDays
 	}
-	if parameter.WebSearch.TextTotalChars > 0 {
-		WebSearchTextTotalChars = parameter.WebSearch.TextTotalChars
-	}
 	if parameter.WebSearch.ScrollSettleMS > 0 {
 		WebSearchScrollSettleMS = parameter.WebSearch.ScrollSettleMS
 	}
@@ -196,14 +190,6 @@ func applyConfig(parameter *ModelConfig) {
 	// 启动时自动启动 HTTPS 桥接：未配置保持关闭（默认不对外暴露代理端口）
 	if parameter.System.AutoHTTPSProxy != nil {
 		AutoHTTPSProxy = *parameter.System.AutoHTTPSProxy
-	}
-	// 纯服务器模式：命令行 -ai-server 显式给出时覆盖 YAML；否则以 general.yaml 持久化值为准。
-	if cliFlagsSet["ai-server"] {
-		PureServerMode = AIServerMode
-	} else if parameter.System.PureServerMode != nil {
-		PureServerMode = *parameter.System.PureServerMode
-	} else {
-		PureServerMode = false
 	}
 	// 远程桥接（中转地址与密钥）在独立文件 remote.yaml 中读取，见 loadRemoteConfig。
 	// ==== 模型重复输出检测（system.loop_*） ====

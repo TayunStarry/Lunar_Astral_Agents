@@ -31,7 +31,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/persistence"
-	"LunarSubsystem/LunarHarness/engine/runmode"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 )
 
 const (
@@ -188,8 +188,8 @@ func notifyRotation() {
 func rotationLoop(stop <-chan struct{}, wake <-chan struct{}) {
 	defer rotationQueue.wg.Done()
 	for {
-		// 纯服务器模式：暂停人格记忆整理，不消费队列；关闭后自动继续。
-		if runmode.PureServerMode() {
+		// 开发者模式：暂停人格记忆整理，不消费队列；关闭后自动继续。
+		if devmode.Enabled() {
 			select {
 			case <-stop:
 				return

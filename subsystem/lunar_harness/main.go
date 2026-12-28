@@ -8,9 +8,9 @@ import (
 
 	"LunarSubsystem/LunarHarness/app"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/logbuf"
 	"LunarSubsystem/LunarHarness/engine/logger"
-	"LunarSubsystem/LunarHarness/engine/runmode"
 	"LunarSubsystem/LunarHarness/engine/sound"
 	"LunarSubsystem/LunarHarness/internal/instance"
 	"LunarSubsystem/LunarHarness/internal/version"
@@ -73,9 +73,9 @@ func main() {
 		logger.Warn("LunarHarness", "版本信标写入失败（版本管理器将退回安装状态记录）：%v", err)
 	}
 
-	// 运行模式同步：纯服务器模式走完整装配 + 门控（见 app/pure_server_mode.go），
-	// 不再为 -ai-server 保留独立的轻量启动路径。
-	app.InitPureServerMode()
+	// 开发者模式同步：把 general.system.developer（或 --developer）写入运行时门控。
+	// 开启时暂停人格 Tick 调度与桌宠，前端界面与其他业务机制保持运行；热切换见 app/developer_mode.go。
+	app.InitDeveloperMode()
 
 	// 装配各子系统（传输层 / 人格层 / 引擎层 / HTTP 服务；日志经管线进入遥测与 Astral Deck）
 	app.Assemble()
@@ -84,12 +84,9 @@ func main() {
 	app.WireObservabilityHooks()
 
 	// 打开前端群聊窗口（/）。记忆库、数据库与琉璃应用界面由前端按需打开。
-	// 开发诊断模式（system.developer 或 --developer）下不主动弹出前端，避免抢占焦点。
-	// 纯服务器模式下前端暂停，不自动打开；关闭开关后由切换入口恢复。
-	if runmode.PureServerMode() {
-		logger.Info("LunarHarness", "纯服务器模式：跳过自动打开前端群聊窗口")
-	} else if config.Developer {
-		logger.Info("LunarHarness", "开发诊断模式：跳过自动打开前端群聊窗口")
+	// 开发者模式下不主动弹出前端，避免抢占焦点（自动弹出启动由 system.developer 控制）。
+	if devmode.Enabled() {
+		logger.Info("LunarHarness", "开发者模式：跳过自动打开前端群聊窗口")
 	} else {
 		app.OpenFrontendChat()
 	}

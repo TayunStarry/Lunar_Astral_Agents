@@ -100,57 +100,6 @@ func (a *App) drawKPIs(c Canvas, y int, items []kpiItem, cols int) int {
 	return minInt(rows*2, maxInt(0, c.h-y))
 }
 
-// drawPureServerModeStrip 在总览页 KPI 下方显示运行模式与可视化开关，返回占用高度。
-// 整条区域可点击切换；完整模式 / 纯服务器模式用高亮段与开关圆点区分。
-func (a *App) drawPureServerModeStrip(c Canvas) int {
-	if c.h < 2 || c.w < 28 {
-		return 0
-	}
-	fillRect(c, 0, 0, c.w, 2, a.th.RaisedStyle())
-	pure := a.snap.PureServerMode
-	c.TextClip(1, 0, 10, a.th.MutedStyle(), "运行模式")
-	dotOn := a.th.Glyph("●", "*")
-	dotOff := a.th.Glyph("○", "o")
-	fullLabel := "完整模式"
-	pureLabel := "纯服务器模式"
-	fullSeg, pureSeg := dotOff+" "+fullLabel, dotOff+" "+pureLabel
-	activeStyle := a.th.Tone("live")
-	activeSeg := dotOn + " " + fullLabel
-	if pure {
-		activeStyle = a.th.Tone("warn")
-		activeSeg = dotOn + " " + pureLabel
-		pureSeg = activeSeg
-	} else {
-		fullSeg = activeSeg
-	}
-	if c.w >= 62 {
-		x := 11
-		fullStyle, pureStyle := a.th.MutedStyle(), a.th.MutedStyle()
-		if pure {
-			pureStyle = activeStyle
-		} else {
-			fullStyle = activeStyle
-		}
-		c.Text(x, 0, fullStyle, fullSeg)
-		x += runewidth.StringWidth(fullSeg) + 3
-		if x < c.w-2 {
-			c.TextClip(x, 0, c.w-x-1, pureStyle, pureSeg)
-		}
-	} else {
-		c.TextClip(11, 0, c.w-12, activeStyle, activeSeg)
-	}
-	if c.w >= 82 {
-		c.TextClip(c.w-17, 0, 16, a.th.MutedStyle(), "m / 点击切换")
-	}
-	desc := "完整模式：人格思维 Tick、前端与桌宠正常运行 · 按 m 或点击切换到纯服务器模式"
-	if pure {
-		desc = "纯服务器模式：已暂停人格 Tick / 前端与桌宠 / 人格消息交互，仅保留模型、任务与资源库"
-	}
-	c.TextClip(1, 1, c.w-2, a.th.MutedStyle(), desc)
-	c.AddHit(0, 0, c.w, 2, "server.mode.toggle", "")
-	return 2
-}
-
 func (a *App) drawOverview(c Canvas) {
 	c.Fill(a.th.Base())
 	m := a.snap.Metrics
@@ -191,12 +140,6 @@ func (a *App) drawOverview(c Canvas) {
 	}
 	used := a.drawKPIs(c, 0, kpis, cols)
 	rem := c.h - used
-	if rem >= 11 && c.w >= 40 {
-		if h := a.drawPureServerModeStrip(c.Sub(0, used, c.w, 2)); h > 0 {
-			used += h
-			rem -= h
-		}
-	}
 	inferH := 4
 	if rem < 9 {
 		inferH = 0

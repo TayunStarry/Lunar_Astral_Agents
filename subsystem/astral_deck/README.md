@@ -56,7 +56,7 @@ go run ./cmd/astral --demo --reduced-motion
 # 真实宿主：直接启动 Lunar_Harness 主程序（默认主界面已是 Astral Deck）
 cd subsystem\lunar_harness
 go run .                         # 全屏 Astral Deck 控制台
-go run . -ai-server              # 本次启动以纯服务器模式进入（等价于启动时打开总览运行模式开关）；仍使用 Astral Deck，无终端时降级为无界面服务
+go run . -developer              # 本次启动开启开发者模式（暂停人格 Tick 与桌宠、开放 WebView 开发者工具、不自动弹出前端）；运行期在配置页热切换 general.system.developer，无需重启
 ```
 
 构建与测试：
@@ -80,7 +80,7 @@ Lunar_Harness 宿主参数：`-astral-no-color`、`-astral-ascii`、`-astral-no-
 
 | 页码 | 页面 | 唯一主问题 | 首屏直接呈现（无需按键） | 不承载 |
 |---|---|---|---|---|
-| 1 | 总览 | 现在是否正常？先看什么？ | 服务在线与运行时长、活动/队列、近 15m 错误、P95、VRAM、KV 命中；**运行模式条**（完整模式 / 纯服务器模式，整条可点击或按 `m` 实时切换并持久化到 `general.yaml`）；需要关注 Top3；**当前活动**（面板内部依次展示「创作进度」子区：进行中创作任务的作品、进度条、阶段与 `[8 查看全部]`，以及「运行任务」子区及当前步骤；创作进度不再单独占全宽横条，窄屏/低高度自动收敛显示行数）；推理与容量摘要（优先显示已装载的主推理模型，无则显示主推理模型未装载与 KV/RAM 容量，不显示 CPU 歌词对齐等辅助槽位）+ 吞吐 sparkline | 完整日志、原始配置、单步细节 |
+| 1 | 总览 | 现在是否正常？先看什么？ | 服务在线与运行时长、活动/队列、近 15m 错误、P95、VRAM、KV 命中；**开发者模式（`general.system.developer`）**在配置页热切换，无需重启：开启后暂停人格 Tick 与桌宠、开放 WebView 内置开发者工具、不自动弹出前端，前端界面与其他业务机制照常运行；需要关注 Top3；**当前活动**（面板内部依次展示「创作进度」子区：进行中创作任务的作品、进度条、阶段与 `[8 查看全部]`，以及「运行任务」子区及当前步骤；创作进度不再单独占全宽横条，窄屏/低高度自动收敛显示行数）；推理与容量摘要（优先显示已装载的主推理模型，无则显示主推理模型未装载与 KV/RAM 容量，不显示 CPU 歌词对齐等辅助槽位）+ 吞吐 sparkline | 完整日志、原始配置、单步细节 |
 | 2 | 执行 | 现在谁在思考、调用什么、输出什么？ | 模型轮次 KPI；左侧智能体轮次列表（角色、阶段、模型、耗时、工具数，一屏同时收拢思考/实况/智能体信息）；右侧同屏展示**思考过程**、**模型输出**、**工具调用**（名称/状态/参数/完整结果）；`Enter/Space` 打开完整可滚动全文且不省略内容；`a` 进入关联运行详情、步骤证据、取消/重试与日志范围 | 全局资源趋势、配置编辑 |
 | 3 | 资源 | 模型在哪里跑？资源与 KV 是否健康？ | GPU/吞吐/首字/CPU/KV 命中/RAM 资源条；模型槽位表（槽位名完整显示、模型、状态、装载实测 VRAM、上下文、吞吐）；KV RAM/SSD 容量条、条目、命中、读写、主体分布；最近变更 | 单次运行逐步时间线 |
 | 4 | 日志 | 发生了什么？完整原因是什么？ | 范围面包屑、全部/关注/错误计数、近 15 分钟直方图；速览表（字形+时间+级别+组件+消息，重复组折叠与 `↵N行` 徽标）；选中字段条 | 资源大盘、配置表单 |
@@ -173,7 +173,6 @@ Lunar_Harness 宿主参数：`-astral-no-color`、`-astral-ascii`、`-astral-no-
 | 全局 | `p` | 暂停/恢复实时显示（后台游标继续，显示缓存条数） |
 | 全局 | `f` | 回到最新并恢复跟随 |
 | 全局 | `r` | 刷新快照/重试连接 |
-| 全局 | `m` | 切换纯服务器模式（等价于点击总览「运行模式」条；仅操作权限可用，切换结果持久化到 `general.yaml`） |
 | 全局 | `w` | 重新打开前端群聊窗口（前端页面被关闭后重新唤起；已打开时由窗口层置前） |
 | 全局 | `l` | 以选中对象为范围进入日志 |
 | 日志页操作菜单 | `a` → `清空历史日志` | 删除全部已落盘历史分段并清空当前日志列表（需确认） |
@@ -319,7 +318,7 @@ engine/telemetry/            宿主遥测层：日志管线、运行快照、流
 engine/logger/               统一结构化日志与旁路落盘（原 console/logger）
 engine/logbuf/               环形日志缓冲、轮次/meter、脱敏与转写（原 console/logbuf）
 engine/proxy/                HTTPS 桥接代理（原 console/proxy）
-main.go                      默认主程序与 -ai-server 均进入 Astral Deck；旧 Bubble Tea 界面与依赖已移除
+main.go 主程序统一进入 Astral Deck；旧 Bubble Tea 界面与依赖已移除
 ```
 
 ### 9.1 `deck/v1` HTTP 接口
@@ -359,9 +358,9 @@ main.go                      默认主程序与 -ai-server 均进入 Astral Deck
 - **网络与桌面安全**：`Snapshot.Network` 投影代理运行态、默认/当前端口、本机 IP 候选、活动连接与 URL；二维码由 `go-qrcode` 位图按深色模块=/浅色模块生成半块文本，强制以黑字白底绘制并保留 2 模块静区，不随主题或 `--no-color` 反色。`proxy.start`/`proxy.stop` 由宿主统一启停（`system.auto_https_proxy` 自动启动也统一走后端并在退出时停止）；`proxy.ActiveInfo/ActiveConnections/StopActive` 提供无泄漏的全局查询。桌面密钥通过可选本机接口 `DesktopSecurity(ctx)` 读取（不进入 `Snapshot` / SSE / 远端网关），`desktop.unlock/lock/stop` 直接调用 `agents/desktop/access` 与 `agents/desktop/orchestrator`，审计日志不记录密钥明文。
 - **思考流投影**：`Snapshot.Turns` 来自宿主 `telemetry.GetTurns()`，包含每轮角色的完整思考/输出文本、模型、阶段、耗时与结构化工具调用（名称、完整参数、返回摘要、状态）；轮次缓冲上限与单轮 48K 字符尾部限制由 `Snapshot.Trace` 如实告知，界面不额外摘要裁剪，并提示被缓冲淘汰或截断的情况。通用工具循环在 `protocol/agentbase` 兜底上报工具结果，`app/observability_hooks.go` 透传到 `StreamToolResultFor` 按工具名配对；工具内部已上报的结果不会重复覆盖。
 - **创作进度投影**：`Snapshot.Tasks` 来自宿主 `engine/taskprogress`，按 key 前缀归类为绘画（`image:`，扩散生成/超分辨率阶段）、音乐（`music:`，旋律 AR/音色 DiT/声码 VAE）与故事/文件创作（`creation:`）；包含标签、阶段、百分比、状态（running/done/failed）、开始/更新时间与失败原因；任务标签只保存作品标题，不重复拼接类型前缀、不在数据层截断提示词（绘制/音乐/创作各自只提交纯标题或首行原文），类型由界面单独展示；失败任务保留在快照与总览关注事项中直到过期清理。宿主运行时会话通过 `host.TaskProgress` 端口注入 `Begin/Report/End/Fail`。
-- **写操作**：`model.load`/`model.unload` 调 `runtime.TryLoad`/`TryUnload`；`kv.release` 调用运行时 `/agent/kv/caches`；`run.cancel` 调 `telemetry.InterruptModelInference()`；`export.cancel` 走同一 `ExportManager`；`proxy.start/proxy.stop` 管理 HTTPS 代理；`desktop.unlock/desktop.lock/desktop.stop` 管理桌面授权与任务；`window.open` 按窗口标识 `chat` / `crystal` / `memory` / `database` / `float` 调用宿主开窗路径（`OpenFrontendChat` / `openFrontendSurface`），已打开时置前、关闭后重建，TUI 通过 `w`、总览操作菜单与 `:前端 [目标]` 调用；只读模式下统一拒绝并说明原因。
-- **纯服务器模式（运行模式门控）**：`Snapshot.PureServerMode` 投影 `engine/runmode`；总览「运行模式」条、快捷键 `m`、总览操作菜单首项与配置页 `general.system.pure_server_mode` 都通过同一 Action `server.mode.toggle`（可带 `{enabled: bool}`）或热配置写入生效，写入成功后调用宿主 `ApplyPureServerMode` 持久化并记录 `PURE_SERVER_MODE_ON/OFF` 审计；只读能力下拒绝切换。开启后宿主暂停人格思维 Tick 调度、空闲/生活事件回合、人格消息入站（`/write/message` 返回 503）、前端/桌宠窗口与出站推送、QQ 桥接与人物状态更新，仅保留模型推理、任务、资源库等非人格能力；关闭后恢复完整功能并重新打开前端窗口（Developer 模式除外）。`system.pure_server_mode` 为热项，修改后即时应用；`-ai-server` 仅作为本次进程启动时的一次性覆盖入口。
-- **入口与生命周期**：`main.go` 默认控制台与 `-ai-server` 启动均完成全量装配后调用 `RunAstralDeck`；HTTPS 代理随 `HostDeckBackend` 自动启动与关闭，不再由 `main` 单独起停。纯服务器模式在无终端环境（tcell 初始化失败）时明确降级为无界面服务并等待中断信号。信号（Ctrl+C / SIGTERM）通过 context 取消控制台事件循环，退出后执行 `GracefulShutdown`。
+- **写操作**：`model.load`/`model.unload` 调 `runtime.TryLoad`/`TryUnload`；`kv.release` 调用运行时 `/agent/kv/caches`；`run.cancel` 调 `telemetry.InterruptModelInference()`；`export.cancel` 走同一 `ExportManager`；`proxy.start/proxy.stop` 管理 HTTPS 代理；`desktop.unlock/desktop.lock/desktop.stop` 管理桌面授权与任务；`window.open` 按窗口标识 `chat` / `crystal` / `memory` / `database` / `float` / `browser` / `bilibili` 调用宿主开窗路径（`OpenFrontendChat` / `openFrontendSurface`），已打开时置前、关闭后重建，TUI 通过 `w`、总览操作菜单与 `:前端 [目标]` 调用；只读模式下统一拒绝并说明原因。
+- **开发者模式（`general.system.developer`）**：热项，配置页修改后即时写入 `engine/devmode` 门控，不重启即可切换；开启时宿主暂停人格 Tick 调度与桌宠运行、跳过启动时自动弹出前端、开放 WebView 内置开发者工具（新开窗口生效，F12 原生可用且无拦截），前端界面、消息入站回显、广播、QQ 桥接与其他业务机制保持原状态；旧的「完整模式 / 纯服务器模式」门控、`-ai-server` 参数与 `system.pure_server_mode` 已全部移除。告警调试快照全局始终生效（不依赖开发者模式），30 分钟窗口内的重复/相似告警合并为同一 zip 归档。
+- **入口与生命周期**：`main.go` 完成全量装配后调用 `RunAstralDeck`；HTTPS 代理随 `HostDeckBackend` 自动启动与关闭，不再由 `main` 单独起停。无终端环境（tcell 初始化失败）时明确降级为无界面服务并等待中断信号。信号（Ctrl+C / SIGTERM）通过 context 取消控制台事件循环，退出后执行 `GracefulShutdown`。
 - **架构整理**：旧 Bubble Tea 界面文件、视图测试、主题/布局/字形校准/终端渲染代码与 `portrelease` 已全部删除；保留的遥测能力重组为 `engine/telemetry`（无 UI 依赖）、`engine/logger`、`engine/logbuf`、`engine/proxy`，宿主钩子收敛为 `app/observability_hooks.go` 与 `app/runtime_hooks.go`，并移除 Bubble Tea / Lip Gloss / termenv 等依赖。
 - **独立网关模式**：`astral-gateway --upstream <运行时URL>` 仍保留为跨进程观测/远程接入路径，观测边界与 `hostdeck` 相同（仅槽位/模型/KV，不伪造运行与配置）。
 
@@ -374,7 +373,7 @@ main.go                      默认主程序与 -ai-server 均进入 Astral Deck
 - `internal/backend`：初始快照与能力、只读、日志过滤、取消/重试/模型装载卸载/KV 释放、配置校验/预览/应用/备份/回读/写入失败不产生副作用、模拟时间推进、后台导出、关闭与路径辅助；`--log-dir` 跨重启回放且不重复种子、续写 `seq`、持久化失败降级为内存与 ERROR 告知。
 - `internal/hostdeck`：用 `httptest` 假真实运行时验证槽位/模型/KV/GPU 指标映射、不支持面保持为空、上游故障与恢复各只记一次、加载/卸载/KV 释放转发与审计/失败日志、只读拒绝、配置预览/应用说明、导出与关闭后拒绝；适配器日志落盘跨重启回放且序号连续。
 - `internal/httpdeck`：客户端全接口往返、只读网关、HTTP 状态码与错误 JSON、后端失败映射、关闭网关后的传输错误；SSE 游标补发、实时跟随新事件、心跳/错误格式、非法 `from` 与方法校验、客户端 `Stream` 接收与取消。
-- `internal/ui`：80×24 / 100×30 / 160×44 × 彩色/无彩 ASCII 八页面渲染与字形泄漏检查；所有浮层渲染；断连/重连/暂停/滞后/小终端；导航、筛选、命令、帮助内搜索过滤/清除/无结果、执行页轮次切换/栏目循环/完整全文（含工具参数与结果）、日志重复展开与全文（含同 Run ±30 秒关联事件与原始 JSON 隔离）、导出 zip 与 raw 二次确认、配置草稿/差异/应用/撤销/校验错误/只读/secret、运行取消确认与只读、网络页端口输入与 IP 切换及代理启停确认、安全页密钥输入/解锁/锁定/任务中断、创作页任务选择/详情浮层/状态筛选/空态与总览创作进度条、总览资源摘要优先主推理模型且不显示 CPU 辅助模型、总览运行模式条渲染/点击/`m` 快捷键/操作菜单切换纯服务器模式、`w` 与 `:前端 [目标]` 重开前端窗口与未知目标回执、二维码白底黑模块/静区/80×24 完整渲染与超小终端的 URL 降级、鼠标单击/双击/滚轮/右键/底部按钮/Shift 忽略、浮层滚动条拖动定位与范围夹取、正文拖选复制回执、`--reduced-motion` 刷新节拍（400ms / 1s）与帮助条目、退出确认、日志范围与跨页返回。
+- `internal/ui`：80×24 / 100×30 / 160×44 × 彩色/无彩 ASCII 八页面渲染与字形泄漏检查；所有浮层渲染；断连/重连/暂停/滞后/小终端；导航、筛选、命令、帮助内搜索过滤/清除/无结果、执行页轮次切换/栏目循环/完整全文（含工具参数与结果）、日志重复展开与全文（含同 Run ±30 秒关联事件与原始 JSON 隔离）、导出 zip 与 raw 二次确认、配置草稿/差异/应用/撤销/校验错误/只读/secret、运行取消确认与只读、网络页端口输入与 IP 切换及代理启停确认、安全页密钥输入/解锁/锁定/任务中断、创作页任务选择/详情浮层/状态筛选/空态与总览创作进度条、总览资源摘要优先主推理模型且不显示 CPU 辅助模型、总览不再渲染运行模式开关条且无 `server.mode.toggle` 命中、`w` 与 `:前端 [目标]` 重开前端窗口与未知目标回执、二维码白底黑模块/静区/80×24 完整渲染与超小终端的 URL 降级、鼠标单击/双击/滚轮/右键/底部按钮/Shift 忽略、浮层滚动条拖动定位与范围夹取、正文拖选复制回执、`--reduced-motion` 刷新节拍（400ms / 1s）与帮助条目、退出确认、日志范围与跨页返回。
 - `lunar_harness/app`（宿主集成测试）：`HostDeckBackend` 快照/能力/日志投影、完整思考与结构化工具调用投影、流式轮次转运行步骤与智能体、导出完成路径与取消、只读拦截写操作、配置预览/备份/原子应用、路径与配置展开辅助；桌面密钥解锁/锁定与恢复、网络快照投影与代理端口校验。
 - 本轮已执行：Astral Deck 全模块与宿主 `app`/`engine/proxy` 的 `go vet`、`go test ./...`、`go test -race ./...` 均通过。
 
@@ -392,7 +391,7 @@ Demo 内置可驱动全部状态：活动/排队/失败/完成运行、带完整
 - **SSE 增量流**：`GET /deck/v1/stream?from=S+1`、客户端 `Stream`、网关模式 TUI 事件唤醒 + 400ms 对账（断线自动重连，Demo 后端仍走轮询）。
 - **真实运行时上游适配器**：`hostdeck` 已接入 `astral-gateway --upstream`，覆盖推理槽位/模型/GPU 显存/KV 观测与模型/KV 控制及审计日志。
 - **日志分段持久化与保留策略**：`logcore.NewPersistentStore` / `--log-dir` 支持 JSONL 分段滚动、fsync、启动与运行期按天/按大小清理、保留原 `seq` 回放、损坏行跳过、`LOG_GAP_DETECTED`/`LOG_CORRUPT_SKIPPED`/`LOG_PERSIST_FAILED` 告知、`Snapshot.LogStorage` 与日志页落盘状态显示；Demo 与 `hostdeck` 均已接入。
-- **宿主进程内接入并替换旧 TUI**：`embedded` 公开内嵌门面 + `HostDeckBackend` 投影宿主真实运行状态、流式轮次、模型槽位/KV、配置、日志与 HTTPS 代理；`main.go` 默认启动与 `-ai-server` 启动均进入 Astral Deck，退出后沿用原 `GracefulShutdown`；总览运行模式条 / `m` / `server.mode.toggle` / 配置热项共同控制宿主纯服务器模式；`-astral-*` 提供主题/鼠标/只读/导出目录/日志持久化/降频刷新选项。
+- **宿主进程内接入并替换旧 TUI**：`embedded` 公开内嵌门面 + `HostDeckBackend` 投影宿主真实运行状态、流式轮次、模型槽位/KV、配置、日志与 HTTPS 代理；`main.go` 启动即进入 Astral Deck，退出后沿用原 `GracefulShutdown`；开发者模式统一由配置热项 `general.system.developer` 控制；`-astral-*` 提供主题/鼠标/只读/导出目录/日志持久化/降频刷新选项。
 - **交互细节**：浮层右侧滚动条显示与拖动定位、正文区鼠标拖选复制（含系统剪贴板回退）、`--reduced-motion` / `-astral-reduced-motion` 刷新降频（1s）、上下文相关帮助同步更新。
 
 当前边界：
