@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="6254" style="width:1280px;height:6254px;">
+<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="6426" style="width:1280px;height:6426px;">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=1280">
@@ -230,7 +230,7 @@ a{color:inherit;text-decoration:none;}
 .swap .sa{display:flex;align-items:center;justify-content:center;color:#6F84A0;font-size:22px;}
 </style>
 </head>
-<body style="width:1280px;height:6254px;--accent:#7EE0C6;">
+<body style="width:1280px;height:6426px;--accent:#7EE0C6;">
 
 <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
   <defs>
@@ -273,7 +273,7 @@ a{color:inherit;text-decoration:none;}
     </symbol>
   </defs>
 </svg>
-<main data-canvas-root style="width:1280px;height:6254px;--accent:#7EE0C6;">
+<main data-canvas-root style="width:1280px;height:6426px;--accent:#7EE0C6;">
 
 
   <header class="mast">
@@ -315,16 +315,20 @@ a{color:inherit;text-decoration:none;}
         <tr><td class="k">画图</td><td><span class="code-inline">qwen-image-2.1</span>（配 Qwen3-VL-8B 文本编码 + 4x-AnimeSharp 超分）</td></tr>
         <tr><td class="k">音乐</td><td><span class="code-inline">minimax-music-3</span></td></tr>
         <tr><td class="k">语音合成</td><td><span class="code-inline">qwen-tts-3</span>（0.6B，克隆）/ <span class="code-inline">qwen-tts-voicedesign-3</span>（1.7B，音色设计）/ <span class="code-inline">omnivoice-base</span>（备用）</td></tr>
-        <tr><td class="k">语音转写</td><td>先验路由工具（Priori-Routing 1，CPU）</td></tr>
-        <tr><td class="k">记忆检索（嵌入）</td><td>同上</td></tr>
+        <tr><td class="k">语音转写</td><td><span class="code-inline">Lunar-QuadCore 0.8B</span>（PR11 工具模型，CPU）</td></tr>
+        <tr><td class="k">图文嵌入 / 反向理解</td><td>同上（<span class="code-inline">embed</span> / <span class="code-inline">reverse</span> 两项显式能力）</td></tr>
         <tr><td class="k">歌词对齐</td><td><span class="code-inline">qwen-aligner-3-0.6b</span>（Qwen3-ForcedAligner）</td></tr>
-        <tr><td class="k">人声分离</td><td><span class="code-inline">selenode-spleeter</span>（与路由工具同一个权重文件里的分区）</td></tr>
+        <tr><td class="k">人声分离</td><td>同上工具模型（单文件内的 <span class="code-inline">tool.spleeter</span> 分区，CPU）</td></tr>
       </tbody>
     </table>
   </div>
   <div class="callout mt24" style="--accent:#7EE0C6;">
     <span class="callout-k" style="color:#7EE0C6;">CPU Or GPU</span>
-    转写、嵌入、对齐、人声分离都在 <b>CPU</b> 上跑，不占显存；聊天、画图、音乐、视频共用一个<b>“生成槽”</b>，同一时刻只有一个在显卡上干活。
+    转写、嵌入、反向理解、对齐、人声分离都在 <b>CPU</b> 上跑，不占显存；聊天、画图、音乐、视频共用一个<b>“生成槽”</b>，同一时刻只有一个在显卡上干活。
+  </div>
+  <div class="callout mt24" style="--accent:#FFD27A;">
+    <span class="callout-k" style="color:#FFD27A;">Lunar-QuadCore 0.8B · PR11</span>
+    一个 <b>1.07GB 的单文件 GGUF</b> 承载 4 项能力（<span class="code-inline">asr</span> / <span class="code-inline">embed</span> / <span class="code-inline">reverse</span> / <span class="code-inline">spleeter</span>），共 9 个模块分区；<b>模型内不做任务路由</b>，由引擎按请求 <span class="code-inline">type</span> 显式选择模块组合。
   </div>
 </section>
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="4968" style="width:1280px;height:4968px;">
+<html lang="zh-CN" data-canvas-width="1280" data-canvas-height="5355" style="width:1280px;height:5355px;">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=1280">
@@ -222,7 +222,7 @@ a{color:inherit;text-decoration:none;}
 .note-panel p b{color:#F4F8FD;font-weight:600;}
 </style>
 </head>
-<body style="width:1280px;height:4968px;--accent:#4DB8FF;">
+<body style="width:1280px;height:5355px;--accent:#4DB8FF;">
 
 <svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true" focusable="false">
   <defs>
@@ -265,7 +265,7 @@ a{color:inherit;text-decoration:none;}
     </symbol>
   </defs>
 </svg>
-<main data-canvas-root style="width:1280px;height:4968px;--accent:#4DB8FF;">
+<main data-canvas-root style="width:1280px;height:5355px;--accent:#4DB8FF;">
 
 
   <header class="mast">
@@ -322,7 +322,7 @@ a{color:inherit;text-decoration:none;}
         <tr><td class="k"><span class="code-inline">default_voice</span></td><td>默认语音</td><td>系统默认语音（音色设计与备用引擎按模型形态匹配）</td></tr>
         <tr><td class="k"><span class="code-inline">default_perform</span></td><td>音乐</td><td>演唱 / 音乐 MV</td></tr>
         <tr><td class="k"><span class="code-inline">default_aligner</span></td><td>歌词对齐</td><td>逐行时间轴</td></tr>
-        <tr><td class="k"><span class="code-inline">default_tool</span></td><td>先验路由工具</td><td>统一承接嵌入、视觉、语音、搜索与人声分离；省内存，单文件单句柄</td></tr>
+        <tr><td class="k"><span class="code-inline">default_tool</span></td><td>Lunar-QuadCore 0.8B</td><td>统一承接图文嵌入、逐向量反向理解、语音转写与人声分离；单文件 9 分区，省内存单句柄</td></tr>
       </tbody>
     </table>
   </div>
@@ -342,14 +342,19 @@ a{color:inherit;text-decoration:none;}
       <tbody>
         <tr><td class="k"><span class="code-inline">system.allow_lan</span></td><td class="accent">false</td><td>只绑本机；手机访问时改 true</td></tr>
         <tr><td class="k"><span class="code-inline">system.auto_https_proxy</span></td><td class="accent">false</td><td>显式开启后自动起自签证书的 HTTPS 反代（重启生效）</td></tr>
-        <tr><td class="k"><span class="code-inline">system.developer</span></td><td class="accent">false</td><td>开发诊断模式：告警调试快照、WebView 开发者工具、跳过自动弹前端（不控制日志输出）</td></tr>
+        <tr><td class="k"><span class="code-inline">system.developer</span></td><td class="accent">false</td><td>开发者模式（热切换，无需重启）：启动不自动弹前端、开放 WebView 开发者工具、暂停人格 Tick 与桌宠；前端与其他业务保持运行</td></tr>
         <tr><td class="k"><span class="code-inline">web_search.max_pages</span></td><td class="accent">5</td><td>单次检索页面数（1~10）</td></tr>
         <tr><td class="k"><span class="code-inline">web_search.max_results</span></td><td class="accent">15</td><td>结果条数</td></tr>
         <tr><td class="k"><span class="code-inline">web_search.max_run_seconds</span></td><td class="accent">420</td><td>单次检索时长上限</td></tr>
-        <tr><td class="k"><span class="code-inline">web_search.text_total_chars</span></td><td class="accent">48000</td><td>正文总字符上限（6000~48000）</td></tr>
+        <tr><td class="k"><span class="code-inline">web_search.scroll_max_steps</span></td><td class="accent">12</td><td>单页滚动步数上限（5~120）</td></tr>
+        <tr><td class="k"><span class="code-inline">web_search.scroll_settle_ms</span></td><td class="accent">280</td><td>滚动走查每步等待毫秒（100~2000）</td></tr>
         <tr><td class="k"><span class="code-inline">document_reader.section_threshold</span></td><td class="accent">24000</td><td>超过则强制按段落号读</td></tr>
       </tbody>
     </table>
+  </div>
+  <div class="callout mt24" style="--accent:#4DB8FF;">
+    <span class="callout-k" style="color:#4DB8FF;">Dynamic Budget</span>
+    <span class="code-inline">web_search</span> 不再配置正文长度上限：<span class="code-inline">SearchSummarizer</span> 每次按 <span class="code-inline">default_reasoning</span> 的实际上下文窗口推导抓取配额与摘要输入/输出预算；短内容一次总结，长内容自动分段整合或标点截断。
   </div>
   <div class="grid g2 mt24">
     <div class="note-panel">
@@ -368,7 +373,7 @@ a{color:inherit;text-decoration:none;}
     <h2 class="sec-title">术语表<small>Plain-Language Glossary</small></h2>
   </div>
   <div class="terms mt32">
-    <dl class="term"><dt>星月智能</dt><dd>这套产品本身：跑在你自己电脑上的桌面 AI 伙伴</dd></dl><dl class="term"><dt>月华 / 琉璃</dt><dd>两个角色。月华管聊天创作，琉璃管文件配置</dd></dl><dl class="term"><dt>人格回合</dt><dd>把一段时间内的一批消息，交给一个月华或琉璃统一处理</dd></dl><dl class="term"><dt>智能体</dt><dd>真正去干一件事的专职单元：画图的、读文档的、搜网页的各是一个</dd></dl><dl class="term"><dt>工具</dt><dd>人格可以主动调用的动作，背后往往是一个智能体</dd></dl><dl class="term"><dt>句柄</dt><dd>文件、图片、音频、视频、网页的稳定编号，如 <span class="code-inline">@D.003</span></dd></dl><dl class="term"><dt>上下文 / 窗口</dt><dd>模型一次能读进去的内容量，主模型约 <b>3 万字</b>（32768 token，随模型而异）</dd></dl><dl class="term"><dt>KV 快照</dt><dd>聊到一半的现场存档，下次接着聊不用重算</dd></dl><dl class="term"><dt>生成槽</dt><dd>显卡上唯一能跑生成模型的位置，聊天和画图要轮流用</dd></dl><dl class="term"><dt>记忆库</dt><dd>跨会话的长期记忆，按语义检索，不是原始聊天记录</dd></dl><dl class="term"><dt>mapping</dt><dd>用途到模型的对应表，换模型改这里</dd></dl><dl class="term"><dt>扩展包</dt><dd>装在 <span class="code-inline">local_data/package/</span> 的网页小应用，由琉璃调用</dd></dl><dl class="term"><dt>控制台</dt><dd>主窗口，看运行实况、资源库、记忆库和运维开关</dd></dl><dl class="term"><dt>聊天窗口</dt><dd>前端窗口，用来对话和看作品；关掉不影响后台运行</dd></dl>
+    <dl class="term"><dt>星月智能</dt><dd>这套产品本身：跑在你自己电脑上的桌面 AI 伙伴</dd></dl><dl class="term"><dt>月华 / 琉璃</dt><dd>两个角色。月华管聊天创作，琉璃管文件配置</dd></dl><dl class="term"><dt>人格回合</dt><dd>把一段时间内的一批消息，交给一个月华或琉璃统一处理</dd></dl><dl class="term"><dt>智能体</dt><dd>真正去干一件事的专职单元：画图的、读文档的、搜网页的各是一个</dd></dl><dl class="term"><dt>工具</dt><dd>人格可以主动调用的动作，背后往往是一个智能体</dd></dl><dl class="term"><dt>句柄</dt><dd>文件、图片、音频、视频、网页的稳定编号，如 <span class="code-inline">@D.003</span></dd></dl><dl class="term"><dt>上下文 / 窗口</dt><dd>模型一次能读进去的内容量，主模型约 <b>3 万字</b>（32768 token，随模型而异）</dd></dl><dl class="term"><dt>KV 快照</dt><dd>聊到一半的现场存档，下次接着聊不用重算</dd></dl><dl class="term"><dt>生成槽</dt><dd>显卡上唯一能跑生成模型的位置，聊天和画图要轮流用</dd></dl><dl class="term"><dt>记忆库</dt><dd>跨会话的长期记忆，按语义检索，不是原始聊天记录</dd></dl><dl class="term"><dt>mapping</dt><dd>用途到模型的对应表，换模型改这里</dd></dl><dl class="term"><dt>Lunar-QuadCore 0.8B</dt><dd>PR11 统一工具模型：单文件承载语音转写、图文嵌入、逐向量反向理解与人声分离四项能力</dd></dl><dl class="term"><dt>开发者模式</dt><dd>system.developer 热开关：启动不自动弹前端、开放 WebView 开发者工具、暂停人格 Tick 与桌宠</dd></dl><dl class="term"><dt>扩展包</dt><dd>装在 <span class="code-inline">local_data/package/</span> 的网页小应用，由琉璃调用</dd></dl><dl class="term"><dt>控制台</dt><dd>主窗口，看运行实况、资源库、记忆库和运维开关</dd></dl><dl class="term"><dt>聊天窗口</dt><dd>前端窗口，用来对话和看作品；关掉不影响后台运行</dd></dl>
   </div>
   <div class="mt32" style="font-size:16px;color:#8599B3;">想改代码、看内部实现：去开发者文档（<span class="mono">local_data/references/dev/</span>）。</div>
 </section>

@@ -26,7 +26,7 @@
 
 ## 我是维护者，想改代码
 
-开发文档在 [dev/](dev/README.md)，按"引擎 → 主程序 → 调度 → 智能体 → 资源 → 记忆 → 扩展"分层组织，共 12 篇加一份参数附录。入口与阅读路径见 [dev/README.md](dev/README.md)；Priori-Routing 1 项目文档归入 `environment/training/docs/priori_routing/`。
+开发文档在 [dev/](dev/README.md)，按"引擎 → 主程序 → 调度 → 智能体 → 资源 → 记忆 → 扩展"分层组织，共 12 篇加一份参数附录。入口与阅读路径见 [dev/README.md](dev/README.md)；Lunar-QuadCore 0.8B（PR11 工具模型）项目文档与视觉版自述归入 `environment/training/docs/priori_routing/`（视觉版入口 [`visual-docs/README.md`](../../environment/training/docs/priori_routing/visual-docs/README.md)）。
 
 两套文档的边界很清楚：
 

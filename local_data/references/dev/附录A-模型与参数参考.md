@@ -221,9 +221,10 @@ KV 快照的预算只有全局一处（`kvcache` 策略的 `ram_mib` / `ssd_mib`
 | `web_search.max_pages` | 5 | 页面总数（首页恒占 1 条） |
 | `web_search.max_results` | 15 | 结果页解析条数 |
 | `web_search.max_run_seconds` | 420 | 单次检索总时长 |
-| `web_search.text_total_chars` | 48000 | 全部页面正文总字符上限（有效范围 6000~48000，均分） |
 | `web_search.scroll_max_steps` / `scroll_settle_ms` | 12 / 280 | 单页滚动步数与等待 |
 | `web_search.cache_enabled` / `cache_ttl_days` | true / 7 | 近期访问标记 |
+
+正文处理预算不占用配置项：`SearchSummarizer` 以 `default_reasoning` 的实际上下文窗口为基准动态推导（短内容单次、长内容自动分段整合或标点截断），搜索摘要统一调度该模型完成。
 
 ---
 

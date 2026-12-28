@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1227.1153",
+    "version": "26.1228.2246",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -240,8 +240,8 @@
     },
     "/agent/tools/prior-routing": {
       "post": {
-        "summary": "Lunar-UniTool PR09 工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/abstract/spleeter/reverse；无自动路由、正则与 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
-        "description": "Lunar-UniTool PR09 工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/abstract/spleeter/reverse；无自动路由、正则与 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "summary": "Lunar-QuadCore（PR11，lunar-quadcore-0.8b）工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "description": "Lunar-QuadCore（PR11，lunar-quadcore-0.8b）工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
         "operationId": "httpapi.PriorHandler",
         "x-handler": "httpapi.PriorHandler",
         "responses": {
@@ -1725,6 +1725,19 @@
         "operationId": "file.UserProfileHandler_put",
         "x-handler": "file.UserProfileHandler",
         "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/web-search/": {
+      "post": {
+        "summary": "联网搜索（规划→抓取→摘要，供艺术工坊演出企划补充资料）",
+        "description": "联网搜索（规划→抓取→摘要，供艺术工坊演出企划补充资料）",
+        "operationId": "WebSearchHandler",
+        "x-handler": "WebSearchHandler",
         "responses": {
           "200": {
             "description": "成功"

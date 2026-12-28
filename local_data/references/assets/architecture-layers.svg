@@ -56,7 +56,7 @@
   <text x="332" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Planner / Research · StoryWriter</text>
   <rect x="580" y="362" width="250" height="54" rx="7" fill="#FFFFFF" stroke="#B5CBE6" stroke-width="1.0"/>
   <text x="590" y="380" font-size="10.3" font-weight="700" fill="#2C5C96" text-anchor="start">检索与外部</text>
-  <text x="590" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner（宿主独立规则）</text>
+  <text x="590" y="394.0" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">Search 规则规划（确定性，不调模型）</text>
   <text x="590" y="406.5" font-size="8.3" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer · Watch · QQ 桥</text>
   <rect x="64" y="422" width="250" height="54" rx="7" fill="#F6F8FB" stroke="#CBB8DF" stroke-width="1.0"/>
   <text x="74" y="440" font-size="10.3" font-weight="700" fill="#624589" text-anchor="start">记忆与生活</text>

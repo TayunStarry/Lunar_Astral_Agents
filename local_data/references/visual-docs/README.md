@@ -15,6 +15,8 @@
 | 06 | [`06-troubleshooting.html`](06-troubleshooting.html) | 故障排查与限制：常见问题、显存排查、已知边界、升级 |
 | 附录 | [`07-appendix.html`](07-appendix.html) | 配置参考：models.yaml 字段与用途绑定、general.yaml 默认值、术语表 |
 
-文字版用户文档在上一层目录 [`../README.md`](../README.md)，开发文档在 [`../dev/README.md`](../dev/README.md)。
+文字版用户文档在上一层目录 [`../README.md`](../README.md)，开发文档在 [`../dev/README.md`](../dev/README.md)。Lunar-QuadCore 0.8B（PR11）工具模型的同风格视觉版模型文档在 `environment/training/docs/priori_routing/visual-docs/`。
 
 排版源与生成脚本在 `environment/test/visual-docs/`（不随仓库分发）：每页一个 `p*.mjs`，共享样式与构建、量测脚本为 `shared.mjs`、`build.mjs`、`measure.mjs`。
+
+> 2026-12-28 随 PR11 与联网检索重构同步更新：03 联网检索、04 模型表与 `Lunar-QuadCore 0.8B` 说明、附录配置默认值与术语表。

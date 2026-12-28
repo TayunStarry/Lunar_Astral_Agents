@@ -73,7 +73,7 @@
   <text x="50" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Dialogue（月华）· Crystal（琉璃）</text>
   <text x="50" y="474" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Vision 视觉理解 · DocumentReader 文献解析</text>
   <text x="50" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">AudioTranscriber 语音转写 · AudioAligner 对齐</text>
-  <text x="50" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner 搜索规划 → SearchSummarizer 摘要</text>
+  <text x="50" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Search 规则规划 → SearchSummarizer（default_reasoning）摘要</text>
   <rect x="416" y="406" width="368" height="126" rx="10" fill="#EAF5F5" stroke="#9CC9CC" stroke-width="1.2"/>
   <text x="430" y="432" font-size="12.2" font-weight="700" fill="#1F6F78" text-anchor="start">创作</text>
   <text x="430" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Painter 图像 · Musician 音乐</text>
@@ -82,7 +82,7 @@
   <text x="430" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">StoryWriter 故事创作（新建 / 续写）</text>
   <rect x="796" y="406" width="368" height="126" rx="10" fill="#FBEFEA" stroke="#E0B7AA" stroke-width="1.2"/>
   <text x="810" y="432" font-size="12.2" font-weight="700" fill="#9A4B36" text-anchor="start">检索与外部世界</text>
-  <text x="810" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SearchPlanner：宿主独立判定天气 / 搜索，不调模型</text>
+  <text x="810" y="456" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Search 规则规划：确定性判定天气 / 检索词，不调模型</text>
   <text x="810" y="474" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">SearchSummarizer：检索结果交 abstract 有损摘要</text>
   <text x="810" y="492" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">Watch 观影（搜索随机一分钟）</text>
   <text x="810" y="510" font-size="9.2" font-weight="500" fill="#5F6E82" text-anchor="start">DialogueBridging 通讯桥</text>
