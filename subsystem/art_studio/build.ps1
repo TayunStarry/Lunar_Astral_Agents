@@ -59,6 +59,8 @@ Invoke-BuildScript -Name "Lunar ArtStudio" -Body {
     $outputPath = Join-Path $repoRoot $binaryName
 
     $ldflags = "-s -w"
+    # Windows 目标编译为 GUI 子系统：启动不再弹出控制台终端窗口
+    if ($TargetOS -eq "windows") { $ldflags += " -H windowsgui" }
     if ($Version) { $ldflags += " -X main.appVersion=$($Version.Trim())" }
 
     Push-Location $ScriptDir

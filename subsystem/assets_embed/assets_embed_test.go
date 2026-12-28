@@ -16,7 +16,7 @@ import (
 func TestDomainsPresent(t *testing.T) {
 	domains := []string{
 		DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
-		DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses,
+		DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses, DomainArtStudio,
 	}
 	for _, domain := range domains {
 		sub, err := Sub(domain)

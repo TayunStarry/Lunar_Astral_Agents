@@ -111,6 +111,7 @@ var systemEndpoints = []SystemEndpoint{
 
 	// ==================== 知识库与记忆库 ====================
 	{Path: "/knowledge/", Handler: file.KnowledgeHandler, Method: "POST", Description: "知识库管理"},
+	{Path: "/web-search/", Handler: WebSearchHandler, Method: "POST", Description: "联网搜索（规划→抓取→摘要，供艺术工坊演出企划补充资料）"},
 	{Path: "/memory/", Handler: file.MemoryHandler, Method: "ANY", Description: "记忆库（全局类型化读写/条目列举/分组集合管理/重建）"},
 
 	// ==================== 独立数据库管理 ====================

@@ -27,6 +27,7 @@
   --c-image: #ff8f6b;
   --c-audio: #4fd1c5;
   --c-video: #ff7ac8;
+  --c-performance: #ffcf70;
   --radius: 14px;
   --font: "Inter", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", "Cascadia Code", Consolas, "SFMono-Regular", monospace;
@@ -319,6 +320,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .node.cat-image { --cat-color: var(--c-image); }
 .node.cat-audio { --cat-color: var(--c-audio); }
 .node.cat-video { --cat-color: var(--c-video); }
+.node.cat-performance { --cat-color: var(--c-performance); }
 .node:hover { border-color: rgba(255,255,255,.16); }
 .node.selected {
   border-color: color-mix(in srgb, var(--cat-color, var(--accent)) 72%, white 10%);
@@ -569,6 +571,40 @@ select.input option, select.input optgroup { background: #191624; color: var(--t
 .mv-preview-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 10px; color: var(--muted); font-family: var(--mono); }
 .mv-preview-meta .pm-name { font-family: var(--font); font-size: 11.5px; font-weight: 600; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-preview-meta span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 演出视频 Performance video 系列 */
+.perf-host-picker { display: flex; flex-direction: column; gap: 6px; }
+.perf-host-card {
+  position: relative;
+  display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 6px;
+  border-radius: 11px; border: 1px solid rgba(255,255,255,.08); background: rgba(0,0,0,.18);
+  cursor: pointer; transition: border-color .14s, background .14s; user-select: none; -webkit-user-select: none;
+}
+.perf-host-card:hover { border-color: rgba(255,207,112,.32); background: rgba(255,207,112,.06); }
+.perf-host-card.checked { border-color: rgba(255,207,112,.46); background: rgba(255,207,112,.09); }
+.perf-host-card input[type="checkbox"] { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+.perf-host-thumb {
+  width: 48px; height: 48px; flex: none; border-radius: 10px; overflow: hidden;
+  background: radial-gradient(circle at 50% 32%, #3e3552 0%, #1a1626 78%);
+  border: 1px solid rgba(255,255,255,.1); display: grid; place-items: center;
+}
+.perf-host-thumb img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block; }
+.perf-host-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.perf-host-name { display: flex; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text); }
+.perf-host-name em { font-style: normal; font-size: 10px; font-weight: 500; color: var(--amber); }
+.perf-host-tag { font-size: 10.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perf-host-voice { font-size: 9.5px; color: var(--muted); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.perf-host-voice.missing { color: var(--red); }
+.perf-voice-map { display: flex; flex-wrap: wrap; gap: 4px; }
+.perf-chip {
+  display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--chip, var(--amber)) 40%, transparent);
+  background: color-mix(in srgb, var(--chip, var(--amber)) 12%, transparent);
+  color: var(--text-2); font-size: 10px; font-family: var(--mono); line-height: 1.5;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.perf-preview .perf-html-frame { background: #0b0a11; }
+.perf-preview .mv-preview-meta span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 素材选择框 / 模型信息 */
 .asset-box {
@@ -1339,3 +1375,11 @@ button.arch-row:hover { background: rgba(255,255,255,.06); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
+/* 演出预览：独立主题封面入口 */
+.perf-cover-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px; border-radius: 10px; background: rgba(255,255,255,.035); border: 1px solid rgba(255,255,255,.08); }
+.perf-cover-thumb { position: relative; flex: none; width: 104px; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; border: 1px solid rgba(255,255,255,.14); background: #110d20; display: block; }
+.perf-cover-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.perf-cover-thumb span { position: absolute; right: 4px; bottom: 4px; padding: 1px 6px; border-radius: 999px; font-size: 9px; font-weight: 700; color: #241421; background: rgba(255,214,143,.92); }
+.perf-cover-info { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.perf-cover-info strong { font-size: 12px; color: #ffe6b8; font-weight: 700; }
+.perf-cover-info span { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

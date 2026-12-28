@@ -1,0 +1,20 @@
+{
+  "project": "星月科普局演出 BGM 曲库",
+  "version": "1.1",
+  "note": "内嵌文件名统一为 ASCII 小写安全文件名（无空格、无中文、无模型原始 ID），展示名与标题保留可读名称；file 指向 music/ 下的实际 .ogg 资源。",
+  "items": [
+    { "file": "arcana-dream.ogg", "name": "彼岸之梦.ogg", "title": "彼岸之梦" },
+    { "file": "deepseek-4-1-flash.ogg", "name": "DeepSeek 4.1 Flash.ogg", "title": "DeepSeek 4.1 Flash" },
+    { "file": "light-letter.ogg", "name": "认光的信.ogg", "title": "认光的信" },
+    { "file": "minimax-music-045.ogg", "name": "MiniMax 045.ogg", "title": "MiniMax 045" },
+    { "file": "minimax-music-050.ogg", "name": "MiniMax 050.ogg", "title": "MiniMax 050" },
+    { "file": "minimax-music-051.ogg", "name": "MiniMax 051.ogg", "title": "MiniMax 051" },
+    { "file": "qwen-3-7-pro.ogg", "name": "Qwen 3.7 pro.ogg", "title": "Qwen 3.7 pro" },
+    { "file": "star-moon-ode.ogg", "name": "星月为歌.ogg", "title": "星月为歌" },
+    { "file": "star-moon-song.ogg", "name": "星与月之歌.ogg", "title": "星与月之歌" },
+    { "file": "take-01.ogg", "name": "第 1 次.ogg", "title": "第 1 次" },
+    { "file": "take-02.ogg", "name": "第 2 次.ogg", "title": "第 2 次" },
+    { "file": "under-starmap.ogg", "name": "星图之下.ogg", "title": "星图之下" },
+    { "file": "yutong-window-light.ogg", "name": "语瞳 - 窗台那盏还亮着.ogg", "title": "语瞳 - 窗台那盏还亮着" }
+  ]
+}

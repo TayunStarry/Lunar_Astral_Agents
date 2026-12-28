@@ -10,6 +10,10 @@ import {
   parseLyricSections, planMvScenes, attachMvImages, normalizeImageItems, imageSrcOf,
   mvTagLabel, renderMvVideo, formatClock,
 } from './mv.js';
+import {
+  getPerfCatalog, getPerfHosts, getPerfActions, loadPerfCatalog, perfHostById, perfAssetUrl,
+  buildPerfScriptPrompts, normalizePerfScript, buildPerfShow, renderPerformanceVideo, renderPerformanceCover, enrichPerfScriptScenes,
+} from './performance.js';
 
 export const CATEGORIES = {
   model: { label: '模型', color: '#ffb86b', icon: 'i-cpu' },
@@ -18,6 +22,7 @@ export const CATEGORIES = {
   image: { label: '图像', color: '#ff8f6b', icon: 'i-image' },
   audio: { label: '音频', color: '#4fd1c5', icon: 'i-audio' },
   video: { label: '视频', color: '#ff7ac8', icon: 'i-video' },
+  performance: { label: '演出', color: '#ffcf70', icon: 'i-stage' },
 };
 
 export const TYPE_COLORS = {
@@ -36,6 +41,14 @@ export const TYPE_COLORS = {
   TIMELINE: '#b5e36b',
   MV: '#ff7ac8',
   MV_SCENES: '#ffa6dc',
+  PERF_CAST: '#ffcf70',
+  PERF_BRIEF: '#ffe1a3',
+  RESEARCH: '#8ecbff',
+  PERF_SCRIPT: '#ffb86b',
+  PERF_AUDIO: '#4fd1c5',
+  PERF_VISUALS: '#ff9f7a',
+  BGM: '#b5e36b',
+  PERFORMANCE: '#ffcf70',
 };
 
 export const TYPE_LABELS = {
@@ -43,6 +56,8 @@ export const TYPE_LABELS = {
   IMAGE: 'IMAGE', IMAGE_LIST: 'IMAGE[]', LONG_LAYOUT: 'LAYOUT',
   NUMBER: 'NUMBER', RATIO: 'RATIO', AUDIO: 'AUDIO', TIMELINE: 'TIMELINE',
   MV: 'MV', MV_SCENES: 'MV_SCENES',
+  PERF_CAST: 'CAST', PERF_BRIEF: 'BRIEF', RESEARCH: 'RESEARCH', PERF_SCRIPT: 'SCRIPT',
+  PERF_AUDIO: 'VOICE', PERF_VISUALS: 'VISUALS', BGM: 'BGM', PERFORMANCE: 'PERF',
 };
 
 export const KIND_LABELS = {
@@ -2282,6 +2297,1006 @@ defs['mv.preview'] = {
   },
 };
 
+// —— 演出视频 Performance video 系列节点 ——
+// 星月科普局三人对话讲解：主持团 → 演出素材 → 联网检索 → 演出剧本 → 逐句配音 / 演出视觉 / 演出配乐 → 演出合成 → 演出预览。
+// 所有节点只通过连线读取上游数据，不内嵌资源库状态；演出作品统一收进 local_data/multimedia/generated/<作品名>/。
+
+function perfSelectedHostIds(node) {
+  const raw = node?.data?.hostIds;
+  if (Array.isArray(raw)) return raw.map(String).filter(Boolean);
+  return (getPerfCatalog().defaultHostIds || getPerfHosts().map((h) => h.id)).map(String);
+}
+
+function perfSetJob(ctx, pct, stage) {
+  const job = ctx?.job;
+  if (!job) return;
+  job.progress = Math.max(1, Math.min(98, pct));
+  job.stage = stage;
+  job.source = 'local';
+  ctx.runner?.renderQueue?.();
+}
+
+function perfScriptToText(script) {
+  const hosts = getPerfHosts();
+  const nameOf = (id) => hosts.find((h) => h.id === id)?.name || id;
+  const trs = Array.isArray(script.transitions) ? script.transitions : [];
+  const out = [];
+  out.push(`《${script.title || '未命名演出'}》${script.subtitle ? ` · ${script.subtitle}` : ''}`);
+  if (script.logline) out.push(`看点：${script.logline}`);
+  out.push(`出演：${(script.cast || []).map(nameOf).join('、') || '未指定'} · 约 ${script.estimatedDuration || '?'}s · ${(script.lines || []).length} 句台词 · ${trs.length} 次转场`);
+  out.push('');
+  (script.scenes || []).forEach((sc) => {
+    out.push(`【场景 ${sc.id} · ${sc.title}】${sc.purpose || ''}`);
+    (script.lines || []).forEach((ln, i) => {
+      if (ln.sceneId !== sc.id) return;
+      out.push(`  ${nameOf(ln.speaker)}（${ln.mood || '自然'} / ${ln.action}）：${ln.text}`);
+      trs.filter((t) => t.afterLine === i + 1).forEach((t) => {
+        out.push(`  —— 转场 · ${t.title}：${t.caption || t.cgPrompt || ''} ——`);
+      });
+    });
+    out.push('');
+  });
+  if (script.bgm) out.push(`BGM：${script.bgm.title || ''} · ${script.bgm.style || ''}`);
+  return out.join('\n').trim();
+}
+
+defs['perf.hosts'] = {
+  category: 'performance',
+  title: '演出主持团',
+  menuDesc: '选择星月科普局主持阵容与出场方式，输出演出角色表',
+  icon: 'i-stage',
+  width: 328,
+  usesTask: false,
+  inputs: [],
+  outputs: [{ id: 'cast', label: '主持团', type: 'PERF_CAST' }],
+  fields(node, opts) {
+    const selected = new Set(perfSelectedHostIds(node));
+    const hosts = getPerfHosts();
+    const cards = hosts.map((h) => {
+      const checked = selected.has(String(h.id));
+      const thumb = `${h.framesBase || perfAssetUrl(h.id, 'c01_speak_open')}c01_speak_open.webp`;
+      const voiceState = h.voiceReady === false ? '音色文件缺失' : (h.voiceFile || '参考音色');
+      return `<label class="perf-host-card${checked ? ' checked' : ''}" title="${esc([h.name, h.role, h.tagline, h.personality].filter(Boolean).join(' · '))}">
+        <input type="checkbox" data-multi-field="hostIds" value="${esc(h.id)}"${checked ? ' checked' : ''}>
+        <span class="perf-host-thumb"><img src="${esc(thumb)}" alt="${esc(h.name)}" loading="lazy"></span>
+        <span class="perf-host-info">
+          <span class="perf-host-name">${esc(h.name)}<em>${esc(h.role || '')}</em></span>
+          <span class="perf-host-tag">${esc(h.tagline || '')}</span>
+          <span class="perf-host-voice${h.voiceReady === false ? ' missing' : ''}">♪ ${esc(voiceState)}</span>
+        </span>
+      </label>`;
+    }).join('');
+    const warns = [];
+    if (!hosts.length) warns.push('<div class="field-warn err">未读取到星月科普局主持团清单，请检查内嵌资源 subsystem/assets_embed/assets/performance/hosts/manifest.json 与 /api/performance/catalog。</div>');
+    if (!selected.size) warns.push('<div class="field-warn err">请至少勾选一位出演主持。</div>');
+    return [
+      warns.join(''),
+      `<div class="perf-host-picker" data-perf-host-picker>${cards}</div>`,
+      selectField(node, 'mode', '出场方式', [
+        { value: 'all', label: '全员出场（勾选的主持全部参演）' },
+        { value: 'auto', label: '按话题动态调整（AI 从勾选角色池决定 1–3 位）' },
+      ], { rerender: true }),
+      `<div class="btn-row"><button class="btn tiny ghost" type="button" data-action="refresh-performance"><svg><use href="#i-refresh"/></svg>刷新主持团</button></div>`,
+    ].join('');
+  },
+  async execute(ctx, node) {
+    const cat = await loadPerfCatalog(ctx.api);
+    const all = Array.isArray(cat.hosts) ? cat.hosts : getPerfHosts();
+    const selectedIds = perfSelectedHostIds(node);
+    const pool = selectedIds.map((id) => all.find((h) => String(h.id) === id)).filter(Boolean);
+    if (!pool.length) throw new Error('请至少勾选一位出演主持（星月科普局素材清单可能未加载）');
+    const mode = String(node.data.mode || 'all') === 'auto' ? 'auto' : 'all';
+    const missingVoice = pool.filter((h) => h.voiceReady === false).map((h) => h.name);
+    if (missingVoice.length) throw new Error(`主持团参考音色文件缺失：${missingVoice.join('、')}，请检查 subsystem/assets_embed/assets/voice/`);
+    return {
+      outputs: {
+        cast: {
+          kind: 'performance_cast',
+          mode,
+          hosts: pool,
+          pool,
+          allHosts: all,
+          defaultHostIds: cat.defaultHostIds || all.map((h) => h.id),
+          actions: cat.actions || getPerfActions(),
+        },
+      },
+      summary: `主持团：${pool.map((h) => h.name).join('、')} · ${mode === 'auto' ? '按话题动态调整出场人数' : '全员出场'}`,
+      meta: { mode, hostIds: pool.map((h) => h.id), hostNames: pool.map((h) => h.name) },
+    };
+  },
+};
+
+defs['perf.brief'] = {
+  category: 'performance',
+  title: '演出素材',
+  menuDesc: '输入任意话题素材 + 可选指定图片，作为整场演出的创作依据',
+  icon: 'i-text',
+  width: 306,
+  usesTask: false,
+  inputs: [
+    { id: 'text', label: '话题文本', type: 'TEXT', optional: true },
+    { id: 'image', label: '指定图片', type: 'IMAGE', optional: true },
+    { id: 'images', label: '指定图片组', type: 'IMAGE_LIST', optional: true },
+  ],
+  outputs: [{ id: 'brief', label: '演出素材', type: 'PERF_BRIEF' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const hasText = connected.has('text') || String(val(node, 'topic', '')).trim() !== '';
+    return [
+      textareaField(node, 'topic', '话题原始素材', {
+        placeholder: '粘贴科普资料、新闻内容、普通话题文本、画面内容探讨，或任意想聊的主题…',
+        rows: 5, minHeight: 92,
+      }),
+      !hasText ? '<div class="field-warn">请填写话题素材，或连接一个「文本输入」节点。</div>' : '',
+      textareaField(node, 'extra', '补充要求（可选）', {
+        placeholder: '例如：多吐槽一点伪科学；结尾引导观众留言；突出语瞳的提问…',
+        rows: 2, minHeight: 50,
+      }),
+      `<div class="field-warn">可选连接「图像素材」/「图像列表」作为期望在视频中出现的指定图片；它们会被分配到台词配图中。</div>`,
+    ].join('');
+  },
+  async execute(ctx, node, inputs) {
+    const incoming = String(inputs.text ?? '').trim();
+    const typed = String(node.data.topic ?? '').trim();
+    let topic = incoming;
+    if (typed) topic = incoming && typed !== incoming ? `${incoming}\n\n${typed}` : typed;
+    if (!topic) throw new Error('话题原始素材不能为空：请填写话题内容，或连接「文本输入」节点');
+    const supplied = [];
+    const seen = new Set();
+    const pushImage = (item) => {
+      if (!item) return;
+      const src = String(item.url || item.dataUrl || '').trim();
+      const p = String(item.path || '').trim();
+      if (!src && !p) return;
+      const key = p || src;
+      if (seen.has(key)) return;
+      seen.add(key);
+      supplied.push({ url: src, path: p, name: String(item.name || '').trim() || `指定图片-${supplied.length + 1}` });
+    };
+    if (inputs.image && typeof inputs.image === 'object') pushImage(inputs.image);
+    const list = normalizeImageItems(inputs.images);
+    list.forEach((it) => pushImage(it));
+    const extra = String(node.data.extra ?? '').trim();
+    const summary = `话题 ${topic.length} 字符${extra ? ' · 含补充要求' : ''}${supplied.length ? ` · 指定图片 ${supplied.length} 张` : ''}`;
+    return {
+      outputs: {
+        brief: {
+          kind: 'performance_brief',
+          topic,
+          extra,
+          suppliedImages: supplied,
+          title: topic.split('\n').find((x) => x.trim())?.trim().slice(0, 28) || '演出视频',
+        },
+      },
+      summary,
+      meta: { topicChars: topic.length, suppliedCount: supplied.length },
+    };
+  },
+};
+
+defs['perf.search'] = {
+  category: 'performance',
+  title: '演出联网检索',
+  menuDesc: '允许演出体系调用联网搜索补充事实、数据与背景资料',
+  icon: 'i-search',
+  width: 292,
+  usesTask: false,
+  inputs: [
+    { id: 'brief', label: '演出素材', type: 'PERF_BRIEF', optional: true },
+    { id: 'query', label: '检索主题', type: 'TEXT', optional: true },
+  ],
+  outputs: [{ id: 'research', label: '检索资料', type: 'RESEARCH' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const enabled = String(val(node, 'enabled', '1')) !== '0';
+    return [
+      selectField(node, 'enabled', '联网检索', [
+        { value: '1', label: '启用（演出企划前实时检索补充资料）' },
+        { value: '0', label: '关闭（仅用提供的话题素材）' },
+      ], { rerender: true }),
+      enabled ? textField(node, 'keywords', '补充关键词（可选）', { placeholder: '留空则由话题素材自动提炼检索问题' }) : '',
+      enabled && !connected.has('brief') && !connected.has('query') ? '<div class="field-warn">请连接「演出素材」或「文本输入」作为检索依据。</div>' : '',
+    ].join('');
+  },
+  async execute(ctx, node, inputs) {
+    const enabled = String(node.data.enabled ?? '1') !== '0';
+    if (!enabled) {
+      return {
+        outputs: { research: { kind: 'research', enabled: false, query: '', report: '', notes: '联网检索已关闭' } },
+        summary: '已关闭联网检索，仅使用话题素材',
+      };
+    }
+    const brief = inputs.brief && typeof inputs.brief === 'object' ? inputs.brief : null;
+    const topic = String(brief?.topic || inputs.query || '').trim();
+    if (!topic) throw new Error('没有可检索的话题素材：请连接「演出素材」或「文本输入」');
+    const keywords = String(node.data.keywords ?? '').trim();
+    const suppliedNames = (brief?.suppliedImages || []).map((x) => x.name).filter(Boolean).join('、');
+    const query = [
+      keywords || '科普 演出 企划 资料 事实 数据 背景',
+      topic.slice(0, 520),
+      suppliedNames ? `画面/图片主题：${suppliedNames}` : '',
+      '请提炼可靠事实、关键数据、常见误区和有趣的反常识点，适合三人对话科普节目使用。',
+    ].filter(Boolean).join(' ');
+    perfSetJob(ctx, 12, '正在联网检索补充资料…');
+    let res;
+    try {
+      res = await ctx.api.webSearch({ query });
+    } catch (err) {
+      // 联网检索是可选增益：失败时不阻断整条演出工作流，明确提示并交由剧本阶段仅用话题素材。
+      const msg = err && err.message ? err.message : String(err);
+      perfSetJob(ctx, 90, '联网检索不可用，跳过补充资料…');
+      return {
+        outputs: {
+          research: { kind: 'research', enabled: true, failed: true, query, report: '', notes: '联网检索失败，已跳过：' + msg },
+        },
+        summary: `联网检索未完成，已跳过并使用原话题素材（${msg}）`,
+        warning: `联网检索失败：${msg}；本次剧本将仅使用话题素材，可在节点中关闭联网检索避免等待`,
+        meta: { failed: true, error: msg, reportChars: 0 },
+      };
+    }
+    const report = String(res?.report || '').trim();
+    perfSetJob(ctx, 95, '整理联网检索资料…');
+    return {
+      outputs: {
+        research: {
+          kind: 'research', enabled: true, query: String(res?.query || query),
+          report, elapsedMs: Number(res?.elapsedMs) || 0,
+        },
+      },
+      summary: report ? `联网检索完成 · 资料 ${report.length} 字符${res?.elapsedMs ? ` · ${(res.elapsedMs / 1000).toFixed(1)}s` : ''}` : '联网检索完成，但未返回有效资料',
+      meta: { elapsedMs: Number(res?.elapsedMs) || 0, reportChars: report.length },
+    };
+  },
+};
+
+defs['perf.script'] = {
+  category: 'performance',
+  title: '演出剧本',
+  menuDesc: 'AI 编写三人对话演出剧本：剧情推进、冲突互怼、转场节点与逐句动作',
+  icon: 'i-spark',
+  width: 312,
+  usesTask: true,
+  taskKind: 'perf-script',
+  inputs: [
+    { id: 'model', label: '文本模型', type: 'MODEL' },
+    { id: 'cast', label: '主持团', type: 'PERF_CAST', optional: true },
+    { id: 'brief', label: '演出素材', type: 'PERF_BRIEF', optional: true },
+    { id: 'research', label: '检索资料', type: 'RESEARCH', optional: true },
+    { id: 'topic', label: '话题文本', type: 'TEXT', optional: true },
+    { id: 'notes', label: '补充文本', type: 'TEXT', optional: true },
+  ],
+  outputs: [
+    { id: 'script', label: '演出剧本', type: 'PERF_SCRIPT' },
+    { id: 'text', label: '剧本文本', type: 'TEXT' },
+  ],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const scheme = opts.connectedModelScheme || null;
+    const warns = [];
+    if (connected.has('model') && scheme && scheme.kind !== 'chat') {
+      warns.push(`<div class="field-warn">当前连接的是「${esc(scheme.name)}」（${esc(kindLabel(scheme.kind))}），演出剧本需要文本模型。</div>`);
+    }
+    if (!connected.has('brief') && !connected.has('topic') && !connected.has('notes')) {
+      warns.push('<div class="field-warn">请连接「演出素材」（或文本输入）作为话题素材。</div>');
+    }
+    return [
+      modelConnectionNote(opts, 'chat'),
+      warns.join(''),
+      textField(node, 'title', '作品标题（可选）', { placeholder: '留空由剧本自动命名' }),
+      textField(node, 'tone', '风格基调', { placeholder: '默认：轻松有趣、姐妹互怼、有知识含量' }),
+      `<div class="field-row">
+        ${numberField(node, 'targetDuration', '目标时长（秒）', { placeholder: '90', min: 20, max: 300, step: 5 })}
+        ${numberField(node, 'transitions', '转场数量', { placeholder: '2', min: 0, max: 8, step: 1 })}
+      </div>`,
+    ].join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（文本模型）并先运行');
+    if (model.kind !== 'chat') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是文本模型`);
+    const cat = await loadPerfCatalog(ctx.api);
+    const castInput = inputs.cast && typeof inputs.cast === 'object' ? inputs.cast : null;
+    const poolHosts = (castInput?.pool || castInput?.hosts || cat.hosts || getPerfHosts()).filter(Boolean);
+    const poolIds = poolHosts.map((h) => h.id).filter(Boolean);
+    if (!poolIds.length) throw new Error('主持团为空：请连接「演出主持团」节点并至少勾选一位角色');
+    const mode = castInput?.mode === 'auto' ? 'auto' : 'all';
+
+    const brief = inputs.brief && typeof inputs.brief === 'object' ? inputs.brief : null;
+    const topic = String(brief?.topic || inputs.topic || '').trim();
+    if (!topic) throw new Error('话题素材不能为空：请连接「演出素材」或文本输入');
+    const research = inputs.research && inputs.research.report ? String(inputs.research.report) : '';
+    const extraNotes = [brief?.extra || '', inputs.notes || ''].map((x) => String(x || '').trim()).filter(Boolean).join('\n');
+    const targetDuration = Math.max(20, Math.min(300, Number(node.data.targetDuration) || 90));
+    const transitionCount = Math.max(0, Math.min(8, Number.isFinite(Number(node.data.transitions)) ? Math.round(Number(node.data.transitions)) : 2));
+    const prompts = buildPerfScriptPrompts({
+      topic,
+      research,
+      castIds: poolIds,
+      castMode: mode,
+      tone: String(node.data.tone || '').trim(),
+      targetDuration,
+      transitions: transitionCount,
+      title: String(node.data.title || '').trim(),
+      supplementalNotes: extraNotes,
+    });
+    let script = null;
+    let lastErr = null;
+    let attempts = 0;
+    for (let attempt = 0; attempt < 2 && !script; attempt++) {
+      attempts = attempt + 1;
+      const retrySuffix = attempt === 0 ? '' : '\n\n【重要：上一次输出无法解析为 JSON，请重新输出完整且严格合法的 JSON】所有字符串内部不要使用英文双引号（改用中文引号“”或「」），不要在字符串中直接换行，不要使用尾随逗号，不要截断，只输出一个 JSON 对象。';
+      try {
+        const response = await ctx.api.runChat({
+          taskId: ctx.taskId,
+          modelId: model.schemeId,
+          system: prompts.system,
+          prompt: prompts.prompt + retrySuffix,
+          maxTokens: 8192,
+          label: attempt === 0 ? '演出剧本' : '演出剧本（重试）',
+        });
+        const content = String(response?.content || '').trim();
+        if (!content) throw new Error('文本模型没有返回演出剧本内容');
+        script = normalizePerfScript(content, {
+          castIds: poolIds,
+          castMode: mode,
+          transitionCount,
+          targetDuration,
+          titleFallback: String(node.data.title || '').trim() || brief?.title || '星月科普局演出',
+          topic,
+        });
+      } catch (err) {
+        lastErr = err;
+        if (attempt === 0) ctx.toast?.('演出剧本生成异常，正在自动重试一次…', 'info');
+      }
+    }
+    if (!script) throw new Error(`演出剧本生成或解析失败：${lastErr && lastErr.message ? lastErr.message : lastErr}。已自动重试 ${attempts} 次仍失败，请稍后再试或换用更强的文本模型`);
+    if (mode === 'auto') {
+      const picked = shopFilterCast(script.cast, poolHosts);
+      if (picked.length) script.cast = picked;
+    }
+    const text = perfScriptToText(script);
+    const names = script.cast.map((id) => getPerfHosts().find((h) => h.id === id)?.name || id);
+    return {
+      outputs: { script, text },
+      summary: `演出剧本已生成 · ${script.lines.length} 句 · ${script.transitions.length} 次转场 · 约 ${script.estimatedDuration}s · 出演：${names.join('、') || '—'}`,
+      meta: {
+        lineCount: script.lines.length, transitionCount: script.transitions.length,
+        sceneCount: script.scenes.length, castIds: script.cast, castNames: names,
+        estimatedDuration: script.estimatedDuration,
+      },
+    };
+  },
+};
+
+function shopFilterCast(list, poolHosts) {
+  const pool = new Set((poolHosts || []).map((h) => String(h.id)));
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const id = perfHostById(raw)?.id || String(raw || '').trim();
+    if (pool.has(id) && !out.includes(id)) out.push(id);
+  }
+  return out.slice(0, 3);
+}
+
+defs['perf.voice'] = {
+  category: 'performance',
+  title: '演出配音',
+  menuDesc: '按剧本逐句匹配角色专属音色，合成每句台词的 TTS 语音',
+  icon: 'i-mic',
+  width: 300,
+  usesTask: false,
+  inputs: [
+    { id: 'model', label: '语音模型', type: 'MODEL' },
+    { id: 'script', label: '演出剧本', type: 'PERF_SCRIPT' },
+  ],
+  outputs: [{ id: 'voice', label: '逐句配音', type: 'PERF_AUDIO' }],
+  fields(node, opts) {
+    const scheme = opts.connectedModelScheme || null;
+    const parts = [modelConnectionNote(opts, 'tts')];
+    if (scheme && scheme.kind === 'tts' && !(scheme.capabilities && scheme.capabilities.voiceClone)) {
+      parts.push('<div class="field-warn">演出配音需要用参考音色克隆每位主持人的专属声线，请连接声明了声音克隆能力的 TTS 模型。</div>');
+    }
+    const hosts = getPerfHosts();
+    parts.push(`<div class="perf-voice-map">${hosts.map((h) => `<span class="perf-chip" style="--chip:${esc(h.accent || '#ffcf70')}">${esc(h.name)} · ${esc(h.voiceFile || '')}</span>`).join('')}</div>`);
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（语音模型）并先运行');
+    if (model.kind !== 'tts') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是语音模型`);
+    const caps = model.capabilities || {};
+    if (!caps.voiceClone) throw new Error(`模型「${model.name || model.schemeId}」不支持参考音频声音克隆，无法为月华 / 琉璃 / 语瞳逐句匹配专属音色`);
+    const script = inputs.script;
+    if (!script || !Array.isArray(script.lines) || !script.lines.length) throw new Error('演出剧本为空：请连接「演出剧本」节点并先运行');
+    await loadPerfCatalog(ctx.api);
+    const hosts = getPerfHosts();
+    const refCache = new Map();
+    const outLines = [];
+    let totalDuration = 0;
+    for (let i = 0; i < script.lines.length; i++) {
+      const ln = script.lines[i];
+      const host = perfHostById(ln.speaker) || hosts[0];
+      if (!host) throw new Error('主持团目录为空，无法为台词匹配音色');
+      if (host.voiceReady === false) throw new Error(`主持团角色「${host.name}」的参考音色文件缺失，请检查 ${host.voiceFile || ''}`);
+      const pct = 4 + (i / script.lines.length) * 92;
+      perfSetJob(ctx, pct, `逐句配音 ${i + 1}/${script.lines.length} · ${host.name}`);
+      let refB64 = refCache.get(host.id);
+      if (!refB64) {
+        const url = host.voiceUrl || `/api/performance/voice/${encodeURIComponent(host.id)}`;
+        try { refB64 = await ctx.api.urlToBase64(url); }
+        catch (err) { throw new Error(`读取「${host.name}」参考音色失败：${err && err.message ? err.message : err}`); }
+        refCache.set(host.id, refB64);
+      }
+      const payload = {
+        taskId: `${ctx.taskId}-l${i + 1}`,
+        modelId: model.schemeId,
+        text: String(ln.text || '').trim(),
+        refAudioData: refB64,
+        ephemeral: true,
+        name: `演出-${host.name}-${String(i + 1).padStart(2, '0')}`,
+        label: `演出配音 ${i + 1}/${script.lines.length} · ${host.name}`,
+      };
+      if (caps.instruct) payload.instruct = host.ttsInstruct || '';
+      if (caps.lang) payload.lang = 'zh';
+      let res;
+      try { res = await ctx.api.runTts(payload); }
+      catch (err) { throw new Error(`第 ${i + 1} 句「${host.name}」配音失败：${err && err.message ? err.message : err}`); }
+      const audio = res && res.audio;
+      const dataUrl = audio && audio.dataUrl ? String(audio.dataUrl) : '';
+      if (!audio || (!dataUrl && !audio.url)) throw new Error(`第 ${i + 1} 句配音没有返回音频`);
+      const dur = Number(audio.duration) || 0;
+      if (!(dur > 0)) throw new Error(`第 ${i + 1} 句配音时长无效`);
+      totalDuration += dur;
+      outLines.push({
+        ...ln,
+        speaker: host.id,
+        speakerName: host.name,
+        audio: {
+          dataUrl,
+          url: audio.url || '',
+          path: audio.path || '',
+          name: audio.name || payload.name,
+          duration: dur,
+          voice: audio.voice || '',
+          engine: audio.engine || '',
+          sampleRate: audio.sampleRate || 0,
+          kind: 'audio',
+          ephemeral: true,
+        },
+      });
+    }
+    perfSetJob(ctx, 98, '整理逐句演出配音…');
+    const voice = {
+      kind: 'performance_voice',
+      modelId: model.schemeId,
+      modelName: model.name || '',
+      lines: outLines,
+      totalDuration: Math.round(totalDuration * 100) / 100,
+    };
+    return {
+      outputs: { voice },
+      summary: `已合成 ${outLines.length} 句专属音色配音 · 语音总时长约 ${totalDuration.toFixed(1)}s`,
+      meta: { lineCount: outLines.length, audioSeconds: voice.totalDuration, modelId: model.schemeId },
+    };
+  },
+};
+
+defs['perf.visuals'] = {
+  category: 'performance',
+  title: '演出视觉',
+  menuDesc: '生成场景背景、逐句讲解配图与转场 CG；未连图像模型时自动编排指定图片',
+  icon: 'i-image',
+  width: 306,
+  usesTask: true,
+  taskKind: 'perf-visuals',
+  inputs: [
+    { id: 'model', label: '图像模型', type: 'MODEL', optional: true },
+    { id: 'script', label: '演出剧本', type: 'PERF_SCRIPT' },
+    { id: 'brief', label: '演出素材', type: 'PERF_BRIEF', optional: true },
+  ],
+  outputs: [{ id: 'visuals', label: '演出视觉', type: 'PERF_VISUALS' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const scheme = opts.connectedModelScheme || null;
+    const parts = [];
+    if (!connected.has('model')) {
+      parts.push('<div class="field-warn">未连接图像模型：本节点只把「演出素材」里的指定图片分配到台词配图；场景背景将使用内嵌星月背景包，按背景清单的舞台与站位布局呈现。</div>');
+    } else if (scheme && scheme.kind === 'image') {
+      parts.push(modelConnectionNote(opts, 'image'));
+      const caps = scheme.capabilities || {};
+      if (caps.negativePrompt !== false) {
+        parts.push(textareaField(node, 'negativePrompt', '负面提示词（可选）', {
+          placeholder: '不希望出现的元素，如：模糊、畸形、水印、文字、低质量', rows: 3, minHeight: 64,
+        }));
+      }
+      parts.push(selectField(node, 'backgroundSource', '场景背景来源', [
+        { value: 'embedded', label: '内嵌背景包（保留舞台站位与配图预留位）' },
+        { value: 'generated', label: '图像模型生成（覆盖背景包）' },
+      ], { rerender: true }));
+      parts.push(numberField(node, 'visualLimit', '逐句讲解配图上限', { placeholder: '6', min: 0, max: 12, step: 1 }));
+      parts.push('<div class="field-warn">内嵌背景包模式只生成转场 CG 与逐句讲解配图（4:3），配图会落入背景清单预留的大屏 / 白板 / 信息卡墙面；选择图像模型生成背景时会覆盖内嵌舞台，配图改回浮动卡。</div>');
+    } else {
+      parts.push(modelConnectionNote(opts, 'image'));
+    }
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const script = inputs.script;
+    if (!script || !Array.isArray(script.scenes) || !script.scenes.length) throw new Error('演出剧本为空：请连接「演出剧本」节点并先运行');
+    await loadPerfCatalog(ctx.api);
+    const brief = inputs.brief && typeof inputs.brief === 'object' ? inputs.brief : null;
+    const supplied = Array.isArray(brief?.suppliedImages) ? brief.suppliedImages : [];
+    const model = inputs.model || null;
+    if (model && model.kind !== 'image') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是图像模型`);
+    const caps = model ? (model.capabilities || {}) : {};
+    const negativePrompt = String(node.data.negativePrompt || '').trim();
+    const backgrounds = [];
+    const visuals = [];
+    const transitions = [];
+    let subSeq = 0;
+    const runImageStep = async (prompt, width, height, label, pct, stage) => {
+      subSeq += 1;
+      perfSetJob(ctx, pct, stage);
+      const payload = {
+        taskId: `${ctx.taskId}-img${subSeq}`,
+        modelId: model.schemeId,
+        prompt,
+        ephemeral: true,
+        label,
+      };
+      if (caps.negativePrompt !== false && negativePrompt) payload.negativePrompt = negativePrompt;
+      if (caps.widthHeight !== false) { payload.width = width; payload.height = height; }
+      if (caps.steps !== false) payload.steps = 0;
+      if (caps.seed !== false) payload.seed = 0;
+      let res;
+      try { res = await ctx.api.runImage(payload); }
+      catch (err) { throw new Error(`${label}失败：${err && err.message ? err.message : err}`); }
+      const img = res && res.image;
+      const url = img && (img.url || img.dataUrl) ? String(img.url || img.dataUrl) : '';
+      if (!url) throw new Error(`${label}没有返回图片`);
+      return { dataUrl: /^data:/i.test(url) ? url : '', url, name: img.name || label };
+    };
+
+    const scenes = script.scenes || [];
+    const trs = Array.isArray(script.transitions) ? script.transitions : [];
+    const lines = Array.isArray(script.lines) ? script.lines : [];
+    const candidates = [];
+    lines.forEach((ln, i) => { if (String(ln.visualPrompt || '').trim()) candidates.push(i); });
+    const visualLimit = Math.max(0, Math.min(12, Number.isFinite(Number(node.data.visualLimit)) ? Math.round(Number(node.data.visualLimit)) : 6));
+    const selectedLineIndexes = [];
+    if (candidates.length && visualLimit > 0) {
+      const useCount = Math.min(visualLimit, candidates.length);
+      for (let k = 0; k < useCount; k++) {
+        const idx = candidates[Math.floor((k * candidates.length) / useCount)];
+        if (!selectedLineIndexes.includes(idx)) selectedLineIndexes.push(idx);
+      }
+    }
+    const backgroundSource = String(node.data.backgroundSource || 'embedded').trim() === 'generated' ? 'generated' : 'embedded';
+    const generateBackgrounds = !!model && backgroundSource === 'generated';
+    const totalSteps = model ? ((generateBackgrounds ? scenes.length : 0) + trs.length + selectedLineIndexes.length) : 0;
+    let doneSteps = 0;
+    const nextPct = () => (totalSteps ? 4 + (doneSteps / totalSteps) * 88 : 50);
+
+    if (model) {
+      if (generateBackgrounds) {
+        for (let i = 0; i < scenes.length; i++) {
+          const sc = scenes[i];
+          const prompt = `【星月科普局演出背景】${String(sc.backgroundPrompt || sc.title || '').trim()}；16:9 横版舞台背景，明亮精致的 Q 版动画背景，星月科普演播氛围，画面干净，无人物，无文字，无水印`;
+          const image = await runImageStep(prompt, 1280, 720, `场景背景 ${i + 1}/${scenes.length}`, nextPct(), `生成场景背景 ${i + 1}/${scenes.length} · ${sc.title || ''}`);
+          doneSteps += 1;
+          backgrounds.push({ sceneId: sc.id, image });
+        }
+      }
+      for (let i = 0; i < trs.length; i++) {
+        const tr = trs[i];
+        const prompt = `【星月科普局演出转场 CG】${String(tr.cgPrompt || tr.title || '').trim()}；16:9 横版华丽转场画面，星屑与光带状构图，强视觉冲击力，无人物，无文字，无水印`;
+        const image = await runImageStep(prompt, 1280, 720, `转场 CG ${i + 1}/${trs.length}`, nextPct(), `生成转场 CG ${i + 1}/${trs.length} · ${tr.title || ''}`);
+        doneSteps += 1;
+        transitions.push({ index: tr.index, afterLine: tr.afterLine, image });
+      }
+      for (let k = 0; k < selectedLineIndexes.length; k++) {
+        const li = selectedLineIndexes[k];
+        const ln = lines[li];
+        const sc = scenes.find((s) => s.id === ln.sceneId);
+        const prompt = `【星月科普局演出讲解配图】${String(ln.visualPrompt || ln.text || '').trim()}；结合场景「${sc?.title || ''}」氛围，4:3 横版科普插画/道具特写，明亮可爱，无文字，无水印`;
+        const image = await runImageStep(prompt, 1024, 768, `讲解配图 ${k + 1}/${selectedLineIndexes.length}`, nextPct(), `生成讲解配图 ${k + 1}/${selectedLineIndexes.length} · 第 ${li + 1} 句`);
+        doneSteps += 1;
+        visuals.push({ lineIndex: li, image });
+      }
+    }
+
+    // 指定补充图片：全部编排进台词配图，保证出现在最终视频中。
+    const suppliedMapped = [];
+    if (supplied.length && lines.length) {
+      for (let i = 0; i < supplied.length; i++) {
+        const item = supplied[i];
+        const li = supplied.length === 1 ? 0 : Math.min(lines.length - 1, Math.round((i * (lines.length - 1)) / (supplied.length - 1)));
+        const img = {
+          dataUrl: /^data:/i.test(item.url || '') ? item.url : '',
+          url: item.url || '',
+          path: item.path || '',
+          name: item.name || `指定图片-${i + 1}`,
+        };
+        visuals.push({ lineIndex: li, image: img });
+        suppliedMapped.push({ lineIndex: li, name: img.name });
+      }
+    }
+
+    perfSetJob(ctx, 97, '整理演出视觉素材…');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    const outputs = {
+      kind: 'performance_visuals',
+      modelId: model ? model.schemeId : '',
+      backgrounds,
+      visuals,
+      transitions,
+      supplied: suppliedMapped,
+    };
+    const bits = [];
+    if (backgrounds.length) bits.push(`背景 ${backgrounds.length}`);
+    else if (model) bits.push('背景使用内嵌星月背景包');
+    if (transitions.length) bits.push(`转场 CG ${transitions.length}`);
+    const aiVisuals = visuals.length - suppliedMapped.length;
+    if (aiVisuals > 0) bits.push(`讲解配图 ${aiVisuals}`);
+    if (suppliedMapped.length) bits.push(`指定图片 ${suppliedMapped.length}`);
+    const summary = model
+      ? `演出视觉已生成 · ${bits.join(' · ') || '无图像'}`
+      : `未连接图像模型 · 已编排指定图片 ${suppliedMapped.length} 张（背景/转场使用内置舞台）`;
+    return {
+      outputs: { visuals: outputs },
+      summary,
+      meta: {
+        backgroundCount: backgrounds.length, transitionCount: transitions.length,
+        visualCount: visuals.length, suppliedCount: suppliedMapped.length, modelId: outputs.modelId,
+      },
+    };
+  },
+};
+
+defs['perf.bgm'] = {
+  category: 'performance',
+  title: '演出配乐',
+  menuDesc: '选择预生成/现成 BGM 曲库、工作流动态合成，或接入已有音频',
+  icon: 'i-audio',
+  width: 300,
+  usesTask: true,
+  taskKind: 'music',
+  inputs: [
+    { id: 'model', label: '音乐模型', type: 'MODEL', optional: true },
+    { id: 'script', label: '演出剧本', type: 'PERF_SCRIPT', optional: true },
+    { id: 'audio', label: '现成音频', type: 'AUDIO', optional: true },
+  ],
+  outputs: [{ id: 'bgm', label: '背景音乐', type: 'BGM' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const source = String(val(node, 'source', 'preset'));
+    const cat = getPerfCatalog();
+    const presets = Array.isArray(cat.bgmPresets) ? cat.bgmPresets : [];
+    const parts = [selectField(node, 'source', '配乐来源', [
+      { value: 'preset', label: '预生成 / 现成 BGM 曲库（直接调用）' },
+      { value: 'generate', label: '工作流动态合成（音乐模型 + 剧本 BGM 设定）' },
+      { value: 'library', label: '使用连接的现成音频' },
+      { value: 'none', label: '不使用背景音乐' },
+    ], { rerender: true })];
+    if (source === 'preset') {
+      if (!presets.length) {
+        parts.push('<div class="field-warn">预生成 BGM 曲库为空（内嵌曲库）；请刷新主持团目录，或改用动态合成 / 连接现成音频。</div>');
+      } else {
+        parts.push(selectField(node, 'presetId', '预生成 BGM', presets.map((p) => ({
+          value: p.id, label: p.title || p.name || p.id,
+        }))));
+      }
+    } else if (source === 'generate') {
+      parts.push(modelConnectionNote(opts, 'music'));
+      parts.push(textField(node, 'style', '风格覆盖（可选）', { placeholder: '留空使用剧本 bgm.style' }));
+      parts.push(textareaField(node, 'lyrics', '歌词覆盖（可选）', { placeholder: '留空使用剧本 bgm.lyrics；都没有时生成纯音乐哼唱', rows: 2, minHeight: 48 }));
+      parts.push(numberField(node, 'duration', '时长（秒，可选）', { placeholder: '模型默认', min: 5, max: 300, step: 1 }));
+    } else if (source === 'library') {
+      if (!connected.has('audio')) parts.push('<div class="field-warn">请连接「音频素材」或其他音频输出作为背景音乐。</div>');
+    }
+    if (source !== 'none') {
+      parts.push(`<div class="field-row">
+        ${numberField(node, 'volume', '音量（0–1）', { placeholder: '0.28', min: 0.05, max: 1, step: 0.02 })}
+        ${selectField(node, 'loop', '循环播放', [{ value: '1', label: '循环' }, { value: '0', label: '仅播放一次' }])}
+      </div>`);
+    }
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const source = ['preset', 'generate', 'library', 'none'].includes(String(node.data.source || '')) ? String(node.data.source) : 'preset';
+    const volRaw = Number(node.data.volume);
+    const volume = Number.isFinite(volRaw) && volRaw > 0 ? Math.max(0.05, Math.min(1, volRaw)) : 0.28;
+    const loop = String(node.data.loop ?? '1') !== '0';
+    if (source === 'none') {
+      return { outputs: { bgm: { kind: 'bgm', source: 'none', volume, loop } }, summary: '未使用背景音乐' };
+    }
+    if (source === 'preset') {
+      const cat = await loadPerfCatalog(ctx.api);
+      const presets = Array.isArray(cat.bgmPresets) ? cat.bgmPresets : [];
+      const wanted = String(node.data.presetId || '').trim() || (presets[0] && presets[0].id) || '';
+      const preset = presets.find((p) => p.id === wanted);
+      if (!preset) throw new Error('未找到预生成 BGM：请刷新主持团目录，或改选其他曲目 / 动态合成 / 连接现成音频');
+      return {
+        outputs: {
+          bgm: {
+            kind: 'bgm', source: 'preset', presetId: preset.id,
+            title: preset.title || preset.name || preset.id,
+            audio: { url: preset.url, path: preset.path || '', name: preset.name || '' },
+            volume, loop,
+          },
+        },
+        summary: `使用预生成 BGM · ${preset.title || preset.name} · 音量 ${volume}`,
+      };
+    }
+    if (source === 'library') {
+      const audio = inputs.audio;
+      if (!audio || !audio.url) throw new Error('请连接现成音频（AUDIO）并先运行上游节点');
+      return {
+        outputs: {
+          bgm: {
+            kind: 'bgm', source: 'library', title: String(audio.name || '现成背景音乐').replace(/\.[^.]+$/, ''),
+            audio: { url: audio.url, path: audio.path || '', name: audio.name || '', duration: Number(audio.duration) || 0 },
+            volume, loop,
+          },
+        },
+        summary: `使用现成音频作为 BGM · ${audio.name || '音频'} · 音量 ${volume}`,
+      };
+    }
+    // generate
+    const model = inputs.model;
+    if (!model) throw new Error('动态合成 BGM 需要连接「模型加载器」（音乐模型）并先运行；也可改用预生成 BGM 曲库或现成音频');
+    if (model.kind !== 'music') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是音乐模型`);
+    const script = inputs.script && typeof inputs.script === 'object' ? inputs.script : null;
+    const sb = script && script.bgm && typeof script.bgm === 'object' ? script.bgm : {};
+    const style = String(node.data.style || sb.style || '').trim() || '轻快俏皮的科普演出背景音乐，明亮弦乐与电子拨弦，节奏灵动不抢人声';
+    const lyrics = String(node.data.lyrics || sb.lyrics || '').trim() || `纯音乐哼唱：${String(sb.title || '星月科普轻快主题').trim()}`;
+    const name = String(sb.title || '').trim() || '演出BGM';
+    let response;
+    try {
+      response = await ctx.api.runMusic({
+        taskId: ctx.taskId,
+        modelId: model.schemeId,
+        lyrics,
+        style,
+        duration: Number(node.data.duration) || 0,
+        steps: 0,
+        seed: -1,
+        name,
+        label: '演出配乐',
+      });
+    } catch (err) {
+      throw new Error(`演出配乐合成失败：${err && err.message ? err.message : err}`);
+    }
+    const audio = response && response.audio;
+    if (!audio || !audio.url) throw new Error('演出配乐接口没有返回音频文件');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    return {
+      outputs: {
+        bgm: {
+          kind: 'bgm', source: 'generate', title: audio.name || name,
+          audio: { url: audio.url, path: audio.path || '', name: audio.name || '', duration: Number(audio.duration) || 0 },
+          volume, loop, lyrics, style,
+        },
+      },
+      summary: `演出 BGM 已动态合成 · ${audio.name || name} · 音量 ${volume}`,
+      meta: response.meta || {},
+    };
+  },
+};
+
+defs['perf.generate'] = {
+  category: 'performance',
+  title: '演出合成',
+  menuDesc: '组装逐句配音、视觉、转场与 BGM，输出 HTML 演出视频或录制视频文件',
+  icon: 'i-stage',
+  width: 316,
+  usesTask: false,
+  inputs: [
+    { id: 'script', label: '演出剧本', type: 'PERF_SCRIPT' },
+    { id: 'voice', label: '逐句配音', type: 'PERF_AUDIO' },
+    { id: 'visuals', label: '演出视觉', type: 'PERF_VISUALS', optional: true },
+    { id: 'bgm', label: '背景音乐', type: 'BGM', optional: true },
+  ],
+  outputs: [{ id: 'performance', label: '演出视频', type: 'PERFORMANCE' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const warns = [];
+    if (!connected.has('script')) warns.push('<div class="field-warn">请连接「演出剧本」节点。</div>');
+    if (!connected.has('voice')) warns.push('<div class="field-warn">请连接「演出配音」节点。</div>');
+    if (!connected.has('visuals')) warns.push('<div class="field-warn">未连接「演出视觉」：将只使用角色动作与内置星月舞台。</div>');
+    if (!connected.has('bgm')) warns.push('<div class="field-warn">未连接「演出配乐」：成片将没有背景音乐，可连接该节点或设为不使用。</div>');
+    const format = ['html', 'video', 'both'].includes(String(val(node, 'outputFormat', 'html'))) ? String(val(node, 'outputFormat', 'html')) : 'html';
+    return [
+      warns.join(''),
+      selectField(node, 'presentation', '呈现形式', [
+        { value: 'dialogue', label: '动态对话框（角色发言 + 气泡台词）' },
+        { value: 'subtitle', label: '底部视频字幕' },
+      ], { rerender: true }),
+      selectField(node, 'outputFormat', '输出形式', [
+        { value: 'html', label: 'HTML 演出视频（可直接运行，生成快）' },
+        { value: 'video', label: '视频文件（浏览器实时录制 WebM/MP4）' },
+        { value: 'both', label: 'HTML + 视频文件' },
+      ], { rerender: true }),
+      textField(node, 'title', '作品名称', { placeholder: '留空使用剧本标题' }),
+      format !== 'html' ? '<div class="field-warn">视频输出会按演出时长实时播放并录制（期间请保持页面在前台）；逐句配音与 BGM 会同步混入视频。</div>' : '',
+    ].join('');
+  },
+  async execute(ctx, node, inputs) {
+    await loadPerfCatalog(ctx.api);
+    const script = enrichPerfScriptScenes(inputs.script);
+    const voice = inputs.voice;
+    if (!script || !Array.isArray(script.lines) || !script.lines.length) throw new Error('演出剧本为空：请连接「演出剧本」节点并先运行');
+    if (!voice || !Array.isArray(voice.lines) || !voice.lines.length) throw new Error('逐句配音为空：请连接「演出配音」节点并先运行');
+    const visuals = inputs.visuals && typeof inputs.visuals === 'object'
+      ? inputs.visuals : { backgrounds: [], visuals: [], transitions: [] };
+    const bgmInput = inputs.bgm && typeof inputs.bgm === 'object' ? inputs.bgm : { source: 'none' };
+    const presentation = node.data.presentation === 'subtitle' ? 'subtitle' : 'dialogue';
+    const outputFormat = ['html', 'video', 'both'].includes(String(node.data.outputFormat || 'html')) ? String(node.data.outputFormat) : 'html';
+    const title = String(node.data.title || '').trim() || String(script.title || '').trim() || '星月科普局演出';
+    const job = ctx.job || null;
+    const setProgress = (pct, stage) => {
+      if (!job) return;
+      job.progress = Math.max(1, Math.min(98, pct));
+      job.stage = stage;
+      job.source = 'local';
+      ctx.runner?.renderQueue?.();
+    };
+
+    let show;
+    try {
+      show = buildPerfShow({
+        title, presentation, script, voiceLines: voice.lines, visuals, bgm: bgmInput,
+      });
+    } catch (err) {
+      throw new Error(`无法构建演出视频数据：${err && err.message ? err.message : err}`);
+    }
+
+    let videoDataUrl = '';
+    if (outputFormat === 'video' || outputFormat === 'both') {
+      setProgress(3, '准备实时合成演出视频…');
+      const rendered = await renderPerformanceVideo({
+        show,
+        onProgress: (p, label) => {
+          // 0–100 → 3–84，为封面与后端归档留出空间
+          setProgress(3 + Math.max(0, Math.min(100, p)) * 0.8, label || '实时合成演出视频…');
+        },
+      });
+      videoDataUrl = rendered.dataUrl;
+    }
+
+    // 独立主题封面：按演出首幕背景、出演主持与正式标题在画布合成，随构建落盘为 cover.png。
+    setProgress(86, '生成演出主题封面…');
+    let coverDataUrl = '';
+    try {
+      coverDataUrl = await renderPerformanceCover({ show });
+    } catch (err) {
+      console.warn('[performance] 画布封面生成失败，将由后端按主题资源兜底：', err);
+    }
+
+    setProgress(91, '归档统一演出作品文件夹并生成 HTML 演出视频…');
+    const payload = {
+      title,
+      presentation,
+      coverDataUrl,
+      script,
+      voice: {
+        modelId: voice.modelId || '',
+        lines: voice.lines.map((ln) => ({
+          speaker: ln.speaker,
+          speakerName: ln.speakerName || '',
+          text: ln.text,
+          mood: ln.mood || '',
+          action: ln.action || '',
+          sceneId: ln.sceneId || '',
+          visualPrompt: ln.visualPrompt || '',
+          pauseAfter: Number(ln.pauseAfter) || 0,
+          audio: {
+            dataUrl: ln.audio?.dataUrl || '',
+            path: ln.audio?.path || '',
+            url: ln.audio?.url || '',
+            name: ln.audio?.name || '',
+            duration: Number(ln.audio?.duration) || 0,
+          },
+        })),
+      },
+      visuals: {
+        backgrounds: Array.isArray(visuals.backgrounds) ? visuals.backgrounds : [],
+        visuals: Array.isArray(visuals.visuals) ? visuals.visuals : [],
+        transitions: Array.isArray(visuals.transitions) ? visuals.transitions : [],
+      },
+      bgm: {
+        source: bgmInput.source || 'none',
+        presetId: bgmInput.presetId || '',
+        title: bgmInput.title || '',
+        audio: {
+          dataUrl: bgmInput.audio?.dataUrl || '',
+          path: bgmInput.audio?.path || '',
+          url: bgmInput.audio?.url || '',
+          name: bgmInput.audio?.name || '',
+          duration: Number(bgmInput.audio?.duration) || 0,
+        },
+        volume: Number(bgmInput.volume) || 0.28,
+        loop: bgmInput.loop !== false,
+        lyrics: bgmInput.lyrics || '',
+        style: bgmInput.style || '',
+      },
+      videoDataUrl,
+    };
+    let res;
+    try {
+      res = await ctx.api.performanceBuild(payload);
+    } catch (err) {
+      throw new Error(`演出作品归档失败：${err && err.message ? err.message : err}`);
+    }
+    const performance = res && res.performance;
+    if (!performance || !performance.html || !performance.html.url) throw new Error('演出合成接口没有返回作品目录');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    const formats = [performance.html ? 'HTML' : '', performance.video ? '视频' : ''].filter(Boolean).join(' + ');
+    return {
+      outputs: { performance },
+      summary: `演出视频已生成 · ${performance.lineCount} 句 · ${performance.transitionCount} 次转场 · ${performance.castNames?.join('、') || '主持团'} · ${formats} · 含独立封面 · 统一作品夹 ${performance.folder}`,
+      meta: {
+        folder: performance.folder, dir: performance.dir, duration: performance.duration,
+        lineCount: performance.lineCount, transitionCount: performance.transitionCount,
+        castIds: performance.cast || [], castNames: performance.castNames || [],
+        hasVideo: !!performance.video, hasCover: !!(performance.cover && performance.cover.url),
+        cover: performance.cover?.url || performance.poster || '',
+      },
+    };
+  },
+};
+
+defs['perf.preview'] = {
+  category: 'performance',
+  title: '演出预览',
+  menuDesc: '预览演出视频页面或录制视频，并查看演出信息',
+  icon: 'i-play',
+  width: 384,
+  usesTask: false,
+  inputs: [{ id: 'performance', label: '演出视频', type: 'PERFORMANCE' }],
+  outputs: [],
+  fields(node, opts) {
+    const perf = previewInput(node, opts, 'performance') || (node.data && node.data.performance) || null;
+    if (!perf || !perf.html || !perf.html.url) {
+      return emptyPreview('i-stage', '连接「演出合成」节点并运行后，在这里预览演出视频。');
+    }
+    const title = perf.title || '演出视频';
+    const metaBits = [
+      perf.duration ? `${formatClock(perf.duration)}` : '',
+      `${Number(perf.lineCount) || 0} 句`,
+      `${Number(perf.transitionCount) || 0} 次转场`,
+      perf.castNames && perf.castNames.length ? perf.castNames.join(' / ') : '',
+      perf.folder ? `作品夹 ${perf.folder}` : '',
+    ].filter(Boolean);
+    const htmlUrl = perf.html.url;
+    const videoUrl = perf.video && perf.video.url ? perf.video.url : '';
+    const coverUrl = perf.cover && perf.cover.url ? perf.cover.url : (perf.poster || '');
+    const body = videoUrl
+      ? `<video class="mv-video" controls preload="metadata" playsinline${coverUrl ? ` poster="${esc(coverUrl)}"` : ''} src="${esc(videoUrl)}"></video>`
+      : `<iframe class="mv-html-frame perf-html-frame" src="${esc(htmlUrl)}" title="${esc(title)} · HTML 演出视频" loading="lazy" allow="autoplay; fullscreen"></iframe>`;
+    const coverRow = coverUrl
+      ? `<div class="perf-cover-row">
+          <a class="perf-cover-thumb" href="${esc(coverUrl)}" target="_blank" rel="noopener" title="查看主题封面原图"><img src="${esc(coverUrl)}" alt="${esc(title)} · 主题封面" loading="lazy"><span>查看封面</span></a>
+          <div class="perf-cover-info"><strong>独立主题封面</strong><span>${esc(perf.cover && perf.cover.name ? perf.cover.name : 'cover.png')} · 16:9 · 随作品独立归档</span></div>
+        </div>`
+      : '';
+    return `<div class="mv-preview perf-preview" data-perf-preview>
+      ${body}
+      <div class="mv-preview-meta"><span class="pm-name" title="${esc(perf.dir || '')}">${esc(title)}</span><span title="${esc(metaBits.join(' · '))}">${esc(metaBits.join(' · '))}</span></div>
+      ${coverRow}
+      <div class="btn-row">
+        <button class="btn tiny outline" type="button" data-action="open-mv-html" data-url="${esc(htmlUrl)}" data-title="${esc(title)}"><svg><use href="#i-play"/></svg>打开演出页面</button>
+        ${videoUrl ? `<button class="btn tiny outline" type="button" data-action="view-video" data-url="${esc(videoUrl)}" data-title="${esc(title)}"><svg><use href="#i-video"/></svg>放大播放视频</button>` : ''}
+      </div>
+    </div>`;
+  },
+  async execute(ctx, node, inputs) {
+    const perf = inputs.performance || (node.data && node.data.performance);
+    if (!perf || !perf.html || !perf.html.url) throw new Error('请连接「演出合成」的演出视频输出，且上游节点已生成作品');
+    return { outputs: { performance: perf }, summary: `演出视频 · ${perf.title || '未命名'} · ${Number(perf.lineCount) || 0} 句 · ${Number(perf.transitionCount) || 0} 次转场` };
+  },
+};
+
 export const NODE_DEFS = defs;
 
 export const NODE_ORDER = [
@@ -2291,6 +3306,7 @@ export const NODE_ORDER = [
   'image.long_split', 'image.tile_process', 'image.long_stitch', 'image.preview',
   'audio.source', 'tts.generate', 'music.generate', 'audio.align', 'audio.preview', 'timeline.preview',
   'mv.storyboard', 'mv.shots', 'mv.generate', 'mv.preview',
+  'perf.hosts', 'perf.brief', 'perf.search', 'perf.script', 'perf.voice', 'perf.visuals', 'perf.bgm', 'perf.generate', 'perf.preview',
 ];
 
 // 把 models.yaml 推导出的模型方案补上运行时字段，供节点渲染读取。

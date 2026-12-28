@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 )
 
-func openWindow(url, root string, width, height int) error {
+// onClosed 在 Chromium 应用窗口进程退出（用户关闭窗口）后异步调用，
+// 用于把后端 HTTP 服务与窗口生命周期绑定。
+func openWindow(url, root string, width, height int, onClosed func()) error {
 	profile := filepath.Join(root, "local_data", "cache", "art_studio", "browser-profile")
 	_ = os.MkdirAll(profile, 0o755)
 	candidates := []string{
@@ -39,10 +41,20 @@ func openWindow(url, root string, width, height int) error {
 		if err := cmd.Start(); err != nil {
 			return err
 		}
-		go func() { _ = cmd.Wait() }()
+		go func() {
+			_ = cmd.Wait()
+			if onClosed != nil {
+				onClosed()
+			}
+		}()
 		return nil
 	}
 	// 没有 Chromium 内核时回退系统默认浏览器。
+	// rundll32 只负责把 URL 交给默认浏览器并立即退出，不能作为页面关闭信号。
 	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

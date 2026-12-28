@@ -104,8 +104,11 @@ func normalizeFileRef(raw string) (rel string, fileURL string) {
 func rawBase64(data string) string {
 	text := strings.TrimSpace(data)
 	if strings.HasPrefix(text, "data:") {
-		if idx := strings.Index(text, ","); idx >= 0 {
-			text = text[idx+1:]
+		rest := text[5:]
+		if idx := strings.Index(strings.ToLower(rest), ";base64,"); idx >= 0 {
+			text = rest[idx+len(";base64,"):]
+		} else if idx := strings.Index(rest, ","); idx >= 0 {
+			text = rest[idx+1:]
 		}
 	}
 	text = strings.NewReplacer("\n", "", "\r", "", " ", "").Replace(text)
@@ -863,7 +866,7 @@ func (a *App) handleRunChat(w http.ResponseWriter, r *http.Request) {
 			if pct > 95 {
 				pct = 95
 			}
-			a.Jobs.Update(taskID, fmt.Sprintf("模型正在写歌词…（已生成 %d 字）", chars), pct, "engine")
+			a.Jobs.Update(taskID, fmt.Sprintf("模型正在生成文本…（已生成 %d 字）", chars), pct, "engine")
 		}
 	}
 	if err := scanner.Err(); err != nil && streamErr == "" {

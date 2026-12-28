@@ -99,6 +99,9 @@ export const api = {
   runAlign(payload) { return request('/api/run/align', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
   runChat(payload) { return request('/api/run/chat', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
   mvBuild(payload) { return request('/api/mv/build', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
+  performanceCatalog() { return request('/api/performance/catalog'); },
+  performanceBuild(payload) { return request('/api/performance/build', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
+  webSearch(payload) { return request('/api/web-search', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
   // 文件与编码辅助（供节点执行上下文复用）
   fileToDataURL,
   urlToDataURL,

@@ -2,7 +2,13 @@
 
 与 `Lunar_Harness` 平行的独立节点式艺术创作桌面应用：Go 后端（仅额外引入 `gopkg.in/yaml.v3` 解析项目统一模型配置）+ 内嵌原生 ES Modules 前端，不引用 `LunarHarness` 的任何 Go 包，不依赖前端构建链或外部 CDN。视觉与交互参考 ComfyUI 的节点范式：每个节点只承担一项业务，能力通过通用节点自由拼接。
 
-最新改动完成三项能力：**MV 分镜资源去重**（`mv.shots` 调用图像接口时携带 `ephemeral:true`，宿主以 `b64_json` 返回临时图像、不写入 `generated/images`；分镜统一由 `mv.generate → /api/mv/build` 在作品文件夹中保存唯一一份 `shot-XX`，同时在作品/歌词/时间轴/`mv.html` 不变的前提下消除资源库两份相同分镜图）、**独立「人设库」节点与多角色演绎**（新增单一职责的 `persona.library` 人设节点，统一数据源 = 宿主 `painterCharacters.md` 预设外观人设（月华 / 琉璃 / 瞳瞳）+ 宿主 `character.db` 自定义角色（经 `/knowledge/` 原生 SQL 读取 `painter_characters`）；节点分组多选输出 `PERSONAS` 人设表，`image.generate` / `mv.storyboard` / `mv.shots` 通过连线自动使用，MV 支持多角色按歌词点名匹配、双人同框与未点名按幕序轮换）、**TUI 总览排版重排（Astral Deck）**（将「创作进度」子区整合进「当前活动」面板内部，优化宽/窄窗口及 KPI 列数自适应）。
+最新一轮完成**演出资源 HTTP API 引用、独立主题封面与字幕/转场视觉升级**（2026-12-28）：演出静态资源统一以 `subsystem/assets_embed/assets/performance/` 为唯一来源（18 张 `.webp` 背景、3×24 张 `.webp` 主持动作帧 `lunar-frames / crystal-frames / yutong-frames`、13 首安全文件名 `.ogg` BGM），`go:embed` 后 `Lunar_ArtStudio.exe` 由 340.11 MiB 降至约 41.8 MiB；作品构建不再向作品夹复制内嵌背景 / 动作帧 / 预生成 BGM，`show.json` 与 `performance.html` 全部以 `/api/performance/background|asset|bgm/...` 引用（仅逐句 TTS、生成配图、转场 CG、自定义背景、本地 BGM、录制视频与封面写入作品夹）；每次产出额外生成独立 1280×720 主题封面 `cover.png`（前端画布按首幕背景 + 出演主持比心帧 + 正式标题合成，后端在未提供时按主题资源兜底）并在预览节点展示；转场画面移除「TRANSITION · 转场」kicker 与「转场 N」兜底标题；对话框与字幕不再显示角色定位标签（如「元气甜心主播」），正文改为按句长自适应语速的打字机逐字出现（HTML 播放器与 Canvas 录制一致，句中带输入光标、句尾完整显示并消失）。同时 `assets/performance/music` 中 7 个不规范文件名已重命名为 ASCII 安全名并同步 `manifest.json`，`backgrounds/manifest.json` 的 `assets.pattern` 修正为 `.webp`，`hosts/manifest.json` 补充 `frame_dirs` 与 WebP 帧格式。最新正式红月亮作品《月亮为什么有时候是红色的？》见 `local_data/multimedia/generated/月亮为什么有时候是红色的？-2/`（HTML + MP4 + 独立 `cover.png`；全流程 e2e 31 项通过）。
+
+上一轮能力延续保留：**演出图层置顶强调、背景预留位落位与片尾大比心**：主持强调采用「图层置顶 + 透明度」——所有主持保持等大 `scale=1`，仅当前发言者图层置顶（`z-index:4`，不透明）并触发一次独立 Q 弹，其余主持保持 `opacity:.68` 且不置顶，切句/说完立即恢复原图层顺序；`/api/performance/catalog` 在 16:9 背景布局中提供 `overlay_zones / protected_zones / visualZone / visualZoneKind / visualZoneLabel`，`show.json` 每幕带 `backgroundSource`（`embedded` / `custom`），讲解配图优先精确落入背景预留展示面（讲解室核心大屏 `display_screen`、圆桌白板 `whiteboard`、访谈留白墙 `info_wall`），无展示面或自定义生成背景回退右上浮动卡；`perf.visuals` 支持「场景背景来源」下拉（默认 `embedded` 使用内嵌背景包并跳过场景背景生成，可选 `generated` 调用图像模型生成覆盖背景）；片尾谢幕卡不套圆形头像框，直接放大展示透明全身比心动作帧 `c13_heart`（HTML 与 Canvas 录制一致）。
+
+能力延续保留：**演出资源全链嵌入与 Q 弹动效升级**：主持动作帧（72 张 WebP）、16:9 背景包（6 场景 × 3 风格共 18 张 WebP + 站位清单 `manifest.json`，保留全比例布局数据）、预生成 BGM（13 首 OGG，内嵌 ASCII 安全文件名 + `manifest.json` 保留可读展示名）与语瞳参考音色统一位于 `subsystem/assets_embed/assets/performance/` 与 `assets/voice/`，经 `go:embed` 随 `Lunar_ArtStudio.exe` 打包，运行期不再读取 `environment/resource`，可执行文件复制到无源码、无资源目录的干净 Windows 目录可直接启动；`/api/performance/catalog` 下发背景清单与 16:9 单/双/三/多人站位布局，前后端按同一套关键词/轮转规则自动匹配场景背景与主持站位（显式视觉背景仍优先），HTML 播放器与 Canvas 录制共用该布局；动作帧切换由持续平滑脉动改为每次进入新台词/新动作触发一次的阻尼弹性回弹缩放（0.56s、明显过冲与回弹），口型帧交替只换帧不重复触发。该体系以 `subsystem/assets_embed/assets/performance/` 内嵌的星月科普局三人（月华 / 琉璃 / 语瞳）透明动作帧、音色与完整人设设定为基底，新增「演出」分类 9 个单一职责节点（`perf.hosts / perf.brief / perf.search / perf.script / perf.voice / perf.visuals / perf.bgm / perf.generate / perf.preview`）与第 11 个模板「演出视频自动生成」（12 节点 16 连线），覆盖 话题素材 + 可选指定图片 → 主持团 / 联网检索 → 三人姐妹式演出剧本（明确剧情推进、冲突互怼、转场数量与最后 2–3 句谢幕收束）→ 逐句角色专属 TTS 配音 → 场景背景 / 讲解配图 / 转场 CG → 预生成 / 动态合成 / 现成 BGM → 动态对话框或字幕呈现 + 固定 `3.6s`「本期完」片尾谢幕卡（收束金句、主持团比心头像、道别互动、BGM 淡出）的 HTML 演出视频或浏览器实时录制视频；作品统一归档到 `local_data/multimedia/generated/<作品名>/`。补全语瞳（元气甜心主持，音色 `subsystem/assets_embed/assets/voice/yara-flow-template.wav`）的完整人设。同时新增宿主联网检索接口（`/web-search/` → Art Studio `/api/web-search`）、`/api/run/tts` 的 `ephemeral:true` 临时逐句配音与统一演出作品归档接口 `/api/performance/build`。
+
+上一轮完成能力延续保留：**MV 分镜资源去重**（`mv.shots` 调用图像接口时携带 `ephemeral:true`，宿主以 `b64_json` 返回临时图像、不写入 `generated/images`；分镜统一由 `mv.generate → /api/mv/build` 在作品文件夹中保存唯一一份 `shot-XX`，同时在作品/歌词/时间轴/`mv.html` 不变的前提下消除资源库两份相同分镜图）、**独立「人设库」节点与多角色演绎**（新增单一职责的 `persona.library` 人设节点，统一数据源 = 宿主 `painterCharacters.md` 预设外观人设（月华 / 琉璃 / 瞳瞳）+ 宿主 `character.db` 自定义角色（经 `/knowledge/` 原生 SQL 读取 `painter_characters`）；节点分组多选输出 `PERSONAS` 人设表，`image.generate` / `mv.storyboard` / `mv.shots` 通过连线自动使用，MV 支持多角色按歌词点名匹配、双人同框与未点名按幕序轮换）、**TUI 总览排版重排（Astral Deck）**（将「创作进度」子区整合进「当前活动」面板内部，优化宽/窄窗口及 KPI 列数自适应）。
 
 上一轮完成能力延续保留：**歌曲 MV 全流程模板**（新增第 10 个模板「歌曲 MV 全流程」`full-mv`，现已接入独立人设库节点为 14 节点 21 连线，覆盖 人设 → 需求 → AI 作词 → 歌曲生成 → 歌词对齐 → 分镜规划 → 分镜配图 → MV 生成（HTML / 视频）→ MV 预览 的完整链路）、**仅依赖宿主进程存活**（移除自动拉起 `Lunar_Harness` 的逻辑与 `/api/upstream/start`，改为只探测宿主存活并提供 `GET /api/upstream/probe`；宿主未运行时明确提示先手动启动，不再主动拉起）、**音乐 MV 系列节点与统一作品存储**（分镜规划 / 分镜画面 / 音乐 MV 生成 / MV 预览，以及音乐、歌词、时间轴、`mv.html` 与分镜配图收在同一作品文件夹）。
 
@@ -23,8 +29,10 @@
 ```
 
 - 默认监听 `http://127.0.0.1:37890/`；同端口已有实例时直接复用，不再启动第二个窗口。
+- Windows 目标以 `-H windowsgui` GUI 子系统编译，启动不再弹出控制台终端窗口；运行日志写入 `local_data/logs/art-studio-YYYYMMDD.log`。
+- 关闭由本应用打开的 Edge/Chromium 独立应用窗口时，后端进程同步优雅退出并释放 `37890` 端口；`-no-window` 模式不绑定窗口生命周期，保持常驻直到被外部终止。回退系统默认浏览器（无 Chromium 内核）时无法跟踪页面关闭，后端仍常驻。
 - 模型配置固定读取 `<root>/local_data/config/models.yaml`，不再有 `-models-config` 参数或第二份模型配置文件。
-- 若 `Lunar_Harness` 未运行，应用不会主动拉起宿主，只在状态胶囊与接口返回中提示「Lunar_Harness 未运行：请先启动 Lunar_Harness 进程后重试」；请先手动启动 `Lunar_Harness.exe`（默认 `127.0.0.1:36789`，纯服务器模式可直接使用 `-ai-server` 或控制台总览开关）。点击状态胶囊或调用 `GET /api/upstream/probe` 可重新探测。
+- 若 `Lunar_Harness` 未运行，应用不会主动拉起宿主，只在状态胶囊与接口返回中提示「Lunar_Harness 未运行：请先启动 Lunar_Harness 进程后重试」；请先手动启动 `Lunar_Harness.exe`（默认 `127.0.0.1:36789`；需要仅保留宿主推理与任务能力时，可在配置中将 `system.developer` 设为 `true` 开启开发者模式，运行期热切换无需重启）。点击状态胶囊或调用 `GET /api/upstream/probe` 可重新探测。
 - 浏览器 profile（纯缓存）存放在 `<root>/local_data/cache/art_studio/browser-profile`。
 
 ## 目录
@@ -37,8 +45,10 @@
 | `jobs.go` | 向宿主 `/art/api/tasks` 查询引擎真实阶段与百分比，供前端队列显示 |
 | `run.go` | `/api/run/image\|upscale\|music\|align\|chat` 运行入口，全部经宿主模型 HTTP API，参数按 models.yaml 推导出的 `capabilities` 门控；`/api/run/image` 支持 `ephemeral:true`：请求宿主 `response_format:"b64_json"`，解析真实宽高后以 data URL 返回临时分镜且不落盘资源库 |
 | `personas.go` | 统一人设库 `GET /api/personas`：预设外观人设直接解析 `subsystem/assets_embed/assets/prompts/painterCharacters.md`（月华 / 琉璃 / 瞳瞳，与宿主 Painter 同源），自定义人设经宿主 `/knowledge/` 原生 SQL 读取 `local_data/database/character.db` 的 `painter_characters` 表；同名自定义角色覆盖预设（与宿主 `mergeProfiles` 一致），宿主不可用时仍返回预设并带 `customError` 提示；响应含 `presetCount/customCount/customSource`，不维护第二份副本 |
-| `tts.go` | `/api/run/tts` 语音合成入口：校验语音模型能力与 WAV 参考音频，转发宿主 `/broadcaster/synthesize`，解码 WAV 真实落盘到 `local_data/multimedia/generated`，并轮询 broadcaster 槽位输出真实合成进度 |
+| `tts.go` | `/api/run/tts` 语音合成入口：校验语音模型能力与 WAV 参考音频，转发宿主 `/broadcaster/synthesize`，解码 WAV 真实落盘到 `local_data/multimedia/generated`，并轮询 broadcaster 槽位输出真实合成进度；支持 `ephemeral:true` 时不写资源库，直接返回临时 WAV data URL（逐句演出配音使用） |
 | `mv.go` | `/api/mv/build` 音乐 MV 统一作品目录：创建 `local_data/multimedia/generated/<作品名>/`，写入音乐、分镜配图、`lyrics.txt`、`timeline.json`、可直接运行的 `mv.html`（内联样式/脚本、同目录相对资源引用、无外部 CDN），可选解码保存 `mv.webm/mv.mp4`；路径仅允许 `local_data/multimedia` 下真实文件或 data URL |
+| `performance.go` | 演出主持团与能力目录：`GET /api/performance/catalog`（星月科普局三人人设、24 个动作帧、音色就绪状态、13 首预生成 BGM 曲库、18 张内嵌背景与 6 套 16:9 布局，`source:"assets_embed:performance"`）、`GET /api/performance/voice/{host}`（参考音色 WAV）、`GET /api/performance/asset/{host}/{action}.webp`（透明动作帧 WebP）、`GET /api/performance/background/{scene}/{style}`（16:9 舞台背景 WebP）、`GET /api/performance/bgm/{name}`（`.ogg` 曲库，支持 Range）、`POST /api/web-search`（代理宿主 `/web-search/` 联网检索）；语瞳等三人完整人设定义在 `perfHostSeeds`（含外观、性格、视角、说话风格、口头禅、互动关系与 TTS 音色） |
+| `performance_build.go` | `POST /api/performance/build` 演出统一作品夹归档：只把本作品产出（逐句 WAV、显式自定义背景、讲解配图、转场 CG、资源库/动态合成 BGM、独立封面 `cover.*`、HTML、可选录制视频）写入 `local_data/multimedia/generated/<作品名>/`；内嵌背景、动作帧与预生成 BGM 通过 `show.json` / `performance.html` 中的 `/api/performance/...` HTTP API 引用，不落本地副本；按真实 WAV 时长与转场停顿编排时间轴，写出 `show.json`、`script.json`、`timeline.json` 与内嵌数据、可直接运行的 `performance.html`，可选解码保存 `performance.webm/.mp4` |
 | `library_project.go` | 项目资源库同源代理：转发宿主 `/library/api/*`（tree/edits/history/changes/meta/archive/rename/move/delete）与文件流（含 Content-Type、Range） |
 | `library.go` | 直接扫描 `local_data/multimedia` 磁盘文件（无本地台账）；上传、文本、保存图片、删除均落真实文件 |
 | `window_windows.go` / `window_other.go` | 独立应用窗口（Edge/Chromium `--app`） |
@@ -49,22 +59,24 @@
 
 | 文件 | 职责 |
 |---|---|
-| `web/js/node-defs.js` | 25 个单一职责节点定义与执行；含模型 / 人设 / 文本 / 图像 / 音频 / 视频六类；模型加载器方案选择器位于 `MODEL` 输出端口左侧槽位；AI 作词只保留端口（无字段时 `.node-fields` 自动隐藏）；音频/时间轴预览共用 `audioPlayerHtml()` 自定义全宽播放器；TTS 与 MV 分镜画面节点按所选模型能力动态渲染字段；独立 `persona.library` 人设库节点分组多选预设/自定义角色并输出 `PERSONAS`；`image.generate` / `mv.storyboard` / `mv.shots` 提供 `personas` 输入端口自动使用人设表；`mv.shots` 以 ephemeral 方式生成临时分镜，由 `mv.generate` 统一落盘 |
+| `web/js/node-defs.js` | 34 个单一职责节点定义与执行；含模型 / 人设 / 文本 / 图像 / 音频 / 视频 / 演出七类；模型加载器方案选择器位于 `MODEL` 输出端口左侧槽位；AI 作词只保留端口（无字段时 `.node-fields` 自动隐藏）；音频/时间轴预览共用 `audioPlayerHtml()` 自定义全宽播放器；TTS 与 MV 分镜画面节点按所选模型能力动态渲染字段；独立 `persona.library` 人设库节点分组多选预设/自定义角色并输出 `PERSONAS`；`image.generate` / `mv.storyboard` / `mv.shots` 提供 `personas` 输入端口自动使用人设表；`mv.shots` 以 ephemeral 方式生成临时分镜，由 `mv.generate` 统一落盘；`perf.*` 演出系列节点覆盖主持团、素材、联网检索、演出剧本、逐句配音、演出视觉、演出配乐、演出合成与演出预览 |
 | `web/js/mv.js` | 音乐 MV 纯逻辑与录制：段落解析 `parseLyricSections`（`[verse]/[chorus]/[outro]` 等标记分段）、分镜规划 `planMvScenes`（按段落首句起唱点切镜并覆盖整曲时长）、配图归一化与 `renderMvVideo`（Canvas + Web Audio + MediaRecorder 同步录制，优先 MP4 否则 WebM） |
+| `web/js/performance.js` | 演出视频纯逻辑与录制：主持团目录加载与回落、演出剧本提示词与结构归一化、`buildPerfShow` 时间轴/帧数据（内嵌资源写 `/api/performance/...` 地址）、`perfTypedText` 打字机逐字计算、`renderPerformanceCover` 1280×720 独立主题封面画布合成、Canvas 片尾绘制与 BGM 淡出、`renderPerformanceVideo` 实时录制（等大主持按发言者置顶 + Q 弹、按 `layout.visualZone` 落位配图、无角色标签的动态对话框/打字机字幕、无「转场」字样的转场 CG、无圆框放大比心片尾） |
+| `web/performance_player.html` | 演出 HTML 播放器模板（构建时注入 `__PERFORMANCE_SHOW__`）：所有图片/音频经 `assetUrl()` 解析内嵌 API（`file://` 时回退 `show.apiBase`）、16:9 星月舞台、背景交叉淡入、发言者图层置顶 + 非发言 `opacity:.68`、Q 弹与口型交替、配图落入 `visualZone`、转场层只显示主题标题与字幕（无 kicker / 「转场」字样）、对话框不显示角色定位标签、对话框与字幕共用打字机逐字显示与输入光标、逐句音频与 BGM 调度、无圆框放大比心片尾、进度拖动/全屏/键盘控制 |
 | `web/js/graph.js` | 节点画布与 SVG 连线；默认视图自适应放大（最高 135%，与右上队列相交时为队列预留空间重算）；每条连线为渐变描边 + 柔光层；输入/输出左右并排、图像素材内嵌大预览；添加节点菜单为单列分组列表，文字省略不溢出 |
 | `web/js/runner.js` | 拓扑执行；运行队列作为唯一进度展示 |
 | `web/js/image-ops.js` | 比例预设、几何缩放、长图切分/校验/拼接、图片探测 |
 | `web/js/library.js` | 资源库视图壳层：按左侧导航当前模式渲染创作画廊 / 项目文件 / 变更记录；创作画廊含 8 个分类页签（全部 / 生成图片 / 素材图片 / 生成音频 / 音频素材 / 生成视频 / MV 页面 / 文本素材） |
 | `web/js/project.js` | 项目全资源库：目录树、搜索、文件预览、压缩包浏览、重命名/移动/删除、HTML/JS 沙箱、仿 Git 变更与历史 |
 | `web/js/resource-meta.js` | 共享资源元数据面板：将宿主 `/library/api/meta` 的真实字段渲染为「资源元数据」（入库时间 / 句柄 ID / 保留积分 / 描述状态）与「回收状态」（回收预期）两块；被项目文件预览、图片/音频灯箱与文本预览共用 |
-| `web/js/templates.js` | 10 个模板：`text2image`、`song`、`tts`、`lyrics`、`lyric-format`、`image2image`、`align`、`mv`、`long`、`full-mv`（歌曲 MV 全流程） |
+| `web/js/templates.js` | 11 个模板：`text2image`、`song`、`tts`、`lyrics`、`lyric-format`、`image2image`、`align`、`mv`、`long`、`full-mv`（歌曲 MV 全流程）、`performance`（演出视频自动生成，12 节点 16 连线） |
 | `web/js/api.js` | 本应用 `/api/*`（含 `runTts`）与 `/api/library/project/*` 封装 |
 | `web/js/main.js` | 模态框/灯箱/选择器/裁剪/时间轴等交互接线 |
 | `web/index.html` / `web/styles.css` / `web/icon.*` | 页面壳层、品牌图标与 favicon 引用、深色画布/节点/端口/渐变连线样式；`icon.ico` 同时经 `lunar_icon.ps1` 生成 `icon.syso` 嵌入 Windows 可执行文件 |
 
-## 节点体系（25 个单一职责节点 / 10 模板）
+## 节点体系（34 个单一职责节点 / 11 模板）
 
-按内容类型分为 **模型 / 人设 / 文本 / 图像 / 音频 / 视频** 六类，无「歌词」分类，也没有承担整条文生图、整首歌曲或整条 MV 流程的复合大节点。
+按内容类型分为 **模型 / 人设 / 文本 / 图像 / 音频 / 视频 / 演出** 七类，无「歌词」分类，也没有承担整条文生图、整首歌曲或整条 MV 流程的复合大节点。
 
 | 分类 | 节点 | 输入 → 输出 | 单一职责 |
 |---|---|---|---|
@@ -93,8 +105,17 @@
 | 视频 | `mv.shots` MV 分镜画面 | `model, scenes, style?, personas?` → `IMAGE_LIST, MV_SCENES` | 按分镜顺序调用图像模型生成 1280×720 分镜配图（ephemeral 临时图），逐幕上报队列进度；按本幕 `personaIds` 或点名/轮换自动注入对应人设（支持双人同框与自定义角色） |
 | 视频 | `mv.generate` 音乐 MV 生成 | `audio, lyrics, timeline, images?, scenes?` → `MV` | 按音频/歌词/时间轴重新规划分镜并与上游分镜对齐，输出形式可选 HTML MV / 视频 / 两者；整理统一作品文件夹并写入音乐、配图、歌词、时间轴与 `mv.html` |
 | 视频 | `mv.preview` MV 预览 | `MV` | 节点内嵌 HTML MV iframe 预览，或显示可播放 `<video>`；提供打开 HTML MV / 打开视频按钮 |
+| 演出 | `perf.hosts` 演出主持团 | → `PERF_CAST` | 勾选星月科普局出演主持（月华 / 琉璃 / 语瞳，默认全员，卡片展示 c01 动作帧缩略图、定位与参考音色就绪状态），出场方式可选全员或按话题动态调整 1–3 位；支持刷新主持团目录 |
+| 演出 | `perf.brief` 演出素材 | `text?, image?, images?` → `PERF_BRIEF` | 输入任意话题原始素材、补充要求与可选的期望出现图片（连接「图像素材 / 图像列表」），作为整场演出的创作依据 |
+| 演出 | `perf.search` 演出联网检索 | `brief?, query?` → `RESEARCH` | 可开关的联网搜索节点：提炼话题检索问题并调用宿主 `/web-search/` 获取事实、数据与背景资料，失败时提示可关闭后重试 |
+| 演出 | `perf.script` 演出剧本 | `model(chat), cast?, brief?, research?, topic?, notes?` → `PERF_SCRIPT, TEXT` | AI 编写三人姐妹式对话演出剧本：剧情推进、观点冲突 / 互怼 / 补刀 / 反转、明确数量转场、逐句说话人 / 情绪 / 动作 / 场景 / 讲图提示 / 对应角色观点；支持目标时长与转场数量配置，归一化为可执行结构并输出可读剧本文本 |
+| 演出 | `perf.voice` 演出配音 | `model(tts), script` → `PERF_AUDIO` | 按剧本逐句把主持人映射到专属参考音色（`/api/performance/voice/{id}`），调用 `ephemeral:true` TTS 合成临时 WAV 并记录真实时长；校验模型支持声音克隆 |
+| 演出 | `perf.visuals` 演出视觉 | `model(image)?, script, brief?` → `PERF_VISUALS` | 场景背景来源可选 `embedded`（默认，直接使用内嵌星月背景包并跳过背景生成）或 `generated`（用图像模型生成 16:9 场景背景覆盖内嵌图）；无论哪种模式都会生成转场 CG、按上限分配的逐句讲解配图（ephemeral 临时图），并把「演出素材」的指定图片全部编排进台词配图；未连接图像模型时只用指定图片 + 内置星月舞台 |
+| 演出 | `perf.bgm` 演出配乐 | `model(music)?, script?, audio?` → `BGM` | 背景音乐来源可切换：预生成 / 现成曲库（直接读取内嵌 `subsystem/assets_embed/assets/performance/music` 的 13 首 `.ogg`，经 `/api/performance/bgm/<safe-file>` 提供并支持 Range）、工作流动态合成（音乐模型 + 剧本 BGM 风格 / 歌词覆盖）、使用连接的现成音频、或不用；支持音量与循环 |
+| 演出 | `perf.generate` 演出合成 | `script, voice, visuals?, bgm?` → `PERFORMANCE` | 呈现形式可选动态对话框 / 底部字幕，输出形式可选 HTML 演出视频 / 实时录制视频 / 两者；调用 `/api/performance/build` 归一到统一作品夹并生成独立主题封面，播放器内音画同步、分镜按台词与转场节奏切换 |
+| 演出 | `perf.preview` 演出预览 | `PERFORMANCE` | 节点内嵌 `performance.html` iframe 或录制视频 `<video>`，展示时长 / 句数 / 转场数 / 出演阵容 / 作品夹与独立主题封面缩略图，提供打开演出页面、查看封面原图与放大播放视频按钮 |
 
-端口类型：`MODEL / PERSONAS / TEXT / STYLE / LYRICS / LYRIC_SPEC / IMAGE / IMAGE_LIST / LONG_LAYOUT / RATIO / NUMBER / AUDIO / TIMELINE / MV / MV_SCENES`。连线做类型校验，不兼容的端口组合会被拒绝并提示（`PERSONAS` 仅在独立人设库节点与绘制节点的人设端口之间互通，不与 `TEXT` 混用）。
+端口类型：`MODEL / PERSONAS / TEXT / STYLE / LYRICS / LYRIC_SPEC / IMAGE / IMAGE_LIST / LONG_LAYOUT / RATIO / NUMBER / AUDIO / TIMELINE / MV / MV_SCENES / PERF_CAST / PERF_BRIEF / RESEARCH / PERF_SCRIPT / PERF_AUDIO / PERF_VISUALS / BGM / PERFORMANCE`。连线做类型校验，不兼容的端口组合会被拒绝并提示（`PERSONAS` 仅在独立人设库节点与绘制节点的人设端口之间互通，不与 `TEXT` 混用）。
 
 ### 画布布局与视觉风格
 
@@ -109,7 +130,7 @@
 - **保留有意义信息**：端口标签、字段名称与控件、警告/错误（`.field-warn`）、模型加载器的能力标签（`.cap-tags`）和装载/卸载按钮、图片预览与灯箱本身保留。
 - **输入输出并排**：`.node-io` 为两列网格，左列输入、右列输出（右对齐），同一节点两侧端口首行对齐；仅单侧端口时使用单列布局，不再把输入/输出分成上下两块。
 - **图像素材预览内嵌**：`image.source` 的 `.node-io` 使用 `with-leading` 两列布局，左侧为 `124px` 高的 `.source-preview` 实时画面（支持节点内滚轮缩放、点击看大图、缩放百分比角标），右侧为四个输出端口；下方仅保留选择/上传/清除按钮，不再额外渲染缩略图与文件名行。
-- **添加节点菜单**：宽度 `420px`（窄屏 `calc(100vw - 16px)`）、最大高度 `min(76vh, 620px)` 内部滚动；按模型/人设/文本/图像/音频/视频六类分组为单列卡片列表，标题/描述均为块级单行省略且卡片 `overflow:hidden`，从布局上消除两列卡片文字溢出与互相覆盖。
+- **添加节点菜单**：宽度 `420px`（窄屏 `calc(100vw - 16px)`）、最大高度 `min(76vh, 620px)` 内部滚动；按模型/人设/文本/图像/音频/视频/演出七类分组为单列卡片列表，标题/描述均为块级单行省略且卡片 `overflow:hidden`，从布局上消除两列卡片文字溢出与互相覆盖。
 
 ## 外部模型配置（直接读取 `local_data/config/models.yaml`）
 
@@ -195,6 +216,42 @@ ArtStudio 不再维护独立模型配置文件。`models.go` 每次 `GET /api/mo
 - **全项目统一**：宿主 `agents/Musician` 的 MV 产物也改为同一文件夹布局（`mv.html`、`lyrics.txt`、`timeline.json` 与音乐/分镜配图同级，HTML 改为同目录相对引用），与 Art Studio 共用同一套深空月色视觉语言与时间轴 schema。历史遗留 MV 已统一规整进 `multimedia/generated/<作品名>/`：旧 `documents/lens/*.html` 与散落的 `multimedia/generated/sub-*` 配图目录已移除，缺失页面/配图/音频的残件整条清理；句柄库只保留新路径的统一作品资源。
 - **资源库接入**：创作画廊新增「生成视频」「MV 页面」分类；`local_data/multimedia/generated/<作品名>/` 下的 `mv.html` 与视频可直接在资源库预览、打开大图/视频模态并插入为「MV 预览」节点。
 
+## 演出视频体系（Performance video）
+
+> 完整任务体系定义（角色设定、输入契约、剧本 schema、资源匹配、时间轴常量与输出标准）见 [`PERFORMANCE_TASK_SYSTEM.md`](./PERFORMANCE_TASK_SYSTEM.md)。
+
+- **素材与人设基底**：主持团清单与透明动作帧来自内嵌资源 `subsystem/assets_embed/assets/performance/hosts/manifest.json` 与 `hosts/<frameDir>/<action>.webp`（`yuehua → lunar-frames`、`liuli → crystal-frames`、`yutong → yutong-frames`，各 24 张；制作源保留在 `environment/resource/visual/image/bilibili_host_set`，运行期不再读取）；16:9 舞台背景与站位规则来自内嵌 `subsystem/assets_embed/assets/performance/backgrounds/manifest.json` 与 `backgrounds/16x9/*.webp`（6 场景 `chat_room / explainer_studio / formal_stage / interview_lounge / roundtable_room / starlit_observatory` × 3 风格 `clean / cozy / starry`，共 18 张；清单保留 16:9 / 4:3 / 9:16 全比例站位层数据，演出固定读取 `16x9`）。后端 `performance.go` 的 `perfHostSeeds` 定义三位星月科普局主持的完整人设、配色、口头禅与互动关系，以及默认动作与参考音色：
+  - **月华**（`yuehua`）：犀利吐槽担当，音色 `subsystem/assets_embed/assets/voice/lunar-template.wav`；
+  - **琉璃**（`liuli`）：温柔知识解说，音色 `subsystem/assets_embed/assets/voice/crystal-template.wav`；
+  - **语瞳**（`yutong`）：新晋元气甜心主持、脑洞提问担当（月华与琉璃最小的妹妹，好奇心旺盛、直球爱吐槽、会在两位姐姐互怼时补刀或护姐），音色 `subsystem/assets_embed/assets/voice/yara-flow-template.wav`。
+  - 共 24 个标准动作（`c01_speak_open` / `c02_speak_closed` / `c03_puffed` / `c04_shy` / `c05_angry` / `c06_laugh` / `c07_cry` / `c08_dizzy` / `c09_shock_oo` / `c10_sweat_speechless` / `c11_blank` / `c12_cross_no` / `c13_heart` / `c14_praise` / `c15_sit` / `c16_magnifier` / `c17_drink` / `c18_jump` / `c19_carry` / `c20_gt_lt_open` / `c21_wink_tongue` / `c22_gt_lt_closed` / `c23_uwu` / `c24_eq_eq`）；剧本逐句指定动作与情绪，播放器按动作帧做 Q 弹缩放与口型交替。
+- **「演出视频自动生成」模板（`performance`，12 节点 16 连线）**：
+  `演出主持团（默认全员；可切换按话题从勾选池动态调 1–3 人） + 演出素材（话题文本 / 补充要求 / 可选指定图片） → 演出联网检索 → 演出剧本（文本模型；明确剧情推进、观点冲突互怼、转场数量与逐句动作/讲图提示） → 演出配音（逐句专属音色 TTS）/ 演出视觉（图像模型可选：场景背景来源默认 `embedded` 直接使用内嵌背景包并只生成转场 CG 与逐句讲解配图，`generated` 时才生成场景背景覆盖；并编排全部指定图片）/ 演出配乐（预生成内嵌曲库 preset / 音乐模型动态合成 / 现成音频 library / 不使用） → 演出合成 → 演出预览`。模板自带 3 个默认模型加载器（文本 / 语音 / 图像，按 `models.yaml` 动态解析默认方案）；配乐默认调用预生成内嵌曲库，避免无意义的音乐模型装载，需动态合成时添加「模型加载器（音乐）」连到 `perf.bgm`。场景背景与 16:9 主持站位由 `perf.generate` 加载 `/api/performance/catalog` 后按剧本场景标题/用途/背景提示/配乐情绪自动选配，与后端 `/api/performance/build` 的规则一致。
+- **联网检索**：`perf.search` 可开关，启用时调用 Art Studio `POST /api/web-search` → 宿主 `POST /web-search/`；返回的检索资料注入剧本提示词，仅在演出生产流程内使用。
+- **剧本结构**：归一化为 `{title, subtitle, logline, tone, estimatedDuration, cast, scenes:[{id,title,purpose,backgroundPrompt,bgmMood}], transitions:[{index,afterLine,title,caption,cgPrompt}], lines:[{index,speaker,speakerName,text,mood,action,sceneId,visualPrompt,pauseAfter}], bgm:{title,style,lyrics,volume}}`；`transitions` 数量与模板字段严格一致、位置严格递增，`lines` 连续同一说话人最多 3 句自动轮换，非法动作按角色默认动作兜底。
+- **播放器与输出**：
+  1. **HTML 演出视频**（默认）：`performance.html` 经 Art Studio HTTP 服务打开即可直接运行（同源 `/api/performance/...` 引用内嵌资源；本地 `file://` 直接打开时回退到构建请求记录的 `apiBase`），无外部 CDN；按真实 WAV 时长与转场停顿逐句调度 WebAudio 与 BGM（循环/单次、音量），场景背景交叉淡入并按该场景内嵌 `16x9` 站位框定位主持（单/双/三/多人自适应，无 layout 时回退旧站位）；所有主持保持等大基线 `scale=1`，以「图层置顶 + 透明度」强调发言者：当前发言者 `z-index:4` 且不透明，进入新台词/新动作帧时触发一次独立阻尼弹性 Q 弹缩放（0.56s 内先过冲再回弹并收束至 1.0，`c01_speak_open` / `c02_speak_closed` 按 0.16s 交替口型且不重复触发 Q 弹），非发言者 `opacity:.68` 且保持原图层，说完/切句立即恢复；配图卡优先落入当前场景背景清单的 `layout.visualZone`（讲解室核心大屏、圆桌白板、访谈留白墙；自定义背景或无展示面场景回退右上浮动卡），转场 CG 覆盖并只显示主题标题与字幕（不出现「转场」字样或 kicker）；支持动态对话框与底部字幕两种呈现形式，对话框不显示角色定位标签、正文按句长自适应语速以打字机效果逐字出现（句中带输入光标、句尾完整显示并消失）；进入片尾时 BGM 平滑淡出并展示固定 `3.6s` 的「本期完」谢幕卡（标题、收束金句、不再套圆形头像框的放大全身比心动作帧 `c13_heart`、身份、道别互动与可选下期预告，播完保留谢幕画面与「再看一遍」）；播放/暂停/重播、带转场刻度的进度拖动、全屏与键盘控制。
+  2. **视频文件**：前端 `renderPerformanceVideo` 用 Canvas 1280×720 30fps 逐帧绘制同一套演出视觉（同样使用场景 `layout.positions` 站位、按发言者图层置顶重排绘制、`layout.visualZone` 配图落位与 `perfElasticPop` 独立 Q 弹曲线）并把逐句 WAV 与 BGM 混入 `MediaStreamAudioDestinationNode`，经 `MediaRecorder` 实时录制（优先 MP4/AVC+AAC，否则 WebM），再由 `/api/performance/build` 解码保存为 `performance.webm/.mp4`。
+  3. **两者**：同时输出 HTML 与录制视频。
+- **统一作品文件夹**：一次演出创作的全部资产统一收进 `local_data/multimedia/generated/<作品名>/`（重名追加 `-2..-999`）：
+
+  | 路径 | 说明 |
+  |---|---|
+  | `performance.html` | 可直接运行的 HTML 演出视频（数据内嵌；内嵌背景 / 动作帧 / 预生成 BGM 走 `/api/performance/...` HTTP API，本作品产出用同目录相对路径） |
+  | `cover.png` / `cover.webp` | 独立主题封面（1280×720；前端画布按首幕背景 + 出演主持比心帧 + 正式标题合成；未提供时后端按转场 CG → 配图 → 自定义背景 → 内嵌背景兜底） |
+  | `show.json` / `script.json` / `timeline.json` | 播放器展示数据（含主持帧 API 地址、场景、转场、逐句时间与 BGM）、归一化剧本、统一时间轴 `{version,title,duration,totalMs,lines:[{...start,end,duration,audio}]}` |
+  | `audio/lines/line-XX-<host>.wav` | 逐句角色专属 TTS 配音（真实 WAV） |
+  | `audio/bgm.<ext>` | 本作使用的背景音乐（预生成曲库 / 动态合成 / 现成音频统一复制归档） |
+  | ~~`assets/hosts/`~~ | 不再复制：主持动作帧通过 `/api/performance/asset/<host>/<action>.webp` 直接调用内嵌资源 |
+  | ~~`assets/backgrounds/bg-XX.*`~~ | 内嵌背景不再复制（改走 `/api/performance/background/<scene>/<style>`）；只有显式提供的自定义背景写入作品夹 |
+  | `assets/backgrounds/bg-XX.<ext>` | 场景背景（显式指定/生成图优先，否则从内嵌 16:9 背景包按场景选配复制；`show.json` 的 `scenes[]` 同步带 `sceneType / style / backgroundSource / layout`，其中 `layout` 含 `overlay_zones / protected_zones / visualZone` 供讲解配图精确落位） |
+  | `assets/visuals/visual-<line>-<seq>.<ext>` | 逐句讲解配图与全部指定补充图片 |
+  | `assets/transitions/cg-XX.<ext>` | 转场 CG |
+  | `performance.webm` / `performance.mp4` | 可选录制视频 |
+
+  接口只接受 `local_data/multimedia` 下真实文件、内嵌 `assets_embed:performance/...` 资源、`/api/performance/bgm/` 引用或 data URL，拒绝路径穿越与开发期 `environment/resource` 目录读取；内嵌背景 / 动作帧 / 预生成 BGM 不再复制到作品夹，仅逐句 TTS、自定义背景、配图、转场 CG、资源库/动态合成 BGM、独立封面、HTML 与录制视频落盘；失败自动清理本次新建目录。响应返回 `performance{title,folder,dir,kind:"performance",duration,lineCount,sceneCount,transitionCount,cast,castNames,html,cover,video,script,timeline,show,audioLines,bgm,poster}`，其中 `cover` 为独立主题封面资产引用、`poster` 指向 `cover.url`。
+- **资源库接入**：`performance.html` 可在创作画廊 / 项目文件预览并打开；从资源库插入画布时识别为「演出预览」节点（`perf.preview`）而非 MV 预览。
+
 ## 资源库：创作画廊 + 项目全资源库 + 仿 Git 变更
 
 资源库入口已扁平化为左侧导航栏中的三个并列项（位于「节点画布」下方：**创作画廊 / 项目文件 / 变更记录**），不再是资源库内部的嵌套模式页签；点击任一入口即切换视图并同步左侧高亮与内容区标题，切换耗时实测 33.9–95.9ms。创作画廊的素材总数徽标挂在「创作画廊」入口上，实时来自磁盘扫描：
@@ -218,11 +275,13 @@ ArtStudio 不再维护独立模型配置文件。`models.go` 每次 `GET /api/mo
 - 上游：`GET /api/upstream/probe`（探测已运行的 `Lunar_Harness`：200 返回 `{ok:true,ready:true,upstream}`，不可用返回 503 与中文原因；不再提供 `/api/upstream/start`，不主动拉起宿主）
 - 任务进度：`GET /api/tasks?keys=art:<taskID>`（服务端向上游 `/art/api/tasks` 查询真实阶段与百分比）
 - 运行：`POST /api/run/image | upscale | music | align | chat | tts`；`/api/run/image` 请求体可选 `ephemeral:true`（MV 分镜画面专用：上游走 `b64_json`，响应返回 data URL 与 `meta.ephemeral:true`，不写入 `generated/images`；普通图像生成仍按 `response_format:"url"` 落盘资源库）
-- TTS 说明：`POST /api/run/tts` 请求体含 `modelId`、`text`、可选 `refAudioData`（WAV base64/data URL）、`refText`、`instruct`、`lang`、`seed`、`temperature`、`disablePostproc`、`name`；响应返回 `audio{url,path,name,duration,sampleRate,voice,engine,cached,size}` 与 `meta{modelId,modelName,endpoint,engine,elapsedMs,...}`；生成的 WAV 写入 `local_data/multimedia/generated/`，未命名时自动 `语音-YYYYMMDD-HHMMSS`，重名追加 `-2..-999`。非克隆语音模型收到参考音频会返回 HTTP 400 中文错误。
+- TTS 说明：`POST /api/run/tts` 请求体含 `modelId`、`text`、可选 `refAudioData`（WAV base64/data URL）、`refText`、`instruct`、`lang`、`seed`、`temperature`、`disablePostproc`、`name`、`ephemeral`；响应返回 `audio{url,path,name,duration,sampleRate,voice,engine,cached,size}` 与 `meta{modelId,modelName,endpoint,engine,elapsedMs,...}`；生成的 WAV 写入 `local_data/multimedia/generated/`，未命名时自动 `语音-YYYYMMDD-HHMMSS`，重名追加 `-2..-999`。`ephemeral:true` 时不写入资源库，改为返回 `audio{dataUrl,data:"audio/wav;base64,...",duration,sampleRate,voice,engine,ephemeral:true}` 供演出逐句配音使用。非克隆语音模型收到参考音频会返回 HTTP 400 中文错误。
 - 创作资源库：`GET /api/library/tree`、`GET /api/library/file/<path>`、`GET /api/library/text?path=...`、`POST /api/library/upload-image | upload-audio | save-image | delete`；扫描与文件流覆盖视频（mp4/webm/mov/mkv）与 HTML（html/htm）
 - 音乐 MV：`POST /api/mv/build`（`mv.go`）：请求体 `{title, duration, audio:{path?,url?,name?,dataUrl?}, lyrics, timeline:{duration,totalMs,lines}, scenes:[{index,tag,tagLabel,text,lines,timedLines,start,end,shot,motion,prompt,imageIndex}], images:[{index,path?,url?,name?,dataUrl?}], videoDataUrl?}`；统一落盘到 `local_data/multimedia/generated/<作品名>/` 并返回 `mv` 资产引用。
+- 演出视频（Performance）：`GET /api/performance/catalog`（主持团人设 / 24 动作帧 / 音色就绪状态 / 13 首预生成 BGM 曲库 / 18 张 `.webp` 内嵌背景与 6 套场景站位布局 `backgroundLayouts` / 默认全员 ID，`source:"assets_embed:performance"`）、`GET /api/performance/voice/<hostId>`（内嵌主持参考音色 WAV）、`GET /api/performance/asset/<host>/<action>.webp`（内嵌透明动作帧 WebP）、`GET /api/performance/background/<scene>/<style>`（内嵌 16:9 背景 WebP；旧 `.png` 路径返回 404）、`GET /api/performance/bgm/<safe-file>.ogg`（内嵌 `.ogg` 曲库背景音乐流，支持 Range）、`POST /api/web-search`（代理宿主 `/web-search/`，请求 `{query}`，返回 `{ok,query,report,elapsedMs}`）；`POST /api/performance/build`（`performance_build.go`）：请求体 `{title, presentation:"dialogue|subtitle", script, voice:{modelId,lines:[{speaker,text,mood,action,sceneId,visualPrompt,pauseAfter,audio:{dataUrl?,path?,url?,name?,duration?}}]}, visuals:{backgrounds:[{sceneId,image}], visuals:[{lineIndex,image}], transitions:[{index,afterLine,image}]}, bgm:{source,presetId?,title?,audio:{...},volume,loop,lyrics?,style?}, videoDataUrl?, coverDataUrl?, apiBase?}`；`visuals.backgrounds` 缺省时自动从内嵌背景包按场景选配背景与 `16:9` 站位布局，show/HTML 中的内嵌背景、动作帧、BGM 均写为 `/api/performance/...` 地址而非本地副本；一次性写出统一作品夹并返回含 `cover` 的 `performance` 资产引用。
+- 宿主侧（演出新增）：`POST /web-search/`（`subsystem/lunar_harness/server/web_search.go`，请求 `{query}`，返回 `{ok,query,report,elapsedMs}`；Art Studio 仅做同源代理，不暴露宿主地址给前端）。
 - 项目资源库（同源代理宿主）：`GET /api/library/project/tree | edits | history | changes | meta | archive`、`POST /api/library/project/rename | move | delete`、`GET /api/library/project/file/<path>`（流式 + Range，保留 Content-Type）
-- 宿主侧：`POST /agent/images/upscales`（`upscale.go`，真实 ESRGAN 超分并落盘返回 URL/宽高）；宿主进程运行期间（完整模式或纯服务器模式）提供 `/library/api/*` 与 `/art/api/tasks`。
+- 宿主侧：`POST /agent/images/upscales`（`upscale.go`，真实 ESRGAN 超分并落盘返回 URL/宽高）；宿主进程运行期间提供 `/library/api/*` 与 `/art/api/tasks`。
 
 ## 构建与验收
 
@@ -241,13 +300,16 @@ gofmt -w .; go vet ./...; go build -trimpath -o ..\..\Lunar_ArtStudio.exe .
 - `node test-ui-graph.mjs`：画布 / 25 节点（含独立人设库节点，6 个分类）/ 模型方案选择器位于 `MODEL` 输出端口左侧槽位且与端口同行对齐 / 渐变柔光连线 / 连线 × / 10 模板（含音乐 MV 模板 10 节点 15 连线与「歌曲 MV 全流程」14 节点 21 连线）/ 默认自适应放大 / TTS 模板与语音模型分组 / 品牌图标 / 响应式 / 添加节点菜单（1440 与 390 窄屏无溢出、无重叠）/ 直接修改 `models.yaml` 热增删模型 / AI 作词精简端口与零多余控件 / 创作画廊 8 分类无台账与真删盘 / 素材预览内嵌与灯箱资源元数据面板（需真实 Harness 在线）。
 - `node test-mv-core.mjs`：MV 纯逻辑——按 `[verse]/[chorus]/[outro]` 等段落标记拆分、中文/编号/大小写变体识别、带时间轴按段落首句起唱点切镜且首尾相接、无时间轴按字量估算兜底、无标记兜底分段、配图地址归一化（15 项）。
 - `node test-mv-api.mjs`：真实后端 `POST /api/mv/build`——统一作品文件夹落盘音乐/歌词/时间轴/`mv.html`/分镜配图、同目录 `./` 相对引用且无外部 CDN、`timeline.json` 统一 schema、`mv.html` 可经资源库访问且被 8 分类扫描识别（11 项，临时产物自动清理）。
+- `node test-performance-redmoon.mjs`：本轮真实端到端验收——正式标题《月亮为什么有时候是红色的？》完整工作流、内嵌资源全走 HTTP API（作品夹零副本）、独立 `cover.png`（1280×720）、转场无「转场」标注、对话框无角色标签、句中/句尾打字机字幕、两幕预留位落位、图层置顶强调、片尾无圆框比心与 HTML + MP4 产物（报告 `out/perf-redmoon-report.json`）。
+- `node test-performance-embed.mjs`（旧版资源布局验收脚本，已由 `test-performance-redmoon.mjs` 与新 Go 单测覆盖）。
+- `node test-perf-elastic-layout.mjs`：前端 Q 弹曲线/内嵌目录选配/buildPerfShow 数据纯逻辑测试（9 项）；`node test-perf-outro.mjs`：片尾谢幕卡回归（8 项）。
 - `node test-ui-mv.mjs`：浏览器验证——AI 作词节点移除文本框/下拉/按钮且空字段区隐藏；MV 模板 10 节点 15 连线（含独立人设库节点）与四类 MV 节点端口/输出形式；音频预览与时间轴预览自定义全宽播放器宽度自适应、时间不截断、真实拖动定位并刷新时间标签；MV 预览 iframe 与作品信息；真实执行「音乐 MV 生成」节点（HTML 模式）调用后端产出统一作品夹并清理；浏览器 Canvas + MediaRecorder 真实录制短视频输出（MP4/WebM dataURL）；零控制台错误（需真实 Harness 在线）。
 - `node test-ui-plus.mjs`：默认方案来自 `mapping.default_render`、模型标签与控件显隐、`models.yaml` 的 `studio.capabilities` 驱动隐藏、负面提示词多行、图像尺寸与比例输出、比例预设与调整、预览与灯箱缩放、真实超分、长图自动/手动裁剪、真实分块生成进度与拼接还原、清理基线（48 项）。
 - `node test-ui-tts.mjs`：真实 TTS 全链路——17 个方案中 3 个语音模型能力推导、TTS 槽位加载态、语音合成模板 4 节点 3 连线、Qwen/QwenDesign/OmniVoice 动态字段与能力标签、真实 Qwen 合成 WAV + 多档队列进度 + 音频预览播放、参考音频克隆成功与 QwenDesign 明确拒绝、资源库「生成音频」展示与删除后磁盘 404、产物清理回基线、零控制台错误（25 项）。
 - `node test-ui-real.mjs`：真实模型链路——文生图、图生图（z-image-turbo + 重绘强度 + 图像素材大预览）、指令编辑、AI 作词 + 人声歌曲、歌词对齐 + 时间轴定位；验证 `/api/models` 动态返回 17 个方案（含 3 个 TTS）与 `defaults.tts`（50 项，测试产物自动清理）。
 - `node smoke-ui.mjs`：真实入口冒烟，确认加载无 JS/控制台/资源错误。
 
-运行前需先手动启动 `Lunar_Harness.exe`（默认 `127.0.0.1:36789`，可用 `-ai-server` 或控制台总览开关进入纯服务器模式），再启动 `Lunar_ArtStudio.exe -no-window -port 37890`（或窗口模式）；详细结果见项目根目录《星月艺术工坊-可用性测试报告》。
+运行前需先手动启动 `Lunar_Harness.exe`（默认 `127.0.0.1:36789`，可将 `system.developer` 设为 `true` 开启开发者模式暂停人格调度与桌宠），再启动 `Lunar_ArtStudio.exe -no-window -port 37890`（或窗口模式）；详细结果见项目根目录《星月艺术工坊-可用性测试报告》。
 
 ## 已知边界
 
@@ -260,3 +322,4 @@ gofmt -w .; go vet ./...; go build -trimpath -o ..\..\Lunar_ArtStudio.exe .
 - 超分倍率目前由宿主 ESRGAN 实现固定为 ×4；长图分块数量与体积过大时仍受宿主超时与浏览器 Canvas 内存限制，未做超大长图压力测试。
 - MV 视频输出依赖浏览器 `MediaRecorder` 与 `AudioContext` 实时录制（录制耗时约等于整曲时长，期间页面不能休眠）；宿主精简版 FFmpeg 不启用视频编码器。HTML MV 输出不依赖录制能力，始终可用。
 - 音乐 MV 的歌词段落识别以方括号/中文方头括号标记为准；完全没有段落标记的纯文本歌词会按空行或每 4 行兜底切分，建议原创歌词显式包含 `[verse]/[chorus]/[outro]` 等段落标记以获得稳定分镜。
+- 演出背景当前仅将 `16x9` 比例的 18 张 `.webp` 背景（6 场景 × 3 风格）随 exe 内嵌，`manifest.json` 仍保留 4:3 / 9:16 的布局数据但未嵌入对应图片（演出输出固定 16:9）；内嵌 BGM 为 13 首 `.ogg`（7 个不规范文件名已重命名为 ASCII 安全名并由 `music/manifest.json` 映射可读展示名与标题），制作源 `environment/resource` 仍保留但不参与运行期读取。资源经 WebP/OGG 压缩后随 exe 内嵌，`Lunar_ArtStudio.exe` 体积约 41.8 MiB（43,805,696 字节）。

@@ -3,6 +3,7 @@ import {
   NODE_DEFS, NODE_ORDER, CATEGORIES, TYPE_COLORS, TYPE_LABELS,
   typesCompatible, resolveLoaderSchemeId, esc,
 } from './node-defs.js';
+import { getPerfCatalog } from './performance.js';
 
 const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(String(s)) : String(s));
 
@@ -368,7 +369,7 @@ export class GraphEditor {
         seen.add(e.to.node);
         const target = this.getNode(e.to.node);
         if (!target) continue;
-        if (['text.preview', 'image.preview', 'audio.preview', 'timeline.preview', 'mv.preview'].includes(target.type)) affected.add(target.id);
+        if (['text.preview', 'image.preview', 'audio.preview', 'timeline.preview', 'mv.preview', 'perf.preview'].includes(target.type)) affected.add(target.id);
         queue.push(e.to.node);
       }
     }
@@ -380,6 +381,7 @@ export class GraphEditor {
         'image.generate', 'image.upscale', 'image.resize', 'image.long_split', 'image.tile_process', 'image.long_stitch',
         'music.generate', 'tts.generate', 'audio.align', 'text.lyrics', 'persona.library',
         'mv.storyboard', 'mv.shots', 'mv.generate', 'mv.preview',
+        'perf.hosts', 'perf.brief', 'perf.search', 'perf.script', 'perf.voice', 'perf.visuals', 'perf.bgm', 'perf.generate', 'perf.preview',
       ].includes(target.type)) affected.add(target.id);
     }
     for (const id of affected) this.renderNode(id);
@@ -1135,9 +1137,12 @@ export class GraphEditor {
       if (!node) return;
       const multiKey = e.target.dataset.multiField;
       const firstId = this.personasPayload && this.personasPayload[0] ? String(this.personasPayload[0].id) : '';
+      const defaultForKind = multiKey === 'hostIds'
+        ? (getPerfCatalog().defaultHostIds || []).map(String)
+        : (firstId ? [firstId] : []);
       const current = Array.isArray(node.data[multiKey])
         ? node.data[multiKey].map(String)
-        : (firstId ? [firstId] : []);
+        : defaultForKind.slice();
       const set = new Set(current);
       if (e.target.checked) set.add(String(e.target.value)); else set.delete(String(e.target.value));
       node.data[multiKey] = Array.from(set);
@@ -1196,7 +1201,7 @@ export class GraphEditor {
     this.closeMenus();
     this.menuWorld = { x: worldX, y: worldY };
     const parts = [`<div class="menu-head"><div><div class="mh-title">添加节点</div><div class="mh-sub">单一职责 · 通用可组合</div></div><span class="menu-count">${NODE_ORDER.length} 个节点</span></div>`];
-    for (const catId of ['model', 'persona', 'text', 'image', 'audio', 'video']) {
+    for (const catId of ['model', 'persona', 'text', 'image', 'audio', 'video', 'performance']) {
       const cat = CATEGORIES[catId];
       const types = NODE_ORDER.filter((t) => NODE_DEFS[t].category === catId);
       if (!types.length) continue;

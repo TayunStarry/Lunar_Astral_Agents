@@ -38,6 +38,7 @@ func (a *App) handleRunTTS(w http.ResponseWriter, r *http.Request) {
 		Seed            *uint64  `json:"seed"`
 		Temperature     *float64 `json:"temperature"`
 		DisablePostproc *bool    `json:"disablePostproc"`
+		Ephemeral       bool     `json:"ephemeral"`
 		Name            string   `json:"name"`
 		Label           string   `json:"label"`
 	}
@@ -170,20 +171,39 @@ func (a *App) handleRunTTS(w http.ResponseWriter, r *http.Request) {
 	if requestedName == "" {
 		requestedName = "语音-" + time.Now().Format("20060102-150405")
 	}
-	rel, audioName, baseName, err := a.saveGeneratedWAV(requestedName, wavBytes)
-	if err != nil {
-		a.failJob(w, taskID, http.StatusInternalServerError, "写入语音文件失败："+err.Error())
-		return
-	}
 	usedEngine := strings.TrimSpace(data.Engine)
 	if usedEngine == "" {
 		usedEngine = engine
 	}
-	a.Jobs.Update(taskID, "写入资源库并整理结果…", 99, "local")
-	a.Jobs.Finish(taskID)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true,
-		"audio": map[string]any{
+
+	var audioPayload map[string]any
+	if body.Ephemeral {
+		// 演出配音逐句合成时使用临时音频：不写入资源库 generated/，
+		// 由下游「演出视频合成」节点统一收进作品文件夹的 audio/lines/ 下。
+		wavName := requestedName
+		if !strings.EqualFold(filepath.Ext(wavName), ".wav") {
+			wavName += ".wav"
+		}
+		audioPayload = map[string]any{
+			"dataUrl":    "data:audio/wav;base64," + base64.StdEncoding.EncodeToString(wavBytes),
+			"name":       wavName,
+			"duration":   duration,
+			"sampleRate": sampleRate,
+			"voice":      data.Voice,
+			"engine":     usedEngine,
+			"cached":     data.Cached,
+			"size":       len(wavBytes),
+			"kind":       "audio",
+			"ephemeral":  true,
+		}
+		a.Jobs.Update(taskID, "整理逐句语音结果…", 99, "local")
+	} else {
+		rel, audioName, baseName, saveErr := a.saveGeneratedWAV(requestedName, wavBytes)
+		if saveErr != nil {
+			a.failJob(w, taskID, http.StatusInternalServerError, "写入语音文件失败："+saveErr.Error())
+			return
+		}
+		audioPayload = map[string]any{
 			"url":        "/api/library/file/" + escapeLibraryPath(rel),
 			"path":       rel,
 			"name":       audioName,
@@ -195,7 +215,13 @@ func (a *App) handleRunTTS(w http.ResponseWriter, r *http.Request) {
 			"cached":     data.Cached,
 			"size":       len(wavBytes),
 			"kind":       "audio",
-		},
+		}
+		a.Jobs.Update(taskID, "写入资源库并整理结果…", 99, "local")
+	}
+	a.Jobs.Finish(taskID)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"audio": audioPayload,
 		"meta": map[string]any{
 			"modelId":   scheme.ID,
 			"modelName": scheme.Name,

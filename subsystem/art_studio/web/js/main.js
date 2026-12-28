@@ -14,6 +14,7 @@ import {
 } from './image-ops.js';
 import { RESOURCE_META_HTML, fillResourceMeta } from './resource-meta.js';
 import { formatClock } from './mv.js';
+import { loadPerfCatalog, getPerfCatalog } from './performance.js';
 
 const WORKFLOW_STORAGE_KEY = 'lunar.artstudio.workflow.v1';
 const $ = (id) => document.getElementById(id);
@@ -108,7 +109,7 @@ function openMvHtmlModal(url, title = '音乐 MV', sub = '') {
   if (!url) return;
   openModal(`${modalHead(title || '音乐 MV', sub)}
     <div class="modal-body">
-      <iframe class="mv-open-frame" src="${esc(url)}" title="${esc(title || '音乐 MV')} · HTML MV" allow="autoplay; fullscreen"></iframe>
+      <iframe class="mv-open-frame" src="${esc(url)}" title="${esc(title || '音乐 MV')} · HTML 预览" allow="autoplay; fullscreen"></iframe>
     </div>`, { cls: 'mv-open-card' });
 }
 
@@ -784,6 +785,16 @@ async function handleNodeAction(action, node, btn, e) {
       if (btn) btn.disabled = false;
       break;
     }
+    case 'refresh-performance': {
+      if (btn) btn.disabled = true;
+      try {
+        await loadPerfCatalog(api, { force: true, notify: showToast });
+        editor?.renderAll();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+      break;
+    }
     case 'load-model':
     case 'unload-model': {
       const { defaults, models } = modelsPayload;
@@ -1039,6 +1050,17 @@ function mvFromLibraryEntry(entry) {
   const rel = String(entry.path || '').replace(/\\/g, '/');
   const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
   const folder = dir.split('/').filter(Boolean).pop() || String(entry.name || '音乐MV').replace(/\.[^.]+$/, '');
+  const isPerfHtml = /(^|\/)performance\.html$/i.test(rel) || String(entry.name || '').toLowerCase() === 'performance.html';
+  if (isPerfHtml) {
+    const htmlUrl = '/api/library/file/' + rel.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    return {
+      title: folder, folder, dir, duration: 0, lineCount: 0, transitionCount: 0, castNames: [],
+      kind: 'performance',
+      html: { name: 'performance.html', path: rel, url: htmlUrl },
+      video: null,
+      poster: '',
+    };
+  }
   const htmlPath = entry.kind === 'html' ? rel : (dir ? `${dir}/mv.html` : 'mv.html');
   const htmlUrl = '/api/library/file/' + htmlPath.split('/').filter(Boolean).map(encodeURIComponent).join('/');
   return {
@@ -1074,9 +1096,15 @@ async function insertLibraryEntry(entry) {
       showToast(`已插入音频素材节点：${entry.name}`, 'success');
     } else if (entry.kind === 'video' || entry.kind === 'html') {
       const mv = mvFromLibraryEntry(entry);
-      const node = editor.addNode('mv.preview', x, y, { mv });
-      editor.refreshDependents(node.id);
-      showToast(`已插入 MV 预览节点：${entry.name}`, 'success');
+      if (mv.kind === 'performance') {
+        const node = editor.addNode('perf.preview', x, y, { performance: mv });
+        editor.refreshDependents(node.id);
+        showToast(`已插入演出预览节点：${entry.name}`, 'success');
+      } else {
+        const node = editor.addNode('mv.preview', x, y, { mv });
+        editor.refreshDependents(node.id);
+        showToast(`已插入 MV 预览节点：${entry.name}`, 'success');
+      }
     } else {
       const content = await fetchText(entry.url);
       const node = editor.addNode('text.input', x, y, { content, name: entry.name });
@@ -1098,7 +1126,8 @@ async function previewLibraryEntry(entry) {
     openVideoModal({ url: entry.url, name: entry.name, sub: `local_data/${entry.path} · ${formatBytes(entry.size)}`, path: entry.path });
   } else if (entry.kind === 'html') {
     const mv = mvFromLibraryEntry(entry);
-    openMvHtmlModal(entry.url, mv.html.name === 'mv.html' || (entry.name || '').toLowerCase() === 'mv.html' ? mv.title : entry.name, `local_data/${entry.path}`);
+    const title = (mv.html.name === 'mv.html' || mv.html.name === 'performance.html' || (entry.name || '') === mv.html.name) ? mv.title : entry.name;
+    openMvHtmlModal(entry.url, title, `local_data/${entry.path}`);
   } else {
     try {
       const text = await fetchText(entry.url);
@@ -1427,6 +1456,7 @@ async function init() {
   // 初始状态
   collapseQueueIfNarrow();
   $('workflow-name').value = '未命名工作流';
+  await loadPerfCatalog(api);
   await loadModels(false);
 
   let restored = false;
@@ -1454,6 +1484,8 @@ async function init() {
     editor, runner, api, libraryView,
     getModelsPayload: () => modelsPayload,
     getPersonasPayload: () => personasPayload,
+    getPerfCatalog: () => getPerfCatalog(),
+    refreshPerformanceCatalog: () => loadPerfCatalog(api, { force: true }),
     openPicker, openLightbox, openTextModal, openLongCropModal, showToast,
     openMvHtmlModal, openVideoModal, loadTemplate, switchView, loadModels,
   };

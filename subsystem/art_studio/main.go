@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -64,6 +65,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("[ArtStudio] 无法定位项目根目录: %v", err)
 	}
+	closeLog := setupLog(root)
+	defer closeLog()
 	cfgPath := filepath.Join(root, "local_data", "config", "models.yaml")
 
 	app := &App{
@@ -86,9 +89,9 @@ func main() {
 		// 同端口已有艺术工坊实例：直接打开窗口指向它，而不是报错退出。
 		if existing, ok := probeExistingApp(app.Port); ok {
 			if !app.NoWindow {
-				_ = openAppWindow(fmt.Sprintf("http://127.0.0.1:%d/", app.Port), root, 1440, 900)
+				_ = openAppWindow(fmt.Sprintf("http://127.0.0.1:%d/", app.Port), root, 1440, 900, nil)
 			}
-			fmt.Printf("Lunar Art Studio 已在运行：%s\n", existing)
+			log.Printf("Lunar Art Studio 已在运行：%s", existing)
 			return
 		}
 		log.Fatalf("[ArtStudio] 端口 %d 被占用且不是本应用: %v", app.Port, err)
@@ -97,6 +100,21 @@ func main() {
 	srv := &http.Server{
 		Handler:           app.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// 独立应用窗口关闭时同步优雅关闭后端：关闭监听并等待在途请求（最多 2 秒）后进程退出。
+	shutdownDone := make(chan struct{})
+	var shutdownOnce sync.Once
+	shutdown := func(reason string) {
+		shutdownOnce.Do(func() {
+			log.Printf("[ArtStudio] %s，正在关闭后端服务", reason)
+			go func() {
+				defer close(shutdownDone)
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				_ = srv.Shutdown(ctx)
+			}()
+		})
 	}
 
 	// 启动即探测一次 Lunar_Harness 是否存活，仅更新状态；不主动拉起宿主进程。
@@ -113,15 +131,37 @@ func main() {
 			log.Printf("[ArtStudio] 独立应用已就绪：%s（未自动弹窗）", url)
 			return
 		}
-		if err := openAppWindow(url, root, 1480, 940); err != nil {
+		if err := openAppWindow(url, root, 1480, 940, func() {
+			shutdown("独立应用窗口已关闭")
+		}); err != nil {
 			log.Printf("[ArtStudio] 无法打开独立桌面窗口（可使用浏览器访问 %s）: %v", url, err)
 		}
 	}()
 
 	log.Printf("[ArtStudio] 星月艺术工坊启动：http://%s/ （根目录 %s，模型配置 %s）", addr, root, cfgPath)
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Serve(ln)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("[ArtStudio] HTTP 服务异常退出: %v", err)
 	}
+	if errors.Is(err, http.ErrServerClosed) {
+		<-shutdownDone
+	}
+}
+
+// setupLog 将运行日志写入扁平日志目录：Windows GUI 子系统没有控制台，
+// 标准错误不可见，落盘文件便于排查启动与窗口关闭退出原因。
+func setupLog(root string) func() {
+	dir := filepath.Join(root, "local_data", "logs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return func() {}
+	}
+	path := filepath.Join(dir, "art-studio-"+time.Now().Format("20060102")+".log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return func() {}
+	}
+	log.SetOutput(f)
+	return func() { _ = f.Close() }
 }
 
 func resolveRoot(explicit string) (string, error) {
@@ -187,6 +227,10 @@ func (a *App) routes() http.Handler {
 		log.Fatalf("[ArtStudio] 内嵌前端资源缺失: %v", err)
 	}
 	fileServer := http.FileServer(http.FS(sub))
+	// 直接打开作品文件（HTML/图片/视频）时浏览器会自动请求根路径 /favicon.ico，重定向到内嵌品牌图标。
+	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/icon.ico", http.StatusMovedPermanently)
+	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			http.NotFound(w, r)
@@ -219,6 +263,15 @@ func (a *App) routes() http.Handler {
 
 	// 音乐 MV：统一作品文件夹（音乐/歌词/时间轴/mv/配图）与视频合成交付
 	mux.HandleFunc("/api/mv/build", a.handleMVBuild)
+
+	// 演出视频 Performance video：星月科普局主持团、逐句配音、联网检索与统一作品文件夹
+	mux.HandleFunc("/api/performance/catalog", a.handlePerformanceCatalog)
+	mux.HandleFunc("/api/performance/voice/", a.handlePerformanceVoice)
+	mux.HandleFunc("/api/performance/asset/", a.handlePerformanceAsset)
+	mux.HandleFunc("/api/performance/bgm/", a.handlePerformanceBGM)
+	mux.HandleFunc("/api/performance/background/", a.handlePerformanceBackground)
+	mux.HandleFunc("/api/performance/build", a.handlePerformanceBuild)
+	mux.HandleFunc("/api/web-search", a.handleWebSearch)
 	// 项目级资源库：完整目录树、仿 Git 变更记录与历史、重命名 / 移动 / 删除、压缩包浏览、文件原文。
 	a.registerProjectLibraryRoutes(mux)
 
@@ -299,6 +352,6 @@ func (a *App) handleUpstreamProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "ready": true, "upstream": upstream})
 }
 
-func openAppWindow(url, root string, width, height int) error {
-	return openWindow(url, root, width, height)
+func openAppWindow(url, root string, width, height int, onClosed func()) error {
+	return openWindow(url, root, width, height, onClosed)
 }

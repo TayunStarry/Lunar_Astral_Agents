@@ -97,6 +97,8 @@ const (
 	VoiceCrystalTemplate = "crystal-template.wav"
 	// VoiceLunarTemplate 月华 TTS 默认参考音色（推理运行时未收到参考音频时使用）。
 	VoiceLunarTemplate = "lunar-template.wav"
+	// VoiceYutongTemplate 语瞳（瞳瞳）TTS 参考音色。
+	VoiceYutongTemplate = "yara-flow-template.wav"
 )
 
 // VoiceFS 返回音频资源树。

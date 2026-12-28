@@ -1,0 +1,112 @@
+{
+  "project": "星月科普局 · 哔哩哔哩科普视频Q版虚拟主持人形象套装",
+  "spec": {
+    "style": "统一粗描边赛璐璐Q版动画设定稿",
+    "head_body_ratio": "2.7头身",
+    "frame_canvas": "1536x1536",
+    "frame_format": "WebP RGBA 透明底",
+    "frames_per_host": 24,
+    "total_frames": 72,
+    "frame_dirs": {
+      "yuehua": "lunar-frames",
+      "liuli": "crystal-frames",
+      "yutong": "yutong-frames"
+    }
+  },
+  "hosts": {
+    "yutong": {
+      "name": "语瞳",
+      "roman": "YUTONG",
+      "role": "元气甜心主持",
+      "tagline": "粉蓝星环 · 把知识点讲成糖果色",
+      "accent": "#FB7299",
+      "accent2": "#7EC8F8",
+      "dark": "#5A3B4A",
+      "soft": "#FFEAF3",
+      "microphone": "浅粉圆头 + 天蓝手柄 + 粉色蝴蝶结与爱心装饰",
+      "identities": ["头顶粉蓝星环光环", "樱花粉长卷发与蓝眼睛", "蓝色蝴蝶结与粉白小花发饰", "粉蓝荷叶边洛丽塔裙", "白色长袜与蓝色圆头鞋"],
+      "palette": [
+        {"name": "樱花粉", "hex": "#F6A6C2"},
+        {"name": "天蓝", "hex": "#8DC6F4"},
+        {"name": "奶油白", "hex": "#FFF7F2"},
+        {"name": "深栗描边", "hex": "#5A3B4A"},
+        {"name": "话筒粉", "hex": "#F39AB7"},
+        {"name": "星光黄", "hex": "#FFD76A"}
+      ]
+    },
+    "liuli": {
+      "name": "琉璃",
+      "roman": "LIULI",
+      "role": "温柔知识解说",
+      "tagline": "星辉银蓝 · 把复杂原理讲得清透",
+      "accent": "#6E7BE8",
+      "accent2": "#8FD0FA",
+      "dark": "#3E4867",
+      "soft": "#ECF3FF",
+      "microphone": "银白圆头 + 冰蓝手柄 + 金色四角星环与浅蓝小翅膀",
+      "identities": ["银白长卷发与冰蓝发尾", "金色四角星发夹与白蝴蝶结", "蓝紫星空眼与星星耳坠", "白色露肩星纹连衣裙", "冰蓝胸前蝴蝶结"],
+      "palette": [
+        {"name": "星辉银", "hex": "#EEF2FC"},
+        {"name": "冰蓝", "hex": "#9CC8F4"},
+        {"name": "星紫", "hex": "#6F6BD8"},
+        {"name": "深蓝灰描边", "hex": "#3E4867"},
+        {"name": "星金", "hex": "#E9B95E"},
+        {"name": "雪白", "hex": "#FFFFFF"}
+      ]
+    },
+    "yuehua": {
+      "name": "月华",
+      "roman": "YUEHUA",
+      "role": "犀利吐槽担当",
+      "tagline": "黑红哥特 · 一眼戳破伪科学",
+      "accent": "#D84463",
+      "accent2": "#2C2229",
+      "dark": "#2B222A",
+      "soft": "#FFECEF",
+      "microphone": "黑色圆头 + 酒红手柄 + 红宝石与黑色小蝙蝠翅膀",
+      "identities": ["黑色长卷发与莓红发尾", "红瞳与齐刘海", "黑色蕾丝蝴蝶结配红宝石", "黑色哥特洛丽塔裙", "红色宝石领结与蕾丝裙边"],
+      "palette": [
+        {"name": "墨黑", "hex": "#2B222A"},
+        {"name": "莓红", "hex": "#C93B5A"},
+        {"name": "酒红", "hex": "#8E2338"},
+        {"name": "蕾丝灰", "hex": "#4A3B45"},
+        {"name": "金扣", "hex": "#D9A441"},
+        {"name": "暖肤色", "hex": "#FFE8DF"}
+      ]
+    }
+  },
+  "categories": [
+    {"id": "host", "name": "基础主持", "color": "#FB7299", "soft": "#FFE7F0", "range": [1, 2]},
+    {"id": "emotion", "name": "情绪表达", "color": "#F59A3D", "soft": "#FFF1E0", "range": [3, 7]},
+    {"id": "state", "name": "状态表现", "color": "#8A6BE8", "soft": "#F0EAFF", "range": [8, 11]},
+    {"id": "interact", "name": "互动表达", "color": "#2FB98A", "soft": "#E3F8F0", "range": [12, 15]},
+    {"id": "content", "name": "内容辅助", "color": "#2BA6DE", "soft": "#E3F5FD", "range": [16, 19]},
+    {"id": "symbol", "name": "符号表情", "color": "#D8911E", "soft": "#FFF5D9", "range": [20, 24]}
+  ],
+  "actions": [
+    {"id": "c01_speak_open", "index": 1, "category": "host", "category_name": "基础主持", "name": "说话·张嘴", "usage": "与 c02 交替循环，形成 2 帧说话口型"},
+    {"id": "c02_speak_closed", "index": 2, "category": "host", "category_name": "基础主持", "name": "说话·闭嘴", "usage": "与 c01 交替循环，形成 2 帧说话口型"},
+    {"id": "c03_puffed", "index": 3, "category": "emotion", "category_name": "情绪表达", "name": "气呼呼", "usage": "闹别扭、鼓脸抗议、轻量吐槽"},
+    {"id": "c04_shy", "index": 4, "category": "emotion", "category_name": "情绪表达", "name": "害羞", "usage": "被夸奖、被看懂时的含羞反应"},
+    {"id": "c05_angry", "index": 5, "category": "emotion", "category_name": "情绪表达", "name": "生气", "usage": "强调错误结论、辟谣、吐槽伪科学"},
+    {"id": "c06_laugh", "index": 6, "category": "emotion", "category_name": "情绪表达", "name": "开心大笑", "usage": "包袱抖响、实验成功、反转时刻"},
+    {"id": "c07_cry", "index": 7, "category": "emotion", "category_name": "情绪表达", "name": "哭泣", "usage": "夸张卖惨、翻车、失败案例演绎"},
+    {"id": "c08_dizzy", "index": 8, "category": "state", "category_name": "状态表现", "name": "晕乎乎", "usage": "信息量过载、烧脑原理、绕晕了"},
+    {"id": "c09_shock_oo", "index": 9, "category": "state", "category_name": "状态表现", "name": "吃惊 O_O", "usage": "反常识结论、惊讶数据、突发反转"},
+    {"id": "c10_sweat_speechless", "index": 10, "category": "state", "category_name": "状态表现", "name": "流汗无语", "usage": "冷知识、离谱操作、无力吐槽"},
+    {"id": "c11_blank", "index": 11, "category": "state", "category_name": "状态表现", "name": "发呆", "usage": "停顿、思考、留白转场"},
+    {"id": "c12_cross_no", "index": 12, "category": "interact", "category_name": "互动表达", "name": "双手交叉否定", "usage": "辟谣、否定错误选项、强调“不是”"},
+    {"id": "c13_heart", "index": 13, "category": "interact", "category_name": "互动表达", "name": "比爱心", "usage": "点赞、求三连、感谢观众"},
+    {"id": "c14_praise", "index": 14, "category": "interact", "category_name": "互动表达", "name": "求夸夸", "usage": "答对题、完成实验、向观众邀功"},
+    {"id": "c15_sit", "index": 15, "category": "interact", "category_name": "互动表达", "name": "乖巧坐下", "usage": "听讲、片尾谢幕、安静转场"},
+    {"id": "c16_magnifier", "index": 16, "category": "content", "category_name": "内容辅助", "name": "放大镜探索", "usage": "观察细节、文献考据、实验探究"},
+    {"id": "c17_drink", "index": 17, "category": "content", "category_name": "内容辅助", "name": "喝饮料", "usage": "吃瓜、休息、插入生活化场景"},
+    {"id": "c18_jump", "index": 18, "category": "content", "category_name": "内容辅助", "name": "跳起来", "usage": "揭晓答案、高能时刻、成功庆祝"},
+    {"id": "c19_carry", "index": 19, "category": "content", "category_name": "内容辅助", "name": "搬东西", "usage": "搬运知识、道具展示、章节转场"},
+    {"id": "c20_gt_lt_open", "index": 20, "category": "symbol", "category_name": "符号表情", "name": "(>_<)", "usage": "崩溃、尴尬、用力到皱成一团"},
+    {"id": "c21_wink_tongue", "index": 21, "category": "symbol", "category_name": "符号表情", "name": "(>.<)", "usage": "调皮、眨眼、开玩笑"},
+    {"id": "c22_gt_lt_closed", "index": 22, "category": "symbol", "category_name": "符号表情", "name": "(><)", "usage": "憋笑、使劲、害羞到闭眼"},
+    {"id": "c23_uwu", "index": 23, "category": "symbol", "category_name": "符号表情", "name": "(UwU)", "usage": "卖萌、满足、软化气氛"},
+    {"id": "c24_eq_eq", "index": 24, "category": "symbol", "category_name": "符号表情", "name": "(=_=)", "usage": "无语、冷眼、平静吐槽"}
+  ]
+}

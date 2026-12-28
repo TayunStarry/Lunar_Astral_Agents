@@ -15,11 +15,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	assets "LunarSubsystem/AssetsEmbed"
 )
 
 const (
@@ -56,21 +56,17 @@ var personaPresetMetaList = []personaPresetMeta{
 	{id: "tongtong", name: "瞳瞳", fullName: "语瞳（瞳瞳）", summary: "粉卷发 · 蓝紫瞳 · 樱花洛丽塔"},
 }
 
-func personaPromptPath(root string) string {
-	return filepath.Join(root, "subsystem", "assets_embed", "assets", "prompts", "painterCharacters.md")
-}
-
-// loadPresetPersonas 从统一提示词库解析默认三个预设外观人设；文件每次读取，修改后可即时生效。
+// loadPresetPersonas 从内嵌统一提示词库解析默认三个预设外观人设；与可执行文件一同发布，不依赖外部目录。
 func (a *App) loadPresetPersonas() ([]PersonaProfile, string, error) {
-	abs := personaPromptPath(a.Root)
-	raw, err := os.ReadFile(abs)
+	raw, err := assets.ReadPrompt("painterCharacters.md")
 	if err != nil {
-		return nil, "", fmt.Errorf("读取人设库失败（%s）：%w", abs, err)
+		return nil, "", fmt.Errorf("读取内嵌人设库失败（%s）：%w", personaPresetRelPath, err)
 	}
 	profiles, err := parsePersonaMarkdown(string(raw))
 	if err != nil {
 		return nil, "", err
 	}
+	// 对外仍返回逻辑来源路径，保持与宿主 Painter 的统一数据源语义和历史界面展示一致。
 	return profiles, personaPresetRelPath, nil
 }
 

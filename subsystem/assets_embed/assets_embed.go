@@ -31,6 +31,7 @@
 //	server/    生成的端点自述文档
 //	config/    运行时默认配置（*.yaml）与版本管理器模型链接表（version_manager/catalog/）
 //	licenses/  项目许可证与第三方许可证登记、全文
+//	performance/ 艺术工坊演出体系运行期静态资源（主持动作帧、背景与站位清单、BGM 曲库）
 package assets_embed
 
 import (
@@ -94,6 +95,12 @@ var versionManagerCatalogAssets embed.FS
 //go:embed all:assets/licenses
 var licensesAssets embed.FS
 
+// 演出体系运行期静态资源（主持动作帧、16:9 背景与站位清单、BGM 曲库）。
+// 只嵌入 performance 子树，艺术工坊只用演出资源时不会携带前端站点与其他域。
+//
+//go:embed all:assets/performance
+var artStudioPerformanceAssets embed.FS
+
 // 资源域常量。取子树、读文件都以此为准，不要在调用方硬编码目录名。
 const (
 	DomainFrontend   = "frontend"
@@ -106,6 +113,7 @@ const (
 	DomainServer     = "server"
 	DomainConfig     = "config"
 	DomainLicenses   = "licenses"
+	DomainArtStudio  = "art_studio"
 )
 
 // domainEmbed 返回资源域对应的 embed 变量与它在包目录下的路径前缀。
@@ -132,6 +140,8 @@ func domainEmbed(domain string) (embed.FS, string, error) {
 		return configAssets, "assets/config", nil
 	case DomainLicenses:
 		return licensesAssets, "assets/licenses", nil
+	case DomainArtStudio:
+		return artStudioPerformanceAssets, "assets/performance", nil
 	}
 	return embed.FS{}, "", fmt.Errorf("assets_embed: 资源域 %s 不存在", domain)
 }
@@ -224,7 +234,7 @@ type allDomainsFS struct{}
 
 var allDomainOrder = []string{
 	DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
-	DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses,
+	DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses, DomainArtStudio,
 }
 
 func (allDomainsFS) Open(name string) (fs.File, error) {

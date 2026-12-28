@@ -400,11 +400,17 @@ func decodeDataURL(dataURL string) ([]byte, string, error) {
 	raw := strings.TrimSpace(dataURL)
 	mimeType := ""
 	if strings.HasPrefix(raw, "data:") {
-		if idx := strings.Index(raw, ","); idx >= 0 {
-			meta := raw[5:idx]
-			raw = raw[idx+1:]
+		rest := raw[5:]
+		// 媒体类型参数里可能自带逗号（如 video/webm;codecs=vp8,opus），必须先找 ;base64, 分隔符。
+		if idx := strings.Index(strings.ToLower(rest), ";base64,"); idx >= 0 {
+			meta := rest[:idx]
+			raw = rest[idx+len(";base64,"):]
 			mimeType = strings.Split(meta, ";")[0]
-			if !strings.Contains(meta, ";base64") {
+		} else if idx := strings.Index(rest, ","); idx >= 0 {
+			meta := rest[:idx]
+			raw = rest[idx+1:]
+			mimeType = strings.Split(meta, ";")[0]
+			if !strings.Contains(strings.ToLower(meta), ";base64") {
 				return nil, "", fmt.Errorf("上传内容不是 base64 数据")
 			}
 		}

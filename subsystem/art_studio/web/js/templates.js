@@ -324,6 +324,62 @@ export const TEMPLATES = [
       };
     },
   },
+  {
+    id: 'performance',
+    name: '演出视频自动生成',
+    desc: '话题素材 → 星月科普局主持团 / 联网检索 → 三人演出剧本 → 逐句专属配音 / 演出视觉 / 演出配乐 → HTML / 录制视频 → 演出预览',
+    icon: 'i-stage',
+    build() {
+      return {
+        name: '演出视频自动生成',
+        nodes: [
+          node('pf-hosts', 'perf.hosts', 20, 20, { mode: 'all' }),
+          node('pf-brief', 'perf.brief', 20, 560, {
+            topic: '为什么天空是蓝色的？从光的散射聊到日常生活中的颜色，顺便聊聊晚霞为什么是红色的。',
+            extra: '',
+          }),
+          node('pf-search', 'perf.search', 20, 1070, { enabled: '1', keywords: '' }),
+
+          node('pf-chat', 'model.loader', 385, 20, { kindHint: 'chat' }),
+          node('pf-script', 'perf.script', 385, 370, {
+            title: '', tone: '轻松有趣、姐妹互怼、有知识含量', targetDuration: 90, transitions: 2,
+          }),
+          node('pf-tts-model', 'model.loader', 385, 830, { kindHint: 'tts' }),
+          node('pf-voice', 'perf.voice', 385, 1180, {}),
+
+          node('pf-img-model', 'model.loader', 755, 20, { kindHint: 'image' }),
+          node('pf-visuals', 'perf.visuals', 755, 390, {
+            backgroundSource: 'embedded', negativePrompt: '模糊、畸形、水印、文字、低质量', visualLimit: 6,
+          }),
+          // 默认走预生成 BGM 曲库；需要工作流动态合成时再从节点菜单添加「模型加载器（音乐）」并连到演出配乐。
+          node('pf-bgm', 'perf.bgm', 755, 800, { source: 'preset', presetId: '', volume: 0.26, loop: '1' }),
+
+          node('pf-generate', 'perf.generate', 1130, 390, {
+            presentation: 'dialogue', outputFormat: 'html', title: '',
+          }),
+          node('pf-preview', 'perf.preview', 1505, 430, {}),
+        ],
+        edges: [
+          edge('pf-e1', 'pf-chat', 'model', 'pf-script', 'model'),
+          edge('pf-e2', 'pf-hosts', 'cast', 'pf-script', 'cast'),
+          edge('pf-e3', 'pf-brief', 'brief', 'pf-search', 'brief'),
+          edge('pf-e4', 'pf-brief', 'brief', 'pf-script', 'brief'),
+          edge('pf-e5', 'pf-search', 'research', 'pf-script', 'research'),
+          edge('pf-e6', 'pf-tts-model', 'model', 'pf-voice', 'model'),
+          edge('pf-e7', 'pf-script', 'script', 'pf-voice', 'script'),
+          edge('pf-e8', 'pf-img-model', 'model', 'pf-visuals', 'model'),
+          edge('pf-e9', 'pf-script', 'script', 'pf-visuals', 'script'),
+          edge('pf-e10', 'pf-brief', 'brief', 'pf-visuals', 'brief'),
+          edge('pf-e11', 'pf-script', 'script', 'pf-bgm', 'script'),
+          edge('pf-e13', 'pf-script', 'script', 'pf-generate', 'script'),
+          edge('pf-e14', 'pf-voice', 'voice', 'pf-generate', 'voice'),
+          edge('pf-e15', 'pf-visuals', 'visuals', 'pf-generate', 'visuals'),
+          edge('pf-e16', 'pf-bgm', 'bgm', 'pf-generate', 'bgm'),
+          edge('pf-e17', 'pf-generate', 'performance', 'pf-preview', 'performance'),
+        ],
+      };
+    },
+  },
 ];
 
 export function templateById(id) {
