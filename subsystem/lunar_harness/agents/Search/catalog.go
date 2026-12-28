@@ -1,26 +1,19 @@
 package Search
 
-// catalog.go 联网检索的能力目录（供控制台「工具列表」屏展示）。
-//
-// 目录内容不再在本包硬编码：由两个搜索者智能体在 protocol/toolreg 登记的阶段能力派生。
+// catalog.go 联网检索链路的工具目录（供工具列表与数据导出展示）。
 
-import (
-	"LunarSubsystem/LunarHarness/agents/SearchPlanner"
-	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
-	"LunarSubsystem/LunarHarness/protocol/agentinfo"
-)
+import "LunarSubsystem/LunarHarness/protocol/agentinfo"
 
-// ToolCatalog 返回联网检索的阶段能力。
-//
-// 联网检索不使用 function calling；这里展示的是它在一次检索中调度、且由智能体承担的模型步骤，
-// 抓取与天气查询由执行体承担，不在智能体声明里。
+// ToolCatalog 返回联网检索链路的能力清单。
 func ToolCatalog() []agentinfo.Agent {
 	return []agentinfo.Agent{{
-		ID: "web_search", Name: "网络搜索", Kind: agentinfo.KindChain,
-		Note: "联网检索：规划 → 抓取 → 摘要三段式调度，多引擎搜索并整理结构化报告。",
-		Tools: agentinfo.ToolsFromRegistry(
-			SearchPlanner.AgentID,
-			SearchSummarizer.AgentID,
-		),
+		ID:   "web_search",
+		Name: "网络搜索",
+		Kind: agentinfo.KindChain,
+		Note: "联网检索：确定性查询规划 → 按模型上下文窗口动态规划容量 → 原生浏览器多引擎降级抓取 → default_reasoning 统一摘要（短内容单次、长内容自动分段整合或标点截断）。",
+		Tools: []agentinfo.Tool{
+			{Name: "web_search", Description: "联网搜索并总结页面内容"},
+			{Name: "read_url", Description: "读取指定页面并生成摘要"},
+		},
 	}}
 }

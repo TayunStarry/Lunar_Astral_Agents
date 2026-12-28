@@ -19,7 +19,6 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Painter"
 	"LunarSubsystem/LunarHarness/agents/Screenshoter"
 	"LunarSubsystem/LunarHarness/agents/Search"
-	"LunarSubsystem/LunarHarness/agents/SearchPlanner"
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
 	"LunarSubsystem/LunarHarness/agents/Vision"
 	desktopaccess "LunarSubsystem/LunarHarness/agents/desktop/access"
@@ -104,7 +103,6 @@ func buildToolCatalog() []agentinfo.Agent {
 	out = append(out, filecatalog.ToolCatalogs()...)
 	out = append(out, DialogueBridging.ToolCatalog()...)
 	out = append(out, Search.ToolCatalog()...)
-	out = append(out, SearchPlanner.ToolCatalog()...)
 	out = append(out, SearchSummarizer.ToolCatalog()...)
 	out = append(out, desktopperceive.ToolCatalog()...)
 	out = append(out, desktopplan.ToolCatalog()...)

@@ -55,9 +55,6 @@ func ensurePageTop(sess *browser.WebViewSession) error {
 // 自动识别真正承载滚动的元素（普通文档或 SPA 内部滚动容器），并缓存到页面供后续步骤复用。
 func scrollStep(sess *browser.WebViewSession, textMax int, extract bool) (stepState, error) {
 	var st stepState
-	if textMax <= 0 {
-		textMax = 24000
-	}
 	raw, err := sess.EvalJSON(scrollStepScript(textMax, extract), 8*time.Second)
 	if err != nil {
 		return st, err
@@ -121,10 +118,14 @@ func scrollStepScript(textMax int, extract bool) string {
 }
 
 // walkPage 从页面顶部滚动到底部快速走查（中途只滚动不提取，单页正文按 textMax
-// 配额截断——总提取上限由所有参与页面均分后的单页额度）；onText 非空时把最终
-// 快照正文交给回调。走查结束后等待懒加载窗口，再做一次带提取的最终快照。
+// 动态配额截断——配额由搜索链按摘要模型上下文窗口规划后传入）；onText 非空时把
+// 最终快照正文交给回调。走查结束后等待懒加载窗口，再做一次带提取的最终快照。
 func walkPage(sess *browser.WebViewSession, textMax int, cfg Config, deadline time.Time, onText func(string)) walkResult {
 	res := walkResult{}
+	if textMax <= 0 {
+		logger.SubWarn("CrystalAstral", "WebSearch", "页面正文提取配额无效（%d），放弃提取", textMax)
+		return res
+	}
 	if err := ensurePageTop(sess); err != nil {
 		logger.SubWarn("CrystalAstral", "WebSearch", "页面复位到顶部失败（从当前位置开始滚动）: %v", err)
 	}

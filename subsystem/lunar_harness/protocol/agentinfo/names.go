@@ -35,8 +35,6 @@ const (
 	NameMusicCast = "人设设定"
 	// NameMusicShot 分镜设计
 	NameMusicShot = "分镜设计"
-	// NameSearchPlanner 搜索规划
-	NameSearchPlanner = "搜索规划"
 	// NameSearchSummarizer 搜索摘要
 	NameSearchSummarizer = "搜索摘要"
 	// NameDialogue 月华人格
@@ -101,7 +99,6 @@ var DisplayNames = map[string]string{
 	"music_lyricist":    NameMusicLyricist,
 	"music_cast":        NameMusicCast,
 	"music_shot":        NameMusicShot,
-	"search_planner":    NameSearchPlanner,
 	"search_summarizer": NameSearchSummarizer,
 	"lunar":             NameDialogue,
 	"crystal":           NameCrystal,

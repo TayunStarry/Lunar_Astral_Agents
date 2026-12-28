@@ -4,8 +4,21 @@ package WebCrawler
 // 文本裁剪统一由 internal/textutil 提供，本包直接调用，不保留转发包装。
 
 import (
+	"strings"
+
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
+
+// domainOf 提取 URL 的域名（用于报告来源标注）
+func domainOf(raw string) string {
+	u := strings.TrimSpace(raw)
+	u = strings.TrimPrefix(u, "https://")
+	u = strings.TrimPrefix(u, "http://")
+	if i := strings.IndexAny(u, "/?#"); i >= 0 {
+		u = u[:i]
+	}
+	return u
+}
 
 // DomainOf 导出包装，供链路层标注来源域名
 func DomainOf(raw string) string { return domainOf(raw) }

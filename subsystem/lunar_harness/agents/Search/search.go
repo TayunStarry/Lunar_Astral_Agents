@@ -1,13 +1,13 @@
 package Search
 
-// search.go 联网检索入口：规划 → 抓取 → 摘要 三段式调度。
+// search.go 联网检索入口。
 //
-//	步骤 1：搜索规划优先走 CPU 先验路由工具，失败时回落常驻主模型
-//	步骤 2：调度网页抓取执行体 WebCrawler 完成引擎降级、详情页采集（不发起模型调用）
-//	步骤 3：优先用工具模型提取式摘要，失败时回落主模型生成摘要
-//	步骤 4：摘要即最终输出；仅失败时走确定性兜底
-//
-// 全链路不卸载主模型；工具模型占用独立 CPU 槽位。本包只做调度、上下文管理与循环控制。
+// 全链路只做调度与上下文管理：
+//   1. 确定性查询规划（天气直连或检索词整理，不调用规划模型）；
+//   2. 按摘要模型 default_reasoning 的实际上下文窗口动态规划容量；
+//   3. WebCrawler 用原生浏览器模拟访问抓取页面（严禁调用第三方搜索引擎 API）；
+//   4. SearchSummarizer 统一调度 default_reasoning 生成摘要（长内容自动适配策略）；
+//   5. 输出收口：摘要失败时使用动态预算的正文抽取兜底。
 
 import (
 	"context"
@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-	"LunarSubsystem/LunarHarness/agents/SearchPlanner"
 	"LunarSubsystem/LunarHarness/agents/SearchSummarizer"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/weather"
@@ -23,8 +22,8 @@ import (
 	"LunarSubsystem/LunarHarness/internal/textutil"
 )
 
-// Run 执行一次网络搜索：月华自然语言指令 → 搜索报告（文本）。
-func Run(instruction string) (out string, err error) {
+// Run 执行一次联网检索并返回最终摘要报告。
+func Run(instruction string) (string, error) {
 	instruction = strings.TrimSpace(instruction)
 	if instruction == "" {
 		return "", fmt.Errorf("空指令")
@@ -38,93 +37,108 @@ func Run(instruction string) (out string, err error) {
 	deadline := started.Add(time.Duration(cfg.MaxRunSeconds) * time.Second)
 	runCtx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	logger.Info("CrystalAstral", "Web-Search 网络搜索开始: %s", textutil.TruncateRunes(instruction, 512))
+	logger.Info("CrystalAstral", "Web-Search 网络搜索开始: %s", textutil.TruncateRunes(instruction, logPreviewRunes))
 
-	// 步骤 1：调度规划智能体；先验路由优先，缺失时回落常驻主模型
-	decision, planErr := SearchPlanner.Plan(runCtx, instruction)
-	if planErr != nil {
-		logger.SubWarn("CrystalAstral", "WebSearch", "%v", planErr)
-	}
-	logger.Info("CrystalAstral", "Web-Search 路由决策: pipeline=%s 把握=%.2f query=%s",
-		decision.Pipeline, decisionConfidence(decision), textutil.TruncateRunes(decision.Query, 512))
+	// 1) 确定性查询规划
+	decision := planInstruction(instruction)
+	logger.Info("CrystalAstral", "Web-Search 路由决策: pipeline=%s query=%s",
+		decision.Pipeline, textutil.TruncateRunes(decision.Query, logPreviewRunes))
 
-	// 直连管线：命中后直接返回结果，不进搜索引擎与浏览器
-	if decision.Pipeline == SearchPlanner.PipelineWeather {
-		ctx, cancelWeather := context.WithTimeout(context.Background(), weather.QueryTimeout)
-		data, weatherErr := weather.Query(ctx, SearchPlanner.WeatherCity(decision))
-		cancelWeather()
-		if weatherErr == nil {
-			logger.Info("CrystalAstral", "Web-Search 天气直连完成（跳过检索）: %s", data.City)
-			return weather.Render(data), nil
+	if decision.Pipeline == PipelineWeather {
+		timeout := weather.QueryTimeout
+		if remaining := time.Until(deadline); remaining < timeout {
+			timeout = remaining
 		}
-		logger.SubWarn("CrystalAstral", "WebSearch", "天气查询失败，回退检索管线: %v", weatherErr)
-		decision.Query = instruction
+		if timeout <= 0 {
+			logger.SubWarn("CrystalAstral", "WebSearch", "天气查询跳过：检索总时长已用尽")
+		} else {
+			weatherCtx, cancelWeather := context.WithTimeout(runCtx, timeout)
+			data, weatherErr := weather.Query(weatherCtx, decision.City)
+			cancelWeather()
+			if weatherErr == nil {
+				logger.Info("CrystalAstral", "Web-Search 天气直连完成（跳过检索）: %s", data.City)
+				return weather.Render(data), nil
+			}
+			logger.SubWarn("CrystalAstral", "WebSearch", "天气查询失败，回退检索管线: %v", weatherErr)
+		}
+		decision.Query = normalizeSearchQuery(instruction)
+		if decision.Query == "" {
+			decision.Query = instruction
+		}
 	}
 	query := decision.Query
 
-	// 步骤 2：调度抓取执行体（指令中的「前N个」优先于配置的条目余量）
-	n := cfg.DetailCount()
-	if m := WebCrawler.PageCountFromInstruction(instruction); m > 0 {
-		n = m
+	// 2) 动态容量规划：摘要输入/输出与抓取配额全部由 default_reasoning 的上下文窗口推导
+	capacity, capErr := SearchSummarizer.PlanCapacity(instruction, query)
+	if capErr != nil {
+		return "", fmt.Errorf("摘要容量规划失败: %w", capErr)
 	}
-	crawl, crawlErr := WebCrawler.Crawl(query, n, cfg, deadline)
+
+	// 3) 浏览器抓取
+	detailCount := cfg.DetailCount()
+	if m := WebCrawler.PageCountFromInstruction(instruction); m > 0 {
+		detailCount = m
+	}
+	crawl, crawlErr := WebCrawler.Crawl(query, detailCount, cfg, capacity.ExtractTotalRunes, deadline)
 	if crawlErr != nil {
 		return "", crawlErr
 	}
-	logger.Info("CrystalAstral", "Web-Search 使用引擎 [%s]: %d 条结果", crawl.Engine, len(crawl.Extract.Results))
+	logger.Info("CrystalAstral", "Web-Search 使用引擎 [%s]: %d 条结果，正文总配额 %d 字（模型上下文 %d token）",
+		crawl.Engine, len(crawl.Extract.Results), capacity.ExtractTotalRunes, capacity.ContextTokens)
 
-	// 步骤 3：调度摘要智能体（以原始指令为准绳剔除噪音）
-	digest, digestErr := SearchSummarizer.Digest(runCtx, instruction, query, buildSources(crawl))
+	// 4) 统一摘要（内部按内容特征自动适配单次 / 分段整合 / 标点截断）
+	sources := buildSources(crawl)
+	digest, digestErr := SearchSummarizer.Digest(runCtx, instruction, query, sources)
 	if digestErr != nil {
-		logger.SubWarn("CrystalAstral", "WebSearch", "摘要提取失败，输出将走确定性兜底: %v", digestErr)
+		logger.SubWarn("CrystalAstral", "WebSearch", "摘要生成失败，输出将走确定性兜底: %v", digestErr)
 	}
 
-	// 步骤 4：摘要即最终输出（失败时兜底）
-	in := reportInput{
-		Instruction:    instruction,
-		Query:          query,
-		EngineName:     crawl.EngineName,
-		Engine:         crawl.Extract,
-		SearchPageText: crawl.SearchText,
-		Digest:         digest,
-		Pages:          crawl.Pages,
-		Interrupted:    crawl.Interrupted,
-		Elapsed:        time.Since(started).Truncate(time.Second).String(),
+	// 5) 确定性兜底：同样遵循动态上下文预算，不保留固定字数截断
+	fallback := ""
+	if digestErr != nil || strings.TrimSpace(digest) == "" {
+		if extracted, extractErr := SearchSummarizer.ExtractiveDigest(sources); extractErr == nil {
+			fallback = extracted
+		} else {
+			logger.SubWarn("CrystalAstral", "WebSearch", "正文抽取兜底不可用: %v", extractErr)
+		}
 	}
-	report := composeReport(in)
+
+	input := reportInput{
+		Instruction: instruction,
+		Query:       query,
+		EngineName:  crawl.EngineName,
+		Engine:      crawl.Extract,
+		Digest:      digest,
+		Fallback:    fallback,
+		Pages:       crawl.Pages,
+		Interrupted: crawl.Interrupted,
+		Elapsed:     time.Since(started).Round(100 * time.Millisecond).String(),
+	}
+	report := composeReport(input)
 	recordLastSearch(query, crawl.Engine, report, len(crawl.Pages), started)
-
-	// 步骤 5：返回最终输出
-	logger.Info("CrystalAstral", "Web-Search 网络搜索完成: 引擎=%s, 检索词=%s, 页面=%d/%d, 中断=%v, 耗时=%s",
-		crawl.Engine, query, len(crawl.Pages), n, crawl.Interrupted, time.Since(started).Truncate(time.Second))
+	logger.Info("CrystalAstral", "Web-Search 网络搜索完成: 耗时 %s，详情页 %d 个，报告 %d 字",
+		input.Elapsed, len(crawl.Pages), len([]rune(report)))
 	return report, nil
 }
 
-// buildSources 组装摘要来源：搜索结果页在前，详情页按打开顺序在后
+// buildSources 把抓取结果转换为摘要来源列表：搜索结果页 + 各详情页。
 func buildSources(crawl WebCrawler.CrawlResult) []SearchSummarizer.Source {
 	sources := make([]SearchSummarizer.Source, 0, len(crawl.Pages)+1)
 	if strings.TrimSpace(crawl.SearchText) != "" {
 		sources = append(sources, SearchSummarizer.Source{
 			Label: "搜索结果页",
-			Title: "搜索结果页（首页提取）",
+			Title: textutil.FirstNonEmpty(crawl.Extract.Title, crawl.EngineName+"搜索结果"),
+			URL:   textutil.FirstNonEmpty(crawl.Extract.URL, crawl.SearchURL),
 			Text:  crawl.SearchText,
 		})
 	}
-	for i, cap := range crawl.Pages {
+	for index, page := range crawl.Pages {
 		sources = append(sources, SearchSummarizer.Source{
-			Label: fmt.Sprintf("详情页 %d", i+1),
-			Title: textutil.FirstNonEmpty(cap.Title, cap.Domain),
-			URL:   cap.URL,
-			Text:  cap.Text,
+			Label: fmt.Sprintf("详情页 %d", index+1),
+			Title: textutil.FirstNonEmpty(page.Title, page.Domain),
+			URL:   page.URL,
+			Text:  page.Text,
 		})
 	}
 	return sources
-}
-
-// decisionConfidence 读取规划决策的把握（未给出时按「可信」处理）
-func decisionConfidence(decision SearchPlanner.Decision) float64 {
-	if decision.Confidence == nil {
-		return 1
-	}
-	return *decision.Confidence
 }

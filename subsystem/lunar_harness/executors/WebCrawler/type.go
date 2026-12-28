@@ -14,7 +14,7 @@ type Config struct {
 	CacheEnabled  *bool // 是否启用「近期已访问」缓存（统一句柄库 url_master）
 	CacheTTLDays  int   // 近期访问判定窗口（天），窗口内的页面跳过不重复访问
 
-	TextTotalChars int // 全部页面正文的总提取硬上限（由所有页面均分，默认 48000）
+	// 正文提取配额不再由配置写死：由搜索链按摘要模型实际上下文窗口动态规划后传入。
 	ScrollSettleMS int // 滚动走查中每步之间的等待毫秒数（默认 280，中途只滚动不提取）
 	ScrollMaxSteps int // 单页滚动步数上限（默认 12）
 }
@@ -23,14 +23,6 @@ type Config struct {
 func (c Config) DetailCount() int {
 	n := max(c.MaxPages-1, 0)
 	return n
-}
-
-// PerPageChars 单页正文提取配额：总提取上限由所有参与页面（首页 + 详情页）均分
-func (c Config) PerPageChars(pageCount int) int {
-	if pageCount < 1 {
-		pageCount = 1
-	}
-	return c.TextTotalChars / pageCount
 }
 
 // PageCache 页面「近期已访问」标记（SQLite，读写走 engine/knowledge 接口）。
@@ -97,7 +89,7 @@ type PageCapture struct {
 	Title     string // 页面标题
 	URL       string // 页面最终地址（跳转后）
 	Domain    string // 域名（如 example.com）
-	Text      string // 正文（已按单页均分配额截断）
+	Text      string // 正文（已按调用方传入的动态单页配额截断）
 	TextChars int    // 正文总字数（截断前）
 }
 

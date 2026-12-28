@@ -4,11 +4,18 @@ package WebCrawler
 
 import (
 	"regexp"
+	"time"
 )
 
 const (
 	// webSearchPagesHardCap 页面条目总数的硬上限（含首页 1 条）
 	webSearchPagesHardCap = 10
+	// cachePreviewRunes 写入「近期已访问」缓存时的正文预览长度。
+	// 仅用于缓存识别标记，不参与任何摘要模型的内容处理预算。
+	cachePreviewRunes = 512
+	// detailWindowCloseTimeout 逐扇关闭详情页窗口时，等待单扇窗口完全退出
+	// （消息循环返回并销毁原生对象）的上限；超时仅告警并继续，避免搜索流程被卡死。
+	detailWindowCloseTimeout = 3 * time.Second
 )
 
 // 工具名

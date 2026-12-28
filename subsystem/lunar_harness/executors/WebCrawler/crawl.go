@@ -16,7 +16,12 @@ import (
 
 // Crawl 执行「搜索引擎降级 → 详情页筛选 → 并发采集正文」的完整抓取流程。
 // detailCount 为期望的详情页数量（≤0 时取配置默认值）。
-func Crawl(query string, detailCount int, cfg Config, deadline time.Time) (CrawlResult, error) {
+// textTotalRunes 是本次抓取的正文总字符配额，由搜索链按摘要模型上下文窗口动态规划；
+// 配额在首页（搜索结果页）与各详情页之间均分，本包不接受固定字数配置。
+func Crawl(query string, detailCount int, cfg Config, textTotalRunes int, deadline time.Time) (CrawlResult, error) {
+	if textTotalRunes <= 0 {
+		return CrawlResult{}, fmt.Errorf("正文提取总配额无效: %d", textTotalRunes)
+	}
 	var cache *PageCache
 	if cfg.cacheEnabled() {
 		pc, err := openPageCache(time.Duration(cfg.CacheTTLDays) * 24 * time.Hour)
@@ -35,19 +40,23 @@ func Crawl(query string, detailCount int, cfg Config, deadline time.Time) (Crawl
 	if n > webSearchPagesHardCap-1 {
 		n = webSearchPagesHardCap - 1
 	}
+	// 首页配额与详情页同一口径：动态总配额 ÷（详情页数 + 首页 1 条）
+	perPageRunes := textTotalRunes / (n + 1)
+	if perPageRunes < 1 {
+		perPageRunes = 1
+	}
 
 	if time.Now().After(deadline) {
 		return CrawlResult{}, fmt.Errorf("检索阶段超时，未开始浏览器检索")
 	}
-	logger.Info("CrystalAstral", "Web-Search 开始检索，计划详情页 %d 个", n)
+	logger.Info("CrystalAstral", "Web-Search 开始检索，计划详情页 %d 个，单页正文配额 %d 字", n, perPageRunes)
 
 	// 首页窗口常驻：已开启则直接复用，本次检索结束后不再关闭
 	// （搜索结果页留在窗口里供用户查看，下一次检索只换页面不换窗口）
 	if _, err := searchHome.acquire(); err != nil {
 		return CrawlResult{}, fmt.Errorf("打开浏览器窗口失败: %w", err)
 	}
-	// 首页配额与详情页同一口径：总提取上限 ÷（详情页数 + 首页 1 条）
-	outcome, searchErr := searchWithFallback(&searchHome, query, cfg.PerPageChars(n+1), cfg, deadline)
+	outcome, searchErr := searchWithFallback(&searchHome, query, perPageRunes, cfg, deadline)
 	if searchErr != nil {
 		return CrawlResult{}, searchErr
 	}
@@ -57,7 +66,7 @@ func Crawl(query string, detailCount int, cfg Config, deadline time.Time) (Crawl
 		return CrawlResult{}, fmt.Errorf("搜索结果中没有可用详情页")
 	}
 
-	captures, interrupted := collectDetailPages(targets, cfg, deadline)
+	captures, interrupted := collectDetailPages(targets, cfg, perPageRunes, deadline)
 	cacheCaptures(cache, captures)
 
 	return CrawlResult{
@@ -72,7 +81,11 @@ func Crawl(query string, detailCount int, cfg Config, deadline time.Time) (Crawl
 }
 
 // FetchPage 读取单个指定页面并提取正文（供「读取指定链接」入口使用）。
-func FetchPage(target string, budgetSeconds int, cfg Config, deadline time.Time) (PageCapture, error) {
+// textMaxRunes 是动态规划出的单页正文配额（直接覆盖整页可处理范围）。
+func FetchPage(target string, budgetSeconds int, cfg Config, textMaxRunes int, deadline time.Time) (PageCapture, error) {
+	if textMaxRunes <= 0 {
+		return PageCapture{}, fmt.Errorf("页面正文提取配额无效: %d", textMaxRunes)
+	}
 	sess, err := browser.OpenWebViewSession("", "网页搜索:指定页面", 1280, 860)
 	if err != nil {
 		return PageCapture{}, fmt.Errorf("打开浏览器会话失败: %w", err)
@@ -89,7 +102,7 @@ func FetchPage(target string, budgetSeconds int, cfg Config, deadline time.Time)
 	if time.Now().After(deadline) {
 		return PageCapture{}, fmt.Errorf("页面读取超时（%d 秒）", budgetSeconds)
 	}
-	walk := walkPage(sess, cfg.PerPageChars(1), cfg, deadline, nil)
+	walk := walkPage(sess, textMaxRunes, cfg, deadline, nil)
 	if strings.TrimSpace(walk.Text) == "" {
 		return PageCapture{}, fmt.Errorf("页面未提取到有效正文")
 	}

@@ -16,7 +16,6 @@ func LoadConfig() Config {
 		MaxRunSeconds:  config.WebSearchMaxRunSeconds,
 		CacheEnabled:   config.WebSearchCacheEnabled,
 		CacheTTLDays:   config.WebSearchCacheTTLDays,
-		TextTotalChars: config.WebSearchTextTotalChars,
 		ScrollSettleMS: config.WebSearchScrollSettleMS,
 		ScrollMaxSteps: config.WebSearchScrollMaxSteps,
 	}
@@ -26,13 +25,6 @@ func LoadConfig() Config {
 	}
 	if cfg.MaxPages < 1 {
 		cfg.MaxPages = 1
-	}
-	// 全部页面正文的总提取硬上限：过小会丢信息，过大超出搜索模型长文承受范围
-	if cfg.TextTotalChars < 6000 {
-		cfg.TextTotalChars = 6000
-	}
-	if cfg.TextTotalChars > 48000 {
-		cfg.TextTotalChars = 48000
 	}
 	// 滚动节奏与步数的上下界：等待过短会漏掉懒加载内容，步数过多会拖长单页耗时
 	if cfg.ScrollSettleMS < 100 {
