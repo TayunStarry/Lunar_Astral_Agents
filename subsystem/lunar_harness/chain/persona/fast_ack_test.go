@@ -52,7 +52,7 @@ func TestFastAckBookCoversBothPersonas(t *testing.T) {
 	}
 	wantTools := []string{
 		Dialogue.ToolPaint, Dialogue.ToolSing, Dialogue.ToolScreenshot,
-		Dialogue.ToolWeb, Dialogue.ToolQQSend,
+		Dialogue.ToolWeb, Dialogue.ToolWatch, Dialogue.ToolQQSend,
 		Crystal.ToolFileEdit, Crystal.ToolStory, Crystal.ToolDesktop, Crystal.ToolUseTheProgram,
 	}
 	for _, name := range wantTools {

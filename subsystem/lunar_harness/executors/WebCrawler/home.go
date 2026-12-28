@@ -19,6 +19,8 @@ const (
 	// homeWindowWidth / homeWindowHeight 首页窗口初始尺寸
 	homeWindowWidth  = 1280
 	homeWindowHeight = 860
+	// searchHomeURL 首页窗口新建时的默认检索首页（与首选搜索引擎一致）
+	searchHomeURL = "https://cn.bing.com/"
 )
 
 // homeWindow 常驻的检索首页窗口句柄
@@ -48,4 +50,19 @@ func (h *homeWindow) acquire() (*browser.WebViewSession, error) {
 	}
 	h.sess = sess
 	return sess, nil
+}
+
+// OpenHomeWindow 打开（或复用）月华的浏览器首页窗口，供主控端快捷按钮调用。
+// 窗口尚未打开时新建并加载默认检索首页；窗口已存活时保留当前页面，避免打断正在进行的检索。
+func OpenHomeWindow() error {
+	sess, err := searchHome.acquire()
+	if err != nil {
+		return err
+	}
+	if st, snapErr := sess.Snapshot(); snapErr == nil {
+		if st.URL == "" || st.URL == "about:blank" {
+			return sess.Navigate(searchHomeURL)
+		}
+	}
+	return nil
 }

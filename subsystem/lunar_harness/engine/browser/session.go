@@ -54,7 +54,75 @@ var (
 	sessionRegistryMu  sync.Mutex
 	sessionRegistry    = map[string]*WebViewSession{}
 	sessionRegistryNew string // 最近创建的会话 ID（网络搜索代理默认复用）
+	// sessionIDSeq 会话 ID 原子序列：并发打开多个窗口时保证进程内严格唯一。
+	sessionIDSeq atomic.Uint64
+	// webViewCreateSem 串行化原生 webview 的「创建 → 初始化 → Bind」阶段。
+	// webview_go/WebView2 在多个线程同时 webview_create/webview_bind 时会在共享窗口类
+	// 与 WebView2 环境初始化上竞争，表现为进程 0xc0000005 崩溃或全部创建超时；
+	// 窗口进入消息循环后彼此独立，可并行加载和滚动抓取，因此只锁创建阶段。
+	webViewCreateSem = make(chan struct{}, 1)
 )
+
+// errWebViewSessionAbandoned 创建方已超时放弃，排队中的 goroutine 不再真正创建窗口。
+var errWebViewSessionAbandoned = errors.New("webview 会话已放弃")
+
+// nextSessionID 生成进程内唯一的会话 ID。
+// 旧实现用 time.Now().UnixNano()%1_000_000，Windows 时钟粒度下并发创建会撞号，
+// 导致注册表按 ID 索引时后创建的会话覆盖先创建的会话。
+func nextSessionID() string {
+	return fmt.Sprintf("wv-%d", sessionIDSeq.Add(1))
+}
+
+// createNativeWebView 串行创建并初始化原生 webview 实例。
+// webview_go 的 Windows 后端在并发执行 webview_create / webview_bind 时会竞争共享的
+// Win32 窗口类与 WebView2 环境初始化，导致 0xc0000005 崩溃或全部创建超时；
+// 这里用容量 1 的信号量严格串行「创建 → 设置窗口 → Bind → 首次导航」，
+// 返回后窗口立即进入独立消息循环，后续加载、滚动抓取与关闭仍可并行。
+func createNativeWebView(s *WebViewSession, url, title string, width, height int) (webview.WebView, error) {
+	webViewCreateSem <- struct{}{}
+	defer func() { <-webViewCreateSem }()
+
+	if s.abandoned.Load() {
+		return nil, errWebViewSessionAbandoned
+	}
+
+	// 搜索会话窗口固定不开放开发者工具，避免与调试用的主前端窗口混淆
+	w := webview.New(false)
+	if w == nil {
+		logger.SubError("browser", "OpenWebViewSession", "创建 webview 失败")
+		return nil, errors.New("创建 webview 失败")
+	}
+	w.SetTitle(title)
+	w.SetSize(width, height, webview.HintNone)
+	// 会话窗口（网络搜索、B 站等）统一使用内嵌默认图标
+	applyDefaultWindowIcon(w)
+
+	// 结果回传绑定：Eval 注入的脚本通过 __lunarReport 把结果送回 Go（UI 线程回调，只做非阻塞投递）
+	if err := w.Bind("__lunarReport", func(args ...any) any {
+		if len(args) > 0 {
+			if str, ok := args[0].(string); ok {
+				s.resultMu.Lock()
+				ch := s.resultCh
+				s.resultMu.Unlock()
+				if ch != nil {
+					select {
+					case ch <- str:
+					default:
+					}
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		w.Destroy()
+		return nil, fmt.Errorf("绑定结果回调失败: %w", err)
+	}
+
+	if url != "" {
+		w.Navigate(url)
+	}
+	return w, nil
+}
 
 // PageState 页面就绪状态快照
 type PageState struct {
@@ -77,7 +145,7 @@ func OpenWebViewSession(url string, title string, width int, height int) (*WebVi
 	}
 
 	s := &WebViewSession{
-		ID:       fmt.Sprintf("wv-%d", time.Now().UnixNano()%1_000_000),
+		ID:       nextSessionID(),
 		Title:    title,
 		resultCh: make(chan string, 1),
 		closedCh: make(chan struct{}),
@@ -88,40 +156,14 @@ func OpenWebViewSession(url string, title string, width int, height int) (*WebVi
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
-		// 搜索会话窗口固定不开放开发者工具，避免与调试用的主前端窗口混淆
-		w := webview.New(false)
-		if w == nil {
-			logger.SubError("browser", "OpenWebViewSession", "创建 webview 失败")
-			created <- errors.New("创建 webview 失败")
+		w, err := createNativeWebView(s, url, title, width, height)
+		if err != nil {
+			if !errors.Is(err, errWebViewSessionAbandoned) {
+				created <- err
+			}
 			return
 		}
 		s.wv = w
-		w.SetTitle(title)
-		w.SetSize(width, height, webview.HintNone)
-		// 会话窗口（网络搜索、B 站等）统一使用内嵌默认图标
-		applyDefaultWindowIcon(w)
-
-		// 结果回传绑定：Eval 注入的脚本通过 __lunarReport 把结果送回 Go（UI 线程回调，只做非阻塞投递）
-		_ = w.Bind("__lunarReport", func(args ...any) any {
-			if len(args) > 0 {
-				if str, ok := args[0].(string); ok {
-					s.resultMu.Lock()
-					ch := s.resultCh
-					s.resultMu.Unlock()
-					if ch != nil {
-						select {
-						case ch <- str:
-						default:
-						}
-					}
-				}
-			}
-			return nil
-		})
-
-		if url != "" {
-			w.Navigate(url)
-		}
 		s.aliveFlag.Store(1)
 		created <- nil
 		// 创建方已超时放弃：进入事件循环后自动关闭，避免留下无主窗口

@@ -30,8 +30,14 @@ function setupSettingsPanel() {
     });
 }
 
-// ---------- 左侧导航：唤起后端桌面窗口（记忆库 / 数据库 / 琉璃应用） ----------
-const SURFACE_LABELS = { memory: '记忆库', database: '数据库', crystal: '琉璃应用' };
+// ---------- 左侧导航：唤起后端桌面窗口（记忆库 / 数据库 / 琉璃应用 / 月华的浏览器 / 哔哩哔哩） ----------
+const SURFACE_LABELS = {
+    memory: '记忆库',
+    database: '数据库',
+    crystal: '琉璃应用',
+    browser: '月华的浏览器',
+    bilibili: '哔哩哔哩首页'
+};
 
 async function openSurfaceWindow(surface) {
     const label = SURFACE_LABELS[surface] || surface;

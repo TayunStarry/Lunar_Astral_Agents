@@ -80,6 +80,26 @@ func (s *Session) EnsureOpen() error {
 	return nil
 }
 
+// OpenHome 打开哔哩哔哩首页窗口，供主控端快捷按钮调用。
+// 窗口未打开时新建并加载首页；已存活时直接导航回首页（不等待整页就绪，避免阻塞按钮请求）。
+func (s *Session) OpenHome() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.aliveLocked() {
+		sess, err := browser.OpenWebViewSession(biliHome, sessionWindowTitle, sessionWindowWidth, sessionWindowHeight)
+		if err != nil {
+			return fmt.Errorf("打开 B 站页面失败: %w", err)
+		}
+		s.sess = sess
+		logger.Info(sessionModule, "B 站页面已常驻打开")
+		return nil
+	}
+	if err := s.sess.Navigate(biliHome); err != nil {
+		return fmt.Errorf("跳转 B 站首页失败: %w", err)
+	}
+	return nil
+}
+
 // Alive 报告会话是否存活。
 func (s *Session) Alive() bool {
 	s.mu.Lock()
