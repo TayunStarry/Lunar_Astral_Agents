@@ -2,11 +2,15 @@ package dbadmin
 
 // variable.go 独立数据库管理模块的常量。
 
-import "time"
+import (
+	"time"
+
+	"LunarSubsystem/LunarHarness/engine/database"
+)
 
 const (
 	// DatabaseDirName 数据库目录名（相对 LocalDir）
-	DatabaseDirName = "database"
+	DatabaseDirName = database.RootDirName
 	// Module 日志模块名
 	Module = "数据库"
 	// defaultPageSize 行数据默认每页条数

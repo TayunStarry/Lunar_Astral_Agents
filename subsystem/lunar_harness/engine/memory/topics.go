@@ -5,18 +5,18 @@ package memory
 // 每累计满 TopicWindowSize 条带向量的记录，取最近一个窗口求归一化质心；
 // 与已有话题质心的余弦相似度达到 TopicMatchThreshold 时按样本数加权合并，
 // 否则新建话题。话题关键词取自窗口正文的高频词，不依赖模型反向解码向量。
-// 状态保存在记忆库根目录 memory_topics.json（小型元数据），随记录写入自动更新。
+// 状态保存在 database/json/memory_topics.json（小型元数据），随记录写入自动更新。
 
 import (
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
 
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/vecmath"
 )
@@ -90,7 +90,7 @@ func (d *Store) GetTopicProfile(partition string) (*PartitionTopics, bool) {
 func (d *Store) loadTopicsLocked() {
 	model := currentEmbeddingModel()
 	d.topics = newTopicState(model)
-	path := filepath.Join(d.baseDir, topicsFileName)
+	path := database.PathFor(d.localDir, topicsFileName)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return
@@ -119,7 +119,7 @@ func (d *Store) saveTopicsLocked() error {
 	if d.topics == nil {
 		return nil
 	}
-	return writeJSONFile(filepath.Join(d.baseDir, topicsFileName), d.topics)
+	return writeJSONFile(database.PathFor(d.localDir, topicsFileName), d.topics)
 }
 
 // refreshTopicsLocked 在分区记录变化后检查是否跨过窗口阈值。

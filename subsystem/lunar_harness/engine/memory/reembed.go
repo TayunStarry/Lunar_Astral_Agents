@@ -7,12 +7,10 @@ package memory
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
@@ -132,7 +130,7 @@ func (d *Store) rebuildTopicsAfterReembed() error {
 // 全部成功才写标记；失败时保留旧标记，下次启动继续重试。
 func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, error) {
 	model := currentEmbeddingModel()
-	marker, marked := readEmbeddingMarker(d.baseDir)
+	marker, marked := readEmbeddingMarker(d.localDir)
 	if !marked || marker.Model != model {
 		report, err := d.rebuildEmbeddings(ctx, false, false)
 		if err != nil {
@@ -141,7 +139,7 @@ func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, 
 		if report.Failed > 0 {
 			return report, true, fmt.Errorf("%d 条记录向量重建失败", report.Failed)
 		}
-		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+		if err := writeEmbeddingMarker(d.localDir, embeddingMarker{
 			Model:        model,
 			ImageVersion: imageEmbeddingVersion,
 			UpdatedAt:    nowUnix(),
@@ -163,7 +161,7 @@ func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, 
 		if imageReport.Failed > 0 {
 			return report, true, fmt.Errorf("%d 条图片记录向量重建失败", imageReport.Failed)
 		}
-		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+		if err := writeEmbeddingMarker(d.localDir, embeddingMarker{
 			Model:        model,
 			ImageVersion: imageEmbeddingVersion,
 			UpdatedAt:    nowUnix(),
@@ -182,7 +180,7 @@ func (d *Store) EnsureEmbeddingFresh(ctx context.Context) (RebuildReport, bool, 
 		if repairReport.Failed > 0 {
 			return report, true, fmt.Errorf("%d 条记录向量补全失败", repairReport.Failed)
 		}
-		if err := writeEmbeddingMarker(d.baseDir, embeddingMarker{
+		if err := writeEmbeddingMarker(d.localDir, embeddingMarker{
 			Model:        model,
 			ImageVersion: imageEmbeddingVersion,
 			UpdatedAt:    nowUnix(),
@@ -218,28 +216,18 @@ func (d *Store) hasMissingEmbeddings() bool {
 }
 
 // readEmbeddingMarker 读取向量重建标记；不存在或损坏时返回 false。
-func readEmbeddingMarker(baseDir string) (embeddingMarker, bool) {
+func readEmbeddingMarker(localDir string) (embeddingMarker, bool) {
 	var marker embeddingMarker
-	if err := readJSONFile(filepath.Join(baseDir, embeddingMarkerFile), &marker); err != nil {
+	if err := readJSONFile(database.PathFor(localDir, embeddingMarkerFile), &marker); err != nil {
 		return embeddingMarker{}, false
 	}
 	return marker, true
 }
 
 // writeEmbeddingMarker 原子写入向量重建标记。
-func writeEmbeddingMarker(baseDir string, marker embeddingMarker) error {
-	raw, err := json.MarshalIndent(marker, "", "  ")
-	if err != nil {
-		return fmt.Errorf("序列化向量重建标记失败: %w", err)
-	}
-	path := filepath.Join(baseDir, embeddingMarkerFile)
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0644); err != nil {
+func writeEmbeddingMarker(localDir string, marker embeddingMarker) error {
+	if err := writeJSONFile(database.PathFor(localDir, embeddingMarkerFile), marker); err != nil {
 		return fmt.Errorf("写入向量重建标记失败: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("替换向量重建标记失败: %w", err)
 	}
 	return nil
 }

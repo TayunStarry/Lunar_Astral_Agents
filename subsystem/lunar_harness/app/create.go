@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 	"time"
 
@@ -15,9 +16,10 @@ import (
 	"LunarSubsystem/LunarHarness/agents/file/FileSupport"
 	"LunarSubsystem/LunarHarness/chain/persona"
 	"LunarSubsystem/LunarHarness/clients"
-	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/bilibili"
+	"LunarSubsystem/LunarHarness/engine/browser"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/debugsnap"
 	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/devmode"
@@ -52,8 +54,17 @@ func Assemble() {
 	// ==== 首次启动：模型目录缺失时补齐骨架 ====
 	// 必须在统一引擎装配之前完成目录创建；只建目录，不再拉起下载页。
 	ensureModelsSkeleton()
+	// ==== 数据库目录统一迁移：必须在读取任何 database 文件之前 ====
+	// 除 kv/ 外，全部文件按后缀归入 bin / db / json / txt 目录；旧记忆库升级标记
+	// 一并移除。迁移失败时保留旧文件并告警，不阻断启动。
+	if report, err := database.Migrate(config.LocalDir); err != nil {
+		logger.Warn("LunarHarness", "数据库目录迁移失败（旧文件保持原样）: %v", err)
+	} else if len(report.Moved) > 0 || len(report.Removed) > 0 {
+		logger.Info("LunarHarness", "数据库目录规范化完成：迁移 %d 个文件，移除 %d 个旧标记",
+			len(report.Moved), len(report.Removed))
+	}
 	// ==== 模型调用计量：读回上次累计值 ====
-	// 调用次数、上下文总量、缓存命中、峰值与平均输出保存在 local_data/database，
+	// 调用次数、上下文总量、缓存命中、峰值与平均输出保存在 local_data/database/json，
 	// 重启后接着累加，而不是从零开始。
 	if err := logbuf.LoadModelStats(); err != nil {
 		logger.Warn("LunarHarness", "读取模型调用计量失败，本次从零累计: %v", err)
@@ -243,7 +254,7 @@ func paintMVShot(ctx context.Context, req Musician.ShotImageRequest) (Musician.S
 	}
 	options := Painter.Options{
 		Silent:       true,
-		OutputFolder: req.Folder,
+		OutputFolder: path.Join("mv", req.Folder),
 		Direct:       direct,
 	}
 	result, err := Painter.Render(ctx, *direct, silentPainterHost{}, options)

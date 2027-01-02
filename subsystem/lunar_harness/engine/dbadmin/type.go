@@ -9,7 +9,7 @@ package dbadmin
 type DatabaseFile struct {
 	// Name 文件名
 	Name string `json:"name"`
-	// Path 相对 LocalDir 的路径（database/xxx.db）
+	// Path 相对 LocalDir 的路径（database/db/xxx.db）
 	Path string `json:"path"`
 	// Size 文件字节数
 	Size int64 `json:"size"`

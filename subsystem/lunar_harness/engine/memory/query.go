@@ -44,8 +44,10 @@ func (d *Store) SpeakerMemoryStat(speaker string) (SpeakerMemory, bool) {
 
 // QueryAssociativeMemory 联想记忆查询。
 //
-// 向量相似度与关键词命中同时参与排序（向量为主、关键词加权）；
-// 嵌入不可用时退化为纯关键词匹配。总额度均分到各条关键词，结果按记录 ID 去重。
+// 单关键词保持「向量 0.75 + 关键词命中 0.25」的混合排序；
+// 多关键词视为同一条检索意图：拼成一句做联合向量检索，再按命中关键词覆盖率给小权重加分，
+// 避免逐关键词各自截断导致相关记录（只在某一个关键词下排第 5）被挤出结果。
+// 嵌入不可用时退化为关键词匹配。
 func (d *Store) QueryAssociativeMemory(ctx context.Context, keywords []string, topK int) ([]Entry, error) {
 	if topK <= 0 {
 		topK = TopKDefault
@@ -63,28 +65,87 @@ func (d *Store) QueryAssociativeMemory(ctx context.Context, keywords []string, t
 		return nil, nil
 	}
 	all := d.allCandidates()
-	quota := topK / len(filtered)
-	if quota <= 0 {
-		quota = 1
+	if len(filtered) == 1 {
+		return d.rank(ctx, all, filtered[0], topK), nil
 	}
-	used := make(map[string]bool)
-	out := make([]Entry, 0, topK)
-	for index, keyword := range filtered {
-		limit := quota
-		if index == 0 {
-			// 余数给第一条，避免总额度被整除丢弃。
-			limit += topK - quota*len(filtered)
+	joined := strings.Join(filtered, " ")
+	if vector, err := d.embedQuery(ctx, joined); err == nil && len(vector) > 0 {
+		return rankMultiKeywordHybrid(all, vector, filtered, topK), nil
+	}
+	return rankMultiKeywordCoverage(all, filtered, topK), nil
+}
+
+// keywordCoverage 返回记录正文命中的不同关键词占比（0~1）。
+func keywordCoverage(content string, needles []string) float32 {
+	if len(needles) == 0 {
+		return 0
+	}
+	text := strings.ToLower(content)
+	hit := 0
+	for _, needle := range needles {
+		if needle != "" && strings.Contains(text, needle) {
+			hit++
 		}
-		entries := d.rank(ctx, all, keyword, limit)
-		for _, entry := range entries {
-			if used[entry.ID] {
-				continue
+	}
+	return float32(hit) / float32(len(needles))
+}
+
+// rankMultiKeywordHybrid 多关键词联合排序：联合查询向量 0.85 + 关键词覆盖率 0.15。
+func rankMultiKeywordHybrid(candidates []partitionedRecord, vector []float32, keywords []string, limit int) []Entry {
+	needles := make([]string, len(keywords))
+	for i, keyword := range keywords {
+		needles[i] = strings.ToLower(keyword)
+	}
+	entries := make([]Entry, 0, len(candidates))
+	for _, item := range candidates {
+		vecScore := float32(0)
+		if len(item.Record.Embedding) == len(vector) && len(vector) > 0 {
+			if sim := float32(vecmath.Cosine(vector, item.Record.Embedding)); sim >= MinSimilarity {
+				vecScore = sim
 			}
-			used[entry.ID] = true
-			out = append(out, entry)
 		}
+		coverage := keywordCoverage(item.Record.Content, needles)
+		if vecScore == 0 && coverage == 0 {
+			continue
+		}
+		entries = append(entries, toEntry(item, 0.85*vecScore+0.15*coverage))
 	}
-	return out, nil
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Similarity != entries[j].Similarity {
+			return entries[i].Similarity > entries[j].Similarity
+		}
+		return entries[i].ID < entries[j].ID
+	})
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	return entries
+}
+
+// rankMultiKeywordCoverage 嵌入不可用时的多关键词退化排序：按命中关键词覆盖率排序。
+func rankMultiKeywordCoverage(candidates []partitionedRecord, keywords []string, limit int) []Entry {
+	needles := make([]string, len(keywords))
+	for i, keyword := range keywords {
+		needles[i] = strings.ToLower(keyword)
+	}
+	entries := make([]Entry, 0, len(candidates))
+	for _, item := range candidates {
+		coverage := keywordCoverage(item.Record.Content, needles)
+		if coverage == 0 {
+			continue
+		}
+		entries = append(entries, toEntry(item, coverage))
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		if entries[i].Similarity != entries[j].Similarity {
+			return entries[i].Similarity > entries[j].Similarity
+		}
+		return entries[i].ID < entries[j].ID
+	})
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	return entries
 }
 
 // MatchEmotionToEmoji 用月华回复原文匹配表情包：取语义最相关前 5 张后随机返回 1 张。

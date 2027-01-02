@@ -18,7 +18,7 @@ func TestPageCacheUsesURLMaster(t *testing.T) {
 	origLocal := config.LocalDir
 	origArchive := config.ArchiveDBPath
 	config.LocalDir = tmp
-	config.ArchiveDBPath = filepath.Join(tmp, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(tmp, "database", "db", "handles.db")
 	t.Cleanup(func() {
 		_ = resource.Close()
 		config.LocalDir = origLocal

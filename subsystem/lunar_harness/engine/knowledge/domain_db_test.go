@@ -26,10 +26,10 @@ func setupKnowledgeTest(t *testing.T) string {
 	origCharacter := config.CharacterDBPath
 
 	config.LocalDir = tmp
-	config.ArchiveDBPath = filepath.Join(tmp, "database", "handles.db")
-	config.KnowledgeDBPath = filepath.Join(tmp, "database", "knowledge.db")
-	config.TextDBPath = filepath.Join(tmp, "database", "text.db")
-	config.CharacterDBPath = filepath.Join(tmp, "database", "character.db")
+	config.ArchiveDBPath = filepath.Join(tmp, "database", "db", "handles.db")
+	config.KnowledgeDBPath = filepath.Join(tmp, "database", "db", "knowledge.db")
+	config.TextDBPath = filepath.Join(tmp, "database", "db", "text.db")
+	config.CharacterDBPath = filepath.Join(tmp, "database", "db", "character.db")
 
 	_ = Close()
 

@@ -54,7 +54,7 @@ func (d *Store) collectionCreatedAt(name string, records []Record) int64 {
 // CreateCollection 新建一个空集合。
 func (d *Store) CreateCollection(name string) error {
 	name = strings.TrimSpace(name)
-	if !validPartitionName(name) || name == migrationBackupDir {
+	if !validPartitionName(name) {
 		return fmt.Errorf("集合名称不合法，不能包含 \\ / : * ? \" < > | 等字符")
 	}
 	d.mu.Lock()
@@ -65,7 +65,7 @@ func (d *Store) CreateCollection(name string) error {
 	if _, exists := d.records[name]; exists {
 		return fmt.Errorf("集合已存在: %s", name)
 	}
-	if hasPartitionFile(d.baseDir, name) {
+	if hasPartitionFile(d.localDir, name) {
 		return fmt.Errorf("集合已存在: %s", name)
 	}
 	d.createdAt[name] = nowUnix()
@@ -73,7 +73,7 @@ func (d *Store) CreateCollection(name string) error {
 	if err := d.savePartitionLocked(name); err != nil {
 		delete(d.records, name)
 		delete(d.createdAt, name)
-		_ = os.Remove(partitionFilePath(d.baseDir, name))
+		_ = os.Remove(partitionFilePath(d.localDir, name))
 		return err
 	}
 	return nil
@@ -93,11 +93,12 @@ func (d *Store) DeleteCollection(name string) error {
 	if _, exists := d.records[name]; !exists {
 		return fmt.Errorf("集合不存在: %s", name)
 	}
-	if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(partitionFilePath(d.localDir, name)); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("删除集合失败: %w", err)
 	}
 	delete(d.records, name)
 	delete(d.createdAt, name)
+	d.invalidateImpressionLocked(name)
 	return nil
 }
 
@@ -168,6 +169,7 @@ func (d *Store) AddManagedRecord(ctx context.Context, collection, content, image
 		return "", err
 	}
 	d.refreshTopicsLocked(collection)
+	d.invalidateImpressionLocked(collection)
 	return rec.ID, nil
 }
 
@@ -215,6 +217,7 @@ func (d *Store) UpdateManagedRecord(ctx context.Context, collection, id, content
 		return err
 	}
 	d.resetAndRefreshTopicsLocked(collection)
+	d.invalidateImpressionLocked(collection)
 	return nil
 }
 
@@ -249,6 +252,7 @@ func (d *Store) DeleteManagedRecord(collection, id string) error {
 		return err
 	}
 	d.resetAndRefreshTopicsLocked(collection)
+	d.invalidateImpressionLocked(collection)
 	return nil
 }
 
@@ -280,6 +284,15 @@ func validateManagedRecord(content, imageURL string) (string, string, error) {
 		}
 	}
 	return text, url, nil
+}
+
+// readJSONFile 读取 JSON 文件到目标结构。
+func readJSONFile(path string, target any) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, target)
 }
 
 // writeJSONFile 原子写入 JSON 文件（与分区落盘同一套 tmp + rename 语义）。

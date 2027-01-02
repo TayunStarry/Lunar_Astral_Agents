@@ -3,7 +3,7 @@ package FileSupport
 // versions.go 文件内容版本：每次写操作前保存一份原文件内容，
 // 供 contentRollback 列出与回滚。
 //
-// 存储已改为 SQLite（local_data/database/versions.db）：版本元数据与内容同表，
+// 存储已改为 SQLite（local_data/database/db/versions.db）：版本元数据与内容同表，
 // 单条 INSERT 即原子，不再依赖「.json + .bak」两个文件的先后写入。
 
 import (

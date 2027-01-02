@@ -61,14 +61,6 @@ type EmojiMatch struct {
 	Similarity float32
 }
 
-// MigrateReport 启动迁移报告。
-type MigrateReport struct {
-	AlreadyDone bool     `json:"already_done"`
-	Partitions  []string `json:"partitions"`
-	RecordCount int      `json:"record_count"`
-	Version     int      `json:"version"`
-}
-
 // RebuildReport 全量向量重建报告。
 type RebuildReport struct {
 	Model   string `json:"model"`
@@ -102,28 +94,34 @@ type ManagedRecord struct {
 	Timestamp int64  `json:"timestamp"`
 }
 
-// collectionMeta 集合元数据（每个分区目录内的 collection.json）。
-// 只记录创建时间；集合归属仍由目录名决定，不在这里重复保存名称。
-type collectionMeta struct {
-	CreatedAt int64 `json:"created_at"`
+// UserImpression 某个用户分区的“之前聊过啥”的粗略印象。
+//
+// 它是从该用户记忆向量反向理解后聚合出的派生缓存，不是第二套跨轮语义记忆；
+// 详情仍由记忆库检索，印象仅用于人格运行时消息提供大致上下文。
+type UserImpression struct {
+	Impression    string `json:"impression"`
+	GeneratedAt   int64  `json:"generated_at"`
+	MemoryCount   int    `json:"memory_count"`
+	LastTimestamp int64  `json:"last_timestamp,omitempty"`
+	SampleCount   int    `json:"sample_count,omitempty"`
 }
 
 // Store 记忆库实例。
 type Store struct {
-	baseDir     string
+	// localDir 数据根目录（LocalDir）；分区二进制在 database/bin，
+	// 元数据 JSON 在 database/json，统一由 engine/database 解析路径。
+	localDir    string
 	mu          sync.RWMutex
 	records     map[string][]Record
 	createdAt   map[string]int64
 	topics      *topicState
+	impressions map[string]UserImpression
 	initialized bool
-}
 
-// layoutMarker 启动迁移标记文件内容。
-type layoutMarker struct {
-	Version     int      `json:"version"`
-	MigratedAt  int64    `json:"migrated_at"`
-	Partitions  []string `json:"partitions"`
-	RecordCount int      `json:"record_count"`
+	// 用户印象刷新串行化与异步去重（避免对话每轮重复触发同一用户的刷新）。
+	impressionMu       sync.Mutex
+	impressionInflight map[string]bool
+	impressionLastTry  map[string]int64
 }
 
 // embeddingMarker 向量重建完成标记：模型名或图片向量化版本变化时重新触发。
@@ -132,20 +130,4 @@ type embeddingMarker struct {
 	ImageVersion int    `json:"image_version,omitempty"`
 	UpdatedAt    int64  `json:"updated_at"`
 	RecordCount  int    `json:"record_count"`
-}
-
-// legacyDocument 旧版分片里的文档结构（只保留迁移需要的字段）。
-type legacyDocument struct {
-	ID           string `json:"id"`
-	Type         string `json:"type,omitempty"`
-	Content      string `json:"content,omitempty"`
-	URL          string `json:"url,omitempty"`
-	Timestamp    int64  `json:"timestamp,omitempty"`
-	LegacyPrefix string `json:"legacy_prefix,omitempty"`
-}
-
-// legacyEmbedding 旧版向量分片条目。
-type legacyEmbedding struct {
-	ID        string    `json:"id"`
-	Embedding []float32 `json:"embedding"`
 }

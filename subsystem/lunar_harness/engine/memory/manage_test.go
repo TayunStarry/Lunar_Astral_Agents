@@ -92,7 +92,7 @@ func TestCreateAndDeleteCollection(t *testing.T) {
 	}
 
 	// 重新载入后空集合同样必须存在（依赖二进制分区文件头与 createdAt）。
-	reloaded := newStore(store.baseDir)
+	reloaded := newStore(store.localDir)
 	if err := reloaded.EnsureReady(); err != nil {
 		t.Fatalf("重新载入失败: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestUpdateManagedRecordReembeds(t *testing.T) {
 		t.Fatalf("改写后向量必须按新正文重算，实际 %+v", updated.Embedding)
 	}
 
-	reloaded := newStore(store.baseDir)
+	reloaded := newStore(store.localDir)
 	if err := reloaded.EnsureReady(); err != nil {
 		t.Fatalf("重新载入失败: %v", err)
 	}

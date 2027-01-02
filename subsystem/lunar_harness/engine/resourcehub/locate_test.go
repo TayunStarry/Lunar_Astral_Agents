@@ -100,7 +100,7 @@ func TestResolveAmbiguous(t *testing.T) {
 func TestResolveHandle(t *testing.T) {
 	setupLocal(t)
 	origArchive := config.ArchiveDBPath
-	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "db", "handles.db")
 	_ = resource.Close()
 	t.Cleanup(func() {
 		_ = resource.Close()

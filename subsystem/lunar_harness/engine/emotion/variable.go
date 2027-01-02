@@ -5,15 +5,17 @@ package emotion
 import (
 	"sync"
 
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
+// stateFile 情绪系统统一持久化文件（相对 LocalDir）。
+var stateFile = database.RelFor("emotion_state.json")
+
 const (
 	// Module 日志模块名
 	Module = "Emotion"
-	// stateFile 情绪系统统一持久化文件（相对 LocalDir）
-	stateFile = "database/life/emotion_state.json"
 	// stateVersion 状态文件版本
 	stateVersion = 1
 	// initTimeoutSeconds 初始化嵌入的总超时

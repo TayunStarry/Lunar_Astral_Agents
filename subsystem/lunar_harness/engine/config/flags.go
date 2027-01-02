@@ -24,7 +24,6 @@ func RegisterFlags() {
 	flag.IntVar(&ArchiveQuotaMB, "archive-quota-mb", ArchiveQuotaMB, "统一资源内容仓库容量上限(MB)")
 	flag.IntVar(&ArchiveMaxBlobMB, "archive-max-blob-mb", ArchiveMaxBlobMB, "单个资源入仓体积上限(MB)")
 	flag.IntVar(&ArchiveGCIntervalMin, "archive-gc-interval-min", ArchiveGCIntervalMin, "资源仓库回收周期(分钟)")
-	flag.StringVar(&MemoryDBDir, "memory-db", MemoryDBDir, "记忆库文件夹路径")
 
 	// ==== 端口 ====
 	flag.IntVar(&BasicPort, "basic-port", BasicPort, "系统Web服务的监听端口, 用户可通过此端口访问客户端界面")

@@ -38,10 +38,8 @@ const (
 	maxArchiveEntries = 50000
 )
 
-// 资源库变更库的文件位置（相对 LocalDir）。
+// 资源库变更库文件名（目录由 engine/database 按 .db 归档）。
 const (
-	// dbDirRel 数据库子目录
-	dbDirRel = "database"
 	// dbFileName 资源库变更库文件名
 	dbFileName = "library.db"
 )

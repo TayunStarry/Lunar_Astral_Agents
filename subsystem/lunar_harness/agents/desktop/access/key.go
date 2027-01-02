@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
@@ -90,7 +91,7 @@ func ensureKeyLocked() string {
 
 // keyPath 密钥文件路径：跟随 config.LocalDir，便于测试指向临时目录。
 func keyPath() string {
-	return filepath.Join(config.LocalDir, keyDirName, keyFileName)
+	return database.PathFor(config.LocalDir, keyFileName)
 }
 
 // generateKey 生成随机十六进制密钥。

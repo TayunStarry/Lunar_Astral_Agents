@@ -92,7 +92,7 @@ export class DatabasesView {
         if (total === 0) {
             this.list.classList.add('hidden');
             this.pager.classList.add('hidden');
-            this.renderEmpty('fa-database', '还没有数据库文件', '把 .db / .sqlite / .sqlite3 文件放进 local_data/database 后点击刷新。');
+            this.renderEmpty('fa-database', '还没有数据库文件', '把 .db / .sqlite / .sqlite3 文件放进 local_data/database/db 后点击刷新。');
             return;
         }
         this.empty.classList.add('hidden');

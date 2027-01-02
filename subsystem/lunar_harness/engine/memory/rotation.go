@@ -133,6 +133,7 @@ func (d *Store) AppendRotationRecords(ctx context.Context, inputs []RotationReco
 	}
 	for name := range changed {
 		d.refreshTopicsLocked(name)
+		d.invalidateImpressionLocked(name)
 	}
 	return report, nil
 }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
 // TestChatHistoryHandler 校验 since 过滤、before 向上翻页、limit 截取与 latest 返回值。
@@ -17,7 +18,7 @@ func TestChatHistoryHandler(t *testing.T) {
 	config.LocalDir = root
 	t.Cleanup(func() { config.LocalDir = oldDir })
 
-	dbDir := filepath.Join(root, "database")
+	dbDir := filepath.Dir(database.PathFor(root, "messages.json"))
 	if err := os.MkdirAll(dbDir, 0o755); err != nil {
 		t.Fatalf("创建 database 目录失败: %v", err)
 	}

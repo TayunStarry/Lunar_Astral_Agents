@@ -54,45 +54,16 @@ const (
 )
 
 const (
-	// recordsFileName 旧版分区 JSON 文件名（仅一次性布局迁移读取）。
-	recordsFileName = "records.json"
-	// collectionMetaFile 旧版集合元数据文件名（仅一次性布局迁移读取）。
-	collectionMetaFile = "collection.json"
-	// layoutMarkerFile 启动迁移完成标记（相对记忆库根目录）。
-	layoutMarkerFile = "memory_layout.json"
-	// embeddingMarkerFile 向量重建完成标记（相对记忆库根目录）。
+	// embeddingMarkerFile 向量重建完成标记（由 engine/database 归入 database/json）。
 	embeddingMarkerFile = "memory_embedding.json"
 	// embeddingBatchSize 向量重建时单次请求的文本条数。
 	embeddingBatchSize = 32
 	// imageEmbeddingVersion 图片记忆向量化版本。
 	// 版本变化时只重算图片条目向量，不重算文本分区。
 	imageEmbeddingVersion = 2
-	// layoutVersion 当前磁盘布局版本（5：扁平二进制分区）。
-	layoutVersion = 5
-	// legacyStoreDir 旧版总库目录名。
-	legacyStoreDir = "store-all"
-	// legacyClusterPrefix 旧版正式簇目录前缀。
-	legacyClusterPrefix = "c-"
-	// migrationBackupDir 旧迁移备份目录，扫描分区时必须跳过。
-	migrationBackupDir = "migration_backup"
-	// legacyDocumentsPattern 旧版文档分片文件名模式。
-	legacyDocumentsPattern = "documents_*.json"
-	// legacyEmbeddingsPattern 旧版向量分片文件名模式。
-	legacyEmbeddingsPattern = "embeddings_*.json"
-	// legacyClustersFile 旧版聚类元数据文件名。
-	legacyClustersFile = "clusters.json"
-	// legacyMemoryMetaFile 旧版记忆库元数据文件名。
-	legacyMemoryMetaFile = "memory_meta.json"
-	// legacyKeywordIndexFile 旧版关键词索引文件名。
-	legacyKeywordIndexFile = "keyword_index.json.gz"
-	// legacyShardMetaFile 旧版分片目录内的元数据文件名。
-	legacyShardMetaFile = "metadata.json"
 	// keywordQueryRunes 简单关键词的长度上限（超过按复杂语句处理）。
 	keywordQueryRunes = 12
 )
-
-// imageURLExtensions 判定图片 URL 的路径扩展名（小写，含点）。
-var imageURLExtensions = []string{".jpg", ".jpeg", ".png", ".gif", ".webp"}
 
 // reservedPartitionNames Windows 保留设备名：不能作为目录名（大小写不敏感）。
 var reservedPartitionNames = map[string]bool{

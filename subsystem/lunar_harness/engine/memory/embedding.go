@@ -12,8 +12,12 @@ import (
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
-// embedTexts 批量嵌入（document 语义：裸文本）。
+// embedTexts 批量嵌入（document 语义：先验路由按当前模型风格拼装文档指令前缀）。
 func (d *Store) embedTexts(ctx context.Context, texts []string) ([][]float32, error) {
+	return d.embedTextsWithPurpose(ctx, texts, "document")
+}
+
+func (d *Store) embedTextsWithPurpose(ctx context.Context, texts []string, purpose string) ([][]float32, error) {
 	if len(texts) == 0 {
 		return nil, nil
 	}
@@ -22,7 +26,7 @@ func (d *Store) embedTexts(ctx context.Context, texts []string) ([][]float32, er
 	}
 	result := make([][]float32, len(texts))
 	for i, text := range texts {
-		vec, err := agentbase.PriorEmbed(ctx, text)
+		vec, err := agentbase.PriorEmbedWithPurpose(ctx, text, purpose)
 		if err != nil {
 			return nil, fmt.Errorf("进程内嵌入失败: %w", err)
 		}
@@ -35,7 +39,7 @@ func (d *Store) embedTexts(ctx context.Context, texts []string) ([][]float32, er
 	return result, nil
 }
 
-// embedText 嵌入单条文本。
+// embedText 嵌入单条文本（document 语义，用于记忆入库与向量重建）。
 func (d *Store) embedText(ctx context.Context, text string) ([]float32, error) {
 	vectors, err := d.embedTexts(ctx, []string{text})
 	if err != nil {
@@ -44,17 +48,20 @@ func (d *Store) embedText(ctx context.Context, text string) ([]float32, error) {
 	return vectors[0], nil
 }
 
-// queryInstruction Qwen3-Embedding 检索指令。
-const queryInstruction = "Given a web search query, retrieve relevant passages that answer the query"
-
-// embedQuery 嵌入查询文本（query 语义：带检索指令前缀，用于长文本记忆检索）。
+// embedQuery 嵌入查询文本（query 语义；任务指令前缀由运行时按模型风格统一拼装，
+// 宿主不再硬编码 Qwen3-Embedding 的 Instruct 前缀）。
 func (d *Store) embedQuery(ctx context.Context, text string) ([]float32, error) {
-	return d.embedText(ctx, "Instruct: "+queryInstruction+"\nQuery:"+text)
+	vectors, err := d.embedTextsWithPurpose(ctx, []string{text}, "query")
+	if err != nil {
+		return nil, err
+	}
+	return vectors[0], nil
 }
 
-// embedQueryPlain 嵌入表情包/图片记忆的查询文本（裸文本，经图片对齐器投影后与图片向量比对）。
+// embedQueryPlain 嵌入表情包/图片记忆的查询文本（文本侧 query 语义，与无前缀的图片
+// 嵌入向量按模型原生的图文对齐方式比对）。
 func (d *Store) embedQueryPlain(ctx context.Context, text string) ([]float32, error) {
-	return d.embedText(ctx, text)
+	return d.embedQuery(ctx, text)
 }
 
 // EmbedDocuments 嵌入一组文档文本（document 语义）。

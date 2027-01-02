@@ -20,10 +20,11 @@ import (
 	"strconv"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
-// chatHistoryFile 统一聊天记录文件（相对 LocalDir）
-const chatHistoryFile = "database/messages.json"
+// chatHistoryFile 统一聊天记录文件（相对 LocalDir）。
+var chatHistoryFile = database.RelFor("messages.json")
 
 // chatHistoryResponse 增量历史响应：messages 为原始记录，latest 为服务端当前最新时间戳
 type chatHistoryResponse struct {

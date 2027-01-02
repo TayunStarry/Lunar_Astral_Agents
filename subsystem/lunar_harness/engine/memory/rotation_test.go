@@ -37,7 +37,7 @@ func TestAppendRotationRecordsValidatesAndDedupes(t *testing.T) {
 		t.Fatalf("应拒绝 3 条非法记录，实际 %d", report.Rejected)
 	}
 
-	reloaded := newStore(d.baseDir)
+	reloaded := newStore(d.localDir)
 	if err := reloaded.EnsureReady(); err != nil {
 		t.Fatalf("重新载入失败: %v", err)
 	}

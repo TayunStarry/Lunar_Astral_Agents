@@ -34,7 +34,7 @@ func TestRowsAndListHandlers(t *testing.T) {
 	}
 
 	// 新增行
-	body := `{"path":"database/test.db","table":"users","values":{"name":"月华","age":"18"}}`
+	body := `{"path":"database/db/test.db","table":"users","values":{"name":"月华","age":"18"}}`
 	resp, err = http.Post(server.URL+"/database/api/rows", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("请求新增行失败: %v", err)
@@ -49,7 +49,7 @@ func TestRowsAndListHandlers(t *testing.T) {
 	}
 
 	// 分页读取
-	resp, err = http.Get(server.URL + "/database/api/rows?path=database/test.db&table=users&offset=0&limit=10")
+	resp, err = http.Get(server.URL + "/database/api/rows?path=database/db/test.db&table=users&offset=0&limit=10")
 	if err != nil {
 		t.Fatalf("请求行数据失败: %v", err)
 	}
@@ -63,7 +63,7 @@ func TestRowsAndListHandlers(t *testing.T) {
 	}
 
 	// 写 SQL
-	queryBody := `{"path":"database/test.db","sql":"UPDATE users SET name = '琉璃' WHERE id = 1"}`
+	queryBody := `{"path":"database/db/test.db","sql":"UPDATE users SET name = '琉璃' WHERE id = 1"}`
 	resp, err = http.Post(server.URL+"/database/api/query", "application/json", strings.NewReader(queryBody))
 	if err != nil {
 		t.Fatalf("请求写 SQL 失败: %v", err)

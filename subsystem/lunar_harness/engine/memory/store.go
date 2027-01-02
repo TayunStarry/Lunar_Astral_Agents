@@ -1,6 +1,7 @@
 package memory
 
-// store.go 扁平化分区存储：每个分区一个 <用户名>.bin 文件，全部位于记忆库根目录。
+// store.go 扁平化分区存储：每个分区一个 <用户名>.bin 文件，统一位于 database/bin/；
+// 话题、印象与向量标记等 JSON 统一位于 database/json/。
 
 import (
 	"fmt"
@@ -11,16 +12,20 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
 
-// newStore 创建记忆库实例。
-func newStore(baseDir string) *Store {
+// newStore 创建记忆库实例；localDir 为数据根目录（LocalDir）。
+func newStore(localDir string) *Store {
 	return &Store{
-		baseDir:   baseDir,
-		records:   make(map[string][]Record),
-		createdAt: make(map[string]int64),
-		topics:    newTopicState(currentEmbeddingModel()),
+		localDir:           localDir,
+		records:            make(map[string][]Record),
+		createdAt:          make(map[string]int64),
+		topics:             newTopicState(currentEmbeddingModel()),
+		impressions:        make(map[string]UserImpression),
+		impressionInflight: make(map[string]bool),
+		impressionLastTry:  make(map[string]int64),
 	}
 }
 
@@ -31,10 +36,10 @@ func currentEmbeddingModel() string {
 
 // EnsureReady 加载全部分区二进制文件。幂等，可重复调用。
 func (d *Store) EnsureReady() error {
-	if d.baseDir == "" {
-		return fmt.Errorf("记忆库 baseDir 为空，请先调用 Init")
+	if strings.TrimSpace(d.localDir) == "" {
+		return fmt.Errorf("记忆库 localDir 为空，请先调用 Init")
 	}
-	if err := os.MkdirAll(d.baseDir, 0755); err != nil {
+	if err := database.EnsureLayout(d.localDir); err != nil {
 		return fmt.Errorf("创建记忆库目录失败: %w", err)
 	}
 	d.mu.Lock()
@@ -43,6 +48,7 @@ func (d *Store) EnsureReady() error {
 	if err := d.loadPartitionsLocked(); err != nil {
 		return err
 	}
+	d.loadImpressionsLocked()
 	d.initialized = true
 	names := make([]string, 0, len(d.records))
 	for name := range d.records {
@@ -62,13 +68,14 @@ func (d *Store) Ready() bool {
 	return d.initialized
 }
 
-// loadPartitionsLocked 扫描根目录下所有 .bin 分区文件。
+// loadPartitionsLocked 扫描 database/bin/ 下所有 .bin 分区文件。
 //
 // 聊天分区只允许带有效角色与发言人的记录：加载时直接销毁不合格记录
-// （旧库无角色存量、无发言者的 UNCLASSIFIED 分区），不把无效数据带进内存，
+// （无角色存量、无发言者的 UNCLASSIFIED 分区），不把无效数据带进内存，
 // 让召回端不需要任何排除判定。表情包分区与内容管理集合不属于聊天发言，原样保留。
 func (d *Store) loadPartitionsLocked() error {
-	entries, err := os.ReadDir(d.baseDir)
+	binDir := database.BinDir(d.localDir)
+	entries, err := os.ReadDir(binDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -86,12 +93,12 @@ func (d *Store) loadPartitionsLocked() error {
 		if name == "" {
 			continue
 		}
-		fileCreated, records, err := readPartitionFile(filepath.Join(d.baseDir, entry.Name()))
+		fileCreated, records, err := readPartitionFile(filepath.Join(binDir, entry.Name()))
 		if err != nil {
 			return fmt.Errorf("读取分区 %s 失败: %w", name, err)
 		}
 		if name == UnclassifiedPartition {
-			if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil {
+			if err := os.Remove(partitionFilePath(d.localDir, name)); err != nil {
 				return fmt.Errorf("销毁无发言者分区 %s 失败: %w", name, err)
 			}
 			logger.Warn("FileManager", "[记忆] 已销毁无发言者分区 %s（%d 条）", name, len(records))
@@ -108,7 +115,7 @@ func (d *Store) loadPartitionsLocked() error {
 			}
 			if len(kept) != len(records) {
 				if len(kept) == 0 {
-					if err := os.Remove(partitionFilePath(d.baseDir, name)); err != nil {
+					if err := os.Remove(partitionFilePath(d.localDir, name)); err != nil {
 						return fmt.Errorf("销毁空聊天分区 %s 失败: %w", name, err)
 					}
 					continue
@@ -136,8 +143,8 @@ func validChatRole(role string) bool {
 }
 
 // readPartition 读取单个扁平二进制分区的记录；文件不存在时返回 nil。
-func readPartition(baseDir, name string) ([]Record, error) {
-	_, records, err := readPartitionFile(partitionFilePath(baseDir, name))
+func readPartition(localDir, name string) ([]Record, error) {
+	_, records, err := readPartitionFile(partitionFilePath(localDir, name))
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil
@@ -149,11 +156,8 @@ func readPartition(baseDir, name string) ([]Record, error) {
 
 // savePartitionLocked 原子写入单个分区二进制文件（调用方必须持有写锁）。
 func (d *Store) savePartitionLocked(name string) error {
-	if err := os.MkdirAll(d.baseDir, 0755); err != nil {
-		return fmt.Errorf("创建记忆库目录失败: %w", err)
-	}
 	createdAt := d.createdAt[name]
-	if err := writePartitionFile(partitionFilePath(d.baseDir, name), createdAt, d.records[name]); err != nil {
+	if err := writePartitionFile(partitionFilePath(d.localDir, name), createdAt, d.records[name]); err != nil {
 		return fmt.Errorf("写入分区 %s 失败: %w", name, err)
 	}
 	return nil

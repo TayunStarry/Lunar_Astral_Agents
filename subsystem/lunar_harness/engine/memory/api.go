@@ -7,14 +7,14 @@ import (
 	"fmt"
 )
 
-// Init 全局初始化（幂等）。
-func Init(baseDir string) *Store {
+// Init 全局初始化（幂等）；localDir 为数据根目录（LocalDir）。
+func Init(localDir string) *Store {
 	globalMu.Lock()
 	defer globalMu.Unlock()
 	if globalStore != nil {
 		return globalStore
 	}
-	globalStore = newStore(baseDir)
+	globalStore = newStore(localDir)
 	return globalStore
 }
 
@@ -114,14 +114,6 @@ func GetTopicProfile(partition string) (*PartitionTopics, bool) {
 	return globalStore.GetTopicProfile(partition)
 }
 
-// MigrateLegacy 全局执行启动布局迁移（不包含向量重建）。
-func MigrateLegacy() (MigrateReport, error) {
-	if globalStore == nil {
-		return MigrateReport{}, fmt.Errorf("全局记忆库未初始化")
-	}
-	return globalStore.MigrateLegacy()
-}
-
 // EnsureEmbeddingFresh 全局校验并补全记忆库向量；调用方应在服务启动后放到后台执行。
 func EnsureEmbeddingFresh(ctx context.Context) (bool, error) {
 	if globalStore == nil {
@@ -154,4 +146,28 @@ func DeleteManagedRecord(collection, id string) error {
 		return fmt.Errorf("全局记忆库未初始化")
 	}
 	return globalStore.DeleteManagedRecord(collection, id)
+}
+
+// GetUserImpression 全局读取某位用户的粗略印象缓存（人格运行时消息使用）。
+func GetUserImpression(user string) (UserImpression, bool) {
+	if globalStore == nil {
+		return UserImpression{}, false
+	}
+	return globalStore.UserImpression(user)
+}
+
+// RequestUserImpressionRefresh 全局异步触发某位用户的印象刷新。
+func RequestUserImpressionRefresh(user string) {
+	if globalStore == nil {
+		return
+	}
+	globalStore.RequestUserImpressionRefresh(user)
+}
+
+// RefreshUserImpressions 全局按受影响分区刷新用户印象（记忆整理完成后调用）。
+func RefreshUserImpressions(ctx context.Context, users []string) error {
+	if globalStore == nil {
+		return fmt.Errorf("全局记忆库未初始化")
+	}
+	return globalStore.RefreshUserImpressions(ctx, users)
 }

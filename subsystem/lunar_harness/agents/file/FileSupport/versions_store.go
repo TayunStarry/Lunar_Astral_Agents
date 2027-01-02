@@ -2,16 +2,16 @@ package FileSupport
 
 // versions_store.go 版本库的 SQLite 存储：建表与裁剪保留策略。
 //
-// 版本内容以 BLOB 存在 local_data/database/versions.db，记录与内容同事务写入，
+// 版本内容以 BLOB 存在 local_data/database/db/versions.db，记录与内容同事务写入，
 // 不会再出现「有副本没记录」或「有记录没副本」的半截状态。
 
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	dbdir "LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 )
 
@@ -30,7 +30,7 @@ func Close() error {
 
 // versionDBFilePath 返回版本库绝对路径。
 func versionDBFilePath() string {
-	return filepath.Join(filepath.Clean(config.LocalDir), versionDBDirRel, versionDBFileName)
+	return dbdir.PathFor(config.LocalDir, versionDBFileName)
 }
 
 // ensureVersionDB 打开或复用版本库；LocalDir 变化时自动重开。

@@ -5,10 +5,10 @@ package dbadmin
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 )
 
@@ -18,8 +18,7 @@ func newTestDatabase(t *testing.T) string {
 	config.LocalDir = t.TempDir()
 	t.Cleanup(func() { config.LocalDir = oldDir })
 
-	dir := filepath.Join(config.LocalDir, DatabaseDirName)
-	conn, err := dbopen.Open(filepath.Join(dir, "test.db"), dbopen.Options{CreateDir: true, MaxOpenConns: 1})
+	conn, err := dbopen.Open(database.PathFor(config.LocalDir, "test.db"), dbopen.Options{CreateDir: true, MaxOpenConns: 1})
 	if err != nil {
 		t.Fatalf("创建测试数据库失败: %v", err)
 	}
@@ -39,7 +38,7 @@ func newTestDatabase(t *testing.T) string {
 			t.Fatalf("执行建表语句失败: %v", err)
 		}
 	}
-	return "database/test.db"
+	return database.RelFor("test.db")
 }
 
 func TestListAndSchema(t *testing.T) {
@@ -232,8 +231,8 @@ func TestResolveDBPathRejectsTraversal(t *testing.T) {
 	if _, err := resolveDBPath("../../secret.db"); err == nil {
 		t.Fatal("越界路径必须被拒绝")
 	}
-	if _, err := resolveDBPath("database/../test.db"); err != nil {
-		t.Fatalf("database/../test.db 规整后应落在 database 内: %v", err)
+	if _, err := resolveDBPath("database/db/../db/test.db"); err != nil {
+		t.Fatalf("database/db/../db/test.db 规整后应落在 database/db 内: %v", err)
 	}
 	if _, err := resolveDBPath("database/not-exists.db"); err == nil {
 		t.Fatal("不存在的数据库必须被拒绝")

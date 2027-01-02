@@ -1,10 +1,11 @@
 package memory
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
 func TestBinaryPartitionRoundTrip(t *testing.T) {
@@ -20,6 +21,9 @@ func TestBinaryPartitionRoundTrip(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "月华")); !os.IsNotExist(err) {
 		t.Fatalf("不应创建用户名子目录: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "database", "bin", "月华.bin")); err != nil {
+		t.Fatalf("分区文件应位于 database/bin: %v", err)
 	}
 	gotCreated, got, err := readPartitionFile(path)
 	if err != nil {
@@ -47,72 +51,41 @@ func TestBinaryPartitionRoundTrip(t *testing.T) {
 	}
 }
 
-func TestMigrateDirectoryPartitionsToFlatBinary(t *testing.T) {
-	dir := t.TempDir()
-	// 构造 v4 目录式布局：聊天分区 alice 与带 collection.json 的空集合「读书」。
-	aliceDir := filepath.Join(dir, "alice")
-	if err := os.MkdirAll(aliceDir, 0755); err != nil {
-		t.Fatal(err)
+func TestStoreUsesSuffixFolders(t *testing.T) {
+	localDir := t.TempDir()
+	d := newStore(localDir)
+	if err := d.EnsureReady(); err != nil {
+		t.Fatalf("初始化失败: %v", err)
 	}
-	legacy := []Record{
-		{ID: "a1", Role: RoleUser, Content: "旧目录里的有效发言", Timestamp: 1},
-		{ID: "a2", Content: "无角色记录应被清理", Timestamp: 2},
+	if _, err := d.appendRecord("alice", Record{ID: "a1", Role: RoleUser, Content: "你好", Timestamp: 1}); err != nil {
+		t.Fatalf("写入失败: %v", err)
 	}
-	raw, _ := json.Marshal(legacy)
-	if err := os.WriteFile(filepath.Join(aliceDir, recordsFileName), raw, 0644); err != nil {
-		t.Fatal(err)
+	if err := writeEmbeddingMarker(localDir, embeddingMarker{Model: "m", UpdatedAt: 1}); err != nil {
+		t.Fatalf("写入向量标记失败: %v", err)
 	}
-	bookDir := filepath.Join(dir, "读书")
-	if err := os.MkdirAll(bookDir, 0755); err != nil {
-		t.Fatal(err)
+	d.mu.Lock()
+	if err := d.saveTopicsLocked(); err != nil {
+		d.mu.Unlock()
+		t.Fatalf("写入话题失败: %v", err)
 	}
-	if err := writeJSONFile(filepath.Join(bookDir, collectionMetaFile), collectionMeta{CreatedAt: 12345}); err != nil {
-		t.Fatal(err)
+	if err := d.saveImpressionsLocked(); err != nil {
+		d.mu.Unlock()
+		t.Fatalf("写入印象失败: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(bookDir, recordsFileName), []byte("[]"), 0644); err != nil {
-		t.Fatal(err)
+	d.mu.Unlock()
+	if _, err := os.Stat(filepath.Join(localDir, "database", "bin", "alice.bin")); err != nil {
+		t.Fatalf("分区应落在 database/bin: %v", err)
 	}
-	if err := writeLayoutMarker(dir, layoutMarker{Version: 4}); err != nil {
-		t.Fatal(err)
-	}
-
-	d := newStore(dir)
-	if _, err := d.MigrateLegacy(); err != nil {
-		t.Fatalf("布局迁移失败: %v", err)
-	}
-	if _, err := os.Stat(partitionFilePath(dir, "alice")); err != nil {
-		t.Fatalf("应生成 alice.bin: %v", err)
-	}
-	if _, err := os.Stat(partitionFilePath(dir, "读书")); err != nil {
-		t.Fatalf("应生成 读书.bin: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "alice")); !os.IsNotExist(err) {
-		t.Fatalf("迁移完成后旧用户目录应被移除: %v", err)
-	}
-	reloaded := newStore(dir)
-	if err := reloaded.EnsureReady(); err != nil {
-		t.Fatalf("重新载入失败: %v", err)
-	}
-	alice := reloaded.partitionSnapshot("alice")
-	if len(alice) != 1 || alice[0].ID != "a1" {
-		t.Fatalf("迁移后应只保留有效记录，实得 %+v", alice)
-	}
-	cols, err := reloaded.ListCollections()
-	if err != nil {
-		t.Fatalf("列出集合失败: %v", err)
-	}
-	found := false
-	for _, c := range cols {
-		if c.Name == "读书" && c.CreatedAt == 12345 {
-			found = true
+	for _, name := range []string{topicsFileName, impressionsFileName, embeddingMarkerFile} {
+		if _, err := os.Stat(database.PathFor(localDir, name)); err != nil {
+			t.Fatalf("元数据 %s 应按后缀落在 database/json: %v", name, err)
+		}
+		if _, err := os.Stat(filepath.Join(localDir, "database", "memory", name)); !os.IsNotExist(err) {
+			t.Fatalf("不应再创建 database/memory 旧目录: %v", err)
 		}
 	}
-	if !found {
-		t.Fatalf("迁移后空集合及创建时间应保留: %+v", cols)
-	}
-	marker, ok := readLayoutMarker(dir)
-	if !ok || marker.Version != layoutVersion {
-		t.Fatalf("迁移标记应升级到 v%d: %+v", layoutVersion, marker)
+	if _, err := os.Stat(filepath.Join(localDir, "database", "memory")); !os.IsNotExist(err) {
+		t.Fatalf("不应再创建 database/memory 旧目录: %v", err)
 	}
 }
 

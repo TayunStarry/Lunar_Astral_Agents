@@ -9,9 +9,7 @@ import (
 )
 
 const (
-	// versionDBDirRel 版本库所在子目录（相对 LocalDir）
-	versionDBDirRel = "database"
-	// versionDBFileName 版本库文件名
+	// versionDBFileName 版本库文件名（由 engine/database 按 .db 归档）
 	versionDBFileName = "versions.db"
 	// moduleName 日志模块名
 	moduleName = "文件版本"

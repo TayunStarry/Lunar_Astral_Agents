@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/knowledge"
 	"LunarSubsystem/LunarHarness/engine/library"
 	"LunarSubsystem/LunarHarness/engine/resource"
@@ -21,7 +22,6 @@ type paths struct {
 	ArchiveDBPath   string
 	TextDBPath      string
 	CharacterDBPath string
-	MemoryDBDir     string
 }
 
 func snapshot() paths {
@@ -33,7 +33,6 @@ func snapshot() paths {
 		ArchiveDBPath:   config.ArchiveDBPath,
 		TextDBPath:      config.TextDBPath,
 		CharacterDBPath: config.CharacterDBPath,
-		MemoryDBDir:     config.MemoryDBDir,
 	}
 }
 
@@ -45,7 +44,6 @@ func apply(p paths) {
 	config.ArchiveDBPath = p.ArchiveDBPath
 	config.TextDBPath = p.TextDBPath
 	config.CharacterDBPath = p.CharacterDBPath
-	config.MemoryDBDir = p.MemoryDBDir
 }
 
 // Isolate 把 LocalDir 与全部数据库/证书路径指向同一个临时目录。
@@ -64,11 +62,10 @@ func Isolate(t testing.TB) string {
 	config.LocalDir = dir
 	config.CertFile = filepath.Join(dir, "cert", "localhost.pem")
 	config.KeyFile = filepath.Join(dir, "cert", "localhost-key.pem")
-	config.KnowledgeDBPath = filepath.Join(dir, "database", "knowledge.db")
-	config.ArchiveDBPath = filepath.Join(dir, "database", "handles.db")
-	config.TextDBPath = filepath.Join(dir, "database", "text.db")
-	config.CharacterDBPath = filepath.Join(dir, "database", "character.db")
-	config.MemoryDBDir = filepath.Join(dir, "database", "memory")
+	config.KnowledgeDBPath = database.PathFor(dir, "knowledge.db")
+	config.ArchiveDBPath = database.PathFor(dir, "handles.db")
+	config.TextDBPath = database.PathFor(dir, "text.db")
+	config.CharacterDBPath = database.PathFor(dir, "character.db")
 
 	if err := resource.Init(config.ArchiveDBPath); err != nil {
 		t.Fatalf("初始化隔离句柄库失败: %v", err)

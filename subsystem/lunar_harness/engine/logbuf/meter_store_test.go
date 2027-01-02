@@ -126,7 +126,7 @@ func TestLoadModelStatsMissingFileStartsFromZero(t *testing.T) {
 	}
 }
 
-func TestLoadModelStatsRejectsBrokenFile(t *testing.T) {
+func TestLoadModelStatsDiscardsBrokenFile(t *testing.T) {
 	useTempLocalDir(t)
 	resetMeter(t)
 
@@ -137,11 +137,14 @@ func TestLoadModelStatsRejectsBrokenFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{不是合法 JSON"), 0o644); err != nil {
 		t.Fatalf("写入损坏文件失败: %v", err)
 	}
-	if err := LoadModelStats(); err == nil {
-		t.Fatal("损坏文件应返回错误")
+	if err := LoadModelStats(); err != nil {
+		t.Fatalf("损坏文件应按首次启动处理，不阻断启动: %v", err)
 	}
 	if got := GetModelCallStats(); got.Calls != 0 {
 		t.Fatalf("解析失败不应污染内存计量，实际 %+v", got)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("损坏文件应被丢弃，避免每次启动重复报错: %v", err)
 	}
 }
 

@@ -171,7 +171,7 @@ func setupWatchTest(t *testing.T) {
 	t.Helper()
 	origLocal, origArchive := config.LocalDir, config.ArchiveDBPath
 	config.LocalDir = t.TempDir()
-	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "db", "handles.db")
 	t.Cleanup(func() {
 		watchCalls.Range(func(key, _ any) bool {
 			watchCalls.Delete(key)

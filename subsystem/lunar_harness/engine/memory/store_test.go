@@ -130,11 +130,11 @@ func TestLoadPurgesInvalidChatRecords(t *testing.T) {
 	if _, err := os.Stat(partitionFilePath(dir, UnclassifiedPartition)); !os.IsNotExist(err) {
 		t.Fatalf("无发言者分区文件应被销毁，stat err=%v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "alice", recordsFileName)); !os.IsNotExist(err) {
-		t.Fatalf("新版记忆库不应再创建用户名子目录，stat err=%v", err)
+	if _, err := os.Stat(filepath.Join(dir, "alice")); !os.IsNotExist(err) {
+		t.Fatalf("不应再创建用户名子目录，stat err=%v", err)
 	}
 	if _, err := os.Stat(partitionFilePath(dir, "alice")); err != nil {
-		t.Fatalf("用户名应直接对应根目录二进制文件: %v", err)
+		t.Fatalf("用户名应直接对应 database/bin 下的二进制文件: %v", err)
 	}
 	if got := reloaded.partitionSnapshot(EmojiPartition); len(got) != 1 {
 		t.Fatalf("表情包分区应原样保留，实得 %+v", got)

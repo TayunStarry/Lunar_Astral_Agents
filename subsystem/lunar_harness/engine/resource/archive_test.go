@@ -30,7 +30,7 @@ func setupArchiveTest(t *testing.T) string {
 	origLocal := config.LocalDir
 	origArchive := config.ArchiveDBPath
 	config.LocalDir = tmp
-	config.ArchiveDBPath = filepath.Join(tmp, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(tmp, "database", "db", "handles.db")
 	// 重置单例，保证每个测试从干净状态开始
 	archiveDB = nil
 	archiveSeqLoaded = false

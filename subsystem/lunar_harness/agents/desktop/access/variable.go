@@ -5,9 +5,7 @@ package access
 import "sync"
 
 const (
-	// keyDirName 密钥落盘目录（相对 config.LocalDir）
-	keyDirName = "database"
-	// keyFileName 密钥文件名
+	// keyFileName 密钥文件名（由 engine/database 按 .txt 归档到 database/txt/）
 	keyFileName = "desktop_key.txt"
 	// keyBytes 随机密钥字节数（十六进制后 24 个字符，足够抵抗猜测）
 	keyBytes = 12

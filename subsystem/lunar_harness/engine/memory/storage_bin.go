@@ -1,6 +1,6 @@
 package memory
 
-// storage_bin.go 扁平二进制分区文件（<用户名>.bin）。
+// storage_bin.go 扁平二进制分区文件（database/bin/<用户名>.bin）。
 //
 // 文件布局（小端）：
 //   - 固定 32 字节头：magic "LMEMBIN"（8B）、版本 u32、正文 CRC32 u32、
@@ -19,6 +19,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
 const (
@@ -29,12 +31,12 @@ const (
 	maxEmbeddingDim      = 65536
 )
 
-func partitionFilePath(baseDir, name string) string {
-	return filepath.Join(baseDir, name+recordsFileExt)
+func partitionFilePath(localDir, name string) string {
+	return database.PathFor(localDir, name+recordsFileExt)
 }
 
-func hasPartitionFile(baseDir, name string) bool {
-	info, err := os.Stat(partitionFilePath(baseDir, name))
+func hasPartitionFile(localDir, name string) bool {
+	info, err := os.Stat(partitionFilePath(localDir, name))
 	return err == nil && !info.IsDir()
 }
 

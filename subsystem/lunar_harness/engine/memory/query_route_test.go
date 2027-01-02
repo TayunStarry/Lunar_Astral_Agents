@@ -108,6 +108,23 @@ func TestQueryAssociativeMemoryBudgetAndDedupe(t *testing.T) {
 	}
 }
 
+// TestQueryAssociativeMemoryMultiKeywordCoverage 多关键词联合检索优先覆盖全部关键词的记录。
+func TestQueryAssociativeMemoryMultiKeywordCoverage(t *testing.T) {
+	d := newRouteStore(t)
+	seedRecords(t, d, "alice",
+		newRecord("a-01", RoleUser, "蛋糕 约定", 1),
+		newRecord("a-02", RoleUser, "蛋糕", 2),
+		newRecord("a-03", RoleUser, "约定", 3),
+	)
+	results, err := d.QueryAssociativeMemory(context.Background(), []string{"蛋糕", "约定"}, 2)
+	if err != nil {
+		t.Fatalf("多关键词查询失败: %v", err)
+	}
+	if len(results) != 2 || results[0].ID != "a-01" {
+		t.Fatalf("应优先返回同时覆盖两个关键词的 a-01，实得 %+v", results)
+	}
+}
+
 // TestSingleUserContextMemoryOnlyOneUser 覆盖「单角色查询」：
 // 只返回指定用户名分区内的条目，不夹带其它用户域，并按时间升序输出。
 func TestSingleUserContextMemoryOnlyOneUser(t *testing.T) {

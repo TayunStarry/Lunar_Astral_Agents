@@ -5,6 +5,8 @@ package netsource
 import (
 	"sync"
 	"time"
+
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
 const (
@@ -27,10 +29,10 @@ const (
 
 	// addressModule 位置查询告警的日志模块名
 	addressModule = "LunarHarness"
-
-	// addressCacheFile 位置缓存文件（相对 LocalDir）：查询成功后落盘，重启直接复用
-	addressCacheFile = "database/system/location.json"
 )
+
+// addressCacheFile 位置缓存文件（相对 LocalDir）：查询成功后落盘，重启直接复用。
+var addressCacheFile = database.RelFor("location.json")
 
 var (
 	// defaultAddress 位置查询失败时的兜底地址：明确写「未知」，不臆造具体城市

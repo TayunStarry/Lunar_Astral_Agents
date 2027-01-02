@@ -13,12 +13,13 @@ import (
 	"strings"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/pathutil"
 )
 
 // databaseDir 返回 database/ 的绝对/相对根路径。
 func databaseDir() string {
-	return filepath.Join(config.LocalDir, DatabaseDirName)
+	return database.Root(config.LocalDir)
 }
 
 // listDatabaseFiles 递归列出 database/ 下的数据库文件。

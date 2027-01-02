@@ -3,7 +3,7 @@ package logbuf
 // meter_store.go 模型调用计量的持久化。
 //
 // 计量数据原本只存在于进程内，重启即归零。这里把它落到
-// <LocalDir>/database/model_stats.json：
+// <LocalDir>/database/json/model_stats.json：
 //   - 启动时 LoadModelStats 读回上次累计值，界面接着往上累加；
 //   - 每次入账后按 meterSaveInterval 节流写盘，意外关闭最多丢一个间隔；
 //   - 正常退出由 GracefulShutdown 调用 SaveModelStats 立即写盘。
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
 )
 
 // LoadModelStats 读取上次累计的计量数据；文件不存在按首次启动处理。
@@ -30,7 +31,10 @@ func LoadModelStats() error {
 	}
 	var stored ModelCallStats
 	if err := json.Unmarshal(data, &stored); err != nil {
-		return err
+		// 文件损坏（如被中断留下空字节）：丢弃损坏文件按首次启动处理，
+		// 下一次落盘即恢复为正常文件，不让每次启动都重复报错。
+		_ = os.Remove(meterFilePath())
+		return nil
 	}
 	meterMu.Lock()
 	meterStats = stored
@@ -112,7 +116,7 @@ func scheduleMeterSave() {
 
 // meterFilePath 计量文件路径（LocalDir 变化时自动跟随）。
 func meterFilePath() string {
-	return filepath.Join(filepath.Clean(config.LocalDir), "database", meterFileName)
+	return database.PathFor(filepath.Clean(config.LocalDir), meterFileName)
 }
 
 // writeMeterFile 原子写入：先写同目录临时文件，再改名覆盖目标。
@@ -133,6 +137,11 @@ func writeMeterFile(stats ModelCallStats) error {
 	tempName := temp.Name()
 	defer os.Remove(tempName)
 	if _, err := temp.Write(data); err != nil {
+		temp.Close()
+		return err
+	}
+	// 先刷盘再改名：避免异常中断后留下零填充的残缺文件。
+	if err := temp.Sync(); err != nil {
 		temp.Close()
 		return err
 	}

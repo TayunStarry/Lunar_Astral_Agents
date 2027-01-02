@@ -50,6 +50,19 @@ func copyTree(t *testing.T, src, dst string) {
 	}
 }
 
+// copyMemoryLibrary 把真实记忆库的分区与 JSON 元数据复制到临时 LocalDir 的
+// database/bin、database/json 下，不复制 kv/ 等无关目录。
+func copyMemoryLibrary(t *testing.T, repoRoot, localDir string) {
+	t.Helper()
+	for _, folder := range []string{"bin", "json"} {
+		src := filepath.Join(repoRoot, "local_data", "database", folder)
+		if _, err := os.Stat(src); err != nil {
+			t.Fatalf("读取真实数据库 %s 失败: %v", src, err)
+		}
+		copyTree(t, src, filepath.Join(localDir, "database", folder))
+	}
+}
+
 // TestPR09SingleImageMemoryFlow 快速单图闭环：验证 reembed 写回的向量、查询向量与 SearchEmoji 一致。
 func TestPR09SingleImageMemoryFlow(t *testing.T) {
 	if os.Getenv("HT_PRIOR_PR09_MEMORY") != "1" {
@@ -73,7 +86,7 @@ func TestPR09SingleImageMemoryFlow(t *testing.T) {
 	agentbase.SetNativePriorInvoke(rt.PriorInvoke)
 	config.LocalDir = filepath.Join(root, "local_data")
 	tmp := t.TempDir()
-	copyTree(t, filepath.Join(root, "local_data/database/memory"), tmp)
+	copyMemoryLibrary(t, root, tmp)
 	store := Init(tmp)
 	if err := store.EnsureReady(); err != nil {
 		t.Fatal(err)
@@ -134,7 +147,7 @@ func TestPR09MemoryImageSearch(t *testing.T) {
 	config.LocalDir = filepath.Join(root, "local_data")
 
 	tmp := t.TempDir()
-	copyTree(t, filepath.Join(root, "local_data/database/memory"), tmp)
+	copyMemoryLibrary(t, root, tmp)
 	store := Init(tmp)
 	if err := store.EnsureReady(); err != nil {
 		t.Fatalf("EnsureReady: %v", err)

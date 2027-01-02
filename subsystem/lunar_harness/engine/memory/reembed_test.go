@@ -176,28 +176,31 @@ func TestEnsureEmbeddingFreshMigratesImageVectors(t *testing.T) {
 	}
 }
 
-// TestMigrateLegacyDoesNotRebuildEmbeddings 启动布局迁移不得发起嵌入请求：
-// 向量重建已移到后台，服务启动不能被嵌入服务拖住。
-func TestMigrateLegacyDoesNotRebuildEmbeddings(t *testing.T) {
+// TestEmbeddingMarkerSkipsRebuild 标记匹配且无缺向量时不得发起嵌入请求：
+// 向量重建只由后台校验按需触发，服务启动不能被嵌入服务拖住。
+func TestEmbeddingMarkerSkipsRebuild(t *testing.T) {
 	var inputs []string
 	fakeEmbedding(t, &inputs)
 
 	dir := t.TempDir()
-	if err := writeLayoutMarker(dir, layoutMarker{
-		Version: layoutVersion, Partitions: []string{"alpha"}, RecordCount: 0,
+	if err := writeEmbeddingMarker(dir, embeddingMarker{
+		Model: currentEmbeddingModel(), ImageVersion: imageEmbeddingVersion, RecordCount: 0,
 	}); err != nil {
-		t.Fatalf("写入布局标记失败: %v", err)
+		t.Fatalf("写入向量标记失败: %v", err)
 	}
 
 	d := newStore(dir)
-	report, err := d.MigrateLegacy()
-	if err != nil {
-		t.Fatalf("布局迁移失败: %v", err)
+	if err := d.EnsureReady(); err != nil {
+		t.Fatalf("初始化失败: %v", err)
 	}
-	if !report.AlreadyDone {
-		t.Fatal("布局标记已存在时应直接返回 AlreadyDone")
+	_, rebuilt, err := d.EnsureEmbeddingFresh(context.Background())
+	if err != nil {
+		t.Fatalf("向量校验失败: %v", err)
+	}
+	if rebuilt {
+		t.Fatal("标记已匹配且无缺向量时不应重建")
 	}
 	if len(inputs) != 0 {
-		t.Fatalf("布局迁移不应发起嵌入请求，实际收到 %d 条文本", len(inputs))
+		t.Fatalf("向量校验不应发起嵌入请求，实际收到 %d 条文本", len(inputs))
 	}
 }

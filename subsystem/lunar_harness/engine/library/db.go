@@ -1,6 +1,6 @@
 package library
 
-// db.go 资源库变更库（local_data/database/library.db）的连接、建表与保留策略。
+// db.go 资源库变更库（local_data/database/db/library.db）的连接、建表与保留策略。
 //
 // 数据库是文件操作变化记录的唯一存储：PublishEdit 直接写库，Snapshot / Edits
 // 直接读库，进程内不再保留一份用于展示的内存状态。
@@ -8,10 +8,10 @@ package library
 import (
 	"database/sql"
 	"fmt"
-	"path/filepath"
 	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
+	dbdir "LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/dbopen"
 	"LunarSubsystem/LunarHarness/engine/logger"
 )
@@ -37,7 +37,7 @@ func Close() error {
 
 // dbFilePath 返回变更库的绝对路径。
 func dbFilePath() string {
-	return filepath.Join(filepath.Clean(config.LocalDir), filepath.FromSlash(dbDirRel), dbFileName)
+	return dbdir.PathFor(config.LocalDir, dbFileName)
 }
 
 // ensureDB 打开或复用变更库；LocalDir 变化时自动重开并重建表结构。
