@@ -93,6 +93,8 @@ export const api = {
     return request('/api/library/save-image', { method: 'POST', body: JSON.stringify({ name, dataUrl }), ...longRequest() });
   },
   runImage(payload) { return request('/api/run/image', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
+  runVideo(payload) { return request('/api/run/video', { method: 'POST', body: JSON.stringify(payload), ...longVideoRequest() }); },
+  composeVideo(payload) { return request('/api/video/compose', { method: 'POST', body: JSON.stringify(payload), ...longVideoRequest() }); },
   runUpscale(payload) { return request('/api/run/upscale', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
   runMusic(payload) { return request('/api/run/music', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
   runTts(payload) { return request('/api/run/tts', { method: 'POST', body: JSON.stringify(payload), ...longRequest() }); },
@@ -109,10 +111,18 @@ export const api = {
   urlToBlob,
 };
 
-// 长任务不使用浏览器默认短超时；后端各自有 4–15 分钟上限。
+// 图像 / 音乐 / TTS 等长任务不使用浏览器默认短超时；后端各自有 4–15 分钟上限。
 function longRequest() {
   if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
     return { signal: AbortSignal.timeout(16 * 60 * 1000) };
+  }
+  return {};
+}
+
+// 本地视频扩散单段约 15–25 分钟，转码与排队可能更久，浏览器侧给到 150 分钟。
+function longVideoRequest() {
+  if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) {
+    return { signal: AbortSignal.timeout(150 * 60 * 1000) };
   }
   return {};
 }
@@ -155,6 +165,14 @@ export async function urlToBase64(url) {
 export function projectFileUrl(path) {
   const encoded = String(path || '').replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
   return `/api/library/project/file/${encoded}`;
+}
+
+// libraryThumbUrl 返回资源库视频首帧封面地址（首帧由后端 ffmpeg 抽取并缓存）。
+export function libraryThumbUrl(path, mtime = 0) {
+  const parts = String(path || '').replace(/\\/g, '/').replace(/^\/+/, '').split('/').filter(Boolean);
+  if (!parts.length) return '';
+  const encoded = parts.map(encodeURIComponent).join('/');
+  return `/api/library/thumb/${encoded}${mtime ? `?v=${Number(mtime) || 0}` : ''}`;
 }
 
 export async function fetchProjectText(path) {

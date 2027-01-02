@@ -3,7 +3,7 @@ package Musician
 // mv.go 音乐 MV 产物：把整曲、歌词、时间轴、分镜与页面统一收进一个作品文件夹。
 //
 // 统一存储规范（与 Art Studio /api/mv/build 对齐）：
-//   local_data/multimedia/generated/<作品名>/
+//   local_data/multimedia/generated/mv/<作品名>/
 //     <作品名>.wav      音乐
 //     lyrics.txt        歌词
 //     timeline.json     时间轴（与 Art Studio 同一 schema）
@@ -392,7 +392,7 @@ func prepareOutputFolder(title string) string {
 }
 
 // prepareAudioName 为演唱选一个不冲突的单曲文件名基。
-// 单曲不建作品目录，直接在 multimedia/generated/ 下落一个 <标题>.wav。
+// 单曲不建作品目录，直接在 multimedia/generated/music/ 下落一个 <标题>.wav。
 func prepareAudioName(title string) string {
 	base := safeFileName(title)
 	if base == "" {
@@ -400,7 +400,7 @@ func prepareAudioName(title string) string {
 	}
 	name := base
 	for suffix := 2; suffix < 1000; suffix++ {
-		if !pathExists(path.Join(musicgen.OutputRoot, name+audioFileExt)) {
+		if !pathExists(path.Join(musicgen.MusicDir, name+audioFileExt)) {
 			return name
 		}
 		name = fmt.Sprintf("%s-%d", base, suffix)

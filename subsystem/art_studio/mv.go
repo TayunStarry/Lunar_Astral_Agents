@@ -3,7 +3,7 @@ package main
 // mv.go：音乐 MV 统一作品目录与 HTML 预览生成。
 //
 // 一次音乐 MV 创作的五大资产全部收进同一个作品文件夹：
-//   local_data/multimedia/generated/<作品名>/
+//   local_data/multimedia/generated/mv/<作品名>/
 //     <作品名>.wav      音乐
 //     lyrics.txt        歌词
 //     timeline.json     时间轴
@@ -29,7 +29,7 @@ import (
 )
 
 const (
-	mvGeneratedRoot = "multimedia/generated"
+	mvGeneratedRoot = "multimedia/generated/mv"
 	mvHTMLName      = "mv.html"
 	mvLyricsName    = "lyrics.txt"
 	mvTimelineName  = "timeline.json"
@@ -717,7 +717,7 @@ func decodeMVVideoDataURL(dataURL string) ([]byte, string, bool, error) {
 	return data, ext, true, nil
 }
 
-// uniqueFolderName 在 multimedia/generated 下分配不冲突的作品文件夹名。
+// uniqueFolderName 在指定作品根目录（如 multimedia/generated/mv 或 performances）下分配不冲突的作品文件夹名。
 func uniqueFolderName(root, base string) string {
 	name := base
 	for i := 2; i < 1000; i++ {

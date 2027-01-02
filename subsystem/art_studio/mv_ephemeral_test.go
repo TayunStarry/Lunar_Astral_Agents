@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -16,97 +17,124 @@ import (
 	"testing"
 )
 
-func TestLoadPersonasFromUnifiedPromptLibrary(t *testing.T) {
-	root, err := filepath.Abs("../..")
+func personaFixtureProfile(id, name, fullName, source, summary, appearance, outfit, outfitChibi string) map[string]any {
+	preset := source != "custom"
+	look := strings.TrimSpace(appearance) + "。" + strings.TrimSpace(outfit)
+	lookChibi := strings.TrimSpace(appearance) + "。" + strings.TrimSpace(outfitChibi)
+	group := name + "，" + look
+	groupChibi := name + "，" + lookChibi
+	return map[string]any{
+		"id": id, "name": name, "fullName": fullName, "aliases": []string{name, strings.TrimSuffix(fullName, "）")},
+		"summary": summary, "appearance": appearance, "outfit": outfit, "outfitChibi": outfitChibi,
+		"gender": "女", "source": source, "preset": preset,
+		"look": look, "lookChibi": lookChibi, "group": group, "groupChibi": groupChibi,
+		"formats": map[string]any{"look": look, "chibi": lookChibi, "group": group, "group-chibi": groupChibi},
+	}
+}
+
+func personasHostResponse(custom ...map[string]any) map[string]any {
+	presets := []map[string]any{
+		personaFixtureProfile("lunar", "月华", "月华", "builtin", "黑长直 · 深红瞳 · 黑色哥特", "黑色超长直发，深红色眼睛", "黑色哥特萝莉风长裙", "纯黑色洛丽塔连衣裙"),
+		personaFixtureProfile("crystal", "琉璃", "琉璃", "builtin", "银白卷发 · 蓝紫瞳 · 星空白裙", "银白色长卷发，蓝紫色眼睛", "象牙白吊带长裙", "象牙白吊带连衣裙"),
+		personaFixtureProfile("yutong", "语瞳", "语瞳（瞳瞳）", "builtin", "粉卷发 · 蓝紫瞳 · 樱花洛丽塔", "淡粉色长卷发，蓝紫色眼睛", "樱花粉与冰蓝渐变的洛丽塔蓬蓬裙", "樱花粉与冰蓝渐变的连衣裙"),
+		personaFixtureProfile("generic-female", "通用-女", "通用-女", "generic", "通用基础 · 少女底板", "苗条匀称的少女体型", "穿着简洁得体的日常服装", "穿着与全尺寸风格一致的简洁日常服装"),
+		personaFixtureProfile("generic-male", "通用-男", "通用-男", "generic", "通用基础 · 少年底板", "清瘦匀称的少年体型", "穿着简洁得体的日常服装", "穿着与全尺寸风格一致的简洁日常服装"),
+	}
+	personas := append([]map[string]any{}, presets...)
+	personas = append(personas, custom...)
+	return map[string]any{
+		"ok":           true,
+		"source":       "assets_embed:prompts/personas.md",
+		"customSource": "local_data/database/db/character.db#painter_characters",
+		"personas":     personas,
+		"presetCount":  5,
+		"builtinCount": 3,
+		"genericCount": 2,
+		"customCount":  len(custom),
+	}
+}
+
+func TestLoadPersonasFromHostLibrary(t *testing.T) {
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		writeJSON(w, http.StatusOK, personasHostResponse())
+	}))
+	defer srv.Close()
+	app := &App{Root: t.TempDir(), HarnessURL: srv.URL}
+	app.Upstream = NewUpstream(app)
+	resp, err := app.loadPersonas(context.Background())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("读取宿主统一人设库失败：%v", err)
 	}
-	app := &App{Root: root}
-	personas, source, err := app.loadPresetPersonas()
-	if err != nil {
-		t.Fatalf("加载预设人设库失败：%v", err)
+	if gotPath != "/personas" {
+		t.Fatalf("应代理宿主 GET /personas，实际 %q", gotPath)
 	}
-	if source != "subsystem/assets_embed/assets/prompts/painterCharacters.md" {
-		t.Fatalf("人设库来源应为统一角色外观提示词库，实际 %q", source)
+	if !resp.OK || resp.Source != "assets_embed:prompts/personas.md" {
+		t.Fatalf("人设库响应元信息异常：%+v", resp)
 	}
-	if len(personas) != 3 {
-		t.Fatalf("默认应包含 3 个预设人设，实际 %d：%+v", len(personas), personas)
+	if len(resp.Personas) != 5 || resp.PresetCount != 5 || resp.BuiltinCount != 3 || resp.GenericCount != 2 || resp.CustomCount != 0 {
+		t.Fatalf("默认应包含 3 内置 + 2 通用基础，实际：%+v", resp)
 	}
-	want := []struct{ id, name string }{
-		{"yuehua", "月华"},
-		{"liuli", "琉璃"},
-		{"tongtong", "瞳瞳"},
+	want := []struct{ id, name, source string }{
+		{"lunar", "月华", "builtin"},
+		{"crystal", "琉璃", "builtin"},
+		{"yutong", "语瞳", "builtin"},
+		{"generic-female", "通用-女", "generic"},
+		{"generic-male", "通用-男", "generic"},
 	}
 	for i, w := range want {
-		if personas[i].ID != w.id || personas[i].Name != w.name {
-			t.Fatalf("第 %d 个人设应为 %s/%s，实际 %+v", i, w.id, w.name, personas[i])
+		p := resp.Personas[i]
+		if p.ID != w.id || p.Name != w.name || p.Source != w.source {
+			t.Fatalf("第 %d 个人设应为 %s/%s/%s，实际 %+v", i, w.id, w.name, w.source, p)
 		}
-		if personas[i].Source != "preset" || !personas[i].Preset {
-			t.Fatalf("预设人设 %s 应标记 source=preset/preset=true：%+v", w.name, personas[i])
+		if strings.TrimSpace(p.Look) == "" || strings.TrimSpace(p.LookChibi) == "" || strings.TrimSpace(p.Group) == "" {
+			t.Fatalf("人设 %s 缺少按格式渲染的外观：%+v", w.name, p)
 		}
-		if strings.TrimSpace(personas[i].Appearance) == "" || strings.TrimSpace(personas[i].Outfit) == "" {
-			t.Fatalf("人设 %s 缺少基础外观或默认服装：%+v", w.name, personas[i])
+		if len(p.Formats) == 0 || p.Formats["look"] == "" || p.Formats["group-chibi"] == "" {
+			t.Fatalf("人设 %s 缺少 formats 全量格式：%+v", w.name, p)
 		}
 	}
-	if strings.TrimSpace(personas[2].FullName) == "" {
-		t.Fatalf("瞳瞳应保留统一数据源里的正式名语瞳：%+v", personas[2])
+	if resp.Personas[2].FullName != "语瞳（瞳瞳）" {
+		t.Fatalf("语瞳应保留全名与别名：%+v", resp.Personas[2])
 	}
 }
 
 func TestPersonasHTTP(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app := &App{Root: root}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, personasHostResponse())
+	}))
+	defer srv.Close()
+	app := &App{Root: t.TempDir(), HarnessURL: srv.URL}
+	app.Upstream = NewUpstream(app)
 	req := httptest.NewRequest(http.MethodGet, "/api/personas", nil)
 	rec := httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/personas 状态码=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var payload struct {
-		OK       bool             `json:"ok"`
-		Source   string           `json:"source"`
-		Personas []PersonaProfile `json:"personas"`
-	}
+	var payload PersonaListResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if !payload.OK || len(payload.Personas) != 3 || payload.Personas[2].Name != "瞳瞳" {
+	if !payload.OK || len(payload.Personas) != 5 || payload.Personas[2].Name != "语瞳" {
 		t.Fatalf("人设库响应异常：%+v", payload)
 	}
 }
 
-func TestPersonasMergeHarnessCustomCharacters(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var gotMethod, gotPath, gotDB, gotSQL string
+func TestPersonasProxyHostCustomCharacters(t *testing.T) {
+	var gotMethod, gotPath string
+	custom := personaFixtureProfile("custom:星野", "星野", "星野", "custom", "自定义角色 · 女", "银灰短发，琥珀色眼瞳。", "深蓝星图斗篷。", "Q版短斗篷。")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMethod, gotPath = r.Method, r.URL.Path
-		var body struct {
-			SQL string `json:"sql"`
-			DB  string `json:"db"`
+		if r.URL.Path != "/personas" {
+			http.NotFound(w, r)
+			return
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		gotDB, gotSQL = body.DB, body.SQL
-		writeJSON(w, http.StatusOK, map[string]any{
-			"success": true,
-			"results": []any{map[string]any{
-				"success": true,
-				"rows": []any{
-					map[string]any{"key": "星野", "value": `{"name":"星野","gender":"女","appearance":"银灰短发，琥珀色眼瞳。","outfitFull":"深蓝星图斗篷。","outfitChibi":"Q版短斗篷。"}`},
-					map[string]any{"key": "坏数据", "value": `{not-json`},
-					map[string]any{"key": "空外观", "value": `{"name":"空外观","appearance":""}`},
-				},
-			}},
-		})
+		writeJSON(w, http.StatusOK, personasHostResponse(custom))
 	}))
 	defer srv.Close()
-
-	app := &App{Root: root, HarnessURL: srv.URL}
+	app := &App{Root: t.TempDir(), HarnessURL: srv.URL}
 	app.Upstream = NewUpstream(app)
 	req := httptest.NewRequest(http.MethodGet, "/api/personas", nil)
 	rec := httptest.NewRecorder()
@@ -114,60 +142,42 @@ func TestPersonasMergeHarnessCustomCharacters(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/personas 状态码=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if gotMethod != http.MethodPost || gotPath != "/knowledge/" || gotDB != "character" || !strings.Contains(gotSQL, "painter_characters") {
-		t.Fatalf("应通过宿主 /knowledge/ 原生 SQL 读取 character.db 的 painter_characters 表，实际 %s %s db=%s sql=%s", gotMethod, gotPath, gotDB, gotSQL)
+	if gotMethod != http.MethodGet || gotPath != "/personas" {
+		t.Fatalf("应代理宿主 GET /personas，实际 %s %s", gotMethod, gotPath)
 	}
-	var payload struct {
-		OK           bool             `json:"ok"`
-		Source       string           `json:"source"`
-		Personas     []PersonaProfile `json:"personas"`
-		PresetCount  int              `json:"presetCount"`
-		CustomCount  int              `json:"customCount"`
-		CustomSource string           `json:"customSource"`
-		CustomError  string           `json:"customError"`
-	}
+	var payload PersonaListResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if !payload.OK || payload.PresetCount != 3 || payload.CustomCount != 1 || len(payload.Personas) != 4 {
-		t.Fatalf("应合并 3 个预设 + 1 个有效自定义角色，实际：%+v", payload)
+	if !payload.OK || payload.PresetCount != 5 || payload.CustomCount != 1 || len(payload.Personas) != 6 {
+		t.Fatalf("应返回 5 位预设（内置+通用基础）+ 1 位自定义，实际：%+v", payload)
 	}
-	custom := payload.Personas[3]
-	if custom.ID != "custom:星野" || custom.Name != "星野" || custom.Source != "custom" || custom.Preset {
-		t.Fatalf("自定义角色元数据错误：%+v", custom)
+	got := payload.Personas[5]
+	if got.ID != "custom:星野" || got.Name != "星野" || got.Source != "custom" || got.Preset {
+		t.Fatalf("自定义角色元数据错误：%+v", got)
 	}
-	if custom.Appearance != "银灰短发，琥珀色眼瞳。" || custom.Outfit != "深蓝星图斗篷。" || custom.OutfitChibi != "Q版短斗篷。" || custom.Gender != "女" {
-		t.Fatalf("自定义角色外观/服装未正确映射：%+v", custom)
+	if got.Appearance != "银灰短发，琥珀色眼瞳。" || got.Outfit != "深蓝星图斗篷。" || got.OutfitChibi != "Q版短斗篷。" || got.Gender != "女" {
+		t.Fatalf("自定义角色外观/服装未正确映射：%+v", got)
 	}
-	if payload.CustomSource != "local_data/database/character.db#painter_characters" || payload.CustomError != "" {
+	if got.Look != "银灰短发，琥珀色眼瞳。。深蓝星图斗篷。" || got.Formats["group-chibi"] == "" {
+		t.Fatalf("自定义角色格式渲染结果缺失：%+v", got)
+	}
+	if payload.CustomSource != "local_data/database/db/character.db#painter_characters" || payload.CustomError != "" {
 		t.Fatalf("自定义角色来源或错误字段异常：%+v", payload)
 	}
 }
 
-func TestPersonasCustomReadFailureKeepsPresets(t *testing.T) {
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app := &App{Root: root, HarnessURL: "http://127.0.0.1:1"}
+func TestPersonasHostUnavailableReturnsBadGateway(t *testing.T) {
+	app := &App{Root: t.TempDir(), HarnessURL: "http://127.0.0.1:1"}
 	app.Upstream = NewUpstream(app)
 	req := httptest.NewRequest(http.MethodGet, "/api/personas", nil)
 	rec := httptest.NewRecorder()
 	app.routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("宿主不可用时仍应返回预设人设，状态码=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("宿主不可用时返回 502，实际状态码=%d body=%s", rec.Code, rec.Body.String())
 	}
-	var payload struct {
-		OK          bool             `json:"ok"`
-		Personas    []PersonaProfile `json:"personas"`
-		CustomCount int              `json:"customCount"`
-		CustomError string           `json:"customError"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	if !payload.OK || len(payload.Personas) != 3 || payload.CustomCount != 0 || strings.TrimSpace(payload.CustomError) == "" {
-		t.Fatalf("宿主不可用时预设人设应保留且带 customError：%+v", payload)
+	if !strings.Contains(rec.Body.String(), "统一人设库") {
+		t.Fatalf("应返回明确错误提示：%s", rec.Body.String())
 	}
 }
 
@@ -386,7 +396,7 @@ func TestMVBuildFromEphemeralShotsHasSingleShotSet(t *testing.T) {
 		}
 	}
 
-	genRoot := filepath.Join(app.DataRoot, "multimedia", "generated")
+	genRoot := filepath.Join(app.DataRoot, "multimedia", "generated", "mv")
 	entries, err := os.ReadDir(genRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -394,9 +404,6 @@ func TestMVBuildFromEphemeralShotsHasSingleShotSet(t *testing.T) {
 	mvDirs := 0
 	shotCount := 0
 	for _, e := range entries {
-		if e.Name() == "images" {
-			t.Fatalf("不应在 generated/images 生成 MV 分镜副本")
-		}
 		if !e.IsDir() {
 			continue
 		}

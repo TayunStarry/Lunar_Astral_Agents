@@ -16,6 +16,17 @@ import (
 	"time"
 )
 
+// 产品产出统一根目录与分类子目录（相对 local_data，与 Art Studio / 音乐模块保持一致）：
+//   - multimedia/generated/images       图像（文生图 / 图生图 / 超分）
+//   - multimedia/generated/music        单曲与配音
+//   - multimedia/generated/videos       视频成片
+//   - multimedia/generated/mv/<作品名>/  音乐 MV 作品目录
+//   - multimedia/generated/performances/<作品名>/ 演出作品目录
+const (
+	generatedRoot         = "multimedia/generated"
+	generatedImagesSubdir = "images"
+)
+
 // StartTaskProcessor 启动任务处理协程
 func StartTaskProcessor() {
 	go func() {
@@ -25,28 +36,42 @@ func StartTaskProcessor() {
 	}()
 }
 
-// normalizeOutputSubdir 归一化输出子目录名：只保留单层目录，去掉路径分隔符、
-// 上级目录与 Windows 非法字符，避免调用方把图片写到多媒体目录之外。
+// normalizeOutputSubdir 归一化输出子目录（相对 multimedia/generated）：
+// 允许单层作品目录或多层分类路径（如 mv/<作品名>），逐段去掉 Windows 非法字符；
+// 含 .. 等越级段时返回空串，由调用方回退到默认的图像产出目录。
 func normalizeOutputSubdir(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return ""
 	}
-	cleaned := strings.Map(func(r rune) rune {
-		switch r {
-		case '<', '>', ':', '"', '/', '\\', '|', '?', '*':
-			return -1
+	raw = strings.ReplaceAll(raw, "\\", "/")
+	segments := strings.Split(raw, "/")
+	cleaned := make([]string, 0, len(segments))
+	for _, segment := range segments {
+		segment = strings.TrimSpace(segment)
+		if segment == "" || segment == "." {
+			continue
 		}
-		if r < 0x20 {
-			return -1
+		if segment == ".." {
+			return ""
 		}
-		return r
-	}, raw)
-	cleaned = strings.Trim(cleaned, " .")
-	if cleaned == "" || cleaned == "." || cleaned == ".." {
-		return ""
+		segment = strings.Map(func(r rune) rune {
+			switch r {
+			case '<', '>', ':', '"', '/', '\\', '|', '?', '*':
+				return -1
+			}
+			if r < 0x20 {
+				return -1
+			}
+			return r
+		}, segment)
+		segment = strings.Trim(segment, " .")
+		if segment == "" || segment == "." || segment == ".." {
+			continue
+		}
+		cleaned = append(cleaned, segment)
 	}
-	return strings.TrimSpace(cleaned)
+	return strings.Join(cleaned, "/")
 }
 
 // CreateGenerateTask 创建生成任务
@@ -99,10 +124,12 @@ func ProcessTask(task GenerateTask) {
 	// 构建输出文件名
 	timestamp := time.Now().Format("20060102_150405")
 	outputFilename := fmt.Sprintf("%s.png", timestamp)
-	baseDir := filepath.Join(config.LocalDir, "multimedia/generated")
-	outputDir := baseDir
+	// 统一产出规范：默认图像落在 multimedia/generated/images；
+	// 传入 OutputSubdir（如 MV 分镜的 mv/<作品名>）时落对应作品子目录。
+	baseDir := filepath.Join(config.LocalDir, filepath.FromSlash(generatedRoot))
+	outputDir := filepath.Join(baseDir, generatedImagesSubdir)
 	if subdir := normalizeOutputSubdir(task.OutputSubdir); subdir != "" {
-		outputDir = filepath.Join(outputDir, subdir)
+		outputDir = filepath.Join(baseDir, filepath.FromSlash(subdir))
 	}
 	outputPath := filepath.Join(outputDir, outputFilename)
 	if err := os.MkdirAll(outputDir, 0755); err != nil {
@@ -298,9 +325,10 @@ func UpscaleImage(imageData []byte) (map[string]any, error) {
 	if !agentbase.NativeImageUpscaleEnabled() {
 		return nil, fmt.Errorf("统一推理引擎未启用图像放大")
 	}
-	// 输出写入多媒体生成目录
-	os.MkdirAll(filepath.Join(config.LocalDir, "multimedia/generated"), 0755)
-	outputPath := filepath.Join(config.LocalDir, "multimedia/generated", fmt.Sprintf("upscale_%s.png", time.Now().Format("20060102_150405")))
+	// 输出写入统一图像产出目录 multimedia/generated/images
+	imagesDir := filepath.Join(config.LocalDir, filepath.FromSlash(generatedRoot), generatedImagesSubdir)
+	os.MkdirAll(imagesDir, 0755)
+	outputPath := filepath.Join(imagesDir, fmt.Sprintf("upscale_%s.png", time.Now().Format("20060102_150405")))
 	return upscaleImageNative(imageData, outputPath)
 }
 

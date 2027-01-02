@@ -8,13 +8,17 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha1"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"image/png"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -33,6 +37,8 @@ type LibraryEntry struct {
 	Size     int64  `json:"size"`
 	Mtime    int64  `json:"mtime"`
 	URL      string `json:"url"`
+	// Poster 视频资源的首帧封面地址（缺失或抽帧失败时前端回退到占位样式）
+	Poster string `json:"poster,omitempty"`
 }
 
 type LibraryCounts struct {
@@ -78,6 +84,18 @@ func fileURLFor(rel string) string {
 	return "/api/library/file/" + strings.Join(escaped, "/")
 }
 
+func thumbURLFor(rel string) string {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	escaped := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		escaped = append(escaped, url.PathEscape(p))
+	}
+	return "/api/library/thumb/" + strings.Join(escaped, "/")
+}
+
 func makeEntry(dataRoot, rel string, info os.FileInfo) (LibraryEntry, bool) {
 	rel = filepath.ToSlash(rel)
 	ext := strings.ToLower(filepath.Ext(rel))
@@ -111,6 +129,10 @@ func makeEntry(dataRoot, rel string, info os.FileInfo) (LibraryEntry, bool) {
 	case "html":
 		category = scope + "-html"
 	}
+	poster := ""
+	if kind == "video" {
+		poster = fmt.Sprintf("%s?v=%d", thumbURLFor(rel), info.ModTime().UnixMilli())
+	}
 	return LibraryEntry{
 		Path:     rel,
 		Name:     filepath.Base(rel),
@@ -121,6 +143,7 @@ func makeEntry(dataRoot, rel string, info os.FileInfo) (LibraryEntry, bool) {
 		Size:     info.Size(),
 		Mtime:    info.ModTime().UnixMilli(),
 		URL:      fileURLFor(rel),
+		Poster:   poster,
 	}, true
 }
 
@@ -292,6 +315,120 @@ func (l *Library) HandleFile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeFile(w, r, absFile)
+}
+
+// resolveThumbSource 把 /api/library/thumb/<rel> 解析为 multimedia 根下的真实视频文件。
+func (l *Library) resolveThumbSource(raw string) (string, string, int, string) {
+	decoded, err := url.PathUnescape(raw)
+	if err != nil {
+		return "", "", http.StatusBadRequest, "非法文件路径"
+	}
+	decoded = strings.ReplaceAll(decoded, "\\", "/")
+	if decoded == "" || strings.Contains(decoded, "..") || strings.HasPrefix(decoded, "/") {
+		return "", "", http.StatusBadRequest, "非法文件路径"
+	}
+	rel := filepath.Clean(filepath.FromSlash(decoded))
+	if rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+		return "", "", http.StatusBadRequest, "非法文件路径"
+	}
+	if strings.Split(filepath.ToSlash(rel), "/")[0] != "multimedia" {
+		return "", "", http.StatusForbidden, "只允许读取资源库文件"
+	}
+	absRoot, err := filepath.Abs(l.DataRoot)
+	if err != nil {
+		return "", "", http.StatusInternalServerError, "无法解析数据目录"
+	}
+	absFile, err := filepath.Abs(filepath.Join(absRoot, rel))
+	if err != nil {
+		return "", "", http.StatusBadRequest, "非法文件路径"
+	}
+	check, err := filepath.Rel(absRoot, absFile)
+	if err != nil || strings.HasPrefix(check, "..") || filepath.IsAbs(check) {
+		return "", "", http.StatusForbidden, "非法文件路径"
+	}
+	return filepath.ToSlash(rel), absFile, 0, ""
+}
+
+// handleLibraryThumb 返回视频资源的首帧封面（磁盘缓存），供资源库卡片与播放器 poster 使用。
+func (a *App) handleLibraryThumb(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSONError(w, http.StatusMethodNotAllowed, "只支持 GET")
+		return
+	}
+	raw := strings.TrimPrefix(r.URL.Path, "/api/library/thumb/")
+	rel, absFile, status, msg := a.Library.resolveThumbSource(raw)
+	if status != 0 {
+		writeJSONError(w, status, msg)
+		return
+	}
+	if !videoExts[strings.ToLower(filepath.Ext(absFile))] {
+		writeJSONError(w, http.StatusForbidden, "只支持视频文件封面")
+		return
+	}
+	info, err := os.Stat(absFile)
+	if err != nil || info.IsDir() {
+		writeJSONError(w, http.StatusNotFound, "文件不存在")
+		return
+	}
+	cachePath := a.videoThumbCachePath(rel, info)
+	if thumbInfo, statErr := os.Stat(cachePath); statErr != nil || thumbInfo.Size() == 0 {
+		if err := a.generateVideoThumb(r.Context(), absFile, cachePath); err != nil {
+			writeJSONError(w, http.StatusNotFound, "无法生成视频首帧封面")
+			return
+		}
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	http.ServeFile(w, r, cachePath)
+}
+
+// videoThumbCachePath 按资源路径 + 大小 + 修改时间缓存首帧封面，源视频变化时自动失效。
+func (a *App) videoThumbCachePath(rel string, info os.FileInfo) string {
+	sum := sha1.Sum([]byte(fmt.Sprintf("%s|%d|%d", rel, info.Size(), info.ModTime().UnixNano())))
+	name := hex.EncodeToString(sum[:]) + ".jpg"
+	return filepath.Join(a.DataRoot, "cache", "art-studio-thumb", name)
+}
+
+// generateVideoThumb 调用 ffmpeg 抽取视频首帧并缩放为 640 宽 JPEG 封面。
+func (a *App) generateVideoThumb(parent context.Context, videoAbs, cachePath string) error {
+	ffmpeg := findFFmpeg(a.Root)
+	if ffmpeg == "" {
+		return fmt.Errorf("未找到 ffmpeg")
+	}
+	cacheDir := filepath.Dir(cachePath)
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return err
+	}
+	tmpFile, err := os.CreateTemp(cacheDir, "thumb-*.jpg")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmpFile.Name()
+	tmpFile.Close()
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffmpeg,
+		"-y", "-hide_banner", "-loglevel", "error",
+		"-ss", "0", "-i", videoAbs,
+		"-frames:v", "1",
+		"-vf", "scale=640:-2:flags=lanczos",
+		"-q:v", "4",
+		tmpPath,
+	)
+	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if outInfo, statErr := os.Stat(tmpPath); statErr != nil || outInfo.Size() == 0 {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("ffmpeg 未产出有效封面")
+	}
+	if err := os.Rename(tmpPath, cachePath); err != nil {
+		_ = os.Remove(tmpPath)
+		if _, statErr := os.Stat(cachePath); statErr != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ==== 文本 / 图片 / 音频上传（全部落成磁盘真实文件） ====

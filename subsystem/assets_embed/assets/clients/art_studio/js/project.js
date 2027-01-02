@@ -2,7 +2,7 @@
 // 数据全部来自 Lunar_Harness 资源库接口（经 ArtStudio 同源代理）；磁盘是唯一事实来源，不维护任何前端台账。
 import { esc } from './node-defs.js';
 import {
-  formatBytes, projectFileUrl, fetchProjectText,
+  formatBytes, projectFileUrl, fetchProjectText, libraryThumbUrl,
 } from './api.js';
 import { RESOURCE_META_HTML, fillResourceMeta } from './resource-meta.js';
 
@@ -1075,7 +1075,8 @@ export class ProjectLibrary {
       return `<div class="pf-audio"><svg><use href="#i-wave"/></svg><audio controls preload="metadata" src="${esc(url)}"></audio></div>`;
     }
     if (info.kind === 'video') {
-      return `<video class="pf-video" controls preload="metadata" src="${esc(url)}"></video>`;
+      const poster = libraryThumbUrl(entry.path, entry.mtime);
+      return `<video class="pf-video" controls preload="metadata"${poster ? ` poster="${esc(poster)}"` : ''} src="${esc(url)}"></video>`;
     }
     if (info.kind === 'archive') {
       return '<div class="pf-archive" id="pf-archive"><div class="lib-loading">正在读取压缩包目录…</div></div>';

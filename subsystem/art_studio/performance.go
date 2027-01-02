@@ -33,7 +33,7 @@ import (
 const (
 	perfSourceLabel     = "assets_embed:performance"
 	perfEmbedPrefix     = "assets_embed:performance/"
-	perfGeneratedDir    = "multimedia/generated"
+	perfGeneratedDir    = "multimedia/generated/performances"
 	perfBackgroundRatio = "16x9"
 )
 
@@ -314,17 +314,19 @@ func normalizePerfBackgroundLayouts(doc *perfBackgroundDoc) {
 	}
 }
 
+// perfVisualZoneFor 给出内嵌背景的讲解配图展示区：统一扩大到右侧 46.2% × 65.5% 的宽幅区域，
+// 左起 52.5%、右至 98.7%，让配图更大并向右延展；图层位于主持人之下，由前景主持人自然叠压。
 func perfVisualZoneFor(scene, ratio string) (*perfRect, string, string) {
 	if ratio != perfBackgroundRatio {
 		return nil, "", ""
 	}
 	switch scene {
 	case "explainer_studio":
-		return &perfRect{X: 0.540, Y: 0.205, W: 0.270, H: 0.390}, "display_screen", "核心展示大屏"
+		return &perfRect{X: 0.525, Y: 0.062, W: 0.462, H: 0.655}, "display_screen", "核心展示大屏"
 	case "roundtable_room":
-		return &perfRect{X: 0.662, Y: 0.225, W: 0.185, H: 0.27}, "whiteboard", "右侧白板"
+		return &perfRect{X: 0.525, Y: 0.062, W: 0.462, H: 0.655}, "whiteboard", "右侧白板"
 	case "interview_lounge":
-		return &perfRect{X: 0.633, Y: 0.195, W: 0.295, H: 0.50}, "info_wall", "右侧信息卡留白墙"
+		return &perfRect{X: 0.525, Y: 0.062, W: 0.462, H: 0.655}, "info_wall", "右侧信息卡留白墙"
 	default:
 		return nil, "", ""
 	}

@@ -1,7 +1,7 @@
 ﻿# Lunar Art Studio（星月艺术工坊）- 编译脚本
 #
 # 两种模式（全仓库统一约定，见 subsystem\build_common.ps1 顶部说明）：
-#   build  编译模式：生成 icon.syso 并输出 Lunar_ArtStudio.exe 到仓库根目录
+#   build  编译模式：生成 icon.syso、关闭运行中的艺术工坊服务并输出 Lunar_ArtStudio.exe 到仓库根目录
 #          （根 build.ps1 会依次调用全部子项目，即全量统一编译）
 #   test   单元测试编译：仅编译并执行本项目单元测试，输出执行结果与覆盖率
 #
@@ -32,6 +32,50 @@ while ($repoRoot -and -not (Test-Path (Join-Path $repoRoot "subsystem\build_comm
 if (-not $repoRoot) { throw "未找到仓库根目录（subsystem\build_common.ps1）" }
 . (Join-Path $repoRoot "subsystem\build_common.ps1")
 
+# ---------- 关闭已启动的艺术工坊服务 ----------
+# 运行中的进程会占用输出可执行文件，必须先关闭：优先让旧实例自己优雅退出（-shutdown 关闭后端服务并释放端口），
+# 失败时再强制结束进程。
+function Stop-RunningArtStudio {
+    if ($TargetOS -ne "windows") {
+        return
+    }
+    $processes = @(Get-Process -Name "Lunar_ArtStudio" -ErrorAction SilentlyContinue)
+    if (-not $processes) {
+        Write-Info "未检测到运行中的星月艺术工坊服务"
+        return
+    }
+
+    foreach ($process in $processes) {
+        $closed = $false
+        try {
+            $exe = $process.Path
+            if ($exe -and (Test-Path $exe)) {
+                Start-Process -FilePath $exe -ArgumentList "-shutdown" -WindowStyle Hidden -Wait | Out-Null
+                $closed = $process.WaitForExit(10000)
+            }
+        }
+        catch {
+            $closed = $false
+        }
+        if ($closed) {
+            Write-Ok "已关闭星月艺术工坊服务 (PID $($process.Id))"
+            continue
+        }
+
+        try {
+            $process.Kill()
+            $process.WaitForExit(5000) | Out-Null
+            Write-Ok "已强制关闭星月艺术工坊服务 (PID $($process.Id))"
+        }
+        catch {
+            Write-Warn "关闭星月艺术工坊服务失败 (PID $($process.Id)): $_"
+        }
+    }
+
+    # 等待进程退出并释放文件句柄
+    Start-Sleep -Milliseconds 500
+}
+
 Invoke-BuildScript -Name "Lunar ArtStudio" -Body {
     Write-Banner -Title "Lunar ArtStudio" -Detail "模式: $Mode / 目标: $TargetOS-$TargetArch"
     $Go = Resolve-Go -Purpose "构建 Lunar ArtStudio"
@@ -52,6 +96,8 @@ Invoke-BuildScript -Name "Lunar ArtStudio" -Body {
         Update-IconSyso -IconPath $iconSource -SysoPath (Join-Path $ScriptDir "icon.syso") `
             -Arch $TargetArch -GoPath $Go -StateDir (Join-Path $repoRoot "local_data\cache\icon-syso") | Out-Null
     }
+
+    Stop-RunningArtStudio
 
     Write-Stage "编译"
     $binaryName = "Lunar_ArtStudio.exe"

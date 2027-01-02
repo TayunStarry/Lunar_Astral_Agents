@@ -12,6 +12,38 @@ func isWebP(raw []byte) bool {
 	return len(raw) >= 12 && bytes.Equal(raw[0:4], []byte("RIFF")) && bytes.Equal(raw[8:12], []byte("WEBP"))
 }
 
+func TestArtStudioWebAssets(t *testing.T) {
+	sub := ArtStudioWebFS()
+	for _, name := range []string{
+		"index.html",
+		"styles.css",
+		"performance_player.html",
+		"icon.ico",
+		"icon.png",
+		"js/main.js",
+		"js/graph.js",
+		"js/node-defs.js",
+		"js/performance.js",
+		"js/templates.js",
+	} {
+		info, err := fs.Stat(sub, name)
+		if err != nil || info.IsDir() || info.Size() == 0 {
+			t.Fatalf("艺术工坊前端资源 %s 不可用: %v", name, err)
+		}
+	}
+	player, err := ReadArtStudioPerformancePlayerHTML()
+	if err != nil || !strings.Contains(player, "__PERFORMANCE_SHOW_JSON__") {
+		t.Fatalf("艺术工坊演出播放器模板不可用（长度 %d）: %v", len(player), err)
+	}
+	// 资源本体必须收纳在 clients/art_studio 下，可由 clients 域统一访问。
+	if info, err := fs.Stat(ClientsFS(), "art_studio/index.html"); err != nil || info.IsDir() || info.Size() == 0 {
+		t.Fatalf("clients/art_studio/index.html 未收纳到 clients 域: %v", err)
+	}
+	if info, err := fs.Stat(ClientFS(ClientArtStudio), "js/main.js"); err != nil || info.IsDir() || info.Size() == 0 {
+		t.Fatalf("ClientFS(art_studio) 无法读取 js/main.js: %v", err)
+	}
+}
+
 func TestArtStudioPerformanceAssets(t *testing.T) {
 	hostManifest, err := ReadArtStudioHostManifest()
 	if err != nil {

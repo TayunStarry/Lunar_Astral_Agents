@@ -188,6 +188,28 @@ func (u *Upstream) BroadcasterSlot(ctx context.Context) map[string]any {
 	return raw.Slot
 }
 
+func (u *Upstream) GetJSON(ctx context.Context, endpoint string) ([]byte, int, error) {
+	if u == nil {
+		return nil, 0, fmt.Errorf("Lunar_Harness 未连接")
+	}
+	url := u.baseURL + endpoint
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("调用 Lunar_Harness 接口失败：%w", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("读取 Lunar_Harness 接口响应失败：%w", err)
+	}
+	return body, resp.StatusCode, nil
+}
+
 func (u *Upstream) PostJSON(ctx context.Context, endpoint string, payload any) ([]byte, int, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {

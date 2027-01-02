@@ -1,7 +1,7 @@
 // Lunar Art Studio：与 Lunar_Harness 平行的独立节点式艺术创作应用。
 //
 // 本进程只做四件事：
-//  1. 托管独立前端（内嵌 web/，零外部 CDN、零旧客户端代码复用）；
+//  1. 托管独立前端（由 assets_embed 的 clients/art_studio 内嵌，零外部 CDN、零旧客户端代码复用）；
 //  2. 直接读取项目统一的 local_data/config/models.yaml，动态增删模型选项；
 //  3. 检测项目根目录下的 Lunar_Harness 进程是否存活（不主动拉起宿主）；
 //  4. 作为本机网关转发模型 HTTP API、跟踪任务进度、扫描真实磁盘资源库。
@@ -9,12 +9,10 @@ package main
 
 import (
 	"context"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -24,10 +22,9 @@ import (
 	"strings"
 	"sync"
 	"time"
-)
 
-//go:embed web
-var webFS embed.FS
+	assets "LunarSubsystem/AssetsEmbed"
+)
 
 var appVersion = "1.0.0"
 
@@ -44,9 +41,13 @@ type App struct {
 	Upstream *Upstream
 	Jobs     *Jobs
 	Library  *Library
+
+	// RequestShutdown 由 main 注入：收到本地关闭请求时优雅关闭后端服务与监听。
+	RequestShutdown func(reason string)
 }
 
 func main() {
+	hideOwnConsole()
 	var (
 		port        = flag.Int("port", 37890, "艺术工坊独立应用监听端口")
 		harnessPort = flag.Int("harness-port", 36789, "Lunar_Harness AI 服务器端口")
@@ -54,10 +55,18 @@ func main() {
 		rootFlag    = flag.String("root", "", "项目根目录（默认自动探测）")
 		noWindow    = flag.Bool("no-window", false, "不自动打开桌面窗口（调试/自动化测试）")
 		showVersion = flag.Bool("version", false, "打印版本后退出")
+		shutdown    = flag.Bool("shutdown", false, "请求已运行的实例关闭服务后退出（编译前关闭服务）")
 	)
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(appVersion)
+		return
+	}
+	if *shutdown {
+		if err := requestRunningShutdown(*port); err != nil {
+			fmt.Fprintf(os.Stderr, "[ArtStudio] 关闭已运行实例失败: %v\n", err)
+			os.Exit(1)
+		}
 		return
 	}
 
@@ -105,7 +114,7 @@ func main() {
 	// 独立应用窗口关闭时同步优雅关闭后端：关闭监听并等待在途请求（最多 2 秒）后进程退出。
 	shutdownDone := make(chan struct{})
 	var shutdownOnce sync.Once
-	shutdown := func(reason string) {
+	shutdownServer := func(reason string) {
 		shutdownOnce.Do(func() {
 			log.Printf("[ArtStudio] %s，正在关闭后端服务", reason)
 			go func() {
@@ -116,6 +125,7 @@ func main() {
 			}()
 		})
 	}
+	app.RequestShutdown = shutdownServer
 
 	// 启动即探测一次 Lunar_Harness 是否存活，仅更新状态；不主动拉起宿主进程。
 	go func() {
@@ -124,28 +134,53 @@ func main() {
 		_, _ = app.Upstream.QuickStatus(ctx)
 	}()
 
+	log.Printf("[ArtStudio] 星月艺术工坊启动：http://%s/ （根目录 %s，模型配置 %s）", addr, root, cfgPath)
+
+	// HTTP 服务先在后台启动；前端窗口必须等待本地服务真正可响应后再拉起，避免竞态。
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+
 	go func() {
-		time.Sleep(350 * time.Millisecond)
 		url := fmt.Sprintf("http://127.0.0.1:%d/", app.Port)
 		if app.NoWindow {
 			log.Printf("[ArtStudio] 独立应用已就绪：%s（未自动弹窗）", url)
 			return
 		}
+		if !waitServerReady(app.Port, 10*time.Second) {
+			log.Printf("[ArtStudio] 本地服务在等待时间内未就绪，仍尝试打开独立桌面窗口：%s", url)
+		}
 		if err := openAppWindow(url, root, 1480, 940, func() {
-			shutdown("独立应用窗口已关闭")
+			shutdownServer("独立应用窗口已关闭")
 		}); err != nil {
 			log.Printf("[ArtStudio] 无法打开独立桌面窗口（可使用浏览器访问 %s）: %v", url, err)
 		}
 	}()
 
-	log.Printf("[ArtStudio] 星月艺术工坊启动：http://%s/ （根目录 %s，模型配置 %s）", addr, root, cfgPath)
-	err = srv.Serve(ln)
+	err = <-serveErr
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("[ArtStudio] HTTP 服务异常退出: %v", err)
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		<-shutdownDone
 	}
+}
+
+// waitServerReady 轮询本地首页，确认 HTTP 服务已开始正常响应后再拉起前端窗口。
+func waitServerReady(port int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	client := &http.Client{Timeout: 500 * time.Millisecond}
+	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+	for time.Now().Before(deadline) {
+		resp, err := client.Get(url)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	return false
 }
 
 // setupLog 将运行日志写入扁平日志目录：Windows GUI 子系统没有控制台，
@@ -197,6 +232,33 @@ func resolveRoot(explicit string) (string, error) {
 	return filepath.Abs(".")
 }
 
+// requestRunningShutdown 请求指定端口的实例优雅关闭（POST /api/shutdown），并等待监听端口释放。
+func requestRunningShutdown(port int) error {
+	client := &http.Client{Timeout: 3 * time.Second}
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://127.0.0.1:%d/api/shutdown", port), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) {
+		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 200*time.Millisecond)
+		if dialErr != nil {
+			return nil
+		}
+		_ = conn.Close()
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("等待端口 %d 释放超时", port)
+}
+
 func probeExistingApp(port int) (string, bool) {
 	client := &http.Client{Timeout: 800 * time.Millisecond}
 	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/api/status", port))
@@ -221,12 +283,8 @@ func probeExistingApp(port int) (string, bool) {
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 
-	// 静态前端（内嵌 web/）
-	sub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		log.Fatalf("[ArtStudio] 内嵌前端资源缺失: %v", err)
-	}
-	fileServer := http.FileServer(http.FS(sub))
+	// 静态前端（由统一资源模块 assets_embed 的 clients/art_studio 提供）
+	fileServer := http.FileServer(http.FS(assets.ArtStudioWebFS()))
 	// 直接打开作品文件（HTML/图片/视频）时浏览器会自动请求根路径 /favicon.ico，重定向到内嵌品牌图标。
 	mux.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/icon.ico", http.StatusMovedPermanently)
@@ -243,18 +301,21 @@ func (a *App) routes() http.Handler {
 	// 应用与上游状态
 	mux.HandleFunc("/api/status", a.handleStatus)
 	mux.HandleFunc("/api/upstream/probe", a.handleUpstreamProbe)
+	// 本机关闭入口：供编译脚本或命令行在本机优雅关闭已运行的实例（仅本机监听）
+	mux.HandleFunc("/api/shutdown", a.handleShutdown)
 
 	// 外部模型配置（动态读取）+ 模型装载
 	mux.HandleFunc("/api/models", a.handleModels)
 	mux.HandleFunc("/api/models/load", a.handleModelLoad)
 	mux.HandleFunc("/api/models/unload", a.handleModelUnload)
 
-	// 统一人设库（与宿主 Painter 共用 painterCharacters.md；默认 月华 / 琉璃 / 瞳瞳）
+	// 统一人设库（代理宿主 Lunar_Harness GET /personas：内置 + 通用基础 + 自定义）
 	mux.HandleFunc("/api/personas", a.handlePersonas)
 
 	// 真实磁盘资源库
 	mux.HandleFunc("/api/library/tree", a.handleLibraryTree)
 	mux.HandleFunc("/api/library/file/", a.Library.HandleFile)
+	mux.HandleFunc("/api/library/thumb/", a.handleLibraryThumb)
 	mux.HandleFunc("/api/library/text", a.handleLibrarySaveText)
 	mux.HandleFunc("/api/library/upload-image", a.handleLibraryUploadImage)
 	mux.HandleFunc("/api/library/upload-audio", a.handleLibraryUploadAudio)
@@ -280,6 +341,8 @@ func (a *App) routes() http.Handler {
 
 	// 通用创作运行端点（全部经 Lunar_Harness 模型 HTTP API）
 	mux.HandleFunc("/api/run/image", a.handleRunImage)
+	mux.HandleFunc("/api/run/video", a.handleRunVideo)
+	mux.HandleFunc("/api/video/compose", a.handleVideoCompose)
 	mux.HandleFunc("/api/run/upscale", a.handleRunUpscale)
 	mux.HandleFunc("/api/run/music", a.handleRunMusic)
 	mux.HandleFunc("/api/run/tts", a.handleRunTTS)
@@ -326,6 +389,19 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"os":            runtime.GOOS,
 		"time":          time.Now().UnixMilli(),
 	})
+}
+
+func (a *App) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "只支持 POST")
+		return
+	}
+	if a.RequestShutdown == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "关闭入口尚未就绪")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	go a.RequestShutdown("收到关闭请求")
 }
 
 func (a *App) handleUpstreamProbe(w http.ResponseWriter, r *http.Request) {

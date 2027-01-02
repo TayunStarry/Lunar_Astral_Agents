@@ -342,8 +342,10 @@ export class LibraryView {
         <span class="audio-big-icon"><svg><use href="#i-wave"/></svg></span>
       </div>`;
     } else if (entry.kind === 'video') {
+      const poster = entry.poster ? `<img class="video-poster" loading="lazy" decoding="async" src="${esc(entry.poster)}" alt="" onerror="this.remove()">` : '';
       thumb = `<div class="lib-thumb video" data-lib-action="preview" data-path="${path}" title="点击播放视频">
         <span class="lib-scope ${scopeCls}">${esc(scopeText)}</span>
+        ${poster}
         <span class="video-big-icon"><svg><use href="#i-play"/></svg></span>
         <span class="text-badge">${esc((entry.ext || '.webm').replace('.', '').toUpperCase())} · VIDEO</span>
       </div>`;

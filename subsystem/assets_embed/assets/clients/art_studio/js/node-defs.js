@@ -4,8 +4,11 @@
 
 import {
   RATIO_PRESETS, ratioLabel, presetDimensions, ratioValue, parseRatioValue, probeImage,
-  resizeImageToAspect, splitLongImage, stitchLongImage,
+  resizeImageToAspect, splitLongImage, stitchLongImage, loadImageElement,
 } from './image-ops.js';
+import {
+  REGION_EDIT_DEFAULTS, normalizeRegion, planRegionEdit, buildRegionEditPrompt, cropRegionForModel, compositeRegionEdit,
+} from './region-edit.js';
 import {
   parseLyricSections, planMvScenes, attachMvImages, normalizeImageItems, imageSrcOf,
   mvTagLabel, renderMvVideo, formatClock,
@@ -14,6 +17,12 @@ import {
   getPerfCatalog, getPerfHosts, getPerfActions, loadPerfCatalog, perfHostById, perfAssetUrl,
   buildPerfScriptPrompts, normalizePerfScript, buildPerfShow, renderPerformanceVideo, renderPerformanceCover, enrichPerfScriptScenes,
 } from './performance.js';
+import { libraryThumbUrl } from './api.js';
+import {
+  STORY_MAX_SHOTS, STORY_PLAN_SYSTEM_PROMPT, clampShotCount,
+  parseStoryChatResponse, parseStoryScript, storyBoardText, storyKeyframePrompt,
+  buildStoryVideoPrompt, buildStoryPlanPrompt, storyVoiceCues,
+} from './story.js';
 
 export const CATEGORIES = {
   model: { label: '模型', color: '#ffb86b', icon: 'i-cpu' },
@@ -41,6 +50,10 @@ export const TYPE_COLORS = {
   TIMELINE: '#b5e36b',
   MV: '#ff7ac8',
   MV_SCENES: '#ffa6dc',
+  VIDEO: '#ff7ac8',
+  VIDEO_LIST: '#ffa6dc',
+  STORY_BOARD: '#ffd166',
+  VOICE_LIST: '#7fe3d4',
   PERF_CAST: '#ffcf70',
   PERF_BRIEF: '#ffe1a3',
   RESEARCH: '#8ecbff',
@@ -55,13 +68,14 @@ export const TYPE_LABELS = {
   MODEL: 'MODEL', PERSONAS: 'PERSONAS', TEXT: 'TEXT', STYLE: 'STYLE', LYRICS: 'LYRICS', LYRIC_SPEC: 'SPEC',
   IMAGE: 'IMAGE', IMAGE_LIST: 'IMAGE[]', LONG_LAYOUT: 'LAYOUT',
   NUMBER: 'NUMBER', RATIO: 'RATIO', AUDIO: 'AUDIO', TIMELINE: 'TIMELINE',
-  MV: 'MV', MV_SCENES: 'MV_SCENES',
+  MV: 'MV', MV_SCENES: 'MV_SCENES', VIDEO: 'VIDEO',
+  VIDEO_LIST: 'VIDEO[]', STORY_BOARD: '分镜表', VOICE_LIST: 'VOICE[]',
   PERF_CAST: 'CAST', PERF_BRIEF: 'BRIEF', RESEARCH: 'RESEARCH', PERF_SCRIPT: 'SCRIPT',
   PERF_AUDIO: 'VOICE', PERF_VISUALS: 'VISUALS', BGM: 'BGM', PERFORMANCE: 'PERF',
 };
 
 export const KIND_LABELS = {
-  image: '图像模型', music: '音乐模型', tts: '语音模型', align: '对齐模型', chat: '文本模型',
+  image: '图像模型', video: '视频模型', music: '音乐模型', tts: '语音模型', align: '对齐模型', chat: '文本模型',
 };
 
 export function kindLabel(kind) {
@@ -290,9 +304,10 @@ function selectField(node, key, label, options, { rerender = false, tag = '' } =
   return `<label class="field">${labelRow(label, tag)}<select class="input" data-field="${key}"${rerender ? ' data-rerender="1"' : ''}>${opts}</select></label>`;
 }
 
-// ============ 统一人设库（预设外观人设 + Lunar_Harness 自定义角色） ============
-// 独立「人设库」节点负责从统一库中勾选本次工作流参演角色，输出 PERSONAS 人设表；
-// 图像生成 / MV 分镜规划 / MV 分镜画面通过连线自动使用对应人设，支持同一工作流多角色演绎。
+// ============ 统一人设库（内置人设 + 通用基础人设 + 自定义人设） ============
+// 「人设库」节点是纯提供者：输出宿主 Lunar_Harness 的全量人设库与工作流传入的人设需求，
+// 不在节点上让用户挑人。下游绘制节点按画面描述 / 歌词 / 需求文本自动判断工作流要谁、
+// 要什么格式（全尺寸 / Q版 / 合照），再从全量库中取对应人设已经渲染好的外观结果。
 
 function personaListFrom(value) {
   if (!value) return [];
@@ -300,123 +315,205 @@ function personaListFrom(value) {
   return list.filter((p) => p && typeof p === 'object' && p.id != null && String(p.id) !== '');
 }
 
+// 把「人设库」输出规范为提供者对象（全量库 + 工作流需求文本）。
+function personaProviderFrom(value) {
+  if (!value) return null;
+  if (Array.isArray(value)) {
+    const all = personaListFrom(value);
+    return all.length ? { kind: 'persona_library', provider: true, personas: all, all, demand: '' } : null;
+  }
+  if (typeof value !== 'object') return null;
+  if (value.kind === 'persona_library' || value.provider === true || Array.isArray(value.personas) || Array.isArray(value.all)) {
+    const all = personaListFrom(Array.isArray(value.all) ? value.all : value.personas);
+    if (!all.length) return null;
+    return {
+      kind: 'persona_library',
+      provider: true,
+      personas: all,
+      all,
+      demand: String(value.demand || ''),
+      source: value.source || '',
+      customSource: value.customSource || '',
+    };
+  }
+  return null;
+}
+
 function personaAliases(persona) {
   const out = [];
   const seen = new Set();
   const add = (raw) => {
     const s = String(raw ?? '').trim().toLowerCase();
-    if (!s || seen.has(s)) return;
+    if (!s || s.length < 2 || seen.has(s)) return;
     seen.add(s);
     out.push(s);
   };
   add(persona.name);
   add(persona.fullName);
+  if (Array.isArray(persona.aliases)) persona.aliases.forEach(add);
   const m = String(persona.fullName || '').match(/^(.*?)[（(](.*?)[）)]/);
   if (m) { add(m[1]); add(m[2]); }
   return out;
 }
 
-function personaMentionedIn(persona, text) {
+function personaMentionIndex(persona, text) {
   const hay = String(text || '').toLowerCase();
-  if (!hay) return false;
-  return personaAliases(persona).some((alias) => alias && hay.includes(alias));
-}
-
-// 为一幕/一张画面选择人设：
-// - 文本中出现角色名（含正式名/别名）时，使用被点名的角色（可同时命中多位，组成同框群像）；
-// - 未点名且只选了一位：自动用于全部画面；
-// - 未点名且选了多位：cycle=true 时按分镜序号轮换演绎，否则全部入画。
-function pickPersonasForText(cast, text, { index = 0, cycle = false } = {}) {
-  const list = Array.isArray(cast) ? cast : [];
-  if (!list.length) return [];
-  const matched = list.filter((p) => personaMentionedIn(p, text));
-  if (matched.length) return matched;
-  if (list.length === 1) return [list[0]];
-  if (cycle) {
-    const i = ((Math.trunc(Number(index) || 0) % list.length) + list.length) % list.length;
-    return [list[i]];
+  if (!hay) return -1;
+  let best = -1;
+  for (const alias of personaAliases(persona)) {
+    const idx = hay.indexOf(alias);
+    if (idx >= 0 && (best < 0 || idx < best)) best = idx;
   }
-  return list;
+  return best;
 }
 
-function personaPromptText(persona) {
-  if (!persona) return '';
-  const parts = [`【人设库 · ${persona.name}】保持角色外观与服装一致`];
+function personaMentionedIn(persona, text) {
+  return personaMentionIndex(persona, text) >= 0;
+}
+
+// 文本中明确点到的角色（按出现顺序返回）。
+function matchPersonasInText(list, text) {
+  const hits = [];
+  (Array.isArray(list) ? list : []).forEach((p) => {
+    const pos = personaMentionIndex(p, text);
+    if (pos >= 0) hits.push({ p, pos });
+  });
+  hits.sort((a, b) => a.pos - b.pos);
+  return hits.map((h) => h.p);
+}
+
+// 工作流文本没有点名具体角色时，按语义需求挑选通用基础人设：
+// 「女孩/少女/她」→ 通用-女；「男孩/少年/他」→ 通用-男；合照/我们/多人且无性别线索 → 两者都提供；
+// 「人物/立绘/主角」等泛称 → 通用-女作为基础底板。完全没有人物需求时返回空，不强行注入。
+function genericPersonasForText(all, text) {
+  const list = Array.isArray(all) ? all : [];
+  if (!list.length) return [];
+  const female = list.find((p) => p.name === '通用-女' || p.id === 'generic-female');
+  const male = list.find((p) => p.name === '通用-男' || p.id === 'generic-male');
+  const raw = String(text || '').toLowerCase();
+  if (!raw.trim()) return [];
+  const s = raw.replace(/其他|其她|吉他/g, '');
+  const femaleCue = /女孩|少女|女生|女性|女人|姑娘|小姐|公主|姐姐|妹妹|妈妈|阿姨|女装|她们|她的|她/.test(s);
+  const maleCue = /男孩|少年|男生|男性|男人|先生|王子|哥哥|弟弟|爸爸|叔叔|男装|他们|他的|他/.test(s);
+  const groupCue = /合照|合影|群像|同框|多人|双人|两人|二人|几个人|伙伴|朋友|全家福|情侣|一对|并肩|牵手|group photo|together/.test(s);
+  const coupleCue = /我们|你我|你和我|彼此|相拥/.test(s);
+  const personCue = /人物|角色|主角|立绘|肖像|人像|自画像|身影/.test(s);
+  let wantFemale = femaleCue;
+  let wantMale = maleCue;
+  if (groupCue || coupleCue) {
+    if (!wantFemale && !wantMale) { wantFemale = true; wantMale = true; }
+  } else if (!wantFemale && !wantMale && personCue) {
+    wantFemale = true;
+  }
+  const out = [];
+  if (wantFemale && female) out.push(female);
+  if (wantMale && male) out.push(male);
+  return out;
+}
+
+// 根据工作流文本推断人设格式：全尺寸外观 / Q版外观 / 合照 / Q版合照。
+function inferPersonaFormat(text) {
+  const s = String(text || '').toLowerCase();
+  const chibi = /q版|q 版|chibi|二头身|迷你|贴纸|表情包/.test(s);
+  const group = /合照|合影|群像|同框|多人|双人|两人|二人|全家福|group photo|group-photo/.test(s);
+  if (chibi && group) return 'group-chibi';
+  if (chibi) return 'chibi';
+  if (group) return 'group';
+  return 'look';
+}
+
+// 结合同框人数与文本决定格式：多人同框统一用合照格式（避免服装/比例各说各话）。
+function personaFormatFor(text, count) {
+  let format = inferPersonaFormat(text);
+  if (Number(count) > 1) {
+    const chibi = format === 'chibi' || format === 'group-chibi';
+    format = chibi ? 'group-chibi' : 'group';
+  }
+  return format;
+}
+
+function personaFallbackLook(persona, chibi) {
   const appearance = String(persona.appearance || '').trim();
-  const outfit = String(persona.outfit || '').trim();
-  if (appearance) parts.push(`基础外观：${appearance}`);
-  if (outfit) parts.push(`默认服装：${outfit}`);
+  const outfit = String(chibi ? (persona.outfitChibi || persona.outfit) : persona.outfit || '').trim();
+  const parts = [];
+  if (appearance) parts.push(appearance.replace(/[。；;，,\s]+$/, ''));
+  if (outfit) parts.push(outfit);
+  return parts.join('。') + (parts.length ? '。' : '');
+}
+
+function personaFormatText(persona, format = 'look') {
+  if (!persona) return '';
+  const key = String(format || 'look');
+  const formats = persona.formats && typeof persona.formats === 'object' ? persona.formats : {};
+  let text = String(formats[key] || '').trim();
+  if (!text) {
+    const full = String(persona.look || '').trim() || personaFallbackLook(persona, false);
+    const chibi = String(persona.lookChibi || '').trim() || personaFallbackLook(persona, true);
+    if (key === 'group-chibi') text = String(persona.groupChibi || '').trim() || `${persona.name}，${chibi}`;
+    else if (key === 'group') text = String(persona.group || '').trim() || `${persona.name}，${full}`;
+    else if (key === 'chibi') text = chibi;
+    else text = full;
+  }
+  return text.trim();
+}
+
+function personaPromptText(persona, format = 'look') {
+  if (!persona) return '';
+  const rendered = personaFormatText(persona, format);
+  const parts = [`【人设库 · ${persona.name}】保持角色外观与服装一致`];
+  if (rendered) parts.push(rendered);
   return parts.join('；');
 }
 
-function personaPromptTexts(personas) {
-  return (Array.isArray(personas) ? personas : []).map(personaPromptText).filter(Boolean).join('；');
+function personaPromptTexts(personas, format = 'look') {
+  return (Array.isArray(personas) ? personas : []).map((p) => personaPromptText(p, format)).filter(Boolean).join('；');
 }
 
-function selectedPersonaIds(node, personas) {
-  if (Array.isArray(node?.data?.personaIds)) return node.data.personaIds.map(String);
-  const first = Array.isArray(personas) ? personas.find((p) => p && p.id != null) : null;
-  return first ? [String(first.id)] : [];
+// 按工作流出词解析人设：先认文本里点名的角色，再认需求文本点名的角色，
+// 再按通用基础需求判断，最后（仅 MV 分镜）从全片已确定的角色池按幕序轮换。
+// 不点名、无人物需求时返回空，绝不从全量库里随机抓角色。
+function resolveProviderCast(provider, text, { pool = null, index = 0 } = {}) {
+  const all = personaListFrom(provider?.all || provider?.personas);
+  if (!all.length) return [];
+  const demand = String(provider?.demand || '').trim();
+  const localText = String(text || '').trim();
+  let chosen = matchPersonasInText(all, localText);
+  if (!chosen.length && demand) chosen = matchPersonasInText(all, demand);
+  if (!chosen.length) chosen = genericPersonasForText(all, [localText, demand].filter(Boolean).join('\n'));
+  if (chosen.length) return chosen;
+  if (Array.isArray(pool) && pool.length) {
+    if (pool.length === 1) return pool;
+    const i = ((Math.trunc(Number(index) || 0) % pool.length) + pool.length) % pool.length;
+    return [pool[i]];
+  }
+  return [];
+}
+
+// 解析绘制节点可用的人设提供者：优先使用连入的 PERSONAS 输入，其次使用分镜自带的 cast / personaAll。
+function resolveNodeCastProvider(inputs) {
+  const direct = personaProviderFrom(inputs && inputs.personas);
+  if (direct) return direct;
+  const container = inputs && inputs.scenes && typeof inputs.scenes === 'object' ? inputs.scenes : null;
+  const all = personaListFrom(container && (container.personaAll || container.cast));
+  if (!all.length) return null;
+  return { kind: 'persona_library', provider: true, personas: all, all, demand: '', derived: true };
 }
 
 function personaLibraryField(node, opts) {
   const personas = Array.isArray(opts?.personas) ? opts.personas : [];
-  const selected = new Set(selectedPersonaIds(node, personas));
-  const presets = personas.filter((p) => p.source !== 'custom' && p.preset !== false);
-  const customs = personas.filter((p) => p.source === 'custom' || p.preset === false);
-  const optionHtml = (p) => {
-    const id = String(p.id);
-    const isCustom = p.source === 'custom' || p.preset === false;
-    const meta = String(p.summary || '').replace(/^(自定义角色|预设外观)\s*·?\s*/, '');
-    return `<label class="persona-option${selected.has(id) ? ' checked' : ''}" title="${esc([p.name, p.fullName, p.summary].filter(Boolean).join(' · '))}">
-      <input type="checkbox" data-multi-field="personaIds" value="${esc(id)}"${selected.has(id) ? ' checked' : ''}>
-      <span class="po-main"><span class="po-name">${esc(p.name)}</span><span class="po-meta">${esc(meta)}</span></span>
-      <span class="po-badge${isCustom ? ' custom' : ''}">${isCustom ? '自定义' : '预设'}</span>
-    </label>`;
-  };
+  const builtins = personas.filter((p) => p.source === 'builtin' || (p.source !== 'custom' && p.source !== 'generic'));
+  const generics = personas.filter((p) => p.source === 'generic');
+  const customs = personas.filter((p) => p.source === 'custom');
   const parts = [];
   if (opts?.personasError) parts.push(`<div class="field-warn err">${esc(opts.personasError)}</div>`);
   if (opts?.personasCustomError) parts.push(`<div class="field-warn">${esc(opts.personasCustomError)}</div>`);
   if (!personas.length) {
-    if (!opts?.personasError) parts.push('<div class="field-warn">人设库为空：请检查角色外观提示词库与 Lunar_Harness 角色库。</div>');
+    if (!opts?.personasError) parts.push('<div class="field-warn">人设库为空：请先启动 Lunar_Harness 并确认人设库可用。</div>');
   } else {
-    parts.push(`<div class="field-label"><span>参演人设</span><span class="field-tag">已选 ${selected.size} / ${personas.length}</span></div>`);
-    parts.push(`<div class="persona-picker" data-persona-picker>
-      <div class="persona-group"><div class="persona-group-title"><span>预设外观人设</span><em>${presets.length}</em></div>${presets.map(optionHtml).join('') || '<div class="persona-empty">暂无预设人设</div>'}</div>
-      <div class="persona-group"><div class="persona-group-title"><span>自定义人设</span><em>${customs.length}</em></div>${customs.map(optionHtml).join('') || '<div class="persona-empty">在 Lunar_Harness 中创建自定义角色后会显示在这里</div>'}</div>
-    </div>`);
+    parts.push(`<div class="field-label"><span>可用人设</span><span class="field-tag">内置 ${builtins.length} · 通用 ${generics.length} · 自定义 ${customs.length}</span></div>`);
   }
-  parts.push(`<div class="btn-row"><button class="btn tiny ghost" type="button" data-action="refresh-personas"><svg><use href="#i-refresh"/></svg>刷新角色库</button></div>`);
+  parts.push(`<div class="btn-row"><button class="btn tiny ghost" type="button" data-action="refresh-personas"><svg><use href="#i-refresh"/></svg>刷新人设库</button></div>`);
   return parts.join('');
-}
-
-// 旧版节点内置 personaId 的兼容兜底：仅在没有接入独立「人设库」节点时生效。
-async function resolveLegacyNodePersona(ctx, node) {
-  const id = String(val(node, 'personaId', '')).trim();
-  if (!id) return null;
-  let data;
-  try {
-    data = await ctx.api.personas();
-  } catch (err) {
-    throw new Error(`读取统一人设库失败：${err && err.message ? err.message : err}`);
-  }
-  const personas = Array.isArray(data?.personas) ? data.personas : [];
-  const persona = personas.find((p) => String(p.id) === id);
-  if (!persona) throw new Error(`统一人设库中未找到人设「${id}」，请在「人设库」节点中重新选择`);
-  return persona;
-}
-
-// 解析绘制节点可用的人设表：优先使用连入的 PERSONAS 输入，其次使用分镜自带的 cast，最后兼容旧版节点字段。
-async function resolveNodeCast(ctx, node, inputs) {
-  if (inputs && inputs.personas !== undefined && inputs.personas !== null) {
-    const cast = personaListFrom(inputs.personas);
-    if (!cast.length) throw new Error('「人设库」节点输出为空：请至少勾选一个人设并重新运行「人设库」节点');
-    return cast;
-  }
-  const sceneCast = personaListFrom(inputs?.scenes && inputs.scenes.cast);
-  if (sceneCast.length) return sceneCast;
-  const legacy = await resolveLegacyNodePersona(ctx, node);
-  return legacy ? [legacy] : [];
 }
 
 function scenePersonaText(scene) {
@@ -491,7 +588,7 @@ function modelLoaderParts(node, opts) {
   }
   // 分组下拉：完全由外部配置动态生成
   const groups = [
-    ['image', '图像模型'], ['music', '音乐模型'], ['tts', '语音模型'], ['align', '对齐模型'], ['chat', '文本模型'],
+    ['image', '图像模型'], ['video', '视频模型'], ['music', '音乐模型'], ['tts', '语音模型'], ['align', '对齐模型'], ['chat', '文本模型'],
   ];
   const used = new Set();
   let optionsHtml = '';
@@ -539,6 +636,12 @@ defs['model.loader'] = {
       if (caps.instructionEdit || caps.strength === false) capTags.push('指令编辑');
       else if (caps.imageToImage) capTags.push('图生图');
       if (caps.upscale) capTags.push('超分放大');
+      if (caps.video) capTags.push(caps.firstFrame ? '图生视频' : '视频生成');
+      if (caps.audio) capTags.push('同步音轨');
+      if (caps.lastFrame) capTags.push('首尾帧');
+      if (caps.refImages) capTags.push('参考图');
+      if (caps.refAudios) capTags.push('参考音频');
+      if (caps.hires) capTags.push('Hires 精修');
       if (caps.stream) capTags.push('流式生成');
       if (caps.vocal) capTags.push('人声演唱');
       if (scheme.kind === 'tts') capTags.push('语音合成');
@@ -598,21 +701,23 @@ defs['model.loader'] = {
 };
 
 // —— 人设节点 ——
-// 独立人设库节点：统一从「预设外观人设 + Lunar_Harness 自定义角色库」勾选本次工作流参演人设，
-// 输出 PERSONAS 人设表给图像生成 / MV 分镜规划 / MV 分镜画面自动使用，支持多角色同台演绎。
+// 纯人设提供者：把宿主统一人设库全量输出给下游，由工作流（画面描述 / 歌词 / 需求文本）
+// 决定用谁、用什么格式（全尺寸、Q版、合照），节点上不允许用户手动指定角色。
 defs['persona.library'] = {
   category: 'persona',
   title: '人设库',
-  menuDesc: '勾选参演人设（预设 + 自定义），向下游绘制节点输出角色表',
+  menuDesc: '按工作流需求自动提供内置 / 通用基础 / 自定义人设',
   icon: 'i-user',
-  width: 306,
+  width: 258,
   usesTask: false,
-  inputs: [],
-  outputs: [{ id: 'personas', label: '人设表', type: 'PERSONAS' }],
+  inputs: [
+    { id: 'demand', label: '人设需求', type: 'TEXT', optional: true },
+  ],
+  outputs: [{ id: 'personas', label: '人设库', type: 'PERSONAS' }],
   fields(node, opts) {
     return personaLibraryField(node, opts);
   },
-  async execute(ctx, node) {
+  async execute(ctx, node, inputs) {
     let data;
     try {
       data = await ctx.api.personas();
@@ -620,41 +725,34 @@ defs['persona.library'] = {
       throw new Error(`读取统一人设库失败：${err && err.message ? err.message : err}`);
     }
     const all = Array.isArray(data?.personas) ? data.personas.filter((p) => p && p.id != null) : [];
-    if (!all.length) throw new Error('人设库为空：未读取到预设外观人设或自定义角色');
-    const selectedIds = selectedPersonaIds(node, all);
-    if (!selectedIds.length) throw new Error('请至少勾选一位参演人设');
-    const ordered = [];
-    const missing = [];
-    for (const id of selectedIds) {
-      const found = all.find((p) => String(p.id) === id);
-      if (found) {
-        if (!ordered.some((p) => String(p.id) === String(found.id))) ordered.push(found);
-      } else {
-        missing.push(id);
-      }
-    }
-    if (missing.length) {
-      throw new Error(`人设库中未找到人设「${missing.join('、')}」：请刷新角色库，或确认 Lunar_Harness 自定义角色库可用`);
-    }
-    if (!ordered.length) throw new Error('请至少勾选一位参演人设');
-    const presetCount = ordered.filter((p) => p.source !== 'custom' && p.preset !== false).length;
-    const customCount = ordered.length - presetCount;
+    if (!all.length) throw new Error('人设库为空：宿主未返回内置、通用基础或自定义人设');
+    const rawDemand = inputs && inputs.demand !== undefined && inputs.demand !== null ? inputs.demand : '';
+    const demand = typeof rawDemand === 'string'
+      ? rawDemand.trim()
+      : String(rawDemand?.text ?? rawDemand?.value ?? '').trim();
+    const builtinCount = all.filter((p) => p.source === 'builtin' || (p.source !== 'custom' && p.source !== 'generic')).length;
+    const genericCount = all.filter((p) => p.source === 'generic').length;
+    const customCount = all.filter((p) => p.source === 'custom').length;
+    const demandNote = demand ? ` · 需求：${demand.length > 18 ? `${demand.slice(0, 18)}…` : demand}` : '';
     return {
       outputs: {
         personas: {
-          kind: 'persona_cast',
-          personas: ordered,
+          kind: 'persona_library',
+          provider: true,
+          personas: all,
           all,
+          demand,
           source: data.source || '',
           customSource: data.customSource || '',
         },
       },
-      summary: `已选 ${ordered.length} 人：${ordered.map((p) => p.name).join('、')}${customCount ? `（含自定义 ${customCount}）` : presetCount ? `（预设 ${presetCount}）` : ''}`,
+      summary: `人设库就绪：内置 ${builtinCount} · 通用基础 ${genericCount} · 自定义 ${customCount}（共 ${all.length} 位）${demandNote}`,
       meta: {
-        personaIds: ordered.map((p) => String(p.id)),
-        personaNames: ordered.map((p) => String(p.name)),
-        presetCount,
+        builtinCount,
+        genericCount,
         customCount,
+        total: all.length,
+        hasDemand: !!demand,
       },
     };
   },
@@ -980,9 +1078,10 @@ defs['image.generate'] = {
     const caps = model.capabilities || {};
     const rawPrompt = String(inputs.prompt ?? '').trim();
     if (!rawPrompt) throw new Error('画面描述不能为空：请连接文本节点并填写描述');
-    const cast = await resolveNodeCast(ctx, node, inputs);
-    const chosen = cast.length ? pickPersonasForText(cast, rawPrompt, { cycle: false }) : [];
-    const personaText = personaPromptTexts(chosen);
+    const provider = resolveNodeCastProvider(inputs);
+    const chosen = provider ? resolveProviderCast(provider, rawPrompt) : [];
+    const format = personaFormatFor([provider?.demand || '', rawPrompt].filter(Boolean).join('\n'), chosen.length);
+    const personaText = personaPromptTexts(chosen, format);
     const prompt = personaText ? `${personaText}；画面描述：${rawPrompt}` : rawPrompt;
     const initVal = inputs.image;
     let initImage = '';
@@ -1031,6 +1130,168 @@ defs['image.generate'] = {
         personaName: chosen[0]?.name || '',
         personaIds: chosen.map((p) => String(p.id)),
         personaNames: chosen.map((p) => String(p.name)),
+      },
+    };
+  },
+};
+
+// —— 框选修改（局部指令修改）：框选画面局部 + 修改意见 → 只重绘选区并贴回原图 ——
+defs['image.region_edit'] = {
+  category: 'image',
+  title: '框选修改',
+  menuDesc: '框选图片局部并填写修改意见，只重绘选区并贴回原图',
+  icon: 'i-edit',
+  width: 292,
+  usesTask: true,
+  taskKind: 'image',
+  inputs: [
+    { id: 'model', label: '模型', type: 'MODEL' },
+    { id: 'image', label: '原图', type: 'IMAGE' },
+    { id: 'prompt', label: '修改意见（可选）', type: 'TEXT', optional: true },
+  ],
+  outputs: [
+    { id: 'image', label: '图像', type: 'IMAGE' },
+    { id: 'width', label: '宽度', type: 'NUMBER' },
+    { id: 'height', label: '高度', type: 'NUMBER' },
+    { id: 'ratio', label: '宽高比', type: 'RATIO' },
+  ],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const scheme = opts.connectedModelScheme || null;
+    const parts = [modelConnectionNote(opts, 'image')];
+    if (!connected.has('image')) parts.push(`<div class="field-warn">请连接需要修改的原图输入。</div>`);
+    if (!scheme || scheme.kind !== 'image') return parts.join('');
+    const caps = scheme.capabilities || {};
+    const region = normalizeRegion(node.data.region);
+    const live = opts.liveInput ? opts.liveInput('image') : { value: null };
+    const liveVal = live && live.value ? live.value : null;
+    const imgW = Number(liveVal && liveVal.width) || 0;
+    const imgH = Number(liveVal && liveVal.height) || 0;
+    let regionText = '尚未框选修改区域';
+    if (region) {
+      const wPct = (region.w * 100).toFixed(1);
+      const hPct = (region.h * 100).toFixed(1);
+      const px = imgW > 0 && imgH > 0 ? ` · ${Math.max(1, Math.round(region.w * imgW))}×${Math.max(1, Math.round(region.h * imgH))}px` : '';
+      regionText = `已框选 ${wPct}% × ${hPct}%${px}`;
+    } else if (!connected.has('image')) {
+      regionText = '连接原图后，点击下方按钮框选要修改的区域';
+    }
+    parts.push(`<div class="field">
+      <div class="crop-info region-node-info">${esc(regionText)}</div>
+      <div class="btn-row"><button class="btn tiny outline" type="button" data-action="edit-region"${connected.has('image') ? '' : ' disabled'}><svg><use href="#i-crop"/></svg>${region ? '重新框选 / 修改意见' : '打开框选编辑器'}</button></div>
+    </div>`);
+    if (!connected.has('prompt')) {
+      parts.push(textareaField(node, 'instruction', '修改意见', {
+        placeholder: '针对框选区域填写，如：把多余的脚去掉 / 把杯子换成星星…',
+        rows: 3, minHeight: 66,
+      }));
+    }
+    const ctxRaw = Number(val(node, 'context', REGION_EDIT_DEFAULTS.context));
+    const ctxVal = Number.isFinite(ctxRaw) ? Math.max(0, Math.min(100, Math.round(ctxRaw))) : REGION_EDIT_DEFAULTS.context;
+    parts.push(`<div class="field">
+      <div class="field-label"><span>上下文范围</span><span class="field-tag">选区外参考</span></div>
+      <div class="range-line">
+        <input type="range" data-field="context" data-range-digits="0" data-range-suffix="%" min="0" max="100" step="5" value="${ctxVal}">
+        <span class="range-val" data-range-for="context">${ctxVal}%</span>
+      </div>
+    </div>`);
+    if (caps.strength === true) {
+      const rawStrength = Number(val(node, 'strength', 0.65));
+      const safeStrength = Number.isFinite(rawStrength) ? Math.max(0.1, Math.min(0.95, rawStrength)) : 0.65;
+      parts.push(`<div class="field">
+        <div class="field-label"><span>重绘强度</span></div>
+        <div class="range-line">
+          <input type="range" data-field="strength" min="0.1" max="0.95" step="0.05" value="${safeStrength}">
+          <span class="range-val" data-range-for="strength">${safeStrength.toFixed(2)}</span>
+        </div>
+      </div>`);
+    }
+    const bits = [];
+    if (caps.steps !== false) bits.push(numberField(node, 'steps', '采样步数', { placeholder: '模型默认', min: 1, max: 200, step: 1 }));
+    if (caps.seed !== false) bits.push(numberField(node, 'seed', '随机种子', { placeholder: '-1 随机', step: 1 }));
+    if (bits.length) parts.push(bits.length === 1 ? bits[0] : `<div class="field-row">${bits.join('')}</div>`);
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」并先运行');
+    if (model.kind !== 'image') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是图像模型`);
+    const caps = model.capabilities || {};
+    const img = inputs.image;
+    if (!img || !img.url) throw new Error('缺少原图输入：请连接图像素材或上游图像节点并先运行');
+    const region = normalizeRegion(node.data.region);
+    if (!region) throw new Error('尚未框选修改区域：请点击节点中的「打开框选编辑器」框选要修改的位置');
+    const instruction = String(inputs.prompt ?? '').trim() || String(node.data.instruction ?? '').trim();
+    if (!instruction) throw new Error('修改意见不能为空：请在节点中填写修改意见，或连接文本输入');
+
+    const job = ctx.job || null;
+    const setProgress = (pct, stage) => {
+      if (!job) return;
+      job.progress = Math.max(1, Math.min(98, pct));
+      job.stage = stage;
+      job.source = 'engine';
+      ctx.runner?.renderQueue?.();
+    };
+    setProgress(4, '读取原图并规划局部区域…');
+    const originalUrl = await ctx.api.urlToDataURL(img.url);
+    const original = await loadImageElement(originalUrl);
+    const plan = planRegionEdit({
+      imgW: original.naturalWidth,
+      imgH: original.naturalHeight,
+      region,
+      context: node.data.context,
+    });
+    const crop = await cropRegionForModel(original, plan);
+    const instructionEdit = caps.instructionEdit === true || caps.strength === false;
+    const prompt = buildRegionEditPrompt(instruction, { instructionEdit });
+    const payload = {
+      taskId: ctx.taskId,
+      modelId: model.schemeId,
+      prompt,
+      label: '框选修改',
+      ephemeral: true,
+      initImage: crop.dataUrl,
+      width: plan.input.width,
+      height: plan.input.height,
+    };
+    if (caps.steps !== false) payload.steps = Number(node.data.steps) || 0;
+    if (caps.seed !== false) {
+      payload.seed = node.data.seed === '' || node.data.seed === undefined || node.data.seed === null ? 0 : Number(node.data.seed);
+    }
+    if (caps.strength === true) payload.strength = Number(node.data.strength) || 0.65;
+
+    setProgress(8, '局部裁切已提交，等待模型修改…');
+    const response = await ctx.api.runImage(payload);
+    const edited = response && response.image;
+    if (!edited || !edited.url) throw new Error('局部修改接口没有返回图像');
+    const editedDataUrl = edited.url.startsWith('data:') ? edited.url : await ctx.api.urlToDataURL(edited.url);
+
+    setProgress(88, '把修改结果贴回选区…');
+    const result = await compositeRegionEdit({ original, plan, editedSrc: editedDataUrl });
+    const saved = await ctx.api.saveImage(result.dataUrl, '局部修改');
+    if (!saved || !saved.entry || !saved.entry.url) throw new Error('保存局部修改结果到资源库失败');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+
+    const ratio = result.width / result.height;
+    const sel = plan.selection;
+    return {
+      outputs: {
+        image: {
+          url: saved.entry.url, path: saved.entry.path, name: saved.entry.name,
+          width: result.width, height: result.height, mtime: saved.entry.mtime, ratio, kind: 'image',
+        },
+        width: result.width,
+        height: result.height,
+        ratio,
+      },
+      summary: `选区 ${sel.w}×${sel.h}px · 贴回原图 ${result.width}×${result.height} · 已存资源库`,
+      meta: {
+        ...(response.meta || {}),
+        modelId: model.schemeId,
+        selection: sel,
+        crop: plan.crop,
+        modelInput: plan.input,
+        feather: plan.feather,
       },
     };
   },
@@ -1535,6 +1796,224 @@ defs['image.preview'] = {
   },
 };
 
+// —— 视频节点（Selenode MiniMax-H3 FL2VA / Ref2VA 本地音视频生成） ——
+defs['video.generate'] = {
+  category: 'video',
+  title: '视频生成',
+  menuDesc: '本地音视频扩散：首尾帧图生视频 / Ref2VA 参考图与参考音频条件',
+  icon: 'i-video',
+  width: 314,
+  usesTask: true,
+  taskKind: 'video',
+  inputs: [
+    { id: 'model', label: '模型', type: 'MODEL' },
+    { id: 'prompt', label: '视频描述', type: 'TEXT' },
+    { id: 'firstImage', label: '首帧图（FL2VA）', type: 'IMAGE', optional: true },
+    { id: 'lastImage', label: '尾帧图（可选）', type: 'IMAGE', optional: true },
+    { id: 'refImage', label: '参考图 1（Ref2VA）', type: 'IMAGE', optional: true },
+    { id: 'refAudio', label: '参考音频 1（Ref2VA）', type: 'AUDIO', optional: true },
+    { id: 'refImage2', label: '参考图 2（多人/场景，可选）', type: 'IMAGE', optional: true },
+    { id: 'refAudio2', label: '参考音频 2（可选）', type: 'AUDIO', optional: true },
+  ],
+  outputs: [
+    { id: 'video', label: '视频', type: 'VIDEO' },
+    { id: 'width', label: '宽度', type: 'NUMBER' },
+    { id: 'height', label: '高度', type: 'NUMBER' },
+    { id: 'frames', label: '帧数', type: 'NUMBER' },
+    { id: 'fps', label: '帧率', type: 'NUMBER' },
+  ],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const scheme = opts.connectedModelScheme || null;
+    const note = modelConnectionNote(opts, 'video');
+    if (!scheme || scheme.kind !== 'video') return note;
+    const caps = scheme.capabilities || {};
+    const params = scheme.params || {};
+    const parts = [note];
+    if (!connected.has('prompt')) parts.push(`<div class="field-warn">请连接视频描述（文本）输入。</div>`);
+    const hasFirst = connected.has('firstImage');
+    const hasLast = connected.has('lastImage');
+    const hasRefImage = connected.has('refImage') || connected.has('refImage2');
+    const hasRefAudio = connected.has('refAudio') || connected.has('refAudio2');
+    if (caps.refImages || caps.refAudios) {
+      if (!hasRefImage && !hasRefAudio) {
+        parts.push(`<div class="field-warn">Ref2VA 方案建议连接参考图锁定角色形象，并连接参考音频锁定音色。</div>`);
+      } else if (!hasRefAudio) {
+        parts.push(`<div class="field-note">未连接参考音频：本段将按提示词重新采样音色，跨段音色可能变化。</div>`);
+      } else if (!hasRefImage) {
+        parts.push(`<div class="field-note">未连接参考图：角色形象只由文字提示描述，建议连接参考图保持角色一致。</div>`);
+      }
+      if (connected.has('refImage2') || connected.has('refAudio2')) {
+        parts.push(`<div class="field-note">已接入第二组参考素材：两张参考图可分别锁定两位角色的形象，多条参考音频按顺序传入（最多 4 条）。</div>`);
+      }
+      if (hasFirst || hasLast) {
+        parts.push(`<div class="field-warn">Ref2VA 参考条件不能与首帧 / 尾帧同时使用，请断开首帧或尾帧连线。</div>`);
+      }
+    } else if (!hasFirst) {
+      parts.push(`<div class="field-note">FL2VA 方案建议连接首帧图（上游图像节点生成或资源库素材），画面连续性会明显更稳定。</div>`);
+    }
+    if (hasLast && !hasFirst) {
+      parts.push(`<div class="field-note">只连接尾帧图时按尾帧条件生成；首尾帧同时连接可约束整段运动终点。</div>`);
+    }
+    if (caps.negativePrompt !== false) {
+      parts.push(textareaField(node, 'negativePrompt', '负面提示词（可选）', {
+        placeholder: '模糊、低清晰度、畸形、多余手指、文字水印…',
+        rows: 3, minHeight: 68,
+      }));
+    }
+    if (caps.widthHeight !== false) {
+      parts.push(`<div class="field-row">
+        ${numberField(node, 'width', '宽度', { placeholder: String(params.defaultWidth || '模型默认'), min: 64, max: 2048, step: 32 })}
+        ${numberField(node, 'height', '高度', { placeholder: String(params.defaultHeight || '模型默认'), min: 64, max: 2048, step: 32 })}
+      </div>`);
+    }
+    parts.push(`<div class="field-row">
+      ${numberField(node, 'frames', '帧数', { placeholder: String(params.defaultFrames || 124), min: 5, max: 257, step: 17 })}
+      ${numberField(node, 'fps', '帧率', { placeholder: String(params.defaultFps || 24), min: 1, max: 60, step: 1 })}
+    </div>`);
+    parts.push(`<div class="field-note">帧数需为 17k+5 网格（73 / 90 / 107 / 124 / 141…）；124 帧 @24fps 约 5.2 秒。</div>`);
+    parts.push(`<div class="field-row">
+      ${numberField(node, 'steps', '采样步数', { placeholder: String(params.defaultSteps || 20), min: 1, max: 100, step: 1 })}
+      ${numberField(node, 'seed', '随机种子', { placeholder: '-1 随机，0 随机', step: 1 })}
+    </div>`);
+    if (caps.hires) {
+      const hiresOn = String(val(node, 'hires', 'off')) === 'on';
+      parts.push(selectField(node, 'hires', '两段式精修（Hires）', [
+        { value: 'off', label: '关闭 · 单段直出（推荐先跑通）' },
+        { value: 'on', label: '开启 · 低分辨率 → 潜空间放大 → 少步重绘' },
+      ], { rerender: true }));
+      if (hiresOn) {
+        parts.push(`<div class="field-row">
+          ${numberField(node, 'hiresWidth', '精修宽度', { placeholder: String(params.defaultHiresWidth || 1152), min: 64, max: 2048, step: 32 })}
+          ${numberField(node, 'hiresHeight', '精修高度', { placeholder: String(params.defaultHiresHeight || 640), min: 64, max: 2048, step: 32 })}
+        </div>`);
+        parts.push(`<div class="field-note">首段按上方尺寸采样，再放大到精修尺寸并以较少步数重绘；总耗时明显增加，细线条可能更柔和。</div>`);
+      }
+    }
+    parts.push(`<div class="field-note">只输出 VIDEO，请连接到独立「视频预览」节点播放与下载。</div>`);
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」并先运行');
+    if (model.kind !== 'video') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是视频模型`);
+    const caps = model.capabilities || {};
+    const prompt = String(inputs.prompt ?? '').trim();
+    if (!prompt) throw new Error('视频描述不能为空：请连接文本节点并填写描述');
+    const payload = {
+      taskId: ctx.taskId,
+      modelId: model.schemeId,
+      prompt,
+      label: '视频生成',
+    };
+    const first = inputs.firstImage;
+    const last = inputs.lastImage;
+    const refImage = inputs.refImage;
+    const refAudio = inputs.refAudio;
+    const useRefs = !!(caps.refImages || caps.refAudios);
+    if (useRefs && ((first && first.url) || (last && last.url))) {
+      throw new Error('Ref2VA 参考条件不能与首帧 / 尾帧同时使用，请断开首帧或尾帧连线');
+    }
+    if (caps.negativePrompt !== false) payload.negativePrompt = String(node.data.negativePrompt || '').trim();
+    if (caps.widthHeight !== false) {
+      payload.width = Number(node.data.width) || 0;
+      payload.height = Number(node.data.height) || 0;
+    }
+    payload.frames = Number(node.data.frames) || 0;
+    payload.fps = Number(node.data.fps) || 0;
+    if (caps.steps !== false) payload.steps = Number(node.data.steps) || 0;
+    if (caps.seed !== false) {
+      payload.seed = node.data.seed === '' || node.data.seed === undefined || node.data.seed === null ? 0 : Number(node.data.seed);
+    }
+    if (first && first.url) payload.initImage = await ctx.api.urlToDataURL(first.url);
+    if (last && last.url) payload.endImage = await ctx.api.urlToDataURL(last.url);
+    if (caps.refImages) {
+      const refs = [];
+      for (const img of [refImage, inputs.refImage2]) {
+        if (img && img.url) refs.push(await ctx.api.urlToDataURL(img.url));
+      }
+      if (refs.length) payload.refImages = refs;
+    }
+    if (caps.refAudios) {
+      const refs = [];
+      for (const audio of [refAudio, inputs.refAudio2]) {
+        const ref = String((audio && (audio.path || audio.url)) || '').trim();
+        if (ref) refs.push(ref);
+      }
+      if (refs.length) payload.refAudios = refs;
+    }
+    if (caps.hires && String(val(node, 'hires', 'off')) === 'on') {
+      payload.hires = true;
+      payload.hiresWidth = Number(node.data.hiresWidth) || 0;
+      payload.hiresHeight = Number(node.data.hiresHeight) || 0;
+    }
+    const response = await ctx.api.runVideo(payload);
+    const vid = response.video;
+    if (!vid || !vid.url) throw new Error('视频生成接口没有返回视频');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    const elapsed = response.meta?.elapsedMs ? `${(response.meta.elapsedMs / 60000).toFixed(1)} 分钟` : '';
+    const warning = response.meta?.warning ? ` · ${response.meta.warning}` : '';
+    return {
+      outputs: {
+        video: {
+          url: vid.url, path: vid.path, name: vid.name, width: vid.width, height: vid.height,
+          frames: vid.frames, fps: vid.fps, duration: vid.duration, hasAudio: vid.hasAudio,
+          mime: vid.mime, size: vid.size, mtime: vid.mtime, kind: 'video',
+          sourceUrl: response.source?.url || '', sourcePath: response.source?.path || '',
+        },
+        width: vid.width, height: vid.height, frames: vid.frames, fps: vid.fps,
+      },
+      summary: `${vid.width || '?'}×${vid.height || '?'} · ${vid.frames || '?'} 帧 @${vid.fps || '?'}fps · ${vid.name || '视频'}${elapsed ? ` · ${elapsed}` : ''}${warning}`,
+      meta: response.meta || {},
+    };
+  },
+};
+
+defs['video.preview'] = {
+  category: 'video',
+  title: '视频预览',
+  menuDesc: '播放、查看规格与下载生成视频（MP4 优先，保留 AVI 原件）',
+  icon: 'i-video',
+  width: 326,
+  usesTask: false,
+  inputs: [{ id: 'video', label: '视频', type: 'VIDEO' }],
+  outputs: [],
+  fields(node, opts) {
+    const vid = previewInput(node, opts, 'video');
+    if (!vid || !vid.url) return emptyPreview('i-video', '连接视频输出并运行后，在这里预览视频。');
+    const name = vid.name || '视频';
+    const bytes = Number(vid.size) || 0;
+    const sizeText = bytes ? (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`) : '';
+    const dur = Number(vid.duration) || 0;
+    const bits = [
+      vid.width && vid.height ? `${vid.width}×${vid.height}` : '',
+      vid.frames ? `${vid.frames} 帧` : '',
+      vid.fps ? `${vid.fps} fps` : '',
+      dur ? `${dur.toFixed(1)}s` : '',
+      vid.hasAudio ? '含音轨' : '',
+      sizeText,
+    ].filter(Boolean);
+    const warning = vid.sourcePath && vid.path && vid.sourcePath !== vid.path && !String(vid.path).toLowerCase().endsWith('.mp4')
+      ? '<div class="field-warn">当前为 AVI 源文件，浏览器可能无法直接预览；请安装带 libx264 的 ffmpeg 后重新生成转码。</div>'
+      : '';
+    const poster = vid.poster || (vid.path ? libraryThumbUrl(vid.path, vid.mtime) : '');
+    return `<div class="preview-frame video-frame">
+        <video class="preview-video" controls playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ''} src="${esc(vid.url)}"></video>
+      </div>
+      <div class="preview-meta"><span class="pm-name" title="${esc(vid.path || vid.url)}">${esc(name)} · ${esc(bits.join(' · '))}</span></div>
+      ${warning}
+      <div class="btn-row"><a class="btn tiny outline" href="${esc(vid.url)}" download="${esc(name)}"><svg><use href="#i-download"/></svg>下载视频</a></div>`;
+  },
+  async execute(ctx, node, inputs) {
+    const vid = inputs.video;
+    if (!vid || !vid.url) throw new Error('请连接视频输出，且上游节点已生成视频');
+    return {
+      outputs: { video: vid },
+      summary: `${vid.width || '?'}×${vid.height || '?'} · ${vid.frames || '?'} 帧 · ${vid.name || '视频'}`,
+    };
+  },
+};
+
 // —— 音频节点 ——
 defs['audio.source'] = {
   category: 'audio',
@@ -1867,7 +2346,7 @@ defs['timeline.preview'] = {
 // —— 音乐 MV 系列节点 ——
 // 设计语言：与全站一致的深色节点卡片；每节点单一职责（分镜规划 / 分镜画面 / MV 生成 / MV 预览）。
 // 存储规范：一次 MV 创作的音乐、歌词、时间轴、MV 页面/视频、配图全部落在同一个作品文件夹
-// local_data/multimedia/generated/<作品名>/，由 /api/mv/build 统一收口。
+// local_data/multimedia/generated/mv/<作品名>/，由 /api/mv/build 统一收口。
 
 defs['mv.storyboard'] = {
   category: 'video',
@@ -1904,7 +2383,12 @@ defs['mv.storyboard'] = {
     const title = String(node.data.title || '').trim() || '音乐MV';
     const plan = planMvScenes({ lyrics, timeline, title });
     const style = String(inputs.style ?? '').trim();
-    const cast = personaListFrom(inputs.personas);
+    const provider = resolveNodeCastProvider(inputs);
+    // 全片角色池：只由工作流文本（歌词 / 风格 / 标题 / 人设需求）决定，
+    // 点名的角色优先；没点名但文本明确需要人物时取通用基础人设；都没有则为空。
+    const cast = provider
+      ? resolveProviderCast(provider, [String(lyrics).trim(), style, title].filter(Boolean).join('\n'))
+      : [];
     const scenes = plan.scenes.map((s, i) => {
       const tagLabel = mvTagLabel(s.tag);
       const base = {
@@ -1912,7 +2396,9 @@ defs['mv.storyboard'] = {
         tagLabel,
         prompt: style ? `${s.prompt.replace(/。$/, '')}，整体风格：${style}。` : s.prompt,
       };
-      const chosen = cast.length ? pickPersonasForText(cast, scenePersonaText(base), { index: i, cycle: true }) : [];
+      const chosen = provider
+        ? resolveProviderCast(provider, scenePersonaText(base), { pool: cast, index: i })
+        : [];
       return {
         ...base,
         personaIds: chosen.map((p) => String(p.id)),
@@ -1927,7 +2413,7 @@ defs['mv.storyboard'] = {
     return {
       outputs: {
         scenes: {
-          scenes, cast, duration: plan.duration, lineCount: plan.lineCount, sectionCount: plan.sectionCount, kind: 'mv_scenes',
+          scenes, cast, personaAll: provider ? personaListFrom(provider.all) : [], duration: plan.duration, lineCount: plan.lineCount, sectionCount: plan.sectionCount, kind: 'mv_scenes',
         },
         summary,
       },
@@ -1983,12 +2469,15 @@ defs['mv.shots'] = {
     const model = inputs.model;
     if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（图像模型）并先运行');
     if (model.kind !== 'image') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是图像模型`);
+    const caps = model.capabilities || {};
+    const style = String(inputs.style ?? '').trim();
     const scenesIn = inputs.scenes;
     const scenes = Array.isArray(scenesIn) ? scenesIn : (scenesIn && Array.isArray(scenesIn.scenes) ? scenesIn.scenes : null);
     if (!scenes || !scenes.length) throw new Error('缺少 MV 分镜：请连接「MV 分镜规划」并先运行');
-    const caps = model.capabilities || {};
-    const style = String(inputs.style ?? '').trim();
-    const cast = await resolveNodeCast(ctx, node, inputs);
+    const container = scenesIn && typeof scenesIn === 'object' ? scenesIn : {};
+    const pool = personaListFrom(container.cast);
+    const provider = resolveNodeCastProvider(inputs);
+    const cast = provider ? personaListFrom(provider.all) : [];
     const castById = new Map(cast.map((p) => [String(p.id), p]));
     const n = scenes.length;
     const job = ctx.job || null;
@@ -2024,10 +2513,10 @@ defs['mv.shots'] = {
       };
       const scenePrompt = String(scene.prompt || '').trim();
       if (!scenePrompt) throw new Error(`第 ${i + 1} 幕缺少分镜提示词`);
-      // 分镜规划已经分配的 personaIds 优先；没有时按本幕文本匹配角色名，未点名则按幕序轮换多角色。
+      // 分镜规划已经分配的 personaIds 优先；没有时按本幕文本与全片角色池解析。
       let sceneCast = [];
       const explicitIds = Array.isArray(scene.personaIds) ? scene.personaIds.map(String) : (scene.personaId ? [String(scene.personaId)] : []);
-      if (explicitIds.length && cast.length) {
+      if (explicitIds.length && provider) {
         const missing = [];
         for (const id of explicitIds) {
           const p = castById.get(String(id));
@@ -2035,10 +2524,12 @@ defs['mv.shots'] = {
           else missing.push(id);
         }
         if (missing.length) throw new Error(`第 ${i + 1} 幕引用了人设库中不存在的人设「${missing.join('、')}」，请刷新「人设库」节点`);
-      } else if (cast.length) {
-        sceneCast = pickPersonasForText(cast, scenePersonaText(scene), { index: i, cycle: true });
+      } else if (provider) {
+        sceneCast = resolveProviderCast(provider, scenePersonaText(scene), { pool, index: i });
       }
-      const personaText = personaPromptTexts(sceneCast);
+      const sceneDemandText = [scenePersonaText(scene), style, provider?.demand || ''].filter(Boolean).join('\n');
+      const format = personaFormatFor(sceneDemandText, sceneCast.length);
+      const personaText = personaPromptTexts(sceneCast, format);
       const prompt = [personaText, scenePrompt, style ? `整体风格：${style}` : ''].filter(Boolean).join('，');
       const payload = {
         taskId: subTaskId,
@@ -2090,7 +2581,7 @@ defs['mv.shots'] = {
     return {
       outputs: {
         images,
-        scenes: { scenes: shotScenes, cast, kind: 'mv_scenes' },
+        scenes: { scenes: shotScenes, cast, personaAll: cast, kind: 'mv_scenes' },
       },
       summary: `已生成 ${n} 幕分镜画面 · ${model.name || '图像模型'}${usedNames.length ? ` · 人设：${usedNames.join('、')}` : ''}`,
       meta: {
@@ -2299,7 +2790,7 @@ defs['mv.preview'] = {
 
 // —— 演出视频 Performance video 系列节点 ——
 // 星月科普局三人对话讲解：主持团 → 演出素材 → 联网检索 → 演出剧本 → 逐句配音 / 演出视觉 / 演出配乐 → 演出合成 → 演出预览。
-// 所有节点只通过连线读取上游数据，不内嵌资源库状态；演出作品统一收进 local_data/multimedia/generated/<作品名>/。
+// 所有节点只通过连线读取上游数据，不内嵌资源库状态；演出作品统一收进 local_data/multimedia/generated/performances/<作品名>/。
 
 function perfSelectedHostIds(node) {
   const raw = node?.data?.hostIds;
@@ -3297,13 +3788,634 @@ defs['perf.preview'] = {
   },
 };
 
+// —— 分镜故事视频（FL2VA 首尾帧 + TTS 配音 + BGM） ——
+
+function storySetProgress(ctx, pct, stage) {
+  const job = ctx?.job;
+  if (!job) return;
+  job.progress = Math.max(1, Math.min(98, pct));
+  job.stage = stage;
+  job.source = 'local';
+  ctx.runner?.renderQueue?.();
+}
+
+async function storyWithPolling(ctx, subTaskId, label, startPct, spanPct, fn) {
+  let stopped = false;
+  let timer = null;
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const data = await ctx.api.tasks([subTaskId]);
+      const task = Array.isArray(data.tasks) ? data.tasks[0] : null;
+      if (task && !stopped) {
+        const local = Math.max(1, Math.min(99, Number(task.percent) || 0));
+        storySetProgress(ctx, startPct + (local / 100) * spanPct, `${label} · ${task.stage || '生成中…'}`);
+      }
+    } catch { /* 轮询失败不阻塞主请求 */ }
+    finally { if (!stopped) timer = setTimeout(poll, 400); }
+  };
+  poll();
+  try {
+    return await fn();
+  } finally {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+  }
+}
+
+defs['story.plan'] = {
+  category: 'video',
+  title: '剧本分镜规划',
+  menuDesc: '剧本 → 连续镜头分镜表 + N+1 个关键帧提示词 + 每镜配音台词',
+  icon: 'i-text',
+  width: 306,
+  usesTask: true,
+  taskKind: 'chat',
+  inputs: [
+    { id: 'model', label: '文本模型（可选）', type: 'MODEL', optional: true },
+    { id: 'script', label: '剧本', type: 'TEXT' },
+  ],
+  outputs: [
+    { id: 'board', label: '分镜表', type: 'STORY_BOARD' },
+    { id: 'text', label: '分镜文本', type: 'TEXT' },
+  ],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const scheme = opts.connectedModelScheme || null;
+    const parts = [];
+    if (!connected.has('model')) {
+      parts.push('<div class="field-note">未连接文本模型：将按「关键帧1：… 台词1：… 动作1：…」的分行格式本地解析剧本。</div>');
+    } else if (scheme && scheme.kind !== 'chat') {
+      parts.push(`<div class="field-warn">当前连接的是「${esc(scheme.name)}」（${esc(kindLabel(scheme.kind))}），此节点需要文本模型；也可断开后本地解析剧本。</div>`);
+    } else if (scheme) {
+      parts.push(`<div class="field-note">模型：<strong>${esc(scheme.name)}</strong>（用于 AI 自动拆分镜）</div>`);
+    } else {
+      parts.push('<div class="field-note">已连接模型端口；运行上游「模型加载器」后生效，也可断开后本地解析剧本。</div>');
+    }
+    parts.push(numberField(node, 'shots', '镜头数量', { min: 1, max: STORY_MAX_SHOTS, step: 1, tag: `1–${STORY_MAX_SHOTS}` }));
+    parts.push(textField(node, 'style', '额外风格要求（可选）', { placeholder: '例如：Q版二头身、梦幻星空、柔和星光' }));
+    parts.push(`<div class="field-note">每个镜头由 1 张首帧和 1 张尾帧驱动，共生成 镜头数+1 个关键帧；相邻镜头共享关键帧以保证连续。</div>`);
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const script = String(inputs.script ?? '').trim();
+    if (!script) throw new Error('剧本内容不能为空：请连接文本输入节点并填写剧本');
+    const shots = clampShotCount(node.data.shots);
+    const extraStyle = String(node.data.style || '').trim();
+    const model = inputs.model;
+    let board;
+    let sourceLabel = '本地解析';
+    if (model && typeof model === 'object') {
+      if (model.kind !== 'chat') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是文本模型`);
+      storySetProgress(ctx, 8, '文本模型正在拆分镜…');
+      const response = await ctx.api.runChat({
+        taskId: ctx.taskId,
+        modelId: model.schemeId,
+        system: STORY_PLAN_SYSTEM_PROMPT,
+        prompt: buildStoryPlanPrompt(script, shots, extraStyle),
+        label: '剧本分镜规划',
+      });
+      board = parseStoryChatResponse(response.content, { titleFallback: '未命名分镜故事', style: extraStyle });
+      if (extraStyle) {
+        board.style = board.style
+          ? (board.style.includes(extraStyle) ? board.style : `${board.style}；${extraStyle}`)
+          : extraStyle;
+      }
+      sourceLabel = `${model.name || '文本模型'} AI 拆分`;
+      if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    } else {
+      board = parseStoryScript(script, shots, extraStyle);
+    }
+    const dialogueCount = board.shots.filter((s) => s.dialogue).length;
+    return {
+      outputs: { board, text: storyBoardText(board) },
+      summary: `${board.shots.length} 镜 · ${board.keyframes.length} 个关键帧 · ${dialogueCount} 句台词 · ${sourceLabel}`,
+      meta: { source: board.source, shotCount: board.shots.length, keyframeCount: board.keyframes.length, dialogueCount, title: board.title },
+    };
+  },
+};
+
+defs['story.keyframes'] = {
+  category: 'video',
+  title: '分镜关键帧',
+  menuDesc: '按分镜表生成 N+1 张关键帧（AI 图像模型），或连接已准备好的成品帧',
+  icon: 'i-image',
+  width: 316,
+  usesTask: true,
+  taskKind: 'image',
+  inputs: [
+    { id: 'model', label: '图像模型（AI 模式）', type: 'MODEL', optional: true },
+    { id: 'board', label: '分镜表', type: 'STORY_BOARD' },
+    { id: 'frame1', label: '成品帧1（可选）', type: 'IMAGE', optional: true },
+    { id: 'frame2', label: '成品帧2（可选）', type: 'IMAGE', optional: true },
+    { id: 'frame3', label: '成品帧3（可选）', type: 'IMAGE', optional: true },
+    { id: 'frame4', label: '成品帧4（可选）', type: 'IMAGE', optional: true },
+    { id: 'frame5', label: '成品帧5（可选）', type: 'IMAGE', optional: true },
+  ],
+  outputs: [{ id: 'frames', label: '关键帧列表', type: 'IMAGE_LIST' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const mode = String(node.data.mode || 'ai');
+    const parts = [];
+    if (mode === 'manual') {
+      let n = 0;
+      for (let i = 1; i <= STORY_MAX_SHOTS + 1; i++) if (connected.has(`frame${i}`)) n += 1;
+      parts.push('<div class="field-note">手动模式：按顺序连接「图像素材」到 成品帧1…成品帧N，数量必须等于 镜头数+1（已连接端口 ' + n + ' 个；尚未运行上游时请先运行）。</div>');
+    } else {
+      parts.push(modelConnectionNote(opts, 'image'));
+      parts.push(textareaField(node, 'negativePrompt', '负面提示词（可选）', {
+        placeholder: '模糊、低清晰度、畸形、多余手指、文字水印…', rows: 3, minHeight: 70,
+      }));
+      parts.push(`<div class="field-row">
+        ${numberField(node, 'width', '宽度', { placeholder: '1024', min: 64, max: 4096, step: 64 })}
+        ${numberField(node, 'height', '高度', { placeholder: '576', min: 64, max: 4096, step: 64 })}
+      </div>`);
+      parts.push(`<div class="field-row">
+        ${numberField(node, 'steps', '采样步数', { placeholder: '模型默认', min: 1, max: 200, step: 1 })}
+        ${numberField(node, 'seed', '随机种子', { placeholder: '-1 随机', step: 1 })}
+      </div>`);
+    }
+    parts.push(selectField(node, 'mode', '关键帧来源', [
+      { value: 'ai', label: 'AI 生成关键帧（图像模型）' },
+      { value: 'manual', label: '手动提供成品帧（连接图像源）' },
+    ], { rerender: true }));
+    parts.push('<div class="field-note">需要 镜头数+1 张关键帧：AI 模式按分镜关键帧提示词逐张生成并写入资源库；手动模式将按顺序连接成品帧1…成品帧5。</div>');
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const board = inputs.board;
+    if (!board || !Array.isArray(board.keyframes) || !Array.isArray(board.shots)) {
+      throw new Error('缺少分镜表：请连接「剧本分镜规划」并先运行');
+    }
+    const needed = board.shots.length + 1;
+    if (needed > STORY_MAX_SHOTS + 1) throw new Error(`关键帧数量超过上限 ${STORY_MAX_SHOTS + 1}`);
+    const mode = String(node.data.mode || 'ai');
+    if (mode === 'manual') {
+      const frames = [];
+      for (let i = 1; i <= needed; i++) {
+        const item = inputs[`frame${i}`];
+        if (!item || !item.url) {
+          throw new Error(`手动提供模式缺少第 ${i} 张成品帧：请把图像素材连接到「成品帧${i}」并先运行上游`);
+        }
+        frames.push({
+          index: i - 1, url: item.url, path: item.path || '', name: item.name || `关键帧${i}`,
+          width: Number(item.width) || 0, height: Number(item.height) || 0, mtime: item.mtime || 0, kind: 'image',
+        });
+      }
+      return {
+        outputs: { frames },
+        summary: `手动提供 ${frames.length} 个关键帧 · 可直接连接「分镜视频（FL2VA 首尾帧）」`,
+        meta: { mode: 'manual', count: frames.length },
+      };
+    }
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（图像模型）并先运行，或把来源切换为手动提供成品帧');
+    if (model.kind !== 'image') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是图像模型`);
+    const caps = model.capabilities || {};
+    const frames = [];
+    for (let i = 0; i < needed; i++) {
+      const label = `关键帧 ${i + 1}/${needed}`;
+      const subTaskId = `${ctx.taskId}-kf${i + 1}`;
+      storySetProgress(ctx, (i / needed) * 95 + 1, `${label} · 提交任务…`);
+      const prompt = storyKeyframePrompt(board, i);
+      const payload = {
+        taskId: subTaskId,
+        modelId: model.schemeId,
+        prompt,
+        label,
+      };
+      if (caps.negativePrompt !== false) payload.negativePrompt = String(node.data.negativePrompt || '').trim();
+      if (caps.widthHeight !== false) {
+        payload.width = Number(node.data.width) || 1024;
+        payload.height = Number(node.data.height) || 576;
+      }
+      if (caps.steps !== false) payload.steps = Number(node.data.steps) || 0;
+      if (caps.seed !== false) {
+        const rawSeed = node.data.seed;
+        let seed = rawSeed === '' || rawSeed === undefined || rawSeed === null ? -1 : Number(rawSeed);
+        if (Number.isFinite(seed) && seed >= 0) seed += i;
+        payload.seed = seed;
+      }
+      let response;
+      try {
+        response = await storyWithPolling(ctx, subTaskId, label, (i / needed) * 95, 95 / needed, () => ctx.api.runImage(payload));
+      } catch (err) {
+        throw new Error(`关键帧 ${i + 1} 生成失败：${err && err.message ? err.message : err}`);
+      }
+      const img = response && response.image;
+      if (!img || !img.url) throw new Error(`关键帧 ${i + 1} 生成接口没有返回图片`);
+      frames.push({
+        index: i, url: img.url, path: img.path || '', name: img.name || `关键帧${i + 1}`,
+        width: img.width || payload.width || 0, height: img.height || payload.height || 0,
+        mtime: img.mtime || 0, kind: 'image', prompt,
+      });
+      storySetProgress(ctx, ((i + 1) / needed) * 95, `${label} · 已完成`);
+    }
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    return {
+      outputs: { frames },
+      summary: `AI 生成 ${frames.length} 个关键帧 · ${model.name || '图像模型'}`,
+      meta: { mode: 'ai', count: frames.length, modelId: model.schemeId },
+    };
+  },
+};
+
+defs['story.fl2va'] = {
+  category: 'video',
+  title: '分镜视频（FL2VA 首尾帧）',
+  menuDesc: '关键帧列表 → 每镜首帧/尾帧调用 FL2VA 视频模型 → 连续无声分镜片段列表',
+  icon: 'i-video',
+  width: 318,
+  usesTask: true,
+  taskKind: 'video',
+  inputs: [
+    { id: 'model', label: '视频模型（FL2VA）', type: 'MODEL' },
+    { id: 'board', label: '分镜表', type: 'STORY_BOARD' },
+    { id: 'frames', label: '关键帧列表', type: 'IMAGE_LIST' },
+  ],
+  outputs: [{ id: 'clips', label: '分镜片段列表', type: 'VIDEO_LIST' }],
+  fields(node, opts) {
+    const scheme = opts.connectedModelScheme || null;
+    const caps = scheme && scheme.kind === 'video' ? (scheme.capabilities || {}) : {};
+    const parts = [modelConnectionNote(opts, 'video')];
+    if (scheme && scheme.kind === 'video' && caps.refImages && caps.refAudios) {
+      parts.push('<div class="field-warn">当前连接的是参考图/参考音频（Ref2VA）方案；本节点需要 FL2VA 首尾帧方案，请把模型加载器切回默认视频方案（MiniMax-H3 FL2VA）。</div>');
+    }
+    parts.push(`<div class="field-row">
+      ${numberField(node, 'width', '宽度', { placeholder: '1024', min: 64, max: 2048, step: 64 })}
+      ${numberField(node, 'height', '高度', { placeholder: '576', min: 64, max: 2048, step: 64 })}
+    </div>`);
+    parts.push(`<div class="field-row">
+      ${numberField(node, 'frames', '帧数', { placeholder: '124', min: 5, max: 250, step: 17 })}
+      ${numberField(node, 'fps', '帧率', { placeholder: '24', min: 1, max: 60, step: 1 })}
+    </div>`);
+    parts.push(`<div class="field-row">
+      ${numberField(node, 'steps', '采样步数', { placeholder: '20', min: 1, max: 100, step: 1 })}
+      ${numberField(node, 'seed', '起始种子', { placeholder: '-1 随机', step: 1 })}
+    </div>`);
+    parts.push(textareaField(node, 'negativePrompt', '负面提示词（可选）', {
+      placeholder: '模糊、低清晰度、畸形、多余手指、文字水印、画面闪烁…', rows: 3, minHeight: 70,
+    }));
+    parts.push('<div class="field-note">按镜头顺序逐段生成：第 i 段使用关键帧 i 作为首帧、关键帧 i+1 作为尾帧；输出片段列表交给「视频配音成片」合成。帧数需为 17k+5 网格（如 90、107、124）。</div>');
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（视频模型 FL2VA）并先运行');
+    if (model.kind !== 'video') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是视频模型`);
+    const caps = model.capabilities || {};
+    if (caps.refImages && caps.refAudios) {
+      throw new Error(`当前连接的是参考条件视频方案「${model.name || model.schemeId}」，本节点需要 FL2VA 首尾帧方案；请切换为默认视频模型`);
+    }
+    const board = inputs.board;
+    if (!board || !Array.isArray(board.shots) || !board.shots.length) {
+      throw new Error('缺少分镜表：请连接「剧本分镜规划」并先运行');
+    }
+    const frames = inputs.frames;
+    if (!Array.isArray(frames) || frames.length < 2) {
+      throw new Error('缺少关键帧列表：请连接「分镜关键帧」或图像列表并先运行');
+    }
+    const n = board.shots.length;
+    if (frames.length < n + 1) {
+      throw new Error(`需要 ${n + 1} 张关键帧（镜头数+1），当前只有 ${frames.length} 张`);
+    }
+    const width = Number(node.data.width) || 1024;
+    const height = Number(node.data.height) || 576;
+    const frameCount = Number(node.data.frames) || 124;
+    if (frameCount < 5 || (frameCount - 5) % 17 !== 0) {
+      throw new Error(`帧数需为 17k+5 网格（如 90、107、124），当前为 ${frameCount}`);
+    }
+    const fps = Number(node.data.fps) || 24;
+    const steps = Number(node.data.steps) || 20;
+    const rawSeed = node.data.seed;
+    const baseSeed = rawSeed === '' || rawSeed === undefined || rawSeed === null ? -1 : Number(rawSeed);
+    const negativePrompt = String(node.data.negativePrompt || '').trim();
+    const dataCache = new Map();
+    const toDataURL = async (frame, idx) => {
+      if (!frame || !frame.url) throw new Error(`第 ${idx + 1} 张关键帧缺少图像地址`);
+      const key = frame.url || frame.path;
+      if (!dataCache.has(key)) dataCache.set(key, await ctx.api.urlToDataURL(frame.url));
+      return dataCache.get(key);
+    };
+    const clips = [];
+    for (let i = 0; i < n; i++) {
+      const label = `镜头 ${i + 1}/${n}`;
+      const subTaskId = `${ctx.taskId}-c${i + 1}`;
+      storySetProgress(ctx, (i / n) * 95 + 1, `${label} · 准备首尾帧…`);
+      let initImage;
+      let endImage;
+      try {
+        initImage = await toDataURL(frames[i], i);
+        endImage = await toDataURL(frames[i + 1], i + 1);
+      } catch (err) {
+        throw new Error(`镜头 ${i + 1} 读取关键帧失败：${err && err.message ? err.message : err}`);
+      }
+      const prompt = buildStoryVideoPrompt(board, i);
+      const payload = {
+        taskId: subTaskId,
+        modelId: model.schemeId,
+        prompt,
+        negativePrompt,
+        width,
+        height,
+        frames: frameCount,
+        fps,
+        steps,
+        seed: Number.isFinite(baseSeed) && baseSeed >= 0 ? baseSeed + i : -1,
+        initImage,
+        endImage,
+        label,
+      };
+      let response;
+      storySetProgress(ctx, (i / n) * 95 + 2, `${label} · 提交视频生成…`);
+      try {
+        response = await storyWithPolling(ctx, subTaskId, label, (i / n) * 95, 95 / n, () => ctx.api.runVideo(payload));
+      } catch (err) {
+        throw new Error(`镜头 ${i + 1} 视频生成失败：${err && err.message ? err.message : err}`);
+      }
+      const vid = response && response.video;
+      if (!vid || !vid.url) throw new Error(`镜头 ${i + 1} 视频生成接口没有返回视频`);
+      clips.push({
+        url: vid.url, path: vid.path, name: vid.name,
+        width: vid.width || width, height: vid.height || height,
+        frames: vid.frames || frameCount, fps: vid.fps || fps,
+        duration: Number(vid.duration) || frameCount / fps,
+        hasAudio: !!vid.hasAudio, mime: vid.mime || 'video/mp4',
+        size: vid.size || 0, mtime: vid.mtime || 0, kind: 'video',
+        shotIndex: i, dialogue: board.shots[i].dialogue || '', prompt,
+      });
+      storySetProgress(ctx, ((i + 1) / n) * 95, `${label} · 已完成`);
+    }
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    return {
+      outputs: { clips },
+      summary: `已生成 ${clips.length} 段分镜视频 · ${width}×${height} · ${frameCount} 帧 · ${model.name || 'FL2VA'}`,
+      meta: { clipCount: clips.length, modelId: model.schemeId, width, height, frames: frameCount, fps, steps },
+    };
+  },
+};
+
+defs['story.voice'] = {
+  category: 'video',
+  title: '分镜配音（TTS）',
+  menuDesc: '分镜表台词 → 逐句 TTS 语音 → 按镜头序号对齐的配音列表',
+  icon: 'i-mic',
+  width: 306,
+  usesTask: true,
+  taskKind: 'tts',
+  inputs: [
+    { id: 'model', label: '语音模型', type: 'MODEL' },
+    { id: 'board', label: '分镜表', type: 'STORY_BOARD' },
+    { id: 'refAudio', label: '参考音频（可选）', type: 'AUDIO', optional: true },
+  ],
+  outputs: [{ id: 'voices', label: '配音列表', type: 'VOICE_LIST' }],
+  fields(node, opts) {
+    const scheme = opts.connectedModelScheme || null;
+    const caps = scheme && scheme.kind === 'tts' ? (scheme.capabilities || {}) : {};
+    const parts = [modelConnectionNote(opts, 'tts')];
+    if (opts.connected && opts.connected.has('refAudio') && scheme && scheme.kind === 'tts' && !caps.voiceClone) {
+      parts.push('<div class="field-warn">当前语音模型不支持参考音频声音克隆，请切换支持克隆的语音模型或断开参考音频。</div>');
+    }
+    if (scheme && scheme.kind === 'tts') {
+      if (caps.instruct) parts.push(textField(node, 'instruct', '音色描述', { placeholder: '例如：温柔少女声线，语速适中，带一点微笑感' }));
+      if (caps.lang) {
+        parts.push(selectField(node, 'lang', '语言', [
+          { value: '', label: '模型默认' }, { value: 'zh', label: '中文' }, { value: 'en', label: 'English' },
+        ]));
+      }
+      if (caps.refText) parts.push(textField(node, 'refText', '参考音频文本', { placeholder: '留空由模型自动转写参考音频' }));
+      if (caps.seed) parts.push(numberField(node, 'seed', '随机种子', { placeholder: '留空随机', min: 0, step: 1 }));
+      if (caps.sampling) parts.push(numberField(node, 'temperature', '采样温度', { placeholder: '模型默认', min: 0, max: 2, step: 0.05 }));
+      parts.push(textField(node, 'name', '输出名称前缀（可选）', { placeholder: '留空自动按时间命名' }));
+    }
+    parts.push('<div class="field-note">按分镜台词逐句调用 TTS，配音列表带镜头序号；成片节点会把每句配音放到对应视频片段的开头。多角色不同音色可改用多个「语音合成」节点并连接成片节点的配音1…配音4。</div>');
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const model = inputs.model;
+    if (!model) throw new Error('缺少模型输入：请连接「模型加载器」（语音模型）并先运行');
+    if (model.kind !== 'tts') throw new Error(`当前连接的模型「${model.name || model.schemeId}」不是语音模型`);
+    const board = inputs.board;
+    if (!board || !Array.isArray(board.shots) || !board.shots.length) {
+      throw new Error('缺少分镜表：请连接「剧本分镜规划」并先运行');
+    }
+    const cues = storyVoiceCues(board);
+    if (!cues.length) throw new Error('分镜表中没有台词：请在剧本中补充台词或为镜头填写 dialogue');
+    const caps = model.capabilities || {};
+    const ref = inputs.refAudio;
+    if (ref && ref.url && !caps.voiceClone) {
+      throw new Error(`模型「${model.name}」不支持参考音频声音克隆，请断开参考音频或切换支持克隆的语音模型`);
+    }
+    let refAudioData = '';
+    if (ref && ref.url) {
+      const isWav = /\.wav(?:$|[?#])/i.test(ref.url || '') || /\.wav$/i.test(ref.path || '') || /\.wav$/i.test(ref.name || '');
+      if (!isWav) throw new Error('参考音频仅支持 WAV 格式，请改用 WAV 音频素材');
+      refAudioData = await ctx.api.urlToBase64(ref.url);
+    }
+    const instruct = String(node.data.instruct || '').trim();
+    const lang = String(node.data.lang || '').trim();
+    const refText = String(node.data.refText || '').trim();
+    const namePrefix = String(node.data.name || '').trim();
+    const voices = [];
+    for (let k = 0; k < cues.length; k++) {
+      const cue = cues[k];
+      const label = `分镜配音 ${k + 1}/${cues.length}`;
+      const subTaskId = `${ctx.taskId}-v${cue.shotIndex + 1}`;
+      storySetProgress(ctx, (k / cues.length) * 94 + 1, `${label} · 提交任务…`);
+      const payload = {
+        taskId: subTaskId,
+        modelId: model.schemeId,
+        text: cue.text,
+        label,
+      };
+      if (refAudioData) {
+        payload.refAudioData = refAudioData;
+        if (caps.refText) payload.refText = refText;
+      }
+      if (caps.instruct) payload.instruct = instruct;
+      if (caps.lang) payload.lang = lang;
+      if (caps.seed && node.data.seed !== '' && node.data.seed != null) {
+        const seed = Number(node.data.seed);
+        if (Number.isFinite(seed) && seed >= 0) payload.seed = Math.floor(seed) + k;
+      }
+      if (caps.sampling && node.data.temperature !== '' && node.data.temperature != null) {
+        const temp = Number(node.data.temperature);
+        if (Number.isFinite(temp) && temp > 0) payload.temperature = temp;
+      }
+      if (namePrefix) payload.name = `${namePrefix}-${cue.shotIndex + 1}`;
+      let response;
+      try {
+        response = await storyWithPolling(ctx, subTaskId, label, (k / cues.length) * 94, 94 / cues.length, () => ctx.api.runTts(payload));
+      } catch (err) {
+        throw new Error(`第 ${cue.shotIndex + 1} 镜配音生成失败：${err && err.message ? err.message : err}`);
+      }
+      const audio = response && response.audio;
+      if (!audio || !audio.url) throw new Error(`第 ${cue.shotIndex + 1} 镜配音接口没有返回音频`);
+      voices.push({
+        shotIndex: cue.shotIndex,
+        text: cue.text,
+        audio: {
+          url: audio.url, path: audio.path, name: audio.name, baseName: audio.baseName,
+          duration: Number(audio.duration) || 0, sampleRate: audio.sampleRate,
+          engine: audio.engine, voice: audio.voice, kind: 'audio',
+        },
+      });
+      storySetProgress(ctx, ((k + 1) / cues.length) * 94, `${label} · 已完成`);
+    }
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    return {
+      outputs: { voices },
+      summary: `已生成 ${voices.length} 句分镜配音 · ${model.name || 'TTS'}`,
+      meta: { voiceCount: voices.length, modelId: model.schemeId, shotIndices: voices.map((v) => v.shotIndex) },
+    };
+  },
+};
+
+defs['video.compose'] = {
+  category: 'video',
+  title: '视频配音成片',
+  menuDesc: '多段视频 + 分镜配音 + 可选背景音乐 → 硬切拼接、配音对齐与混音导出 MP4',
+  icon: 'i-video',
+  width: 330,
+  usesTask: true,
+  taskKind: 'video',
+  inputs: [
+    { id: 'clips', label: '视频列表', type: 'VIDEO_LIST', optional: true },
+    { id: 'clip1', label: '视频片段1', type: 'VIDEO', optional: true },
+    { id: 'clip2', label: '视频片段2', type: 'VIDEO', optional: true },
+    { id: 'clip3', label: '视频片段3', type: 'VIDEO', optional: true },
+    { id: 'clip4', label: '视频片段4', type: 'VIDEO', optional: true },
+    { id: 'voices', label: '配音列表', type: 'VOICE_LIST', optional: true },
+    { id: 'voice1', label: '配音1', type: 'AUDIO', optional: true },
+    { id: 'voice2', label: '配音2', type: 'AUDIO', optional: true },
+    { id: 'voice3', label: '配音3', type: 'AUDIO', optional: true },
+    { id: 'voice4', label: '配音4', type: 'AUDIO', optional: true },
+    { id: 'bgm', label: '背景音乐（可选）', type: 'AUDIO', optional: true },
+  ],
+  outputs: [{ id: 'video', label: '成片', type: 'VIDEO' }],
+  fields(node, opts) {
+    const connected = opts.connected || new Set();
+    const bits = [];
+    if (connected.has('clips')) bits.push('视频列表');
+    const clipPorts = ['clip1', 'clip2', 'clip3', 'clip4'].filter((p) => connected.has(p)).length;
+    if (clipPorts) bits.push(`视频片段×${clipPorts}`);
+    if (connected.has('voices')) bits.push('配音列表');
+    const voicePorts = ['voice1', 'voice2', 'voice3', 'voice4'].filter((p) => connected.has(p)).length;
+    if (voicePorts) bits.push(`配音×${voicePorts}`);
+    if (connected.has('bgm')) bits.push('背景音乐');
+    const parts = [
+      `<div class="field-note">已连接：${bits.length ? esc(bits.join(' · ')) : '尚未连接视频输入'}。至少需要 1 段视频；按「视频列表 → 视频片段1…4」顺序拼接。</div>`,
+      textField(node, 'name', '输出名称（可选）', { placeholder: '留空按时间命名' }),
+      selectField(node, 'clipsAudio', '原片音轨处理', [
+        { value: 'mute', label: '静音原片音轨（推荐，FL2VA+TTS）' },
+        { value: 'keep', label: '保留原片音轨并叠加配音/BGM' },
+      ]),
+      `<div class="field-row">
+        ${numberField(node, 'voicePad', '配音起始留白（秒）', { placeholder: '0.15', min: 0, max: 5, step: 0.05 })}
+        ${numberField(node, 'voiceGainDb', '配音增益（dB）', { placeholder: '0', min: -24, max: 24, step: 0.5 })}
+      </div>`,
+      `<div class="field-row">
+        ${numberField(node, 'bgmVolume', 'BGM 音量（0–1）', { placeholder: '0.12', min: 0, max: 1, step: 0.01 })}
+        ${numberField(node, 'fadeOut', 'BGM 淡出（秒）', { placeholder: '0.8', min: 0.1, max: 10, step: 0.1 })}
+      </div>`,
+      `<div class="field-row">
+        ${numberField(node, 'width', '输出宽度', { placeholder: '1024', min: 64, max: 4096, step: 64 })}
+        ${numberField(node, 'height', '输出高度', { placeholder: '576', min: 64, max: 4096, step: 64 })}
+        ${numberField(node, 'fps', '帧率', { placeholder: '24', min: 1, max: 60, step: 1 })}
+      </div>`,
+      '<div class="field-note">配音按镜头序号对齐到对应片段起点（加起始留白）；单条配音默认从开头播放；BGM 自动循环铺满并淡入淡出。输出 H.264/AAC MP4。</div>',
+    ];
+    return parts.join('');
+  },
+  async execute(ctx, node, inputs) {
+    const clips = [];
+    const addClip = (item) => {
+      if (!item) return;
+      const src = item.path || item.url;
+      if (src) clips.push(String(src));
+    };
+    if (Array.isArray(inputs.clips)) inputs.clips.forEach(addClip);
+    else if (inputs.clips && Array.isArray(inputs.clips.clips)) inputs.clips.clips.forEach(addClip);
+    for (let i = 1; i <= 4; i++) addClip(inputs[`clip${i}`]);
+    if (!clips.length) throw new Error('至少需要连接 1 段视频：请连接「视频列表」或「视频片段1…4」并先运行上游');
+
+    const voices = [];
+    const addVoice = (item, fallbackIndex) => {
+      if (!item) return;
+      const audio = item.audio && typeof item.audio === 'object' ? item.audio : item;
+      const src = audio && (audio.path || audio.url);
+      if (!src) return;
+      voices.push({
+        audio: String(src),
+        shotIndex: Number.isInteger(item.shotIndex) ? item.shotIndex : fallbackIndex,
+        text: String(item.text || ''),
+        gainDb: Number(item.gainDb) || 0,
+      });
+    };
+    if (Array.isArray(inputs.voices)) inputs.voices.forEach((v, i) => addVoice(v, i));
+    else if (inputs.voices && Array.isArray(inputs.voices.voices)) inputs.voices.voices.forEach((v, i) => addVoice(v, i));
+    for (let i = 1; i <= 4; i++) addVoice(inputs[`voice${i}`], i - 1);
+
+    const bgm = inputs.bgm && (inputs.bgm.path || inputs.bgm.url) ? String(inputs.bgm.path || inputs.bgm.url) : '';
+    const payload = {
+      taskId: ctx.taskId,
+      name: String(node.data.name || '').trim(),
+      clips,
+      voices,
+      bgm,
+      clipsAudio: String(node.data.clipsAudio || 'mute'),
+      voicePad: Number(node.data.voicePad ?? 0.15),
+      voiceGainDb: Number(node.data.voiceGainDb ?? 0),
+      bgmVolume: Number(node.data.bgmVolume ?? 0.12),
+      fadeOut: Number(node.data.fadeOut ?? 0.8),
+      label: '视频配音成片',
+    };
+    const width = Number(node.data.width) || 0;
+    const height = Number(node.data.height) || 0;
+    const fps = Number(node.data.fps) || 0;
+    if (width > 0) payload.width = width;
+    if (height > 0) payload.height = height;
+    if (fps > 0) payload.fps = fps;
+    storySetProgress(ctx, 6, `准备合成 ${clips.length} 段视频${voices.length ? ` + ${voices.length} 条配音` : ''}${bgm ? ' + BGM' : ''}…`);
+    let response;
+    try {
+      response = await ctx.api.composeVideo(payload);
+    } catch (err) {
+      throw new Error(`成片合成失败：${err && err.message ? err.message : err}`);
+    }
+    const video = response && response.video;
+    if (!video || !video.url) throw new Error('成片合成接口没有返回视频');
+    if (ctx.onArtifactCreated) ctx.onArtifactCreated();
+    const dur = Number(video.duration) || 0;
+    return {
+      outputs: {
+        video: {
+          url: video.url, path: video.path, name: video.name,
+          width: video.width, height: video.height, frames: video.frames, fps: video.fps,
+          duration: dur, hasAudio: video.hasAudio !== false, mime: video.mime || 'video/mp4',
+          size: video.size || 0, mtime: video.mtime || 0, kind: 'video',
+        },
+      },
+      summary: `${video.width}×${video.height} · ${dur ? `${dur.toFixed(2)}s` : `${video.frames} 帧`} · ${clips.length} 段${voices.length ? ` · ${voices.length} 句配音` : ''}${bgm ? ' · BGM' : ''} · ${video.name}`,
+      meta: { ...(response.meta || {}), clipCount: clips.length, voiceCount: voices.length, hasBGM: !!bgm },
+    };
+  },
+};
+
+// 统一人设库解析器导出：供前端测试与其它模块复用同一套「工作流要啥就提供啥」规则。
+export {
+  personaProviderFrom, matchPersonasInText, genericPersonasForText, inferPersonaFormat, personaFormatFor,
+  resolveProviderCast, resolveNodeCastProvider, personaPromptTexts, personaLibraryField,
+};
+
 export const NODE_DEFS = defs;
 
 export const NODE_ORDER = [
   'model.loader', 'persona.library',
   'text.input', 'text.merge', 'text.lyrics', 'text.preview',
-  'image.source', 'size.preset', 'image.resize', 'image.upscale', 'image.generate',
+  'image.source', 'size.preset', 'image.resize', 'image.upscale', 'image.generate', 'image.region_edit',
   'image.long_split', 'image.tile_process', 'image.long_stitch', 'image.preview',
+  'video.generate', 'story.plan', 'story.keyframes', 'story.fl2va', 'story.voice', 'video.compose', 'video.preview',
   'audio.source', 'tts.generate', 'music.generate', 'audio.align', 'audio.preview', 'timeline.preview',
   'mv.storyboard', 'mv.shots', 'mv.generate', 'mv.preview',
   'perf.hosts', 'perf.brief', 'perf.search', 'perf.script', 'perf.voice', 'perf.visuals', 'perf.bgm', 'perf.generate', 'perf.preview',

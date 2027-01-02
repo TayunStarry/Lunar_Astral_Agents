@@ -8,10 +8,13 @@ import {
 import { GraphEditor } from './graph.js';
 import { Runner } from './runner.js';
 import { LibraryView } from './library.js';
-import { TEMPLATES, templateById } from './templates.js';
+import { TEMPLATES, TEMPLATE_GROUPS, templateById } from './templates.js';
 import {
   probeImage, longLayoutGeometry, validateLongSegments, ratioLabel,
 } from './image-ops.js';
+import {
+  REGION_EDIT_DEFAULTS, normalizeRegion, planRegionEdit,
+} from './region-edit.js';
 import { RESOURCE_META_HTML, fillResourceMeta } from './resource-meta.js';
 import { formatClock } from './mv.js';
 import { loadPerfCatalog, getPerfCatalog } from './performance.js';
@@ -91,11 +94,11 @@ function hydrateLightboxMeta(card, path) {
   });
 }
 
-function openVideoModal({ url, name = '视频预览', sub = '', path = '' }) {
+function openVideoModal({ url, name = '视频预览', sub = '', path = '', poster = '' }) {
   if (!url) return;
   const card = openModal(`${modalHead(name, sub)}
     <div class="modal-body lightbox-body${path ? ' has-resource' : ''}">
-      <div class="lightbox-media"><video class="mv-open-video" controls autoplay playsinline preload="metadata" src="${esc(url)}"></video></div>
+      <div class="lightbox-media"><video class="mv-open-video" controls autoplay playsinline preload="metadata"${poster ? ` poster="${esc(poster)}"` : ''} src="${esc(url)}"></video></div>
       ${path ? RESOURCE_META_HTML : ''}
       <div class="lightbox-foot">
         <span>视频文件${path ? ` · <code>${esc(path)}</code>` : ''}</span>
@@ -113,10 +116,10 @@ function openMvHtmlModal(url, title = '音乐 MV', sub = '') {
     </div>`, { cls: 'mv-open-card' });
 }
 
-function openLightbox({ kind = 'image', url, name = '', sub = '', path = '' }) {
+function openLightbox({ kind = 'image', url, name = '', sub = '', path = '', poster = '' }) {
   if (!url) return;
   if (kind === 'video') {
-    openVideoModal({ url, name: name || '视频预览', sub, path });
+    openVideoModal({ url, name: name || '视频预览', sub, path, poster });
     return;
   }
   if (kind === 'html' || kind === 'mv') {
@@ -438,17 +441,20 @@ async function loadPersonas(notify = false) {
       customSource: data.customSource || '',
       customCount: Number(data.customCount) || 0,
       presetCount: Number(data.presetCount) || 0,
+      builtinCount: Number(data.builtinCount) || 0,
+      genericCount: Number(data.genericCount) || 0,
       customError: data.customError || '',
       error: '',
     };
     editor?.setPersonasPayload(personasPayload);
     if (notify) {
       const total = personasPayload.personas.length;
-      if (personasPayload.customError) showToast(`已刷新角色库（预设 ${personasPayload.presetCount} · 自定义 ${personasPayload.customCount}）：${personasPayload.customError}`, 'error');
-      else showToast(`已刷新角色库：预设 ${personasPayload.presetCount} · 自定义 ${personasPayload.customCount}（共 ${total} 位）`, 'success');
+      const counts = `内置 ${personasPayload.builtinCount} · 通用 ${personasPayload.genericCount} · 自定义 ${personasPayload.customCount}`;
+      if (personasPayload.customError) showToast(`已刷新人设库（${counts}）：${personasPayload.customError}`, 'error');
+      else showToast(`已刷新人设库：${counts}（共 ${total} 位）`, 'success');
     }
   } catch (err) {
-    personasPayload = { personas: [], source: '', customError: '', error: `人设库读取失败：${err && err.message ? err.message : err}` };
+    personasPayload = { personas: [], source: '', customSource: '', customCount: 0, presetCount: 0, builtinCount: 0, genericCount: 0, customError: '', error: `人设库读取失败：${err && err.message ? err.message : err}` };
     editor?.setPersonasPayload(personasPayload);
     if (notify) showToast(personasPayload.error, 'error');
   }
@@ -550,18 +556,18 @@ function buildContext(base) {
 
 // ============ 长图手动裁剪模态框 ============
 
-function resolveLongSourceUrl(node) {
-  const live = editor.liveInput(node.id, 'image');
+function resolveConnectedImageUrl(node, port = 'image') {
+  const live = editor.liveInput(node.id, port);
   if (live && live.value && live.value.url) return live.value.url;
-  const edge = editor.incomingEdge(node.id, 'image');
+  const edge = editor.incomingEdge(node.id, port);
   if (!edge) return '';
   const src = editor.getNode(edge.from.node);
   if (!src) return '';
-  return (src.result && src.result.outputs && src.result.outputs.image && src.result.outputs.image.url) || (src.data && src.data.url) || '';
+  return (src.result && src.result.outputs && src.result.outputs[port] && src.result.outputs[port].url) || (src.data && src.data.url) || '';
 }
 
 async function openLongCropModal(node) {
-  const url = resolveLongSourceUrl(node);
+  const url = resolveConnectedImageUrl(node, 'image');
   if (!url) {
     showToast('请先连接长图素材（或先运行上游图像节点），再打开手动裁剪', 'error');
     return;
@@ -769,6 +775,281 @@ async function openLongCropModal(node) {
   sync();
 }
 
+// ============ 框选修改（局部指令修改）模态框 ============
+
+async function openRegionEditModal(node) {
+  const url = resolveConnectedImageUrl(node, 'image');
+  if (!url) {
+    showToast('请先连接原图（或先运行上游图像节点），再打开框选编辑器', 'error');
+    return;
+  }
+  let srcUrl = '';
+  let probe;
+  try {
+    srcUrl = await api.urlToDataURL(url);
+    probe = await probeImage(srcUrl);
+  } catch (err) {
+    showToast(`读取原图失败：${err.message}`, 'error');
+    return;
+  }
+  const srcW = probe.width;
+  const srcH = probe.height;
+  const scheme = editor.connectedModelScheme(node);
+  const caps = (scheme && scheme.capabilities) || {};
+  const instructionFromUpstream = !!editor.incomingEdge(node.id, 'prompt');
+  let region = normalizeRegion(node.data.region);
+  let contextPct = (() => {
+    const raw = Number(node.data.context);
+    return Number.isFinite(raw) ? Math.max(0, Math.min(100, Math.round(raw))) : REGION_EDIT_DEFAULTS.context;
+  })();
+  const initialInstruction = String(node.data.instruction ?? '');
+  let drag = null;
+
+  let hintText = '';
+  if (scheme && scheme.kind !== 'image') {
+    hintText = '当前连接的模型不是图像模型，请连接图像模型后再运行。';
+  } else if (scheme && (caps.instructionEdit || caps.strength === false)) {
+    hintText = '当前模型支持指令编辑：会按修改意见直接重绘框选区域。';
+  } else if (scheme && caps.strength === true) {
+    hintText = '当前模型按重绘强度重绘选区（非指令编辑模型）；修改不够准确时建议换用支持指令编辑的图像模型。';
+  } else if (!scheme) {
+    hintText = '尚未连接图像模型：可先框选并保存，连接模型后再运行。';
+  }
+  const instructionDisabled = instructionFromUpstream ? ' disabled' : '';
+
+  const card = openModal(`${modalHead('框选修改', `原图 ${srcW}×${srcH} · 在图片上拖拽框选要修改的区域，并填写修改意见`)}
+    <div class="modal-body crop-modal-body">
+      <div class="crop-layout">
+        <div class="crop-preview region-preview">
+          <div class="crop-stage region-stage" id="region-stage">
+            <img id="region-img" src="${esc(srcUrl)}" alt="待修改原图" draggable="false">
+            <div class="region-overlay" id="region-overlay" tabindex="0" aria-label="框选修改区域">
+              <div class="region-box" id="region-box" hidden>
+                <span class="region-tag" id="region-tag"></span>
+                <span class="region-handle n" data-handle="n"></span>
+                <span class="region-handle s" data-handle="s"></span>
+                <span class="region-handle e" data-handle="e"></span>
+                <span class="region-handle w" data-handle="w"></span>
+                <span class="region-handle ne" data-handle="ne"></span>
+                <span class="region-handle nw" data-handle="nw"></span>
+                <span class="region-handle se" data-handle="se"></span>
+                <span class="region-handle sw" data-handle="sw"></span>
+              </div>
+              <div class="region-empty" id="region-empty">在图片上按住拖拽，框选要修改的区域</div>
+            </div>
+          </div>
+        </div>
+        <div class="crop-side region-side">
+          <div class="crop-info" id="region-sel-info"></div>
+          <div class="crop-info" id="region-plan-info"></div>
+          <label class="field">
+            <div class="field-label"><span>修改意见</span><span class="field-tag">针对框选区域</span></div>
+            <textarea id="region-instruction" class="input region-instruction" rows="4" placeholder="例如：把这里多余的脚去掉 / 把手中的杯子换成星星…" spellcheck="false"${instructionDisabled}>${esc(instructionFromUpstream ? '' : initialInstruction)}</textarea>
+          </label>
+          ${instructionFromUpstream ? '<div class="crop-info">修改意见由已连接的文本输入提供，节点运行时以连线文本为准。</div>' : ''}
+          <div class="field">
+            <div class="field-label"><span>上下文范围</span><span class="range-val" id="region-context-val">${contextPct}%</span></div>
+            <div class="range-line">
+              <input type="range" id="region-context" min="0" max="100" step="5" value="${contextPct}" aria-label="上下文范围百分比">
+            </div>
+          </div>
+          <div class="crop-info">上下文范围是选区外额外提供给模型的参考画面，不会改动选区以外的像素；框选范围建议略大于要修改的对象。</div>
+          <div class="crop-info">修改意见直接描述要对框选内容做的改变即可，不必描述它在整张图里的位置；选区边界会自动做边缘羽化融合。</div>
+          ${hintText ? `<div class="crop-info region-model-hint">${esc(hintText)}</div>` : ''}
+          <div id="region-error" class="field-warn err" hidden></div>
+        </div>
+      </div>
+      <div class="modal-actions crop-actions">
+        <span class="crop-info region-save-tip">选区外画面保持原图像素不变；应用后运行节点即可局部修改。</span>
+        <button class="btn sm ghost" type="button" id="region-clear">清除选区</button>
+        <button class="btn sm ghost" type="button" data-modal-close>取消</button>
+        <button id="region-apply" class="btn sm primary" type="button">应用选区与意见</button>
+      </div>
+    </div>`, { cls: 'crop-card region-edit-card', onClose: () => endDrag() });
+
+  const stage = card.querySelector('#region-stage');
+  const overlay = card.querySelector('#region-overlay');
+  const boxEl = card.querySelector('#region-box');
+  const tagEl = card.querySelector('#region-tag');
+  const emptyEl = card.querySelector('#region-empty');
+  const selInfoEl = card.querySelector('#region-sel-info');
+  const planInfoEl = card.querySelector('#region-plan-info');
+  const instructionEl = card.querySelector('#region-instruction');
+  const contextEl = card.querySelector('#region-context');
+  const contextValEl = card.querySelector('#region-context-val');
+  const errEl = card.querySelector('#region-error');
+  const applyBtn = card.querySelector('#region-apply');
+  const clearBtn = card.querySelector('#region-clear');
+
+  const MIN_REGION = 0.01;
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const pctStyle = (v) => `${(v * 100).toFixed(4)}%`;
+  const setError = (msg = '') => {
+    errEl.hidden = !msg;
+    errEl.textContent = msg;
+  };
+  const pointAt = (e) => {
+    const rect = stage.getBoundingClientRect();
+    return {
+      x: clamp01((e.clientX - rect.left) / Math.max(1, rect.width)),
+      y: clamp01((e.clientY - rect.top) / Math.max(1, rect.height)),
+    };
+  };
+
+  const sync = () => {
+    const norm = region ? normalizeRegion(region) : null;
+    if (norm) {
+      region = norm;
+      boxEl.hidden = false;
+      boxEl.style.left = pctStyle(norm.x);
+      boxEl.style.top = pctStyle(norm.y);
+      boxEl.style.width = pctStyle(norm.w);
+      boxEl.style.height = pctStyle(norm.h);
+      const pxW = Math.max(1, Math.round(norm.w * srcW));
+      const pxH = Math.max(1, Math.round(norm.h * srcH));
+      tagEl.textContent = `${pxW}×${pxH}px`;
+      emptyEl.hidden = true;
+      selInfoEl.innerHTML = `选区 <strong>${pxW}×${pxH}px</strong> · 左上 (${Math.round(norm.x * srcW)}, ${Math.round(norm.y * srcH)}) · 占画面 ${(norm.w * 100).toFixed(1)}% × ${(norm.h * 100).toFixed(1)}%`;
+      try {
+        const plan = planRegionEdit({ imgW: srcW, imgH: srcH, region: norm, context: contextPct });
+        const scaled = plan.input.width !== plan.crop.w || plan.input.height !== plan.crop.h ? '（等比缩放）' : '';
+        planInfoEl.innerHTML = `模型局部输入 <strong>${plan.input.width}×${plan.input.height}</strong>${scaled} · 裁切 ${plan.crop.w}×${plan.crop.h} · 贴回选区并羽化 ${plan.feather}px`;
+      } catch (err) {
+        planInfoEl.textContent = `区域规划失败：${err.message}`;
+      }
+    } else {
+      region = null;
+      boxEl.hidden = true;
+      emptyEl.hidden = false;
+      selInfoEl.textContent = '尚未框选区域：在左侧图片上按住拖拽，框选要修改的位置。';
+      planInfoEl.textContent = '框选后将显示局部裁切与贴回范围。';
+    }
+    clearBtn.disabled = !region;
+  };
+
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    overlay.classList.remove('dragging');
+  };
+
+  function onMove(e) {
+    if (!drag) return;
+    e.preventDefault();
+    const p = pointAt(e);
+    if (drag.kind === 'draw') {
+      const dxPx = (p.x - drag.anchor.x) * srcW;
+      const dyPx = (p.y - drag.anchor.y) * srcH;
+      if (!drag.moved && Math.hypot(dxPx, dyPx) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      const x0 = Math.min(drag.anchor.x, p.x);
+      const y0 = Math.min(drag.anchor.y, p.y);
+      const w = Math.max(MIN_REGION, Math.abs(p.x - drag.anchor.x));
+      const h = Math.max(MIN_REGION, Math.abs(p.y - drag.anchor.y));
+      region = { x: Math.min(x0, 1 - w), y: Math.min(y0, 1 - h), w, h };
+    } else if (drag.kind === 'move') {
+      region = {
+        ...drag.origin,
+        x: clamp01(drag.origin.x + (p.x - drag.start.x)),
+        y: clamp01(drag.origin.y + (p.y - drag.start.y)),
+      };
+    } else if (drag.kind === 'resize') {
+      const o = drag.origin;
+      const hnd = drag.handle;
+      let left = o.x;
+      let top = o.y;
+      let right = o.x + o.w;
+      let bottom = o.y + o.h;
+      if (hnd.includes('w')) left = Math.min(clamp01(p.x), right - MIN_REGION);
+      if (hnd.includes('e')) right = Math.max(clamp01(p.x), left + MIN_REGION);
+      if (hnd.includes('n')) top = Math.min(clamp01(p.y), bottom - MIN_REGION);
+      if (hnd.includes('s')) bottom = Math.max(clamp01(p.y), top + MIN_REGION);
+      right = Math.min(1, Math.max(left + MIN_REGION, right));
+      bottom = Math.min(1, Math.max(top + MIN_REGION, bottom));
+      left = clamp01(Math.min(left, 1 - MIN_REGION));
+      top = clamp01(Math.min(top, 1 - MIN_REGION));
+      region = normalizeRegion({
+        x: left, y: top,
+        w: Math.min(1 - left, right - left),
+        h: Math.min(1 - top, bottom - top),
+      }) || region;
+    }
+    sync();
+  }
+
+  function onUp() {
+    if (!drag) return;
+    const d = drag;
+    endDrag();
+    if (d.kind === 'draw') {
+      if (!d.moved) region = d.previous || null;
+      else if (region) region = normalizeRegion(region) || d.previous || null;
+      sync();
+    }
+  }
+
+  overlay.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    overlay.focus({ preventScroll: true });
+    setError('');
+    const p = pointAt(e);
+    const handleEl = boxEl.contains(e.target) ? e.target.closest('.region-handle') : null;
+    const inBox = region && boxEl.contains(e.target);
+    if (handleEl && region) {
+      drag = { kind: 'resize', handle: handleEl.dataset.handle || 'se', origin: { ...region }, start: p };
+    } else if (inBox) {
+      drag = { kind: 'move', origin: { ...region }, start: p };
+    } else {
+      drag = { kind: 'draw', anchor: p, moved: false, previous: region ? { ...region } : null };
+      region = null;
+      sync();
+    }
+    overlay.classList.add('dragging');
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  });
+
+  contextEl.addEventListener('input', () => {
+    contextPct = Math.max(0, Math.min(100, Math.round(Number(contextEl.value) || 0)));
+    contextValEl.textContent = `${contextPct}%`;
+    setError('');
+    sync();
+  });
+  instructionEl.addEventListener('input', () => setError(''));
+  clearBtn.addEventListener('click', () => {
+    endDrag();
+    region = null;
+    setError('');
+    sync();
+  });
+  applyBtn.addEventListener('click', () => {
+    endDrag();
+    const norm = normalizeRegion(region);
+    if (!norm) { setError('请先在左侧图片上拖拽框选要修改的区域'); return; }
+    const text = String(instructionEl.value || '').trim();
+    if (!instructionFromUpstream && !text) {
+      setError('请填写修改意见，例如：把这里多余的脚去掉');
+      return;
+    }
+    node.data.region = { ...norm };
+    if (!instructionFromUpstream) node.data.instruction = text;
+    node.data.context = contextPct;
+    editor.renderNode(node.id);
+    editor.schedulePersist();
+    closeModal();
+    const pxW = Math.max(1, Math.round(norm.w * srcW));
+    const pxH = Math.max(1, Math.round(norm.h * srcH));
+    showToast(`已保存框选区域（${pxW}×${pxH}px）与修改意见，运行节点即可局部修改`, 'success');
+  });
+
+  sync();
+}
+
 // ============ 节点内动作（文件上传 / 资源库载入 / 模型装载） ============
 
 async function handleNodeAction(action, node, btn, e) {
@@ -933,6 +1214,10 @@ async function handleNodeAction(action, node, btn, e) {
       await openLongCropModal(node);
       break;
     }
+    case 'edit-region': {
+      await openRegionEditModal(node);
+      break;
+    }
     default:
       break;
   }
@@ -987,14 +1272,40 @@ function loadTemplate(id, { quiet = false } = {}) {
 
 function buildTemplateMenu() {
   const menu = $('template-menu');
-  menu.innerHTML = `<div class="popover-title">工作流模板</div>` + TEMPLATES.map((t) => `
-    <button class="template-item" type="button" data-template-id="${esc(t.id)}">
+  const itemHtml = (t) => `
+    <button class="template-item" type="button" data-template-id="${esc(t.id)}" title="${esc(t.name + ' — ' + t.desc)}">
       <span class="tpl-icon"><svg><use href="#${t.icon}"/></svg></span>
-      <span><div class="tpl-name">${esc(t.name)}</div><div class="tpl-desc">${esc(t.desc)}</div></span>
-    </button>`).join('');
+      <span class="tpl-body">
+        <span class="tpl-name-row"><span class="tpl-name">${esc(t.name)}</span>${t.badge ? `<span class="tpl-badge">${esc(t.badge)}</span>` : ''}</span>
+        <span class="tpl-desc">${esc(t.desc)}</span>
+      </span>
+    </button>`;
+  const used = new Set();
+  const groups = TEMPLATE_GROUPS.map((g) => ({
+    name: g.name,
+    items: g.items.map((id) => templateById(id)).filter(Boolean),
+  })).filter((g) => {
+    g.items.forEach((t) => used.add(t.id));
+    return g.items.length;
+  });
+  const rest = TEMPLATES.filter((t) => !used.has(t.id));
+  if (rest.length) groups.push({ name: '其他', items: rest });
+  menu.innerHTML = `
+    <div class="template-menu-head">
+      <span class="popover-title">工作流模板</span>
+      <span class="template-menu-count">${TEMPLATES.length} 个模板</span>
+    </div>
+    <div class="template-menu-scroll">
+      ${groups.map((g) => `
+        <div class="template-group">
+          <div class="template-group-title">${esc(g.name)}<span>${g.items.length}</span></div>
+          <div class="template-grid">${g.items.map(itemHtml).join('')}</div>
+        </div>`).join('')}
+    </div>`;
   $('btn-templates').addEventListener('click', (e) => {
     e.stopPropagation();
     menu.hidden = !menu.hidden;
+    if (!menu.hidden) menu.querySelector('.template-menu-scroll')?.scrollTo(0, 0);
   });
   menu.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-template-id]');
@@ -1004,6 +1315,9 @@ function buildTemplateMenu() {
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.menu-anchor')) menu.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) menu.hidden = true;
   });
 }
 
@@ -1072,9 +1386,9 @@ function mvFromLibraryEntry(entry) {
     kind: 'mv',
     html: { name: 'mv.html', path: htmlPath, url: htmlUrl },
     video: entry.kind === 'video'
-      ? { name: entry.name, path: rel, url: entry.url }
+      ? { name: entry.name, path: rel, url: entry.url, poster: entry.poster || '' }
       : null,
-    poster: '',
+    poster: entry.kind === 'video' ? (entry.poster || '') : '',
   };
 }
 
@@ -1123,7 +1437,7 @@ async function previewLibraryEntry(entry) {
   } else if (entry.kind === 'audio') {
     openLightbox({ kind: 'audio', url: entry.url, name: entry.name, path: entry.path, sub: formatBytes(entry.size) });
   } else if (entry.kind === 'video') {
-    openVideoModal({ url: entry.url, name: entry.name, sub: `local_data/${entry.path} · ${formatBytes(entry.size)}`, path: entry.path });
+    openVideoModal({ url: entry.url, name: entry.name, sub: `local_data/${entry.path} · ${formatBytes(entry.size)}`, path: entry.path, poster: entry.poster || '' });
   } else if (entry.kind === 'html') {
     const mv = mvFromLibraryEntry(entry);
     const title = (mv.html.name === 'mv.html' || mv.html.name === 'performance.html' || (entry.name || '') === mv.html.name) ? mv.title : entry.name;
@@ -1486,7 +1800,7 @@ async function init() {
     getPersonasPayload: () => personasPayload,
     getPerfCatalog: () => getPerfCatalog(),
     refreshPerformanceCatalog: () => loadPerfCatalog(api, { force: true }),
-    openPicker, openLightbox, openTextModal, openLongCropModal, showToast,
+    openPicker, openLightbox, openTextModal, openLongCropModal, openRegionEditModal, showToast,
     openMvHtmlModal, openVideoModal, loadTemplate, switchView, loadModels,
   };
   window.__artStudioReady = true;

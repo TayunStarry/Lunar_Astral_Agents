@@ -135,7 +135,7 @@ type ShotImageRequest struct {
 	Cast []CastMember
 	// Previous 上一帧画面：用于承接构图、光色与人物状态
 	Previous string
-	// Folder 作品输出文件夹（图片落在 multimedia/generated/<Folder>）
+	// Folder MV 作品目录名（图片落在 multimedia/generated/mv/<Folder>）
 	Folder string
 	// Index 分镜序号（从 0 开始）
 	Index int

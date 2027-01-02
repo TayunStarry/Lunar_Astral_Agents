@@ -4,7 +4,7 @@ package main
 //
 // 复用 Lunar_Harness 的 /broadcaster/synthesize（统一 TTS 引擎槽位：Qwen /
 // QwenDesign / OmniVoice），把模型返回的 base64 WAV 作为真实文件写入
-// local_data/multimedia/generated，随后由资源库磁盘扫描自动发现。
+// 语音合成结果写入 local_data/multimedia/generated/music，随后由资源库磁盘扫描自动发现。
 // 模型方案与能力完全由 models.yaml 推导，不硬编码任何模型 id。
 
 import (
@@ -309,9 +309,9 @@ func wavInfo(data []byte) (duration float64, sampleRate int, ok bool) {
 	return duration, sampleRate, ok
 }
 
-// saveGeneratedWAV 将合成结果写入 local_data/multimedia/generated 并返回资源库引用。
+// saveGeneratedWAV 将合成结果写入 local_data/multimedia/generated/music 并返回资源库引用。
 func (a *App) saveGeneratedWAV(rawName string, data []byte) (rel, fileName, baseName string, err error) {
-	dir := filepath.Join(a.DataRoot, "multimedia", "generated")
+	dir := filepath.Join(a.DataRoot, "multimedia", "generated", "music")
 	if err = os.MkdirAll(dir, 0o755); err != nil {
 		return "", "", "", err
 	}
@@ -329,7 +329,7 @@ func (a *App) saveGeneratedWAV(rawName string, data []byte) (rel, fileName, base
 		if _, statErr := os.Stat(target); os.IsNotExist(statErr) {
 			baseName = candidate
 			fileName = candidate + ".wav"
-			rel = "multimedia/generated/" + fileName
+			rel = "multimedia/generated/music/" + fileName
 			if err = os.WriteFile(target, data, 0o644); err != nil {
 				return "", "", "", err
 			}

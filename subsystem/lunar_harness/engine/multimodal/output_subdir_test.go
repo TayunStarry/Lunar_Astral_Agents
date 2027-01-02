@@ -7,20 +7,24 @@ import (
 
 func TestNormalizeOutputSubdir(t *testing.T) {
 	cases := map[string]string{
-		"我的分镜":      "我的分镜",
-		" 星月/项目 ":   "星月项目",
-		"../escape": "escape",
-		"a\\b:c":    "abc",
-		"":          "",
-		" . ":       "",
+		"我的分镜":         "我的分镜",
+		" 星月/项目 ":      "星月/项目",
+		"../escape":    "",
+		"mv/星月守护":      "mv/星月守护",
+		"mv/../escape": "",
+		"a\\b:c":       "a/bc",
+		"":             "",
+		" . ":          "",
 	}
 	for input, want := range cases {
 		got := normalizeOutputSubdir(input)
 		if got != want {
 			t.Fatalf("normalizeOutputSubdir(%q) = %q，期望 %q", input, got, want)
 		}
-		if strings.ContainsAny(got, `<>:"/\|?*`) {
-			t.Fatalf("输出子目录不能包含路径分隔符或 Windows 非法字符：%q", got)
+		for _, segment := range strings.Split(got, "/") {
+			if strings.ContainsAny(segment, `<>:"\|?*`) || segment == "." || segment == ".." {
+				t.Fatalf("输出子目录包含非法段：%q（来自 %q）", segment, input)
+			}
 		}
 	}
 }

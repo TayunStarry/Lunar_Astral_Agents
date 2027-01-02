@@ -5,6 +5,7 @@ package Musician
 import (
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
+	"LunarSubsystem/SelenodeRuntime/musicgen"
 )
 
 const (
@@ -41,8 +42,9 @@ const (
 	// ModeSong 演唱：整曲 + 歌词，不绘制分镜
 	ModeSong = "song"
 
-	// imageOutputRoot 作品目录根（相对 local_data）；MV 的音乐、歌词、时间轴、HTML 与配图统一收在同一文件夹。
-	imageOutputRoot = "multimedia/generated"
+	// imageOutputRoot MV 作品目录根（相对 local_data，与音乐/分镜统一落在 multimedia/generated/mv/）；
+	// 每首 MV 的音乐、歌词、时间轴、HTML 与分镜配图统一收在同一作品文件夹内。
+	imageOutputRoot = musicgen.MVDir
 	// mvHTMLFile MV 页面文件名（位于作品文件夹内，同级引用音频与配图）
 	mvHTMLFile = "mv.html"
 	// mvLyricsFile MV 歌词文件名

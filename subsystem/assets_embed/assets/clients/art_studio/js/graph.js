@@ -369,7 +369,7 @@ export class GraphEditor {
         seen.add(e.to.node);
         const target = this.getNode(e.to.node);
         if (!target) continue;
-        if (['text.preview', 'image.preview', 'audio.preview', 'timeline.preview', 'mv.preview', 'perf.preview'].includes(target.type)) affected.add(target.id);
+        if (['text.preview', 'image.preview', 'video.preview', 'audio.preview', 'timeline.preview', 'mv.preview', 'perf.preview'].includes(target.type)) affected.add(target.id);
         queue.push(e.to.node);
       }
     }
@@ -378,7 +378,9 @@ export class GraphEditor {
       if (e.from.node !== nodeId) continue;
       const target = this.getNode(e.to.node);
       if (target && [
-        'image.generate', 'image.upscale', 'image.resize', 'image.long_split', 'image.tile_process', 'image.long_stitch',
+        'image.generate', 'image.region_edit', 'image.upscale', 'image.resize', 'image.long_split', 'image.tile_process', 'image.long_stitch',
+        'video.generate', 'video.preview', 'video.compose',
+        'story.plan', 'story.keyframes', 'story.fl2va', 'story.voice',
         'music.generate', 'tts.generate', 'audio.align', 'text.lyrics', 'persona.library',
         'mv.storyboard', 'mv.shots', 'mv.generate', 'mv.preview',
         'perf.hosts', 'perf.brief', 'perf.search', 'perf.script', 'perf.voice', 'perf.visuals', 'perf.bgm', 'perf.generate', 'perf.preview',
@@ -1123,7 +1125,13 @@ export class GraphEditor {
     } else if (field.type === 'range') {
       value = Number(value);
       const rv = nodeEl.querySelector(`[data-range-for="${cssEsc(key)}"]`);
-      if (rv) rv.textContent = value.toFixed(2);
+      if (rv) {
+        const digits = field.dataset.rangeDigits === undefined
+          ? 2
+          : Math.max(0, Math.min(4, Number(field.dataset.rangeDigits) || 0));
+        const suffix = field.dataset.rangeSuffix || '';
+        rv.textContent = `${digits === 2 ? value.toFixed(2) : value.toFixed(digits)}${suffix}`;
+      }
     }
     node.data[key] = value;
     this.schedulePersist();
@@ -1131,15 +1139,14 @@ export class GraphEditor {
 
   onFieldChange(e) {
     if (e.target && e.target.type === 'checkbox' && e.target.dataset && e.target.dataset.multiField) {
-      // 多选人设：维护 node.data[multiField] 数组并同步重绘勾选摘要与下游节点。
+      // 多选字段（演出主持 hostIds）：维护 node.data[multiField] 数组并刷新依赖。
       const nodeEl = e.target.closest('.node');
       const node = nodeEl && this.getNode(nodeEl.dataset.nodeId);
       if (!node) return;
       const multiKey = e.target.dataset.multiField;
-      const firstId = this.personasPayload && this.personasPayload[0] ? String(this.personasPayload[0].id) : '';
       const defaultForKind = multiKey === 'hostIds'
         ? (getPerfCatalog().defaultHostIds || []).map(String)
-        : (firstId ? [firstId] : []);
+        : [];
       const current = Array.isArray(node.data[multiKey])
         ? node.data[multiKey].map(String)
         : defaultForKind.slice();

@@ -26,21 +26,22 @@
   @keyframes twinkle { from { opacity: .25; } to { opacity: .7; } }
   .scene-badge { z-index: 4; inset: auto auto 0 0; display: flex; align-items: center; gap: 8px; padding: 14px 18px; }
   .scene-badge span { font-size: clamp(10px, 1.05vw, 13px); letter-spacing: .12em; color: rgba(255,255,255,.8); background: rgba(16,12,30,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 999px; padding: 5px 12px; backdrop-filter: blur(8px); transition: opacity .35s; }
-  .hosts-layer { z-index: 2; inset: 0; }
+  .hosts-layer { z-index: 3; inset: 0; }
   .host { position: absolute; bottom: 0; height: 70%; aspect-ratio: 1 / 1; transform-origin: 50% 100%; will-change: transform, opacity; opacity: .68; z-index: auto; filter: drop-shadow(0 16px 20px rgba(0,0,0,.36)); transition: opacity .25s ease, filter .25s ease; }
   .host img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
   .host.dim { opacity: .68; }
   .host.speaking { opacity: 1; filter: drop-shadow(0 18px 26px rgba(0,0,0,.42)) drop-shadow(0 0 18px var(--spk-glow, rgba(246,193,119,.24))); z-index: 4; }
-  .visual-layer { z-index: 3; inset: auto; left: 70.6%; top: 4.5%; width: 28%; height: auto; opacity: 0; transition: opacity .28s ease; }
+  /* 讲解配图位于主持图层之下：占据右侧大幅展示区并向右延展到接近画面边缘，由前景主持人自然叠压。 */
+  .visual-layer { z-index: 2; inset: auto; left: 52.5%; top: 6.2%; width: 46.2%; height: auto; opacity: 0; transition: opacity .28s ease; }
   .visual-layer.show { opacity: 1; }
-  .visual-card { width: 100%; border-radius: 16px; overflow: hidden; border: 2px solid rgba(255,255,255,.72); background: rgba(16,12,30,.8); box-shadow: 0 16px 36px rgba(0,0,0,.45); transform: rotate(2.2deg); animation: visual-in .35s cubic-bezier(.22,1.4,.36,1); }
+  .visual-card { position: relative; width: 100%; border-radius: 16px; overflow: hidden; border: 2px solid rgba(255,255,255,.78); background: rgba(16,12,30,.86); box-shadow: 0 18px 40px rgba(0,0,0,.46), 0 0 0 1px rgba(10,8,20,.28); transform: rotate(2deg); animation: visual-in .35s cubic-bezier(.22,1.4,.36,1); }
   .visual-card img { display: block; width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
-  .visual-card.in-slot { width: 100%; height: 100%; transform: none; border-radius: 12px; display: flex; flex-direction: column; animation: visual-slot-in .32s cubic-bezier(.22,1.4,.36,1); }
-  .visual-card.in-slot img { flex: 1 1 auto; min-height: 0; width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: rgba(247,244,255,.94); }
-  .visual-card.in-slot .visual-caption { flex: 0 0 auto; text-align: center; background: rgba(18,13,34,.86); }
-  .visual-caption { font-size: clamp(9px, .95vw, 12px); padding: 7px 10px; color: rgba(255,255,255,.86); background: rgba(14,10,26,.82); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  @keyframes visual-in { from { opacity: 0; transform: translateY(-8px) rotate(2.2deg) scale(.94); } to { opacity: 1; transform: translateY(0) rotate(2.2deg) scale(1); } }
-  @keyframes visual-slot-in { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  .visual-card.in-slot { width: 100%; height: 100%; transform: none; border-radius: 14px; display: block; animation: visual-slot-in .32s cubic-bezier(.22,1.4,.36,1); }
+  .visual-card.in-slot img { width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; background: rgba(247,244,255,.95); }
+  .visual-card.in-slot .visual-caption { position: absolute; left: 50%; bottom: 3.2%; transform: translateX(-50%); max-width: 92%; border-radius: 999px; padding: 5px 15px; text-align: center; background: rgba(18,13,34,.84); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 5px 14px rgba(0,0,0,.3); }
+  .visual-caption { font-size: clamp(9px, .95vw, 12px); padding: 7px 10px; color: rgba(255,255,255,.88); background: rgba(14,10,26,.84); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  @keyframes visual-in { from { opacity: 0; transform: translateY(-8px) rotate(2deg) scale(.94); } to { opacity: 1; transform: translateY(0) rotate(2deg) scale(1); } }
+  @keyframes visual-slot-in { from { opacity: 0; transform: translateY(6px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
   .transition-layer { z-index: 6; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 42%, rgba(46,32,84,.95), rgba(10,8,20,.98)); opacity: 0; transition: opacity .24s ease; overflow: hidden; }
   .transition-layer.show { opacity: 1; }
   .transition-cg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .64; animation: cg-zoom 1.58s ease-out both; }
@@ -49,35 +50,83 @@
   @keyframes tr-in { from { opacity: 0; transform: translateY(16px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
   .transition-title { font-size: clamp(24px, 4.1vw, 58px); font-weight: 800; letter-spacing: .04em; text-shadow: 0 4px 24px rgba(0,0,0,.65); }
   .transition-caption { margin-top: 14px; font-size: clamp(12px, 1.35vw, 19px); color: rgba(255,255,255,.82); line-height: 1.6; }
-  .outro-layer { position: absolute; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4% 5% 4.5%; background: radial-gradient(circle at 50% 32%, rgba(64,43,112,.9), rgba(10,8,20,.96) 72%); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .45s ease, visibility .45s ease; }
+  /* 片尾谢幕卡：星月谢幕海报——左侧编辑式品牌文案，右侧大幅全身比心主持团居中完整不裁切。 */
+  .outro-layer { position: absolute; inset: 0; z-index: 7; display: block; text-align: left; padding: 0; overflow: hidden; opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .45s ease, visibility .45s ease;
+    background:
+      radial-gradient(74% 92% at 70% 46%, rgba(255, 190, 112, .26) 0%, rgba(255, 190, 112, 0) 60%),
+      radial-gradient(54% 66% at 8% 94%, rgba(163, 104, 255, .24) 0%, rgba(163, 104, 255, 0) 68%),
+      radial-gradient(42% 52% at 48% 2%, rgba(108, 152, 255, .17) 0%, rgba(108, 152, 255, 0) 72%),
+      linear-gradient(118deg, #070512 0%, #120d28 36%, #1e143b 62%, #0d0a1e 100%); }
+  .outro-layer::before { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .66; z-index: 1;
+    background-image:
+      radial-gradient(1.6px 1.6px at 8% 18%, rgba(255,255,255,.86) 50%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 15% 72%, rgba(255,224,166,.8) 50%, transparent 52%),
+      radial-gradient(1.8px 1.8px at 27% 34%, rgba(255,255,255,.72) 50%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 36% 10%, rgba(196,216,255,.8) 50%, transparent 52%),
+      radial-gradient(1.5px 1.5px at 44% 82%, rgba(255,255,255,.58) 50%, transparent 52%),
+      radial-gradient(1.9px 1.9px at 55% 20%, rgba(255,230,184,.78) 50%, transparent 52%),
+      radial-gradient(1.2px 1.2px at 63% 68%, rgba(255,255,255,.65) 50%, transparent 52%),
+      radial-gradient(1.6px 1.6px at 74% 12%, rgba(216,230,255,.8) 50%, transparent 52%),
+      radial-gradient(1.3px 1.3px at 88% 24%, rgba(255,230,184,.72) 50%, transparent 52%),
+      radial-gradient(1.8px 1.8px at 94% 78%, rgba(255,255,255,.55) 50%, transparent 52%),
+      radial-gradient(1.1px 1.1px at 57% 92%, rgba(255,205,224,.72) 50%, transparent 52%),
+      radial-gradient(1.4px 1.4px at 2% 46%, rgba(255,255,255,.52) 50%, transparent 52%);
+    animation: outro-twinkle 4.6s ease-in-out infinite alternate; }
+  @keyframes outro-twinkle { from { opacity: .38; } to { opacity: .74; } }
+  .outro-layer::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(125% 125% at 50% 48%, transparent 54%, rgba(3,2,10,.58) 100%); }
   .outro-layer.show { opacity: 1; visibility: visible; pointer-events: auto; }
-  .outro-layer.show .outro-inner { animation: outro-in .55s cubic-bezier(.2,1.25,.4,1) both; }
-  @keyframes outro-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
-  .outro-inner { width: 100%; display: flex; flex-direction: column; align-items: center; gap: clamp(5px, 1vh, 10px); }
-  .outro-kicker { font-size: clamp(10px, 1.15vw, 15px); font-weight: 700; letter-spacing: .28em; color: var(--gold); }
-  .outro-title { font-size: clamp(22px, 3.7vw, 48px); font-weight: 850; line-height: 1.18; max-width: 86%; text-shadow: 0 6px 26px rgba(0,0,0,.6); }
-  .outro-sub { font-size: clamp(10px, 1.1vw, 15px); color: rgba(251,247,255,.68); max-width: 78%; }
+  .outro-layer.show .outro-inner { animation: outro-in .58s cubic-bezier(.2,1.25,.4,1) both; }
+  @keyframes outro-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+  .outro-bg { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+  .outro-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .outro-hero-aura { position: absolute; left: 34%; top: 0; width: 66%; height: 100%; background: radial-gradient(ellipse at 54% 48%, rgba(255, 202, 130, .26) 0%, rgba(255, 156, 186, .09) 42%, rgba(255, 156, 186, 0) 72%); filter: blur(14px); }
+  .outro-inner { position: absolute; inset: 0; z-index: 2; }
+  .outro-copy { position: absolute; left: 5%; top: 7.2%; width: 40%; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+  .outro-brandrow { display: flex; align-items: center; gap: clamp(8px, .9vw, 12px); flex-wrap: nowrap; }
+  .outro-seal { width: clamp(26px, 2.35vw, 32px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; color: #1c122e; font-size: clamp(13px, 1.12vw, 15px); line-height: 1; background: linear-gradient(135deg, #ffe8b6 0%, #ff9fbe 100%); box-shadow: 0 0 0 3px rgba(255, 214, 160, .14), 0 8px 20px rgba(255, 150, 170, .26); flex: 0 0 auto; }
+  .outro-kicker { display: inline-flex; align-items: center; gap: 6px; padding: clamp(6px, .82vh, 8px) clamp(12px, 1.15vw, 15px); border-radius: 999px; border: 1px solid rgba(255, 207, 130, .42); background: rgba(255, 207, 130, .08); color: #ffe1a6; font-size: clamp(10px, .96vw, 12.5px); font-weight: 800; letter-spacing: .16em; box-shadow: inset 0 1px rgba(255,255,255,.1); white-space: nowrap; }
+  .outro-kicker i { font-style: normal; opacity: .55; }
+  .outro-en { font-size: clamp(7px, .64vw, 8.5px); font-weight: 700; letter-spacing: .23em; color: rgba(255,255,255,.38); white-space: nowrap; }
+  .outro-title { margin-top: clamp(14px, 2.2vh, 22px); font-size: clamp(23px, 3.18vw, 42px); font-weight: 900; line-height: 1.17; color: #fffdf8; text-shadow: 0 8px 30px rgba(0,0,0,.58); letter-spacing: .006em; max-width: 100%; text-wrap: balance; }
+  .outro-title.is-long { font-size: clamp(20px, 2.7vw, 36px); line-height: 1.2; }
+  .outro-sub { margin-top: clamp(12px, 1.6vh, 15px); font-size: clamp(12px, 1.14vw, 15px); line-height: 1.5; color: rgba(255,246,232,.72); font-weight: 500; letter-spacing: .015em; max-width: 100%; }
   .outro-sub[hidden] { display: none; }
-  .outro-divider { width: min(170px, 18vw); height: 2px; margin: 2px 0; background: linear-gradient(90deg, transparent, rgba(246,193,119,.9), transparent); }
-  .outro-message { font-size: clamp(13px, 1.55vw, 21px); font-weight: 700; line-height: 1.5; color: #fffaf2; max-width: 80%; text-shadow: 0 3px 16px rgba(0,0,0,.55); }
-  .outro-cast { display: flex; justify-content: center; align-items: flex-end; gap: clamp(20px, 3vw, 44px); margin-top: 2px; }
-  .outro-host { display: flex; flex-direction: column; align-items: center; gap: 2px; animation: outro-bob 2.6s ease-in-out infinite alternate; }
-  .outro-host:nth-child(2) { animation-delay: -.9s; }
-  .outro-host:nth-child(3) { animation-delay: -1.7s; }
-  .outro-host:nth-child(4) { animation-delay: -2.2s; }
-  @keyframes outro-bob { from { transform: translateY(2px); } to { transform: translateY(-3px); } }
-  .outro-avatar { width: clamp(126px, 14.8vw, 224px); aspect-ratio: 1; padding: 0; background: transparent; border-radius: 0; box-shadow: none; }
-  .outro-avatar-inner { width: 100%; height: 100%; border-radius: 0; overflow: visible; background: transparent; display: flex; align-items: flex-end; justify-content: center; }
-  .outro-avatar img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 12px 20px rgba(0,0,0,.42)); }
-  .outro-name { font-size: clamp(12px, 1.15vw, 16px); font-weight: 800; color: #fffdf8; }
-  .outro-role { font-size: clamp(8px, .8vw, 11px); color: rgba(251,247,255,.58); }
-  .outro-role:empty { display: none; }
-  .outro-signoff { display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; padding: clamp(7px, 1vh, 11px) clamp(20px, 3.2vw, 36px); border-radius: 999px; background: linear-gradient(135deg, #ffe0a3, #ffa9c2); color: #241421; font-size: clamp(11px, 1.3vw, 17px); font-weight: 850; letter-spacing: .02em; box-shadow: 0 12px 28px rgba(255,159,188,.28), inset 0 1px rgba(255,255,255,.65); }
-  .outro-teaser { font-size: clamp(9px, .95vw, 12px); color: rgba(251,247,255,.62); }
+  .outro-divider { display: flex; align-items: center; gap: 7px; margin: clamp(11px, 1.7vh, 17px) 0 clamp(12px, 1.8vh, 18px); }
+  .outro-divider-line { width: clamp(104px, 11vw, 146px); height: 3px; border-radius: 999px; background: linear-gradient(90deg, #ffd58a 0%, #ff9fbc 62%, rgba(255,159,188,.2) 100%); box-shadow: 0 0 18px rgba(255,176,150,.36); }
+  .outro-divider-tail { width: clamp(26px, 3vw, 42px); height: 1px; background: linear-gradient(90deg, rgba(255,224,170,.5), rgba(255,224,170,0)); }
+  .outro-divider-star { font-size: clamp(9px, .82vw, 11px); color: #ffdca0; transform: translateY(-1px); }
+  .outro-quote { display: flex; align-items: stretch; gap: clamp(10px, .95vw, 14px); max-width: 100%; }
+  .outro-quotebar { width: 3px; flex: 0 0 auto; border-radius: 999px; background: linear-gradient(180deg, #ffd88f 0%, #ff9fbc 58%, rgba(159,200,255,.18) 100%); box-shadow: 0 0 14px rgba(255,170,150,.42); }
+  .outro-message { font-size: clamp(14px, 1.46vw, 20px); font-weight: 650; line-height: 1.64; color: rgba(255,249,239,.95); max-width: 100%; text-shadow: 0 3px 16px rgba(0,0,0,.46); text-wrap: balance; }
+  .outro-signoff { display: inline-flex; align-items: center; justify-content: center; margin-top: clamp(13px, 1.9vh, 20px); padding: clamp(8px, 1.1vh, 11px) clamp(18px, 2.2vw, 28px); border-radius: 999px; background: linear-gradient(135deg, #ffe4ab 0%, #ffa7bf 100%); color: #241222; font-size: clamp(11px, 1.02vw, 14.5px); font-weight: 850; letter-spacing: .02em; box-shadow: 0 14px 28px rgba(255,140,170,.24), inset 0 1px rgba(255,255,255,.7); }
+  .outro-teaser { margin-top: clamp(8px, 1.1vh, 11px); font-size: clamp(9px, .86vw, 11.5px); color: rgba(255,246,232,.58); letter-spacing: .02em; }
   .outro-teaser[hidden] { display: none; }
-  .outro-replay { appearance: none; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #fff; cursor: pointer; margin-top: 1px; padding: 6px 16px; border-radius: 999px; font-size: clamp(10px, 1vw, 12px); font-weight: 700; transition: background .15s, transform .15s; }
-  .outro-replay:hover { background: rgba(255,255,255,.16); transform: translateY(-1px); }
-  @media (max-height: 560px) { .outro-role { display: none; } .outro-cast { gap: 16px; } .outro-replay { display: none; } }
+  .outro-castline { position: absolute; left: 5%; bottom: 11.4%; width: 36%; z-index: 4; display: flex; flex-direction: column; gap: 7px; padding-top: clamp(8px, 1.2vh, 12px); border-top: 1px solid rgba(255,255,255,.12); pointer-events: none; }
+  .outro-cast-label { font-size: clamp(8px, .68vw, 9.5px); font-weight: 800; letter-spacing: .26em; color: rgba(255,214,150,.64); }
+  .outro-cast-names { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; }
+  .outro-cast-name { display: inline-flex; align-items: baseline; gap: 7px; font-size: clamp(12px, 1.06vw, 15px); font-weight: 800; letter-spacing: .04em; color: rgba(255,250,242,.95); }
+  .outro-cast-name::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--dot, #f6c177); box-shadow: 0 0 10px var(--dot, #f6c177); align-self: center; flex: 0 0 auto; }
+  .outro-cast-role { font-size: clamp(8px, .7vw, 10px); font-weight: 500; letter-spacing: .02em; color: rgba(255,246,232,.44); }
+  .outro-hero { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  .outro-stage { position: absolute; left: 35%; bottom: 5.4%; width: 63%; height: 10%; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255, 202, 134, .26) 0%, rgba(255, 150, 180, .1) 42%, rgba(0,0,0,0) 74%); }
+  .outro-stage::after { content: ""; position: absolute; left: 15%; right: 8%; top: 47%; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,224,170,.52) 28%, rgba(255,170,190,.56) 64%, transparent); box-shadow: 0 0 18px rgba(255,190,150,.5); }
+  .outro-cast { position: absolute; inset: 0; pointer-events: none; }
+  .outro-host { position: absolute; bottom: 8.2%; aspect-ratio: 1 / 1; transform: translateX(-50%); display: flex; align-items: flex-end; justify-content: center; animation: outro-bob 4.4s ease-in-out infinite alternate; }
+  .outro-host:nth-child(2) { animation-delay: -1.4s; }
+  .outro-host:nth-child(3) { animation-delay: -2.6s; }
+  .outro-host:nth-child(4) { animation-delay: -3.1s; }
+  @keyframes outro-bob { from { transform: translateX(-50%) translateY(2px); } to { transform: translateX(-50%) translateY(-5px); } }
+  .outro-avatar { width: 100%; height: 100%; aspect-ratio: 1; padding: 0; background: transparent; border-radius: 0; box-shadow: none; }
+  .outro-avatar-inner { width: 100%; height: 100%; border-radius: 0; overflow: visible; background: transparent; display: flex; align-items: flex-end; justify-content: center; }
+  .outro-avatar img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 18px 24px rgba(3,2,12,.58)) drop-shadow(0 0 24px rgba(255,190,140,.16)); }
+  .outro-footer { position: absolute; left: 5%; right: 5%; bottom: 3.4%; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; pointer-events: none; }
+  .outro-footer-brand { display: flex; align-items: center; gap: 9px; font-size: clamp(8px, .74vw, 9.5px); font-weight: 700; letter-spacing: .24em; color: rgba(255,255,255,.36); text-transform: uppercase; }
+  .outro-footer-brand .brand-star { color: rgba(255,214,138,.82); font-size: 1.25em; letter-spacing: 0; }
+  .outro-footer-brand .dot { width: 3px; height: 3px; border-radius: 50%; background: rgba(255,214,138,.65); }
+  .outro-footer-end { margin-left: auto; margin-right: 14px; font-size: clamp(8px, .7vw, 9px); font-weight: 700; letter-spacing: .28em; color: rgba(255,255,255,.28); }
+  .outro-replay { pointer-events: auto; appearance: none; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.07); color: #fff; cursor: pointer; padding: 7px 16px; border-radius: 999px; font-size: clamp(10px, .88vw, 12px); font-weight: 700; letter-spacing: .04em; transition: background .15s, transform .15s, border-color .15s; backdrop-filter: blur(8px); }
+  .outro-replay:hover { background: rgba(255,255,255,.14); border-color: rgba(255,214,138,.42); transform: translateY(-1px); }
+  @media (max-height: 560px) { .outro-en { display: none; } .outro-replay { display: none; } .outro-footer-end { display: none; } }
   .dialog-layer { z-index: 5; inset: auto 5% 4%; opacity: 0; transition: opacity .18s ease; }
   .dialog-layer.show { opacity: 1; }
   .dialog-box { position: relative; background: linear-gradient(180deg, rgba(27,21,48,.93), rgba(17,13,32,.94)); border: 1px solid rgba(255,255,255,.16); border-radius: 20px; padding: 15px 20px 17px; box-shadow: 0 18px 46px rgba(0,0,0,.46), inset 0 1px rgba(255,255,255,.08); backdrop-filter: blur(14px); }
@@ -156,15 +205,60 @@
         </div>
       </div>
       <div class="outro-layer" id="outro-layer">
+        <div class="outro-bg" aria-hidden="true">
+          <span class="outro-hero-aura"></span>
+          <svg class="outro-art" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <defs>
+              <linearGradient id="outroOrbitA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd48c" stop-opacity="0"/><stop offset=".46" stop-color="#ffd48c" stop-opacity=".44"/><stop offset="1" stop-color="#ff9fbc" stop-opacity=".10"/></linearGradient>
+              <linearGradient id="outroArc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff9fbc" stop-opacity="0"/><stop offset=".56" stop-color="#ffd793" stop-opacity=".28"/><stop offset="1" stop-color="#ffd793" stop-opacity="0"/></linearGradient>
+              <radialGradient id="outroMoon" cx=".32" cy=".28" r=".84"><stop offset="0" stop-color="#fff8e2"/><stop offset=".5" stop-color="#ffd589"/><stop offset="1" stop-color="#ff9fbc"/></radialGradient>
+              <radialGradient id="outroHalo" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd591" stop-opacity=".17"/><stop offset=".62" stop-color="#ff9fbc" stop-opacity=".06"/><stop offset="1" stop-color="#ff9fbc" stop-opacity="0"/></radialGradient>
+              <mask id="outroMoonCut"><rect x="960" y="0" width="320" height="320" fill="#fff"/><circle cx="1143" cy="101" r="69" fill="#000"/></mask>
+            </defs>
+            <path d="M -70 664 A 790 790 0 0 1 790 -66" fill="none" stroke="url(#outroArc)" stroke-width="1.3"/>
+            <g transform="translate(884 352)">
+              <circle r="238" fill="url(#outroHalo)"/>
+              <ellipse rx="332" ry="280" transform="rotate(-16)" fill="none" stroke="url(#outroOrbitA)" stroke-width="1.5"/>
+              <ellipse rx="290" ry="338" transform="rotate(20)" fill="none" stroke="rgba(188,198,255,.19)" stroke-width="1.1" stroke-dasharray="2 10"/>
+              <circle cx="-250" cy="-176" r="3.2" fill="#ffe2aa" opacity=".92"/>
+              <circle cx="254" cy="118" r="3.6" fill="#ffd2e0" opacity=".88"/>
+              <circle cx="196" cy="-214" r="2.2" fill="#ffffff" opacity=".82"/>
+            </g>
+            <circle cx="1108" cy="132" r="63" fill="url(#outroMoon)" mask="url(#outroMoonCut)" opacity=".95"/>
+            <g fill="#fff7e4">
+              <path d="M 84 138 l 2.2 6.4 6.4 2.2 -6.4 2.2 -2.2 6.4 -2.2 -6.4 -6.4 -2.2 6.4 -2.2 z" opacity=".9"/>
+              <path d="M 598 92 l 1.6 4.6 4.6 1.6 -4.6 1.6 -1.6 4.6 -1.6 -4.6 -4.6 -1.6 4.6 -1.6 z" opacity=".72"/>
+              <circle cx="728" cy="186" r="1.9" opacity=".62"/>
+              <circle cx="936" cy="54" r="1.6" opacity=".72"/>
+            </g>
+          </svg>
+        </div>
         <div class="outro-inner">
-          <div class="outro-kicker" id="outro-kicker">✦ 本期完 · 星月科普局 ✦</div>
-          <div class="outro-title" id="outro-title"></div>
-          <div class="outro-sub" id="outro-sub" hidden></div>
-          <div class="outro-divider"></div>
-          <div class="outro-message" id="outro-message"></div>
-          <div class="outro-cast" id="outro-cast"></div>
-          <div class="outro-signoff" id="outro-signoff"></div>
-          <div class="outro-teaser" id="outro-teaser" hidden></div>
+          <div class="outro-copy">
+            <div class="outro-brandrow">
+              <div class="outro-seal" aria-hidden="true">✦</div>
+              <div class="outro-kicker" id="outro-kicker">星月科普局 <i>·</i> 本期完</div>
+              <span class="outro-en">LUNAR SCIENCE THEATER</span>
+            </div>
+            <div class="outro-title" id="outro-title"></div>
+            <div class="outro-sub" id="outro-sub" hidden></div>
+            <div class="outro-divider" aria-hidden="true"><span class="outro-divider-line"></span><span class="outro-divider-star">✦</span><span class="outro-divider-tail"></span></div>
+            <div class="outro-quote"><span class="outro-quotebar" aria-hidden="true"></span><div class="outro-message" id="outro-message"></div></div>
+            <div class="outro-signoff" id="outro-signoff"></div>
+            <div class="outro-teaser" id="outro-teaser" hidden></div>
+          </div>
+          <div class="outro-castline">
+            <span class="outro-cast-label">CAST · 本期出演</span>
+            <span class="outro-cast-names" id="outro-cast-names"></span>
+          </div>
+          <div class="outro-hero" aria-hidden="true">
+            <div class="outro-stage"></div>
+            <div class="outro-cast" id="outro-cast"></div>
+          </div>
+        </div>
+        <div class="outro-footer">
+          <div class="outro-footer-brand"><span class="brand-star">✦</span><span>LUNAR ASTRAL AGENTS</span><span class="dot"></span><span>星月智能</span></div>
+          <div class="outro-footer-end">END · 本期完</div>
           <button class="outro-replay" id="outro-replay" type="button">↺ 再看一遍</button>
         </div>
       </div>
@@ -279,7 +373,27 @@ window.__PERF_SHOW__ = __PERFORMANCE_SHOW_JSON__;
     hostImgEls[h.id] = img;
     hostState[h.id] = { src: '', scale: 1, actionKey: '', popStart: null };
   });
-  // 按内嵌背景清单的 16:9 站位框布置主持团；无 layout 时回退旧版居中站位。
+  // 主持人为正方形透明立绘：按画面宽度换算半宽并整体平移站位，避免最左侧主持人贴边出画。
+  // 边界按 Q 弹最大过冲（1.30×）预留安全边距，保证发言弹起时月华也不会探出画面。
+  var HOST_SAFE_MARGIN = 4.2;
+  var HOST_POP_MAX = 1.30;
+  function fitHostCenters(items, margin) {
+    var halves = items.map(function (it) { return Number(it.h) * (9 / 16) / 2 * HOST_POP_MAX; });
+    var delta = 0;
+    items.forEach(function (it, i) {
+      var minC = margin + halves[i];
+      if (it.cx < minC) delta = Math.max(delta, minC - it.cx);
+    });
+    if (delta > 0) items.forEach(function (it) { it.cx += delta; });
+    var overflow = 0;
+    items.forEach(function (it, i) {
+      var maxC = 100 - margin - halves[i];
+      if (it.cx > maxC) overflow = Math.max(overflow, it.cx - maxC);
+    });
+    if (overflow > 0) items.forEach(function (it, i) { it.cx = Math.max(margin + halves[i], it.cx - overflow); });
+    return items;
+  }
+  // 按内嵌背景清单的 16:9 站位框布置主持团；无 layout 时回退居中站位。
   function applyHostLayout(scene) {
     var layout = scene && scene.layout && typeof scene.layout === 'object' ? scene.layout : null;
     var countKey = cast.length <= 1 ? 'single' : cast.length === 2 ? 'duo' : cast.length === 3 ? 'trio' : 'multi';
@@ -287,19 +401,24 @@ window.__PERF_SHOW__ = __PERFORMANCE_SHOW_JSON__;
     var key = (scene && scene.id ? scene.id : '__default__') + '|' + (boxes ? 'layout' : 'fallback');
     if (key === currentLayoutKey) return;
     currentLayoutKey = key;
-    cast.forEach(function (h, i) {
-      var el = hostEls[h.id];
-      if (!el) return;
+    var items = cast.map(function (h, i) {
       var box = boxes && boxes[i] ? boxes[i] : null;
       if (box) {
-        el.style.left = ((Number(box.x) + Number(box.w) / 2) * 100).toFixed(2) + '%';
-        el.style.height = (Number(box.h) * 100).toFixed(2) + '%';
-        el.style.bottom = ((1 - Number(box.y) - Number(box.h)) * 100).toFixed(2) + '%';
-      } else {
-        el.style.left = centers[i] + '%';
-        el.style.height = hostHeight + '%';
-        el.style.bottom = '0%';
+        return {
+          cx: (Number(box.x) + Number(box.w) / 2) * 100,
+          h: Number(box.h) * 100,
+          bottom: (1 - Number(box.y) - Number(box.h)) * 100,
+        };
       }
+      return { cx: centers[i], h: hostHeight, bottom: 0 };
+    });
+    fitHostCenters(items, HOST_SAFE_MARGIN);
+    cast.forEach(function (h, i) {
+      var el = hostEls[h.id];
+      if (!el || !items[i]) return;
+      el.style.left = items[i].cx.toFixed(2) + '%';
+      el.style.height = items[i].h.toFixed(2) + '%';
+      el.style.bottom = items[i].bottom.toFixed(2) + '%';
     });
   }
   // 讲解配图 / 补充图片：背景清单预留了 visualZone 时精确落入大屏、白板或信息卡墙面；
@@ -376,7 +495,10 @@ window.__PERF_SHOW__ = __PERFORMANCE_SHOW_JSON__;
   }
   function setupOutro() {
     if (!outro) { outroLayer.style.display = 'none'; return; }
-    $('outro-title').textContent = S.title || '星月科普局演出';
+    var titleText = String(S.title || '星月科普局演出').trim();
+    var titleEl = $('outro-title');
+    titleEl.textContent = titleText;
+    titleEl.classList.toggle('is-long', Array.from(titleText).length > 15);
     var sub = String(S.subtitle || S.logline || '').trim();
     var subEl = $('outro-sub');
     subEl.textContent = sub;
@@ -387,10 +509,22 @@ window.__PERF_SHOW__ = __PERFORMANCE_SHOW_JSON__;
     var teaserEl = $('outro-teaser');
     if (teaser) { teaserEl.textContent = '下期预告 · ' + teaser; teaserEl.hidden = false; } else { teaserEl.hidden = true; }
     var castEl = $('outro-cast');
+    var namesEl = $('outro-cast-names');
     castEl.innerHTML = '';
-    cast.forEach(function (h) {
+    namesEl.innerHTML = '';
+    // 右侧主持团构图（全舞台百分比）：三人版错落排开且完整落在安全区内，底部齐平落地，无圆框。
+    var heroSpec = cast.length <= 1
+      ? { size: 68, positions: [71.5] }
+      : cast.length === 2
+        ? { size: 61, positions: [60, 81.5] }
+        : cast.length === 3
+          ? { size: 56, positions: [55.6, 69.1, 82.6] }
+          : { size: 45, positions: [46, 58, 70, 82] };
+    cast.forEach(function (h, i) {
       var item = document.createElement('div');
       item.className = 'outro-host';
+      item.style.left = (heroSpec.positions[i] != null ? heroSpec.positions[i] : 10 + (80 * i / Math.max(1, cast.length - 1))) + '%';
+      item.style.height = heroSpec.size + '%';
       var avatar = document.createElement('div');
       avatar.className = 'outro-avatar';
       avatar.style.setProperty('--oa', h.accent || '#f6c177');
@@ -405,17 +539,18 @@ window.__PERF_SHOW__ = __PERFORMANCE_SHOW_JSON__;
       inner.appendChild(img);
       avatar.appendChild(inner);
       item.appendChild(avatar);
-      var name = document.createElement('div');
-      name.className = 'outro-name';
-      name.textContent = h.name || h.id || '';
-      item.appendChild(name);
-      if (h.role) {
-        var role = document.createElement('div');
-        role.className = 'outro-role';
-        role.textContent = h.role;
-        item.appendChild(role);
-      }
       castEl.appendChild(item);
+      var nm = document.createElement('span');
+      nm.className = 'outro-cast-name';
+      nm.style.setProperty('--dot', h.accent || '#f6c177');
+      nm.appendChild(document.createTextNode(h.name || h.id || ''));
+      if (h.role) {
+        var role = document.createElement('span');
+        role.className = 'outro-cast-role';
+        role.textContent = h.role;
+        nm.appendChild(role);
+      }
+      namesEl.appendChild(nm);
     });
     $('outro-replay').addEventListener('click', function () { pausedAt = 0; ended = false; scheduleFrom(0); });
   }

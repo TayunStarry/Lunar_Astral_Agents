@@ -168,6 +168,30 @@ export const TEMPLATES = [
     },
   },
   {
+    id: 'region-edit',
+    name: '局部框选修改',
+    desc: '图像素材 → 框选局部并填写修改意见 → 只重绘选区并贴回原图 → 独立图像预览',
+    icon: 'i-edit',
+    build() {
+      return {
+        name: '局部框选修改',
+        nodes: [
+          node('re-model', 'model.loader', 20, 20, { kindHint: 'image' }),
+          node('re-source', 'image.source', 20, 410, {}),
+          node('re-edit', 'image.region_edit', 345, 50, {
+            region: null, instruction: '', context: 40, strength: 0.65, steps: '', seed: -1,
+          }),
+          node('re-preview', 'image.preview', 700, 100, {}),
+        ],
+        edges: [
+          edge('re-e1', 're-model', 'model', 're-edit', 'model'),
+          edge('re-e2', 're-source', 'image', 're-edit', 'image'),
+          edge('re-e3', 're-edit', 'image', 're-preview', 'image'),
+        ],
+      };
+    },
+  },
+  {
     id: 'align',
     name: '歌词对齐',
     desc: 'WAV 音频素材 + 歌词 + 对齐模型 → 独立时间轴预览',
@@ -208,7 +232,7 @@ export const TEMPLATES = [
             content: '[verse]\n夜色落在窗台\n月光把心事轻轻拆开\n我们沿着星屑走来\n在旧时光里重逢对白\n\n[chorus]\n让风把歌谣送向星海\n每一次心跳都为你等待\n月光写下温柔的对白\n星月之下不再分开\n\n[outro]\n夜风轻轻合上期待\n我们在星光里醒来',
           }),
           node('mv-align-model', 'model.loader', 20, 850, { kindHint: 'align' }),
-          node('mv-persona', 'persona.library', 20, 1085, { personaIds: ['yuehua'] }),
+          node('mv-persona', 'persona.library', 20, 1085, {}),
           node('mv-storyboard', 'mv.storyboard', 350, 20, {}),
           node('mv-shots', 'mv.shots', 675, 20, {
             negativePrompt: '模糊、畸形、水印、文字、低质量', steps: '', seed: -1,
@@ -290,7 +314,7 @@ export const TEMPLATES = [
           node('fm-audio-preview', 'audio.preview', 690, 20, {}),
           node('fm-align', 'audio.align', 690, 330, {}),
           node('fm-img-model', 'model.loader', 690, 640, { kindHint: 'image' }),
-          node('fm-persona', 'persona.library', 690, 900, { personaIds: ['yuehua'] }),
+          node('fm-persona', 'persona.library', 690, 900, {}),
           node('fm-storyboard', 'mv.storyboard', 1025, 20, {}),
           node('fm-shots', 'mv.shots', 1025, 330, {
             negativePrompt: '模糊、畸形、水印、文字、低质量', steps: '', seed: -1,
@@ -380,8 +404,169 @@ export const TEMPLATES = [
       };
     },
   },
+  {
+    id: 'video-fl2va',
+    name: '本地视频生成（图生视频）',
+    desc: '视频模型 + 文本描述 + 首帧图 → Selenode MiniMax-H3 音视频生成 → 视频预览（自动转码 MP4）',
+    icon: 'i-video',
+    build() {
+      return {
+        name: 'MiniMax-H3 本地视频生成',
+        nodes: [
+          node('vid-model', 'model.loader', 20, 20, { kindHint: 'video' }),
+          node('vid-prompt', 'text.input', 20, 360, {
+            content: 'Q版二头身少女在星空观测室里，白色长发、蓝色大眼睛、白色星空连衣裙，握着麦克风面向镜头开心地说：“今晚的星雨终于来了！” 窗外流星划过，镜头缓慢推近，动作自然，口型与台词同步，清脆甜美的少女音。',
+          }),
+          node('vid-first', 'image.source', 20, 700, {}),
+          node('vid-gen', 'video.generate', 370, 70, {
+            negativePrompt: '模糊、低清晰度、畸形、多余手指、文字水印、画面闪烁', width: 1024, height: 576, frames: 124, fps: 24, steps: 20, seed: -1, hires: 'off',
+          }),
+          node('vid-preview', 'video.preview', 745, 110, {}),
+        ],
+        edges: [
+          edge('vid-e1', 'vid-model', 'model', 'vid-gen', 'model'),
+          edge('vid-e2', 'vid-prompt', 'text', 'vid-gen', 'prompt'),
+          edge('vid-e3', 'vid-first', 'image', 'vid-gen', 'firstImage'),
+          edge('vid-e4', 'vid-gen', 'video', 'vid-preview', 'video'),
+        ],
+      };
+    },
+  },
+  {
+    id: 'story-fl2va',
+    name: '分镜故事视频（FL2VA + TTS + BGM）',
+    desc: '默认推荐叙事工作流：剧本 → 分镜关键帧（AI 生成或手动成品帧）→ 多段 FL2VA 首尾帧静音视频 → 分镜 TTS 配音 → 背景音乐混音成片（MP4）',
+    icon: 'i-video',
+    badge: '推荐',
+    build() {
+      return {
+        name: '分镜故事视频工作流',
+        nodes: [
+          node('story-model-chat', 'model.loader', 20, 20, { kindHint: 'chat' }),
+          node('story-script', 'text.input', 20, 440, {
+            content: [
+              '主题：星雨之约',
+              '风格：Q版二头身少女、梦幻星空观测室、柔和星光、细腻二次元插画',
+              '关键帧1：琉璃在星空观测室里握着麦克风，白色长发、白色星空连衣裙，开心面向镜头',
+              '关键帧2：瞳瞳抱着发光的星灯跑进观测室，粉色长发、头顶光环、粉蓝连衣裙，琉璃在旁笑着迎接',
+              '关键帧3：琉璃指向窗外，月光拱窗外第一颗明亮流星划过，瞳瞳抱着星灯惊喜地看过去',
+              '关键帧4：琉璃和瞳瞳并肩站在窗前，双手合十闭眼许愿，星灯放在两人之间',
+              '关键帧5：星雨洒满夜空，两人并肩站在窗前仰望星空，画面温馨收尾',
+              '台词1：今晚的星雨终于来了！瞳瞳，你快一点呀！',
+              '台词2：来啦来啦！我把许愿用的星灯也带来啦！',
+              '台词3：快看！第一颗流星！快许愿！',
+              '台词4：愿星月作证，我们每年都来看星雨。',
+              '动作1：琉璃开心挥手，镜头缓慢推近',
+              '动作2：瞳瞳抱着星灯轻快跑来，镜头跟随摆动后停稳',
+              '动作3：琉璃转身抬手指向窗外，镜头轻轻摇向流星再回到她的笑脸',
+              '动作4：两人闭眼许愿，镜头缓慢拉远定格星空下的背影',
+              '配乐：温柔梦幻的星空钢琴与弦乐，节奏舒缓',
+            ].join('\n'),
+          }),
+          node('story-plan', 'story.plan', 350, 50, {
+            shots: 4,
+            style: 'Q版二头身、梦幻星空观测室、柔和星光、细腻二次元插画',
+          }),
+          node('story-img-model', 'model.loader', 350, 560, { kindHint: 'image' }),
+          node('story-frames', 'story.keyframes', 700, 50, {
+            mode: 'ai',
+            negativePrompt: '模糊、低清晰度、畸形、多余手指、文字水印',
+            width: 1024,
+            height: 576,
+            steps: '',
+            seed: -1,
+          }),
+          node('story-video-model', 'model.loader', 700, 560, { kindHint: 'video' }),
+          node('story-clips', 'story.fl2va', 1060, 50, {
+            negativePrompt: '模糊、低清晰度、畸形、多余手指、文字水印、画面闪烁',
+            width: 1024,
+            height: 576,
+            frames: 124,
+            fps: 24,
+            steps: 20,
+            seed: -1,
+          }),
+          node('story-tts-model', 'model.loader', 1060, 560, { kindHint: 'tts' }),
+          node('story-voice', 'story.voice', 1420, 50, {
+            instruct: '温柔清澈的少女音色，语速适中，自然亲切',
+            lang: 'zh',
+            refText: '',
+            seed: '',
+            temperature: '',
+            name: '星雨配音',
+          }),
+          node('story-bgm', 'audio.source', 1420, 560, {}),
+          node('story-compose', 'video.compose', 1780, 50, {
+            name: '星雨之约-故事成片',
+            clipsAudio: 'mute',
+            voicePad: 0.15,
+            voiceGainDb: 0,
+            bgmVolume: 0.12,
+            fadeOut: 0.8,
+            width: 1024,
+            height: 576,
+            fps: 24,
+          }),
+          node('story-preview', 'video.preview', 2160, 90, {}),
+        ],
+        edges: [
+          edge('story-e1', 'story-model-chat', 'model', 'story-plan', 'model'),
+          edge('story-e2', 'story-script', 'text', 'story-plan', 'script'),
+          edge('story-e3', 'story-plan', 'board', 'story-frames', 'board'),
+          edge('story-e4', 'story-img-model', 'model', 'story-frames', 'model'),
+          edge('story-e5', 'story-plan', 'board', 'story-clips', 'board'),
+          edge('story-e6', 'story-frames', 'frames', 'story-clips', 'frames'),
+          edge('story-e7', 'story-video-model', 'model', 'story-clips', 'model'),
+          edge('story-e8', 'story-plan', 'board', 'story-voice', 'board'),
+          edge('story-e9', 'story-tts-model', 'model', 'story-voice', 'model'),
+          edge('story-e10', 'story-clips', 'clips', 'story-compose', 'clips'),
+          edge('story-e11', 'story-voice', 'voices', 'story-compose', 'voices'),
+          edge('story-e12', 'story-bgm', 'audio', 'story-compose', 'bgm'),
+          edge('story-e13', 'story-compose', 'video', 'story-preview', 'video'),
+        ],
+      };
+    },
+  },
+  {
+    id: 'video-ref2va',
+    name: '角色参考视频（Ref2VA 对白）',
+    desc: 'Ref2VA 视频模型 + 文本 + 角色参考图 + 参考音频 → 音色同步的角色说话视频 → 视频预览（默认方案 minimax-h3-ref2va）',
+    icon: 'i-video',
+    build() {
+      return {
+        name: 'Ref2VA 角色对白视频',
+        nodes: [
+          node('vref-model', 'model.loader', 20, 20, { schemeId: 'minimax-h3-ref2va', kindHint: 'video' }),
+          node('vref-prompt', 'text.input', 20, 360, {
+            content: 'Q版二头身少女在星空观测室里，握着麦克风面向镜头开心地说：“今晚的星雨终于来了！快和我一起许愿吧！” 她一边说一边期待地望向窗外的流星，镜头缓慢推近，动作自然，口型与台词同步，清脆甜美的少女音。',
+          }),
+          node('vref-image', 'image.source', 20, 700, {}),
+          node('vref-audio', 'audio.source', 20, 1000, {}),
+          node('vref-gen', 'video.generate', 370, 70, {
+            negativePrompt: '模糊、低清晰度、畸形、多余手指、文字水印、画面闪烁', width: 1024, height: 576, frames: 124, fps: 24, steps: 20, seed: -1,
+          }),
+          node('vref-preview', 'video.preview', 745, 110, {}),
+        ],
+        edges: [
+          edge('vref-e1', 'vref-model', 'model', 'vref-gen', 'model'),
+          edge('vref-e2', 'vref-prompt', 'text', 'vref-gen', 'prompt'),
+          edge('vref-e3', 'vref-image', 'image', 'vref-gen', 'refImage'),
+          edge('vref-e4', 'vref-audio', 'audio', 'vref-gen', 'refAudio'),
+          edge('vref-e5', 'vref-gen', 'video', 'vref-preview', 'video'),
+        ],
+      };
+    },
+  },
 ];
 
 export function templateById(id) {
   return TEMPLATES.find((t) => t.id === id) || null;
 }
+
+// 模板菜单分组（模板库顺序，仅供模板弹层按用途归类排布；不在分组内的模板自动归入末尾「其他」）
+export const TEMPLATE_GROUPS = [
+  { id: 'image', name: '图像创作', items: ['text2image', 'image2image', 'region-edit', 'long'] },
+  { id: 'audio', name: '音乐与配音', items: ['song', 'lyrics', 'lyric-format', 'tts', 'align'] },
+  { id: 'mv', name: 'MV 与演出', items: ['mv', 'full-mv', 'performance'] },
+  { id: 'video', name: '视频生成', items: ['story-fl2va', 'video-fl2va', 'video-ref2va'] },
+];

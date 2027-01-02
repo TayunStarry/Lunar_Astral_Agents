@@ -7,9 +7,10 @@ import (
 	"strings"
 )
 
-// 艺术工坊演出体系运行期静态资源访问器。
+// 艺术工坊资源访问器：界面静态资源位于 assets/clients/art_studio，
+// 演出体系运行期静态资源位于 assets/performance，均由本文件统一读取。
 //
-// 目录约定（assets/performance/ 下）：
+// 演出资源目录约定（assets/performance/ 下）：
 //   - hosts/manifest.json、hosts/<frameDir>/<action>.webp 主持团清单与透明动作帧
 //     （frameDir 为 lunar-frames / crystal-frames / yutong-frames，与 hosts/manifest.json 的 frame_dirs 一致）
 //   - backgrounds/manifest.json、backgrounds/16x9/<scene>_<style>.webp 背景与站位布局
@@ -18,13 +19,33 @@ import (
 // 调用方只通过本文件读取，不直接拼 embed 路径，也不依赖开发期 environment/resource 目录。
 
 const (
-	artStudioPerformancePrefix = "performance"
-	artStudioHostManifestRel   = "hosts/manifest.json"
-	artStudioBackgroundsRelAll = "backgrounds/manifest.json"
-	artStudioBackgroundRatio   = "16x9"
-	artStudioHostFrameExt      = ".webp"
-	artStudioBackgroundExt     = ".webp"
+	artStudioClientPrefix         = "assets/clients/art_studio"
+	artStudioPerformancePlayerRel = "performance_player.html"
+	artStudioPerformancePrefix    = "performance"
+	artStudioHostManifestRel      = "hosts/manifest.json"
+	artStudioBackgroundsRelAll    = "backgrounds/manifest.json"
+	artStudioBackgroundRatio      = "16x9"
+	artStudioHostFrameExt         = ".webp"
+	artStudioBackgroundExt        = ".webp"
 )
+
+// ArtStudioWebFS 返回艺术工坊界面静态资源树（clients/art_studio：index.html、styles.css、js/、图标与演出播放器模板）。
+// 使用独立的子资源嵌入变量，艺术工坊二进制不会携带其余前端站点。
+func ArtStudioWebFS() fs.FS {
+	return mustSubEmbed(artStudioClientAssets, artStudioClientPrefix)
+}
+
+// ReadArtStudioPerformancePlayerHTML 返回演出 HTML 播放器模板（performance_player.html）。
+func ReadArtStudioPerformancePlayerHTML() (string, error) {
+	data, err := fs.ReadFile(artStudioClientAssets, path.Join(artStudioClientPrefix, artStudioPerformancePlayerRel))
+	if err != nil {
+		return "", fmt.Errorf("assets_embed: 演出 HTML 播放器模板不存在: %w", err)
+	}
+	if len(data) == 0 {
+		return "", fmt.Errorf("assets_embed: 演出 HTML 播放器模板为空")
+	}
+	return string(data), nil
+}
 
 // 主持团 ID 到动作帧目录的映射由 hosts/manifest.json 的 frame_dirs 维护；
 // 这里保留与清单一致的只读表，读取动作帧时无需反复解析 JSON。

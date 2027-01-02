@@ -93,6 +93,10 @@ func TestPerformanceCatalogAndAssetsFromEmbeddedResources(t *testing.T) {
 	if layout.VisualZone == nil || layout.VisualZoneKind != "display_screen" || layout.VisualZone.W <= 0 || layout.VisualZone.H <= 0 {
 		t.Fatalf("大屏讲解场景应提供资源图片落位框：%+v", layout.VisualZone)
 	}
+	// 讲解配图需足够大并向右延展至画面右侧，主持图层位于其上方避免遮挡主持人。
+	if z := layout.VisualZone; z.W < 0.38 || z.X+z.W < 0.95 {
+		t.Fatalf("讲解配图落位框偏小或未向右延展：%+v", z)
+	}
 	if room := cat.BackgroundLayouts["roundtable_room"]; room.VisualZone == nil || room.VisualZoneKind != "whiteboard" {
 		t.Fatalf("圆桌场景应提供白板资源落位框：%+v", room.VisualZone)
 	} else if len(room.ProtectedZones) != 2 {
@@ -158,8 +162,8 @@ func TestPerformanceCatalogAndAssetsFromEmbeddedResources(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, "/api/personas", nil)
 	rec = httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "瞳瞳") {
-		t.Fatalf("空目录下 /api/personas 不可用：status=%d body=%s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "Lunar_Harness") {
+		t.Fatalf("宿主不可用时 /api/personas 应明确报错：status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

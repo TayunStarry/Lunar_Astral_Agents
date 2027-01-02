@@ -1006,126 +1006,353 @@ function perfTypedText(text, elapsed, duration) {
   return chars.slice(0, n).join('');
 }
 
+// 均衡标题换行：优先在中间靠标点处拆分，避免末尾只剩一两个字（如「的？」）。
+function splitBalancedPerfTitle(ctx, title, maxWidth) {
+  const chars = Array.from(String(title || '').trim());
+  if (!chars.length) return [''];
+  if (ctx.measureText(chars.join('')).width <= maxWidth) return [chars.join('')];
+  const punct = new Set(Array.from('，。？！：；、,?!:;'));
+  let cut = -1, best = Infinity;
+  for (let i = 1; i < chars.length; i++) {
+    const a = chars.slice(0, i).join(''), b = chars.slice(i).join('');
+    if (ctx.measureText(a).width > maxWidth || ctx.measureText(b).width > maxWidth) continue;
+    const score = Math.abs(i - chars.length / 2) - (punct.has(chars[i - 1]) ? 2.5 : 0);
+    if (score < best) { best = score; cut = i; }
+  }
+  return cut > 0 ? [chars.slice(0, cut).join(''), chars.slice(cut).join('')] : wrapPerfText(ctx, title, maxWidth, 3);
+}
+
 function drawPerfOutro(ctx, { show, outro, t, width, height, images }) {
   const local = Math.max(0, t - Number(outro.start));
   const p = Math.min(1, local / 0.6);
   const ease = 1 - Math.pow(1 - p, 3);
-  const s = Math.min(width / 1280, height / 720);
-  const cx = width / 2;
-
   ctx.save();
-  // 深色谢幕底 + 星月柔光
-  const bg = ctx.createLinearGradient(0, 0, 0, height);
-  bg.addColorStop(0, 'rgba(13,9,28,.88)');
-  bg.addColorStop(1, 'rgba(7,5,15,.96)');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, width, height);
-  const glow = ctx.createRadialGradient(cx, height * 0.28, 10 * s, cx, height * 0.42, width * 0.52);
-  glow.addColorStop(0, `rgba(246,193,119,${(0.2 * ease).toFixed(3)})`);
-  glow.addColorStop(0.5, `rgba(185,156,255,${(0.12 * ease).toFixed(3)})`);
-  glow.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
+  ctx.scale(width / 1280, height / 720);
 
-  // 闪烁星点
-  const stars = [[0.14, 0.2], [0.24, 0.72], [0.82, 0.16], [0.88, 0.62], [0.7, 0.86], [0.3, 0.34]];
-  stars.forEach(([px, py], i) => {
-    const tw = 0.4 + 0.6 * Math.abs(Math.sin(local * 1.6 + i * 1.3));
-    ctx.globalAlpha = ease * tw * 0.75;
-    ctx.fillStyle = i % 2 ? '#ffe6b8' : '#d8e6ff';
-    ctx.beginPath(); ctx.arc(width * px, height * py, (1.6 + (i % 3) * 0.6) * s, 0, Math.PI * 2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
+  // 1) 星月谢幕底：深紫渐变 + 三向柔光 + 轨道弧线 + 星点呼吸。
+  const bg = ctx.createLinearGradient(0, 0, 1280, 592);
+  bg.addColorStop(0, '#070512');
+  bg.addColorStop(0.36, '#120d28');
+  bg.addColorStop(0.62, '#1e143b');
+  bg.addColorStop(1, '#0d0a1e');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 1280, 720);
 
-  ctx.save();
-  ctx.translate(0, (1 - ease) * 20 * s);
-  ctx.globalAlpha = ease;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+  const goldGlow = ctx.createRadialGradient(884, 330, 8, 884, 330, 590);
+  goldGlow.addColorStop(0, `rgba(255,190,112,${(0.27 * ease).toFixed(3)})`);
+  goldGlow.addColorStop(0.56, `rgba(255,190,112,${(0.08 * ease).toFixed(3)})`);
+  goldGlow.addColorStop(1, 'rgba(255,190,112,0)');
+  ctx.fillStyle = goldGlow; ctx.fillRect(0, 0, 1280, 720);
+  const purpleGlow = ctx.createRadialGradient(86, 676, 6, 86, 676, 470);
+  purpleGlow.addColorStop(0, `rgba(163,104,255,${(0.24 * ease).toFixed(3)})`);
+  purpleGlow.addColorStop(1, 'rgba(163,104,255,0)');
+  ctx.fillStyle = purpleGlow; ctx.fillRect(0, 0, 1280, 720);
+  const blueGlow = ctx.createRadialGradient(614, 14, 6, 614, 14, 390);
+  blueGlow.addColorStop(0, `rgba(108,152,255,${(0.17 * ease).toFixed(3)})`);
+  blueGlow.addColorStop(1, 'rgba(108,152,255,0)');
+  ctx.fillStyle = blueGlow; ctx.fillRect(0, 0, 1280, 720);
 
-  // 顶部标识
-  ctx.fillStyle = '#f6c177';
-  ctx.font = `700 ${Math.round(17 * s)}px "Microsoft YaHei", sans-serif`;
-  ctx.fillText('✦  本 期 完 · 星 月 科 普 局  ✦', cx, 72 * s);
-
-  // 标题（最多两行）
-  ctx.fillStyle = '#fffdf8';
-  ctx.font = `800 ${Math.round(52 * s)}px "Microsoft YaHei", sans-serif`;
-  const titleLines = wrapPerfText(ctx, show.title || '星月科普局演出', width * 0.78, 2);
-  let y = (titleLines.length > 1 ? 132 : 142) * s;
-  titleLines.forEach((line) => { ctx.fillText(line, cx, y); y += 60 * s; });
-  const sub = String(show.subtitle || show.logline || '').trim();
-  if (sub) {
-    ctx.fillStyle = 'rgba(251,247,255,.7)';
-    ctx.font = `500 ${Math.round(17 * s)}px "Microsoft YaHei", sans-serif`;
-    ctx.fillText(wrapPerfText(ctx, sub, width * 0.7, 1)[0] || sub, cx, y + 2 * s);
-    y += 30 * s;
+  for (let i = 0; i < 46; i++) {
+    const fx = Math.abs(Math.sin((i + 1) * 12.9898) * 43758.5453) % 1;
+    const fy = Math.abs(Math.sin((i + 3) * 78.233) * 12543.123) % 1;
+    const tw = 0.34 + 0.58 * Math.abs(Math.sin(local * 0.9 + i * 1.17));
+    const rad = 0.62 + (i % 4) * 0.32;
+    ctx.globalAlpha = ease * tw;
+    ctx.fillStyle = i % 3 === 0 ? '#ffe6b8' : (i % 3 === 1 ? '#d8e6ff' : '#ffffff');
+    ctx.beginPath(); ctx.arc(26 + fx * 1228, 24 + fy * 664, rad, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.globalAlpha = ease;
+  const star4 = (cx, cy, r, alpha) => {
+    ctx.save(); ctx.globalAlpha = ease * alpha; ctx.fillStyle = '#fff7e4';
+    ctx.beginPath();
+    for (let j = 0; j < 8; j++) {
+      const a = -Math.PI / 2 + j * Math.PI / 4;
+      const rr2 = j % 2 === 0 ? r : r * 0.28;
+      const px = cx + Math.cos(a) * rr2, py = cy + Math.sin(a) * rr2;
+      if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath(); ctx.fill(); ctx.restore();
+  };
+  star4(84, 138, 8.6, 0.9);
+  star4(598, 92, 6.2, 0.72);
 
-  // 分隔线
-  const lineY = Math.max(y + 18 * s, 252 * s);
-  const lineGrad = ctx.createLinearGradient(cx - 80 * s, 0, cx + 80 * s, 0);
-  lineGrad.addColorStop(0, 'rgba(246,193,119,0)');
-  lineGrad.addColorStop(0.5, 'rgba(246,193,119,.85)');
-  lineGrad.addColorStop(1, 'rgba(246,193,119,0)');
-  ctx.fillStyle = lineGrad; ctx.fillRect(cx - 80 * s, lineY, 160 * s, 2 * s);
+  // 贯穿左上—右上的星轨弧线。
+  ctx.save();
+  ctx.beginPath(); ctx.arc(718, 720, 790, -2.999, -1.482);
+  const arcGrad = ctx.createLinearGradient(-70, 664, 790, -66);
+  arcGrad.addColorStop(0, 'rgba(255,159,188,0)');
+  arcGrad.addColorStop(0.56, 'rgba(255,215,147,.28)');
+  arcGrad.addColorStop(1, 'rgba(255,215,147,0)');
+  ctx.strokeStyle = arcGrad; ctx.lineWidth = 1.3; ctx.stroke();
+  ctx.restore();
 
-  // 收束金句
-  const message = String(outro.message || '本期就聊到这里，感谢你的陪伴。');
-  ctx.fillStyle = '#fffaf2';
-  ctx.font = `700 ${Math.round(23 * s)}px "Microsoft YaHei", sans-serif`;
-  const msgLines = wrapPerfText(ctx, message, width * 0.72, 2);
-  let my = lineY + 38 * s - (msgLines.length > 1 ? 16 * s : 0);
-  msgLines.forEach((line) => { ctx.fillText(line, cx, my); my += 34 * s; });
+  // 2) 主视觉背后的星月舞台（椭圆轨道 + 虚线轨道 + 月牙），不是单角色圆形头像框。
+  const halo = ctx.createRadialGradient(884, 352, 12, 884, 352, 238);
+  halo.addColorStop(0, `rgba(255,213,145,${(0.18 * ease).toFixed(3)})`);
+  halo.addColorStop(0.62, `rgba(255,159,188,${(0.07 * ease).toFixed(3)})`);
+  halo.addColorStop(1, 'rgba(255,159,188,0)');
+  ctx.save(); ctx.globalAlpha = 1; ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(884, 352, 238, 0, Math.PI * 2); ctx.fill(); ctx.restore();
 
-  // 主持团比心谢幕：不再套圆形头像框，直接展示全身比心动作帧并放大。
+  const ring = (cx, cy, rx, ry, rot, color, lw, dash) => {
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+    ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = color; ctx.lineWidth = lw;
+    if (dash) ctx.setLineDash(dash);
+    ctx.stroke(); ctx.restore();
+  };
+  ctx.save(); ctx.globalAlpha = ease;
+  ring(884, 352, 332, 280, -16 * Math.PI / 180, 'rgba(255,212,140,.38)', 1.5, null);
+  ring(884, 352, 290, 338, 20 * Math.PI / 180, 'rgba(188,198,255,.20)', 1.1, [2, 10]);
+  [[634, 176, 3.2, '#ffe2aa', 0.92], [1138, 470, 3.6, '#ffd2e0', 0.88], [1080, 138, 2.2, '#ffffff', 0.82]].forEach(([x, y, r, col, a]) => {
+    ctx.globalAlpha = ease * a; ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+
+  // 月牙：独立离屏画布上做「外圆减内圆」，避免合成模式破坏主画面背景。
+  ctx.save(); ctx.globalAlpha = ease * 0.95;
+  const moonCv = document.createElement('canvas');
+  moonCv.width = 480; moonCv.height = 440;
+  const moonCtx = moonCv.getContext('2d');
+  moonCtx.scale(2, 2); moonCtx.translate(-960, 0);
+  const moonG = moonCtx.createRadialGradient(1086, 110, 6, 1108, 132, 74);
+  moonG.addColorStop(0, '#fff8e2'); moonG.addColorStop(0.5, '#ffd589'); moonG.addColorStop(1, '#ff9fbc');
+  moonCtx.fillStyle = moonG;
+  moonCtx.beginPath(); moonCtx.arc(1108, 132, 63, 0, Math.PI * 2); moonCtx.fill();
+  moonCtx.globalCompositeOperation = 'destination-out';
+  moonCtx.beginPath(); moonCtx.arc(1143, 101, 69, 0, Math.PI * 2); moonCtx.fill();
+  ctx.drawImage(moonCv, 960, 0, 240, 220);
+  ctx.restore();
+
+  // 舞台光晕与地面反射线。
+  ctx.save(); ctx.globalAlpha = ease;
+  ctx.save(); ctx.translate(884, 668); ctx.scale(1, 0.16);
+  const stageGlow = ctx.createRadialGradient(0, 0, 4, 0, 0, 400);
+  stageGlow.addColorStop(0, 'rgba(255,202,134,.28)');
+  stageGlow.addColorStop(0.42, 'rgba(255,150,180,.11)');
+  stageGlow.addColorStop(0.74, 'rgba(255,150,180,0)');
+  ctx.fillStyle = stageGlow; ctx.beginPath(); ctx.arc(0, 0, 400, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  const rim = ctx.createLinearGradient(594, 0, 1174, 0);
+  rim.addColorStop(0, 'rgba(255,224,170,0)'); rim.addColorStop(0.3, 'rgba(255,224,170,.55)');
+  rim.addColorStop(0.66, 'rgba(255,170,190,.58)'); rim.addColorStop(1, 'rgba(255,170,190,0)');
+  ctx.save(); ctx.beginPath(); ctx.ellipse(884, 666, 278, 24, 0, Math.PI * 0.06, Math.PI * 0.94);
+  ctx.strokeStyle = rim; ctx.lineWidth = 1.2; ctx.shadowColor = 'rgba(255,190,150,.55)'; ctx.shadowBlur = 14; ctx.stroke(); ctx.restore();
+  ctx.restore();
+
+  // 3) 右侧主持团：大幅全身比心帧，三人错落且完整落在安全区内，底部齐平落地无裁切。
   const cast = Array.isArray(show.cast) ? show.cast : [];
-  const signoff = String(outro.signoff || '感谢观看 · 记得点赞关注，我们下期见！');
-  const pillH = 48 * s;
-  const pillY = height - (outro.teaser ? 132 : 104) * s;
-  const figureBottom = pillY - 60 * s;
-  const figureTopLimit = Math.max(my + 8 * s, 300 * s);
-  const figureSize = Math.max(118 * s, Math.min(190 * s, figureBottom - figureTopLimit));
-  const spacing = cast.length <= 1 ? 0 : cast.length === 2 ? 1.12 : cast.length === 3 ? 0.94 : 0.82;
-  const step = figureSize * spacing;
+  const n = cast.length;
+  let figureH, heroPos;
+  if (n <= 1) { figureH = 720 * 0.68; heroPos = [0.715]; }
+  else if (n === 2) { figureH = 720 * 0.61; heroPos = [0.60, 0.815]; }
+  else if (n === 3) { figureH = 720 * 0.56; heroPos = [0.556, 0.691, 0.826]; }
+  else {
+    figureH = 720 * 0.45;
+    const span = 0.46, start = 0.435, step = span / Math.max(1, n - 1);
+    heroPos = cast.map((_, i) => start + step * i);
+  }
+  const figureBottom = 720 * (1 - 0.082);
+
+  ctx.save();
+  ctx.translate(0, (1 - ease) * 14);
+  ctx.globalAlpha = ease;
   cast.forEach((h, i) => {
-    const hx = cx + (i - (cast.length - 1) / 2) * step;
-    const bob = Math.sin(local * 2.1 + i * 1.35) * 2.2 * s;
+    const bob = Math.sin(local * 1.7 + i * 1.35) * 2.4;
     const frames = h.frames || {};
     const src = frames.c13_heart || frames[h.defaultAction] || frames.c01_speak_open;
     const img = src ? images.get(src) : null;
-    if (img) {
-      ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,.42)'; ctx.shadowBlur = 18 * s; ctx.shadowOffsetY = 8 * s;
-      drawContainCentered(ctx, img, hx, figureBottom + bob, figureSize);
-      ctx.restore();
+    if (!img) return;
+    const px = 1280 * (heroPos[i] != null ? heroPos[i] : 0.435 + 0.115 * i);
+    ctx.save();
+    ctx.shadowColor = 'rgba(3,2,12,.58)'; ctx.shadowBlur = 22; ctx.shadowOffsetY = 10;
+    drawContainCentered(ctx, img, px, figureBottom + bob, figureH);
+    ctx.restore();
+  });
+  ctx.restore();
+
+  // 4) 左侧品牌文案区（编辑式排版）。
+  ctx.save();
+  ctx.translate(0, (1 - ease) * 14);
+  ctx.globalAlpha = ease;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  const drawSpaced = (text, x, y, gap) => {
+    let cur = x;
+    for (const ch of Array.from(String(text))) {
+      ctx.fillText(ch, cur, y);
+      cur += ctx.measureText(ch).width + gap;
     }
-    ctx.fillStyle = '#fffdf8';
-    ctx.font = `800 ${Math.round(19 * s)}px "Microsoft YaHei", sans-serif`;
-    ctx.fillText(h.name || h.id || '', hx, figureBottom + 22 * s);
+    return cur;
+  };
+  const spacedW = (text, gap) => {
+    let w = 0;
+    for (const ch of Array.from(String(text))) w += ctx.measureText(ch).width + gap;
+    return w - gap;
+  };
+  const left = 64;
+
+  // 品牌徽记 + 本期完胶囊 + 英文副标
+  const sealX = left + 15.5, sealY = 68;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(sealX, sealY, 18.5, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,214,160,.18)'; ctx.lineWidth = 2.6; ctx.stroke();
+  const sealG = ctx.createLinearGradient(sealX - 14, sealY - 14, sealX + 14, sealY + 14);
+  sealG.addColorStop(0, '#ffe8b6'); sealG.addColorStop(1, '#ff9fbe');
+  ctx.fillStyle = sealG; ctx.beginPath(); ctx.arc(sealX, sealY, 15.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#1c122e'; ctx.font = '800 14px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('✦', sealX, sealY + 0.5);
+  ctx.restore();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+
+  const capY = 52, capH = 32;
+  const capX = left + 41;
+  ctx.font = '800 12.5px "Microsoft YaHei", sans-serif';
+  const kicker = '星月科普局 · 本期完';
+  const capW = ctx.measureText(kicker).width + 30;
+  ctx.fillStyle = 'rgba(255,207,130,.08)';
+  rr(ctx, capX, capY, capW, capH, capH / 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,207,130,.42)'; ctx.lineWidth = 1.1;
+  rr(ctx, capX, capY, capW, capH, capH / 2); ctx.stroke();
+  ctx.fillStyle = '#ffe1a6'; ctx.textBaseline = 'middle';
+  ctx.fillText(kicker, capX + 15, capY + capH / 2 + 1);
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = 'rgba(255,255,255,.38)';
+  ctx.font = '700 8.5px "Microsoft YaHei", sans-serif';
+  drawSpaced('LUNAR SCIENCE THEATER', capX + capW + 12, capY + 20, 1.9);
+
+  // 正式标题（最多两行，长标题自动缩小）
+  const titleText = String(show.title || '星月科普局演出').trim();
+  const isLong = Array.from(titleText).length > 15;
+  const titleFont = isLong ? 35 : 41;
+  const titleLineH = isLong ? 42 : 48;
+  const maxTextW = 500;
+  let cursorY = capY + capH + 22;
+  ctx.fillStyle = '#fffdf8';
+  ctx.font = `900 ${titleFont}px "Microsoft YaHei", sans-serif`;
+  ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 5;
+  const titleLines = splitBalancedPerfTitle(ctx, titleText, maxTextW).slice(0, 3);
+  titleLines.forEach((line) => {
+    ctx.fillText(line, left, cursorY + titleFont * 0.92);
+    cursorY += titleLineH;
+  });
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  const sub = String(show.subtitle || show.logline || '').trim();
+  if (sub) {
+    // 副标题自动缩字号以单行完整落在文案栏内，避免压到右侧主视觉；与标题保留清晰行间呼吸。
+    let subSize = 14;
+    const subFont = (sz) => `500 ${sz}px "Microsoft YaHei", sans-serif`;
+    ctx.font = subFont(subSize);
+    while (subSize > 10 && ctx.measureText(sub).width > maxTextW) { subSize -= 0.5; ctx.font = subFont(subSize); }
+    ctx.fillStyle = 'rgba(255,246,232,.72)';
+    ctx.fillText(subSize > 10 ? sub : (wrapPerfText(ctx, sub, maxTextW, 1)[0] || sub), left, cursorY + 22);
+    cursorY += 34;
+  }
+
+  // 渐变分隔线 + 星点 + 渐隐尾线
+  cursorY += 12;
+  const divW = 146;
+  const divGrad = ctx.createLinearGradient(left, 0, left + divW, 0);
+  divGrad.addColorStop(0, '#ffd58a'); divGrad.addColorStop(0.62, '#ff9fbc'); divGrad.addColorStop(1, 'rgba(255,159,188,.2)');
+  ctx.fillStyle = divGrad; rr(ctx, left, cursorY, divW, 3, 1.5); ctx.fill();
+  ctx.fillStyle = '#ffdca0'; ctx.font = '700 10px "Microsoft YaHei", sans-serif';
+  ctx.fillText('✦', left + divW + 8, cursorY + 5);
+  const tailG = ctx.createLinearGradient(left + divW + 24, 0, left + divW + 66, 0);
+  tailG.addColorStop(0, 'rgba(255,224,170,.5)'); tailG.addColorStop(1, 'rgba(255,224,170,0)');
+  ctx.fillStyle = tailG; ctx.fillRect(left + divW + 24, cursorY + 1.5, 42, 1);
+  cursorY += 17 + 18;
+
+  // 收束金句（左侧渐变引文竖条）
+  const message = String(outro.message || '本期就聊到这里，感谢你的陪伴。');
+  ctx.font = '600 20px "Microsoft YaHei", sans-serif';
+  const msgLines = wrapPerfText(ctx, message, maxTextW - 17, 3);
+  const msgLineH = 32.5;
+  const msgTop = cursorY;
+  const msgBottom = msgTop + Math.max(1, msgLines.length) * msgLineH - 6;
+  const barGrad = ctx.createLinearGradient(0, msgTop + 2, 0, msgBottom);
+  barGrad.addColorStop(0, '#ffd88f'); barGrad.addColorStop(0.58, '#ff9fbc'); barGrad.addColorStop(1, 'rgba(159,200,255,.2)');
+  ctx.fillStyle = barGrad; rr(ctx, left, msgTop + 2, 3, msgBottom - msgTop - 2, 1.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,249,239,.95)';
+  ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
+  msgLines.forEach((line, i) => ctx.fillText(line, left + 17, msgTop + 22 + i * msgLineH));
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  cursorY = msgTop + Math.max(1, msgLines.length) * msgLineH;
+
+  // 道别胶囊
+  const signoff = String(outro.signoff || '感谢观看 · 记得点赞关注，我们下期见！');
+  ctx.font = '800 14.5px "Microsoft YaHei", sans-serif';
+  cursorY += 18;
+  const pillH = 38;
+  const pillW = Math.min(maxTextW, ctx.measureText(signoff).width + 52);
+  const pillG = ctx.createLinearGradient(left, cursorY, left + pillW, cursorY + pillH);
+  pillG.addColorStop(0, '#ffe4ab'); pillG.addColorStop(1, '#ffa7bf');
+  ctx.fillStyle = pillG; rr(ctx, left, cursorY, pillW, pillH, pillH / 2); ctx.fill();
+  ctx.fillStyle = '#241222'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(signoff, left + pillW / 2, cursorY + pillH / 2 + 1);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  cursorY += pillH;
+
+  if (outro.teaser) {
+    ctx.fillStyle = 'rgba(255,246,232,.58)';
+    ctx.font = '500 11.5px "Microsoft YaHei", sans-serif';
+    ctx.fillText(wrapPerfText(ctx, `下期预告 · ${outro.teaser}`, maxTextW, 1)[0] || '', left, cursorY + 24);
+  }
+
+  // 出演名单（左下，与正文同左基线）
+  const castBase = 630;
+  ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(left, 589); ctx.lineTo(left + 461, 589); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,214,150,.64)';
+  ctx.font = '800 9.5px "Microsoft YaHei", sans-serif';
+  drawSpaced('CAST · 本期出演', left, 607, 2.2);
+  let nx = left;
+  cast.forEach((h) => {
+    const accent = h.accent || '#f6c177';
+    ctx.fillStyle = accent;
+    ctx.beginPath(); ctx.arc(nx + 3, castBase - 5, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,242,.95)';
+    ctx.font = '800 15px "Microsoft YaHei", sans-serif';
+    const nm = h.name || h.id || '';
+    ctx.fillText(nm, nx + 12, castBase);
+    nx += ctx.measureText(nm).width + 19;
     if (h.role) {
-      ctx.fillStyle = 'rgba(251,247,255,.6)';
-      ctx.font = `500 ${Math.round(12.5 * s)}px "Microsoft YaHei", sans-serif`;
-      ctx.fillText(h.role, hx, figureBottom + 42 * s);
+      ctx.fillStyle = 'rgba(255,246,232,.44)';
+      ctx.font = '500 10px "Microsoft YaHei", sans-serif';
+      ctx.fillText(h.role, nx, castBase - 1);
+      nx += ctx.measureText(h.role).width + 15;
     }
   });
-
-  // 道别互动胶囊
-  ctx.font = `800 ${Math.round(20 * s)}px "Microsoft YaHei", sans-serif`;
-  const tw = Math.min(width * 0.76, ctx.measureText(signoff).width + 58 * s);
-  const pillGrad = ctx.createLinearGradient(cx - tw / 2, pillY, cx + tw / 2, pillY + pillH);
-  pillGrad.addColorStop(0, '#ffe0a3');
-  pillGrad.addColorStop(1, '#ffa9c2');
-  ctx.fillStyle = pillGrad;
-  rr(ctx, cx - tw / 2, pillY, tw, pillH, pillH / 2); ctx.fill();
-  ctx.fillStyle = '#241421';
-  ctx.fillText(signoff, cx, pillY + pillH / 2 + 1 * s);
-
-  // 下期预告
-  if (outro.teaser) {
-    ctx.fillStyle = 'rgba(251,247,255,.62)';
-    ctx.font = `500 ${Math.round(15 * s)}px "Microsoft YaHei", sans-serif`;
-    ctx.fillText(wrapPerfText(ctx, `下期预告 · ${outro.teaser}`, width * 0.78, 1)[0] || '', cx, pillY + pillH + 26 * s);
-  }
   ctx.restore();
+
+  // 5) 底部品牌落款与收尾标识
+  ctx.save();
+  ctx.globalAlpha = ease;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  const fy = 676;
+  let fx = left;
+  ctx.fillStyle = 'rgba(255,214,138,.82)'; ctx.font = '700 11px "Microsoft YaHei", sans-serif';
+  ctx.fillText('✦', fx, fy); fx += 16;
+  ctx.fillStyle = 'rgba(255,255,255,.36)'; ctx.font = '700 9.5px "Microsoft YaHei", sans-serif';
+  fx = drawSpaced('LUNAR ASTRAL AGENTS', fx, fy, 1.8);
+  ctx.fillStyle = 'rgba(255,214,138,.65)';
+  ctx.beginPath(); ctx.arc(fx + 8, fy - 3, 1.6, 0, Math.PI * 2); ctx.fill();
+  fx += 18;
+  ctx.fillStyle = 'rgba(255,255,255,.36)';
+  drawSpaced('星月智能', fx, fy, 2.2);
+
+  const rightEdge = 1216;
+  const endText = 'END · 本期完';
+  const seeText = 'SEE YOU NEXT TIME';
+  const seeW = spacedW(seeText, 2.0);
+  ctx.fillStyle = 'rgba(255,255,255,.28)';
+  ctx.textAlign = 'right';
+  ctx.fillText(endText, rightEdge - seeW - 24, fy);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(255,255,255,.34)';
+  drawSpaced(seeText, rightEdge - seeW, fy, 2.0);
+  ctx.restore();
+
   ctx.restore();
 }
 
@@ -1253,24 +1480,33 @@ export async function renderPerformanceVideo({ show, width = 1280, height = 720,
         anim.key = actionKey;
         anim.popStart = speaking ? t : -1;
       }
-      let scale = 1;
-      if (speaking && anim.popStart >= 0) scale += perfElasticPop(t - anim.popStart);
+      let popScale = 1;
+      if (speaking && anim.popStart >= 0) popScale += perfElasticPop(t - anim.popStart);
       const box = layoutBoxes && layoutBoxes[i] ? layoutBoxes[i] : null;
       const cx = box ? width * (Number(box.x) + Number(box.w) / 2) : width * callouts[Math.min(i, callouts.length - 1)];
       const baseSize = box ? height * Number(box.h) : fallbackHostH;
       const bottomBase = box ? height * (Number(box.y) + Number(box.h)) : fallbackBottom;
-      hostDraws.push({ h, i, speaking, img, cx, bottomBase, size: baseSize * scale });
+      hostDraws.push({ h, i, speaking, img, cx, bottomBase, baseSize, popScale });
     });
-    // 先画未发言者（保持原 cast 顺序），最后画发言者：等同图层置顶，结束后自然恢复原顺序。
-    hostDraws.sort((a, b) => (Number(a.speaking) - Number(b.speaking)) || (a.i - b.i));
+    // 整组平移：按 Q 弹最大过冲（1.30×）预留 4.2% 安全边距，先保证最左侧主持人不贴边出画，再检查右边界；
+    // 只平移站位、不改变角色间距，也不改变背景清单中的相对站位关系。
+    const marginPx = width * 0.042;
+    const halfBound = (d) => d.baseSize * 1.30 / 2;
+    let shiftX = 0;
     hostDraws.forEach((d) => {
-      ctx.save();
-      ctx.globalAlpha = tr ? 0.16 : (d.speaking ? 1 : 0.68);
-      drawContainCentered(ctx, d.img, d.cx, d.bottomBase, d.size);
-      ctx.restore();
+      const minC = marginPx + halfBound(d);
+      if (d.cx < minC) shiftX = Math.max(shiftX, minC - d.cx);
     });
+    if (shiftX > 0) hostDraws.forEach((d) => { d.cx += shiftX; });
+    let overflowX = 0;
+    hostDraws.forEach((d) => {
+      const maxC = width - marginPx - halfBound(d);
+      if (d.cx > maxC) overflowX = Math.max(overflowX, d.cx - maxC);
+    });
+    if (overflowX > 0) hostDraws.forEach((d) => { d.cx = Math.max(marginPx + halfBound(d), d.cx - overflowX); });
 
-    // 讲解配图 / 指定补充图片：优先落入背景清单 visualZone 预留位（大屏 / 白板 / 信息卡墙面）。
+    // 讲解配图 / 补充图片：优先落入背景清单 visualZone 预留位（大屏 / 白板 / 信息卡墙面）。
+    // 配图位于主持人图层之下：大幅铺满右侧展示区并向右延展到接近画面边缘，由前景主持人自然叠压。
     if (!tr && activeLine && Array.isArray(activeLine.visuals) && activeLine.visuals.length) {
       const vi = Math.floor(Math.max(0, t - activeLine.start) * 1000 / 2400) % activeLine.visuals.length;
       const vImg = images.get(activeLine.visuals[vi]);
@@ -1278,39 +1514,60 @@ export async function renderPerformanceVideo({ show, width = 1280, height = 720,
         const embeddedBackground = !scene || !scene.backgroundSource || scene.backgroundSource === 'embedded';
         const vZone = embeddedBackground && layout && layout.visualZone && typeof layout.visualZone === 'object' ? layout.visualZone : null;
         const hasZone = !!(vZone && isFinite(vZone.x) && isFinite(vZone.y) && isFinite(vZone.w) && isFinite(vZone.h) && Number(vZone.w) > 0 && Number(vZone.h) > 0);
-        const vx = hasZone ? width * Number(vZone.x) : width - 292 - 54;
-        const vy = hasZone ? height * Number(vZone.y) : 42;
-        const cw = hasZone ? width * Number(vZone.w) : 292;
-        const ch = hasZone ? height * Number(vZone.h) : 218;
+        const vx = hasZone ? width * Number(vZone.x) : width * 0.525;
+        const vy = hasZone ? height * Number(vZone.y) : height * 0.062;
+        const cw = hasZone ? width * Number(vZone.w) : width * 0.462;
+        const ch = hasZone ? height * Number(vZone.h) : Math.min(height * 0.66, cw * 0.75 + 34);
         const radius = hasZone ? 16 : 18;
         ctx.save();
-        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = hasZone ? 18 : 26; ctx.shadowOffsetY = 8;
-        ctx.fillStyle = hasZone ? 'rgba(247,244,255,.94)' : '#120e24';
+        ctx.shadowColor = 'rgba(0,0,0,.46)'; ctx.shadowBlur = hasZone ? 22 : 26; ctx.shadowOffsetY = 9;
+        ctx.fillStyle = hasZone ? 'rgba(247,244,255,.95)' : '#120e24';
         rr(ctx, vx, vy, cw, ch, radius); ctx.fill();
         ctx.shadowColor = 'transparent';
-        if (!hasZone) { ctx.translate(vx + cw / 2, vy + ch / 2); ctx.rotate(0.038); ctx.translate(-(vx + cw / 2), -(vy + ch / 2)); }
+        if (!hasZone) { ctx.translate(vx + cw / 2, vy + ch / 2); ctx.rotate(0.035); ctx.translate(-(vx + cw / 2), -(vy + ch / 2)); }
         ctx.save();
         rr(ctx, vx, vy, cw, ch, radius); ctx.clip();
-        const captionBand = activeLine.visualCaption && hasZone ? Math.min(34, ch * 0.16) : 0;
-        drawCover(ctx, vImg, vx, vy, cw, ch - captionBand);
+        if (hasZone) {
+          ctx.fillStyle = 'rgba(247,244,255,.95)'; ctx.fillRect(vx, vy, cw, ch);
+          const iw = vImg.naturalWidth || vImg.width || 1, ih = vImg.naturalHeight || vImg.height || 1;
+          const fit = Math.min(cw / iw, ch / ih);
+          const dw = iw * fit, dh = ih * fit;
+          ctx.drawImage(vImg, vx + (cw - dw) / 2, vy + (ch - dh) / 2, dw, dh);
+        } else {
+          drawCover(ctx, vImg, vx, vy, cw, ch);
+        }
         ctx.restore();
         ctx.lineWidth = hasZone ? 3 : 4; ctx.strokeStyle = hasZone ? 'rgba(255,255,255,.88)' : 'rgba(255,255,255,.86)';
         rr(ctx, vx, vy, cw, ch, radius); ctx.stroke();
-        if (captionBand > 0) {
+        const capTextRaw = String(activeLine.visualCaption || '').trim();
+        if (capTextRaw && hasZone) {
           ctx.save();
-          ctx.shadowColor = 'transparent';
-          ctx.beginPath(); ctx.rect(vx + 8, vy + ch - captionBand, cw - 16, captionBand); ctx.clip();
-          ctx.fillStyle = 'rgba(18,13,34,.86)'; ctx.fillRect(vx, vy + ch - captionBand, cw, captionBand);
-          ctx.fillStyle = '#fffaf2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.font = '700 15px "Microsoft YaHei", sans-serif';
-          let capText = String(activeLine.visualCaption || '');
-          while (capText.length > 2 && ctx.measureText(capText + '…').width > cw - 24) capText = capText.slice(0, -1);
-          ctx.fillText(capText === activeLine.visualCaption ? capText : capText + '…', vx + cw / 2, vy + ch - captionBand / 2 + 1);
+          ctx.font = '700 14px "Microsoft YaHei", sans-serif';
+          let capText = capTextRaw;
+          while (capText.length > 2 && ctx.measureText(capText + '…').width > cw * 0.9 - 34) capText = capText.slice(0, -1);
+          if (capText !== capTextRaw) capText += '…';
+          const tw = ctx.measureText(capText).width;
+          const pillW = Math.min(cw * 0.9, tw + 30), pillH = 30;
+          const pillX = vx + (cw - pillW) / 2, pillY = vy + ch - pillH - 12;
+          ctx.fillStyle = 'rgba(18,13,34,.84)'; rr(ctx, pillX, pillY, pillW, pillH, pillH / 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1; rr(ctx, pillX, pillY, pillW, pillH, pillH / 2); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,250,242,.96)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(capText, pillX + pillW / 2, pillY + pillH / 2 + 1);
           ctx.restore();
         }
         ctx.restore();
       }
     }
+
+    // 主持图层位于讲解配图之上：先画未发言者（保持原 cast 顺序），最后画发言者；
+    // 发言者图层置顶 + 不透明，其余角色降低透明度，说完后恢复原始叠放顺序。
+    hostDraws.sort((a, b) => (Number(a.speaking) - Number(b.speaking)) || (a.i - b.i));
+    hostDraws.forEach((d) => {
+      ctx.save();
+      ctx.globalAlpha = tr ? 0.16 : (d.speaking ? 1 : 0.68);
+      drawContainCentered(ctx, d.img, d.cx, d.bottomBase, d.baseSize * d.popScale);
+      ctx.restore();
+    });
 
     // 转场层
     if (tr) {
@@ -1650,8 +1907,9 @@ export async function renderPerformanceCover({ show, width = 1280, height = 720 
     const src = frames.c13_heart || frames[h.defaultAction] || frames.c01_speak_open || Object.values(frames)[0] || '';
     return src ? loadPerfImage(src) : Promise.resolve(null);
   }));
-  const centers = cast.length >= 3 ? [0.64, 0.8, 0.955] : cast.length === 2 ? [0.72, 0.905] : [0.79];
-  const hostSize = cast.length >= 3 ? height * 0.82 : cast.length === 2 ? height * 0.88 : height * 0.94;
+  // 主持构图按 1536×1536 动作帧的完整包围盒预留安全边距，右侧与底部均不裁切。
+  const centers = cast.length >= 3 ? [0.60, 0.715, 0.83] : cast.length === 2 ? [0.65, 0.80] : [0.76];
+  const hostSize = cast.length >= 3 ? height * 0.56 : cast.length === 2 ? height * 0.68 : height * 0.80;
   frameImgs.forEach((img, i) => {
     if (!img) return;
     ctx.save();

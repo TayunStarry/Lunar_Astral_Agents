@@ -3,7 +3,7 @@ package main
 // performance_build.go：演出视频统一作品文件夹与 HTML 演出视频生成。
 //
 // 一次演出创作的全部本地产出统一收进：
-//   local_data/multimedia/generated/<作品名>/
+//   local_data/multimedia/generated/performances/<作品名>/
 //     performance.html               可直接运行的 HTML 演出视频（内嵌资源走 HTTP API）
 //     cover.png / cover.webp / ...   独立主题封面图（画布合成，缺省时后端按主题资源兜底）
 //     performance.webm / .mp4        可选浏览器录制视频文件
@@ -19,7 +19,6 @@ package main
 // 内嵌主持动作帧、16:9 舞台背景与预生成 BGM 一律通过 /api/performance/... HTTP API 引用，不落本地副本。
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -34,9 +33,6 @@ import (
 
 	assets "LunarSubsystem/AssetsEmbed"
 )
-
-//go:embed web/performance_player.html
-var performancePlayerHTML string
 
 type perfMediaInput struct {
 	DataURL  string  `json:"dataUrl"`
@@ -1370,15 +1366,16 @@ func (a *App) readPerfMediaBytes(src perfMediaInput, allowed map[string]bool, fa
 
 // renderPerformanceHTML 把 JSON 演出数据安全注入自包含播放器页面。
 func renderPerformanceHTML(showJSON string) (string, error) {
-	if strings.TrimSpace(performancePlayerHTML) == "" {
-		return "", fmt.Errorf("演出 HTML 播放器模板缺失")
+	playerHTML, err := assets.ReadArtStudioPerformancePlayerHTML()
+	if err != nil {
+		return "", err
 	}
 	safe := strings.ReplaceAll(showJSON, "</", "<\\/")
 	safe = strings.ReplaceAll(safe, "\u2028", "\\u2028")
 	safe = strings.ReplaceAll(safe, "\u2029", "\\u2029")
 	marker := "__PERFORMANCE_SHOW_JSON__"
-	if !strings.Contains(performancePlayerHTML, marker) {
+	if !strings.Contains(playerHTML, marker) {
 		return "", fmt.Errorf("演出 HTML 模板缺少数据占位符")
 	}
-	return strings.Replace(performancePlayerHTML, marker, safe, 1), nil
+	return strings.Replace(playerHTML, marker, safe, 1), nil
 }

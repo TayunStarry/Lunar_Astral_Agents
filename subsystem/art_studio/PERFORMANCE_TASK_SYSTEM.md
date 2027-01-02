@@ -138,7 +138,7 @@
 1. **逐句配音**：`perf.voice` 按 `speaker` 读取 `/api/performance/voice/<id>` 的参考 WAV（base64 data URL），逐句调用 `POST /api/run/tts`（`ephemeral:true`），返回临时 WAV data URL 与真实时长；任何一句失败即中止并报出句号与角色；参考音色缺失或模型不支持克隆会显式拒绝。
 2. **视觉素材与内嵌背景包**：
    - 每幕场景自动从内嵌 `backgrounds/manifest.json` 选择场景类型、风格与 `16x9` 站位布局：按标题/用途/背景提示/配乐情绪做关键词评分（优先级 `starlit_observatory → explainer_studio → roundtable_room → chat_room → interview_lounge → formal_stage`，讲解室补充 `大屏/图文/示意图`、圆桌补充 `白板/围桌` 线索），无命中按轮转兜底；风格规则为 `starlit_observatory → starry`、`chat_room / interview_lounge → cozy`、其余 `clean`（文本含 宇宙/天文/物理/科技/星空/银河 时用 `starry`）；前后端使用同一套规则；
-   - 后端在 `layout` 中保留 `overlay_zones / protected_zones` 并归一化出 `visualZone / visualZoneKind / visualZoneLabel` 作为讲解配图落位框（讲解室核心大屏 `display_screen` `{x:.54,y:.205,w:.27,h:.39}`、圆桌白板 `whiteboard` `{x:.662,y:.225,w:.185,h:.27}`、访谈留白墙 `info_wall` `{x:.633,y:.195,w:.295,h:.50}`；其他场景无展示面返回空，由播放器回退右上浮动卡）；
+   - 后端在 `layout` 中保留 `overlay_zones / protected_zones` 并归一化出 `visualZone / visualZoneKind / visualZoneLabel` 作为讲解配图落位框（讲解室关键展示面 `display_screen`、圆桌白板 `whiteboard`、访谈留白墙 `info_wall` 统一扩大为右侧宽幅展示区 `{x:.525,y:.062,w:.462,h:.655}`，左起 52.5%、右至 98.7%，比旧预留面更大并向右延展；其他场景无展示面返回空，由播放器回退右侧浮动卡）；
    - 未显式提供 `visuals.backgrounds` 时，`/api/performance/build` 不复制内嵌背景，而是为每幕写 `sceneType / style / backgroundSource / layout`（`stage/positions/overlay_zones/protected_zones/visualZone/usage`），`background` 写 `/api/performance/background/<scene>/<style>` 且 `backgroundSource` 为 `embedded`；显式指定或模型生成的背景仍优先写入本地 `assets/backgrounds/bg-XX.*` 覆盖并标记 `backgroundSource:"custom"`，同时保留内嵌站位布局，但播放器不再把配图塞进不匹配的内嵌背景预留位；
    - `perf.visuals` 提供「场景背景来源」下拉：默认 `embedded` 直接使用内嵌背景包并跳过场景背景生成，只生成转场 CG（16:9）与选中的逐句讲解配图（4:3）；切到 `generated` 且连接图像模型时才生成场景背景覆盖；未连接图像模型时不报错：只编排指定图片 + 使用内嵌背景包，并在节点字段中警告；
    - 「演出素材」的全部指定图片按台词位置均匀分配进 `visuals`，保证出现；
@@ -151,13 +151,13 @@
 4. **动效与呈现**：
    - 发言角色强调（图层置顶 + 透明度）：所有主持保持等大基线 `scale=1`；当前发言者图层置顶（`z-index:4` / Canvas 最后绘制）、`opacity:1`，进入新台词/新动作帧时触发一次独立阻尼弹性 Q 弹缩放（`0.56s`，`perfElasticPop`：`0.30 * exp(-3.2p) * sin(2π*1.35p)`，先过冲后回弹并收束回 `1.0`）；`c01_speak_open` / `c02_speak_closed` 口型帧按 `0.16s` 交替且不重复触发 Q 弹；
    - 非发言角色：保持等大 `scale=1`、`opacity:.68`、不置顶；发言者切换或说完后立即恢复原图层顺序与半透明状态；
-   - 主持站位按当前场景 `layout.positions` 的 `single / duo / trio / multi` 框（以框底部中心为锚点、框高为方图高度）布置，无 layout 时回退旧固定站位；Canvas 录制与 HTML 播放器共用；
-   - 场景背景交叉淡入（内嵌背景走 `/api/performance/background/<scene>/<style>`）；讲解配图卡在对应台词期间滑入并优先精确落入当前场景 `layout.visualZone` 预留展示面（自定义背景/无展示面场景回退右上浮动卡），Canvas 绘制图片采用 cover 裁剪并带底部说明字幕；转场 CG 全屏覆盖，只显示主题标题与字幕，不显式标注「转场」；
+   - 主持站位按当前场景 `layout.positions` 的 `single / duo / trio / multi` 框（以框底部中心为锚点、框高为方图高度）布置，无 layout 时回退旧固定站位；整组按 Q 弹最大过冲 `1.30×` 与 4.2% 安全边距平移，保证最左侧月华在静立与弹起时都不贴边、不出画；Canvas 录制与 HTML 播放器共用；
+   - 场景背景交叉淡入（内嵌背景走 `/api/performance/background/<scene>/<style>`）；讲解配图卡在对应台词期间滑入并落入当前场景 `layout.visualZone` 右侧宽幅展示区（自定义背景/无展示面场景回退右侧浮动卡），图层位于主持人之下、由前景主持人自然叠压；Canvas 与 HTML 均按 `contain` 完整呈现 4:3 配图并带居中胶囊说明字幕；转场 CG 全屏覆盖，只显示主题标题与字幕，不显式标注「转场」；
    - 对话呈现二选一：`dialogue` 动态对话框（含角色名与角色主题色）或 `subtitle` 底部字幕条。
 5. **音画同步时间轴**（前后端一致）：`leadIn=0.65s`、默认句间隙 `0.32s`（`pauseAfter` 夹取 0.18–1.15s）、转场停顿 `1.78s`（转场 `start=prevEnd+0.08`，持续 `1.58s`）；逐句时长来自 WAV 真实时长。最后一句结束后留 `0.25s` 呼吸再进入固定 `3.6s` 的片尾谢幕卡，演出总时长以谢幕卡结束时间为准（`show.outro = {start, end, message, signoff, teaser}`，HTML 播放器、Canvas 录制视频与三份归档文件共用）。
-6. **片尾谢幕卡**：深色星月底展示「✦ 本期完 · 星月科普局 ✦」、节目标题、副标题、收束金句、主持团直接放大展示且不套圆形头像框的透明全身比心动作帧 `c13_heart` 与身份、道别互动胶囊和可选下期预告（HTML 与 Canvas 录制保持一致）；进入片尾时 BGM 平滑淡出，HTML 播放器保留谢幕画面并提供「再看一遍」，不再用整屏蒙层盖住。
+6. **片尾谢幕卡**：星月谢幕海报式结尾图（HTML 与 Canvas 录制一致）——深紫星月底叠加星轨弧线、双椭圆轨道、渐变月牙、舞台光晕与地面反射线；左侧编辑式排版：星月徽记 +「星月科普局 · 本期完」胶囊、大字标题、副标题、渐变星点分隔线、左侧渐变引文竖条承载收束金句、金粉渐变道别胶囊与可选下期预告；左下 `CAST · 本期出演` 名单含角色定位；右侧主持团按 56% 画面高度（单/双/多人自适应）错落排布并完整落在安全区内，直接放大展示透明全身比心动作帧 `c13_heart`，不套圆形头像框、不裁切出画；底部 `LUNAR ASTRAL AGENTS · 星月智能` 落款与 `END · 本期完 / SEE YOU NEXT TIME` 收尾。进入片尾时 BGM 平滑淡出，HTML 播放器保留谢幕画面与「再看一遍」按钮。
 7. **联网搜索**：`perf.search` → `/api/web-search` → 宿主 `/web-search/`；只用于补充资料，可随时关闭；宿主不可达或搜索失败时显式报错并提示可关闭重试。
-8. **统一作品归档**：`/api/performance/build` 只将本作品产出写入 `local_data/multimedia/generated/<作品名>/`——逐句 WAV、显式自定义背景、讲解配图、转场 CG、资源库/动态合成 BGM、独立主题封面 `cover.*`、`show.json` / `script.json` / `timeline.json` / `performance.html`（可选 `performance.webm/.mp4`）；内嵌背景（`.webp`）、主持动作帧（`.webp`）与预生成 BGM（`.ogg`）一律通过 `/api/performance/background|asset|bgm/...` HTTP API 引用，不复制到作品夹。封面优先接收前端画布合成的 `coverDataUrl`（1280×720 首幕背景 + 出演主持比心帧 + 正式标题），未提供时按转场 CG → 配图 → 自定义背景 → 内嵌背景兜底。失败清理新建目录。所有媒体读取只接受 data URL、`local_data` 文件、`assets_embed:performance/...` 内嵌资源或 `/api/performance/bgm/` 引用，拒绝路径穿越与开发目录读取。详细目录见 README。
+8. **统一作品归档**：`/api/performance/build` 只将本作品产出写入 `local_data/multimedia/generated/performances/<作品名>/`——逐句 WAV、显式自定义背景、讲解配图、转场 CG、资源库/动态合成 BGM、独立主题封面 `cover.*`、`show.json` / `script.json` / `timeline.json` / `performance.html`（可选 `performance.webm/.mp4`）；内嵌背景（`.webp`）、主持动作帧（`.webp`）与预生成 BGM（`.ogg`）一律通过 `/api/performance/background|asset|bgm/...` HTTP API 引用，不复制到作品夹。封面优先接收前端画布合成的 `coverDataUrl`（1280×720 首幕背景 + 出演主持比心帧 + 正式标题；主持按 1536×1536 动作帧完整包围盒预留安全边距，三/双/单人构图右侧与底部均不裁切），未提供时按转场 CG → 配图 → 自定义背景 → 内嵌背景兜底。失败清理新建目录。所有媒体读取只接受 data URL、`local_data` 文件、`assets_embed:performance/...` 内嵌资源或 `/api/performance/bgm/` 引用，拒绝路径穿越与开发目录读取。详细目录见 README。
 
 ## 8. 输出标准
 
@@ -171,12 +171,12 @@
 1. 手动启动 `Lunar_Harness.exe`（需包含 `/web-search/` 端点；AI 能力与非人格资源库依赖其存活）。
 2. 重新构建并启动 `Lunar_ArtStudio.exe`；演出静态资源随 exe 内嵌，可执行文件复制到任意干净 Windows 目录（仅需 `-root` 指向可写数据目录）即可独立启动，不依赖 `environment/resource` 或 `subsystem` 目录。
 3. 新建模板「演出视频自动生成」，在「演出素材」填写话题（可选连接图像素材作为指定图片），确认模型加载器默认方案，按拓扑顺序运行或在画布上一键运行全部节点。
-4. 打开「演出预览」查看 HTML 或视频；作品统一位于 `local_data/multimedia/generated/<作品名>/`。
+4. 打开「演出预览」查看 HTML 或视频；作品统一位于 `local_data/multimedia/generated/performances/<作品名>/`。
 
 ## 10. 已知边界与验证状态
 
 - 2026-12-28 本轮验证：`gofmt`、`go test ./...`（Art Studio 与 assets_embed）、`node --check` 通过；真实红月亮正式流程 `test-performance-redmoon.mjs` 见 `out/perf-redmoon-report.json`（详见 README）。
-- 2026-12-28 上一轮验证：真实彩虹正式流程 `test-performance-rainbow.mjs` 22 项全部通过：正式标题《彩虹为什么是弯的？》、12 节点全部完成、脚本 2 幕（大屏图文讲解室 + 圆桌讨论室）/ 14 句 / 3 人 / 1 次转场、逐句真实 TTS、仅生成 1 张转场 CG + 3 张讲解配图、BGM + HTML + MP4（116.27s）、首句/第 10 句配图分别精确落入 `display_screen` / `whiteboard` 预留区、发言者 `z-index:4` 不透明且其余 `opacity:.68` 等大、片尾 3 人放大无圆框比心、零控制台/网络错误；产物：`local_data/multimedia/generated/彩虹为什么是弯的？/`（旧版本地副本布局）。
+- 2026-12-28 上一轮验证：真实彩虹正式流程 `test-performance-rainbow.mjs` 22 项全部通过：正式标题《彩虹为什么是弯的？》、12 节点全部完成、脚本 2 幕（大屏图文讲解室 + 圆桌讨论室）/ 14 句 / 3 人 / 1 次转场、逐句真实 TTS、仅生成 1 张转场 CG + 3 张讲解配图、BGM + HTML + MP4（116.27s）、首句/第 10 句配图分别精确落入 `display_screen` / `whiteboard` 预留区、发言者 `z-index:4` 不透明且其余 `opacity:.68` 等大、片尾 3 人放大无圆框比心、零控制台/网络错误；产物：`local_data/multimedia/generated/performances/彩虹为什么是弯的？/`（旧版本地副本布局）。
 - 视频录制依赖浏览器 `MediaRecorder` 与 `captureStream` 能力，需页面在前台；编码器决定输出为 MP4 或 WebM。
 - 逐句配音以 base64 data URL 串联，`/api/performance/build` 请求体上限为 160MB；台词过多或同时内嵌视频时需留意体积。
 - 图像模型不支持自定义宽高时，`perf.visuals` 自动跳过宽高参数，由模型默认尺寸输出。

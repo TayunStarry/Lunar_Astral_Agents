@@ -8,7 +8,8 @@ package main
 // 选项，不需要重启应用或重新编译。
 //
 // ArtStudio 按 YAML 模型的 kind 自动推导可用节点类型、能力与界面参数：
-//   - image  -> 图像生成 / 编辑 / 超分
+//   - image  -> 图像生成 / 编辑 / 超分（studio.capabilities.video=true 时为视频生成）
+//   - video  -> 视频生成（Selenode 音视频扩散模型）
 //   - music  -> 人声演唱
 //   - tts    -> 语音合成（Qwen / QwenDesign / OmniVoice 由 engine 与 voice_design 推导）
 //   - align  -> 歌词时间轴对齐
@@ -159,16 +160,17 @@ type yamlModelFile struct {
 }
 
 type yamlModel struct {
-	ID          string      `yaml:"id"`
-	Kind        string      `yaml:"kind"`
-	Engine      string      `yaml:"engine"`
-	VoiceDesign bool        `yaml:"voice_design"`
-	Language    string      `yaml:"language"`
-	Instruct    string      `yaml:"instruct"`
-	Model       string      `yaml:"model"`
-	Upscale     string      `yaml:"upscale"`
-	Steps       int         `yaml:"steps"`
-	Studio      *yamlStudio `yaml:"studio"`
+	ID            string      `yaml:"id"`
+	Kind          string      `yaml:"kind"`
+	Engine        string      `yaml:"engine"`
+	VoiceDesign   bool        `yaml:"voice_design"`
+	Language      string      `yaml:"language"`
+	Instruct      string      `yaml:"instruct"`
+	Model         string      `yaml:"model"`
+	Upscale       string      `yaml:"upscale"`
+	VideoUpscaler string      `yaml:"video_upscaler"`
+	Steps         int         `yaml:"steps"`
+	Studio        *yamlStudio `yaml:"studio"`
 }
 
 type yamlStudio struct {
@@ -404,6 +406,11 @@ func buildModelScheme(id string, m yamlModel) (ModelScheme, bool) {
 	if kind == "" {
 		return ModelScheme{}, false
 	}
+	// Selenode 将音视频扩散模型统一登记为 image（由 frames 参数进入视频分支），
+	// ArtStudio 侧按 studio.capabilities.video 把它呈现为独立的视频生成方案。
+	if kind == "image" && m.Studio != nil && m.Studio.Capabilities["video"] {
+		kind = "video"
+	}
 	name := ""
 	if m.Studio != nil {
 		name = strings.TrimSpace(m.Studio.Name)
@@ -441,6 +448,31 @@ func buildModelScheme(id string, m yamlModel) (ModelScheme, bool) {
 		}
 		if factor := upscaleFactorFromPath(m.Upscale); factor > 0 {
 			params["upscaleFactor"] = factor
+		}
+	case "video":
+		endpoint = "/agent/videos/generations"
+		caps = map[string]bool{
+			"video":          true,
+			"audio":          true,
+			"firstFrame":     true,
+			"lastFrame":      true,
+			"negativePrompt": true,
+			"widthHeight":    true,
+			"steps":          true,
+			"seed":           true,
+			"refImages":      false,
+			"refAudios":      false,
+			"hires":          true,
+		}
+		params["defaultWidth"] = 1024
+		params["defaultHeight"] = 576
+		params["defaultFrames"] = 124
+		params["defaultFps"] = 24
+		if m.Steps > 0 {
+			params["defaultSteps"] = m.Steps
+		}
+		if p := strings.TrimSpace(m.VideoUpscaler); p != "" {
+			params["hiresModel"] = p
 		}
 	case "music":
 		endpoint = "/agent/music/generations"
@@ -611,6 +643,22 @@ func canonicalCapabilityKey(key string) string {
 		return "longText"
 	case "synthcache":
 		return "synthCache"
+	case "video":
+		return "video"
+	case "audio":
+		return "audio"
+	case "firstframe", "initimage", "imagetovideo":
+		return "firstFrame"
+	case "lastframe", "endimage":
+		return "lastFrame"
+	case "refimages":
+		return "refImages"
+	case "refaudios":
+		return "refAudios"
+	case "refvideos":
+		return "refVideos"
+	case "hires":
+		return "hires"
 	default:
 		return ""
 	}
@@ -618,6 +666,26 @@ func canonicalCapabilityKey(key string) string {
 
 func canonicalParamKey(key string) string {
 	switch normalizeKeyToken(key) {
+	case "defaultframes", "frames":
+		return "defaultFrames"
+	case "defaultfps", "fps":
+		return "defaultFps"
+	case "maxframes":
+		return "maxFrames"
+	case "defaulthireswidth":
+		return "defaultHiresWidth"
+	case "defaulthiresheight":
+		return "defaultHiresHeight"
+	case "hiresupscaler":
+		return "hiresUpscaler"
+	case "hiresmodel":
+		return "hiresModel"
+	case "hiresscale":
+		return "hiresScale"
+	case "hiressteps":
+		return "hiresSteps"
+	case "hiresdenoise", "hiresdenoisingstrength":
+		return "hiresDenoise"
 	case "defaultwidth":
 		return "defaultWidth"
 	case "defaultheight":
