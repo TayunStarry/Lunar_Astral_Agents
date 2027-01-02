@@ -61,7 +61,7 @@
 - 唯一例外：`ConversationCache` 的 RAM 驻留预算（`--conversation-cache-mib`，未给出时按空闲内存自动计算）属于它自己，因为那是活的分片设备张量而非可搬运副本；它挤出的会话经 `set_evict_sink` 交给上面的 SSD 通路，不另开 kvstore 预算。
 - KV 写入必须是**索引式**（`set_rows` + 每步只换索引内容、不换张量形状与地址），读取用 `flash_attn_ext`；`kv_len` 按 256 对齐到真实长度，工作区在模型句柄内复用（`Context::reset`）。图节点属性逐 token 稳定，CUDA graph 才能捕获整步。
 - 链与智能体不得自行拼接或缓存模型请求来模拟上下文连续性；连续性只由引擎快照与 `protocol/agentbase` 提供。
-- 存删决策统一在 `cpp/kvstore`（仓库 + 策略），观测面独立：原生侧 `ht_kv_stats` / `ht_kv_inventory` / `ht_kv_policy_*`，`ht_chat` 响应回传 `kv_cache`；Go 侧 `selenode_runtime/kvcache` 负责策略下发、200ms 观测轮询与 `local_data/database/kv_catalog.db` 目录对账。目录不可用只丢可观测性，不阻止推理。
+- 存删决策统一在 `cpp/kvstore`（仓库 + 策略），观测面独立：原生侧 `ht_kv_stats` / `ht_kv_inventory` / `ht_kv_policy_*`，`ht_chat` 响应回传 `kv_cache`；Go 侧 `selenode_runtime/kvcache` 负责策略下发、200ms 观测轮询与 `local_data/database/db/kv_catalog.db` 目录对账。目录不可用只丢可观测性，不阻止推理。
 
 ### 文本、记忆与迁移
 
