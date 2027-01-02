@@ -10,7 +10,7 @@ import (
 
 func TestBasePersonaInjectedIntoChains(t *testing.T) {
 	consumers := []string{
-		"lifeRole.md",
+		"mediaWatchRole.md",
 	}
 	for _, name := range consumers {
 		data, err := Read(name)
@@ -147,6 +147,28 @@ func TestMusicianPromptStructure(t *testing.T) {
 	}
 	if !strings.Contains(text, "必须传空数组") {
 		t.Fatal("musicianRole.md 应说明非 MV 形态不产出分镜")
+	}
+}
+
+// TestPainterAndMusicianUseUnifiedPersonaLibrary 绘画与音乐 MV 提示词统一经人设库占位符获取外观与角色目录。
+func TestPainterAndMusicianUseUnifiedPersonaLibrary(t *testing.T) {
+	painter := mustReadPrompt(t, "painterRole.md")
+	for _, placeholder := range []string{"{persona:", "{lunar-appearance}", "{crystal-appearance}", "{yutong-appearance}"} {
+		if strings.Contains(painter, placeholder) {
+			t.Fatalf("painterRole.md 渲染后仍残留占位符 %s", placeholder)
+		}
+	}
+	if !strings.Contains(painter, "黑色超长直发") {
+		t.Fatal("painterRole.md 未注入月华统一外观")
+	}
+	cast := mustReadPrompt(t, "musicCastDesigner.md")
+	if strings.Contains(cast, PersonaCatalogPlaceholder) {
+		t.Fatalf("musicCastDesigner.md 仍残留 %s", PersonaCatalogPlaceholder)
+	}
+	for _, fragment := range []string{"月华", "通用-女", "通用-男"} {
+		if !strings.Contains(cast, fragment) {
+			t.Fatalf("musicCastDesigner.md 人设目录缺少 %s", fragment)
+		}
 	}
 }
 

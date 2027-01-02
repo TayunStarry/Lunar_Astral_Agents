@@ -11,9 +11,12 @@ import (
 	_ "image/png"
 	"math"
 	"strings"
+	"time"
 
 	"LunarSubsystem/LunarHarness/engine/logger"
 	multimodal "LunarSubsystem/LunarHarness/engine/multimodal"
+	"LunarSubsystem/LunarHarness/engine/persona"
+	"LunarSubsystem/LunarHarness/engine/petstate"
 	"LunarSubsystem/LunarHarness/engine/resource"
 )
 
@@ -133,6 +136,10 @@ func (s *session) deliverOutput(result map[string]any, label string) (display, h
 		s.produced = append(s.produced, handle)
 	}
 	s.rememberRuntimeArtwork(display, handle, "最新作品")
+	if _, silent := s.env.(SilentEnv); !silent {
+		// 月华完成一次图像创作：按统一经济规则发放星月币（静默后台产出不计）。
+		petstate.AwardCreation(time.Now(), petstate.CreationKindImage)
+	}
 	return display, handle
 }
 
@@ -232,15 +239,39 @@ func (s *session) handlePortrait(args map[string]any) string {
 	plan := resolveDimensionPlan(defaultString(stringArg(args, "ratio"), preset.DefaultRatio), nil)
 	steps := normalizeSteps(numberArg(args, "steps"))
 	cfg := normalizeCfg(numberArg(args, "cfg_scale"))
-	fullPrompt := s.prompts.renderAppearance(preset.Template, AppearanceParts{
-		Expression:  stringArg(args, "expression"),
-		Posture:     stringArg(args, "posture"),
-		Outfit:      stringArg(args, "outfit"),
-		Environment: stringArg(args, "environment"),
-	}, preset.Outfit, preset.Base, preset.Gender)
+
+	options := make(map[string]string, len(preset.Options)+4)
+	for key, value := range preset.Options {
+		options[key] = value
+	}
+	overlay := func(key, value string) {
+		if strings.TrimSpace(value) != "" {
+			options[key] = strings.TrimSpace(value)
+		}
+	}
+	overlay("expression", stringArg(args, "expression"))
+	if options["expression"] == "" {
+		options["expression"] = s.library.RandomExpression()
+	}
+	overlay("posture", stringArg(args, "posture"))
+	if options["posture"] == "" {
+		options["posture"] = s.library.RandomPosture()
+	}
+	overlay("outfit", stringArg(args, "outfit"))
+	overlay("environment", stringArg(args, "environment"))
+
+	resolved, err := s.library.ResolveRequest(persona.ResolveRequest{
+		Name:    preset.Kind,
+		Format:  preset.Format,
+		Options: options,
+	})
+	if err != nil {
+		return "立绘生成失败：" + err.Error()
+	}
+	fullPrompt := resolved.Text
 	negative := stringArg(args, "negative_prompt")
 	if negative == "" {
-		negative = s.prompts.Templates["defaultNegative"]
+		negative = s.library.DefaultNegative()
 	}
 	return s.paint(GenerateImageParams{
 		Prompt:          fullPrompt,
@@ -254,28 +285,28 @@ func (s *session) handlePortrait(args map[string]any) string {
 }
 
 func (s *session) portraitPreset(args map[string]any) PortraitPreset {
-	raw := canonicalCharacterName(stringArg(args, "character"))
+	raw := strings.TrimSpace(stringArg(args, "character"))
 	chibi := boolArg(args, "chibi")
 	defaultRatioValue := defaultRatio
 	if !chibi {
 		defaultRatioValue = "2:3"
 	}
-	templates := s.prompts.Templates
-	if profile, ok := s.prompts.Builtin[raw]; ok {
-		template := pick(chibi, templates["crystalChibi"], templates["crystalFull"])
-		label := raw + map[bool]string{true: "Q版", false: "全尺寸"}[chibi] + "立绘"
-		if raw == "月华" {
-			template = pick(chibi, templates["chibiSelf"], templates["fullSelf"])
+	format := persona.FormatPortrait
+	if chibi {
+		format = persona.FormatPortraitChibi
+	}
+	if profile, ok := s.library.Find(raw); ok {
+		label := profile.Name + map[bool]string{true: "Q版", false: "全尺寸"}[chibi] + "立绘"
+		if profile.Source == persona.SourceBuiltin && profile.Name == "月华" {
 			label = "月华" + map[bool]string{true: "Q版", false: "全尺寸"}[chibi] + "自画像"
 		}
-		if raw == "语瞳" {
-			template = pick(chibi, templates["yutongChibi"], templates["yutongFull"])
+		if profile.Source == persona.SourceGeneric {
+			male := profile.Gender == "男"
+			label = pick(chibi, "Q版", "全尺寸") + pick(male, "男性", "女性") + "角色立绘"
 		}
-		return PortraitPreset{Kind: raw, Chibi: chibi, Label: label, Template: template, Base: profile.Appearance, Outfit: characterOutfit(profile.CustomCharacterProfile, chibi), Gender: "女孩", DefaultRatio: defaultRatioValue}
+		return PortraitPreset{Kind: profile.Name, Chibi: chibi, Label: label, DefaultRatio: defaultRatioValue, Format: format}
 	}
-	if custom, ok := s.custom[raw]; ok {
-		return PortraitPreset{Kind: raw, Chibi: chibi, Label: raw + map[bool]string{true: "Q版", false: "全尺寸"}[chibi] + "立绘", Template: pick(chibi, templates["genericChibi"], templates["genericFull"]), Base: custom.Appearance, Outfit: characterOutfit(custom, chibi), Gender: map[bool]string{true: "男孩", false: "女孩"}[custom.Gender == "男"], DefaultRatio: defaultRatioValue}
-	}
+	// 人设库里没有的名字：按通用基础人设 + 临时外观描述兜底（不写入人设库）。
 	male := raw == "通用-男"
 	named := ""
 	if raw != "" && raw != "通用-女" && raw != "通用-男" && raw != "其他" {
@@ -290,19 +321,23 @@ func (s *session) portraitPreset(args map[string]any) PortraitPreset {
 		descParts = append(descParts, appearance)
 	}
 	desc := strings.Join(descParts, "，")
-	base := templates["femaleBase"]
-	if male {
-		base = templates["maleBase"]
-	}
+	options := map[string]string{}
+	kind := pick(male, "通用-男", "通用-女")
 	if desc != "" {
-		base += "，" + desc
-	}
-	outfit := ""
-	if desc == "" {
-		outfit = "穿着简洁得体的日常服装"
+		base := ""
+		if generic, ok := s.library.Find(kind); ok {
+			base = strings.TrimSpace(generic.Appearance)
+		}
+		if base != "" {
+			options["appearance"] = base + "，" + desc
+		} else {
+			options["appearance"] = desc
+		}
+	} else {
+		options["outfit"] = "穿着简洁得体的日常服装"
 	}
 	label := pick(chibi, "Q版", "全尺寸") + pick(male, "男性", "女性") + "角色立绘"
-	return PortraitPreset{Kind: pick(male, "通用-男", "通用-女"), Chibi: chibi, Label: label, Template: pick(chibi, templates["genericChibi"], templates["genericFull"]), Base: base, Outfit: outfit, Gender: pick(male, "男孩", "女孩"), DefaultRatio: defaultRatioValue}
+	return PortraitPreset{Kind: kind, Chibi: chibi, Label: label, DefaultRatio: defaultRatioValue, Format: format, Options: options}
 }
 
 func (s *session) handleGroupPhoto(args map[string]any) string {
@@ -314,19 +349,23 @@ func (s *session) handleGroupPhoto(args map[string]any) string {
 		return "合照生成失败：roles 至少需要一位参与者"
 	}
 	chibi := boolArg(args, "chibi")
-	profiles := mergeProfiles(s.prompts.Builtin, s.custom)
+	library := s.library
+	profiles := make(map[string]persona.Persona)
+	for _, profile := range library.All() {
+		profiles[profile.Name] = profile
+	}
 	planningProvided := strings.TrimSpace(stringArg(args, "planning")) != ""
 	planning := strings.TrimSpace(stringArg(args, "planning"))
 	if planning == "" {
-		planning = defaultGroupPlanning(roles, chibi, profiles, s.prompts)
+		planning = defaultGroupPlanning(roles, chibi, profiles, library)
 	}
 	environment := strings.TrimSpace(stringArg(args, "environment"))
 	if environment == "" {
-		environment = s.prompts.randomGroupEnvironment()
+		environment = library.RandomGroupEnvironment()
 	}
 	members := make([]string, 0, len(roles))
 	for _, item := range roles {
-		members = append(members, groupMemberAppearance(profiles, item, chibi, !planningProvided))
+		members = append(members, groupMemberAppearance(library, item, chibi, !planningProvided))
 	}
 	proportion := ""
 	if chibi {
@@ -336,7 +375,7 @@ func (s *session) handleGroupPhoto(args map[string]any) string {
 	if planning != "" {
 		planningLine = "人物安排：" + planning + "。"
 	}
-	fullPrompt := s.prompts.renderTemplate(s.prompts.Templates["groupPhoto"], map[string]string{
+	fullPrompt := renderTemplate(library.GroupTemplate(), map[string]string{
 		"proportion":  proportion,
 		"count":       fmt.Sprintf("%d", len(roles)),
 		"members":     strings.Join(members, "；"),
@@ -347,7 +386,7 @@ func (s *session) handleGroupPhoto(args map[string]any) string {
 	plan := resolveDimensionPlan(stringArg(args, "ratio"), nil)
 	params := GenerateImageParams{
 		Prompt:          fullPrompt,
-		NegativePrompt:  defaultString(stringArg(args, "negative_prompt"), s.prompts.Templates["defaultNegative"]),
+		NegativePrompt:  defaultString(stringArg(args, "negative_prompt"), library.DefaultNegative()),
 		Width:           plan.Width,
 		Height:          plan.Height,
 		Steps:           normalizeSteps(numberArg(args, "steps")),
@@ -366,29 +405,28 @@ func (s *session) handleCreateCharacter(args map[string]any) string {
 	if appearance == "" {
 		return "创建角色失败：appearance 不能为空"
 	}
-	if name == "月华" || name == "琉璃" || name == "语瞳" || name == "瞳瞳" || name == "通用-女" || name == "通用-男" {
-		return "创建角色失败：「" + name + "」是内置角色名，请换一个名字"
-	}
 	existed := false
-	if _, ok := s.custom[name]; ok {
+	if existing, ok := s.library.Find(name); ok && existing.Source == persona.SourceCustom {
 		existed = true
 	}
-	profile := CustomCharacterProfile{
+	gender := defaultString(stringArg(args, "gender"), "女")
+	if err := s.library.SaveCustom(persona.CustomInput{
 		Name:        name,
-		Gender:      defaultString(stringArg(args, "gender"), "女"),
+		Gender:      gender,
 		Appearance:  appearance,
 		OutfitFull:  strings.TrimSpace(stringArg(args, "outfit_full")),
 		OutfitChibi: strings.TrimSpace(stringArg(args, "outfit_chibi")),
+	}); err != nil {
+		return "创建角色失败：" + err.Error()
 	}
-	if !saveCustomCharacter(profile) {
-		return "创建角色失败：角色库写入失败，请稍后重试"
-	}
-	s.custom[name] = profile
 	action := "已创建"
 	if existed {
 		action = "已更新"
 	}
-	return action + "自定义角色「" + name + "」（" + profile.Gender + "）。之后绘制立绘或合照时可直接用该名字引用。"
+	if gender != "男" {
+		gender = "女"
+	}
+	return action + "自定义角色「" + name + "」（" + gender + "）。之后绘制立绘或合照时可直接用该名字引用。"
 }
 
 func (s *session) handleListImages() string {
@@ -499,25 +537,31 @@ func characterLabel(character string) string {
 	return character
 }
 
-func groupMemberAppearance(profiles map[string]CharacterProfile, role string, chibi, withOutfit bool) string {
-	profile, ok := profiles[role]
+func groupMemberAppearance(library *persona.Library, role string, chibi, withOutfit bool) string {
+	profile, ok := library.Find(role)
 	if !ok {
 		return role
 	}
 	if withOutfit {
-		return profile.Name + "，" + profile.Look(chibi)
+		format := persona.FormatLook
+		if chibi {
+			format = persona.FormatChibi
+		}
+		if resolved, err := library.Resolve(profile.Name, format); err == nil && strings.TrimSpace(resolved.Text) != "" {
+			return profile.Name + "，" + strings.TrimSpace(resolved.Text)
+		}
 	}
 	return profile.Name + "，" + profile.Appearance
 }
 
-func defaultGroupPlanning(roles []string, chibi bool, profiles map[string]CharacterProfile, library *PromptLibrary) string {
+func defaultGroupPlanning(roles []string, chibi bool, profiles map[string]persona.Persona, library *persona.Library) string {
 	entries := make([]string, 0)
 	for _, role := range roles {
 		profile, ok := profiles[role]
 		if !ok {
 			continue
 		}
-		entries = append(entries, profile.Name+"："+library.randomExpression()+"，"+library.randomPosture()+"，"+characterOutfit(profile.CustomCharacterProfile, chibi))
+		entries = append(entries, profile.Name+"："+library.RandomExpression()+"，"+library.RandomPosture()+"，"+outfitText(profile, chibi))
 	}
 	return strings.Join(entries, "；")
 }

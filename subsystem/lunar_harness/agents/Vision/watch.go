@@ -42,7 +42,7 @@ func watchSlices(res resource.Resource, slices []multimodal.WatchSlice, label, q
 	if len(slices) == 0 {
 		return "", fmt.Errorf("未从 %s 中抽取到可用画面", res.Handle)
 	}
-	system := agentbase.PromptText("lifeRole.md")
+	system := agentbase.PromptText(mediaWatchRolePrompt)
 	if strings.TrimSpace(question) != "" {
 		return watchQuestion(system, res, question)
 	}

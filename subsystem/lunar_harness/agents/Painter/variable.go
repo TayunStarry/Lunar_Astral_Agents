@@ -20,11 +20,7 @@ const (
 	roleLabel = agentinfo.NamePainter
 	// rolePromptPath 绘制者角色提示词
 	rolePromptPath = "prompts/painterRole.md"
-	// commonPromptPath 通用绘画提示词（负面词、合照模板、随机池）
-	commonPromptPath = "prompts/painterCommon.md"
-	// charactersPromptPath 角色外观提示词库
-	charactersPromptPath = "prompts/painterCharacters.md"
-	// charactersTable 自定义角色库所在逻辑表
+	// charactersTable 自定义角色库所在逻辑表（保留给人设库文档引用）
 	charactersTable = "painter_characters"
 )
 

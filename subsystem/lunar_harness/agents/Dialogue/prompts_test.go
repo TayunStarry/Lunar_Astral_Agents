@@ -28,6 +28,7 @@ func TestRolePromptReplacesAppearancePlaceholders(t *testing.T) {
 		"{base-persona}",
 		"{shared-resources}",
 		"{persona-shared}",
+		"{persona:",
 		"{lunar-appearance}",
 		"{crystal-appearance}",
 		"{yutong-appearance}",

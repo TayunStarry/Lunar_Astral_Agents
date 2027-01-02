@@ -12,6 +12,8 @@ const (
 	agentID = "vision"
 	// roleLabel TUI 实况屏显示的角色标签
 	roleLabel = agentinfo.NameVision
+	// mediaWatchRolePrompt 观影与影像观看的角色提示词
+	mediaWatchRolePrompt = "mediaWatchRole.md"
 	// visualFactRulesPrompt 图片描述与影像观看共用的判定标准（唯一来源）
 	visualFactRulesPrompt = "visualFactRules.md"
 	// minWatchSegmentSeconds 片段观看的最短时长（秒）：更短的视频没有观看价值

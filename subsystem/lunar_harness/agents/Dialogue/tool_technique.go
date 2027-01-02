@@ -9,11 +9,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"LunarSubsystem/LunarHarness/agents/Musician"
 	"LunarSubsystem/LunarHarness/agents/Painter"
 	"LunarSubsystem/LunarHarness/agents/Screenshoter"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/petstate"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/protocol/agentdispatch"
 )
@@ -107,6 +109,8 @@ func dispatchMusician(instruction, mode string) agentdispatch.Result {
 	if err != nil {
 		return agentdispatch.Failure("音乐任务没能完成："+err.Error(), nil)
 	}
+	// 月华完成一次音乐创作（演唱 / 音乐 MV）：按统一经济规则发放星月币。
+	petstate.AwardCreation(time.Now(), petstate.CreationKindMusic)
 	// 两个前端共用同一份音乐消息：可播放音频地址 + 标题 + 描述 + 时长；
 	// 音乐 MV 再附带页面打开参数，前端可直接在 WebView / 内嵌视图中渲染 MV。
 	// 歌词带演唱时间轴一起下发：播放器据此做同步高亮，不需要前端自己猜位置。

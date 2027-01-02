@@ -7,6 +7,7 @@ import (
 	"LunarSubsystem/LunarHarness/engine/library"
 	media "LunarSubsystem/LunarHarness/engine/media/httpapi"
 	image "LunarSubsystem/LunarHarness/engine/multimodal/httpapi"
+	"LunarSubsystem/LunarHarness/engine/persona"
 	file "LunarSubsystem/LunarHarness/engine/persistence/httpapi"
 	"LunarSubsystem/LunarHarness/server/ltpxhost"
 	"LunarSubsystem/SelenodeRuntime/endpoints"
@@ -111,6 +112,8 @@ var systemEndpoints = []SystemEndpoint{
 
 	// ==================== 知识库与记忆库 ====================
 	{Path: "/knowledge/", Handler: file.KnowledgeHandler, Method: "POST", Description: "知识库管理"},
+	{Path: "/personas", Handler: persona.ListHandler, Method: "GET", Description: "统一人设库（内置 + 通用基础 + 自定义；含设定 / 外观 / 合照等各格式渲染结果）"},
+	{Path: "/personas/resolve", Handler: persona.ResolveHandler, Method: "ANY", Description: "人设调用接口（人物名称 + 所需格式，或工作流需求文本）"},
 	{Path: "/web-search/", Handler: WebSearchHandler, Method: "POST", Description: "联网搜索（规划→抓取→摘要，供艺术工坊演出企划补充资料）"},
 	{Path: "/memory/", Handler: file.MemoryHandler, Method: "ANY", Description: "记忆库（全局类型化读写/条目列举/分组集合管理/重建）"},
 

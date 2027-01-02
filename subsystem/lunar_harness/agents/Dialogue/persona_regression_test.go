@@ -46,23 +46,14 @@ func personaRepoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "../../../.."))
 }
 
-// personaSystemPrompt 读取人格提示词并替换外观占位符（回归不依赖画师资源库）。
+// personaSystemPrompt 读取人格提示词（设定与外观占位符已由 prompts.Read 经统一人设库展开）。
 func personaSystemPrompt(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := prompts.Read(name)
 	if err != nil {
 		t.Fatalf("读取 %s 失败: %v", name, err)
 	}
-	text := string(raw)
-	for placeholder, appearance := range map[string]string{
-		"{lunar-appearance}":   "银白色长发、浅金色眼瞳的少女",
-		"{crystal-appearance}": "粉色长发、蓝色眼瞳的少女",
-		"{yutong-appearance}":  "黑发的小女孩",
-		"{friends-appearance}": "",
-	} {
-		text = strings.ReplaceAll(text, placeholder, appearance)
-	}
-	return text
+	return string(raw)
 }
 
 // askPersona 用固定 seed 跑一条探针，返回整理后的正文。

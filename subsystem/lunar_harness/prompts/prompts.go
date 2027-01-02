@@ -20,6 +20,7 @@ import (
 
 	"LunarSubsystem/AssetsEmbed"
 	"LunarSubsystem/LunarHarness/engine/netsource"
+	"LunarSubsystem/LunarHarness/engine/persona"
 )
 
 // 提示词本体的嵌入由 subsystem/assets_embed 统一负责（prompts 域），本包只做占位符注入。
@@ -31,6 +32,8 @@ const (
 	SharedResourcesPlaceholder = "{shared-resources}"
 	// PersonaSharedPlaceholder 两份人格提示词引用共享人格段落的占位符。
 	PersonaSharedPlaceholder = "{persona-shared}"
+	// PersonaCatalogPlaceholder 提示词列出统一人设库全部可用角色名的占位符。
+	PersonaCatalogPlaceholder = "{persona-catalog}"
 )
 
 // Read 读取内嵌提示词。
@@ -49,6 +52,12 @@ func Read(name string) ([]byte, error) {
 	data, err := readEmbedded(base)
 	if err != nil {
 		return nil, err
+	}
+	// 人设库占位符：{persona:人物名:格式} / {persona:人物名} 由统一人设库渲染设定类与外观类内容；
+	// 提示词文件本身只保留功能性骨架，不再重复维护任何人物设定。
+	data = []byte(persona.ExpandPrompt(string(data)))
+	if strings.Contains(string(data), PersonaCatalogPlaceholder) {
+		data = []byte(strings.ReplaceAll(string(data), PersonaCatalogPlaceholder, persona.Default().Catalog()))
 	}
 	if strings.Contains(string(data), BasePersonaPlaceholder) {
 		data = []byte(strings.ReplaceAll(string(data), BasePersonaPlaceholder, BasePersona()))
@@ -97,32 +106,12 @@ func ReadOr(name, fallback string) string {
 	return string(data)
 }
 
-// BasePersona 返回人格对话提示词中的基础人设（「我是谁」段落）。
+// BasePersona 返回人格对话提示词中的基础人设（自我认知段落）。
 //
-// 只提取跨场景通用的名字、性格、家人与厌恶，供生活 / 创作提示词
-// 通过 {base-persona} 引用；资源句柄说明由 sharedResources.md 单独提供。
+// 人设内容统一由 engine/persona 人设库提供（内置「月华」的 self 格式），
+// 生活 / 创作等提示词通过 {base-persona} 引用同一份数据。
 func BasePersona() string {
-	data, err := readEmbedded("lunarRole.md")
-	if err != nil {
-		return ""
-	}
-	lines := make([]string, 0)
-	inSection := false
-	for line := range strings.SplitSeq(string(data), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "## ") {
-			if inSection {
-				break
-			}
-			inSection = trimmed == "## 我是谁"
-			continue
-		}
-		if !inSection {
-			continue
-		}
-		lines = append(lines, line)
-	}
-	return strings.TrimSpace(strings.Join(lines, "\n"))
+	return persona.BasePersona()
 }
 
 // readEmbedded 读取内嵌提示词原文，不做占位符替换。

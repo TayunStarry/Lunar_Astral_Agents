@@ -9,6 +9,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/persona"
 	"LunarSubsystem/LunarHarness/engine/resource"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
@@ -30,8 +31,8 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 	if !opts.Silent {
 		agentstatus.Push(agentstatus.Drawing)
 	}
-	library := newPromptLibrary()
-	system := systemPrompt(library)
+	library := persona.Default()
+	system := systemPrompt()
 
 	stateMu.Lock()
 	defer stateMu.Unlock()
@@ -39,8 +40,7 @@ func Perform(ctx context.Context, instruction string, ref *Reference, env Env, o
 	s := &session{
 		ctx:          ctx,
 		env:          env,
-		prompts:      library,
-		custom:       CustomCharacters(),
+		library:      library,
 		silent:       opts.Silent,
 		outputFolder: opts.OutputFolder,
 	}
@@ -111,6 +111,7 @@ func Render(ctx context.Context, params GenerateImageParams, env Env, opts Optio
 	s := &session{
 		ctx:          ctx,
 		env:          env,
+		library:      persona.Default(),
 		silent:       opts.Silent,
 		outputFolder: opts.OutputFolder,
 	}

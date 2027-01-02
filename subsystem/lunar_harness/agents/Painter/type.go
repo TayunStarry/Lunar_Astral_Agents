@@ -8,6 +8,7 @@ package Painter
 import (
 	"context"
 
+	"LunarSubsystem/LunarHarness/engine/persona"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
@@ -34,7 +35,7 @@ type Options struct {
 	// Silent 静默产出：成果只登记资源并返回句柄，不对外推送。
 	// 默认 false，人格对话与创作链的行为保持不变。
 	Silent bool
-	// OutputFolder 目标子文件夹（相对 multimedia/generated）。
+	// OutputFolder 目标子文件夹（相对 multimedia/generated，如 mv/<作品名>）。
 	// 为空时写入默认多媒体资源目录；音乐 MV 分镜用它把图片直接落到作品目录。
 	OutputFolder string
 	// Direct 兜底出图参数：模型整轮没有调用任何绘图工具时，按这份参数直接出图，
@@ -93,53 +94,17 @@ type GenerateImageParams struct {
 	SuperResolution bool
 }
 
-// CustomCharacterProfile 自定义角色档案。
-type CustomCharacterProfile struct {
-	Name        string `json:"name"`
-	Gender      string `json:"gender"`
-	Appearance  string `json:"appearance"`
-	OutfitFull  string `json:"outfitFull,omitempty"`
-	OutfitChibi string `json:"outfitChibi,omitempty"`
-}
-
-// CharacterProfile 角色档案（内置 + 自定义统一视图）。
-type CharacterProfile struct {
-	CustomCharacterProfile
-	Builtin bool
-}
-
-// AppearanceParts 外观模板占位符填充参数。
-type AppearanceParts struct {
-	Expression  string
-	Posture     string
-	Outfit      string
-	Environment string
-}
-
-// PortraitPreset 立绘预设。
+// PortraitPreset 立绘解析结果：由统一人设库按「人物名称 + 立绘格式」渲染。
 type PortraitPreset struct {
+	// Kind 人设库中用于解析的正式名称
 	Kind         string
 	Chibi        bool
 	Label        string
-	Template     string
-	Base         string
-	Outfit       string
-	Gender       string
 	DefaultRatio string
-}
-
-// PromptDocument 按标题路径读取的提示词文档。
-type PromptDocument struct {
-	Sections map[string]string
-	File     string
-}
-
-// PromptLibrary 绘制者提示词库。
-type PromptLibrary struct {
-	Common     *PromptDocument
-	Characters *PromptDocument
-	Templates  map[string]string
-	Builtin    map[string]CharacterProfile
+	// Format 人设格式（portrait / portrait-chibi）
+	Format string
+	// Options 传给立绘模板的占位符参数（appearance / outfit / expression / posture / environment）
+	Options map[string]string
 }
 
 // chatMessage 绘制者请求中的消息项（统一复用基座类型）。
@@ -155,8 +120,7 @@ type chatCall struct {
 type session struct {
 	ctx          context.Context
 	env          Env
-	prompts      *PromptLibrary
-	custom       map[string]CustomCharacterProfile
+	library      *persona.Library
 	reference    ReferenceState
 	extras       []ReferenceState
 	textOnly     bool

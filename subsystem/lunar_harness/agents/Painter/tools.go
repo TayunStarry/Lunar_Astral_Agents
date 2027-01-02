@@ -7,12 +7,13 @@ import (
 	"sort"
 	"strings"
 
+	"LunarSubsystem/LunarHarness/engine/persona"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
 // tools 返回本次任务用的工具声明，并把角色目录占位符替换为当前可用角色。
 func (s *session) tools() []agentbase.ToolDefinition {
-	catalog := characterCatalog(mergeProfiles(s.prompts.Builtin, s.custom))
+	catalog := characterCatalog(s.library.All())
 	defs := toolDefinitions()
 	for i := range defs {
 		defs[i].Function.Description = strings.ReplaceAll(defs[i].Function.Description, "{characters}", catalog)
@@ -22,10 +23,10 @@ func (s *session) tools() []agentbase.ToolDefinition {
 }
 
 // characterCatalog 生成角色目录提示。
-func characterCatalog(profiles map[string]CharacterProfile) string {
-	names := make([]string, 0, len(profiles))
-	for name := range profiles {
-		names = append(names, name)
+func characterCatalog(all []persona.Persona) string {
+	names := make([]string, 0, len(all))
+	for _, p := range all {
+		names = append(names, p.Name)
 	}
 	sort.Strings(names)
 	if len(names) == 0 {

@@ -5,6 +5,8 @@ package Painter
 import (
 	"strings"
 	"testing"
+
+	"LunarSubsystem/LunarHarness/engine/persona"
 )
 
 // TestResolveCastPrefersBuiltin 内置角色（含小名）必须使用内置形象，
@@ -31,17 +33,28 @@ func TestResolveCastPrefersBuiltin(t *testing.T) {
 // TestYutongTemplatesShareBase Q版与全尺寸必须共用同一份基础外观，
 // 只调整头身比与服装简化程度。
 func TestYutongTemplatesShareBase(t *testing.T) {
-	library := newPromptLibrary()
-	profile, ok := library.Builtin["语瞳"]
-	if !ok || strings.TrimSpace(profile.Appearance) == "" {
+	library := persona.Default()
+	profile, ok := library.Find("语瞳")
+	if !ok || strings.TrimSpace(profile.Appearance) == "" || strings.TrimSpace(profile.OutfitFull) == "" || strings.TrimSpace(profile.OutfitChibi) == "" {
 		t.Fatalf("语瞳内置外观缺失：%+v", profile)
 	}
-	for name, template := range map[string]string{
-		"全尺寸": library.Templates["yutongFull"],
-		"Q版":  library.Templates["yutongChibi"],
-	} {
-		if !strings.Contains(template, "{base}") || !strings.Contains(template, "{outfit}") {
-			t.Fatalf("语瞳%s模板没有复用基础外观/服装：%q", name, template)
+	full, err := library.Resolve("语瞳", persona.FormatPortrait)
+	if err != nil {
+		t.Fatalf("解析全尺寸立绘失败: %v", err)
+	}
+	chibi, err := library.Resolve("语瞳", persona.FormatPortraitChibi)
+	if err != nil {
+		t.Fatalf("解析Q版立绘失败: %v", err)
+	}
+	for name, text := range map[string]string{"全尺寸": full.Text, "Q版": chibi.Text} {
+		if !strings.Contains(text, profile.Appearance) {
+			t.Fatalf("语瞳%s立绘没有复用基础外观：%q", name, text)
 		}
+	}
+	if !strings.Contains(full.Text, "全身立绘") || !strings.Contains(full.Text, profile.OutfitFull) {
+		t.Fatalf("全尺寸立绘未使用全尺寸模板/服装：%q", full.Text)
+	}
+	if !strings.Contains(chibi.Text, "Q版二头身") || !strings.Contains(chibi.Text, profile.OutfitChibi) {
+		t.Fatalf("Q版立绘未使用Q版模板/服装：%q", chibi.Text)
 	}
 }
