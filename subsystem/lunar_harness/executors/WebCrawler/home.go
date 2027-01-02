@@ -32,8 +32,9 @@ type homeWindow struct {
 // searchHome 进程内唯一的检索首页窗口
 var searchHome homeWindow
 
-// acquire 返回可用的首页窗口：存活则复用，未开启或已被用户关闭时才新建。
-func (h *homeWindow) acquire() (*browser.WebViewSession, error) {
+// acquireWithURL 返回可用的首页窗口：存活则复用，未开启或已被用户关闭时才新建。
+// 新建时直接以 initialURL 作为起始地址（空串表示由检索流程自行导航）。
+func (h *homeWindow) acquireWithURL(initialURL string) (*browser.WebViewSession, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -44,7 +45,7 @@ func (h *homeWindow) acquire() (*browser.WebViewSession, error) {
 		h.sess.Close() // 幂等：用户已关窗时为空操作
 		h.sess = nil
 	}
-	sess, err := browser.OpenWebViewSession("", homeWindowTitle, homeWindowWidth, homeWindowHeight)
+	sess, err := browser.OpenWebViewSession(initialURL, homeWindowTitle, homeWindowWidth, homeWindowHeight)
 	if err != nil {
 		return nil, err
 	}
@@ -52,17 +53,16 @@ func (h *homeWindow) acquire() (*browser.WebViewSession, error) {
 	return sess, nil
 }
 
+// acquire 返回可用的首页窗口（供联网检索复用）。
+func (h *homeWindow) acquire() (*browser.WebViewSession, error) {
+	return h.acquireWithURL("")
+}
+
 // OpenHomeWindow 打开（或复用）月华的浏览器首页窗口，供主控端快捷按钮调用。
-// 窗口尚未打开时新建并加载默认检索首页；窗口已存活时保留当前页面，避免打断正在进行的检索。
+// 窗口尚未打开时新建并直接在创建时加载默认检索首页；窗口已存活时保留当前页面，
+// 避免打断正在进行的检索。不要把导航推迟到 Snapshot / Eval 之后：新建会话的初始
+// 空白页上绑定脚本尚未注入，Snapshot 会超时并导致首页窗口停在空白页。
 func OpenHomeWindow() error {
-	sess, err := searchHome.acquire()
-	if err != nil {
-		return err
-	}
-	if st, snapErr := sess.Snapshot(); snapErr == nil {
-		if st.URL == "" || st.URL == "about:blank" {
-			return sess.Navigate(searchHomeURL)
-		}
-	}
-	return nil
+	_, err := searchHome.acquireWithURL(searchHomeURL)
+	return err
 }
