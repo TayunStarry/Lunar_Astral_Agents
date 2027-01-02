@@ -26,36 +26,20 @@ func newPetRNG(seed int64) *rand.Rand {
 //
 // 节奏设计（默认值下的目标活动预算）：
 //   - 固定停留约 30-50 秒后进行一次移动判定，每次移动仅占数秒；
-//   - 环视平均约 1.5 分钟一次、每次 1.8-3.0 秒（占空闲时间约 3%），并有 18-32 秒冷却防止连续触发；
-//   - 按键展示基础强度约 0.6 次/分钟，结束冷却 5-9 分钟，实际约 8-9 分钟一次，低打扰；
-//   - 待机小动作每 45-90 秒掷点一次，命中后只短暂展示 2.2-3.8 秒；
-//   - 移动、环视、按键展示三者状态互斥，由状态机统一进入 / 离开清理。
+//   - 待机朝向按 cursorFacingIntervalMS 短间隔采样鼠标相对位置：上/下→正面，左/右→左前/右前；
+//   - 待机朝向状态下用户按键按 15% 概率展示该键 2 秒，每 2 秒最多触发一次；
+//   - 移动、按键展示由状态机统一进入 / 离开清理，同一时刻只有一个顶层行为状态。
 type petConfig struct {
-	// ==== 固定停留：独立概率掷点 ====
-	// rollIntervalMS 固定停留阶段的概率掷点间隔（毫秒）。
-	rollIntervalMS int64
-	// lookAroundPerMinute 环视的基础触发强度（次/分钟，按掷点间隔折算为每次掷点概率）。
-	// 实际频率还会受 lookAround 持续时长与冷却下限约束。
-	lookAroundPerMinute float64
-	// lookAroundMinMS / lookAroundMaxMS 单次环视持续时长。
-	lookAroundMinMS int64
-	lookAroundMaxMS int64
-	// lookAroundStepMS 环视过程中切换朝向的间隔。
-	lookAroundStepMS int64
-	// lookAroundCooldownMinMS / lookAroundCooldownMaxMS 环视结束后的冷却区间，
-	// 避免刚看完就又立刻环视，让朝向变化更像自然观察而不是频繁抖动。
-	lookAroundCooldownMinMS int64
-	lookAroundCooldownMaxMS int64
-	// keyEchoPerMinute 用户按键内容展示的基础触发强度（次/分钟，与环视相互独立）。
-	keyEchoPerMinute float64
-	// keyEchoCooldownMinMS / keyEchoCooldownMaxMS 按键展示结束后的冷却。
-	keyEchoCooldownMinMS int64
-	keyEchoCooldownMaxMS int64
-	// keyEchoDailyCap 按键展示每日上限；0 表示不限制（由展示窗口与冷却控制频率）。
-	keyEchoDailyCap int
-	// keyEchoWindowMinMS / keyEchoWindowMaxMS 单次按键展示窗口时长。
-	keyEchoWindowMinMS int64
-	keyEchoWindowMaxMS int64
+	// ==== 固定停留与待机朝向 ====
+	// cursorFacingIntervalMS 待机时判断鼠标相对位置并更新朝向的短间隔（毫秒）。
+	cursorFacingIntervalMS int64
+	// ==== 按键展示（待机朝向状态下按键触发） ====
+	// keyEchoChance 待机状态下单次按键命中展示的概率（0-1）。
+	keyEchoChance float64
+	// keyEchoDisplayMS 单次按键展示时长（毫秒）。
+	keyEchoDisplayMS int64
+	// keyEchoCooldownMS 两次按键展示触发之间的最小间隔（毫秒）。
+	keyEchoCooldownMS int64
 
 	// ==== 移动触发：二选一概率 ====
 	// moveIntervalMinMS / moveIntervalMaxMS 固定停留后到下一次移动触发的时间区间。
@@ -80,18 +64,11 @@ type petConfig struct {
 	// petMarginPX 桌宠与工作区边缘的安全间距。
 	petMarginPX float64
 
-	// ==== 物品生成与进食 ====
-	// itemSpawnChance 每次移动时在屏幕随机合理位置生成食物 / 饮料的概率。
-	itemSpawnChance float64
-	// itemSpawnMinDistanceFactor 物品生成点与桌宠当前位置的最小距离（乘以桌宠边长），
-	// 避免食物紧贴甚至压在桌宠脚下。
-	itemSpawnMinDistanceFactor float64
-	// itemEatDisplayMS 吃到物品后展示匹配状态图的时长。
-	itemEatDisplayMS int64
-	// itemSizeFactor 物品窗口边长相对桌宠边长的比例。
-	itemSizeFactor float64
-	// moodGainPerFood 拖拽投喂一次增加的心情值。
-	moodGainPerFood int
+	// ==== 饥饿自主行为（小卖铺） ====
+	// selfBuyChance 饱食度低于阈值时，每次自由移动判定选择“去小卖铺自行购买”的概率。
+	selfBuyChance float64
+	// shopSeekMinDurationMS 去小卖铺的最短移动时长（避免距离过近时瞬移）。
+	shopSeekMinDurationMS int64
 
 	// ==== 点击互动 ====
 	// clickStreakWindowMS 两次点击间隔不超过该值时视为连续点击（只影响动作措辞）。
@@ -124,19 +101,10 @@ type petConfig struct {
 // defaultPetConfig 返回默认参数。
 func defaultPetConfig() petConfig {
 	return petConfig{
-		rollIntervalMS:          1000,
-		lookAroundPerMinute:     0.8,
-		lookAroundMinMS:         1800,
-		lookAroundMaxMS:         3000,
-		lookAroundStepMS:        900,
-		lookAroundCooldownMinMS: 18000,
-		lookAroundCooldownMaxMS: 32000,
-		keyEchoPerMinute:        0.6,
-		keyEchoCooldownMinMS:    300000,
-		keyEchoCooldownMaxMS:    540000,
-		keyEchoDailyCap:         0,
-		keyEchoWindowMinMS:      5000,
-		keyEchoWindowMaxMS:      9000,
+		cursorFacingIntervalMS: 120,
+		keyEchoChance:          0.15,
+		keyEchoDisplayMS:       2000,
+		keyEchoCooldownMS:      2000,
 
 		moveIntervalMinMS:     28000,
 		moveIntervalMaxMS:     52000,
@@ -149,11 +117,8 @@ func defaultPetConfig() petConfig {
 		followMaxMS:           6000,
 		petMarginPX:           8,
 
-		itemSpawnChance:            0.30,
-		itemSpawnMinDistanceFactor: 1.6,
-		itemEatDisplayMS:           3000,
-		itemSizeFactor:             0.44,
-		moodGainPerFood:            5,
+		selfBuyChance:         0.55,
+		shopSeekMinDurationMS: 300,
 
 		clickStreakWindowMS: 1800,
 
@@ -176,24 +141,18 @@ func defaultPetConfig() petConfig {
 
 // normalize 修正非法参数，保证后续逻辑不会出现除零或倒挂区间。
 func (c *petConfig) normalize() {
-	if c.rollIntervalMS <= 0 {
-		c.rollIntervalMS = 1000
+	if c.cursorFacingIntervalMS < 30 {
+		c.cursorFacingIntervalMS = 120
 	}
-	clampRange(&c.lookAroundMinMS, &c.lookAroundMaxMS, 500)
-	if c.lookAroundStepMS <= 0 {
-		c.lookAroundStepMS = 900
+	c.keyEchoChance = clampUnit(c.keyEchoChance)
+	if c.keyEchoDisplayMS < 200 {
+		c.keyEchoDisplayMS = 2000
 	}
-	if c.lookAroundPerMinute < 0 {
-		c.lookAroundPerMinute = 0
+	if c.keyEchoCooldownMS < 0 {
+		c.keyEchoCooldownMS = 0
 	}
-	clampRange(&c.lookAroundCooldownMinMS, &c.lookAroundCooldownMaxMS, 0)
-	if c.keyEchoPerMinute < 0 {
-		c.keyEchoPerMinute = 0
-	}
-	clampRange(&c.keyEchoCooldownMinMS, &c.keyEchoCooldownMaxMS, 0)
-	clampRange(&c.keyEchoWindowMinMS, &c.keyEchoWindowMaxMS, 200)
-	if c.keyEchoDailyCap < 0 {
-		c.keyEchoDailyCap = 0
+	if c.keyEchoCooldownMS < c.keyEchoDisplayMS {
+		c.keyEchoCooldownMS = c.keyEchoDisplayMS
 	}
 	clampRange(&c.moveIntervalMinMS, &c.moveIntervalMaxMS, 200)
 	c.randomPointChance = clampUnit(c.randomPointChance)
@@ -213,18 +172,9 @@ func (c *petConfig) normalize() {
 	if c.petMarginPX < 0 {
 		c.petMarginPX = 0
 	}
-	c.itemSpawnChance = clampUnit(c.itemSpawnChance)
-	if c.itemSpawnMinDistanceFactor < 0 {
-		c.itemSpawnMinDistanceFactor = 0
-	}
-	if c.itemEatDisplayMS <= 0 {
-		c.itemEatDisplayMS = 3600
-	}
-	if c.itemSizeFactor <= 0 {
-		c.itemSizeFactor = 0.44
-	}
-	if c.moodGainPerFood <= 0 {
-		c.moodGainPerFood = 5
+	c.selfBuyChance = clampUnit(c.selfBuyChance)
+	if c.shopSeekMinDurationMS < 200 {
+		c.shopSeekMinDurationMS = 300
 	}
 	if c.clickStreakWindowMS <= 0 {
 		c.clickStreakWindowMS = 1800

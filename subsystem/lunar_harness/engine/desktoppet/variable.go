@@ -31,11 +31,13 @@ const (
 	// 拖动时举起的贴图（与 manifest/安卓悬浮窗一致）
 	liftedFrame = "lifted.webp"
 	// 截图反馈贴图
-	screenshotFrame = "screenshot_event/camera.webp"
-	// 等待回应时的贴图
-	waitingFrame = "reply_event/sitting.webp"
-	// 截图反馈持续时间
-	screenshotFeedbackMS = 1800
+	screenshotFrame = "camera.webp"
+	// 等待回应时的贴图（与 manifest 回复状态保持同一动作）
+	waitingFrame = "phone.webp"
+	// actionOneShotMS 单次播放动作的完整时长：内嵌动画 WebP 124 帧 × 42ms，不裁剪资源。
+	actionOneShotMS = 5208
+	// 截图反馈持续时间（完整播放一轮截图动画）
+	screenshotFeedbackMS = actionOneShotMS
 	// 截图前隐藏悬浮窗、等待合成器刷新的时长（与安卓一致）
 	captureHideDelayMS = 220
 
@@ -60,24 +62,17 @@ const (
 	keycapClassName     = "LunarHarnessDesktopPetKeycap"
 	keycapWindowTitle   = "星月智能键帽"
 	keycapOverlayMargin = 8
-	// 尺寸滑块面板（自绘分层圆角面板）
-	sizeClassName    = "LunarHarnessDesktopPetSize"
-	sizeWindowTitle  = "星月智能 · 调整大小"
-	sizePanelWidth   = 328
-	sizePanelHeight  = 126
-	sizePad          = 20
-	sizeLabelWidth   = 120
-	sizeButtonWidth  = 72
-	sizeButtonHeight = 30
-	sizeTrackID      = 2001
-	sizeDoneID       = 2002
-	sizeRadius       = 18
-	statusChipHeight = 26
-	statusChipPadX   = 26
-	statusChipMinW   = 72
-	statusFontRed    = 143
-	statusFontGreen  = 211
-	statusFontBlue   = 255
+	// touchedFrame 点击互动时展示的动作贴图（内嵌动画 WebP）。
+	touchedFrame = "touched.webp"
+	// 桌宠设置面板（自绘分层圆角面板，与商城同风格）
+	settingsClassName   = "LunarHarnessDesktopPetSettings"
+	settingsWindowTitle = "星月智能 · 桌宠设置"
+	statusChipHeight    = 26
+	statusChipPadX      = 26
+	statusChipMinW      = 72
+	statusFontRed       = 143
+	statusFontGreen     = 211
+	statusFontBlue      = 255
 	// 智能体状态存活时长（与安卓一致：心跳 5s，连续丢失约 4 次才回待机）
 	agentStateTimeout = 20 * time.Second
 
@@ -86,18 +81,20 @@ const (
 	wmPetAgentState = 0x8000 + 2
 	wmPetKey        = 0x8000 + 3
 	wmPetEffect     = 0x8000 + 4
+	wmPetAssetReady = 0x8000 + 5
 
-	// 自绘尺寸面板 / 通用消息与按键
-	wmActivate   = 0x0006
-	wmMouseWheel = 0x020A
-	vkLeft       = 0x25
-	vkUp         = 0x26
-	vkRight      = 0x27
-	vkDown       = 0x28
-	vkHome       = 0x24
-	vkEnd        = 0x23
-	chaseFrameMS = 140
-	fastTickMS   = 16
+	// 自绘设置面板 / 通用消息与按键
+	wmActivate       = 0x0006
+	wmMouseWheel     = 0x020A
+	wmCaptureChanged = 0x0215
+	vkLeft           = 0x25
+	vkUp             = 0x26
+	vkRight          = 0x27
+	vkDown           = 0x28
+	vkHome           = 0x24
+	vkEnd            = 0x23
+	chaseFrameMS     = 140
+	fastTickMS       = 16
 	// 状态参数
 	petStateIdle         = 0
 	petStateWaiting      = 1
@@ -132,36 +129,91 @@ const (
 	voiceResumeDelayMS = 600
 )
 
-// 待机朝向（与 atlas manifest 一致，权重用于随机转向）
+// 待机朝向索引：正面 / 左前 / 右前，由鼠标相对桌宠中心的方位决定。
+const (
+	idleViewFront = iota
+	idleViewLeft
+	idleViewRight
+)
+
+// 待机朝向（与 atlas manifest 一致）。
+// 仅保留 3 种状态帧及其配套眨眼帧：正面 / 左前 / 右前。
 var idleViews = []idleViewSpec{
-	{frame: "idle_S/default.webp", blink: "idle_S/blink.webp", weight: 0.30},
-	{frame: "idle_SW/default.webp", blink: "idle_SW/blink.webp", weight: 0.18},
-	{frame: "idle_SE/default.webp", blink: "idle_SE/blink.webp", weight: 0.18},
-	{frame: "idle_W/default.webp", blink: "idle_W/blink.webp", weight: 0.13},
-	{frame: "idle_E/default.webp", blink: "idle_E/blink.webp", weight: 0.13},
+	{frame: "idle_S.webp", blink: "idle_S_blink.webp"},
+	{frame: "idle_SW.webp", blink: "idle_SW_blink.webp"},
+	{frame: "idle_SE.webp", blink: "idle_SE_blink.webp"},
 }
 
 // idleActivities 待机小动作。
 //
-// 吃东西 / 喝饮料类贴图已全部移出随机动作池，改为移动时在地面生成物品，
-// 由投喂或自动追踪物品触发对应状态图。
-var idleActivities = []string{
-	"idle_event/music.webp", "idle_event/sing.webp",
-	"idle_event/chess.webp", "idle_event/hopscotch.webp",
-	"idle_event/mahjong.webp", "idle_event/playing_cards.webp",
-	"idle_event/string_figure.webp", "idle_event/swing.webp",
-}
+// 待机时只保留三种朝向的眨眼；吃喝等互动统一由小卖铺购买与投喂流程触发。
+var idleActivities = []string{}
+
+// 小卖铺（分层自绘面板）常量：左列商品与库存，右列最近 30 条购买记录。
+const (
+	shopClassName   = "LunarHarnessDesktopPetShop"
+	shopWindowTitle = "星月智能 · 小卖铺"
+	shopPanelWidth  = 620
+	shopPanelHeight = 720
+	shopPad         = 20
+	shopLeftX       = 20
+	shopLeftW       = 368
+	shopRecordsX    = 404
+	shopRecordsY    = 82
+	shopRecordsW    = 196
+	shopRecordsH    = 618
+	shopSectionY    = 84
+	shopFoodCardsY  = 100
+	shopFoodCardW   = 178
+	shopFoodCardH   = 92
+	shopFoodColGap  = 12
+	shopFoodRowGap  = 10
+	shopBuyBtnW     = 40
+	shopBuyBtnH     = 24
+	shopInvTitleY   = 420
+	shopInvRowsY    = 432
+	shopInvRowH     = 34
+	shopInvRowGap   = 6
+	shopFeedBtnW    = 44
+	shopFeedBtnH    = 22
+	shopRecordRows  = 30
+	shopRecordLineH = 18
+	shopRecordTopY  = 132
+	shopFooterY     = 692
+	shopHeaderLineY = 66
+	shopDividerY    = 120
+	shopToastMS     = 2800
+
+	// 悬浮小摊图标（常驻桌面的折叠入口，点击展开/收起小卖铺，可拖拽）。
+	stallClassName   = "LunarHarnessDesktopPetStall"
+	stallWindowTitle = "星月智能 · 小摊"
+	stallIconSize    = 84
+	// 小摊徽章使用嵌入的 WebP 插画（圆形暖色徽章），在窗内留出展开光圈与投影边距。
+	stallIconAsset       = "stall.webp"
+	stallArtSize         = 70
+	stallBadgeCanvasSize = 30
+	// 面板无操作 30 秒后自动折叠回小摊图标。
+	shopIdleCollapseMS = 30000
+	// 悬浮小摊与展开面板之间的间距。
+	shopStallPanelGap = 12
+	// 点击库存行「喂」后食物飞向月华的动画时长与飞行窗口尺寸。
+	shopFeedFlightMS   = 700
+	shopFlyClassName   = "LunarHarnessDesktopPetFoodFly"
+	shopFlyWindowSize  = 64
+	shopFlyIconSize    = 56
+	shopStallDragLimit = 4
+)
 
 // walkDirections 8 方向行走帧表
 var walkDirections = []walkDirection{
-	{dx: 0, dy: 1, frames: []string{"walk_S/S_1.webp", "walk_S/S_2.webp"}},
-	{dx: -0.7071, dy: 0.7071, frames: []string{"walk_SW/SW_1.webp", "walk_SW/SW_2.webp", "walk_SW/SW_3.webp"}},
-	{dx: -1, dy: 0, frames: []string{"walk_W/W_1.webp", "walk_W/W_2.webp", "walk_W/W_3.webp", "walk_W/W_4.webp"}},
-	{dx: -0.7071, dy: -0.7071, frames: []string{"walk_NW/NW_1.webp", "walk_NW/NW_2.webp"}},
-	{dx: 0, dy: -1, frames: []string{"walk_N/N_1.webp", "walk_N/N_2.webp", "walk_N/N_3.webp"}},
-	{dx: 0.7071, dy: -0.7071, frames: []string{"walk_NE/NE_1.webp", "walk_NE/NE_2.webp", "walk_NE/NE_3.webp", "walk_NE/NE_4.webp"}},
-	{dx: 1, dy: 0, frames: []string{"walk_E/E_1.webp", "walk_E/E_2.webp", "walk_E/E_3.webp", "walk_E/E_4.webp"}},
-	{dx: 0.7071, dy: 0.7071, frames: []string{"walk_SE/SE_1.webp", "walk_SE/SE_2.webp"}},
+	{dx: 0, dy: 1, frameMS: 42, file: "move-s.webp"},
+	{dx: -0.7071, dy: 0.7071, frameMS: 42, file: "move-sw.webp"},
+	{dx: -1, dy: 0, frameMS: 42, file: "move-w.webp"},
+	{dx: -0.7071, dy: -0.7071, frameMS: 42, file: "move-nw.webp"},
+	{dx: 0, dy: -1, frameMS: 42, file: "move-n.webp"},
+	{dx: 0.7071, dy: -0.7071, frameMS: 42, file: "move-ne.webp"},
+	{dx: 1, dy: 0, frameMS: 42, file: "move-e.webp"},
+	{dx: 0.7071, dy: 0.7071, frameMS: 42, file: "move-se.webp"},
 }
 
 var (
@@ -171,6 +223,18 @@ var (
 	activePet *petWindow
 	// frameCache 已缩放帧缓存（键：帧名@尺寸）
 	frameCache = map[string]*image.RGBA{}
+	// animatedFrameCache 动画 WebP 解码后的画布帧缓存（键：动画文件@尺寸）
+	animatedFrameCache = map[string]*animatedClip{}
+	// animatedFrameOrder 动画缓存淘汰顺序（旧→新），控制常驻内存
+	animatedFrameOrder []string
+	// animatedFrameBytes 当前动画缓存占用的 RGBA 字节数
+	animatedFrameBytes int64
+	// animatedPinnedBytes 其中常驻的行走动画字节数（不参与淘汰预算）
+	animatedPinnedBytes int64
+	// animatedCacheEpoch 缓存重置代数：尺寸变化清空动画缓存后，旧代解码结果不再写回
+	animatedCacheEpoch int64
+	// animatedPrefetching 正在后台排队 / 解码的动画缓存键，避免重复排队
+	animatedPrefetching = map[string]bool{}
 	// petClassAtom 已注册的窗口类
 	petClassAtom uintptr
 	// petWndProcCallback 窗口过程回调（必须长期存活）
@@ -197,14 +261,22 @@ var (
 	statusWndProcCallback uintptr
 	// statusBrush 状态文字窗口背景画刷
 	statusBrush uintptr
-	// sizeClassAtom 尺寸面板窗口类
-	sizeClassAtom uintptr
-	// sizeWndProcCallback 尺寸面板窗口过程回调（必须长期存活）
-	sizeWndProcCallback uintptr
-	// sizePanelBrush 尺寸面板背景画刷
-	sizePanelBrush uintptr
-	// sizeControlsReady 滑块控件类是否已初始化
-	sizeControlsReady bool
+	// settingsClassAtom 设置面板窗口类
+	settingsClassAtom uintptr
+	// settingsWndProcCallback 设置面板窗口过程回调（必须长期存活）
+	settingsWndProcCallback uintptr
+	// shopClassAtom 小卖铺窗口类
+	shopClassAtom uintptr
+	// shopWndProcCallback 小卖铺窗口过程回调（必须长期存活）
+	shopWndProcCallback uintptr
+	// stallClassAtom 悬浮小摊图标窗口类
+	stallClassAtom uintptr
+	// stallWndProcCallback 悬浮小摊窗口过程回调（必须长期存活）
+	stallWndProcCallback uintptr
+	// flyClassAtom 食物投喂飞行窗口类
+	flyClassAtom uintptr
+	// flyWndProcCallback 投喂飞行窗口过程回调（必须长期存活）
+	flyWndProcCallback uintptr
 	// keycapClassAtom 键帽叠加层窗口类
 	keycapClassAtom uintptr
 	// keycapWndProcCallback 键帽叠加层窗口过程回调（必须长期存活）

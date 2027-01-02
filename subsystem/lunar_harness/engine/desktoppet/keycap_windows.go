@@ -2,21 +2,20 @@
 
 package desktoppet
 
-// keycap_windows.go 键帽渲染器：加载内嵌底图与 keymap、GDI+ 矢量叠字与原始帧缓存。
+// keycap_windows.go 键帽渲染器：加载 keymap 与 atlas 静态 WebP 底图、GDI+ 矢量叠字与原始帧缓存。
 
 import (
 	"LunarSubsystem/AssetsEmbed"
 	"bytes"
 	"fmt"
-	"image/png"
 	"io/fs"
 	"math"
 	"sync"
 	"unicode/utf8"
 	"unsafe"
-)
 
-const keycapAssetDir = "keycap"
+	"github.com/chai2010/webp"
+)
 
 type keycapRawFrame struct {
 	width  int
@@ -70,7 +69,7 @@ func (r *keycapRenderer) initLocked() error {
 		r.thumbCache = map[keycapThumbKey]*keycapFrame{}
 	}
 	fsys := assets_embed.DesktoppetFS()
-	keymapData, err := fs.ReadFile(fsys, keycapAssetDir+"/keymap.json")
+	keymapData, err := fs.ReadFile(fsys, keycapKeymapFile)
 	if err != nil {
 		return fmt.Errorf("读取键帽 keymap 失败: %w", err)
 	}
@@ -84,11 +83,11 @@ func (r *keycapRenderer) initLocked() error {
 	if _, ok := km.plates["narrow"]; !ok {
 		return fmt.Errorf("键帽 keymap 缺少 narrow 牌面")
 	}
-	wide, err := decodeKeycapBase(fsys, keycapAssetDir+"/keycap_wide.png", km.canvas)
+	wide, err := decodeKeycapBase(fsys, km.bases["wide"], km.canvas)
 	if err != nil {
 		return err
 	}
-	narrow, err := decodeKeycapBase(fsys, keycapAssetDir+"/keycap_narrow.png", km.canvas)
+	narrow, err := decodeKeycapBase(fsys, km.bases["narrow"], km.canvas)
 	if err != nil {
 		return err
 	}
@@ -99,19 +98,19 @@ func (r *keycapRenderer) initLocked() error {
 	return nil
 }
 
-// decodeKeycapBase 解码 PNG 牌面底图到直通 alpha 的 BGRA 画布。
-func decodeKeycapBase(fsys fs.FS, path string, canvas int) ([]byte, error) {
-	data, err := fs.ReadFile(fsys, path)
+// decodeKeycapBase 解码静态 WebP 牌面底图到直通 alpha 的 BGRA 画布。
+func decodeKeycapBase(fsys fs.FS, srcPath string, canvas int) ([]byte, error) {
+	data, err := fs.ReadFile(fsys, srcPath)
 	if err != nil {
-		return nil, fmt.Errorf("读取键帽底图 %s 失败: %w", path, err)
+		return nil, fmt.Errorf("读取键帽底图 %s 失败: %w", srcPath, err)
 	}
-	img, err := png.Decode(bytes.NewReader(data))
+	img, err := webp.Decode(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("解码键帽底图 %s 失败: %w", path, err)
+		return nil, fmt.Errorf("解码键帽底图 %s 失败: %w", srcPath, err)
 	}
 	bounds := img.Bounds()
 	if bounds.Dx() != canvas || bounds.Dy() != canvas {
-		return nil, fmt.Errorf("键帽底图 %s 尺寸 %dx%d 与画布 %d 不一致", path, bounds.Dx(), bounds.Dy(), canvas)
+		return nil, fmt.Errorf("键帽底图 %s 尺寸 %dx%d 与画布 %d 不一致", srcPath, bounds.Dx(), bounds.Dy(), canvas)
 	}
 	out := make([]byte, canvas*canvas*4)
 	for y := 0; y < canvas; y++ {

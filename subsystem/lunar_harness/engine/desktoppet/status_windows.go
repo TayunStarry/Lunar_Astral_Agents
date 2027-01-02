@@ -7,7 +7,6 @@ package desktoppet
 import (
 	"encoding/json"
 	"io/fs"
-	"math/rand"
 	"strings"
 	"time"
 
@@ -31,6 +30,9 @@ func loadAgentManifest() atlasManifest {
 		}
 		if agentManifest.Actions == nil {
 			agentManifest.Actions = map[string]atlasAction{}
+		}
+		if agentManifest.Animations == nil {
+			agentManifest.Animations = map[string]atlasClip{}
 		}
 	})
 	return agentManifest
@@ -218,7 +220,7 @@ func (p *petWindow) applyAgentState(state string) {
 		frame = previous.Frame
 	}
 	if frame == "" {
-		frame = randomFrame(manifest.Groups[action.Group])
+		frame = firstFrame(manifest.Groups[action.Group])
 	}
 	p.display.Set(displayLayer{
 		Kind:     displayLayerAgent,
@@ -243,10 +245,11 @@ func (p *petWindow) refreshStatusLabel() {
 	p.hideStatus()
 }
 
-// randomFrame 从分组里随机取一张贴图（空分组返回空串）。
-func randomFrame(frames []string) string {
+// firstFrame 取分组里唯一的动作贴图（空分组返回空串）。
+// 每个状态只保留一个动作，不再随机抽取，避免同状态频繁换造型。
+func firstFrame(frames []string) string {
 	if len(frames) == 0 {
 		return ""
 	}
-	return frames[rand.Intn(len(frames))]
+	return frames[0]
 }

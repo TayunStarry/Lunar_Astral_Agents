@@ -52,7 +52,7 @@ func petWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		pet.onDoubleClick()
 		return 0
 	case wmRButtonUp:
-		pet.showMenu()
+		pet.onRightClick()
 		return 0
 	case wmPetState:
 		pet.applyState(int(wParam))
@@ -69,6 +69,10 @@ func petWndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmPetEffect:
 		pet.handlePetEffect(petEffectKind(wParam))
+		return 0
+	case wmPetAssetReady:
+		// 后台动画解码完成：重新同步当前外观（之前因未解码而沿用旧帧）。
+		pet.syncFrame(nowMillis())
 		return 0
 	case wmClose:
 		procDestroyWindow.Call(pet.hwnd)

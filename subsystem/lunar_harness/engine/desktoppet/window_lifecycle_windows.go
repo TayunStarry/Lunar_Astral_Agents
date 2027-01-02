@@ -10,6 +10,9 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"LunarSubsystem/LunarHarness/engine/logger"
+	"LunarSubsystem/LunarHarness/engine/petstate"
 )
 
 // ==== 生命周期 ====
@@ -87,7 +90,7 @@ func (p *petWindow) bringToFront() {
 }
 
 // shutdown 销毁宠物窗口时的统一清理：
-// 无论从右键菜单、Close() 还是系统销毁进入，都必须带走输入条 / 状态文字 / 物品 / 语音 / 状态长连接。
+// 无论从设置面板关闭桌宠、Close() 还是系统销毁进入，都必须带走输入条 / 状态文字 / 设置面板 / 小卖铺 / 语音 / 状态长连接。
 func (p *petWindow) shutdown() {
 	petMu.Lock()
 	if activePet == p {
@@ -97,10 +100,13 @@ func (p *petWindow) shutdown() {
 	stopVoiceForPet(p)
 	p.stopAgentChannel()
 	p.stopPetTTSPlayer()
-	// 输入条 / 状态胶囊 / 设置面板 / 键帽叠加层 / 物品窗口清理
+	// 输入条 / 状态胶囊 / 设置面板 / 键帽叠加层 / 小卖铺（面板 + 悬浮小摊 + 投喂飞行）窗口清理
 	uninstallKeyboardHook()
 	p.clearKeycapOverlay()
-	p.destroyAllItemWindows()
+	if p.stallReady {
+		petstate.SetShopPos(p.stallX, p.stallY)
+	}
+	p.destroyShopWindows()
 	if p.statusHwnd != 0 {
 		procDestroyWindow.Call(p.statusHwnd)
 		p.statusHwnd = 0
@@ -115,10 +121,8 @@ func (p *petWindow) shutdown() {
 		procDestroyWindow.Call(p.inputBgHwnd)
 		p.inputBgHwnd = 0
 	}
-	if p.sizeHwnd != 0 {
-		procDestroyWindow.Call(p.sizeHwnd)
-		p.sizeHwnd = 0
-		p.sizeTrack = 0
+	if p.settingsHwnd != 0 {
+		p.destroySettingsPanel()
 	}
 	if p.effects != nil {
 		p.effects.reset()
@@ -234,27 +238,34 @@ func createPetWindow(sizeValue int, onOpenChat func()) (*petWindow, error) {
 
 	cfg := defaultPetConfig()
 	cfg.seed = time.Now().UnixNano()
+	now := time.Now()
+	// 启动即做一次自然日检测（余额低于 99 自动补贴、清理过期库存）。
+	petstate.EnsureDaily(now)
 	pet := &petWindow{
-		hwnd:           hwnd,
-		size:           sizeValue,
-		x:              x,
-		y:              y,
-		onOpenChat:     onOpenChat,
-		brain:          newPetBrain(cfg, newPetRNG(cfg.seed^0x2F6E2B1)),
-		animator:       newIdleAnimator(cfg, newPetRNG(cfg.seed^0x517CC1B7)),
-		display:        newDisplayController(),
-		clicks:         newClickTracker(cfg, newPetRNG(cfg.seed^0x6C078965)),
-		mood:           newMoodState(60),
-		reminders:      newReminderScheduler(cfg),
-		items:          make(map[int64]*itemWindow),
-		effects:        newPetEffectSystem(),
-		tickIntervalMS: tickIntervalMS,
+		hwnd:            hwnd,
+		size:            sizeValue,
+		x:               x,
+		y:               y,
+		onOpenChat:      onOpenChat,
+		brain:           newPetBrain(cfg, newPetRNG(cfg.seed^0x2F6E2B1)),
+		animator:        newIdleAnimator(cfg, newPetRNG(cfg.seed^0x517CC1B7)),
+		display:         newDisplayController(),
+		clicks:          newClickTracker(cfg, newPetRNG(cfg.seed^0x6C078965)),
+		reminders:       newReminderScheduler(cfg),
+		effects:         newPetEffectSystem(),
+		tickIntervalMS:  tickIntervalMS,
+		stateLastTickMS: now.UnixMilli(),
 	}
 	pet.keycapDisplay = newKeycapDisplay()
 	pet.initSurface()
 	procSetTimer.Call(hwnd, 1, uintptr(tickIntervalMS), 0)
 	procShowWindow.Call(hwnd, swShowNoActivate)
 	pet.setFrame(idleViews[0].frame)
+	pet.ensureStatusWindow()
+	if err := pet.ensureStallWindow(); err != nil {
+		logger.Warn("DesktopPet", "创建悬浮小摊失败: %v", err)
+	}
+	go warmDesktopPetUI(sizeValue)
 	pet.startAgentChannel()
 	pet.startPetTTSPlayer()
 	return pet, nil

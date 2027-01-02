@@ -3,7 +3,7 @@ package desktoppet
 // type.go 桌面悬浮精灵的类型定义。
 //
 // petWindow 按职责拆成若干内嵌子结构（绘制表面 / 拖拽 / 状态胶囊 / 输入条 /
-// 尺寸面板 / 键帽叠加层），行为状态收敛到 petBrain，展示状态收敛到
+// 设置面板 / 键帽叠加层 / 小卖铺），行为状态收敛到 petBrain，展示状态收敛到
 // displayController，避免旧版由一个大结构体混装全部状态的问题。
 
 import (
@@ -66,25 +66,32 @@ type inputBarState struct {
 	inputWasVisible   bool
 }
 
-// sizePanelState 尺寸滑块面板。
-type sizePanelState struct {
-	sizeHwnd        uintptr
-	sizeTrack       uintptr
-	sizeW           int
-	sizeH           int
-	sizeX           int
-	sizeY           int
-	sizeTracking    bool
-	sizeDoneHover   bool
-	sizeDonePressed bool
-	sizeHoverTrack  bool
+// settingsPanelState 桌宠设置面板（与商城同风格的自绘分层窗口：尺寸调节 + 快捷功能 + 窗口控制）。
+type settingsPanelState struct {
+	settingsHwnd           uintptr
+	settingsX              int
+	settingsY              int
+	settingsDragging       bool
+	settingsDragDX         int
+	settingsDragDY         int
+	settingsPressed        bool
+	settingsPressedAction  string
+	settingsPressedValue   int
+	settingsSliderTracking bool
+	settingsHoverAction    string
+	settingsHoverValue     int
+	settingsHoverSlider    bool
+	settingsToast          string
+	settingsToastUntilMS   int64
+	settingsLastInteractMS int64
+	settingsSignature      string
 }
 
 // keycapUIState 按键展示状态。按键展示与朝向 / 状态展示并列，是本体的一种
 // 外观状态：进入 modeKeyEcho 时本体图片直接切换为键帽图像，不创建任何额外
-// 窗口或角色。
+// 窗口或角色，单次展示 2 秒后自动恢复待机。
 type keycapUIState struct {
-	// keycapDisplay 按键展示队列（一次一个，2 秒切换）
+	// keycapDisplay 当前展示的单个按键
 	keycapDisplay *keycapDisplay
 	// keycapShown 本体当前是否正在直接显示键帽图像
 	keycapShown bool
@@ -92,6 +99,43 @@ type keycapUIState struct {
 	keycapImage *image.RGBA
 	// keycapEntry 当前显示的按键
 	keycapEntry keycapEntry
+}
+
+// shopUIState 小卖铺与小摊、投喂飞行动画的分层窗口状态（常驻小摊图标、展开面板可拖拽、显示余额 / 商品 / 库存 / 购买记录）。
+type shopUIState struct {
+	shopHwnd          uintptr
+	shopX             int
+	shopY             int
+	shopW             int
+	shopH             int
+	shopDragging      bool
+	shopDragDX        int
+	shopDragDY        int
+	shopPressed       bool
+	shopPressedAction string
+	shopPressedKind   string
+	shopRecordsScroll int
+	shopToast         string
+	shopToastUntilMS  int64
+	shopVersion       uint64
+	// 小摊悬浮图标：stallX/stallY 为屏幕左上角并持久化到 petstate.ShopPos。
+	stallHwnd  uintptr
+	stallX     int
+	stallY     int
+	stallReady bool
+	// 按下 / 拖拽状态（区分点击切换界面与拖动小摊）。
+	stallPressed     bool
+	stallDragMoved   bool
+	stallDragStartX  int
+	stallDragStartY  int
+	stallDragCursorX int
+	stallDragCursorY int
+	stallVersion     uint64
+	// 展开面板最近一次有效操作时间（无操作 30 秒自动折叠）。
+	shopLastInteractMS int64
+	// 食物飞向月华的投喂飞行窗口与状态。
+	flyHwnd    uintptr
+	feedFlight *foodFlightState
 }
 
 // petWindow 一个原生分层窗口实例（透明背景，仅绘制人物序列帧）。
@@ -108,8 +152,9 @@ type petWindow struct {
 	dragState
 	statusUIState
 	inputBarState
-	sizePanelState
+	settingsPanelState
 	keycapUIState
+	shopUIState
 
 	// 行为大脑与外观动画
 	brain    *petBrain
@@ -118,14 +163,12 @@ type petWindow struct {
 	// 展示层（智能体状态 / 提醒 / 进食反馈 / 截图 / 语音）
 	display *displayController
 
-	// 点击互动、心情值、时间提醒
+	// 点击互动、时间提醒与统一状态节拍
 	clicks              *clickTracker
-	mood                *moodState
 	reminders           *reminderScheduler
 	reminderLastCheckMS int64
-
-	// 地面物品窗口（物品 ID → 窗口）
-	items map[int64]*itemWindow
+	stateLastTickMS     int64
+	hungerNotifier      hungerBrokeNotifier
 
 	// agent 状态长连接（随悬浮精灵启停）
 	agent *agentChannel
@@ -144,6 +187,10 @@ type petWindow struct {
 	// 帧节拍
 	lastTick time.Time
 
+	// 序列帧动画时钟：animBase 为当前播放动画的基础帧路径，animSinceMS 为开始时刻
+	animBase    string
+	animSinceMS int64
+
 	onOpenChat func()
 }
 
@@ -153,8 +200,6 @@ type idleViewSpec struct {
 	frame string
 	// blink 眨眼帧
 	blink string
-	// weight 随机权重
-	weight float64
 }
 
 // walkDirection 8 方向行走定义。
@@ -162,8 +207,10 @@ type walkDirection struct {
 	// dx/dy 单位方向向量
 	dx float64
 	dy float64
-	// frames 行走帧序列
-	frames []string
+	// file 该方向的动画 WebP（相对 atlas/）
+	file string
+	// frameMS 该方向的帧间隔；0 表示使用全局 walkFrameMS
+	frameMS int64
 }
 
 // wsContext context 帧的正文（只取悬浮窗需要的字段）。
@@ -234,12 +281,35 @@ type atlasAction struct {
 	Label string `json:"label"`
 }
 
+// atlasClip manifest 中的动画定义：每个动作对应一个 512×512 透明底动画 WebP。
+type atlasClip struct {
+	// File 动画 WebP 路径（相对 atlas/）
+	File string `json:"file"`
+	// FrameMs 每帧停留毫秒数（资源无帧时长时兜底）
+	FrameMs int `json:"frameMs"`
+	// Loop 是否循环播放；false 时停在最后一帧
+	Loop bool `json:"loop"`
+}
+
+// animatedClip 解码并缩放后的动画 WebP：全部画布帧与按内嵌帧时长累计的时间轴。
+type animatedClip struct {
+	// frames 缩放后的画布帧
+	frames []*image.RGBA
+	// starts 每帧起始毫秒（与 frames 一一对应）
+	starts []int64
+	// totalMS 全部帧的总时长（毫秒）
+	totalMS int64
+}
+
 // atlasManifest atlas 引擎 manifest 的裁剪视图（只取状态联动需要的字段）。
 type atlasManifest struct {
 	// Groups 分组 → 贴图列表
 	Groups map[string][]string `json:"groups"`
 	// Actions 状态 → 动作定义
 	Actions map[string]atlasAction `json:"actions"`
+	// Animations 基础贴图路径 → 序列帧动画。展示层 / 待机小动作 / 进食仍引用原基础帧，
+	// 命中有动画时按时间播放序列帧，缺失时照旧显示静态帧。
+	Animations map[string]atlasClip `json:"animations"`
 }
 
 // agentChannel 智能体状态长连接（/ws 结构化消息通道）。

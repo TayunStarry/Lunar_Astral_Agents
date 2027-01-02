@@ -2,11 +2,10 @@
 
 package desktoppet
 
-// window_input_windows.go 鼠标交互、点击处理与右键菜单。
+// window_input_windows.go 鼠标交互与点击处理（右键入口直接打开统一设置面板）。
 
 import (
 	"strings"
-	"syscall"
 	"time"
 	"unsafe"
 
@@ -16,8 +15,8 @@ import (
 // ==== 鼠标交互 ====
 
 func (p *petWindow) onMouseDown() {
-	if p.sizePanelVisible() {
-		p.hideSizePanel()
+	if p.settingsVisible() {
+		p.hideSettingsPanel()
 	}
 	var pt point
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
@@ -40,7 +39,7 @@ func (p *petWindow) onMouseMove() {
 	dy := int(pt.y) - p.dragCursorY
 	if !p.dragMoved && (absInt(dx) > 4 || absInt(dy) > 4) {
 		p.dragMoved = true
-		p.setFrame(liftedFrame)
+		p.showFrame(time.Now().UnixMilli(), liftedFrame)
 	}
 	if !p.dragMoved {
 		return
@@ -61,11 +60,13 @@ func (p *petWindow) onMouseUp() {
 		p.handlePetClick()
 		return
 	}
-	p.triggerEffect(petEffectDrop)
+	// 落地尘雾统一由下一拍行为大脑离开 modeDragging 的 eventDragEnded 触发一次，
+	// 避免松手这里和事件回调各触发一次造成重复尘雾。
 }
 
 // handlePetClick 单击 / 「摸摸头」统一互动事件：
-//   - 每次点击抽取一个具体亲近动作，桌宠本体显示与之对应的互动标签（摸摸头 / 捏捏脸 / 牵牵手 ...）；
+//   - 每次点击随机抽取一个具体亲近动作，桌宠本体显示对应互动标签与本次实际心情变化（摸摸头 · 心情+3）；
+//   - 按动作类型对应增加 1-5 点小额心情值（受心情上限约束），并立即以触摸帧、爱心星屑与标签反馈；
 //   - 每次都 100% 向月华透传一条运行时互动提示（说明用户隔着桌宠做了什么），
 //     内容使用同一次抽取的动作；是否一轮只触发一次由 persona 层入队闸门保证；
 //   - 提示不写前端记录、不广播，只让月华直接回应用户。
@@ -75,16 +76,17 @@ func (p *petWindow) handlePetClick() {
 	}
 	nowMS := nowMillis()
 	outcome := p.clicks.OnClick(nowMS)
+	_, feedbackLabel := applyTouchMood(outcome)
 	if p.display != nil {
 		p.display.Set(displayLayer{
 			Kind:     displayLayerFeedback,
 			Priority: displayPriorityFeedback,
-			Frame:    "idle_S/blink.webp",
-			Label:    outcome.displayLabel(),
-			UntilMS:  nowMS + 1600,
+			Frame:    touchedFrame,
+			Label:    feedbackLabel,
+			UntilMS:  nowMS + actionOneShotMS,
 		})
 	}
-	p.triggerEffect(petEffectClick)
+	p.triggerEffect(petEffectMood)
 	p.refreshStatusLabel()
 	p.syncFrame(nowMS)
 
@@ -107,58 +109,7 @@ func (p *petWindow) onDoubleClick() {
 	p.captureScreen()
 }
 
-// showMenu 右键菜单：尺寸 / 文本对话 / 语音通话 / 截屏 / 打开聊天 / 关闭。
-func (p *petWindow) showMenu() {
-	p.CancelBehaviorForInterrupt()
-	if p.sizePanelVisible() {
-		p.hideSizePanel()
-	}
-	menu, _, _ := procCreatePopupMenu.Call()
-	if menu == 0 {
-		return
-	}
-	defer procDestroyMenu.Call(menu)
-	appendMenu(menu, mfString, menuResize, "调整大小…")
-	appendMenu(menu, mfSeparator, 0, "")
-	textLabel := "文本对话"
-	if p.inputVisible() {
-		textLabel = "收起输入框"
-	}
-	appendMenu(menu, mfString, menuText, textLabel)
-	voiceLabel := "语音通话"
-	if voiceRunning() {
-		voiceLabel = "结束语音通话"
-	}
-	appendMenu(menu, mfString, menuVoice, voiceLabel)
-	appendMenu(menu, mfString, menuCapture, "截屏")
-	appendMenu(menu, mfSeparator, 0, "")
-	appendMenu(menu, mfString, menuChat, "打开聊天")
-	appendMenu(menu, mfString, menuClose, "关闭悬浮窗")
-
-	var pt point
-	procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
-	procSetForegroundWindow.Call(p.hwnd)
-	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightButton|tpmReturnCmd,
-		uintptr(pt.x), uintptr(pt.y), 0, p.hwnd, 0)
-	switch int(cmd) {
-	case menuResize:
-		p.showSizePanel()
-	case menuText:
-		p.toggleInput()
-	case menuVoice:
-		toggleVoice(p)
-	case menuCapture:
-		p.captureScreen()
-	case menuChat:
-		if p.onOpenChat != nil {
-			go p.onOpenChat()
-		}
-	case menuClose:
-		procDestroyWindow.Call(p.hwnd)
-	}
-}
-
-func appendMenu(menu uintptr, flags uintptr, id uintptr, text string) {
-	ptr, _ := syscall.UTF16PtrFromString(text)
-	procAppendMenuW.Call(menu, flags, id, uintptr(unsafe.Pointer(ptr)))
+// onRightClick 右键桌宠直接打开 / 收起统一设置面板（不再弹出系统原生右键菜单）。
+func (p *petWindow) onRightClick() {
+	p.showSettingsPanel()
 }

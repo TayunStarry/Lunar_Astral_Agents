@@ -1,6 +1,8 @@
 package desktoppet
 
-// brain_tick.go 大脑主循环、固定停留概率、环视与按键回显。
+// brain_tick.go 大脑主循环、待机朝向、按键展示触发与待机移动判定。
+
+import "LunarSubsystem/LunarHarness/engine/petstate"
 
 // ==== 主循环 ====
 
@@ -12,7 +14,6 @@ func (b *petBrain) Tick(in petBrainInput) []petBrainEvent {
 	if b.sm.mode == modeNone {
 		b.pos = petPoint{x: in.pet.x, y: in.pet.y}
 		b.lastTickMS = nowMS
-		b.lastRollMS = nowMS
 		// 初始直接进入固定停留（不经过事件迁移表之外的路径）。
 		b.sm.mode = modeIdle
 		b.emit(petBrainEvent{Type: eventModeChanged, AtMS: nowMS, ToMode: modeIdle, Mode: modeIdle})
@@ -26,12 +27,6 @@ func (b *petBrain) Tick(in petBrainInput) []petBrainEvent {
 	}
 	b.dtMS = dt
 	b.lastTickMS = nowMS
-
-	if in.dayIndex != 0 && (!b.hasDay || in.dayIndex != b.dayIndex) {
-		b.dayIndex = in.dayIndex
-		b.hasDay = true
-		b.keycapCountToday = 0
-	}
 
 	if !b.sm.mode.isMovingMode() {
 		// 非大脑推进移动的状态下，位置以窗口实际位置为准（拖拽 / 置中等）。
@@ -63,7 +58,7 @@ func (b *petBrain) Tick(in petBrainInput) []petBrainEvent {
 	}
 	if in.userInterrupt {
 		switch b.sm.mode {
-		case modeLookAround, modeKeyEcho, modeFreeMove, modeMouseFollow, modeItemSeek:
+		case modeKeyEcho, modeFreeMove, modeMouseFollow, modeShopSeek:
 			b.pos = petPoint{x: in.pet.x, y: in.pet.y}
 			b.enter(modeIdle, nowMS, 0)
 		}
@@ -78,9 +73,6 @@ func (b *petBrain) Tick(in petBrainInput) []petBrainEvent {
 		return b.TakeEvents()
 	}
 	if b.sm.mode == modeStateDisplay {
-		if b.selfFeedbackUntilMS > 0 && nowMS < b.selfFeedbackUntilMS {
-			return b.TakeEvents()
-		}
 		b.enter(modeIdle, nowMS, 0)
 		return b.TakeEvents()
 	}
@@ -88,108 +80,82 @@ func (b *petBrain) Tick(in petBrainInput) []petBrainEvent {
 	// 4) 各状态推进。
 	switch b.sm.mode {
 	case modeIdle:
+		b.tickCursorFacing(&in)
 		b.tickIdle(&in)
-	case modeLookAround:
-		b.tickLookAround(&in)
 	case modeKeyEcho:
 		if nowMS >= b.sm.untilMS {
 			b.enter(modeIdle, nowMS, 0)
 		}
 	case modeFreeMove:
-		b.tickLinearMove(&in, false)
-	case modeItemSeek:
-		b.tickLinearMove(&in, true)
+		b.tickLinearMove(&in)
+	case modeShopSeek:
+		b.tickLinearMove(&in)
 	case modeMouseFollow:
 		b.tickMouseFollow(&in)
 	}
 	return b.TakeEvents()
 }
 
-// ==== 固定停留：独立概率 ====
-
-func (b *petBrain) rollHits(perMinute float64) bool {
-	if perMinute <= 0 {
-		return false
-	}
-	p := perMinute * float64(b.cfg.rollIntervalMS) / 60000.0
-	return b.rng.Float64() < p
-}
-
-func (b *petBrain) lookAroundEligible(nowMS int64) bool {
-	return nowMS >= b.nextLookAllowedMS
-}
-
-func (b *petBrain) keyEchoEligible(nowMS int64) bool {
-	// 每日上限为 0 表示不限制次数；频率由触发概率、冷却与窗口时长控制。
-	if b.cfg.keyEchoDailyCap > 0 && b.keycapCountToday >= b.cfg.keyEchoDailyCap {
-		return false
-	}
-	return nowMS >= b.nextKeyAllowedMS
-}
+// ==== 固定停留：移动判定 ====
 
 func (b *petBrain) tickIdle(in *petBrainInput) {
+	// 已有买好的食物且肚子饿了：不等待下一次移动掷点，直接去小卖铺吃。
+	if in.shopValid && in.hasInventory && in.satiety < petstate.HungryThreshold {
+		b.startShopSeek(in, shopPurposeEatStock)
+		return
+	}
 	if in.nowMS >= b.nextMoveAtMS {
-		b.pendingLook = false
 		b.beginMove(in)
-		return
-	}
-	// 上一拍因与按键展示撞车而顺延的环视。
-	if b.pendingLook {
-		b.pendingLook = false
-		if b.lookAroundEligible(in.nowMS) && b.enter(modeLookAround, in.nowMS, in.nowMS+uniformMS(b.rng, b.cfg.lookAroundMinMS, b.cfg.lookAroundMaxMS)) {
-			return
-		}
-	}
-	if b.lastRollMS+b.cfg.rollIntervalMS > in.nowMS {
-		return
-	}
-	// 每个掷点周期只判定一次；系统休眠 / 卡顿后不补掷堆积的周期，避免恢复瞬间连续触发。
-	if in.nowMS-b.lastRollMS > 2*b.cfg.rollIntervalMS {
-		b.lastRollMS = in.nowMS
-	} else {
-		b.lastRollMS += b.cfg.rollIntervalMS
-	}
-	// 两个行为各自独立掷点（两次独立随机数）。
-	rollLook := b.rollHits(b.cfg.lookAroundPerMinute)
-	rollKey := b.rollHits(b.cfg.keyEchoPerMinute)
-	lookReady := rollLook && b.lookAroundEligible(in.nowMS)
-	keyReady := rollKey && b.keyEchoEligible(in.nowMS)
-	// 状态互斥：同一拍两者同时命中时优先更稀有的按键展示，环视顺延到按键展示结束后的下一拍。
-	if keyReady {
-		if lookReady {
-			b.pendingLook = true
-		}
-		b.enter(modeKeyEcho, in.nowMS, in.nowMS+uniformMS(b.rng, b.cfg.keyEchoWindowMinMS, b.cfg.keyEchoWindowMaxMS))
-		return
-	}
-	if lookReady {
-		b.enter(modeLookAround, in.nowMS, in.nowMS+uniformMS(b.rng, b.cfg.lookAroundMinMS, b.cfg.lookAroundMaxMS))
 	}
 }
 
-// ==== 随机朝向（环视周围） ====
+// ==== 待机朝向：跟随鼠标相对位置 ====
 
-func (b *petBrain) tickLookAround(in *petBrainInput) {
-	if in.nowMS >= b.sm.untilMS {
-		b.enter(modeIdle, in.nowMS, 0)
+// tickCursorFacing 在待机时按短间隔采样鼠标位置，更新正面 / 左前 / 右前朝向。
+func (b *petBrain) tickCursorFacing(in *petBrainInput) {
+	if !in.cursorValid {
 		return
 	}
-	for b.lookNextStepMS > 0 && b.lookNextStepMS <= in.nowMS && b.lookNextStepMS < b.sm.untilMS {
-		b.lookNextStepMS += b.cfg.lookAroundStepMS
-		b.viewIdx = b.pickIdleViewExcluding(b.viewIdx)
-		b.emit(petBrainEvent{Type: eventIdleViewChanged, AtMS: in.nowMS, View: b.viewIdx})
+	if b.nextFacingCheckMS > 0 && in.nowMS < b.nextFacingCheckMS {
+		return
 	}
+	interval := b.cfg.cursorFacingIntervalMS
+	if interval <= 0 {
+		interval = 120
+	}
+	b.nextFacingCheckMS = in.nowMS + interval
+	view := cursorFacingView(in.cursor, in.pet)
+	if view == b.viewIdx {
+		return
+	}
+	b.viewIdx = view
+	b.emit(petBrainEvent{Type: eventIdleViewChanged, AtMS: in.nowMS, View: view})
 }
 
-// OnKeyDown 仅在按键展示窗口内接受 keydown（80ms 节流，不缓存文本）。
+// OnKeyDown 在待机朝向状态下处理一次用户按键：
+// 满足节流与 2 秒冷却后按 keyEchoChance 概率命中，展示该按键 keyEchoDisplayMS。
 func (b *petBrain) OnKeyDown(nowMS int64, vk, modifiers uint32) (petKeycapEvent, bool) {
-	if b.sm.mode != modeKeyEcho || nowMS >= b.sm.untilMS {
+	if b.sm.mode != modeIdle || b.cfg.keyEchoChance <= 0 {
 		return petKeycapEvent{}, false
 	}
 	if b.lastKeyMS >= 0 && nowMS-b.lastKeyMS < keycapKeyThrottleMS {
 		return petKeycapEvent{}, false
 	}
+	if nowMS < b.nextKeyAllowedMS {
+		return petKeycapEvent{}, false
+	}
 	b.lastKeyMS = nowMS
+	if b.rng.Float64() >= b.cfg.keyEchoChance {
+		return petKeycapEvent{}, false
+	}
+	untilMS := nowMS + b.cfg.keyEchoDisplayMS
+	if !b.enter(modeKeyEcho, nowMS, untilMS) {
+		return petKeycapEvent{}, false
+	}
+	b.nextKeyAllowedMS = nowMS + b.cfg.keyEchoCooldownMS
+	if b.nextKeyAllowedMS < untilMS {
+		b.nextKeyAllowedMS = untilMS
+	}
 	b.keycapSequence++
 	return petKeycapEvent{
 		vk:        vk,

@@ -66,8 +66,21 @@ func (p *petWindow) setFrame(name string) {
 	if name == "" || (name == p.currentFrame && !p.keycapShown) {
 		return
 	}
+	// 登记为动画的资源走统一异步解码：不在窗口线程整段解码大体积动画 WebP。
+	if _, ok := loadAgentManifest().Animations[name]; ok {
+		p.showFrame(nowMillis(), name)
+		return
+	}
 	img, err := loadPetFrame(name, p.size)
 	if err != nil {
+		return
+	}
+	p.setFrameImage(name, img)
+}
+
+// setFrameImage 直接使用已加载好的 RGBA 帧（动画 WebP 帧 / 静态帧共用），按帧键去重。
+func (p *petWindow) setFrameImage(name string, img *image.RGBA) {
+	if name == "" || img == nil || (name == p.currentFrame && !p.keycapShown) {
 		return
 	}
 	p.currentFrame = name
@@ -95,8 +108,8 @@ func (p *petWindow) redrawCurrentFrame(nowMS int64) {
 			}
 			name = idleViews[viewIdx].frame
 		}
-		loaded, err := loadPetFrame(name, p.size)
-		if err != nil {
+		loaded, ok := lookupFrameByKey(name, p.size)
+		if !ok {
 			return
 		}
 		p.currentFrame = name
@@ -175,6 +188,9 @@ func (p *petWindow) resize(sizeValue int) {
 	previous := p.currentFrame
 	wasKeycap := p.keycapShown
 	p.size = sizeValue
+	resetAnimatedFrameCache()
+	// 新尺寸下后台预热待机静态帧、点击动画与全部行走方向动画。
+	go warmDesktopPetUI(sizeValue)
 	p.currentFrame = ""
 	p.keycapShown = false
 	p.keycapImage = nil
@@ -188,8 +204,7 @@ func (p *petWindow) resize(sizeValue int) {
 		}
 	}
 	if previous != "" {
-		img, err := loadPetFrame(previous, p.size)
-		if err == nil {
+		if img, ok := lookupFrameByKey(previous, p.size); ok {
 			p.currentFrame = previous
 			p.blit(img)
 			return

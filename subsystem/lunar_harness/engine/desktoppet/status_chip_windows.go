@@ -99,6 +99,11 @@ func (p *petWindow) showStatus(text string) {
 	if !p.ensureStatusWindow() {
 		return
 	}
+	// 同一段文字已绘制时只跟随位置，不每拍重测文本、重绘分层窗口。
+	if p.statusText == text && p.statusPainted == text {
+		p.positionStatus()
+		return
+	}
 	textW, _ := measureTextGdi(statusFontCandidates, false, 12.5, text)
 	width := 21 + int(textW+0.5) + 15
 	if width < statusChipMinW {
@@ -109,6 +114,7 @@ func (p *petWindow) showStatus(text string) {
 		return
 	}
 	p.statusText = text
+	p.statusPainted = text
 	p.statusWidth = width
 	p.statusHeight = statusChipHeight
 	p.positionStatus()
@@ -119,6 +125,7 @@ func (p *petWindow) showStatus(text string) {
 // hideStatus 收起状态文字。
 func (p *petWindow) hideStatus() {
 	p.statusText = ""
+	p.statusPainted = ""
 	if p.statusHwnd != 0 {
 		procShowWindow.Call(p.statusHwnd, swHide)
 	}

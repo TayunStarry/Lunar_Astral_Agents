@@ -10,11 +10,10 @@ import (
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/chain/persona"
-	"LunarSubsystem/LunarHarness/engine/desktoppet"
 	"LunarSubsystem/LunarHarness/engine/emotion"
+	"LunarSubsystem/LunarHarness/engine/petstate"
 	"LunarSubsystem/LunarHarness/engine/resourcehub"
 	"LunarSubsystem/LunarHarness/executors/ArchiveReader"
-	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
 
 // wireChainHooks 注入对话者工具执行器与统一资源基座需要的能力。
@@ -51,9 +50,9 @@ func wireChainHooks() {
 	// 空闲唤醒：生活链只叫醒一个人格，聊什么、做什么全部由人格自己的回合决定。
 	life.SetIdleHook(persona.EnqueueIdleTurn)
 
-	// 桌面悬浮精灵：饭点与深夜的时间提醒完全由 desktoppet 自己的流程负责，
-	// 不再与生活事件系统共用时段；投喂食物增加的心情值同步推进月华的情绪状态。
-	desktoppet.SetMoodNudgeHook(func(label string, strength float64) {
-		emotion.NudgeMood(agentinfo.PersonaLunar, label, strength)
+	// 统一桌宠状态：投喂 / 心情值 / 生活事件导致的心情变化同步推进对应人格的情绪向量。
+	// 饭点与深夜的时间提醒完全由 desktoppet 自己的流程负责，不进入生活事件系统。
+	petstate.SetEmotionHook(func(persona, label string, strength float64) {
+		emotion.NudgeMood(persona, label, strength)
 	})
 }

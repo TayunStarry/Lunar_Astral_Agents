@@ -1,8 +1,6 @@
 package desktoppet
 
 import (
-	"bytes"
-	"image/png"
 	"io/fs"
 	"math"
 	"strings"
@@ -14,7 +12,7 @@ import (
 
 func loadTestKeymap(t *testing.T) *keycapKeymap {
 	t.Helper()
-	data, err := fs.ReadFile(assets_embed.DesktoppetFS(), keycapAssetDir+"/keymap.json")
+	data, err := fs.ReadFile(assets_embed.DesktoppetFS(), keycapKeymapFile)
 	if err != nil {
 		t.Fatalf("读取 keymap 失败: %v", err)
 	}
@@ -73,68 +71,72 @@ func TestKeycapKeymapLabels(t *testing.T) {
 	}
 }
 
-func TestKeycapDisplayQueueSwitchAndClear(t *testing.T) {
-	display := newKeycapDisplay()
-	// 首个按键立即显示
-	if !display.Push(0x41, 0, 1000) {
-		t.Fatalf("首个按键应立即生效")
-	}
-	entry, changed, visible := display.Tick(1500)
-	if !visible || changed || entry.vk != 0x41 {
-		t.Fatalf("2 秒内应保持显示第一个按键，实际 entry=%+v changed=%v visible=%v", entry, changed, visible)
-	}
-	// 连续打字：后续按键进入队列，不立即切换、不闪烁
-	for i, vk := range []uint32{0x42, 0x43, 0x44} {
-		if display.Push(vk, 0, int64(1600+i*100)) {
-			t.Errorf("2 秒停留期内新按键不应立即替换当前显示")
+func TestKeycapKeymapUsesAtlasWebPBases(t *testing.T) {
+	km := loadTestKeymap(t)
+	fsys := assets_embed.DesktoppetFS()
+	for _, plate := range []string{"wide", "narrow"} {
+		base := km.bases[plate]
+		if !strings.HasPrefix(base, "atlas/") || !strings.HasSuffix(base, ".webp") {
+			t.Fatalf("%s 底图应指向 atlas 下的 WebP，实际 %q", plate, base)
+		}
+		if _, err := fs.Stat(fsys, base); err != nil {
+			t.Fatalf("%s 底图 %s 不可用: %v", plate, base, err)
 		}
 	}
-	if display.PendingCount() != 3 {
-		t.Fatalf("应有 3 个待切换按键，实际 %d", display.PendingCount())
+	wide := km.plates["wide"]
+	narrow := km.plates["narrow"]
+	if wide.cx < 280 || wide.angle >= 0 {
+		t.Errorf("新版 wide 牌面应位于右侧且上倾，实际 cx=%.1f angle=%.2f", wide.cx, wide.angle)
 	}
-	if entry, changed, _ := display.Tick(2999); changed || entry.vk != 0x41 {
-		t.Errorf("未满 2 秒不应切换，实际 %+v changed=%v", entry, changed)
+	if narrow.cx > 256 || narrow.angle <= 0 {
+		t.Errorf("新版 narrow 牌面应位于偏左且下倾，实际 cx=%.1f angle=%.2f", narrow.cx, narrow.angle)
 	}
-	// 满 2 秒切换一次，一次只显示一个按键
-	entry, changed, visible = display.Tick(3000)
-	if !visible || !changed || entry.vk != 0x42 {
-		t.Fatalf("满 2 秒应切换到下一个按键 0x42，实际 %+v changed=%v", entry, changed)
+	// 旧 PNG 底图不得再留在桌宠资源根目录中。
+	for _, name := range []string{"keycap_wide.png", "keycap_narrow.png", "keycap_wide-new.png", "keycap_narrow-new.png"} {
+		if _, err := fs.Stat(fsys, name); err == nil {
+			t.Errorf("桌宠资源根目录中不应残留旧底图 %s", name)
+		}
 	}
-	if entry, changed, _ := display.Tick(4500); changed || entry.vk != 0x42 {
-		t.Errorf("切换后 2 秒内应稳定显示 0x42")
+	if _, err := fs.Stat(fsys, "keycap"); err == nil {
+		t.Error("桌宠资源中不应保留已移除的 keycap/ 子目录")
 	}
-	if entry, changed, _ := display.Tick(5000); !changed || entry.vk != 0x43 {
-		t.Errorf("再满 2 秒应切换到 0x43，实际 %+v changed=%v", entry, changed)
+}
+
+func TestKeycapDisplaySingleKeyAndClear(t *testing.T) {
+	display := newKeycapDisplay()
+	if display.Visible() {
+		t.Fatalf("初始不应展示按键")
 	}
-	// 队列耗尽后保持当前按键，直到状态结束被清理
-	if entry, changed, _ := display.Tick(6500); changed || entry.vk != 0x43 {
-		t.Errorf("切换后 2 秒内应稳定显示 0x43")
+	if _, ok := display.Current(); ok {
+		t.Fatalf("初始不应有当前按键")
 	}
-	if entry, changed, _ := display.Tick(7000); !changed || entry.vk != 0x44 {
-		t.Errorf("再满 2 秒应切换到 0x44，实际 %+v changed=%v", entry, changed)
+	entry := keycapEntry{vk: 0x41, modifiers: 4, atMS: 1000}
+	display.Show(entry)
+	if !display.Visible() {
+		t.Fatalf("Show 后应处于展示状态")
 	}
-	// 队列耗尽后保持当前按键，直到状态结束被清理
-	if entry, changed, visible := display.Tick(10000); !visible || changed || entry.vk != 0x44 {
-		t.Errorf("队列耗尽后应停留在最后切换的按键，实际 %+v", entry)
+	got, ok := display.Current()
+	if !ok || got != entry {
+		t.Fatalf("当前按键=%+v ok=%v，期望 %+v", got, ok, entry)
 	}
 	display.Clear()
-	if display.Visible() || display.PendingCount() != 0 {
-		t.Errorf("Clear 后不应残留当前按键或队列")
+	if display.Visible() {
+		t.Errorf("Clear 后不应残留展示状态")
 	}
-	if _, _, visible := display.Tick(9000); visible {
-		t.Errorf("清空后不应再展示按键")
+	if _, ok := display.Current(); ok {
+		t.Errorf("Clear 后不应残留当前按键")
 	}
 }
 
 func TestPanelSizeMappingAndThumb(t *testing.T) {
-	trackX, trackEnd, _ := panelTrackGeometry()
-	if got := panelSizeForX(int(trackX) - 50); got != minPetSize {
+	trackX, trackEnd, _ := settingsSliderGeometry()
+	if got := settingsSizeForX(int(trackX) - 50); got != minPetSize {
 		t.Errorf("左端外应夹到最小尺寸，实际 %d", got)
 	}
-	if got := panelSizeForX(int(trackEnd) + 50); got != maxPetSize {
+	if got := settingsSizeForX(int(trackEnd) + 50); got != maxPetSize {
 		t.Errorf("右端外应夹到最大尺寸，实际 %d", got)
 	}
-	mid := panelSizeForX(int((trackX + trackEnd) / 2))
+	mid := settingsSizeForX(int((trackX + trackEnd) / 2))
 	wantMid := (minPetSize + maxPetSize) / 2
 	if absInt(mid-wantMid) > 2 {
 		t.Errorf("中点映射 %d，期望约 %d", mid, wantMid)
@@ -175,10 +177,45 @@ func TestEffectsTriggerUpdateAndRender(t *testing.T) {
 		t.Errorf("更新后不应仍有活动粒子")
 	}
 	// 各类动效都能正常生成且不越界
-	for _, kind := range []petEffectKind{petEffectReminder, petEffectSpeak, petEffectDrop, petEffectReply} {
+	for _, kind := range []petEffectKind{petEffectReminder, petEffectSpeak, petEffectDrop, petEffectReply, petEffectMood} {
 		effects.trigger(kind, 4000, 200)
 		small := make([]byte, 200*200*4)
 		effects.renderPremul(small, 200, 4060)
+	}
+}
+
+func TestHeartParticleCoverageIsNotFilledSquare(t *testing.T) {
+	const partSize = 6.0
+	if got := heartCoverage(0, 0, partSize); got < 0.95 {
+		t.Errorf("心形中心应被填满，实际覆盖率 %.2f", got)
+	}
+	// 方形包围盒四角与顶部中央凹口必须落在心形外，不能再渲染成实心方块。
+	for _, pt := range [][2]float64{{5.8, 5.8}, {-5.8, 5.8}, {5.8, -5.8}, {-5.8, -5.8}, {0, -5.0}} {
+		if got := heartCoverage(pt[0], pt[1], partSize); got > 0.05 {
+			t.Errorf("心形外点 (%+v) 不应有覆盖率，实际 %.2f", pt, got)
+		}
+	}
+	// 两个顶部圆瓣应保留覆盖率。
+	if got := heartCoverage(2.2, -2.8, partSize); got <= 0.5 {
+		t.Errorf("心形顶部圆瓣应有覆盖率，实际 %.2f", got)
+	}
+}
+
+func TestDropEffectSpawnsAtFeet(t *testing.T) {
+	const petPx = 168
+	effects := newPetEffectSystem()
+	effects.trigger(petEffectDrop, 1000, petPx)
+	if len(effects.particles) == 0 {
+		t.Fatal("落地应生成尘雾粒子")
+	}
+	footLimit := float64(petPx) * 0.9
+	for _, p := range effects.particles {
+		if p.shape != 0 {
+			t.Errorf("落地尘雾应为圆粒子，实际 shape=%d", p.shape)
+		}
+		if p.y <= footLimit || p.y >= float64(petPx) {
+			t.Errorf("尘雾应生成在脚底附近（y 在 %.1f-%.1f），实际 y=%.1f", footLimit, float64(petPx), p.y)
+		}
 	}
 }
 
@@ -193,14 +230,14 @@ func (r fixedRNG) Float64() float64     { return r.value }
 func (r fixedRNG) Intn(n int) int       { return 0 }
 func (r fixedRNG) Int63n(n int64) int64 { return 0 }
 
-func brainTestInput(nowMS int64, petX, petY, petSize int, cursorX, cursorY float64, day int32) petBrainInput {
+func brainTestInput(nowMS int64, petX, petY, petSize int, cursorX, cursorY float64) petBrainInput {
 	return petBrainInput{
 		nowMS:       nowMS,
 		workArea:    petWorkArea{left: 0, top: 0, right: 2400, bottom: 1400},
 		pet:         petRect{x: float64(petX), y: float64(petY), w: float64(petSize), h: float64(petSize)},
 		cursor:      petPoint{x: cursorX, y: cursorY},
 		cursorValid: true,
-		dayIndex:    day,
+		walkReady:   [8]bool{true, true, true, true, true, true, true, true},
 	}
 }
 
@@ -227,17 +264,10 @@ func findBrainEvent(events []petBrainEvent, eventType petBrainEventType) (petBra
 func quietConfig() petConfig {
 	cfg := defaultPetConfig()
 	cfg.seed = 42
-	cfg.lookAroundPerMinute = 0
-	cfg.lookAroundCooldownMinMS = 0
-	cfg.lookAroundCooldownMaxMS = 0
-	cfg.keyEchoPerMinute = 0
-	cfg.keyEchoCooldownMinMS = 0
-	cfg.keyEchoCooldownMaxMS = 0
-	cfg.itemSpawnChance = 0
+	cfg.keyEchoChance = 0
 	cfg.moveIntervalMinMS = 100000
 	cfg.moveIntervalMaxMS = 100000
 	cfg.randomPointChance = 1
-	cfg.rollIntervalMS = 1000
 	return cfg
 }
 
@@ -247,7 +277,7 @@ func newTestBrain(cfg petConfig, petX, petY int, rng petRNG) (*petBrain, petBrai
 		rng = newPetRNG(cfg.seed)
 	}
 	brain := newPetBrain(cfg, rng)
-	in := brainTestInput(0, petX, petY, 100, 900, 500, 1)
+	in := brainTestInput(0, petX, petY, 100, 900, 500)
 	brain.Tick(in)
 	brain.TakeEvents()
 	return brain, in
@@ -262,19 +292,16 @@ func TestStateTransitionTable(t *testing.T) {
 	}{
 		{modeNone, modeIdle, true},
 		{modeNone, modeDragging, true},
-		{modeIdle, modeLookAround, true},
 		{modeIdle, modeKeyEcho, true},
 		{modeIdle, modeFreeMove, true},
 		{modeIdle, modeMouseFollow, true},
-		{modeIdle, modeItemSeek, true},
+		{modeIdle, modeShopSeek, true},
 		{modeIdle, modeIdle, false},
 		// 行为之间不直接互切
-		{modeLookAround, modeKeyEcho, false},
-		{modeLookAround, modeFreeMove, false},
+		{modeKeyEcho, modeFreeMove, false},
 		{modeFreeMove, modeMouseFollow, false},
-		{modeMouseFollow, modeItemSeek, false},
+		{modeMouseFollow, modeShopSeek, false},
 		// 行为可以回到 idle
-		{modeLookAround, modeIdle, true},
 		{modeKeyEcho, modeIdle, true},
 		{modeFreeMove, modeIdle, true},
 		// 任何状态可被拖拽 / 展示独占打断
@@ -287,7 +314,7 @@ func TestStateTransitionTable(t *testing.T) {
 		{modeDragging, modeFreeMove, false},
 		{modeDragging, modeKeyEcho, false},
 		{modeStateDisplay, modeFreeMove, false},
-		{modeStateDisplay, modeLookAround, false},
+		{modeStateDisplay, modeKeyEcho, false},
 		{modeStateDisplay, modeIdle, true},
 		{modeDragging, modeIdle, true},
 	}
@@ -300,33 +327,42 @@ func TestStateTransitionTable(t *testing.T) {
 
 func TestKeyEchoLeavesNoResidualState(t *testing.T) {
 	cfg := quietConfig()
-	cfg.keyEchoPerMinute = 60000 // 每次 roll 必中
-	cfg.keyEchoWindowMinMS = 300
-	cfg.keyEchoWindowMaxMS = 300
-	cfg.keyEchoCooldownMinMS = 0
-	cfg.keyEchoCooldownMaxMS = 0
-	brain, in := newTestBrain(cfg, 100, 100, nil)
-	brain.rng = fixedRNG{0.0}
+	cfg.keyEchoChance = 1.0
+	cfg.keyEchoDisplayMS = 300
+	cfg.keyEchoCooldownMS = 5000
+	brain, in := newTestBrain(cfg, 100, 100, fixedRNG{0.0})
 
+	// 待机时间流逝本身不应自动触发按键展示。
 	in.nowMS = 1000
 	events := brain.Tick(in)
+	if brain.Mode() != modeIdle || countBrainEvents(events, eventKeyEchoStarted) != 0 {
+		t.Fatalf("待机掷拍不应自动进入按键展示，实际 mode=%s", brain.Mode())
+	}
+
+	ev, ok := brain.OnKeyDown(1000, 0x41, 0)
+	if !ok || ev.sequence != 1 || ev.vk != 0x41 {
+		t.Fatalf("待机按键命中后应返回当前按键事件，实际 ev=%+v ok=%v", ev, ok)
+	}
+	if brain.Mode() != modeKeyEcho || brain.ModeUntilMS() != 1300 {
+		t.Fatalf("命中后应进入 300ms 按键展示，实际 mode=%s until=%d", brain.Mode(), brain.ModeUntilMS())
+	}
+	if countBrainEvents(brain.TakeEvents(), eventKeyEchoStarted) != 1 {
+		t.Errorf("应发出一次按键展示开始事件")
+	}
+	if _, ok := brain.OnKeyDown(1050, 0x42, 0); ok {
+		t.Errorf("展示期间不应再接受新按键")
+	}
+
+	in.nowMS = 1299
+	brain.Tick(in)
 	if brain.Mode() != modeKeyEcho {
-		t.Fatalf("固定停留掷点命中后应进入按键展示，实际 %s", brain.Mode())
-	}
-	if countBrainEvents(events, eventKeyEchoStarted) != 1 {
-		t.Fatalf("应发出按键展示开始事件")
-	}
-	if ev, ok := brain.OnKeyDown(1050, 0x41, 0); !ok || ev.sequence != 1 {
-		t.Fatalf("窗口内首次按键应通过且序号为 1")
-	}
-	if _, ok := brain.OnKeyDown(1050+keycapKeyThrottleMS/2, 0x42, 0); ok {
-		t.Errorf("节流窗口内按键应被忽略")
+		t.Fatalf("未到展示截止时间应保持按键展示，实际 %s", brain.Mode())
 	}
 
 	in.nowMS = 1300
 	events = brain.Tick(in)
 	if brain.Mode() != modeIdle {
-		t.Fatalf("窗口结束后应回到 idle，实际 %s", brain.Mode())
+		t.Fatalf("展示结束后应回到 idle，实际 %s", brain.Mode())
 	}
 	if countBrainEvents(events, eventKeyEchoFinished) != 1 {
 		t.Errorf("离开按键展示应发出一次结束事件")
@@ -335,96 +371,104 @@ func TestKeyEchoLeavesNoResidualState(t *testing.T) {
 		t.Errorf("按键展示结束后序号/节流时间应清理，实际 seq=%d last=%d", brain.keycapSequence, brain.lastKeyMS)
 	}
 	if _, ok := brain.OnKeyDown(1400, 0x41, 0); ok {
-		t.Errorf("窗口外按键不应再通过（无残留状态）")
+		t.Errorf("冷却未结束时按键不应通过")
 	}
 }
 
-func TestLookAroundViewAndCleanup(t *testing.T) {
-	cfg := quietConfig()
-	cfg.lookAroundPerMinute = 60000
-	cfg.lookAroundMinMS = 2400
-	cfg.lookAroundMaxMS = 2400
-	cfg.lookAroundStepMS = 1200
-	brain, in := newTestBrain(cfg, 100, 100, nil)
-	brain.rng = fixedRNG{0.0}
-	startView := brain.viewIdx
-
-	in.nowMS = 1000
-	events := brain.Tick(in)
-	if brain.Mode() != modeLookAround {
-		t.Fatalf("应进入环视，实际 %s", brain.Mode())
+func TestCursorFacingQuadrantMapping(t *testing.T) {
+	pet := petRect{x: 100, y: 100, w: 100, h: 100} // 中心 (150, 150)
+	cases := []struct {
+		name   string
+		cursor petPoint
+		want   int
+	}{
+		{"正上方→正面", petPoint{150, 20}, idleViewFront},
+		{"正下方→正面", petPoint{150, 280}, idleViewFront},
+		{"正左方→左前", petPoint{20, 150}, idleViewLeft},
+		{"正右方→右前", petPoint{280, 150}, idleViewRight},
+		{"左上靠近水平→左前", petPoint{20, 130}, idleViewLeft},
+		{"右上靠近水平→右前", petPoint{280, 130}, idleViewRight},
+		{"左上靠近垂直→正面", petPoint{100, 20}, idleViewFront},
+		{"右下靠近垂直→正面", petPoint{200, 280}, idleViewFront},
+		{"恰好对角线平局→正面", petPoint{40, 40}, idleViewFront},
+		{"中心点→正面", petPoint{150, 150}, idleViewFront},
 	}
-	if countBrainEvents(events, eventLookAroundStarted) != 1 || countBrainEvents(events, eventIdleViewChanged) != 1 {
-		t.Fatalf("环视开始应发出开始与朝向变化事件")
-	}
-	if brain.viewIdx == startView {
-		t.Errorf("环视开始时应随机切换到一个不同的朝向")
-	}
-	in.nowMS = 2200
-	if events = brain.Tick(in); countBrainEvents(events, eventIdleViewChanged) != 1 {
-		t.Errorf("环视中应按间隔切换朝向")
-	}
-	in.nowMS = 3400
-	events = brain.Tick(in)
-	if brain.Mode() != modeIdle {
-		t.Fatalf("环视到期应回到 idle，实际 %s", brain.Mode())
-	}
-	if countBrainEvents(events, eventLookAroundFinished) != 1 {
-		t.Errorf("离开环视应发出结束事件")
-	}
-	if brain.lookNextStepMS != 0 {
-		t.Errorf("环视结束后朝向步进计时应清零")
-	}
-}
-
-func TestLookAroundCooldownSuppressesRapidRetrigger(t *testing.T) {
-	cfg := quietConfig()
-	cfg.lookAroundPerMinute = 60000 // 冷却结束后每次掷点必中
-	cfg.lookAroundMinMS = 1000
-	cfg.lookAroundMaxMS = 1000
-	cfg.lookAroundStepMS = 500
-	cfg.lookAroundCooldownMinMS = 15000
-	cfg.lookAroundCooldownMaxMS = 15000
-	brain, in := newTestBrain(cfg, 100, 100, fixedRNG{0.0})
-
-	starts := 0
-	firstEnd := int64(-1)
-	for now := int64(100); now <= 30000; now += 100 {
-		in.nowMS = now
-		for _, ev := range brain.Tick(in) {
-			if ev.Type == eventLookAroundStarted {
-				starts++
-			}
-			if ev.Type == eventLookAroundFinished && firstEnd < 0 {
-				firstEnd = now
-			}
+	for _, c := range cases {
+		if got := cursorFacingView(c.cursor, pet); got != c.want {
+			t.Errorf("%s: cursorFacingView(%+v) = %d，期望 %d", c.name, c.cursor, got, c.want)
 		}
 	}
-	if starts < 2 {
-		t.Fatalf("冷却结束后应能再次环视，实际 %d 次", starts)
+}
+
+func TestCursorFacingIntervalThrottleAndEvents(t *testing.T) {
+	cfg := quietConfig()
+	cfg.cursorFacingIntervalMS = 120
+	brain, in := newTestBrain(cfg, 100, 100, nil)
+	if brain.Mode() != modeIdle {
+		t.Fatalf("初始化后应处于 idle，实际 %s", brain.Mode())
 	}
-	if firstEnd < 0 {
-		t.Fatalf("首次环视应正常结束")
+
+	in.cursorValid = true
+	in.cursor = petPoint{50, 150} // 左侧
+	in.nowMS = 100
+	events := brain.Tick(in)
+	if brain.Mode() != modeIdle {
+		t.Fatalf("朝向更新不应切换顶层状态，实际 %s", brain.Mode())
 	}
-	// 首次环视结束后的冷却期内不得再次开始；冷却后最多约每 2 秒一次（1s 冷却 + 1s 掷点周期）
-	if starts > 10 {
-		t.Errorf("冷却 + 掷点节流下 30 秒内最多约 8 次环视，实际 %d 次", starts)
+	if brain.ViewIdx() != idleViewLeft {
+		t.Fatalf("鼠标在左侧时应朝向左前，实际 %d", brain.ViewIdx())
+	}
+	if countBrainEvents(events, eventIdleViewChanged) != 1 {
+		t.Fatalf("朝向变化应发出一次事件，实际 %d", countBrainEvents(events, eventIdleViewChanged))
+	}
+
+	// 未到采样间隔：鼠标移到右侧也不立即切换。
+	in.cursor = petPoint{260, 150}
+	in.nowMS = 180
+	events = brain.Tick(in)
+	if brain.ViewIdx() != idleViewLeft || countBrainEvents(events, eventIdleViewChanged) != 0 {
+		t.Fatalf("采样间隔内不应切换朝向: view=%d events=%d", brain.ViewIdx(), countBrainEvents(events, eventIdleViewChanged))
+	}
+	// 到达下一次采样时刻：切到右前。
+	in.nowMS = 220
+	events = brain.Tick(in)
+	if brain.ViewIdx() != idleViewRight || countBrainEvents(events, eventIdleViewChanged) != 1 {
+		t.Fatalf("到达采样间隔应切到右前: view=%d events=%d", brain.ViewIdx(), countBrainEvents(events, eventIdleViewChanged))
+	}
+
+	// 光标失效时保持当前朝向。
+	in.cursorValid = false
+	in.cursor = petPoint{50, 150}
+	in.nowMS = 400
+	events = brain.Tick(in)
+	if brain.ViewIdx() != idleViewRight || countBrainEvents(events, eventIdleViewChanged) != 0 {
+		t.Fatalf("光标失效时不应改变朝向: view=%d events=%d", brain.ViewIdx(), countBrainEvents(events, eventIdleViewChanged))
+	}
+
+	// 光标恢复后，上/下区都映射为正面；相同朝向不重复发事件。
+	in.cursorValid = true
+	in.cursor = petPoint{150, 20}
+	in.nowMS = 600
+	events = brain.Tick(in)
+	if brain.ViewIdx() != idleViewFront || countBrainEvents(events, eventIdleViewChanged) != 1 {
+		t.Fatalf("鼠标在正上方应切到正面: view=%d events=%d", brain.ViewIdx(), countBrainEvents(events, eventIdleViewChanged))
+	}
+	in.cursor = petPoint{150, 280}
+	in.nowMS = 800
+	events = brain.Tick(in)
+	if brain.ViewIdx() != idleViewFront || countBrainEvents(events, eventIdleViewChanged) != 0 {
+		t.Fatalf("正下方仍为正面且不应重复发事件: view=%d events=%d", brain.ViewIdx(), countBrainEvents(events, eventIdleViewChanged))
 	}
 }
 
 func TestDefaultRhythmIsCalm(t *testing.T) {
 	cfg := defaultPetConfig()
-	if cfg.lookAroundPerMinute > 1.0 {
-		t.Errorf("默认环视基础频率过高：%.2f 次/分钟", cfg.lookAroundPerMinute)
+	if cfg.cursorFacingIntervalMS < 60 || cfg.cursorFacingIntervalMS > 250 {
+		t.Errorf("待机朝向采样间隔应短而平稳：%d ms", cfg.cursorFacingIntervalMS)
 	}
-	if cfg.lookAroundCooldownMinMS < 10000 || cfg.lookAroundCooldownMaxMS <= cfg.lookAroundCooldownMinMS {
-		t.Errorf("环视应配置足够冷却防止连续触发：%d-%d ms", cfg.lookAroundCooldownMinMS, cfg.lookAroundCooldownMaxMS)
-	}
-	if cfg.lookAroundMaxMS > 4000 {
-		t.Errorf("单次环视不宜过长：%d ms", cfg.lookAroundMaxMS)
-	}
-	if cfg.keyEchoCooldownMinMS < 180000 || cfg.keyEchoWindowMaxMS > 12000 {
-		t.Errorf("按键展示应保持低打扰：cooldown=%d window=%d", cfg.keyEchoCooldownMinMS, cfg.keyEchoWindowMaxMS)
+	if math.Abs(cfg.keyEchoChance-0.15) > 1e-9 || cfg.keyEchoDisplayMS != 2000 || cfg.keyEchoCooldownMS != 2000 {
+		t.Errorf("按键展示默认应为 15%% / 展示 2s / 每 2s 最多一次，实际 chance=%.3f display=%d cooldown=%d",
+			cfg.keyEchoChance, cfg.keyEchoDisplayMS, cfg.keyEchoCooldownMS)
 	}
 	if cfg.idleActivityDurationMinMS >= cfg.idleActivityIntervalMinMS {
 		t.Errorf("待机小动作展示时长应远短于掷点间隔：duration=%d interval=%d",
@@ -435,149 +479,106 @@ func TestDefaultRhythmIsCalm(t *testing.T) {
 	}
 }
 
-// ==== 固定停留：两个独立概率 ====
+// ==== 待机按键展示：概率、时长与冷却 ====
 
-func TestFixedPositionIndependentTriggerProbabilities(t *testing.T) {
-	// 只看环视：环视必中、按键为 0 → 进入环视
-	cfgLook := quietConfig()
-	cfgLook.lookAroundPerMinute = 60000
-	brain, in := newTestBrain(cfgLook, 100, 100, fixedRNG{0.0})
+func TestKeyEchoChanceOnlyInIdle(t *testing.T) {
+	base := quietConfig()
+	base.keyEchoChance = 0.15
+	base.keyEchoDisplayMS = 2000
+	base.keyEchoCooldownMS = 2000
+
+	// 低于 15% 命中：进入按键展示并返回本次按键。
+	hitBrain, in := newTestBrain(base, 100, 100, fixedRNG{0.1499})
 	in.nowMS = 1000
-	brain.Tick(in)
-	if brain.Mode() != modeLookAround {
-		t.Fatalf("look 概率必中、key 为 0 时应进入环视，实际 %s", brain.Mode())
+	ev, ok := hitBrain.OnKeyDown(1000, 0x43, 1)
+	if !ok || hitBrain.Mode() != modeKeyEcho || ev.vk != 0x43 || ev.modifiers != 1 {
+		t.Fatalf("15%% 命中边界内应进入按键展示，实际 ok=%v mode=%s ev=%+v", ok, hitBrain.Mode(), ev)
+	}
+	if hitBrain.ModeUntilMS() != 3000 {
+		t.Fatalf("默认应展示 2 秒，实际 until=%d", hitBrain.ModeUntilMS())
+	}
+	if _, ok := hitBrain.OnKeyDown(1500, 0x44, 0); ok {
+		t.Errorf("非待机（按键展示中）不应再次触发")
 	}
 
-	// 只看按键：按键必中、环视为 0 → 进入按键展示
-	cfgKey := quietConfig()
-	cfgKey.keyEchoPerMinute = 60000
-	cfgKey.keyEchoWindowMinMS = 300
-	cfgKey.keyEchoWindowMaxMS = 300
-	brain, in = newTestBrain(cfgKey, 100, 100, fixedRNG{0.0})
-	in.nowMS = 1000
-	brain.Tick(in)
-	if brain.Mode() != modeKeyEcho {
-		t.Fatalf("key 概率必中、look 为 0 时应进入按键展示，实际 %s", brain.Mode())
+	// 恰好 15% 不命中：保持待机。
+	missBrain, _ := newTestBrain(base, 100, 100, fixedRNG{0.15})
+	if _, ok := missBrain.OnKeyDown(1000, 0x41, 0); ok || missBrain.Mode() != modeIdle {
+		t.Fatalf("边界 0.15 不应命中，实际 mode=%s", missBrain.Mode())
 	}
 
-	// 两者均为 0 → 始终固定停留
-	cfgQuiet := quietConfig()
-	brain, in = newTestBrain(cfgQuiet, 100, 100, fixedRNG{0.0})
-	for now := int64(1000); now <= 5000; now += 1000 {
-		in.nowMS = now
-		brain.Tick(in)
-	}
-	if brain.Mode() != modeIdle {
-		t.Fatalf("两个概率均为 0 时应一直保持固定停留，实际 %s", brain.Mode())
+	// 概率为 0：关闭功能，任何按键都不触发。
+	offCfg := quietConfig()
+	offBrain, _ := newTestBrain(offCfg, 100, 100, fixedRNG{0.0})
+	if _, ok := offBrain.OnKeyDown(1000, 0x41, 0); ok || offBrain.Mode() != modeIdle {
+		t.Fatalf("概率为 0 时应保持待机，实际 mode=%s", offBrain.Mode())
 	}
 
-	// 统计校验：两个行为各自独立掷点，命中率分别贴近各自设定概率
-	cfgStat := quietConfig()
-	cfgStat.lookAroundPerMinute = 6 // 每次 roll 0.1
-	cfgStat.keyEchoPerMinute = 3    // 每次 roll 0.05
-	statBrain := newPetBrain(cfgStat, newPetRNG(20261219))
-	const rolls = 20000
-	lookHits, keyHits, bothHits := 0, 0, 0
-	for i := 0; i < rolls; i++ {
-		look := statBrain.rollHits(cfgStat.lookAroundPerMinute)
-		key := statBrain.rollHits(cfgStat.keyEchoPerMinute)
-		if look {
-			lookHits++
-		}
-		if key {
-			keyHits++
-		}
-		if look && key {
-			bothHits++
-		}
+	// 非待机状态（拖拽中）不触发。
+	trailCfg := base
+	trailBrain, trailIn := newTestBrain(trailCfg, 100, 100, fixedRNG{0.0})
+	trailIn.nowMS = 500
+	trailIn.dragging = true
+	trailBrain.Tick(trailIn)
+	if trailBrain.Mode() != modeDragging {
+		t.Fatalf("应处于拖拽状态，实际 %s", trailBrain.Mode())
 	}
-	lookRate := float64(lookHits) / rolls
-	keyRate := float64(keyHits) / rolls
-	if math.Abs(lookRate-0.1) > 0.012 {
-		t.Errorf("环视命中率 %.4f 偏离设定 0.1", lookRate)
-	}
-	if math.Abs(keyRate-0.05) > 0.01 {
-		t.Errorf("按键命中率 %.4f 偏离设定 0.05", keyRate)
-	}
-	expectedBoth := rolls * 0.1 * 0.05
-	if math.Abs(float64(bothHits)-expectedBoth) > 25 {
-		t.Errorf("双命中次数 %d 偏离独立乘积期望 %.1f", bothHits, expectedBoth)
+	if _, ok := trailBrain.OnKeyDown(600, 0x41, 0); ok {
+		t.Errorf("拖拽中不应触发待机按键展示")
 	}
 }
 
-func TestSameTickDoubleHitPrefersKeyAndDefersLook(t *testing.T) {
+func TestKeyEchoCooldownAtMostOncePerTwoSeconds(t *testing.T) {
 	cfg := quietConfig()
-	cfg.lookAroundPerMinute = 60000
-	cfg.keyEchoPerMinute = 60000
-	cfg.keyEchoWindowMinMS = 300
-	cfg.keyEchoWindowMaxMS = 300
-	cfg.keyEchoCooldownMinMS = 0
-	cfg.keyEchoCooldownMaxMS = 0
-	cfg.lookAroundMinMS = 1200
-	cfg.lookAroundMaxMS = 1200
+	cfg.keyEchoChance = 1.0
+	cfg.keyEchoDisplayMS = 300
+	cfg.keyEchoCooldownMS = 2000
 	brain, in := newTestBrain(cfg, 100, 100, fixedRNG{0.0})
 
-	in.nowMS = 1000
-	brain.Tick(in)
-	if brain.Mode() != modeKeyEcho {
-		t.Fatalf("同拍双命中应优先按键展示，实际 %s", brain.Mode())
+	if _, ok := brain.OnKeyDown(1000, 0x41, 0); !ok {
+		t.Fatalf("首次按键应命中")
 	}
+	if brain.Mode() != modeKeyEcho || brain.ModeUntilMS() != 1300 {
+		t.Fatalf("首次命中应展示 300ms，实际 mode=%s until=%d", brain.Mode(), brain.ModeUntilMS())
+	}
+	// 展示结束回到待机，但 2 秒冷却尚未结束。
 	in.nowMS = 1300
-	brain.Tick(in)
-	if brain.Mode() != modeIdle {
-		t.Fatalf("按键展示到期应回到 idle，实际 %s", brain.Mode())
+	events := brain.Tick(in)
+	if brain.Mode() != modeIdle || countBrainEvents(events, eventKeyEchoFinished) != 1 {
+		t.Fatalf("展示结束后应回待机并发出结束事件，实际 mode=%s", brain.Mode())
 	}
-	in.nowMS = 1330
-	brain.Tick(in)
-	if brain.Mode() != modeLookAround {
-		t.Fatalf("被顺延的环视应在按键展示结束后的下一拍触发，实际 %s", brain.Mode())
+	if _, ok := brain.OnKeyDown(2000, 0x42, 0); ok {
+		t.Errorf("距上次触发不足 2 秒不应再次触发")
 	}
-}
+	// 到达 2 秒间隔后可再次触发。
+	if _, ok := brain.OnKeyDown(3000, 0x42, 0); !ok {
+		t.Fatalf("满 2 秒后应允许再次触发")
+	}
+	if brain.Mode() != modeKeyEcho || brain.ModeUntilMS() != 3300 {
+		t.Fatalf("第二次命中应重新展示 300ms，实际 mode=%s until=%d", brain.Mode(), brain.ModeUntilMS())
+	}
 
-func TestKeyEchoCooldownDailyCapAndDayReset(t *testing.T) {
-	cfg := quietConfig()
-	cfg.keyEchoPerMinute = 60000
-	cfg.keyEchoWindowMinMS = 300
-	cfg.keyEchoWindowMaxMS = 300
-	cfg.keyEchoCooldownMinMS = 2000
-	cfg.keyEchoCooldownMaxMS = 2000
-	cfg.keyEchoDailyCap = 2
-	brain, in := newTestBrain(cfg, 100, 100, nil)
-	brain.rng = fixedRNG{0.0}
-
-	started := 0
-	firstEnd := int64(-1)
-	for now := int64(100); now <= 25000; now += 100 {
-		in.nowMS = now
-		for _, ev := range brain.Tick(in) {
-			if ev.Type == eventKeyEchoStarted {
-				started++
-			}
-			if ev.Type == eventKeyEchoFinished && firstEnd < 0 {
-				firstEnd = now
-			}
-		}
+	// 默认展示时长 2 秒时，在 2 秒边界回到待机并立即可再次触发（满足每 2 秒最多一次）。
+	defCfg := quietConfig()
+	defCfg.keyEchoChance = 1.0
+	defCfg.keyEchoDisplayMS = 2000
+	defCfg.keyEchoCooldownMS = 2000
+	defBrain, defIn := newTestBrain(defCfg, 100, 100, fixedRNG{0.0})
+	if _, ok := defBrain.OnKeyDown(1000, 0x41, 0); !ok {
+		t.Fatalf("默认配置首次按键应命中")
 	}
-	if started != 2 {
-		t.Errorf("每日上限 2 次，实际打开 %d 次", started)
+	defIn.nowMS = 2999
+	defBrain.Tick(defIn)
+	if defBrain.Mode() != modeKeyEcho {
+		t.Fatalf("未满 2 秒不应恢复待机，实际 %s", defBrain.Mode())
 	}
-	if firstEnd < 0 {
-		t.Fatalf("按键展示应正常结束")
+	defIn.nowMS = 3000
+	defBrain.Tick(defIn)
+	if defBrain.Mode() != modeIdle {
+		t.Fatalf("满 2 秒应恢复待机，实际 %s", defBrain.Mode())
 	}
-	// 同一天内冷却与上限均被遵守（第二次也不早于首次结束+冷却）
-	// 跨天后重置每日计数
-	in.dayIndex = 2
-	in.nowMS = 25100
-	for now := int64(25100); now <= 30000; now += 100 {
-		in.nowMS = now
-		for _, ev := range brain.Tick(in) {
-			if ev.Type == eventKeyEchoStarted {
-				started++
-			}
-		}
-	}
-	if started <= 2 {
-		t.Errorf("跨天后每日上限应重置，实际累计 %d 次", started)
+	if _, ok := defBrain.OnKeyDown(3000, 0x42, 0); !ok {
+		t.Fatalf("每 2 秒一次边界应允许再次触发")
 	}
 }
 
@@ -738,6 +739,43 @@ func TestClickAlwaysPassesThroughWithRuntimePrompt(t *testing.T) {
 		if strings.TrimSpace(action.label) == "" || strings.TrimSpace(action.single) == "" || strings.TrimSpace(action.multi) == "" {
 			t.Errorf("互动动作缺少标签或文案: %+v", action)
 		}
+		if action.moodGain < 1 || action.moodGain > 5 {
+			t.Errorf("互动动作 %q 的心情增量应在 1-5 区间，实际 %d", action.label, action.moodGain)
+		}
+	}
+	if outcome.MoodGain != outcome.Action.moodGain || outcome.MoodGain < 1 || outcome.MoodGain > 5 {
+		t.Errorf("点击结果应携带 1-5 的动作心情增量，实际 %d", outcome.MoodGain)
+	}
+	// 随机抽样应覆盖不同亲近动作与 1-5 区间的全部额度。
+	seenGain := map[int]bool{}
+	seenLabel := map[string]bool{}
+	sampleCfg := defaultPetConfig()
+	sampleCfg.seed = 20270101
+	sampleTracker := newClickTracker(sampleCfg, nil)
+	for i := 0; i < 240; i++ {
+		sample := sampleTracker.OnClick(int64(1000 + i*5000))
+		if sample.MoodGain < 1 || sample.MoodGain > 5 {
+			t.Fatalf("随机点击心情增量越界: %d", sample.MoodGain)
+		}
+		seenGain[sample.MoodGain] = true
+		seenLabel[sample.displayLabel()] = true
+	}
+	for gain := 1; gain <= 5; gain++ {
+		if !seenGain[gain] {
+			t.Errorf("随机抽样未覆盖心情增量 +%d", gain)
+		}
+	}
+	if len(seenLabel) < 4 {
+		t.Errorf("随机抽样应覆盖多种触摸事件类型，实际只有 %d 种", len(seenLabel))
+	}
+	if got := touchFeedbackLabel("摸摸头", 3); got != "摸摸头 · 心情+3" {
+		t.Errorf("触摸数值反馈文案错误: %q", got)
+	}
+	if got := touchFeedbackLabel("抱一下", 0); got != "抱一下 · 心情已满" {
+		t.Errorf("心情已满反馈文案错误: %q", got)
+	}
+	if got := touchFeedbackLabel("", 2); got != "拍拍 · 心情+2" {
+		t.Errorf("空动作名反馈文案错误: %q", got)
 	}
 
 	// 连续点击同样 100% 透传，仅动作措辞改为连续版本
@@ -759,203 +797,6 @@ func TestClickAlwaysPassesThroughWithRuntimePrompt(t *testing.T) {
 	fourth := tracker.OnClick(1200 + cfg.clickStreakWindowMS + 1)
 	if strings.TrimSpace(fourth.Content) == "" || fourth.Streak != 1 {
 		t.Fatalf("超窗后应重新计数并照常透传: %+v", fourth)
-	}
-}
-
-// ==== 物品生成、投喂与自动追踪 ====
-
-func TestIdleActivitiesExcludeEatingAndDrinking(t *testing.T) {
-	if len(idleActivities) == 0 {
-		t.Fatalf("待机小动作池不应为空")
-	}
-	for _, frame := range idleActivities {
-		if isRemovedEatingActivity(frame) {
-			t.Errorf("随机动作池仍包含吃喝动作: %s", frame)
-		}
-	}
-	for _, removed := range []string{
-		"idle_event/cake.webp", "idle_event/burger.webp", "idle_event/drink.webp",
-		"idle_event/watermelon.webp", "idle_event/fruit_tea.webp", "idle_event/noodles.webp",
-	} {
-		if !isRemovedEatingActivity(removed) {
-			t.Errorf("%s 应被标记为已移除的吃喝动作", removed)
-		}
-		for _, frame := range idleActivities {
-			if frame == removed {
-				t.Errorf("吃喝动作 %s 不应出现在随机动作池", frame)
-			}
-		}
-	}
-}
-
-func TestItemSpawnAtRandomReasonablePositionWhenMoving(t *testing.T) {
-	cfg := quietConfig()
-	cfg.itemSpawnChance = 1
-	cfg.moveIntervalMinMS = 200
-	cfg.moveIntervalMaxMS = 200
-	cfg.randomPointChance = 1
-	brain, in := newTestBrain(cfg, 500, 500, nil)
-	in.nowMS = 300
-	events := brain.Tick(in)
-	if brain.Mode() != modeFreeMove {
-		t.Fatalf("应进入自由移动，实际 %s", brain.Mode())
-	}
-	if countBrainEvents(events, eventItemSpawned) != 1 {
-		t.Fatalf("itemSpawnChance=1 时移动应生成一件物品")
-	}
-	item, ok := brain.GroundItem()
-	if !ok {
-		t.Fatalf("生成后应存在地面物品")
-	}
-	// 随机合理位置：物品完整留在工作区内，且与桌宠移动前位置保持距离，不是原地留下
-	if item.X < cfg.petMarginPX+4+20 || item.X > 2400-cfg.petMarginPX-4-20 ||
-		item.Y < cfg.petMarginPX+4+20 || item.Y > 1400-cfg.petMarginPX-4-20 {
-		t.Errorf("物品应生成在屏幕可视工作区内的合理位置，实际 (%.1f,%.1f)", item.X, item.Y)
-	}
-	// 桌宠移动前中心点 (550,550)
-	if dist := math.Hypot(item.X-550, item.Y-550); dist < cfg.itemSpawnMinDistanceFactor*100 {
-		t.Errorf("物品应远离桌宠当前位置（至少 %.0fpx），实际距离 %.1fpx，位置 (%.1f,%.1f)",
-			cfg.itemSpawnMinDistanceFactor*100, dist, item.X, item.Y)
-	}
-	spec, found := itemSpecFor(item.Kind)
-	if !found {
-		t.Fatalf("生成的物品种类 %s 不在物品目录中", item.Kind)
-	}
-	if item.Frame != spec.Frame || item.Label != spec.Label || item.Image != spec.Image {
-		t.Errorf("物品字段应与目录一致: %+v", item)
-	}
-	if item.Image == "" || !strings.HasPrefix(item.Image, itemAssetDir+"/") || item.Image == item.Frame {
-		t.Errorf("留在原地的应是独立食物贴图而非人物帧，实际 image=%q frame=%q", item.Image, item.Frame)
-	}
-	for _, spec := range itemCatalog {
-		data, err := fs.ReadFile(assets_embed.DesktoppetFS(), spec.Image)
-		if err != nil {
-			t.Errorf("物品 %s 的贴图 %s 不可读取: %v", spec.Kind, spec.Image, err)
-			continue
-		}
-		if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
-			t.Errorf("物品 %s 的贴图 %s 不是合法 PNG: %v", spec.Kind, spec.Image, err)
-		}
-	}
-	ev, _ := findBrainEvent(events, eventItemSpawned)
-	if ev.Item.ID != item.ID {
-		t.Errorf("物品生成事件应携带同一物品")
-	}
-}
-
-func TestItemAutoSeekEatsWithoutMoodAndUserDeliveryAddsMood(t *testing.T) {
-	// --- 自动追踪：不吃到心情事件，只展示状态图 ---
-	cfg := quietConfig()
-	cfg.itemSpawnChance = 1
-	cfg.moveIntervalMinMS = 200
-	cfg.moveIntervalMaxMS = 200
-	cfg.randomPointChance = 1
-	cfg.walkSpeedPx = 2000
-	brain, in := newTestBrain(cfg, 500, 500, nil)
-	in.nowMS = 300
-	events := brain.Tick(in)
-	if brain.Mode() != modeFreeMove || countBrainEvents(events, eventItemSpawned) != 1 {
-		t.Fatalf("首次移动应生成物品并开始自由移动")
-	}
-	item, _ := brain.GroundItem()
-	// 等待自由移动结束
-	for now := int64(300); now < 60000 && brain.Mode() != modeIdle; now += 20 {
-		in.nowMS = now
-		brain.Tick(in)
-	}
-	if brain.Mode() != modeIdle {
-		t.Fatalf("首次移动应已结束，实际 %s", brain.Mode())
-	}
-	// 下一次移动触发：存在未投喂物品 → 直接进入物品追踪
-	in.nowMS = brain.nextMoveAtMS
-	events = brain.Tick(in)
-	if brain.Mode() != modeItemSeek {
-		t.Fatalf("存在未投喂物品时下一次移动应进入物品追踪，实际 %s", brain.Mode())
-	}
-	if countBrainEvents(events, eventMoveStarted) != 1 || countBrainEvents(events, eventItemSpawned) != 0 {
-		t.Errorf("物品追踪不应再次生成新物品")
-	}
-	// 追踪到物品位置
-	var eatEvents []petBrainEvent
-	for now := in.nowMS; now < in.nowMS+60000; now += 20 {
-		in.nowMS = now
-		eatEvents = append(eatEvents, brain.Tick(in)...)
-		if brain.Mode() == modeStateDisplay {
-			break
-		}
-	}
-	if brain.Mode() != modeStateDisplay {
-		t.Fatalf("到达物品位置后应进入状态展示，实际 %s", brain.Mode())
-	}
-	if countBrainEvents(eatEvents, eventItemEaten) != 1 {
-		t.Errorf("应发出一次自动吃掉事件")
-	}
-	if countBrainEvents(eatEvents, eventItemDelivered) != 0 {
-		t.Errorf("自动追踪吃掉不应产生用户投喂事件（不增加心情值）")
-	}
-	feedback, ok := findBrainEvent(eatEvents, eventDisplayFeedback)
-	if !ok || feedback.Frame != item.Frame || !strings.Contains(feedback.Label, "吃掉") {
-		t.Errorf("应展示与物品匹配的状态图与文案，实际 %+v", feedback)
-	}
-	if _, exists := brain.GroundItem(); exists {
-		t.Errorf("吃掉后地面物品应消失")
-	}
-	centerX := brain.Position().x + 50
-	centerY := brain.Position().y + 50
-	if math.Abs(centerX-item.X) > 0.5 || math.Abs(centerY-item.Y) > 0.5 {
-		t.Errorf("应到达物品位置，实际中心 (%.1f,%.1f) 物品 (%.1f,%.1f)", centerX, centerY, item.X, item.Y)
-	}
-	// 展示到期回到 idle
-	in.nowMS += cfg.itemEatDisplayMS + 1
-	brain.Tick(in)
-	if brain.Mode() != modeIdle {
-		t.Errorf("展示到期后应回到 idle，实际 %s", brain.Mode())
-	}
-
-	// --- 用户拖拽投喂：立即展示匹配状态图并产生投喂事件（窗口层据此增加心情值） ---
-	cfg2 := quietConfig()
-	cfg2.itemSpawnChance = 1
-	cfg2.moveIntervalMinMS = 200
-	cfg2.moveIntervalMaxMS = 200
-	cfg2.randomPointChance = 1
-	brain2, in2 := newTestBrain(cfg2, 400, 400, nil)
-	in2.nowMS = 300
-	events = brain2.Tick(in2)
-	item2, ok := brain2.GroundItem()
-	if !ok {
-		t.Fatalf("应已生成物品")
-	}
-	// 用户拖动物品到新位置
-	brain2.MoveGroundItem(820, 640)
-	if moved, _ := brain2.GroundItem(); moved.X != 820 || moved.Y != 640 {
-		t.Errorf("拖拽物品应更新物品位置，实际 (%.1f,%.1f)", moved.X, moved.Y)
-	}
-	delivered, ok := brain2.DeliverGroundItemByUser(1500)
-	if !ok || delivered.ID != item2.ID {
-		t.Fatalf("用户投喂应成功返回对应物品")
-	}
-	events = append(events, brain2.TakeEvents()...)
-	if countBrainEvents(events, eventItemDelivered) != 1 {
-		t.Errorf("用户投喂应发出一次投喂事件")
-	}
-	feedback, ok = findBrainEvent(events, eventDisplayFeedback)
-	if !ok || feedback.Frame != item2.Frame || !strings.Contains(feedback.Label, "吃到") {
-		t.Errorf("用户投喂应展示匹配状态图并标注「吃到」，实际 %+v", feedback)
-	}
-	if brain2.Mode() != modeStateDisplay {
-		t.Errorf("用户投喂后应立即进入状态展示，实际 %s", brain2.Mode())
-	}
-	if _, exists := brain2.GroundItem(); exists {
-		t.Errorf("投喂后地面物品应被移除")
-	}
-	if _, ok := brain2.DeliverGroundItemByUser(1600); ok {
-		t.Errorf("没有地面物品时投喂不应继续成功")
-	}
-	// 心情值只在投喂时增加
-	mood := newMoodState(60)
-	mood.Add(cfg2.moodGainPerFood)
-	if mood.Value() != 60+cfg2.moodGainPerFood {
-		t.Errorf("投喂后心情值应增加 %d，实际 %d", cfg2.moodGainPerFood, mood.Value())
 	}
 }
 
@@ -1084,97 +925,30 @@ func TestReminderSchedulerRules(t *testing.T) {
 	}
 }
 
-// ==== 全链路模拟 ====
-
-func TestFullChainSimulationWithoutResidualState(t *testing.T) {
-	cfg := quietConfig()
-	cfg.itemSpawnChance = 1
-	cfg.moveIntervalMinMS = 200
-	cfg.moveIntervalMaxMS = 200
-	cfg.randomPointChance = 1
-	cfg.walkSpeedPx = 2000
-	cfg.itemEatDisplayMS = 3600
-	brain, in := newTestBrain(cfg, 300, 400, nil)
-
-	// 1) 固定停留 → 移动触发（二选一：随机点）→ 屏幕随机合理位置生成物品
-	in.nowMS = 300
-	events := brain.Tick(in)
-	if brain.Mode() != modeFreeMove || countBrainEvents(events, eventItemSpawned) != 1 {
-		t.Fatalf("阶段1：应进入自由移动并生成物品")
+func TestClipFrameIndex(t *testing.T) {
+	clip := atlasClip{File: "a.webp", FrameMs: 100, Loop: true}
+	cases := []struct {
+		ms   int64
+		want int
+	}{
+		{-5, 0}, {0, 0}, {99, 0}, {100, 1}, {250, 2}, {299, 2}, {300, 0}, {399, 0},
 	}
-	for now := int64(300); now < 30000 && brain.Mode() == modeFreeMove; now += 20 {
-		in.nowMS = now
-		brain.Tick(in)
-	}
-	if brain.Mode() != modeIdle {
-		t.Fatalf("阶段1：移动应回到 idle，实际 %s", brain.Mode())
-	}
-
-	// 2) 下一次移动 → 自动追踪未投喂物品 → 到达后展示状态图（无投喂事件）
-	in.nowMS = brain.nextMoveAtMS
-	events = brain.Tick(in)
-	if brain.Mode() != modeItemSeek {
-		t.Fatalf("阶段2：应追踪未投喂物品，实际 %s", brain.Mode())
-	}
-	var eatEvents []petBrainEvent
-	for now := in.nowMS; now < in.nowMS+30000; now += 20 {
-		in.nowMS = now
-		eatEvents = append(eatEvents, brain.Tick(in)...)
-		if brain.Mode() == modeStateDisplay {
-			break
+	for _, c := range cases {
+		if got := clipFrameIndex(clip, 3, c.ms); got != c.want {
+			t.Fatalf("clipFrameIndex(%d) = %d, want %d", c.ms, got, c.want)
 		}
 	}
-	if brain.Mode() != modeStateDisplay || countBrainEvents(eatEvents, eventItemEaten) != 1 {
-		t.Fatalf("阶段2：应到达物品并进入展示，实际 %s", brain.Mode())
+	once := atlasClip{File: "a.webp", FrameMs: 100, Loop: false}
+	if got := clipFrameIndex(once, 2, 9999); got != 1 {
+		t.Fatalf("non-loop should hold last frame, got %d", got)
 	}
-	if countBrainEvents(eatEvents, eventItemDelivered) != 0 {
-		t.Errorf("阶段2：自动吃掉不应产生投喂事件")
+	if got := clipFrameIndex(atlasClip{File: "z.webp"}, 1, 0); got != 0 {
+		t.Fatalf("default frameMs failed, got %d", got)
 	}
-	// 3) 展示到期自动回 idle
-	in.nowMS += cfg.itemEatDisplayMS + 20
-	events = brain.Tick(in)
-	if brain.Mode() != modeIdle || countBrainEvents(events, eventStateDisplayFinished) != 1 {
-		t.Fatalf("阶段3：展示到期应回 idle 并发出结束事件，实际 %s", brain.Mode())
+	if got := clipFrameIndex(atlasClip{}, 0, 0); got != -1 {
+		t.Fatalf("empty clip should return -1, got %d", got)
 	}
-
-	// 4) 拖拽最高优先级：任何状态都可被拖拽打断，松手回到 idle 且无残留
-	in.nowMS += 100
-	in.dragging = true
-	events = brain.Tick(in)
-	if brain.Mode() != modeDragging || countBrainEvents(events, eventDragStarted) != 1 {
-		t.Fatalf("阶段4：应进入拖拽，实际 %s", brain.Mode())
-	}
-	in.nowMS += 100
-	in.dragging = false
-	events = brain.Tick(in)
-	if brain.Mode() != modeIdle || countBrainEvents(events, eventDragEnded) != 1 {
-		t.Fatalf("阶段4：松手应回 idle 并发出拖拽结束事件，实际 %s", brain.Mode())
-	}
-
-	// 5) 拖拽期间即使展示出现也让位；展示期间拖拽可以打断展示
-	in.nowMS += 100
-	in.externalDisplayActive = true
-	in.dragging = true
-	brain.Tick(in)
-	if brain.Mode() != modeDragging {
-		t.Fatalf("阶段5：拖拽应优先于展示，实际 %s", brain.Mode())
-	}
-	in.dragging = false
-	in.nowMS += 100
-	brain.Tick(in)
-	if brain.Mode() != modeStateDisplay {
-		t.Fatalf("阶段5：松手后仍有展示层应进入展示，实际 %s", brain.Mode())
-	}
-	in.nowMS += 100
-	in.externalDisplayActive = false
-	events = brain.Tick(in)
-	if brain.Mode() != modeIdle || countBrainEvents(events, eventStateDisplayFinished) != 1 {
-		t.Fatalf("阶段5：展示结束应回 idle 并清理展示状态，实际 %s", brain.Mode())
-	}
-	if brain.groundItem != nil {
-		t.Errorf("全流程结束后不应残留地面物品")
-	}
-	if brain.keycapSequence != 0 || brain.moveDurationMS != 0 {
-		t.Errorf("全流程结束后不应残留键帽序号或移动计时")
+	if got := walkFrameIndex(0, 42, 42, 34); got != 1 {
+		t.Fatalf("walkFrameIndex dir override = %d, want 1", got)
 	}
 }

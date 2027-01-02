@@ -2,10 +2,11 @@
 
 package desktoppet
 
-// keyboard_hook_windows.go 按键回显的底层键盘钩子（WH_KEYBOARD_LL）。
+// keyboard_hook_windows.go 待机按键展示的底层键盘钩子（WH_KEYBOARD_LL）。
 //
-// 仅在按键回显随机窗口内安装，窗口结束或打断立即卸载；钩子只投递虚拟键码与
-// 修饰键位（1=Ctrl、2=Alt、4=Shift、8=Win），不缓存文本、不记录序列、不拦截输入。
+// 仅在桌宠处于待机朝向状态时安装，离开待机或销毁立即卸载；钩子只投递首次按下的
+// 虚拟键码与修饰键位（1=Ctrl、2=Alt、4=Shift、8=Win），自动过滤长按重复，不缓存
+// 文本、不记录序列、不拦截输入。
 
 import (
 	"fmt"
@@ -21,11 +22,15 @@ var (
 	keyboardHookCallback uintptr
 	keyboardHookHandle   uintptr
 	keyboardHookTarget   uintptr
+	// keyboardDownKeys 记录当前已按下的键，用于过滤长按自动重复的 keydown。
+	keyboardDownKeys [256]bool
 )
 
 const (
 	whKeyboardLL = 13
+	wmKeyUp      = 0x0101
 	wmSysKeyDown = 0x0104
+	wmSysKeyUp   = 0x0105
 	vkShiftKey   = 0x10
 	vkControlKey = 0x11
 	vkMenuKey    = 0x12
@@ -84,6 +89,7 @@ func installKeyboardHook(targetHwnd uintptr, message uint32) error {
 	}
 	keyboardHookHandle = handle
 	keyboardHookTarget = targetHwnd
+	keyboardDownKeys = [256]bool{}
 	// 消息号通过包级变量由窗口过程读取。
 	keyboardHookMessage = uintptr(message)
 	return nil
@@ -97,23 +103,34 @@ func uninstallKeyboardHook() {
 	}
 	keyboardHookTarget = 0
 	keyboardHookMessage = 0
+	keyboardDownKeys = [256]bool{}
 }
 
 // keyboardHookMessage 钩子事件投递的消息号。
 var keyboardHookMessage uintptr
 
-// keyboardHookProc 底层键盘钩子回调：只对 WM_KEYDOWN / WM_SYSKEYDOWN 投递键码。
+// keyboardHookProc 底层键盘钩子回调：仅首次按下投递 WM_KEYDOWN / WM_SYSKEYDOWN。
 func keyboardHookProc(nCode int32, wParam, lParam uintptr) uintptr {
-	if nCode >= 0 && lParam != 0 && keyboardHookTarget != 0 && keyboardHookMessage != 0 {
+	if nCode >= 0 && lParam != 0 {
 		kb := (*kbdLLHookStruct)(ptrFromUintptr(lParam))
-		if (wParam == wmKeyDown || wParam == wmSysKeyDown) && kb.vkCode != 0 && kb.vkCode <= 0xFF {
-			modifiers := keyModifierMask(
-				keyDownPressed(vkControlKey),
-				keyDownPressed(vkMenuKey),
-				keyDownPressed(vkShiftKey),
-				keyDownPressed(vkLWinKey) || keyDownPressed(vkRWinKey),
-			)
-			procPostMessageW.Call(keyboardHookTarget, keyboardHookMessage, uintptr(kb.vkCode), uintptr(modifiers))
+		if kb.vkCode <= 0xFF {
+			switch wParam {
+			case wmKeyUp, wmSysKeyUp:
+				keyboardDownKeys[kb.vkCode] = false
+			case wmKeyDown, wmSysKeyDown:
+				if kb.vkCode != 0 && !keyboardDownKeys[kb.vkCode] {
+					keyboardDownKeys[kb.vkCode] = true
+					if keyboardHookTarget != 0 && keyboardHookMessage != 0 {
+						modifiers := keyModifierMask(
+							keyDownPressed(vkControlKey),
+							keyDownPressed(vkMenuKey),
+							keyDownPressed(vkShiftKey),
+							keyDownPressed(vkLWinKey) || keyDownPressed(vkRWinKey),
+						)
+						procPostMessageW.Call(keyboardHookTarget, keyboardHookMessage, uintptr(kb.vkCode), uintptr(modifiers))
+					}
+				}
+			}
 		}
 	}
 	ret, _, _ := procCallNextHookEx.Call(0, uintptr(nCode), wParam, lParam)

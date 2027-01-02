@@ -16,6 +16,8 @@ const (
 	petEffectSpeak
 	petEffectDrop
 	petEffectReply
+	// petEffectMood 用户触摸桌宠后的小额心情提升反馈：粉色爱心与暖色星屑。
+	petEffectMood
 )
 
 type effectParticle struct {
@@ -131,17 +133,20 @@ func (e *petEffectSystem) trigger(kind petEffectKind, nowMS int64, petPx int) {
 				118, uint8(176+(i%2)*36), 235, shape)
 		}
 	case petEffectDrop:
-		const count = 5
+		const count = 7
+		// 人物内容底边贴在画布底部（尺寸补偿后脚在 y≈petPx），尘雾从脚边升起而不是从身体中部冒出。
+		footY := float64(petPx) - 4*unit
 		for i := 0; i < count; i++ {
 			side := 1.0
 			if i%2 == 0 {
 				side = -1.0
 			}
-			speed := (32 + rand01()*38) * unit
-			e.spawn(cx+(rand01()-0.5)*30*unit, float64(petPx)*0.8,
-				side*speed, -(8+rand01()*22)*unit, 30*unit,
-				nowMS, 300+int(rand01()*180), (4.0+rand01()*3.0)*unit, 0.55,
-				210, 218, 230, 0)
+			offset := (10 + rand01()*26) * unit
+			speed := (38 + rand01()*48) * unit
+			e.spawn(cx+side*offset, footY-rand01()*2*unit,
+				side*speed, -(10+rand01()*24)*unit, 36*unit,
+				nowMS, 320+int(rand01()*200), (3.4+rand01()*2.6)*unit, 0.52,
+				212, 220, 232, 0)
 		}
 	case petEffectReply:
 		const count = 5
@@ -155,6 +160,27 @@ func (e *petEffectSystem) trigger(kind petEffectKind, nowMS int64, petPx int) {
 			e.spawn(cx, cy-8*unit, math.Cos(angle)*speed, math.Sin(angle)*speed, 35*unit,
 				nowMS, 420+int(rand01()*220), (2.4+rand01()*2.0)*unit, 0.9,
 				255, 208, 122, shape)
+		}
+	case petEffectMood:
+		const count = 9
+		for i := 0; i < count; i++ {
+			angle := -pi*0.9 + (float64(i)/(count-1))*pi*1.8
+			speed := (44 + rand01()*58) * unit
+			shape := 2 // 心形
+			switch i % 3 {
+			case 1:
+				shape = 1 // 星屑
+			case 2:
+				shape = 0 // 柔光圆点
+			}
+			r, g, b := uint8(255), uint8(128+(i%2)*44), uint8(176+(i%2)*26)
+			if shape == 1 {
+				r, g, b = 255, 214, 132
+			}
+			e.spawn(cx+math.Cos(angle)*10*unit, cy-4*unit+math.Sin(angle)*8*unit,
+				math.Cos(angle)*speed*0.72, math.Sin(angle)*speed-28*unit, 34*unit,
+				nowMS, 520+int(rand01()*360), (2.8+rand01()*2.4)*unit, 1.0,
+				r, g, b, shape)
 		}
 	}
 }
@@ -213,6 +239,9 @@ func (e *petEffectSystem) renderPremul(pixels []byte, size int, nowMS int64) {
 			partSize = 0.5
 		}
 		r := int(math.Ceil(partSize))
+		if p.shape == 2 {
+			r = int(math.Ceil(partSize*1.2)) + 1
+		}
 		fx := int(math.Floor(x))
 		fy := int(math.Floor(y))
 		for yy := fy - r; yy <= fy+r; yy++ {
@@ -231,16 +260,7 @@ func (e *petEffectSystem) renderPremul(pixels []byte, size int, nowMS int64) {
 					diamond := (math.Abs(dx) + math.Abs(dy)) / partSize
 					cover = 1 - diamond
 				case 2:
-					scale := partSize * 1.9
-					if scale < 0.5 {
-						scale = 0.5
-					}
-					hx := dx / scale
-					hy := -dy/scale + 0.15
-					h := hx*hx + hy*hy - 1
-					if h*h*h-hx*hx*hy*hy*hy <= 0 {
-						cover = 1
-					}
+					cover = heartCoverage(dx, dy, partSize)
 				default:
 					dist := math.Sqrt(dx*dx+dy*dy) / partSize
 					cover = 1 - dist
@@ -274,6 +294,31 @@ func (e *petEffectSystem) renderPremul(pixels []byte, size int, nowMS int64) {
 	}
 }
 
+// heartCoverage 计算像素内的心形覆盖率（4×4 超采样抗锯齿）。
+// 心形隐式曲线 (x²+y²-1)³ - x²y³ = 0 的经典包围盒约为 |x|≤1.15、-1≤y≤1.25；
+// 用 scale 将其缩到粒子尺寸内，避免旧实现把整个方形包围盒判成实心。
+func heartCoverage(dx, dy, partSize float64) float64 {
+	const samples = 4
+	scale := partSize * 0.78
+	if scale < 0.5 {
+		scale = 0.5
+	}
+	inside := 0
+	for sy := 0; sy < samples; sy++ {
+		for sx := 0; sx < samples; sx++ {
+			px := dx - 0.5 + (float64(sx)+0.5)/samples
+			py := dy - 0.5 + (float64(sy)+0.5)/samples
+			hx := px / scale
+			hy := -py/scale + 0.12
+			h := hx*hx + hy*hy - 1
+			if h*h*h-hx*hx*hy*hy*hy <= 0 {
+				inside++
+			}
+		}
+	}
+	return float64(inside) / float64(samples*samples)
+}
+
 func clampByte(v float64) uint8 {
 	if v < 0 {
 		return 0
@@ -287,10 +332,4 @@ func clampByte(v float64) uint8 {
 // nowMillis 当前毫秒时间戳（与行为状态机、粒子动效共用）。
 func nowMillis() int64 {
 	return time.Now().UnixMilli()
-}
-
-// currentDayIndex 本地日期序号（用于按键回显每日上限重置）。
-func currentDayIndex() int32 {
-	y, m, d := time.Now().Date()
-	return int32(y*10000 + int(m)*100 + d)
 }

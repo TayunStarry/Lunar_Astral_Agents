@@ -13,7 +13,6 @@ var (
 	user32   = syscall.NewLazyDLL("user32.dll")
 	gdi32    = syscall.NewLazyDLL("gdi32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
-	comctl32 = syscall.NewLazyDLL("comctl32.dll")
 
 	procRegisterClassExW      = user32.NewProc("RegisterClassExW")
 	procCreateWindowExW       = user32.NewProc("CreateWindowExW")
@@ -36,10 +35,6 @@ var (
 	procGetDC                 = user32.NewProc("GetDC")
 	procReleaseDC             = user32.NewProc("ReleaseDC")
 	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
-	procCreatePopupMenu       = user32.NewProc("CreatePopupMenu")
-	procAppendMenuW           = user32.NewProc("AppendMenuW")
-	procDestroyMenu           = user32.NewProc("DestroyMenu")
-	procTrackPopupMenu        = user32.NewProc("TrackPopupMenu")
 	procSetForegroundWindow   = user32.NewProc("SetForegroundWindow")
 	procSetFocus              = user32.NewProc("SetFocus")
 	procIsWindowVisible       = user32.NewProc("IsWindowVisible")
@@ -55,6 +50,7 @@ var (
 	procSetLayeredWinAttrs    = user32.NewProc("SetLayeredWindowAttributes")
 	procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
 	procGetLastInputInfo      = user32.NewProc("GetLastInputInfo")
+	procLoadCursorW           = user32.NewProc("LoadCursorW")
 	procGetTickCount64        = kernel32.NewProc("GetTickCount64")
 
 	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
@@ -69,8 +65,6 @@ var (
 	procTextExtentPoint32W = gdi32.NewProc("GetTextExtentPoint32W")
 
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
-	// 尺寸滑块使用 IE 公共控件里的 trackbar
-	procInitCommonControlsEx = comctl32.NewProc("InitCommonControlsEx")
 )
 
 // ==== Win32 常量 ====
@@ -78,6 +72,7 @@ const (
 	wmDestroy        = 0x0002
 	wmClose          = 0x0010
 	wmEraseBkgnd     = 0x0014
+	wmSetCursor      = 0x0020
 	wmSetFont        = 0x0030
 	wmKeyDown        = 0x0100
 	wmCommand        = 0x0111
@@ -106,14 +101,6 @@ const (
 	ssCenterImage = 0x00000200
 
 	bnClicked = 0
-
-	// trackbar 消息与样式
-	tbmGetPos     = 0x0400
-	tbmSetPos     = 0x0405
-	tbmSetRange   = 0x0406
-	tbsHorz       = 0x0000
-	tbsNoTicks    = 0x0010
-	iccBarClasses = 0x0004
 
 	// 发送按钮配色（与前端强调色一致）
 	sendRed        = 0
@@ -164,21 +151,6 @@ const (
 
 	// 标准箭头光标（IDC_ARROW），确保鼠标移到桌宠上时不会沿用系统等待/转圈光标。
 	idcArrow = 32512
-)
-
-const (
-	mfString    = 0x00000000
-	mfSeparator = 0x00000800
-
-	tpmRightButton = 0x0002
-	tpmReturnCmd   = 0x0100
-
-	menuResize  = 1
-	menuChat    = 4
-	menuClose   = 5
-	menuText    = 6
-	menuVoice   = 7
-	menuCapture = 8
 )
 
 // ==== Win32 结构 ====

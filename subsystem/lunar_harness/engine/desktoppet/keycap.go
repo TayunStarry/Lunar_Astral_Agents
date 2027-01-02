@@ -4,10 +4,14 @@ package desktoppet
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 )
+
+// keycapKeymapFile 键帽映射文件名（位于桌宠资源域根目录，与 manifest.json 同级）。
+const keycapKeymapFile = "keymap.json"
 
 // keycapPlate 牌面几何（来自 keymap.json）。
 type keycapPlate struct {
@@ -42,6 +46,7 @@ type keycapKeymapJSON struct {
 	TextColor string                     `json:"text_color"`
 	Plates    map[string]keycapPlateJSON `json:"plates"`
 	TextInset map[string][]float64       `json:"text_inset"`
+	Bases     map[string]string          `json:"bases"`
 	ByVK      map[string]string          `json:"by_vk"`
 }
 
@@ -53,6 +58,7 @@ type keycapKeymap struct {
 	textG     uint8
 	textB     uint8
 	plates    map[string]keycapPlate
+	bases     map[string]string
 	byVK      map[uint32]string
 }
 
@@ -69,6 +75,7 @@ func parseKeycapKeymap(data []byte) (*keycapKeymap, error) {
 		textG:     30,
 		textB:     38,
 		plates:    map[string]keycapPlate{},
+		bases:     map[string]string{},
 		byVK:      map[uint32]string{},
 	}
 	if km.canvas <= 0 {
@@ -101,6 +108,14 @@ func parseKeycapKeymap(data []byte) (*keycapKeymap, error) {
 			plate.inset = inset[0]
 		}
 		km.plates[name] = plate
+	}
+	for name, path := range raw.Bases {
+		if strings.TrimSpace(path) != "" {
+			km.bases[name] = path
+		}
+	}
+	if km.bases["wide"] == "" || km.bases["narrow"] == "" {
+		return nil, fmt.Errorf("keycap keymap 缺少 wide/narrow 底图配置")
 	}
 	for key, asset := range raw.ByVK {
 		vk, err := strconv.ParseUint(key, 10, 32)
@@ -187,6 +202,7 @@ func stripKeycapAssetName(asset string) string {
 	}
 	name = strings.TrimPrefix(name, "key_")
 	name = strings.TrimSuffix(name, ".png")
+	name = strings.TrimSuffix(name, ".webp")
 	return name
 }
 

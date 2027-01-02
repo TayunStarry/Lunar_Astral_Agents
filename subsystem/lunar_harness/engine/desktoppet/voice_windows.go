@@ -66,7 +66,7 @@ type waveHdr struct {
 
 // ==== 会话开关 ====
 
-// toggleVoice 右键菜单「语音通话」：开启 / 结束连续语音对话。
+// toggleVoice 设置面板「语音通话」：开启 / 结束连续语音对话。
 func toggleVoice(p *petWindow) {
 	voiceMu.Lock()
 	current := activeVoice
@@ -83,7 +83,7 @@ func toggleVoice(p *petWindow) {
 	session.start()
 }
 
-// voiceRunning 语音会话是否开启（菜单文案用）。
+// voiceRunning 语音会话是否开启（设置面板状态展示用）。
 func voiceRunning() bool {
 	voiceMu.Lock()
 	defer voiceMu.Unlock()

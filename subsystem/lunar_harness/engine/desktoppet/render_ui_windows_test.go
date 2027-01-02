@@ -2,7 +2,10 @@
 
 package desktoppet
 
-import "testing"
+import (
+	"bytes"
+	"testing"
+)
 
 func countNonZeroAlpha(pixels []byte) int {
 	count := 0
@@ -62,21 +65,38 @@ func TestStatusTextMeasurementBeforeCanvas(t *testing.T) {
 	gdiFontMu.Unlock()
 }
 
-func TestSizePanelAndStatusChipRenderSmoke(t *testing.T) {
-	panel := renderSizePanelPixels(&petWindow{size: 168})
-	if len(panel) != sizePanelWidth*sizePanelHeight*4 {
-		t.Fatalf("尺寸面板像素长度异常: %d", len(panel))
+func TestSettingsPanelAndStatusChipRenderSmoke(t *testing.T) {
+	panel := renderSettingsPanelPixels(&petWindow{size: 168})
+	if len(panel) != settingsPanelWidth*settingsPanelHeight*4 {
+		t.Fatalf("设置面板像素长度异常: %d", len(panel))
 	}
-	if countNonZeroAlpha(panel) < sizePanelWidth*sizePanelHeight/2 {
-		t.Errorf("尺寸面板疑似空白")
+	if countNonZeroAlpha(panel) < settingsPanelWidth*settingsPanelHeight/2 {
+		t.Errorf("设置面板疑似空白")
 	}
-	// 拖动 / 悬停状态也应正常绘制
-	activePanel := &petWindow{size: 400}
-	activePanel.sizeTracking = true
-	activePanel.sizeDoneHover = true
-	panelActive := renderSizePanelPixels(activePanel)
-	if len(panelActive) != len(panel) || countNonZeroAlpha(panelActive) < sizePanelWidth*sizePanelHeight/2 {
-		t.Errorf("激活态尺寸面板绘制异常")
+	// 拖动滑块 / 悬停快捷功能 / 打开 toast 时也应正常绘制且与默认态不同。
+	activePanel := &petWindow{size: 288}
+	activePanel.settingsSliderTracking = true
+	activePanel.settingsHoverAction = settingsActionText
+	activePanel.settingsPressed = true
+	activePanel.settingsPressedAction = settingsActionPreset
+	activePanel.settingsPressedValue = 288
+	activePanel.settingsToast = "已展开文本对话输入框"
+	activePanel.settingsToastUntilMS = nowMillis() + settingsToastMS
+	panelActive := renderSettingsPanelPixels(activePanel)
+	if len(panelActive) != len(panel) || countNonZeroAlpha(panelActive) < settingsPanelWidth*settingsPanelHeight/2 {
+		t.Errorf("激活态设置面板绘制异常")
+	}
+	if bytes.Equal(panel, panelActive) {
+		t.Errorf("激活态设置面板应与默认态不同")
+	}
+	// 快捷功能卡片和预设按钮区域应绘制出丰富的浅色层次，而不是单一纯色块。
+	textTile := settingsFuncRect(0)
+	if colors := countDistinctBGRA(panel, settingsPanelWidth, shopRect(textTile)); colors < 16 {
+		t.Errorf("快捷功能卡片区域颜色层次过少: %d", colors)
+	}
+	presetRect := settingsPresetRect(1)
+	if colors := countDistinctBGRA(panel, settingsPanelWidth, shopRect(presetRect)); colors < 8 {
+		t.Errorf("预设尺寸按钮区域颜色层次过少: %d", colors)
 	}
 	chip := renderStatusChipPixels("思考中", 100, statusChipHeight)
 	if len(chip) != 100*statusChipHeight*4 {

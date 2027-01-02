@@ -96,7 +96,7 @@ func postInternalPrompt(source, content string) error {
 	}})
 }
 
-// sendReminderMessage 发送桌面时间提醒的运行时消息（月华直接提醒用户）。
+// sendReminderMessage 发送桌面运行时提醒消息（时间提醒 / 饥饿没钱提醒），由月华直接对用户开口。
 func sendReminderMessage(prompt string) error {
 	return postInternalPrompt(petReminderSource, prompt)
 }
@@ -104,6 +104,11 @@ func sendReminderMessage(prompt string) error {
 // sendInteractionMessage 发送「摸摸头」等亲近互动的运行时消息（月华直接回应用户的桌宠动作）。
 func sendInteractionMessage(prompt string) error {
 	return postInternalPrompt(petInteractionSource, prompt)
+}
+
+// sendFeedingMessage 发送用户投喂月华的运行时消息（月华知道具体吃了什么并回应用户）。
+func sendFeedingMessage(prompt string) error {
+	return postInternalPrompt(petFeedingSource, prompt)
 }
 
 // postMessages 写入消息队列。

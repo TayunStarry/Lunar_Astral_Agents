@@ -3,14 +3,19 @@ package com.lunarharness.mobile;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.AnimatedImageDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -64,70 +69,65 @@ final class FloatingVoiceWindow {
     private static final long AGENT_STATE_TIMEOUT_MS = 20000;
     /** 本地截屏请求的兜底时长（授权 / 取帧期间）。 */
     private static final long SCREENSHOT_STATE_TIMEOUT_MS = 8000;
-    /** 待机小动作（吃蛋糕 / 喝可乐等）的显示时长：比普通待机朝向更久。 */
-    private static final long IDLE_ACTIVITY_MIN_MS = 12000;
-    private static final long IDLE_ACTIVITY_MAX_MS = 20000;
+    /** 单次动作播放完整一轮的时长：内嵌动画 WebP 124 帧 × 42ms，播完即结束该状态。 */
+    private static final long ONE_SHOT_ACTION_MS = 5208;
+    private static final long KEYCAP_SHOW_MS = 1000;
     private static final String BASE = "web/assets/desktoppet/atlas/";
     private static final String LIFTED = "lifted.webp";
-    /** 与 manifest.json 的 idle.views 一致（正/左前/右前/左/右）。 */
+    /** 8 方向行走动画与方向向量（屏幕坐标：y 向下）。 */
+    private static final String[] WALK_FILES = {
+            "move-s.webp", "move-sw.webp", "move-w.webp", "move-nw.webp",
+            "move-n.webp", "move-ne.webp", "move-e.webp", "move-se.webp",
+    };
+    private static final float[][] WALK_DIRS = {
+            {0f, 1f}, {-0.7071f, 0.7071f}, {-1f, 0f}, {-0.7071f, -0.7071f},
+            {0f, -1f}, {0.7071f, -0.7071f}, {1f, 0f}, {0.7071f, 0.7071f},
+    };
+    /** 行走方向对应的待机朝向（仅保留 3 种：idle_S / SW / SE）。 */
+    private static final int[] WALK_IDLE_VIEWS = {0, 1, 1, 0, 0, 2, 2, 2};
+    /** 与 manifest.json 的 idle.views 一致（正/左前/右前）。 */
     private static final String[][] IDLE_VIEWS = {
-            {"idle_S/default.webp", "idle_S/blink.webp"},
-            {"idle_SW/default.webp", "idle_SW/blink.webp"},
-            {"idle_SE/default.webp", "idle_SE/blink.webp"},
-            {"idle_W/default.webp", "idle_W/blink.webp"},
-            {"idle_E/default.webp", "idle_E/blink.webp"},
+            {"idle_S.webp", "idle_S_blink.webp"},
+            {"idle_SW.webp", "idle_SW_blink.webp"},
+            {"idle_SE.webp", "idle_SE_blink.webp"},
     };
-    private static final double[] VIEW_WEIGHTS = {0.30, 0.18, 0.18, 0.13, 0.13};
-    /** manifest.json 的 idle 随机待机动作。 */
+    private static final double[] VIEW_WEIGHTS = {0.40, 0.30, 0.30};
+    /** 待机吃东西动作：六种食物动画，每次只播放一轮（播完即回到普通待机）。 */
     private static final String[] IDLE_ACTIVITIES = {
-            "idle_event/music.webp", "idle_event/cake.webp", "idle_event/burger.webp",
-            "idle_event/drink.webp", "idle_event/sing.webp", "idle_event/watermelon.webp",
-            "idle_event/chess.webp", "idle_event/fruit_tea.webp", "idle_event/hopscotch.webp",
-            "idle_event/mahjong.webp", "idle_event/noodles.webp", "idle_event/playing_cards.webp",
-            "idle_event/string_figure.webp", "idle_event/swing.webp",
+            "cake.webp", "burger.webp", "drink.webp",
+            "watermelon.webp", "fruit_tea.webp", "noodles.webp",
     };
-    /** 安卓悬浮窗待机小动作触发概率（比网页端略高，让这些情节图更常出现）。 */
-    private static final double IDLE_ACTIVITY_CHANCE = 0.35;
+    /** 待机行为概率：自由行走 / 吃东西 / 眨眼切换朝向。 */
+    private static final double WALK_CHANCE = 0.25;
+    private static final double IDLE_ACTIVITY_CHANCE = 0.30;
     /** manifest.json 的 screenshot 动作贴图（截屏时展示）。 */
     private static final String[] SCREENSHOT_EVENT = {
-            "screenshot_event/camera.webp", "screenshot_event/framing.webp",
+            "camera.webp",
     };
-    /** 智能体状态 → manifest.json 分组贴图（与网页人物引擎同一套场景）。 */
+    /** 智能体状态 → manifest.json 单一动作贴图（与网页人物引擎同一套场景）。 */
     private static final Map<String, String[]> AGENT_GROUPS = new HashMap<>();
     /** 智能体状态 → 悬浮窗文字标签。 */
     private static final Map<String, String> AGENT_LABELS = new HashMap<>();
 
     static {
-        AGENT_GROUPS.put("thinking", new String[]{
-                "think_event/pondering.webp", "think_event/daydream.webp", "think_event/inspiration.webp"});
-        AGENT_GROUPS.put("dazing", new String[]{
-                "think_event/daydream.webp", "think_event/pondering.webp"});
-        AGENT_GROUPS.put("message", new String[]{
-                "reply_event/phone.webp", "reply_event/sitting.webp", "reply_event/tablet.webp"});
-        AGENT_GROUPS.put("drawing", new String[]{
-                "draw_event/drawing.webp", "draw_event/comic.webp"});
-        AGENT_GROUPS.put("searching", new String[]{
-                "network_event/browsing.webp", "network_event/laptop.webp",
-                "network_event/tablet.webp", "network_event/hologram.webp"});
-        AGENT_GROUPS.put("sysop", new String[]{
-                "network_event/laptop.webp", "network_event/hologram.webp"});
-        AGENT_GROUPS.put("coding", new String[]{
-                "write_event/writing.webp", "write_event/notebook.webp", "write_event/diary.webp"});
-        AGENT_GROUPS.put("diary", new String[]{
-                "write_event/diary.webp", "write_event/notebook.webp", "write_event/writing.webp"});
-        AGENT_GROUPS.put("watching", new String[]{
-                "watch_event/movie.webp", "watch_event/photo.webp", "watch_event/video.webp"});
-        AGENT_GROUPS.put("napping", new String[]{
-                "nap_event/dozing.webp", "nap_event/sleeping.webp", "nap_event/yawn.webp"});
+        AGENT_GROUPS.put("thinking", new String[]{"pondering.webp"});
+        AGENT_GROUPS.put("dazing", new String[]{"pondering.webp"});
+        AGENT_GROUPS.put("napping", new String[]{"dozing.webp"});
+        AGENT_GROUPS.put("message", new String[]{"message.webp"});
+        AGENT_GROUPS.put("drawing", new String[]{"drawing.webp"});
+        AGENT_GROUPS.put("searching", new String[]{"browsing.webp"});
+        AGENT_GROUPS.put("sysop", new String[]{"browsing.webp"});
+        AGENT_GROUPS.put("coding", new String[]{"notebook.webp"});
+        AGENT_GROUPS.put("diary", new String[]{"notebook.webp"});
+        AGENT_GROUPS.put("watching", new String[]{"video.webp"});
         AGENT_GROUPS.put("reading", new String[]{"read.webp"});
         AGENT_GROUPS.put("music", new String[]{"music.webp"});
-        AGENT_GROUPS.put("eating", new String[]{
-                "idle_event/cake.webp", "idle_event/burger.webp",
-                "idle_event/drink.webp", "idle_event/watermelon.webp"});
+        AGENT_GROUPS.put("eating", new String[]{"cake.webp"});
         AGENT_GROUPS.put("screenshot", SCREENSHOT_EVENT);
 
         AGENT_LABELS.put("thinking", "思考中");
         AGENT_LABELS.put("dazing", "发呆");
+        AGENT_LABELS.put("napping", "小憩");
         AGENT_LABELS.put("message", "发消息");
         AGENT_LABELS.put("drawing", "绘画中");
         AGENT_LABELS.put("searching", "搜索中");
@@ -135,7 +135,6 @@ final class FloatingVoiceWindow {
         AGENT_LABELS.put("coding", "写代码");
         AGENT_LABELS.put("diary", "写日记");
         AGENT_LABELS.put("watching", "看视频");
-        AGENT_LABELS.put("napping", "小憩");
         AGENT_LABELS.put("reading", "阅读中");
         AGENT_LABELS.put("music", "演奏中");
         AGENT_LABELS.put("eating", "吃东西");
@@ -157,6 +156,8 @@ final class FloatingVoiceWindow {
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Map<String, Bitmap> cache = new HashMap<>();
+    private final Map<String, AnimatedImageDrawable> animCache = new HashMap<>();
+    private AnimatedImageDrawable currentAnim;
     private final android.content.SharedPreferences prefs;
 
     private WindowManager windowManager;
@@ -180,6 +181,20 @@ final class FloatingVoiceWindow {
     private String dragIdleActivity;
     private boolean activityShowing;
     private boolean dragging;
+    private boolean walking;
+    private Runnable walkTick;
+    private long walkStartMS;
+    private long walkDurationMS;
+    private float walkStartX;
+    private float walkStartY;
+    private float walkEndX;
+    private float walkEndY;
+    private int walkDirIndex;
+    private KeycapRenderer keycapRenderer;
+    private boolean keycapShowing;
+    private Runnable keycapTask;
+    private String lastInputText = "";
+    private boolean suppressKeyEcho;
     private int viewIndex;
     private int sizeDp;
     private String stableState = "idle";
@@ -227,7 +242,7 @@ final class FloatingVoiceWindow {
         image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         Bitmap first = loadSprite(IDLE_VIEWS[viewIndex][0]);
-        if (first == null) first = loadSprite("idle_S/default.webp");
+        if (first == null) first = loadSprite("idle_S.webp");
         if (first != null) image.setImageBitmap(first);
 
         art = new FrameLayout(context);
@@ -288,11 +303,19 @@ final class FloatingVoiceWindow {
             main.removeCallbacks(idleActivityTask);
             idleActivityTask = null;
         }
+        if (keycapTask != null) {
+            main.removeCallbacks(keycapTask);
+            keycapTask = null;
+        }
+        cancelWalk();
         agentState = null;
         idleActivity = null;
         dragIdleActivity = null;
         activityShowing = false;
+        keycapShowing = false;
         dragging = false;
+        walking = false;
+        lastInputText = "";
         hideKeyboard();
         if (container == null) return;
         if (windowManager != null) {
@@ -309,13 +332,17 @@ final class FloatingVoiceWindow {
         textBar = null;
         input = null;
         sendButton = null;
+        stopCurrentAnimation();
+        if (keycapRenderer != null) keycapRenderer.clear();
         cache.clear();
+        animCache.clear();
     }
 
     /** 截图时临时隐藏，避免把悬浮窗本身截进去。 */
     void setVisible(boolean visible) {
         if (container != null) container.setVisibility(visible ? View.VISIBLE : View.GONE);
         if (!visible) {
+            cancelWalk();
             hidePanel();
             hideKeyboard();
         }
@@ -344,14 +371,41 @@ final class FloatingVoiceWindow {
         input.setPadding(dp(4), dp(4), dp(4), dp(4));
         input.setOnEditorActionListener((view, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
+                showKeycap("Enter", "wide");
                 sendTypedText();
                 return true;
             }
             return false;
         });
-        // 输入时把人物抬到屏幕中段，避免被输入法挡住
+        // 输入时把人物抬到屏幕中段，避免被输入法挡住；同时停止行走并把软键盘输入回显为键帽
         input.setOnFocusChangeListener((view, hasFocus) -> {
-            if (hasFocus) liftAboveKeyboard();
+            if (hasFocus) {
+                boolean wasWalking = walking;
+                cancelWalk();
+                if (wasWalking) showCurrentView();
+                liftAboveKeyboard();
+            }
+        });
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                String now = s.toString();
+                if (suppressKeyEcho) {
+                    lastInputText = now;
+                    return;
+                }
+                String old = lastInputText;
+                lastInputText = now;
+                handleKeyEcho(old, now);
+            }
         });
         LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -378,7 +432,10 @@ final class FloatingVoiceWindow {
         String text = input.getText().toString().trim();
         if (text.isEmpty()) return;
         if (listener.onSendText(text)) {
+            suppressKeyEcho = true;
             input.setText("");
+            suppressKeyEcho = false;
+            lastInputText = "";
             hideKeyboard();
         } else {
             apply(COLOR_FAILED, "未连接");
@@ -532,9 +589,13 @@ final class FloatingVoiceWindow {
                 agentExpireTask = null;
                 clearAgentState();
             };
-            main.postDelayed(agentExpireTask, timeoutMs);
+            long effectiveTimeout = "eating".equals(value) ? ONE_SHOT_ACTION_MS : timeoutMs;
+            main.postDelayed(agentExpireTask, effectiveTimeout);
             // 心跳重播同一状态只续期，不换图，避免每 5 秒跳一次贴图
-            if (changed) renderAgentSprite();
+            if (changed) {
+                cancelWalk();
+                renderAgentSprite();
+            }
             if (!isVoiceActiveState()) {
                 String text = AGENT_LABELS.get(value);
                 if (text != null) apply(COLOR_MODEL, text);
@@ -555,15 +616,14 @@ final class FloatingVoiceWindow {
         if (!isVoiceActiveState()) applyForState(stableState);
     }
 
-    /** 按当前情景状态随机取一张分组贴图。 */
+    /** 按当前情景状态随机取一个分组动作，播放动画 WebP。 */
     private void renderAgentSprite() {
         if (image == null || agentState == null) return;
         String[] group = AGENT_GROUPS.get(agentState);
         if (group == null || group.length == 0) return;
-        Bitmap sprite = loadSprite(group[(int) (Math.random() * group.length)]);
-        if (sprite == null) return;
+        String path = group[(int) (Math.random() * group.length)];
+        if (!showAnimatedSprite(path, !isOneShotAnimation(path))) return;
         activityShowing = true;
-        image.setImageBitmap(sprite);
     }
 
     /** 语音状态是否占用文字标签：监听 / 录音 / 等待回应 */
@@ -819,6 +879,7 @@ final class FloatingVoiceWindow {
         InputMethodManager manager =
                 (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
         if (manager != null) manager.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        input.clearFocus();
     }
 
     // ==== 待机动画 ====
@@ -829,13 +890,17 @@ final class FloatingVoiceWindow {
             @Override
             public void run() {
                 if (image == null) return;
-                if (!activityShowing && !dragging && agentState == null) {
-                    if (Math.random() < IDLE_ACTIVITY_CHANCE) {
+                if (!activityShowing && !dragging && agentState == null
+                        && !walking && !keycapShowing && !isTextInputFocused()) {
+                    double roll = Math.random();
+                    if (roll < WALK_CHANCE) {
+                        startWalk();
+                    } else if (roll < WALK_CHANCE + IDLE_ACTIVITY_CHANCE) {
                         playActivity();
                     } else {
                         playBlink();
                     }
-                    if (Math.random() < 0.15) {
+                    if (!activityShowing && !walking && !keycapShowing && Math.random() < 0.15) {
                         viewIndex = randomViewIndex();
                         showCurrentView();
                     }
@@ -848,31 +913,26 @@ final class FloatingVoiceWindow {
 
     /** 恢复画面：智能体情景 > 待机小动作 > 当前待机朝向。 */
     private void showCurrentView() {
-        if (dragging) return;
+        if (dragging || walking || keycapShowing) return;
         if (agentState != null) {
             activityShowing = true;
             renderAgentSprite();
             return;
         }
-        if (idleActivity != null) {
-            Bitmap activity = loadSprite(idleActivity);
-            if (activity != null && image != null) {
-                activityShowing = true;
-                image.setImageBitmap(activity);
-                return;
-            }
+        if (idleActivity != null && showAnimatedSprite(idleActivity, false)) {
+            activityShowing = true;
+            return;
         }
         activityShowing = false;
-        Bitmap frame = loadSprite(IDLE_VIEWS[viewIndex][0]);
-        if (frame != null && image != null) image.setImageBitmap(frame);
+        showStaticSprite(loadSprite(IDLE_VIEWS[viewIndex][0]));
     }
 
     private void playBlink() {
         Bitmap blink = loadSprite(IDLE_VIEWS[viewIndex][1]);
         if (blink == null || image == null) return;
-        image.setImageBitmap(blink);
+        showStaticSprite(blink);
         main.postDelayed(() -> {
-            if (image != null && !activityShowing && !dragging) showCurrentView();
+            if (image != null && !activityShowing && !dragging && !walking && !keycapShowing) showCurrentView();
         }, 160);
     }
 
@@ -881,13 +941,13 @@ final class FloatingVoiceWindow {
         playActivityPath(path);
     }
 
-    /** 播放指定待机小动作；同一张图在拖拽松手后会原样恢复并重新计时。 */
+    /** 播放一次吃东西动作（仅一轮）；播完即结束该状态并回到普通待机。 */
     private void playActivityPath(String path) {
-        Bitmap activity = loadSprite(path);
-        if (activity == null || image == null) return;
+        if (image == null) return;
+        cancelWalk();
+        if (!showAnimatedSprite(path, false)) return;
         idleActivity = path;
         activityShowing = true;
-        image.setImageBitmap(activity);
         if (idleActivityTask != null) main.removeCallbacks(idleActivityTask);
         idleActivityTask = () -> {
             idleActivityTask = null;
@@ -895,16 +955,13 @@ final class FloatingVoiceWindow {
             activityShowing = false;
             showCurrentView();
         };
-        long duration = IDLE_ACTIVITY_MIN_MS
-                + (long) (Math.random() * (IDLE_ACTIVITY_MAX_MS - IDLE_ACTIVITY_MIN_MS));
-        main.postDelayed(idleActivityTask, duration);
+        main.postDelayed(idleActivityTask, ONE_SHOT_ACTION_MS);
     }
 
     private void playDragging() {
         // 记住拖拽前正在播放的待机小动作，松手后继续，而不是退回普通朝向
         dragIdleActivity = idleActivity;
-        Bitmap lifted = loadSprite(LIFTED);
-        if (lifted != null && image != null) image.setImageBitmap(lifted);
+        showAnimatedSprite(LIFTED, true);
     }
 
     /** 松手恢复：智能体情景优先，其次恢复拖拽前的待机小动作，最后回普通朝向。 */
@@ -922,6 +979,190 @@ final class FloatingVoiceWindow {
         showCurrentView();
     }
 
+    // ==== 自由行走 ====
+
+    private boolean isTextInputFocused() {
+        if (input == null || !input.hasFocus()) return false;
+        InputMethodManager manager =
+                (InputMethodManager) context.getSystemService(Context.INPUT_METHOD_SERVICE);
+        return manager != null && manager.isAcceptingText();
+    }
+
+    /** 待机时随机走向屏幕内一个目标位置，使用 8 方向行走动画并实时更新悬浮窗坐标。 */
+    private void startWalk() {
+        if (walking || dragging || keycapShowing || activityShowing || agentState != null
+                || container == null || params == null || windowManager == null
+                || isTextInputFocused()) {
+            return;
+        }
+        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        int viewW = container.getWidth() > 0 ? container.getWidth() : dp(sizeDp);
+        int viewH = container.getHeight() > 0 ? container.getHeight() : dp(sizeDp);
+        int maxX = Math.max(0, metrics.widthPixels - viewW);
+        int maxY = Math.max(0, metrics.heightPixels - viewH);
+        float sx = params.x;
+        float sy = params.y;
+        float ex = sx;
+        float ey = sy;
+        double best = -1;
+        for (int i = 0; i < 12; i++) {
+            float tx = (float) (Math.random() * maxX);
+            float ty = (float) (Math.random() * maxY);
+            double dist = Math.hypot(tx - sx, ty - sy);
+            if (dist > dp(90)) {
+                ex = tx;
+                ey = ty;
+                best = dist;
+                break;
+            }
+            if (dist > best) {
+                best = dist;
+                ex = tx;
+                ey = ty;
+            }
+        }
+        if (best < dp(50)) return;
+        float dx = ex - sx;
+        float dy = ey - sy;
+        double len = Math.max(1e-3, Math.hypot(dx, dy));
+        double nx = dx / len;
+        double ny = dy / len;
+        int dir = 0;
+        double bestDot = -2;
+        for (int i = 0; i < WALK_DIRS.length; i++) {
+            double dot = nx * WALK_DIRS[i][0] + ny * WALK_DIRS[i][1];
+            if (dot > bestDot) {
+                bestDot = dot;
+                dir = i;
+            }
+        }
+        walkDirIndex = dir;
+        if (!showAnimatedSprite(WALK_FILES[dir], true)) return;
+        walking = true;
+        walkStartMS = SystemClock.uptimeMillis();
+        walkStartX = sx;
+        walkStartY = sy;
+        walkEndX = ex;
+        walkEndY = ey;
+        float speed = Math.max(1f, dp(70)); // 70dp/s
+        walkDurationMS = Math.max(900L, Math.round(len / speed * 1000f));
+        walkTick = new Runnable() {
+            @Override
+            public void run() {
+                if (!walking || container == null || params == null || windowManager == null) {
+                    walkTick = null;
+                    return;
+                }
+                float t = (SystemClock.uptimeMillis() - walkStartMS) / (float) walkDurationMS;
+                if (t < 0f) t = 0f;
+                if (t > 1f) t = 1f;
+                params.x = Math.round(walkStartX + (walkEndX - walkStartX) * t);
+                params.y = Math.round(walkStartY + (walkEndY - walkStartY) * t);
+                try {
+                    windowManager.updateViewLayout(container, params);
+                } catch (IllegalArgumentException ignored) {
+                    cancelWalk();
+                    return;
+                }
+                if (t >= 1f) {
+                    finishWalk();
+                } else {
+                    main.postDelayed(this, 33);
+                }
+            }
+        };
+        main.postDelayed(walkTick, 33);
+    }
+
+    private void finishWalk() {
+        walkTick = null;
+        walking = false;
+        if (params != null) {
+            prefs.edit().putInt(KEY_X, params.x).putInt(KEY_Y, params.y).apply();
+        }
+        viewIndex = WALK_IDLE_VIEWS[walkDirIndex % WALK_IDLE_VIEWS.length];
+        if (image != null) showCurrentView();
+    }
+
+    /** 取消当前行走并停在当前位置；不切换贴图，由调用方决定接下来显示什么。 */
+    private void cancelWalk() {
+        if (walkTick != null) {
+            main.removeCallbacks(walkTick);
+            walkTick = null;
+        }
+        if (walking) {
+            walking = false;
+            if (params != null) {
+                prefs.edit().putInt(KEY_X, params.x).putInt(KEY_Y, params.y).apply();
+            }
+        }
+    }
+
+    // ==== 软键盘按键回显 ====
+
+    /** 比较输入框前后文本，把软键盘的输入/删除映射为键帽标签并短暂覆盖桌宠本体。 */
+    private void handleKeyEcho(String oldText, String newText) {
+        if (image == null || oldText.equals(newText)) return;
+        int prefix = 0;
+        int minLen = Math.min(oldText.length(), newText.length());
+        while (prefix < minLen && oldText.charAt(prefix) == newText.charAt(prefix)) prefix++;
+        int suffix = 0;
+        while (suffix < oldText.length() - prefix && suffix < newText.length() - prefix
+                && oldText.charAt(oldText.length() - 1 - suffix) == newText.charAt(newText.length() - 1 - suffix)) {
+            suffix++;
+        }
+        int insertedEnd = newText.length() - suffix;
+        if (insertedEnd > prefix) {
+            showKeycapForKey(newText.codePointBefore(insertedEnd));
+        } else if (oldText.length() > newText.length()) {
+            showKeycap("Bksp", "wide");
+        }
+    }
+
+    private void showKeycapForKey(int codePoint) {
+        String label;
+        String plate;
+        if (codePoint == '\n' || codePoint == '\r') {
+            label = "Enter";
+            plate = "wide";
+        } else if (codePoint == ' ') {
+            label = "Space";
+            plate = "wide";
+        } else if (codePoint == '\t') {
+            label = "Tab";
+            plate = "wide";
+        } else {
+            label = new String(Character.toChars(Character.toUpperCase(codePoint)));
+            plate = label.codePointCount(0, label.length()) <= 2 ? "narrow" : "wide";
+        }
+        showKeycap(label, plate);
+    }
+
+    private void showKeycap(String label, String plate) {
+        if (image == null) return;
+        if (keycapRenderer == null) keycapRenderer = new KeycapRenderer(context);
+        Bitmap cap = keycapRenderer.render(label, plate);
+        if (cap == null) return;
+        cancelWalk();
+        showStaticSprite(cap);
+        keycapShowing = true;
+        if (keycapTask != null) main.removeCallbacks(keycapTask);
+        keycapTask = () -> {
+            keycapTask = null;
+            keycapShowing = false;
+            if (image != null) showCurrentView();
+        };
+        main.postDelayed(keycapTask, KEYCAP_SHOW_MS);
+    }
+
+    private void cancelKeycap() {
+        if (keycapTask != null) {
+            main.removeCallbacks(keycapTask);
+            keycapTask = null;
+        }
+        keycapShowing = false;
+    }
+
     private int randomViewIndex() {
         double total = 0;
         for (double weight : VIEW_WEIGHTS) total += weight;
@@ -931,6 +1172,72 @@ final class FloatingVoiceWindow {
             if (roll <= 0) return i;
         }
         return 0;
+    }
+
+    /** 有限展示动作：只播放一遍并停在末帧（与桌面端 manifest 的 loop=false 对应）。 */
+    private static boolean isOneShotAnimation(String path) {
+        switch (path) {
+            case "touched.webp":
+            case "camera.webp":
+            case "cake.webp":
+            case "burger.webp":
+            case "watermelon.webp":
+            case "noodles.webp":
+            case "drink.webp":
+            case "fruit_tea.webp":
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /** 停止当前动画，避免切到静态帧后仍在后台解码消耗资源。 */
+    private void stopCurrentAnimation() {
+        if (currentAnim != null) {
+            currentAnim.stop();
+            currentAnim = null;
+        }
+    }
+
+    /** 显示静态精灵（待机朝向 / 眨眼）。 */
+    private void showStaticSprite(Bitmap bitmap) {
+        if (image == null || bitmap == null) return;
+        stopCurrentAnimation();
+        image.setImageBitmap(bitmap);
+    }
+
+    /** 显示动画精灵：loop=true 持续循环，false 播放一遍后停在末帧。 */
+    private boolean showAnimatedSprite(String path, boolean loop) {
+        if (image == null) return false;
+        AnimatedImageDrawable anim = loadAnimatedSprite(path);
+        if (anim == null) return false;
+        if (currentAnim != anim) {
+            stopCurrentAnimation();
+            currentAnim = anim;
+            image.setImageDrawable(anim);
+        }
+        // stop 后再次 start 会从第一帧重新播放（AnimatedImageDrawable 无独立 reset）。
+        anim.stop();
+        anim.setRepeatCount(loop ? AnimatedImageDrawable.REPEAT_INFINITE : 0);
+        anim.start();
+        return true;
+    }
+
+    /** 解码并缓存动作动画 WebP（按 2 倍降采样，保留帧时长与循环信息）。 */
+    private AnimatedImageDrawable loadAnimatedSprite(String path) {
+        AnimatedImageDrawable cached = animCache.get(path);
+        if (cached != null) return cached;
+        try {
+            ImageDecoder.Source source = ImageDecoder.createSource(context.getAssets(), BASE + path);
+            Drawable drawable = ImageDecoder.decodeDrawable(source, (decoder, info, src) ->
+                    decoder.setTargetSampleSize(2));
+            if (!(drawable instanceof AnimatedImageDrawable)) return null;
+            AnimatedImageDrawable anim = (AnimatedImageDrawable) drawable;
+            animCache.put(path, anim);
+            return anim;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 精灵图按 2 倍降采样加载，悬浮窗尺寸下足够清晰且节省内存。 */
@@ -988,6 +1295,12 @@ final class FloatingVoiceWindow {
                 case MotionEvent.ACTION_DOWN:
                     downRawX = event.getRawX();
                     downRawY = event.getRawY();
+                    boolean wasWalking = walking;
+                    cancelWalk();
+                    if (wasWalking || keycapShowing) {
+                        if (keycapShowing) cancelKeycap();
+                        showCurrentView();
+                    }
                     startX = params.x;
                     startY = params.y;
                     moved = false;

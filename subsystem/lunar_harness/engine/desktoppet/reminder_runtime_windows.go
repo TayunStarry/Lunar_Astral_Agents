@@ -50,7 +50,7 @@ func (p *petWindow) tickReminder(now time.Time, nowMS int64) {
 	}
 	p.reminderLastCheckMS = nowMS
 	// 正在被拖拽、语音通话、输入 / 设置面板或已有状态展示时保持安静，避免叠加打扰。
-	busy := p.brain.Mode() == modeDragging || voiceRunning() || p.inputVisible() || p.sizePanelVisible() || p.display.Active(nowMS)
+	busy := p.brain.Mode() == modeDragging || voiceRunning() || p.inputVisible() || p.settingsVisible() || p.display.Active(nowMS)
 	idle := time.Duration(systemIdleMS()) * time.Millisecond
 	prompt := p.reminders.Tick(now, idle, busy)
 	if prompt == nil {

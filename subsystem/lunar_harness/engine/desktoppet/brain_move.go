@@ -1,21 +1,29 @@
 package desktoppet
 
-// brain_move.go 移动触发、线性移动、目标选择与地面物品生成。
+// brain_move.go 移动触发、饥饿自主觅食、线性移动与目标选择。
 
 import (
 	"math"
+
+	"LunarSubsystem/LunarHarness/engine/petstate"
 )
 
-// ==== 移动触发：二选一概率 ====
+// ==== 移动触发：饥饿优先 + 二选一概率 ====
 
 // beginMove 每次准备执行移动动作时的统一入口。
 func (b *petBrain) beginMove(in *petBrainInput) {
-	b.pendingLook = false
-	// 未投喂的地面物品优先：下一次移动自动追踪该物品位置。
-	if b.groundItem != nil {
-		target := b.itemSeekTarget(*b.groundItem, in)
-		b.startLinearMove(in, modeItemSeek, target, b.cfg.walkSpeedPx, 250)
-		return
+	// 饥饿自主行为优先于随机移动（仅在小卖铺可用时生效）。
+	if in.shopValid && in.satiety < petstate.HungryThreshold {
+		// 小卖铺里已有买好的食物：不提醒玩家，直接去吃。
+		if in.hasInventory {
+			b.startShopSeek(in, shopPurposeEatStock)
+			return
+		}
+		// 余额足够时，按设定概率自行去小卖铺购买食物。
+		if in.canBuyFood && b.rng.Float64() < b.cfg.selfBuyChance {
+			b.startShopSeek(in, shopPurposeSelfBuy)
+			return
+		}
 	}
 
 	// 二选一概率判定：随机可视坐标点 / 鼠标追踪模式。
@@ -27,11 +35,17 @@ func (b *petBrain) beginMove(in *petBrainInput) {
 		target := b.pickRandomTarget(in)
 		b.startLinearMove(in, modeFreeMove, target, b.cfg.walkSpeedPx, 300)
 	}
+}
 
-	// 每次执行移动动作时，按概率在屏幕随机合理位置生成食物 / 饮料物品。
-	if b.groundItem == nil && b.rng.Float64() < b.cfg.itemSpawnChance {
-		b.spawnRandomItem(in)
+// startShopSeek 饿了自己走向小卖铺旁的站位。
+func (b *petBrain) startShopSeek(in *petBrainInput, purpose string) {
+	desired := petPoint{
+		x: in.shop.x - in.pet.w/2,
+		y: in.shop.y - in.pet.h/2,
 	}
+	target := clampTopLeft(desired, in.workArea, b.cfg.petMarginPX, in.pet.w, in.pet.h)
+	b.shopPurpose = purpose
+	b.startLinearMove(in, modeShopSeek, target, b.cfg.walkSpeedPx, b.cfg.shopSeekMinDurationMS)
 }
 
 // clampTopLeft 把桌宠左上角约束在工作区内。
@@ -117,7 +131,11 @@ func directionIndex(dx, dy float64) int {
 	return best
 }
 
-// startLinearMove 启动匀速直线移动（自由移动或追踪物品）。
+// startLinearMove 启动匀速直线移动（自由移动或去小卖铺）。
+//
+// 行走动画加载门控：目标方向的动画帧未就绪时，先暂停移动流程并发出
+// eventMoveDirChanged(Pending=true)，等待窗口层异步解码完成（walkReady 置位）
+// 后再恢复移动，避免“已经变向但动作帧还没加载出来”的异常。
 func (b *petBrain) startLinearMove(in *petBrainInput, mode petMode, target petPoint, speedPx float64, minDurationMS int64) {
 	from := b.pos
 	dist := math.Hypot(target.x-from.x, target.y-from.y)
@@ -133,10 +151,18 @@ func (b *petBrain) startLinearMove(in *petBrainInput, mode petMode, target petPo
 	b.moveStartMS = in.nowMS
 	b.moveDurationMS = duration
 	b.moveDir = directionIndex(target.x-from.x, target.y-from.y)
+	b.moveDirEnteredMS = in.nowMS
+	b.movePaused = false
 	if !b.enter(mode, in.nowMS, in.nowMS+duration) {
 		return
 	}
-	frames := walkDirections[b.moveDir].frames
+	pending := false
+	if !in.walkDirReady(b.moveDir) {
+		b.movePaused = true
+		b.pendingDir = b.moveDir
+		b.pauseStartMS = in.nowMS
+		pending = true
+	}
 	b.emit(petBrainEvent{
 		Type:       eventMoveStarted,
 		AtMS:       in.nowMS,
@@ -144,9 +170,20 @@ func (b *petBrain) startLinearMove(in *petBrainInput, mode petMode, target petPo
 		FromPoint:  from,
 		Target:     target,
 		DurationMS: duration,
-		Frame:      frames[0],
+		Frame:      walkDirections[b.moveDir].file,
 		FrameMS:    walkFrameMS,
+		Dir:        b.moveDir,
+		Pending:    pending,
 	})
+	if pending {
+		b.emit(petBrainEvent{
+			Type:    eventMoveDirChanged,
+			AtMS:    in.nowMS,
+			Mode:    mode,
+			Dir:     b.moveDir,
+			Pending: true,
+		})
+	}
 }
 
 func lerpPoint(from, to petPoint, progress float64) petPoint {
@@ -162,10 +199,50 @@ func lerpPoint(from, to petPoint, progress float64) petPoint {
 	}
 }
 
-// tickLinearMove 推进自由移动 / 物品追踪。
-func (b *petBrain) tickLinearMove(in *petBrainInput, seekItem bool) {
-	if seekItem && b.groundItem == nil {
-		// 物品已被用户拖走或投喂，追踪目标消失。
+// setMoveDir 更新当前行走方向；目标方向动画未就绪时暂停并返回 false。
+func (b *petBrain) setMoveDir(in *petBrainInput, dir int) bool {
+	if dir == b.moveDir {
+		return true
+	}
+	b.moveDir = dir
+	b.moveDirEnteredMS = in.nowMS
+	if !in.walkDirReady(dir) {
+		b.movePaused = true
+		b.pendingDir = dir
+		b.pauseStartMS = in.nowMS
+		b.emit(petBrainEvent{Type: eventMoveDirChanged, AtMS: in.nowMS, Mode: b.sm.mode, Dir: dir, Pending: true})
+		return false
+	}
+	b.emit(petBrainEvent{Type: eventMoveDirChanged, AtMS: in.nowMS, Mode: b.sm.mode, Dir: dir, Pending: false})
+	return true
+}
+
+// resumeMoveIfReady 目标方向动画加载完成后恢复被暂停的移动，并把暂停时长补回移动时钟。
+func (b *petBrain) resumeMoveIfReady(in *petBrainInput) bool {
+	if !b.movePaused {
+		return true
+	}
+	if !in.walkDirReady(b.pendingDir) {
+		return false
+	}
+	nowMS := in.nowMS
+	pausedMS := nowMS - b.pauseStartMS
+	if pausedMS < 0 {
+		pausedMS = 0
+	}
+	b.moveStartMS += pausedMS
+	b.sm.untilMS += pausedMS
+	b.movePaused = false
+	b.moveDir = b.pendingDir
+	b.moveDirEnteredMS = nowMS
+	b.emit(petBrainEvent{Type: eventMoveDirChanged, AtMS: nowMS, Mode: b.sm.mode, Dir: b.moveDir, Pending: false})
+	return true
+}
+
+// tickLinearMove 推进自由移动 / 小卖铺觅食（带方向切换加载门控）。
+func (b *petBrain) tickLinearMove(in *petBrainInput) {
+	if b.sm.mode == modeShopSeek && !in.shopValid {
+		// 小摊尚未就绪 / 不可达：取消本次觅食。
 		b.enter(modeIdle, in.nowMS, 0)
 		return
 	}
@@ -173,81 +250,38 @@ func (b *petBrain) tickLinearMove(in *petBrainInput, seekItem bool) {
 		b.enter(modeIdle, in.nowMS, 0)
 		return
 	}
+	if !b.resumeMoveIfReady(in) {
+		return
+	}
+	// 方向变化时先切换方向；若目标方向帧未就绪则本拍暂停、不推进位置。
+	dx := b.moveTo.x - b.pos.x
+	dy := b.moveTo.y - b.pos.y
+	if math.Hypot(dx, dy) > 0.5 {
+		desired := directionIndex(dx, dy)
+		if !b.setMoveDir(in, desired) {
+			return
+		}
+	}
 	elapsed := in.nowMS - b.moveStartMS
 	if elapsed >= b.moveDurationMS {
 		b.pos = b.moveTo
-		if !seekItem {
+		if b.sm.mode == modeShopSeek {
+			purpose := b.shopPurpose
+			target := b.moveTo
 			b.enter(modeIdle, in.nowMS, 0)
+			b.emit(petBrainEvent{
+				Type:        eventShopArrived,
+				AtMS:        in.nowMS,
+				FromMode:    modeShopSeek,
+				Mode:        modeShopSeek,
+				Target:      target,
+				ShopPurpose: purpose,
+			})
 			return
 		}
-		// 到达物品位置：展示匹配状态图但不增加心情值。
-		item := *b.groundItem
-		b.groundItem = nil
-		b.pos = b.moveTo
-		if b.enter(modeStateDisplay, in.nowMS, 0) {
-			b.selfFeedbackUntilMS = in.nowMS + b.cfg.itemEatDisplayMS
-			b.sm.untilMS = b.selfFeedbackUntilMS
-			b.emit(petBrainEvent{Type: eventItemEaten, AtMS: in.nowMS, Mode: modeItemSeek, Item: item})
-			b.emit(petBrainEvent{
-				Type:       eventDisplayFeedback,
-				AtMS:       in.nowMS,
-				Frame:      item.Frame,
-				Label:      "吃掉" + item.Label,
-				DurationMS: b.cfg.itemEatDisplayMS,
-				Item:       item,
-			})
-		}
+		b.enter(modeIdle, in.nowMS, 0)
 		return
 	}
 	progress := float64(elapsed) / float64(b.moveDurationMS)
 	b.pos = lerpPoint(b.moveFrom, b.moveTo, progress)
-}
-
-// itemSeekTarget 计算追踪物品时的目标左上角（桌宠中心停在物品位置）。
-func (b *petBrain) itemSeekTarget(item groundItem, in *petBrainInput) petPoint {
-	desired := petPoint{
-		x: item.X - in.pet.w/2,
-		y: item.Y - in.pet.h/2,
-	}
-	return clampTopLeft(desired, in.workArea, b.cfg.petMarginPX, in.pet.w, in.pet.h)
-}
-
-// spawnRandomItem 在屏幕工作区内的随机合理位置生成一件食物 / 饮料。
-// 约束：物品整体留在可视工作区内，并与桌宠当前位置保持最小距离，
-// 避免看起来像桌宠在原地「下蛋」或生成到屏幕边缘之外。
-func (b *petBrain) spawnRandomItem(in *petBrainInput) {
-	spec := pickRandomItem(b.rng)
-	if spec.Kind == "" {
-		return
-	}
-	margin := b.cfg.petMarginPX + 4
-	itemHalf := in.pet.w * b.cfg.itemSizeFactor * 0.5
-	if itemHalf < 20 {
-		itemHalf = 20
-	}
-	minX := in.workArea.left + margin + itemHalf
-	maxX := in.workArea.right - margin - itemHalf
-	if maxX < minX {
-		maxX = minX
-	}
-	minY := in.workArea.top + margin + itemHalf
-	maxY := in.workArea.bottom - margin - itemHalf
-	if maxY < minY {
-		maxY = minY
-	}
-	petCX := b.pos.x + in.pet.w/2
-	petCY := b.pos.y + in.pet.h/2
-	minDist := b.cfg.itemSpawnMinDistanceFactor * math.Max(in.pet.w, in.pet.h)
-	var cx, cy float64
-	for attempt := 0; attempt < 8; attempt++ {
-		cx = minX + b.rng.Float64()*(maxX-minX)
-		cy = minY + b.rng.Float64()*(maxY-minY)
-		if math.Hypot(cx-petCX, cy-petCY) >= minDist {
-			break
-		}
-	}
-	b.nextItemID++
-	item := itemFromSpec(b.nextItemID, spec, cx, cy, in.nowMS)
-	b.groundItem = &item
-	b.emit(petBrainEvent{Type: eventItemSpawned, AtMS: in.nowMS, Item: item})
 }

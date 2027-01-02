@@ -13,6 +13,8 @@ package desktoppet
 import (
 	"fmt"
 	"strings"
+
+	"LunarSubsystem/LunarHarness/engine/petstate"
 )
 
 // petInteraction 一条拟人化的亲近动作描述（单次 / 连续互动两种措辞）。
@@ -20,16 +22,18 @@ type petInteraction struct {
 	label  string
 	single string
 	multi  string
+	// moodGain 该次触摸对应增加的小额心情值（1-5）。
+	moodGain int
 }
 
-// petInteractions 可随机挑选的亲近互动动作。
+// petInteractions 可随机挑选的亲近互动动作；不同动作对应 1-5 的小额心情恢复额度。
 var petInteractions = []petInteraction{
-	{label: "摸摸头", single: "轻轻摸了摸月华的头", multi: "又摸了摸月华的头，还顺手揉了揉"},
-	{label: "捏捏脸", single: "轻轻捏了捏月华的脸颊", multi: "又捏了捏月华的脸颊，还轻轻晃了晃"},
-	{label: "牵牵手", single: "伸手牵住了月华的手", multi: "又牵了牵月华的手，还轻轻晃了晃"},
-	{label: "撩头发", single: "抬手帮月华把额前的碎发撩到了耳后", multi: "又帮月华理了理额前被撩乱的碎发"},
-	{label: "碰碰肩", single: "用指尖轻轻碰了碰月华的肩头", multi: "又轻轻碰了碰月华的肩头"},
-	{label: "抱一下", single: "张开手轻轻抱了抱月华", multi: "又抱了抱月华，还轻轻拍了拍背"},
+	{label: "摸摸头", single: "轻轻摸了摸月华的头", multi: "又摸了摸月华的头，还顺手揉了揉", moodGain: 3},
+	{label: "捏捏脸", single: "轻轻捏了捏月华的脸颊", multi: "又捏了捏月华的脸颊，还轻轻晃了晃", moodGain: 2},
+	{label: "牵牵手", single: "伸手牵住了月华的手", multi: "又牵了牵月华的手，还轻轻晃了晃", moodGain: 4},
+	{label: "撩头发", single: "抬手帮月华把额前的碎发撩到了耳后", multi: "又帮月华理了理额前被撩乱的碎发", moodGain: 2},
+	{label: "碰碰肩", single: "用指尖轻轻碰了碰月华的肩头", multi: "又轻轻碰了碰月华的肩头", moodGain: 1},
+	{label: "抱一下", single: "张开手轻轻抱了抱月华", multi: "又抱了抱月华，还轻轻拍了拍背", moodGain: 5},
 }
 
 // pickPetInteraction 随机挑选一条亲近动作。
@@ -52,6 +56,8 @@ type clickOutcome struct {
 	Action petInteraction
 	// Content 透传给月华的运行时互动提示（每次点击都有）。
 	Content string
+	// MoodGain 本次触摸对应的小额心情值增量（1-5）。
+	MoodGain int
 }
 
 // displayLabel 返回桌宠本体应显示的互动标签。
@@ -60,6 +66,29 @@ func (o clickOutcome) displayLabel() string {
 		return label
 	}
 	return "拍拍"
+}
+
+// applyTouchMood 按触摸动作类型给月华增加 1-5 点心情值，返回实际生效增量与即时反馈文案。
+// 心情已达上限时增量为 0，反馈文案改为「心情已满」而不是显示虚假的数值变化。
+func applyTouchMood(outcome clickOutcome) (applied int, feedbackLabel string) {
+	gain := outcome.MoodGain
+	if gain <= 0 {
+		gain = outcome.Action.moodGain
+	}
+	applied = petstate.AdjustMood(petstate.PersonaLunar, gain, "桌面触摸："+outcome.displayLabel())
+	return applied, touchFeedbackLabel(outcome.displayLabel(), applied)
+}
+
+// touchFeedbackLabel 生成触摸后的桌宠标签：动作名 + 实际心情变化。
+func touchFeedbackLabel(actionLabel string, moodDelta int) string {
+	label := strings.TrimSpace(actionLabel)
+	if label == "" {
+		label = "拍拍"
+	}
+	if moodDelta > 0 {
+		return fmt.Sprintf("%s · 心情+%d", label, moodDelta)
+	}
+	return label + " · 心情已满"
 }
 
 // clickTracker 点击互动状态机（纯逻辑）。
@@ -98,6 +127,13 @@ func (c *clickTracker) OnClick(nowMS int64) clickOutcome {
 		IntervalMS: intervalMS,
 		Label:      action.label,
 		Action:     action,
+		MoodGain:   action.moodGain,
+	}
+	if outcome.MoodGain < 1 {
+		outcome.MoodGain = 1
+	}
+	if outcome.MoodGain > 5 {
+		outcome.MoodGain = 5
 	}
 	outcome.Content = buildClickMessage(c.streak, action, userDisplayName())
 	return outcome

@@ -1,6 +1,9 @@
 package desktoppet
 
-// brain_follow.go 鼠标追踪与物品投喂互动。
+// brain_follow.go 鼠标追踪与行为打断。
+//
+// 回退（方向切换）优化：鼠标追踪过程中方向频繁变化；当目标方向的行走动画
+// 尚未解码完成时先暂停推进位置，待帧就绪后再继续，避免动作帧加载异常。
 
 import (
 	"math"
@@ -23,19 +26,32 @@ func (b *petBrain) startMouseFollow(in *petBrainInput) {
 	b.computeFollowTarget(in)
 	dir := directionIndex(b.followTarget.x-b.pos.x, b.followTarget.y-b.pos.y)
 	b.moveDir = dir
+	b.moveDirEnteredMS = in.nowMS
+	b.movePaused = false
 	until := in.nowMS + uniformMS(b.rng, b.cfg.followMinMS, b.cfg.followMaxMS)
 	if !b.enter(modeMouseFollow, in.nowMS, until) {
 		return
 	}
-	frames := walkDirections[dir].frames
+	pending := false
+	if !in.walkDirReady(dir) {
+		b.movePaused = true
+		b.pendingDir = dir
+		b.pauseStartMS = in.nowMS
+		pending = true
+	}
 	b.emit(petBrainEvent{
 		Type:    eventMouseFollowStarted,
 		AtMS:    in.nowMS,
 		Mode:    modeMouseFollow,
 		Target:  b.followTarget,
-		Frame:   frames[0],
+		Frame:   walkDirections[dir].file,
 		FrameMS: chaseFrameMS,
+		Dir:     dir,
+		Pending: pending,
 	})
+	if pending {
+		b.emit(petBrainEvent{Type: eventMoveDirChanged, AtMS: in.nowMS, Mode: modeMouseFollow, Dir: dir, Pending: true})
+	}
 }
 
 // computeFollowTarget 计算追踪目标左上角：宠物中心停在光标外停止带处（工作区内裁剪）。
@@ -73,13 +89,28 @@ func (b *petBrain) tickMouseFollow(in *petBrainInput) {
 		return
 	}
 	b.computeFollowTarget(in)
-	// 保存当前位置后重新瞄准目标（位置以大脑内部为准，避免外部矩形滞后）。
 	dx := b.followTarget.x - b.pos.x
 	dy := b.followTarget.y - b.pos.y
 	distance := math.Hypot(dx, dy)
 	if distance <= 2.0 {
 		b.pos = b.followTarget
 		b.enter(modeIdle, in.nowMS, 0)
+		return
+	}
+	if b.movePaused {
+		// 等帧期间光标可能移动：把待加载方向更新为最新朝向。
+		desired := directionIndex(dx, dy)
+		if desired != b.pendingDir {
+			b.pendingDir = desired
+			b.moveDir = desired
+			b.emit(petBrainEvent{Type: eventMoveDirChanged, AtMS: in.nowMS, Mode: modeMouseFollow, Dir: desired, Pending: true})
+		}
+		if !b.resumeMoveIfReady(in) {
+			return
+		}
+	}
+	desired := directionIndex(dx, dy)
+	if !b.setMoveDir(in, desired) {
 		return
 	}
 	maxStep := b.cfg.followSpeedPx * float64(b.dtMS) / 1000.0
@@ -94,44 +125,12 @@ func (b *petBrain) tickMouseFollow(in *petBrainInput) {
 	ratio := maxStep / distance
 	b.pos = clampTopLeft(petPoint{x: b.pos.x + dx*ratio, y: b.pos.y + dy*ratio},
 		in.workArea, b.cfg.petMarginPX, in.pet.w, in.pet.h)
-	b.moveDir = directionIndex(dx, dy)
-}
-
-// ==== 物品互动 ====
-
-// DeliverGroundItemByUser 用户把食物 / 饮料拖拽到桌宠身上：立即进入状态展示，
-// 返回物品供窗口层增加心情值。
-func (b *petBrain) DeliverGroundItemByUser(nowMS int64) (groundItem, bool) {
-	if b.groundItem == nil {
-		return groundItem{}, false
-	}
-	item := *b.groundItem
-	b.groundItem = nil
-	b.emit(petBrainEvent{Type: eventItemDelivered, AtMS: nowMS, Item: item})
-	if b.sm.mode != modeStateDisplay {
-		if b.sm.mode == modeDragging {
-			// 极端情况下桌宠正被拖着时投喂：结束拖拽后再展示。
-			b.enter(modeIdle, nowMS, 0)
-		}
-		b.enter(modeStateDisplay, nowMS, 0)
-	}
-	b.selfFeedbackUntilMS = nowMS + b.cfg.itemEatDisplayMS
-	b.sm.untilMS = b.selfFeedbackUntilMS
-	b.emit(petBrainEvent{
-		Type:       eventDisplayFeedback,
-		AtMS:       nowMS,
-		Frame:      item.Frame,
-		Label:      "吃到" + item.Label,
-		DurationMS: b.cfg.itemEatDisplayMS,
-		Item:       item,
-	})
-	return item, true
 }
 
 // Interrupt 强制结束当前可打断行为回到固定停留（菜单 / 设置面板 / 截屏等）。
 func (b *petBrain) Interrupt(nowMS int64) {
 	switch b.sm.mode {
-	case modeLookAround, modeKeyEcho, modeFreeMove, modeMouseFollow, modeItemSeek:
+	case modeKeyEcho, modeFreeMove, modeMouseFollow, modeShopSeek:
 		b.enter(modeIdle, nowMS, 0)
 	}
 }

@@ -28,7 +28,7 @@ func (p *petWindow) inputVisible() bool {
 	return visible != 0
 }
 
-// toggleInput 右键菜单「文本对话」：显示 / 收起输入条。
+// toggleInput 设置面板「文本对话」：显示 / 收起输入条。
 func (p *petWindow) toggleInput() {
 	if p.inputVisible() {
 		p.hideInput()

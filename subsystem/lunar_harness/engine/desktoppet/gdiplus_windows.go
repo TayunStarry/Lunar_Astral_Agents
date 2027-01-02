@@ -270,6 +270,17 @@ func (c *gdiCanvas) fillCircle(cx, cy, radius float64, color uint32) {
 	procGdiDeleteBrush.Call(brush)
 }
 
+// fillEllipse 绘制实心椭圆。
+func (c *gdiCanvas) fillEllipse(cx, cy, rx, ry float64, color uint32) {
+	var brush uintptr
+	procGdiCreateSolidFill.Call(uintptr(color), uintptr(unsafe.Pointer(&brush)))
+	if brush == 0 {
+		return
+	}
+	procGdiFillEllipse.Call(c.graphics, brush, f32(cx-rx), f32(cy-ry), f32(rx*2), f32(ry*2))
+	procGdiDeleteBrush.Call(brush)
+}
+
 // strokeCircle 绘制圆形描边。
 func (c *gdiCanvas) strokeCircle(cx, cy, radius, width float64, color uint32) {
 	var pen uintptr
