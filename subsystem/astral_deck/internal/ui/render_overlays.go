@@ -145,12 +145,7 @@ func (a *App) drawOverlay(c Canvas) {
 			}
 		}
 		a.drawWrappedLines(box, lines, true, &a.overlay.Scroll, top)
-	case OverlayDetail, OverlayConfigDiff:
-		if a.overlay.Kind == OverlayConfigDiff {
-			box := a.dialogBox(c, 92, c.h-2, a.overlay.Title)
-			a.drawConfigDiff(box)
-			return
-		}
+	case OverlayDetail:
 		// 详情浮层按内容高度自适应，避免内容集中在上方留下大块空白。
 		w := minInt(c.w-4, 92)
 		if w < 24 {
@@ -189,9 +184,9 @@ func (a *App) helpLines() []detailLine {
 		item("Esc", "关闭浮层；在日志页返回来源页面并保留筛选范围"),
 		item("/   :   ?", "筛选当前页 / 命令面板 / 帮助（帮助浮层内按 / 搜索条目，Enter 保留筛选，Esc 清除或关闭）"),
 		item("p   f   r   w", "全局暂停或恢复实时数据 / 恢复跟随最新 / 立即刷新 / 重新打开前端群聊窗口（已打开时置前）"),
-				item(":前端 [目标]", "重新唤起被关闭的前端窗口；目标可省略（前端群聊）或填 记忆库 / 数据库 / 琉璃 / 悬浮窗"),
+		item(":前端 [目标]", "重新唤起被关闭的前端窗口；目标可省略（前端群聊）或填 记忆库 / 数据库 / 琉璃 / 悬浮窗"),
 		item("l   e   a", "从当前对象跳转日志 / 打开导出单 / 打开当前对象操作菜单"),
-		item("q / Ctrl+C", "退出（有草稿或运行中的导出任务时会要求确认）"),
+		item("q / Ctrl+C", "退出（有运行中的导出任务时会要求确认）"),
 
 		muted(""),
 		section("鼠标（与键盘动作同权）"),
@@ -200,7 +195,7 @@ func (a *App) helpLines() []detailLine {
 		item("滚轮", "移动选择或滚动浮层"),
 		item("滚动条", "浮层右侧滚动条支持拖动定位（也可用 PgUp/PgDn/Home/End）"),
 		item("拖选复制", "在内容区自由拖动选择文本，松开后复制到系统剪贴板"),
-		item("右键", "打开当前页面/对象的操作菜单"),
+		item("右键", "打开当前页面/对象的操作菜单（配置页不设菜单，直接编辑即保存）"),
 		item("Shift+拖动", "保留终端原生文本选择；--no-mouse 可完全关闭鼠标捕获"),
 
 		muted(""),
@@ -209,7 +204,7 @@ func (a *App) helpLines() []detailLine {
 		item("2 执行", "统一承载每个智能体的模型轮次：思考过程、模型输出、工具调用（名称/参数/结果）与关联运行步骤；a 可查看运行详情、取消/重试与步骤证据"),
 		item("3 资源", "GPU/显存/吞吐/首字/P95/KV 命中；模型槽位表（槽位完整显示、装载前后实测 VRAM）、KV 容量与最近变更"),
 		item("4 日志", "筛选器与计数、时间直方图、关键信息速览、双模式全文、导出与后台任务"),
-		item("5 配置", "分组、参数生效值/来源/生效方式、说明与草稿差异；写操作需预览确认"),
+		item("5 配置", "分组、参数生效值/来源/生效方式、说明与校验；Enter 直接编辑或切换并立即保存，u 撤销"),
 		item("6 网络", "HTTPS 共享代理启停、后端/代理端口、绑定 IP、接入地址与二维码、活动连接"),
 		item("7 安全", "桌面操作密钥、解锁/锁定、桌面任务实时状态与中断入口；密钥仅本机可见"),
 		item("8 创作", "绘画、音乐与故事/文件创作的实时阶段、百分比、耗时与失败原因；总览顶部同时显示进行中的创作进度摘要"),
@@ -234,10 +229,10 @@ func (a *App) helpLines() []detailLine {
 
 		muted(""),
 		section("配置页"),
-		item("Enter", "编辑选中参数；布尔项直接暂存，其余项在底栏输入；secret 不回显"),
-		item("a / d", "操作菜单 / 差异预览；预览展示旧值→新值、生效方式和校验结果"),
-		item("Enter（差异中）", "确认并应用；先校验与备份，再原子写入并回读；结果记审计日志"),
-		item("u", "丢弃所有未保存草稿；需重启项由后端声明，绝不自动重启"),
+		item("Enter", "编辑选中参数并立即保存：bool 一键翻转，enum 用 ←/→ 选择，数字/文本在底栏输入，list 填 JSON 数组，secret 不回显；输入即替换旧值，退格逐字修改"),
+		item("保存流程", "先本地校验，再交给后端校验、原子写入并回读；失败时输入框保留原值并在底栏右侧显示原因"),
+		item("u", "撤销最近一次已保存的修改并写回旧值；密钥修改不可撤销；需重启项只提示稍后手动重启，绝不自动重启"),
+		item("a / 右键", "配置页不设操作菜单；直接编辑即保存，l 查看审计日志，/ 筛选"),
 		item("来源优先级", "内置默认 → 配置文件 → 环境变量 → 启动参数 → 运行时覆盖"),
 
 		muted(""),
@@ -529,14 +524,6 @@ func shortHash(h string) string {
 		return "—"
 	}
 	return h
-}
-
-func (a *App) drawConfigDiff(box Canvas) {
-	if a.overlay.Preview == nil {
-		box.TextClip(0, 0, box.w, a.th.MutedStyle(), "没有可预览的修改")
-		return
-	}
-	a.drawWrappedLines(box, a.overlay.Lines, true, &a.overlay.Scroll, 0)
 }
 
 func (a *App) drawFullLog(c Canvas) {
@@ -874,67 +861,6 @@ func agentDetailLines(ag contract.AgentState, now time.Time) []detailLine {
 	}
 	lines = append(lines, detailLine{Text: "", Tone: ""})
 	lines = append(lines, detailLine{Text: "l 查看该智能体日志 · a 操作 · e 导出日志 · Esc 关闭", Tone: "muted"})
-	return lines
-}
-
-func configDiffLines(preview contract.ConfigPreview, entries []contract.ConfigEntry) []detailLine {
-	var lines []detailLine
-	if !preview.Valid {
-		lines = append(lines, detailLine{Text: "校验未通过，无法应用", Tone: "error"})
-		for _, e := range preview.Errors {
-			lines = append(lines, detailLine{Text: "  × " + e, Tone: "error"})
-		}
-		lines = append(lines, detailLine{Text: "", Tone: ""})
-	}
-	if len(preview.Changes) == 0 {
-		lines = append(lines, detailLine{Text: "草稿与当前生效值没有差异。", Tone: "muted"})
-	}
-	byPath := map[string]contract.ConfigEntry{}
-	for _, e := range entries {
-		byPath[e.Path] = e
-	}
-	for _, ch := range preview.Changes {
-		entry := byPath[ch.Path]
-		lines = append(lines, detailLine{Text: fmt.Sprintf("● %s", ch.Path), Tone: "focus"})
-		oldText, newText := ch.OldText, ch.NewText
-		if entry.Secret {
-			oldText, newText = "••••••", "••••••（已修改）"
-		}
-		lines = append(lines, detailLine{Text: fmt.Sprintf("  %s → %s", fallback(oldText, "—"), fallback(newText, "—")), Tone: "base"})
-		lines = append(lines, detailLine{Text: fmt.Sprintf("  分组 %s · 来源 %s · 生效方式 %s", fallback(entry.Group, "—"), fallback(ch.Source, "—"), effectLabel(ch.Effect)), Tone: "muted"})
-		if entry.Description != "" {
-			lines = append(lines, detailLine{Text: "  说明 " + entry.Description, Tone: "muted"})
-		}
-		if entry.Validation != "" {
-			lines = append(lines, detailLine{Text: "  校验 " + entry.Validation, Tone: "muted"})
-		}
-		lines = append(lines, detailLine{Text: "", Tone: ""})
-	}
-	if len(preview.Warnings) > 0 {
-		lines = append(lines, detailLine{Text: "警告", Tone: "focus"})
-		for _, w := range preview.Warnings {
-			lines = append(lines, detailLine{Text: "  ! " + w, Tone: "warn"})
-		}
-		lines = append(lines, detailLine{Text: "", Tone: ""})
-	}
-	if len(preview.Errors) > 0 && preview.Valid {
-		lines = append(lines, detailLine{Text: "校验提示", Tone: "focus"})
-		for _, e := range preview.Errors {
-			lines = append(lines, detailLine{Text: "  ! " + e, Tone: "warn"})
-		}
-		lines = append(lines, detailLine{Text: "", Tone: ""})
-	}
-	if preview.NeedsRestart {
-		lines = append(lines, detailLine{Text: "本次修改包含需重启项：应用后写入磁盘并回读校验，但不会自动重启服务；重启由你手动决定。", Tone: "warn"})
-	} else {
-		lines = append(lines, detailLine{Text: "本次修改均可按声明的方式生效（热生效 / 下次请求）；不会自动重启服务。", Tone: "muted"})
-	}
-	lines = append(lines, detailLine{Text: "", Tone: ""})
-	if preview.Valid {
-		lines = append(lines, detailLine{Text: "Enter 确认并应用（写入前备份，原子落盘并回读，结果记审计日志） · Esc 取消 · Up/Down 滚动", Tone: "muted"})
-	} else {
-		lines = append(lines, detailLine{Text: "Esc 返回修改 · Up/Down 滚动", Tone: "muted"})
-	}
 	return lines
 }
 

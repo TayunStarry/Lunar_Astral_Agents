@@ -61,12 +61,8 @@ const (
 const (
 	// configDirName 配置文件目录（相对 LocalDir）
 	configDirName = "config"
-	// configBackupDir 写回前副本目录（相对配置目录）
-	configBackupDir = "backup"
 	// configVersionFile 版本信标（只读）
 	configVersionFile = "version.json"
-	// configBackupSuffix 可回退副本后缀
-	configBackupSuffix = ".bak"
 )
 
 // sensitiveConfigKeys 读取时脱敏的字段名（小写比较）；更新时仍可显式写入新值。

@@ -36,7 +36,7 @@ func init() {
 	toolreg.Register(AgentID,
 		toolreg.Schema{
 			Name:        ToolConfigManage,
-			Description: "调控本地配置文件：查看、读取或按点分路径修改；写回前校验并保留可回退副本。",
+			Description: "调控本地配置文件：查看、读取或按点分路径修改；写回前校验，不生成备份。",
 			Parameters:  configManageSchema(),
 		},
 		toolreg.Schema{

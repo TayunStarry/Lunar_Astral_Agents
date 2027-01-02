@@ -376,7 +376,7 @@ func TestDemoConfigPreviewApplyAndValidation(t *testing.T) {
 	}
 }
 
-func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
+func TestDemoConfigAtomicWriteWithoutBackupAndAuditFailure(t *testing.T) {
 	d, clk, _ := newDemo(t, false)
 	ctx := context.Background()
 	dir := filepath.Join(d.stateDir, "config")
@@ -396,9 +396,8 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	if _, err := os.Stat(effective + ".part"); !os.IsNotExist(err) {
 		t.Fatalf("config .part file left behind")
 	}
-	backups, _ := filepath.Glob(filepath.Join(dir, "backups", "*.json"))
-	if len(backups) != 0 {
-		t.Fatalf("first write must not create a backup of a non-existent file: %v", backups)
+	if _, err := os.Stat(filepath.Join(dir, "backups")); !os.IsNotExist(err) {
+		t.Fatalf("first write must not create a backups directory: %v", err)
 	}
 
 	clk.Advance(time.Second)
@@ -406,17 +405,8 @@ func TestDemoConfigAtomicWriteBackupAndAuditFailure(t *testing.T) {
 	if err != nil || !res.Applied {
 		t.Fatalf("second apply: res=%+v err=%v", res, err)
 	}
-	backups, _ = filepath.Glob(filepath.Join(dir, "backups", "*.json"))
-	if len(backups) != 1 {
-		t.Fatalf("second write should keep one backup, got %v", backups)
-	}
-	prev, _ := os.ReadFile(backups[0])
-	var prevFile demoConfigFile
-	if err := json.Unmarshal(prev, &prevFile); err != nil {
-		t.Fatalf("parse backup: %v", err)
-	}
-	if got := configFileValue(t, prevFile, "default_reasoning.idle_unload_seconds"); got != "2048" {
-		t.Fatalf("backup value=%s want 2048", got)
+	if _, err := os.Stat(filepath.Join(dir, "backups")); !os.IsNotExist(err) {
+		t.Fatalf("config writes must not create backups: %v", err)
 	}
 	cur, _ := os.ReadFile(effective)
 	var curFile demoConfigFile

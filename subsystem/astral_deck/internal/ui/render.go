@@ -218,9 +218,6 @@ func (a *App) drawContextBar(c Canvas) {
 			chips = append(chips, chip{"搜索:" + strings.TrimSpace(a.logsText) + " ×", "chip", "logsearch"})
 		}
 	}
-	if a.pendingDraftCount() > 0 {
-		chips = append(chips, chip{fmt.Sprintf("待应用 %d 项", a.pendingDraftCount()), "chip", "drafts"})
-	}
 	for _, ch := range chips {
 		tw := runewidth.StringWidth(ch.text)
 		if x+tw > rightStart-1 {
@@ -271,10 +268,7 @@ type footerHint struct {
 func (a *App) footerHints() []footerHint {
 	if a.overlay.Kind != OverlayNone {
 		switch a.overlay.Kind {
-		case OverlayHelp, OverlayDetail, OverlayConfigDiff:
-			if a.overlay.Kind == OverlayConfigDiff {
-				return []footerHint{{"Enter", "确认并应用", "overlay.apply"}, {"Esc", "取消", "overlay.close"}, {"Up/Down", "滚动", "noop"}}
-			}
+		case OverlayHelp, OverlayDetail:
 			return []footerHint{{"Up/Down", "滚动", "noop"}, {"Esc", "关闭", "overlay.close"}}
 		case OverlayFullLog:
 			return []footerHint{{"Space", "关闭", "overlay.close"}, {"[ ]", "切换格式", "overlay.fulltab"}, {"v", "换行", "overlay.wrap"}, {"n/N", "上/下错误", "noop"}}
@@ -298,7 +292,7 @@ func (a *App) footerHints() []footerHint {
 	case PageLogs:
 		return []footerHint{{"Space", "全文", "logs.full"}, {"Enter", "展开", "enter"}, {"i", "重点", "logs.important"}, {"f", "跟随", "logs.follow"}, {"c", "清空", "logs.clear"}, {"e", "导出", "open.export"}, {"/", "搜索", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageConfig:
-		return []footerHint{{"Enter", "编辑", "enter"}, {"a", "操作", "open.actions"}, {"l", "审计", "open.logs"}, {"u", "撤销", "config.undo"}, {"/", "筛选", "prompt.filter"}, {"?", "帮助", "open.help"}}
+		return []footerHint{{"Enter", "编辑/切换", "enter"}, {"u", "撤销", "config.undo"}, {"l", "审计", "open.logs"}, {"/", "筛选", "prompt.filter"}, {"?", "帮助", "open.help"}}
 	case PageNetwork:
 		return []footerHint{{"Enter", "编辑/启停", "enter"}, {"Tab", "字段", "focus.cycle"}, {"s", "停止", "network.stop"}, {"e", "导出", "open.export"}, {"l", "日志", "open.logs"}, {"?", "帮助", "open.help"}}
 	case PageSecurity:
@@ -319,26 +313,37 @@ func (a *App) drawFooter(c Canvas) {
 		prefix := label + " › "
 		c.TextClip(1, 0, c.w/3, a.th.FocusStyle(), prefix)
 		px := 1 + runewidth.StringWidth(prefix)
+		if px >= c.w-4 {
+			return
+		}
+		right := a.prompt.Hint
+		rightStyle := a.th.MutedStyle()
+		if a.prompt.Err != "" {
+			right = a.prompt.Err
+			rightStyle = a.th.Tone("error")
+		}
+		valueEnd := c.w - 1
+		if right != "" {
+			maxRight := maxInt(1, c.w-px-12)
+			right = clipText(right, maxRight, a.th.ASCII)
+			if rw := runewidth.StringWidth(right); rw > 0 && px+6+rw <= c.w-1 {
+				c.TextClip(c.w-1-rw, 0, rw, rightStyle, right)
+				valueEnd = c.w - 2 - rw
+			}
+		}
+		avail := maxInt(1, valueEnd-px)
 		val := string(a.prompt.Value)
 		cursor := a.th.Glyph("▌", "_")
 		shown := val + cursor
-		if tw := runewidth.StringWidth(shown); px+tw > c.w-2 {
+		for runewidth.StringWidth(shown) > avail && len(shown) > 0 {
 			// keep the tail visible while typing long values
-			for runewidth.StringWidth(shown) > c.w-2-px && len(shown) > 0 {
-				_, size := firstRune(shown)
-				if size <= 0 {
-					break
-				}
-				shown = shown[size:]
+			_, size := firstRune(shown)
+			if size <= 0 {
+				break
 			}
+			shown = shown[size:]
 		}
-		c.TextClip(px, 0, c.w-2-px, a.th.Base(), shown)
-		if a.prompt.Hint != "" {
-			hintW := runewidth.StringWidth(a.prompt.Hint)
-			if px+runewidth.StringWidth(shown)+2+hintW <= c.w-2 {
-				c.TextClip(c.w-1-hintW, 0, hintW, a.th.MutedStyle(), a.prompt.Hint)
-			}
-		}
+		c.TextClip(px, 0, avail, a.th.Base(), shown)
 		return
 	}
 	hints := a.footerHints()

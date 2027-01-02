@@ -68,9 +68,13 @@ type promptState struct {
 	Kind       promptKind
 	Label      string
 	Hint       string
+	Err        string
 	Value      []rune
 	ConfigPath string
 	ConfigKind string
+	// ReplaceOnType 让带预填值的编辑框在首次输入时整段替换旧值，
+	// 避免用户为改一个数字还要先 Ctrl+U 清空；退格仍从尾部逐字修改。
+	ReplaceOnType bool
 }
 
 type toastState struct {
@@ -90,8 +94,17 @@ const (
 	OverlayConfirm
 	OverlayExportForm
 	OverlayExports
-	OverlayConfigDiff
 )
+
+// configUndoEntry 记录一次已保存的配置修改，用于定向撤销回旧值。
+type configUndoEntry struct {
+	Path     string
+	OldValue any
+	NewValue any
+	OldText  string
+	NewText  string
+	Effect   string
+}
 
 type actionItem struct {
 	ID         string
@@ -113,7 +126,6 @@ type confirmState struct {
 	TargetType string
 	TargetID   string
 	Params     map[string]any
-	Drafts     map[string]any
 	Local      bool
 }
 
@@ -146,8 +158,6 @@ type overlayState struct {
 	Export           *exportForm
 	Jobs             []contract.ExportJob
 	JobSel           int
-	Preview          *contract.ConfigPreview
-	Drafts           map[string]any
 	Related          []contract.LogEvent
 	HelpQuery        []rune
 	HelpSearching    bool
@@ -209,7 +219,8 @@ type App struct {
 
 	configGroupSel    int
 	configSel         int
-	configDrafts      map[string]any
+	configUndo        []configUndoEntry
+	configRestart     map[string]bool
 	expandedLogGroups map[string]bool
 
 	overviewSel int
@@ -261,7 +272,7 @@ func NewApp(be backend.Backend, th Theme, exportDir string) *App {
 		logsLimit:         200,
 		followLogs:        true,
 		showTimeAbs:       true,
-		configDrafts:      make(map[string]any),
+		configRestart:     make(map[string]bool),
 		expandedLogGroups: make(map[string]bool),
 		fullWrap:          true,
 		connMode:          ConnUnavailable,
@@ -628,26 +639,14 @@ func (a *App) currentTimeLabel() string {
 	return a.now().Format("15:04:05")
 }
 
-func (a *App) valueForEntry(e contract.ConfigEntry) any {
-	if v, ok := a.configDrafts[e.Path]; ok {
-		return v
+// configEntryByPath 返回快照里最新的配置项，用于编辑提交、撤销校验与错误回显。
+func (a *App) configEntryByPath(path string) (contract.ConfigEntry, bool) {
+	for _, e := range a.snap.Config {
+		if e.Path == path {
+			return e, true
+		}
 	}
-	return e.Value
-}
-
-func (a *App) pendingDraftCount() int {
-	return len(a.configDrafts)
-}
-
-func (a *App) existsDraftForEntry(e contract.ConfigEntry) bool {
-	_, ok := a.configDrafts[e.Path]
-	return ok
-}
-
-func (a *App) dropDraftIfEqual(e contract.ConfigEntry, v any) {
-	if contract.StringValue(v) == contract.StringValue(e.Value) {
-		delete(a.configDrafts, e.Path)
-	}
+	return contract.ConfigEntry{}, false
 }
 
 func (a *App) selectedOverviewAttention() (attentionItem, bool) {
@@ -682,12 +681,17 @@ func (a *App) kvRAMRatio() float64 {
 	return math.Min(1, float64(a.snap.KV.RAMUsedMiB)/float64(a.snap.KV.RAMTotalMiB))
 }
 
+// pendingRestartCount 统计已保存在盘、但必须重启服务才生效的修改项。
 func (a *App) pendingRestartCount() int {
-	n := 0
+	paths := make(map[string]bool, len(a.configRestart))
+	for p := range a.configRestart {
+		paths[p] = true
+	}
 	for _, e := range a.snap.Config {
-		if e.Modified && e.Effect == "restart" {
-			n++
+		if e.Effect == "restart" && e.Modified && e.Default != nil &&
+			contract.StringValue(e.Value) != contract.StringValue(e.Default) {
+			paths[e.Path] = true
 		}
 	}
-	return n
+	return len(paths)
 }

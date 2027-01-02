@@ -2,7 +2,7 @@ package Crystal
 
 // config_tool.go config_manage 工具：列出 / 读取 / 按路径更新配置文件。
 //
-// 输入输出都走统一原语的 JSON 形态；校验与备份在 config_files.go 内完成，
+// 输入输出都走统一原语的 JSON 形态；校验与写回在 config_files.go 内完成，
 // 本文件只做参数解析与结果文案。
 
 import (
@@ -68,15 +68,14 @@ func executeConfigManage(args map[string]any) agentdispatch.Result {
 		if err != nil {
 			return agentdispatch.Failure(err.Error(), nil)
 		}
-		backup, err := updateConfigDocument(name, changes)
-		if err != nil {
+		if err := updateConfigDocument(name, changes); err != nil {
 			return agentdispatch.Failure(err.Error(), nil)
 		}
 		paths := make([]string, 0, len(changes))
 		for _, change := range changes {
 			paths = append(paths, change.Path)
 		}
-		text := fmt.Sprintf("已更新 %s：%s\n回退副本：%s", name, strings.Join(paths, "、"), backup)
+		text := fmt.Sprintf("已更新 %s：%s", name, strings.Join(paths, "、"))
 		if name == "general.yaml" {
 			text += "\n提示：这类运行参数在下次启动时生效，需要重启后才能看到效果。"
 		}

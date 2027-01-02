@@ -285,7 +285,7 @@ func TestHostDeckReadOnlyBlocksWrites(t *testing.T) {
 	}
 }
 
-func TestHostConfigPreviewApplyWithBackup(t *testing.T) {
+func TestHostConfigPreviewApplyWithoutBackup(t *testing.T) {
 	oldLocal := config.LocalDir
 	config.LocalDir = t.TempDir()
 	t.Cleanup(func() { config.LocalDir = oldLocal })
@@ -341,13 +341,11 @@ func TestHostConfigPreviewApplyWithBackup(t *testing.T) {
 	if !strings.Contains(string(raw), "preset:new") {
 		t.Fatalf("appearance.yaml not updated: %s", raw)
 	}
-	backups, err := filepath.Glob(filepath.Join(cfgDir, "backups", "appearance-*.yaml"))
-	if err != nil || len(backups) == 0 {
-		t.Fatalf("expected config backup, got %v err=%v", backups, err)
+	if strings.Contains(res.Message, "备份") {
+		t.Fatalf("apply message should not mention backups: %q", res.Message)
 	}
-	backupRaw, _ := os.ReadFile(backups[0])
-	if !strings.Contains(string(backupRaw), "preset:old") {
-		t.Fatalf("backup does not hold original content: %s", backupRaw)
+	if _, err := os.Stat(filepath.Join(cfgDir, "backups")); !os.IsNotExist(err) {
+		t.Fatalf("config apply must not create backups directory: %v", err)
 	}
 }
 

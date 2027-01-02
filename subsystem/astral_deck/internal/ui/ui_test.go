@@ -38,6 +38,15 @@ type errString string
 
 func (e errString) Error() string { return string(e) }
 
+// rejectingSaveBackend simulates a backend validation refusal on ApplyConfig.
+type rejectingSaveBackend struct {
+	backend.Backend
+}
+
+func (r *rejectingSaveBackend) ApplyConfig(ctx context.Context, changes map[string]any) (contract.ConfigApplyResult, error) {
+	return contract.ConfigApplyResult{Applied: false, Message: "配置校验失败：示例拒绝"}, nil
+}
+
 func pressRune(app *App, r rune) {
 	app.handleKey(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
 }
@@ -295,144 +304,249 @@ func TestLogExportFlowAndRawConfirmation(t *testing.T) {
 	}
 }
 
-func TestConfigDraftDiffApplyAndValidation(t *testing.T) {
-	app, sim, be, clk := newTestApp(t, 100, 30, NewTheme(false, false))
+// selectConfigEntry 把配置页选择定位到指定 path（含切换到它所在的分组与参数焦点）。
+func selectConfigEntry(app *App, path string) bool {
+	for gi, g := range app.configGroups() {
+		for _, e := range app.snap.Config {
+			if e.Group != g || e.Path != path {
+				continue
+			}
+			app.configGroupSel = gi
+			app.focuses[PageConfig] = 1
+			for i, fe := range app.filteredConfigEntries() {
+				if fe.Path == path {
+					app.configSel = i
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func TestConfigDirectSaveUndoAndValidation(t *testing.T) {
+	app, sim, be, _ := newTestApp(t, 100, 30, NewTheme(false, false))
 	pressRune(app, '5')
 	if app.page != PageConfig {
 		t.Fatal("expected config page")
 	}
-	entries := app.filteredConfigEntries()
-	idx := -1
-	for i, e := range entries {
-		if e.Path == "system.developer" {
-			idx = i
-			break
-		}
+	// 分类栏按 Enter 应先进入参数列表，而不是编辑右侧看不见的选中行。
+	if app.focuses[PageConfig] != 0 {
+		t.Fatalf("config page should start on category pane, focus=%d", app.focuses[PageConfig])
 	}
-	if idx < 0 {
-		t.Fatalf("expected system.developer in first group")
+	pressKey(app, tcell.KeyEnter)
+	if app.focuses[PageConfig] != 1 || app.prompt.Kind != PromptNone {
+		t.Fatalf("Enter on category should move focus to entries only; focus=%d prompt=%d", app.focuses[PageConfig], app.prompt.Kind)
 	}
-	app.focuses[PageConfig] = 1
-	app.configSel = idx
-	pressKey(app, tcell.KeyEnter) // bool toggles into draft
-	if app.pendingDraftCount() != 1 {
-		t.Fatalf("bool edit should create draft, drafts=%v", app.configDrafts)
+	if !selectConfigEntry(app, "system.developer") {
+		t.Fatalf("system.developer missing from config snapshot")
+	}
+	// 布尔项：一次 Enter 直接翻转并保存，没有编辑提示、草稿或浮层。
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptNone || app.overlay.Kind != OverlayNone {
+		t.Fatalf("bool toggle should save directly, prompt=%d overlay=%d", app.prompt.Kind, app.overlay.Kind)
+	}
+	checkDemoConfig(t, be, "system.developer", "true")
+	if len(app.configUndo) != 1 {
+		t.Fatalf("direct save should record one undo entry, got %d", len(app.configUndo))
+	}
+	if !strings.Contains(app.toast.Text, "已保存 system.developer") || !strings.Contains(app.toast.Text, "已热生效") || !strings.Contains(app.toast.Text, "u 撤销") {
+		t.Fatalf("unexpected save toast: %q", app.toast.Text)
 	}
 	text := renderText(app, sim, 100, 30)
-	if !strings.Contains(text, "待应用") {
-		t.Fatalf("config page should show pending draft indicator:\n%s", text)
+	if strings.Contains(text, "待应用") || strings.Contains(text, "草稿") || strings.Contains(text, "[a] 操作") {
+		t.Fatalf("config page should no longer show draft workflow or action menu hints:\n%s", text)
 	}
-	pressRune(app, 'd')
-	if app.overlay.Kind != OverlayConfigDiff || app.overlay.Preview == nil {
-		t.Fatalf("d should open diff preview, kind=%d", app.overlay.Kind)
+	if !strings.Contains(text, "本次可撤销 1 项") || !strings.Contains(text, "[Enter] 编辑/切换") || !strings.Contains(text, "[u] 撤销") {
+		t.Fatalf("config page should advertise direct save and undo:\n%s", text)
 	}
-	if !app.overlay.Preview.Valid || len(app.overlay.Preview.Changes) != 1 {
-		t.Fatalf("unexpected preview: %+v", app.overlay.Preview)
+	// a 不再打开配置操作分支菜单，只提示直接编辑。
+	pressRune(app, 'a')
+	if app.overlay.Kind != OverlayNone {
+		t.Fatalf("a should not open actions overlay on config page, kind=%d", app.overlay.Kind)
+	}
+	if !strings.Contains(app.toast.Text, "无需操作菜单") {
+		t.Fatalf("a should explain direct-save workflow, toast=%q", app.toast.Text)
+	}
+	// u 撤销最近一次修改并写回旧值。
+	pressRune(app, 'u')
+	checkDemoConfig(t, be, "system.developer", "false")
+	if len(app.configUndo) != 0 || !strings.Contains(app.toast.Text, "已撤销") {
+		t.Fatalf("u should undo latest change; undo=%d toast=%q", len(app.configUndo), app.toast.Text)
+	}
+	// 整数项：预填当前值，直接输入即替换旧值；非法输入保留在输入框内。
+	if !selectConfigEntry(app, "default_reasoning.idle_unload_seconds") {
+		t.Fatalf("idle_unload_seconds missing")
+	}
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptConfigEdit || app.prompt.ConfigKind != "int" {
+		t.Fatalf("int edit should open edit prompt, kind=%d kindName=%q", app.prompt.Kind, app.prompt.ConfigKind)
+	}
+	if string(app.prompt.Value) != "900" || !app.prompt.ReplaceOnType {
+		t.Fatalf("int prompt should prefill current value with replace-on-type, value=%q", string(app.prompt.Value))
+	}
+	typeText(app, "abc")
+	if string(app.prompt.Value) != "abc" {
+		t.Fatalf("typing should replace prefill, got %q", string(app.prompt.Value))
+	}
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptConfigEdit || app.prompt.Err == "" {
+		t.Fatalf("invalid int should keep prompt open with inline error; prompt=%d err=%q", app.prompt.Kind, app.prompt.Err)
+	}
+	checkDemoConfig(t, be, "default_reasoning.idle_unload_seconds", "900")
+	if len(app.configUndo) != 0 {
+		t.Fatalf("invalid value must not save or record undo")
 	}
 	text = renderText(app, sim, 100, 30)
-	if !strings.Contains(text, "system.developer") || !strings.Contains(text, "→") {
-		t.Fatalf("diff overlay should show old -> new:\n%s", text)
+	if !strings.Contains(text, "需要整数") {
+		t.Fatalf("inline validation error should render in footer:\n%s", text)
 	}
-	pressKey(app, tcell.KeyEnter) // confirm apply
-	if app.overlay.Kind != OverlayNone || app.pendingDraftCount() != 0 {
-		t.Fatalf("apply should close overlay and clear drafts; kind=%d drafts=%v", app.overlay.Kind, app.configDrafts)
-	}
-	snap, err := be.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var found bool
-	for _, e := range snap.Config {
-		if e.Path == "system.developer" {
-			found = true
-			if e.Value != true || !e.Modified {
-				t.Fatalf("applied config not reflected: %+v", e)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("config entry disappeared")
-	}
-	// Undo clears drafts.
+	pressKey(app, tcell.KeyCtrlU)
+	typeText(app, "4096")
 	pressKey(app, tcell.KeyEnter)
-	if app.pendingDraftCount() != 1 {
-		t.Fatalf("expected draft after toggle")
+	if app.prompt.Kind != PromptNone {
+		t.Fatalf("valid int should close prompt, got %d", app.prompt.Kind)
 	}
+	checkDemoConfig(t, be, "default_reasoning.idle_unload_seconds", "4096")
+	if len(app.configUndo) != 1 || !strings.Contains(app.toast.Text, "900 → 4096") {
+		t.Fatalf("int save should record undo and show old -> new; undo=%d toast=%q", len(app.configUndo), app.toast.Text)
+	}
+	// 超出范围的输入在本地拦截，同样保留输入内容。
+	pressKey(app, tcell.KeyEnter)
+	pressKey(app, tcell.KeyCtrlU)
+	typeText(app, "99999")
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptConfigEdit || !strings.Contains(app.prompt.Err, "不能大于") {
+		t.Fatalf("out-of-range int should show range error inline, err=%q", app.prompt.Err)
+	}
+	pressKey(app, tcell.KeyEsc)
 	pressRune(app, 'u')
-	if app.pendingDraftCount() != 0 {
-		t.Fatalf("u should discard drafts")
-	}
-	// Invalid integer input keeps the prompt open and does not create a draft.
-	for gi, g := range app.configGroups() {
-		if g == "模型与槽位" {
-			app.focuses[PageConfig] = 1
-			app.configGroupSel = gi
-			app.configSel = 0
-			break
-		}
-	}
-	entries = app.filteredConfigEntries()
-	for i, e := range entries {
-		if e.Path == "default_reasoning.idle_unload_seconds" {
-			app.configSel = i
-			break
-		}
-	}
+	checkDemoConfig(t, be, "default_reasoning.idle_unload_seconds", "900")
+	// 后端拒绝时：输入框保留用户输入并把错误原因显示在底栏，不写入也不记撤销。
+	realBE := app.be
+	app.be = &rejectingSaveBackend{Backend: realBE}
 	pressKey(app, tcell.KeyEnter)
-	if app.prompt.Kind != PromptConfigEdit {
-		t.Fatalf("int edit should open prompt, kind=%d", app.prompt.Kind)
-	}
-	app.prompt.Value = []rune("abc")
+	pressKey(app, tcell.KeyCtrlU)
+	typeText(app, "1200")
 	pressKey(app, tcell.KeyEnter)
-	if app.prompt.Kind != PromptConfigEdit || len(app.configDrafts) != 0 {
-		t.Fatalf("invalid int should keep prompt and not create draft; prompt=%d drafts=%v", app.prompt.Kind, app.configDrafts)
+	if app.prompt.Kind != PromptConfigEdit || !strings.Contains(app.prompt.Err, "配置校验失败") || string(app.prompt.Value) != "1200" {
+		t.Fatalf("backend refusal should keep prompt with typed value and error; prompt=%d value=%q err=%q", app.prompt.Kind, string(app.prompt.Value), app.prompt.Err)
 	}
-	app.prompt.Value = []rune("4096")
-	pressKey(app, tcell.KeyEnter)
-	if app.prompt.Kind != PromptNone || app.pendingDraftCount() != 1 {
-		t.Fatalf("valid int should create draft; prompt=%d drafts=%v", app.prompt.Kind, app.configDrafts)
+	if len(app.configUndo) != 0 {
+		t.Fatalf("backend refusal must not record undo")
 	}
-	pressRune(app, 'u')
-	// Read-only capability guard.
+	pressKey(app, tcell.KeyEsc)
+	app.be = realBE
+	// 只读能力禁止直接保存。
 	app.snap.Capabilities.Admin = false
-	app.snap.Capabilities.Operate = false
 	pressKey(app, tcell.KeyEnter)
-	if app.prompt.Kind != PromptNone || app.pendingDraftCount() != 0 {
-		t.Fatalf("read-only mode must block config edits")
+	if app.prompt.Kind != PromptNone || app.overlay.Kind != OverlayNone {
+		t.Fatalf("read-only mode must block config edits; prompt=%d overlay=%d", app.prompt.Kind, app.overlay.Kind)
 	}
+	checkDemoConfig(t, be, "default_reasoning.idle_unload_seconds", "900")
 	app.snap.Capabilities.Admin = true
-	app.snap.Capabilities.Operate = true
-	// Secret prompt never echoes current value and submits a new value as draft.
-	groups := app.configGroups()
-	for gi, g := range groups {
-		if g == "网络与集成" {
-			app.focuses[PageConfig] = 0
-			app.configGroupSel = gi
-		}
-	}
-	entries = app.filteredConfigEntries()
-	for i, e := range entries {
-		if e.Path == "integrations.napcat.token" {
-			app.focuses[PageConfig] = 1
-			app.configSel = i
-			break
-		}
+	// 枚举项：←/→ 选择候选，Enter 直接保存。
+	if !selectConfigEntry(app, "qwen-image-2.1.sampler") {
+		t.Fatalf("sampler entry missing")
 	}
 	pressKey(app, tcell.KeyEnter)
-	if app.prompt.Kind != PromptConfigEdit || string(app.prompt.Value) != "" {
-		t.Fatalf("secret prompt should be empty, got %q", string(app.prompt.Value))
+	if app.prompt.Kind != PromptConfigEdit || app.prompt.ConfigKind != "enum" || string(app.prompt.Value) != "euler" {
+		t.Fatalf("enum prompt should start at euler, kind=%q value=%q", app.prompt.ConfigKind, string(app.prompt.Value))
+	}
+	pressKey(app, tcell.KeyRight)
+	if string(app.prompt.Value) != "dpmpp_2m" {
+		t.Fatalf("right should cycle enum option, got %q", string(app.prompt.Value))
+	}
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptNone {
+		t.Fatalf("enum save should close prompt")
+	}
+	checkDemoConfig(t, be, "qwen-image-2.1.sampler", "dpmpp_2m")
+	pressRune(app, 'u')
+	checkDemoConfig(t, be, "qwen-image-2.1.sampler", "euler")
+	// 密钥项：不回显、直接保存且不可撤销。
+	if !selectConfigEntry(app, "integrations.napcat.token") {
+		t.Fatalf("token entry missing")
+	}
+	pressKey(app, tcell.KeyEnter)
+	if app.prompt.Kind != PromptConfigEdit || app.prompt.ConfigKind != "secret" || string(app.prompt.Value) != "" {
+		t.Fatalf("secret prompt should be empty, kind=%q value=%q", app.prompt.ConfigKind, string(app.prompt.Value))
 	}
 	text = renderText(app, sim, 100, 30)
-	if strings.Contains(text, "demo-secret-token") {
+	if strings.Contains(text, "demo-secret-token") || strings.Contains(text, "new-token") {
 		t.Fatalf("secret value leaked into rendered screen")
 	}
 	typeText(app, "new-token")
 	pressKey(app, tcell.KeyEnter)
-	if app.configDrafts["integrations.napcat.token"] != "new-token" {
-		t.Fatalf("secret draft not stored: %v", app.configDrafts)
+	if app.prompt.Kind != PromptNone {
+		t.Fatalf("secret save should close prompt")
 	}
-	clk.Advance(time.Second)
-	_ = clk
+	checkDemoConfig(t, be, "integrations.napcat.token", "new-token")
+	if len(app.configUndo) != 0 || !strings.Contains(app.toast.Text, "不可撤销") {
+		t.Fatalf("secret save must not be undoable; undo=%d toast=%q", len(app.configUndo), app.toast.Text)
+	}
+	text = renderText(app, sim, 100, 30)
+	if strings.Contains(text, "new-token") || strings.Contains(text, "demo-secret-token") {
+		t.Fatalf("secret value leaked after save:\n%s", text)
+	}
+	pressRune(app, 'u')
+	if !strings.Contains(app.toast.Text, "没有可撤销") {
+		t.Fatalf("u with empty undo history should say so, toast=%q", app.toast.Text)
+	}
+	// 列表项按 JSON 数组解析，非法输入在本地被拦截。
+	listEntry := contract.ConfigEntry{Path: "x.list", Kind: "list"}
+	if v, err := parseConfigEditValue(listEntry, `["a","b"]`); err != nil || contract.StringValue(v) != `["a","b"]` {
+		t.Fatalf("list JSON should parse, v=%v err=%v", v, err)
+	}
+	if _, err := parseConfigEditValue(listEntry, `"a"`); err == nil {
+		t.Fatalf("list prompt must require a JSON array")
+	}
+	if _, err := parseConfigEditValue(listEntry, `not json`); err == nil {
+		t.Fatalf("list prompt must reject malformed JSON")
+	}
+	// 需重启项：直接保存后在 toast 与页面摘要中都明确提示“重启后生效”，且可撤销。
+	if !selectConfigEntry(app, "system.allow_lan") {
+		t.Fatalf("system.allow_lan missing")
+	}
+	pressKey(app, tcell.KeyEnter)
+	checkDemoConfig(t, be, "system.allow_lan", "true")
+	if !strings.Contains(app.toast.Text, "重启后生效") || !strings.Contains(app.toast.Text, "u 撤销") {
+		t.Fatalf("restart-effect save toast should explain restart requirement: %q", app.toast.Text)
+	}
+	text = renderText(app, sim, 100, 30)
+	if !strings.Contains(text, "项需重启后生效") {
+		t.Fatalf("config summary should keep restart reminder:\n%s", text)
+	}
+	pressRune(app, 'u')
+	checkDemoConfig(t, be, "system.allow_lan", "false")
+	text = renderText(app, sim, 100, 30)
+	if strings.Contains(text, "项需重启后生效") {
+		t.Fatalf("restart reminder should clear after undo:\n%s", text)
+	}
+	// 配置页右键同样不弹无意义的操作分支菜单。
+	selectConfigEntry(app, "system.developer")
+	_ = renderText(app, sim, 100, 30)
+	app.handleMouse(tcell.NewEventMouse(50, 15, tcell.Button2, tcell.ModNone))
+	if app.overlay.Kind != OverlayNone {
+		t.Fatalf("right click on config page should not open actions overlay, kind=%d", app.overlay.Kind)
+	}
+}
+
+func checkDemoConfig(t *testing.T, be backend.Backend, path, want string) {
+	t.Helper()
+	snap, err := be.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range snap.Config {
+		if e.Path == path {
+			if got := contract.StringValue(e.Value); got != want {
+				t.Fatalf("%s = %q, want %q", path, got, want)
+			}
+			return
+		}
+	}
+	t.Fatalf("config entry %s disappeared", path)
 }
 
 func TestRunCancelActionConfirmAndReadOnly(t *testing.T) {
@@ -566,13 +680,12 @@ func TestMouseClicksWheelDoubleClickAndFooter(t *testing.T) {
 	}
 }
 
-func TestQuitConfirmationWithDraft(t *testing.T) {
+func TestQuitConfirmationWithRunningExport(t *testing.T) {
 	app, _, _, _ := newTestApp(t, 100, 30, NewTheme(false, false))
-	pressRune(app, '5')
-	app.configDrafts["system.developer"] = true
+	app.exports = []contract.ExportJob{{ID: "exp-test", State: "running"}}
 	app.requestQuit()
 	if app.quit || app.overlay.Kind != OverlayConfirm || app.overlay.Confirm == nil || app.overlay.Confirm.Action != "quit" {
-		t.Fatalf("quit with drafts should require confirmation, kind=%d quit=%v", app.overlay.Kind, app.quit)
+		t.Fatalf("quit with running export should require confirmation, kind=%d quit=%v", app.overlay.Kind, app.quit)
 	}
 	pressKey(app, tcell.KeyEsc)
 	if app.quit {

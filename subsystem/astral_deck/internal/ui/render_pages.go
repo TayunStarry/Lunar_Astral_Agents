@@ -989,15 +989,20 @@ func (a *App) drawLogList(box Canvas) {
 
 func (a *App) drawConfig(c Canvas) {
 	c.Fill(a.th.Base())
-	pending := a.pendingDraftCount()
+	saved := len(a.configUndo)
 	restartPending := a.pendingRestartCount()
-	summary := "无待应用修改"
+	summary := "修改即保存，写入前自动校验 · Enter 编辑或切换"
 	tone := "muted"
-	if pending > 0 {
-		summary = fmt.Sprintf("待应用 %d 项 · 差异预览通过校验后需确认 · [a] 查看或应用", pending)
-		tone = "warn"
-	} else if restartPending > 0 {
-		summary = fmt.Sprintf("有 %d 项变更需手动重启后生效（不会自动重启）", restartPending)
+	if saved > 0 {
+		summary = fmt.Sprintf("本次可撤销 %d 项 · u 撤销最近一项", saved)
+		tone = "info"
+	}
+	if restartPending > 0 {
+		if saved > 0 {
+			summary += fmt.Sprintf(" · %d 项需重启后生效（不会自动重启）", restartPending)
+		} else {
+			summary = fmt.Sprintf("有 %d 项已修改的参数需重启后生效（不会自动重启）", restartPending)
+		}
 		tone = "warn"
 	}
 	c.TextClip(1, 0, c.w-2, a.th.Tone(tone), summary)
@@ -1043,9 +1048,6 @@ func (a *App) drawConfig(c Canvas) {
 
 	entries := a.filteredConfigEntries()
 	title := fmt.Sprintf("生效参数 (%d)", len(entries))
-	if pending > 0 {
-		title += fmt.Sprintf(" · 待应用 %d", pending)
-	}
 	ebox := right.Box(0, 0, right.w, right.h, title, toneIf(focusRight))
 	if ebox.w <= 0 || ebox.h <= 0 {
 		return
@@ -1091,31 +1093,17 @@ func (a *App) drawConfig(c Canvas) {
 			y := 1 + (i - start)
 			e := entries[i]
 			selected := i == sel && focusRight
-			hasDraft := a.existsDraftForEntry(e)
 			base := a.th.Base()
 			ms := a.th.MutedStyle()
 			if selected {
 				fillRect(ebox, 0, y, ebox.w, 1, a.th.SelectedStyle())
 				base, ms = a.th.SelectedStyle(), a.th.SelectedStyle()
 			}
-			path := e.Path
-			if hasDraft {
-				path = a.th.Glyph("●", "*") + " " + path
-			}
-			ebox.TextClip(0, y, maxInt(1, pathEnd-1), base, path)
-			v := a.valueForEntry(e)
-			valText := displayValue(e, v)
-			valStyle := base
-			if hasDraft && !selected {
-				valStyle = a.th.Tone("warn")
-			}
-			ebox.TextClip(valX, y, valW, valStyle, valText)
+			ebox.TextClip(0, y, maxInt(1, pathEnd-1), base, e.Path)
+			valText := displayValue(e, e.Value)
+			ebox.TextClip(valX, y, valW, base, valText)
 			if showSource {
-				src := shortSource(e.Source, srcW)
-				if hasDraft {
-					src = "草稿"
-				}
-				ebox.TextClip(srcX, y, srcW, ms, src)
+				ebox.TextClip(srcX, y, srcW, ms, shortSource(e.Source, srcW))
 			}
 			effTone := "muted"
 			switch e.Effect {
@@ -1135,14 +1123,8 @@ func (a *App) drawConfig(c Canvas) {
 			sepY := tableEnd
 			ebox.HLine(sepY, a.th.BorderStyle(), a.th.Glyph("─", "-"))
 			if e, ok := a.selectedConfigEntry(); ok {
-				var line2 string
+				line2 := fmt.Sprintf("当前值 %s · 默认 %s · %s", displayValue(e, e.Value), displayValue(e, e.Default), configEditActionLabel(e))
 				line2Style := a.th.MutedStyle()
-				if v, has := a.configDrafts[e.Path]; has {
-					line2 = fmt.Sprintf("草稿：%s → %s（待应用，Enter 继续编辑）", displayValue(e, e.Value), displayValue(e, v))
-					line2Style = a.th.Tone("warn")
-				} else {
-					line2 = fmt.Sprintf("当前值 %s · 默认 %s · Enter 编辑", displayValue(e, e.Value), displayValue(e, e.Default))
-				}
 				if detailRows >= 6 {
 					descLines := wrapText("说明 "+fallback(e.Description, "—"), ebox.w)
 					for i := 0; i < 3 && i < len(descLines); i++ {
@@ -1165,6 +1147,20 @@ func (a *App) drawConfig(c Canvas) {
 			}
 		}
 	}
+}
+
+func configEditActionLabel(e contract.ConfigEntry) string {
+	switch e.Kind {
+	case "bool":
+		return "Enter 切换并立即保存"
+	case "enum":
+		if len(e.Options) > 0 {
+			return "Enter 选择并立即保存"
+		}
+	case "list":
+		return "Enter 编辑 JSON 并立即保存"
+	}
+	return "Enter 编辑并立即保存"
 }
 
 func shortSource(source string, width int) string {

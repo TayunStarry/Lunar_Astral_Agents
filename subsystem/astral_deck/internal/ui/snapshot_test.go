@@ -168,17 +168,27 @@ func TestEveryOverlayRenders(t *testing.T) {
 		if app.overlay.Kind != OverlayConfirm || !strings.Contains(text, "确认") {
 			t.Errorf("size %v confirm overlay failed: kind=%v\n%s", size, app.overlay.Kind, text)
 		}
-		// Config diff overlay.
+		// Config page: direct save closes no overlay and flips the row in place; undo restores it.
 		app.closeOverlay()
 		app.page = PageConfig
-		app.configDrafts["system.developer"] = true
-		app.previewConfigDiff()
-		text = renderText(app, sim, size[0], size[1])
-		if app.overlay.Kind != OverlayConfigDiff || !strings.Contains(text, "配置差异") {
-			t.Errorf("size %v config diff overlay failed: kind=%v\n%s", size, app.overlay.Kind, text)
+		if !selectConfigEntry(app, "system.developer") {
+			t.Fatalf("size %v: system.developer missing", size)
 		}
-		app.configDrafts = map[string]any{}
-		app.closeOverlay()
+		app.editSelectedConfig()
+		if app.overlay.Kind != OverlayNone {
+			t.Errorf("size %v direct config save should not open overlay, kind=%v", size, app.overlay.Kind)
+		}
+		if e, ok := app.configEntryByPath("system.developer"); !ok || !configBoolValue(e.Value) {
+			t.Errorf("size %v direct config save did not update value: %+v", size, e)
+		}
+		text = renderText(app, sim, size[0], size[1])
+		if !strings.Contains(text, "本次可撤销 1 项") || strings.Contains(text, "待应用") {
+			t.Errorf("size %v config direct-save state missing\n%s", size, text)
+		}
+		app.undoConfigChange()
+		if e, ok := app.configEntryByPath("system.developer"); !ok || configBoolValue(e.Value) || len(app.configUndo) != 0 {
+			t.Errorf("size %v config undo failed: %+v undo=%d", size, e, len(app.configUndo))
+		}
 	}
 }
 

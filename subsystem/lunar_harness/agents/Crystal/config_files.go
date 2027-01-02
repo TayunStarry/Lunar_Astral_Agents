@@ -3,7 +3,7 @@ package Crystal
 // config_files.go 配置文件调控的读写与校验。
 //
 // 只调控 local_data/config 下的现行配置文件：写回前按当前结构校验，
-// 校验通过才落盘，并先写一份可回退副本；version.json 是版本信标，
+// 校验通过才落盘，不生成备份副本；version.json 是版本信标，
 // version_manager.yaml（含外观偏好与令牌）属独立版本管理器，
 // 均不在本工具的调控范围内。
 
@@ -15,13 +15,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"LunarSubsystem/LunarHarness/engine/config"
 	"LunarSubsystem/LunarHarness/engine/userconfig"
 )
 
-// configWriteMu 串行化「读 → 改 → 校验 → 备份 → 写回」，避免并发更新互相覆盖。
+// configWriteMu 串行化「读 → 改 → 校验 → 写回」，避免并发更新互相覆盖。
 var configWriteMu sync.Mutex
 
 // configFiles 可调控配置文件的声明（按 list 展示顺序）。
@@ -127,58 +126,54 @@ func readConfigDocument(name string) (string, error) {
 	return string(masked), nil
 }
 
-// updateConfigDocument 按路径修改配置，校验通过后备份并原子写回。
-func updateConfigDocument(name string, changes []configChange) (string, error) {
+// updateConfigDocument 按路径修改配置，校验通过后原子写回。
+func updateConfigDocument(name string, changes []configChange) error {
 	spec, ok := lookupConfigFile(name)
 	if !ok {
-		return "", fmt.Errorf("不支持调控配置 %q；可调控：%s", name, strings.Join(configFileNames(), "、"))
+		return fmt.Errorf("不支持调控配置 %q；可调控：%s", name, strings.Join(configFileNames(), "、"))
 	}
 	if len(changes) == 0 {
-		return "", fmt.Errorf("没有要修改的配置项")
+		return fmt.Errorf("没有要修改的配置项")
 	}
 	configWriteMu.Lock()
 	defer configWriteMu.Unlock()
 	path, err := configFilePath(spec.Name)
 	if err != nil {
-		return "", err
+		return err
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", fmt.Errorf("读取 %s 失败: %w", spec.Name, err)
+		return fmt.Errorf("读取 %s 失败: %w", spec.Name, err)
 	}
 	jsonData, err := config.YAMLToJSON(raw)
 	if err != nil {
-		return "", fmt.Errorf("解析 %s 失败: %w", spec.Name, err)
+		return fmt.Errorf("解析 %s 失败: %w", spec.Name, err)
 	}
 	doc, err := decodeJSONDocument(jsonData)
 	if err != nil {
-		return "", fmt.Errorf("解析 %s 失败: %w", spec.Name, err)
+		return fmt.Errorf("解析 %s 失败: %w", spec.Name, err)
 	}
 	for _, change := range changes {
 		if err := applyConfigChange(doc, change); err != nil {
-			return "", fmt.Errorf("%s 的 %q 修改失败: %w", spec.Name, change.Path, err)
+			return fmt.Errorf("%s 的 %q 修改失败: %w", spec.Name, change.Path, err)
 		}
 	}
 	updated, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		return "", fmt.Errorf("序列化 %s 失败: %w", spec.Name, err)
+		return fmt.Errorf("序列化 %s 失败: %w", spec.Name, err)
 	}
 	updated = append(updated, '\n')
 	if err := validateConfigDocument(spec, updated); err != nil {
-		return "", err
-	}
-	backup, err := writeConfigBackup(spec.Name, raw)
-	if err != nil {
-		return "", err
+		return err
 	}
 	root, err := configRoot()
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := config.WriteConfigJSON(root, spec.Name, updated); err != nil {
-		return "", fmt.Errorf("写回 %s 失败: %w", spec.Name, err)
+		return fmt.Errorf("写回 %s 失败: %w", spec.Name, err)
 	}
-	return backup, nil
+	return nil
 }
 
 // decodeJSONDocument 解析配置为通用结构；数字保留为 json.Number，
@@ -240,24 +235,6 @@ func applyConfigChange(doc any, change configChange) error {
 		current = child
 	}
 	return fmt.Errorf("路径无效")
-}
-
-// writeConfigBackup 在配置目录的 backup/ 下写一份可回退副本，返回相对路径。
-func writeConfigBackup(name string, raw []byte) (string, error) {
-	root, err := configRoot()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(root, configBackupDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", fmt.Errorf("创建备份目录失败: %w", err)
-	}
-	stamp := time.Now().Format("20060102-150405.000")
-	backupName := name + "." + stamp + configBackupSuffix
-	if err := os.WriteFile(filepath.Join(dir, backupName), raw, 0o644); err != nil {
-		return "", fmt.Errorf("写入备份失败: %w", err)
-	}
-	return filepath.ToSlash(filepath.Join(config.LocalDir, configDirName, configBackupDir, backupName)), nil
 }
 
 // maskSecrets 深拷贝并脱敏敏感字段，避免令牌进入模型上下文。

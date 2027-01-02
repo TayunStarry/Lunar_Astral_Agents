@@ -32,34 +32,34 @@ type DemoOptions struct {
 // and the local demo gateway. It speaks exactly the same deck/v1 contract as
 // a live backend.
 type Demo struct {
-	mu             sync.Mutex
-	nowFn          func() time.Time
-	startedAt      time.Time
-	store          *logcore.Store
-	exports        *logcore.ExportManager
-	stateDir       string
-	caps           contract.Capabilities
-	runs           []contract.Run
-	models         []contract.ModelSlot
-	kv             contract.KVSummary
-	agents         []contract.AgentState
-	config         []contract.ConfigEntry
-	metrics        contract.Metrics
-	network        contract.NetworkStatus
-	desktop        contract.DesktopSecurity
-	traces         []contract.TurnTrace
-	traceMeta      contract.TraceSummary
-	tasks          []contract.TaskProgress
-	changes        []contract.Change
-	healthNote     string
-	persistErr     string
-	revision       uint64
-	nextRunID      int
-	lastTick       time.Time
-	accumMs        int64
-	tickCount      int
-	cycle          int
-	closed         bool
+	mu         sync.Mutex
+	nowFn      func() time.Time
+	startedAt  time.Time
+	store      *logcore.Store
+	exports    *logcore.ExportManager
+	stateDir   string
+	caps       contract.Capabilities
+	runs       []contract.Run
+	models     []contract.ModelSlot
+	kv         contract.KVSummary
+	agents     []contract.AgentState
+	config     []contract.ConfigEntry
+	metrics    contract.Metrics
+	network    contract.NetworkStatus
+	desktop    contract.DesktopSecurity
+	traces     []contract.TurnTrace
+	traceMeta  contract.TraceSummary
+	tasks      []contract.TaskProgress
+	changes    []contract.Change
+	healthNote string
+	persistErr string
+	revision   uint64
+	nextRunID  int
+	lastTick   time.Time
+	accumMs    int64
+	tickCount  int
+	cycle      int
+	closed     bool
 }
 
 func NewDemo(opts DemoOptions) *Demo {
@@ -418,11 +418,11 @@ func (d *Demo) Snapshot(_ context.Context) (contract.Snapshot, error) {
 		Schema: contract.SchemaVersion, Revision: d.revision, Seq: d.store.LatestSeq(), GeneratedAt: now,
 		Capabilities: d.caps,
 		Health:       d.defaultHealth(now),
-		Metrics:        cloneMetrics(d.metrics),
-		KV:             d.kv,
-		Network:        d.network,
-		LogStorage:     d.logStorageStatus(),
-		Trace:          d.traceMeta,
+		Metrics:      cloneMetrics(d.metrics),
+		KV:           d.kv,
+		Network:      d.network,
+		LogStorage:   d.logStorageStatus(),
+		Trace:        d.traceMeta,
 	}
 	traces := make([]contract.TurnTrace, 0, len(d.traces))
 	for _, tr := range d.traces {
@@ -549,7 +549,7 @@ func (d *Demo) ApplyConfig(ctx context.Context, drafts map[string]any) (contract
 			}
 		}
 	}
-	// 原子写盘 → 备份旧文件 → 回读确认；任一步失败都保留内存旧配置。
+	// 原子写盘 → 回读确认；任一步失败都回滚到写入前内容并保留内存旧配置。
 	if err := d.writeConfigAtomicLocked(candidate); err != nil {
 		return contract.ConfigApplyResult{
 			Applied: false, Preview: preview, NeedsRestart: preview.NeedsRestart,
@@ -1410,7 +1410,8 @@ type demoConfigFile struct {
 }
 
 // writeConfigAtomicLocked persists the effective demo configuration with a
-// temp-file write, backup of the previous file, atomic rename and read-back.
+// temp-file write, atomic rename and read-back. On failure the previous file
+// content kept in memory is restored; no backup files are created.
 // The caller must hold d.mu.
 func (d *Demo) writeConfigAtomicLocked(candidate []contract.ConfigEntry) error {
 	if strings.TrimSpace(d.stateDir) == "" {
@@ -1438,22 +1439,9 @@ func (d *Demo) writeConfigAtomicLocked(candidate []contract.ConfigEntry) error {
 		}
 	}()
 
-	backupPath := ""
 	var previous []byte
 	if old, err := os.ReadFile(effective); err == nil {
 		previous = old
-		backupDir := filepath.Join(dir, "backups")
-		if err := os.MkdirAll(backupDir, 0o755); err != nil {
-			return err
-		}
-		backupPath = filepath.Join(backupDir, "config-"+now.Format("20060102-150405.000")+".json")
-		if err := writeFileSync(backupPath+".part", old, 0o600); err != nil {
-			return err
-		}
-		if err := os.Rename(backupPath+".part", backupPath); err != nil {
-			_ = os.Remove(backupPath + ".part")
-			return err
-		}
 	} else if !os.IsNotExist(err) {
 		return err
 	}
@@ -1463,38 +1451,31 @@ func (d *Demo) writeConfigAtomicLocked(candidate []contract.ConfigEntry) error {
 	}
 	cleanupTmp = false
 
-	// 回读确认：文件内容必须与候选配置逐项一致，否则回滚到备份。
+	// 回读确认：文件内容必须与候选配置逐项一致，否则恢复写入前内容。
 	raw, err := os.ReadFile(effective)
 	if err != nil {
-		d.rollbackConfigFile(effective, previous, backupPath)
+		d.rollbackConfigFile(effective, previous)
 		return fmt.Errorf("回读配置失败: %w", err)
 	}
 	var readBack demoConfigFile
 	if err := json.Unmarshal(raw, &readBack); err != nil {
-		d.rollbackConfigFile(effective, previous, backupPath)
+		d.rollbackConfigFile(effective, previous)
 		return fmt.Errorf("回读配置解析失败: %w", err)
 	}
 	if err := verifyConfigEntries(candidate, readBack.Entries); err != nil {
-		d.rollbackConfigFile(effective, previous, backupPath)
+		d.rollbackConfigFile(effective, previous)
 		return fmt.Errorf("回读校验不一致: %w", err)
 	}
 	return nil
 }
 
-func (d *Demo) rollbackConfigFile(effective string, previous []byte, backupPath string) {
+func (d *Demo) rollbackConfigFile(effective string, previous []byte) {
 	if len(previous) > 0 {
 		_ = writeFileSync(effective+".rollback", previous, 0o600)
 		if err := os.Rename(effective+".rollback", effective); err == nil {
 			return
 		}
 		_ = os.Remove(effective + ".rollback")
-	}
-	if backupPath != "" {
-		if _, err := os.Stat(backupPath); err == nil {
-			if err := os.Rename(backupPath, effective); err == nil {
-				return
-			}
-		}
 	}
 	_ = os.Remove(effective)
 }

@@ -157,7 +157,7 @@ system:
 	}
 }
 
-func TestConfigManageUpdateWritesBackup(t *testing.T) {
+func TestConfigManageUpdateWithoutBackup(t *testing.T) {
 	dir := withConfigDir(t, map[string]string{"general.yaml": validGeneralJSON})
 
 	result := executeConfigManage(map[string]any{
@@ -186,12 +186,11 @@ func TestConfigManageUpdateWritesBackup(t *testing.T) {
 	if system["developer"] != true {
 		t.Fatalf("system.developer 未写入: %v", system)
 	}
-	backups, err := os.ReadDir(filepath.Join(dir, configBackupDir))
-	if err != nil || len(backups) != 1 {
-		t.Fatalf("应生成 1 份回退副本，实际 %d，错误 %v", len(backups), err)
+	if _, err := os.Stat(filepath.Join(dir, "backup")); !os.IsNotExist(err) {
+		t.Fatalf("配置写回不应生成备份目录: %v", err)
 	}
-	if !strings.Contains(result.Result, configBackupDir) {
-		t.Fatalf("结果未提示回退副本: %q", result.Result)
+	if strings.Contains(result.Result, "回退副本") || strings.Contains(result.Result, "备份") {
+		t.Fatalf("结果不应提示备份: %q", result.Result)
 	}
 }
 
@@ -215,8 +214,8 @@ func TestConfigManageUpdateRejectsInvalidValue(t *testing.T) {
 	if strings.Contains(string(raw), "Bad") {
 		t.Fatal("校验失败时不应写回磁盘")
 	}
-	if entries, _ := os.ReadDir(filepath.Join(dir, configBackupDir)); len(entries) != 0 {
-		t.Fatal("校验失败时不应生成回退副本")
+	if _, err := os.Stat(filepath.Join(dir, "backup")); !os.IsNotExist(err) {
+		t.Fatalf("校验失败时不应生成备份目录: %v", err)
 	}
 }
 

@@ -1272,12 +1272,10 @@ func hostSetPath(doc any, rest string, value any) (any, error) {
 }
 
 type hostConfigDoc struct {
-	name     string
-	rawFile  string
-	original []byte
-	oldDoc   any
-	newDoc   any
-	changed  bool
+	name    string
+	oldDoc  any
+	newDoc  any
+	changed bool
 }
 
 type hostConfigPlan struct {
@@ -1320,7 +1318,7 @@ func (b *HostDeckBackend) planConfig(drafts map[string]any) hostConfigPlan {
 				continue
 			}
 			doc = &hostConfigDoc{
-				name: name, rawFile: rawFile, original: raw,
+				name:   name,
 				oldDoc: orig, newDoc: cloneHostValue(orig),
 			}
 			plan.docs[name] = doc
@@ -1413,52 +1411,54 @@ func (b *HostDeckBackend) ApplyConfig(ctx context.Context, drafts map[string]any
 		res.Message = "配置校验失败：" + strings.Join(plan.errors, "；")
 		return res, nil
 	}
-	backupDir := filepath.Join(config.ConfigDir(), "backups")
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
-		return res, fmt.Errorf("创建配置备份目录失败：%w", err)
+	applied := make([]*hostConfigDoc, 0, len(plan.order))
+	restoreApplied := func() {
+		for i := len(applied) - 1; i >= 0; i-- {
+			if oldJSON, err := json.Marshal(applied[i].oldDoc); err == nil {
+				_ = config.WriteConfigJSON(config.ConfigDir(), applied[i].name, oldJSON)
+			}
+		}
 	}
-	stamp := time.Now().Format("20060102-150405.000")
-	applied := 0
 	for _, name := range plan.order {
 		doc := plan.docs[name]
 		if !doc.changed {
 			continue
 		}
-		backup := filepath.Join(backupDir, fmt.Sprintf("%s-%s.yaml", name, stamp))
-		if err := os.WriteFile(backup, doc.original, 0o644); err != nil {
-			res.Message = fmt.Sprintf("备份 %s 失败：%v", name, err)
-			return res, nil
-		}
 		rawJSON, err := json.Marshal(doc.newDoc)
 		if err != nil {
+			restoreApplied()
 			res.Message = fmt.Sprintf("编码 %s 失败：%v", name, err)
 			return res, nil
 		}
 		if err := config.WriteConfigJSON(config.ConfigDir(), name, rawJSON); err != nil {
+			restoreApplied()
 			res.Message = fmt.Sprintf("写入 %s 失败：%v", name, err)
 			return res, nil
 		}
-		// 回读校验：新磁盘内容必须与写入文档一致。
+		// 回读校验：新磁盘内容必须与写入文档一致；不一致时用内存中的原文档恢复。
 		readBack, err := config.ReadConfigJSON(config.ConfigDir(), name)
 		if err != nil {
+			restoreApplied()
 			res.Message = fmt.Sprintf("回读 %s 失败：%v", name, err)
 			return res, nil
 		}
 		got, err := decodeHostJSON(readBack)
 		if err != nil {
+			restoreApplied()
 			res.Message = fmt.Sprintf("回读解析 %s 失败：%v", name, err)
 			return res, nil
 		}
 		wantJSON, _ := json.Marshal(doc.newDoc)
 		gotJSON, _ := json.Marshal(got)
 		if !bytes.Equal(wantJSON, gotJSON) {
-			res.Message = fmt.Sprintf("回读校验 %s 不一致，已保留备份 %s", name, backup)
+			restoreApplied()
+			res.Message = fmt.Sprintf("回读校验 %s 不一致", name)
 			return res, nil
 		}
-		applied++
+		applied = append(applied, doc)
 	}
 	res.Applied = true
-	res.Message = fmt.Sprintf("已应用 %d 项配置变更（备份位于 config/backups）", len(plan.changes))
+	res.Message = fmt.Sprintf("已应用 %d 项配置变更", len(plan.changes))
 	b.appendHostEvent(embedded.LevelInfo, "audit", "CONFIG_APPLIED", "deck/config",
 		res.Message, map[string]any{"changes": len(plan.changes), "restart": plan.needsRestart}, false, "")
 	for _, ch := range plan.changes {
@@ -1474,7 +1474,6 @@ func (b *HostDeckBackend) ApplyConfig(ctx context.Context, drafts map[string]any
 			}
 		}
 	}
-	_ = applied
 	return res, nil
 }
 

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -410,7 +411,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		case 'u':
 			switch a.page {
 			case PageConfig:
-				a.undoConfigDrafts()
+				a.undoConfigChange()
 			case PageSecurity:
 				a.startDesktopKeyPrompt()
 			}
@@ -432,10 +433,6 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		case 'x':
 			if a.page == PageSecurity && a.security.Running {
 				a.confirmDesktopStop()
-			}
-		case 'd':
-			if a.page == PageConfig {
-				a.previewConfigDiff()
 			}
 		case '[':
 			a.cycleSubView(-1)
@@ -930,7 +927,11 @@ func (a *App) handleEnter() {
 			a.openFullLog()
 		}
 	case PageConfig:
-		a.editSelectedConfig()
+		if a.focuses[PageConfig] == 0 {
+			a.switchFocusTo(1)
+		} else {
+			a.editSelectedConfig()
+		}
 	case PageNetwork:
 		a.networkActivate()
 	case PageSecurity:
@@ -970,20 +971,15 @@ func (a *App) manualRefresh() {
 }
 
 func (a *App) requestQuit() {
-	n := a.pendingDraftCount()
 	running := a.hasRunningExports()
-	if n == 0 && running == 0 {
+	if running == 0 {
 		a.quit = true
 		return
 	}
-	var lines []detailLine
-	if n > 0 {
-		lines = append(lines, detailLine{Text: fmt.Sprintf("有 %d 项未保存的配置草稿，退出将丢弃这些草稿。", n), Tone: "warn"})
+	lines := []detailLine{
+		{Text: fmt.Sprintf("有 %d 个导出任务仍在后台运行；退出后将失去任务进度视图（文件可能继续写入或被中断）。", running), Tone: "warn"},
+		{Text: "确认退出 Astral Deck？", Tone: ""},
 	}
-	if running > 0 {
-		lines = append(lines, detailLine{Text: fmt.Sprintf("有 %d 个导出任务仍在后台运行；退出后将失去任务进度视图（文件可能继续写入或被中断）。", running), Tone: "warn"})
-	}
-	lines = append(lines, detailLine{Text: "确认退出 Astral Deck？", Tone: ""})
 	if a.overlay.Kind != OverlayNone {
 		a.closeOverlay()
 	}
@@ -1015,23 +1011,94 @@ func (a *App) startCommandPrompt() {
 }
 
 func (a *App) handlePromptKey(ev *tcell.EventKey) {
+	if a.prompt.Kind == PromptConfigEdit && a.prompt.ConfigKind == "enum" {
+		a.handleEnumPromptKey(ev)
+		return
+	}
 	switch ev.Key() {
 	case tcell.KeyEsc:
 		a.prompt = promptState{}
 	case tcell.KeyEnter:
 		a.submitPrompt()
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		a.prompt.ReplaceOnType = false
 		if len(a.prompt.Value) > 0 {
 			a.prompt.Value = a.prompt.Value[:len(a.prompt.Value)-1]
 		}
+		a.prompt.Err = ""
 	case tcell.KeyCtrlU:
 		a.prompt.Value = nil
+		a.prompt.ReplaceOnType = false
+		a.prompt.Err = ""
 	case tcell.KeyRune:
 		r := ev.Rune()
 		if r >= 32 && r != 127 {
+			if a.prompt.ReplaceOnType {
+				a.prompt.Value = nil
+				a.prompt.ReplaceOnType = false
+			}
 			a.prompt.Value = append(a.prompt.Value, r)
+			a.prompt.Err = ""
 		}
 	}
+}
+
+// handleEnumPromptKey 枚举编辑态：←/→ 或 ↑/↓ 切换候选项，也可直接输入；Enter 保存，Esc 取消。
+func (a *App) handleEnumPromptKey(ev *tcell.EventKey) {
+	switch ev.Key() {
+	case tcell.KeyEsc:
+		a.prompt = promptState{}
+	case tcell.KeyEnter:
+		a.submitPrompt()
+	case tcell.KeyLeft, tcell.KeyUp:
+		a.cycleEnumPrompt(-1)
+	case tcell.KeyRight, tcell.KeyDown:
+		a.cycleEnumPrompt(1)
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		a.prompt.ReplaceOnType = false
+		if len(a.prompt.Value) > 0 {
+			a.prompt.Value = a.prompt.Value[:len(a.prompt.Value)-1]
+		}
+		a.prompt.Err = ""
+	case tcell.KeyCtrlU:
+		a.prompt.Value = nil
+		a.prompt.ReplaceOnType = false
+		a.prompt.Err = ""
+	case tcell.KeyRune:
+		r := ev.Rune()
+		if r == ' ' {
+			a.cycleEnumPrompt(1)
+			return
+		}
+		if r >= 32 && r != 127 {
+			if a.prompt.ReplaceOnType {
+				a.prompt.Value = nil
+				a.prompt.ReplaceOnType = false
+			}
+			a.prompt.Value = append(a.prompt.Value, r)
+			a.prompt.Err = ""
+		}
+	}
+}
+
+func (a *App) cycleEnumPrompt(dir int) {
+	e, ok := a.configEntryByPath(a.prompt.ConfigPath)
+	if !ok || len(e.Options) == 0 {
+		return
+	}
+	cur := string(a.prompt.Value)
+	idx := 0
+	for i, opt := range e.Options {
+		if opt == cur {
+			idx = i
+			break
+		}
+	}
+	n := len(e.Options)
+	next := ((idx+dir)%n + n) % n
+	a.prompt.Value = []rune(e.Options[next])
+	a.prompt.ReplaceOnType = false
+	a.prompt.Err = ""
 }
 
 func (a *App) submitPrompt() {
@@ -1041,8 +1108,34 @@ func (a *App) submitPrompt() {
 	}
 	val := string(p.Value)
 	if p.Kind == PromptConfigEdit {
-		if err := a.applyConfigEditValue(p.ConfigPath, p.ConfigKind, strings.TrimSpace(val)); err != nil {
+		e, ok := a.configEntryByPath(p.ConfigPath)
+		if !ok {
+			a.prompt = promptState{}
+			a.setToast("未找到配置项", "error")
+			return
+		}
+		raw := strings.TrimSpace(val)
+		if e.Kind == "secret" && raw == "" {
+			a.prompt = promptState{}
+			a.setToast("未修改密钥", "info")
+			return
+		}
+		v, err := parseConfigEditValue(e, raw)
+		if err != nil {
+			a.prompt.ReplaceOnType = false
+			a.prompt.Err = err.Error()
 			a.setToast("无效值："+err.Error(), "error")
+			return
+		}
+		if contract.StringValue(v) == contract.StringValue(e.Value) {
+			a.prompt = promptState{}
+			a.setToast("未改变当前生效值", "info")
+			return
+		}
+		if ok, msg := a.saveConfigChange(e, v); !ok {
+			a.prompt.ReplaceOnType = false
+			a.prompt.Err = msg
+			a.setToast(msg, "error")
 			return
 		}
 		a.prompt = promptState{}
@@ -1199,13 +1292,6 @@ func (a *App) runCommand(raw string) {
 	case "filter", "筛选", "搜索":
 		rest := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), fields[0]))
 		a.applyFilter(rest)
-		return
-	case "config.diff", "diff", "差异":
-		if a.page == PageConfig {
-			a.previewConfigDiff()
-		} else {
-			a.setToast("请先进入配置页再查看差异", "warn")
-		}
 		return
 	case "clear":
 		if a.page == PageLogs {
@@ -1367,6 +1453,10 @@ func (a *App) openActionsForContext() {
 	if a.prompt.Kind != PromptNone {
 		return
 	}
+	if a.page == PageConfig {
+		a.setToast("配置随改随存，无需操作菜单：Enter 编辑或切换，u 撤销，l 审计", "info")
+		return
+	}
 	var items []actionItem
 	title := "操作"
 	targetType, targetID := "", ""
@@ -1432,16 +1522,6 @@ func (a *App) openActionsForContext() {
 			items = append(items, actionItem{ID: "ui.logs.clear", Label: "清除日志筛选范围", Desc: "恢复全部日志并回到最新", Local: true})
 		}
 		items = append(items, actionItem{ID: "logs.clear", Label: "清空历史日志", Desc: "删除全部已落盘分段并清空当前日志列表", Danger: true, Confirm: true, TargetType: "logs", TargetID: "all"})
-	case PageConfig:
-		title = "配置操作"
-		if a.pendingDraftCount() > 0 {
-			items = append(items, actionItem{ID: "ui.config.diff", Label: "查看差异并应用", Desc: fmt.Sprintf("待应用 %d 项；先校验、备份、确认", a.pendingDraftCount()), Local: true})
-			items = append(items, actionItem{ID: "ui.config.undo", Label: "丢弃未保存草稿", Desc: "撤销全部草稿，不写入任何内容", Local: true})
-		}
-		if e, ok := a.selectedConfigEntry(); ok {
-			items = append(items, actionItem{ID: "ui.config.edit", Label: "编辑 " + e.Path, Desc: e.Description, Local: true})
-		}
-		items = append(items, actionItem{ID: "ui.logs", Label: "查看配置审计日志", Desc: "跳转日志页并筛选 component=config", Local: true})
 	case PageNetwork:
 		title = "HTTPS 共享操作"
 		if a.snap.Network.Proxy.Running {
@@ -1601,12 +1681,6 @@ func (a *App) runLocalAction(id, targetID string) {
 		a.openModelDetail()
 	case "ui.task.detail":
 		a.openTaskDetail()
-	case "ui.config.diff":
-		a.previewConfigDiff()
-	case "ui.config.undo":
-		a.undoConfigDrafts()
-	case "ui.config.edit":
-		a.editSelectedConfig()
 	case "ui.open.full":
 		a.openFullLog()
 	case "ui.logs.clear":
@@ -2091,9 +2165,47 @@ func (a *App) cancelSelectedExport() {
 
 // ---- config editing ----
 
+func configBoolValue(v any) bool {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return strings.EqualFold(contract.StringValue(v), "true")
+}
+
+func configLeafName(path string) string {
+	if i := strings.LastIndex(path, "."); i >= 0 && i+1 < len(path) {
+		return path[i+1:]
+	}
+	return path
+}
+
+func effectSaveLabel(effect string) string {
+	switch effect {
+	case "hot":
+		return "已热生效"
+	case "next":
+		return "下次请求生效"
+	case "restart":
+		return "已写入，重启后生效"
+	default:
+		return effectLabel(effect)
+	}
+}
+
+func shortToastValue(s string) string {
+	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", " ")
+	r := []rune(s)
+	if len(r) > 24 {
+		return string(r[:24]) + "…"
+	}
+	return s
+}
+
+// editSelectedConfig 是配置页唯一的编辑入口：bool 一键翻转保存，enum 用 ←/→ 选择，
+// 其余类型在底部输入框里按 Enter 直接保存；不再经过草稿、操作菜单或差异确认。
 func (a *App) editSelectedConfig() {
 	if !a.snap.Capabilities.Admin {
-		a.setToast("当前会话为只读能力，不能编辑或应用配置", "error")
+		a.setToast("当前会话为只读能力，不能编辑或保存配置", "error")
 		return
 	}
 	e, ok := a.selectedConfigEntry()
@@ -2102,21 +2214,8 @@ func (a *App) editSelectedConfig() {
 	}
 	a.focuses[PageConfig] = 1
 	if e.Kind == "bool" {
-		cur := a.valueForEntry(e)
-		b, ok := cur.(bool)
-		if !ok {
-			b = strings.EqualFold(contract.StringValue(cur), "true")
-		}
-		nv := !b
-		if contract.StringValue(nv) == contract.StringValue(e.Value) {
-			delete(a.configDrafts, e.Path)
-		} else {
-			a.configDrafts[e.Path] = nv
-		}
-		if _, has := a.configDrafts[e.Path]; has {
-			a.setToast(fmt.Sprintf("已暂存 %s = %v（尚未应用）", e.Path, nv), "warn")
-		} else {
-			a.setToast("已恢复到当前生效值", "info")
+		if ok, msg := a.saveConfigChange(e, !configBoolValue(e.Value)); !ok {
+			a.setToast(msg, "error")
 		}
 		return
 	}
@@ -2124,165 +2223,194 @@ func (a *App) editSelectedConfig() {
 	if !e.Secret {
 		prefill = contract.StringValue(e.Value)
 	}
-	hint := ""
+	hint := "Enter 保存 · Esc 取消"
 	switch e.Kind {
 	case "enum":
-		hint = "可选: " + strings.Join(e.Options, " | ")
+		if len(e.Options) > 0 {
+			hint = "←/→ 选择 · Enter 保存 · Esc 取消"
+		}
 	case "int", "float":
 		if e.Validation != "" {
-			hint = e.Validation
+			hint = e.Validation + " · Enter 保存 · Esc 取消"
 		} else if e.Min != nil && e.Max != nil {
-			hint = fmt.Sprintf("%s – %s", contract.StringValue(*e.Min), contract.StringValue(*e.Max))
+			hint = fmt.Sprintf("%s – %s · Enter 保存 · Esc 取消", contract.StringValue(*e.Min), contract.StringValue(*e.Max))
 		}
+	case "list":
+		hint = `JSON 数组，如 ["a","b"] · Enter 保存 · Esc 取消`
 	case "secret":
-		hint = "密钥不回显 · 留空保持不变"
+		hint = "密钥不回显 · 输入新值后 Enter 保存 · 留空取消"
 	}
 	a.prompt = promptState{
-		Kind: PromptConfigEdit, Label: "编辑 " + e.Path, Hint: hint,
+		Kind: PromptConfigEdit, Label: "编辑 " + configLeafName(e.Path), Hint: hint,
 		Value: []rune(prefill), ConfigPath: e.Path, ConfigKind: e.Kind,
+		ReplaceOnType: !e.Secret && prefill != "",
 	}
 }
 
-func (a *App) applyConfigEditValue(path, kind, raw string) error {
-	var e *contract.ConfigEntry
-	for i := range a.snap.Config {
-		if a.snap.Config[i].Path == path {
-			e = &a.snap.Config[i]
-			break
+// parseConfigEditValue 在本地先拦下明显的格式/范围错误，减少无效写盘；后端校验仍会兜底。
+func parseConfigEditValue(e contract.ConfigEntry, raw string) (any, error) {
+	switch e.Kind {
+	case "bool":
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case "true", "1", "on", "yes", "是":
+			return true, nil
+		case "false", "0", "off", "no", "否":
+			return false, nil
+		default:
+			return nil, fmt.Errorf("需要 true 或 false")
 		}
-	}
-	if e == nil {
-		return fmt.Errorf("未找到配置项")
-	}
-	if kind == "secret" && raw == "" {
-		a.setToast("密钥保持不变", "info")
-		return nil
-	}
-	var v any
-	switch kind {
 	case "int":
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			return fmt.Errorf("需要整数")
+			return nil, fmt.Errorf("需要整数")
 		}
 		if e.Min != nil && float64(n) < *e.Min {
-			return fmt.Errorf("不能小于 %s", contract.StringValue(*e.Min))
+			return nil, fmt.Errorf("不能小于 %s", contract.StringValue(*e.Min))
 		}
 		if e.Max != nil && float64(n) > *e.Max {
-			return fmt.Errorf("不能大于 %s", contract.StringValue(*e.Max))
+			return nil, fmt.Errorf("不能大于 %s", contract.StringValue(*e.Max))
 		}
-		v = n
+		return n, nil
 	case "float":
 		f, err := strconv.ParseFloat(raw, 64)
 		if err != nil {
-			return fmt.Errorf("需要数字")
+			return nil, fmt.Errorf("需要数字")
 		}
 		if e.Min != nil && f < *e.Min {
-			return fmt.Errorf("不能小于 %s", contract.StringValue(*e.Min))
+			return nil, fmt.Errorf("不能小于 %s", contract.StringValue(*e.Min))
 		}
 		if e.Max != nil && f > *e.Max {
-			return fmt.Errorf("不能大于 %s", contract.StringValue(*e.Max))
+			return nil, fmt.Errorf("不能大于 %s", contract.StringValue(*e.Max))
 		}
-		v = f
+		return f, nil
 	case "enum":
-		ok := false
+		if len(e.Options) == 0 {
+			if raw == "" {
+				return nil, fmt.Errorf("不能为空")
+			}
+			return raw, nil
+		}
 		for _, opt := range e.Options {
 			if raw == opt {
-				ok = true
-				break
+				return opt, nil
 			}
 		}
-		if !ok {
-			return fmt.Errorf("必须是以下值之一: %s", strings.Join(e.Options, ", "))
+		return nil, fmt.Errorf("必须是以下值之一: %s", strings.Join(e.Options, ", "))
+	case "list":
+		var v any
+		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+			return nil, fmt.Errorf(`需要 JSON 数组，如 ["a","b"]`)
 		}
-		v = raw
+		if _, ok := v.([]any); !ok {
+			return nil, fmt.Errorf(`需要 JSON 数组，如 ["a","b"]`)
+		}
+		return v, nil
 	case "string", "secret":
-		if strings.TrimSpace(raw) == "" {
-			return fmt.Errorf("不能为空")
+		if raw == "" {
+			return nil, fmt.Errorf("不能为空")
 		}
-		v = raw
+		return raw, nil
 	default:
-		v = raw
+		if raw == "" {
+			return nil, fmt.Errorf("不能为空")
+		}
+		return raw, nil
 	}
-	if contract.StringValue(v) == contract.StringValue(e.Value) {
-		delete(a.configDrafts, path)
-		a.setToast("未改变当前生效值", "info")
+}
+
+// saveConfigChange 直接提交单个配置项：校验、原子写入、回读由后端完成；
+// 成功后刷新快照并记录可撤销的历史，失败时调用方保留输入框内容供用户修正。
+func (a *App) saveConfigChange(e contract.ConfigEntry, v any) (bool, string) {
+	if !a.snap.Capabilities.Admin {
+		return false, "当前会话为只读能力，不能保存配置"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	res, err := a.be.ApplyConfig(ctx, map[string]any{e.Path: v})
+	if err != nil {
+		return false, "保存失败：" + trimErr(err)
+	}
+	if !res.Applied {
+		msg := fallback(res.Message, "配置未保存")
+		if len(res.Preview.Errors) > 0 && !strings.Contains(msg, res.Preview.Errors[0]) {
+			msg += "：" + strings.Join(res.Preview.Errors, "；")
+		}
+		return false, msg
+	}
+	oldText := displayValue(e, e.Value)
+	newText := displayValue(e, v)
+	if !e.Secret {
+		a.configUndo = append(a.configUndo, configUndoEntry{
+			Path: e.Path, OldValue: e.Value, NewValue: v, OldText: oldText, NewText: newText, Effect: e.Effect,
+		})
+		if len(a.configUndo) > 30 {
+			a.configUndo = append([]configUndoEntry(nil), a.configUndo[len(a.configUndo)-30:]...)
+		}
+	}
+	if e.Effect == "restart" {
+		if a.configRestart == nil {
+			a.configRestart = make(map[string]bool)
+		}
+		a.configRestart[e.Path] = true
+	}
+	a.refreshAll()
+	effect := effectSaveLabel(e.Effect)
+	var msg string
+	if e.Secret {
+		msg = fmt.Sprintf("已保存 %s：密钥已更新 · %s（不可撤销）", e.Path, effect)
 	} else {
-		a.configDrafts[path] = v
-		a.setToast(fmt.Sprintf("已暂存 %s（尚未应用，按 a 查看差异）", path), "warn")
+		msg = fmt.Sprintf("已保存 %s：%s → %s · %s · u 撤销", e.Path, shortToastValue(oldText), shortToastValue(newText), effect)
 	}
-	return nil
+	a.setToast(msg, "ok")
+	return true, ""
 }
 
-func (a *App) undoConfigDrafts() {
-	if len(a.configDrafts) == 0 {
-		a.setToast("没有未保存的配置草稿", "muted")
-		return
-	}
-	n := len(a.configDrafts)
-	a.configDrafts = make(map[string]any)
-	a.setToast(fmt.Sprintf("已丢弃 %d 项未保存草稿", n), "info")
-}
-
-func (a *App) previewConfigDiff() {
-	if len(a.configDrafts) == 0 {
-		a.setToast("没有待应用的修改", "muted")
+// undoConfigChange 撤销最近一次已保存的修改，把旧值写回文件；取代过去“清空全部草稿”的粗粒度动作。
+func (a *App) undoConfigChange() {
+	if len(a.configUndo) == 0 {
+		a.setToast("没有可撤销的配置修改", "muted")
 		return
 	}
 	if !a.snap.Capabilities.Admin {
-		a.setToast("当前会话为只读能力，不能应用配置", "error")
+		a.setToast("当前会话为只读能力，不能撤销配置", "error")
 		return
 	}
-	drafts := make(map[string]any, len(a.configDrafts))
-	for k, v := range a.configDrafts {
-		drafts[k] = v
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	preview, err := a.be.PreviewConfig(ctx, drafts)
-	if err != nil {
-		a.setToast("无法预览配置差异："+trimErr(err), "error")
+	last := a.configUndo[len(a.configUndo)-1]
+	if cur, ok := a.configEntryByPath(last.Path); ok && contract.StringValue(cur.Value) != contract.StringValue(last.NewValue) {
+		a.configUndo = a.configUndo[:len(a.configUndo)-1]
+		a.setToast(fmt.Sprintf("撤销记录已失效：%s 当前值已被其他方式修改", last.Path), "warn")
 		return
 	}
-	lines := configDiffLines(preview, a.snap.Config)
-	a.overlay = overlayState{Kind: OverlayConfigDiff, Title: "配置差异 · 确认应用", Lines: lines, Preview: &preview, Drafts: drafts}
-}
-
-func (a *App) applyPendingConfig() {
-	if a.overlay.Preview == nil {
-		a.closeOverlay()
-		return
-	}
-	if !a.overlay.Preview.Valid {
-		a.setToast("校验未通过，不能应用；请先修正草稿", "error")
-		return
-	}
-	drafts := a.overlay.Drafts
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	res, err := a.be.ApplyConfig(ctx, drafts)
+	res, err := a.be.ApplyConfig(ctx, map[string]any{last.Path: last.OldValue})
 	if err != nil {
-		a.setToast("应用失败："+trimErr(err), "error")
+		a.setToast("撤销失败："+trimErr(err), "error")
 		return
 	}
 	if !res.Applied {
-		// Keep the diff overlay open with the latest validation information.
-		preview := res.Preview
-		lines := configDiffLines(preview, a.snap.Config)
-		a.overlay.Preview = &preview
-		a.overlay.Lines = lines
-		a.overlay.Scroll = 0
-		a.setToast(fallback(res.Message, "配置未应用"), "error")
+		msg := fallback(res.Message, "撤销失败")
+		if len(res.Preview.Errors) > 0 && !strings.Contains(msg, res.Preview.Errors[0]) {
+			msg += "：" + strings.Join(res.Preview.Errors, "；")
+		}
+		a.setToast(msg, "error")
 		return
 	}
-	a.configDrafts = make(map[string]any)
-	a.overlay = overlayState{}
-	a.refreshAll()
-	msg := fallback(res.Message, "配置已应用")
-	if res.NeedsRestart {
-		msg += " · 重启需手动决定"
+	a.configUndo = a.configUndo[:len(a.configUndo)-1]
+	if last.Effect == "restart" {
+		stillPending := false
+		for _, u := range a.configUndo {
+			if u.Path == last.Path {
+				stillPending = true
+				break
+			}
+		}
+		if !stillPending {
+			delete(a.configRestart, last.Path)
+		}
 	}
-	a.setToast(msg, "ok")
+	a.refreshAll()
+	a.setToast(fmt.Sprintf("已撤销：%s 恢复为 %s", last.Path, shortToastValue(last.OldText)), "ok")
 }
 
 // ---- overlay key handling ----
@@ -2367,15 +2495,6 @@ func (a *App) handleOverlayKey(ev *tcell.EventKey) {
 		switch {
 		case key == tcell.KeyEsc || (key == tcell.KeyRune && r == 'q'):
 			a.closeOverlay()
-		default:
-			scrollKeys()
-		}
-	case OverlayConfigDiff:
-		switch {
-		case key == tcell.KeyEsc || (key == tcell.KeyRune && r == 'q'):
-			a.closeOverlay()
-		case key == tcell.KeyEnter:
-			a.applyPendingConfig()
 		default:
 			scrollKeys()
 		}
@@ -2785,7 +2904,7 @@ func (a *App) handleWheel(dir int) {
 	}
 	if a.overlay.Kind != OverlayNone {
 		switch a.overlay.Kind {
-		case OverlayHelp, OverlayDetail, OverlayConfigDiff:
+		case OverlayHelp, OverlayDetail:
 			a.overlay.Scroll = maxInt(0, a.overlay.Scroll+dir*3)
 		case OverlayFullLog:
 			a.overlay.Scroll = maxInt(0, a.overlay.Scroll+dir*3)
@@ -2871,7 +2990,7 @@ func (a *App) handleLeftClick(x, y int) {
 	case "open.creative":
 		a.switchPage(PageCreative)
 		return
-	case "overlay.action.enter", "overlay.confirm", "overlay.apply", "overlay.close", "overlay.fulltab", "overlay.wrap", "overlay.jobs.cancel", "overlay.jobs.new":
+	case "overlay.action.enter", "overlay.confirm", "overlay.close", "overlay.fulltab", "overlay.wrap", "overlay.jobs.cancel", "overlay.jobs.new":
 		a.handleFooterAction(h.Action)
 		return
 	}
@@ -2963,8 +3082,6 @@ func (a *App) handleChip(kind string) {
 		a.followLogs = true
 		a.refreshLogs()
 		a.setToast("已清除日志搜索", "info")
-	case "drafts":
-		a.previewConfigDiff()
 	}
 }
 
@@ -3006,7 +3123,7 @@ func (a *App) handleFooterAction(action string) {
 		}
 	case "config.undo":
 		if a.page == PageConfig {
-			a.undoConfigDrafts()
+			a.undoConfigChange()
 		}
 	case "network.stop":
 		if a.page == PageNetwork {
@@ -3038,8 +3155,6 @@ func (a *App) handleFooterAction(action string) {
 		}
 	case "overlay.close":
 		a.closeOverlay()
-	case "overlay.apply":
-		a.applyPendingConfig()
 	case "overlay.fulltab":
 		if a.overlay.Kind == OverlayFullLog {
 			a.overlay.Tab = (a.overlay.Tab + 1) % 2
