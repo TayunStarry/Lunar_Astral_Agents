@@ -165,6 +165,9 @@ type Library interface {
 type Scheduler struct {
 	lib    Library
 	models map[string]hconfig.Model
+	// aliases 物理模型 id → 运行期装载键（引用它的用途名）：mapping 未引用的
+	// 备用模型直接以物理 id 为键，不在此表。调用方传 models.id 时按此归一。
+	aliases map[string]string
 
 	slotsMu sync.Mutex
 	slots   map[string]*slot
@@ -190,10 +193,25 @@ func New(f *hconfig.File, lib Library) (*Scheduler, error) {
 	for _, m := range active {
 		models[m.ID] = m
 	}
+	// 物理 id 别名：同一权重被多个用途绑定时取书写顺序的第一个用途名，
+	// 与 runtime.ModelKey 的口径一致；备用模型的物理 id 本身就是装载键。
+	aliases := make(map[string]string, len(active))
+	for _, m := range active {
+		if m.Base == "" || m.Base == m.ID {
+			continue
+		}
+		if _, isKey := models[m.Base]; isKey {
+			continue
+		}
+		if _, seen := aliases[m.Base]; !seen {
+			aliases[m.Base] = m.ID
+		}
+	}
 	s := &Scheduler{
-		lib:    lib,
-		models: models,
-		slots:  make(map[string]*slot),
+		lib:     lib,
+		models:  models,
+		aliases: aliases,
+		slots:   make(map[string]*slot),
 	}
 	// 先落一份初始快照：控制台首帧就要看到真实的在位情况，不能等第一次刷新。
 	s.refreshSnapshot()
@@ -203,10 +221,19 @@ func New(f *hconfig.File, lib Library) (*Scheduler, error) {
 // Models 返回全部模型配置。
 func (s *Scheduler) Models() map[string]hconfig.Model { return s.models }
 
-// Model 按 id 取配置。
+// Model 按 id 取配置；mapping 用途名与 models.id 物理名都认。
 func (s *Scheduler) Model(id string) (hconfig.Model, bool) {
-	m, ok := s.models[id]
+	m, ok := s.models[s.resolveID(id)]
 	return m, ok
+}
+
+// resolveID 把调用方给的模型名归一成调度器内部装载键：
+// mapping 用途名原样返回，models.id 物理名映射到引用它的用途名。
+func (s *Scheduler) resolveID(id string) string {
+	if canonical, ok := s.aliases[id]; ok {
+		return canonical
+	}
+	return id
 }
 
 func (s *Scheduler) slotFor(name string) *slot {
@@ -249,6 +276,7 @@ func (s *Scheduler) TryAcquire(modelID string, wait time.Duration) (native.Handl
 
 // acquire 取执行令牌并保证目标模型在位（wait < 0 表示一直等）。
 func (s *Scheduler) acquire(modelID string, wait time.Duration) (native.Handle, func(), error) {
+	modelID = s.resolveID(modelID)
 	m, ok := s.models[modelID]
 	if !ok {
 		return 0, nil, fmt.Errorf("模型未在 models.yaml 中定义: %s", modelID)
@@ -456,6 +484,7 @@ func (s *Scheduler) reportVRAM(modelID string) {
 // 供状态查询这类零副作用的观测使用：查询在位模型不能把闲置卸载的模型
 // 重新拉回显存（否则状态轮询会让闲置卸载形同虚设），也不能等推理结束。
 func (s *Scheduler) Peek(modelID string) (native.Handle, bool) {
+	modelID = s.resolveID(modelID)
 	m, ok := s.models[modelID]
 	if !ok {
 		return 0, false
@@ -479,6 +508,7 @@ func (s *Scheduler) TryUnload(modelID string, wait time.Duration) (bool, error) 
 }
 
 func (s *Scheduler) unload(modelID string, wait time.Duration) (bool, error) {
+	modelID = s.resolveID(modelID)
 	m, ok := s.models[modelID]
 	if !ok {
 		return false, fmt.Errorf("模型未定义: %s", modelID)
@@ -737,6 +767,7 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		"mmproj_path":        m.MMProj,
 		"audio_mmproj_path":  m.AudioMMProj,
 		"audio_adapter_path": m.AudioAdapter,
+		"reverse_path":       m.ReversePath,
 		"draft_path":         m.Draft,
 		"ctx":                m.Ctx,
 		"ngl":                m.NGL,
@@ -773,8 +804,9 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		// 注意：跨轮 KV 快照仅由人格智能体（cache_priority >= 1）写入；
 		// 非人格 / 一次性请求默认 priority=0，由通道侧以 ckpt=0 禁止会话缓存驻留与 SSD 溢出。
 		// 图像生成专属
-		"vae":     m.VAE,
-		"clip_l":  m.ClipL,
+		"vae":       m.VAE,
+		"audio_vae": m.AudioVAE,
+		"clip_l":    m.ClipL,
 		"t5xxl":   m.T5XXL,
 		"llm":     m.LLM,
 		"upscale": m.Upscale,
@@ -797,6 +829,13 @@ func ParamsJSON(m hconfig.Model) (string, error) {
 		p["kind"] = "music"
 	case hconfig.KindAlign:
 		p["kind"] = "align"
+	case hconfig.KindTool:
+		// 多模型工具槽：只有人声分离是独立的原生能力分支；嵌入/ASR 都走文本通道。
+		if m.ToolRole == hconfig.ToolRoleSeparate {
+			p["kind"] = "separate"
+		} else {
+			p["kind"] = "text"
+		}
 	default:
 		p["kind"] = "text"
 	}

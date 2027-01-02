@@ -38,6 +38,7 @@ constexpr int kMaxGraphNodes = 8192;
 // 快照恢复要整段拷贝 KV（几十到几百 MB），前缀太短不如直接 prefill。
 constexpr size_t kSnapshotMinPrefix = 64;
 
+
 std::string layer_name(int layer, const char* suffix) {
     char buf[96];
     std::snprintf(buf, sizeof(buf), "blk.%d.%s", layer, suffix);
@@ -78,6 +79,71 @@ bool read_bool_array(const GgufFile& file, const char* key, std::vector<bool>* o
     return true;
 }
 
+float fp16_bits_to_float(uint16_t h) {
+    const uint32_t sign = static_cast<uint32_t>(h >> 15) << 31;
+    const uint32_t exp = (h >> 10) & 0x1Fu;
+    const uint32_t frac = h & 0x3FFu;
+    uint32_t bits = 0;
+    if (exp == 0) {
+        if (frac == 0) {
+            bits = sign;
+        } else {
+            float v = static_cast<float>(frac) / 1024.0f;
+            v *= std::ldexp(1.0f, -14);
+            return sign ? -v : v;
+        }
+    } else if (exp == 31) {
+        bits = sign | 0x7F800000u | (frac << 13);
+    } else {
+        bits = sign | ((exp + 112u) << 23) | (frac << 13);
+    }
+    float f = 0.0f;
+    std::memcpy(&f, &bits, sizeof(f));
+    return f;
+}
+
+// EmbeddingGemma 2 的 output.weight 是 [in=512, out=768] 的 Q8_0 矩阵；池化在主机侧完成后
+// 直接做一次线性投影，避免为一次小投影占用调度器。返回按 [out][in] 行主序排列的浮点矩阵。
+bool decode_output_matrix(const GgufFile& file, const GgufFile::TensorInfo& info, int in_dim,
+                          int out_dim, std::vector<float>* out, std::string* err) {
+    if (static_cast<int>(info.ne[0]) != in_dim || static_cast<int>(info.ne[1]) != out_dim) {
+        *err = "output.weight 形状与 EmbeddingGemma 2 维度不匹配";
+        return false;
+    }
+    out->assign(static_cast<size_t>(in_dim) * static_cast<size_t>(out_dim), 0.0f);
+    const uint8_t* raw = static_cast<const uint8_t*>(file.tensor_data(info));
+    if (raw == nullptr) {
+        *err = "output.weight 无法读取";
+        return false;
+    }
+    if (info.type == SN_TYPE_F32) {
+        std::memcpy(out->data(), raw, sizeof(float) * out->size());
+        return true;
+    }
+    if (info.type == SN_TYPE_Q8_0 && in_dim % 32 == 0) {
+        const int blocks_per_row = in_dim / 32;
+        const size_t block_bytes = 2 + 32;
+        const size_t row_bytes = static_cast<size_t>(blocks_per_row) * block_bytes;
+        for (int o = 0; o < out_dim; ++o) {
+            const uint8_t* row = raw + static_cast<size_t>(o) * row_bytes;
+            for (int b = 0; b < blocks_per_row; ++b) {
+                const uint8_t* block = row + static_cast<size_t>(b) * block_bytes;
+                const uint16_t dh =
+                    static_cast<uint16_t>(block[0]) | (static_cast<uint16_t>(block[1]) << 8);
+                const float d = fp16_bits_to_float(dh);
+                const int8_t* qs = reinterpret_cast<const int8_t*>(block + 2);
+                for (int i = 0; i < 32; ++i) {
+                    (*out)[static_cast<size_t>(o) * in_dim + b * 32 + i] =
+                        d * static_cast<float>(qs[i]);
+                }
+            }
+        }
+        return true;
+    }
+    *err = std::string("output.weight 类型不支持: ") + dtype_name(info.type);
+    return false;
+}
+
 } // namespace
 
 Gemma4Model::Gemma4Model() = default;
@@ -106,6 +172,8 @@ void Gemma4Model::unload() {
     chat_template_.reset();
     chat_template_error_.clear();
     vision_.reset();
+    concept_reverse_.reset();
+    embed2_proj_host_.clear();
     media_begin_token_ = -1;
     media_end_token_ = -1;
     draft_layers_.clear();
@@ -160,66 +228,94 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
     }
 
     const std::string arch = file->kv_str("general.architecture");
-    if (arch != "gemma4") {
-        return error(channel::StatusCode::Unsupported, "只支持 gemma4 架构，实际: " + arch);
+    const bool embedding2 = arch == "gemma-embedding2";
+    if (arch != "gemma4" && !embedding2) {
+        return error(channel::StatusCode::Unsupported,
+                     "只支持 gemma4 / gemma-embedding2 架构，实际: " + arch);
     }
+    cfg_.is_embedding2 = embedding2;
+    const std::string pre = arch + ".";
+    auto ku32 = [&](const char* suffix, uint32_t fallback) {
+        return file->kv_u32((pre + suffix).c_str(), fallback);
+    };
+    auto kf32 = [&](const char* suffix, float fallback) {
+        return file->kv_f32((pre + suffix).c_str(), fallback);
+    };
+    auto kbool = [&](const char* suffix, bool fallback) {
+        return file->kv_bool((pre + suffix).c_str(), fallback);
+    };
+    auto ktype = [&](const char* suffix) {
+        return file->kv_type((pre + suffix).c_str());
+    };
+    auto ki32arr = [&](const char* suffix, std::vector<int32_t>* out) {
+        return read_i32_array(*file, (pre + suffix).c_str(), out);
+    };
+    auto kbarr = [&](const char* suffix, std::vector<bool>* out) {
+        return read_bool_array(*file, (pre + suffix).c_str(), out);
+    };
 
-    cfg_.n_layers = static_cast<int>(file->kv_u32("gemma4.block_count", 0));
-    cfg_.n_embd = static_cast<int>(file->kv_u32("gemma4.embedding_length", 0));
-    if (file->kv_type("gemma4.feed_forward_length") == GGUF_TYPE_ARRAY) {
+    cfg_.n_layers = static_cast<int>(ku32("block_count", 0));
+    cfg_.n_embd = static_cast<int>(ku32("embedding_length", 0));
+    if (ktype("feed_forward_length") == GGUF_TYPE_ARRAY) {
         // E2B 的混合宽度 MLP 把每层 FFN 宽度写成数组；n_ff 只参与 CPU 工作池估算，取最大值即可。
         std::vector<int32_t> ffns;
-        if (!read_i32_array(*file, "gemma4.feed_forward_length", &ffns) || ffns.empty()) {
-            return error(channel::StatusCode::Internal, "GGUF 缺少 gemma4.feed_forward_length");
+        if (!ki32arr("feed_forward_length", &ffns) || ffns.empty()) {
+            return error(channel::StatusCode::Internal, "GGUF 缺少 " + pre + "feed_forward_length");
         }
         cfg_.n_ff = *std::max_element(ffns.begin(), ffns.end());
     } else {
-        cfg_.n_ff = static_cast<int>(file->kv_u32("gemma4.feed_forward_length", 0));
+        cfg_.n_ff = static_cast<int>(ku32("feed_forward_length", 0));
     }
-    cfg_.n_head = static_cast<int>(file->kv_u32("gemma4.attention.head_count", 0));
-    cfg_.eps = file->kv_f32("gemma4.attention.layer_norm_rms_epsilon", 1e-6f);
-    cfg_.rope_base_full = file->kv_f32("gemma4.rope.freq_base", 1e6f);
-    cfg_.rope_base_swa = file->kv_f32("gemma4.rope.freq_base_swa", 10000.0f);
-    cfg_.rope_dims_full =
-        static_cast<int>(file->kv_u32("gemma4.rope.dimension_count", 0));
-    cfg_.rope_dims_swa =
-        static_cast<int>(file->kv_u32("gemma4.rope.dimension_count_swa",
-                                      static_cast<uint32_t>(cfg_.rope_dims_full)));
-    cfg_.n_ctx_train = static_cast<int>(file->kv_u32("gemma4.context_length", 4096));
-    cfg_.swa_window = static_cast<int>(file->kv_u32("gemma4.attention.sliding_window", 0));
-    cfg_.final_logit_softcap = file->kv_f32("gemma4.final_logit_softcapping", 0.0f);
-    cfg_.n_expert = static_cast<int>(file->kv_u32("gemma4.expert_count", 0));
-    cfg_.n_embd_per_layer =
-        static_cast<int>(file->kv_u32("gemma4.embedding_length_per_layer_input", 0));
+    cfg_.n_head = static_cast<int>(ku32("attention.head_count", 0));
+    cfg_.eps = kf32("attention.layer_norm_rms_epsilon", 1e-6f);
+    cfg_.rope_base_full = kf32("rope.freq_base", 1e6f);
+    cfg_.rope_base_swa = kf32("rope.freq_base_swa", 10000.0f);
+    cfg_.rope_dims_full = static_cast<int>(ku32("rope.dimension_count", 0));
+    cfg_.rope_dims_swa = static_cast<int>(
+        ku32("rope.dimension_count_swa", static_cast<uint32_t>(cfg_.rope_dims_full)));
+    cfg_.n_ctx_train = static_cast<int>(ku32("context_length", 4096));
+    cfg_.swa_window = static_cast<int>(ku32("attention.sliding_window", 0));
+    cfg_.final_logit_softcap = kf32("final_logit_softcapping", 0.0f);
+    cfg_.n_expert = static_cast<int>(ku32("expert_count", 0));
+    cfg_.n_embd_per_layer = static_cast<int>(ku32("embedding_length_per_layer_input", 0));
     if (cfg_.n_expert > 0) {
-        cfg_.n_expert_used = static_cast<int>(file->kv_u32("gemma4.expert_used_count", 0));
-        cfg_.n_ff_exp = static_cast<int>(file->kv_u32("gemma4.expert_feed_forward_length", 0));
+        cfg_.n_expert_used = static_cast<int>(ku32("expert_used_count", 0));
+        cfg_.n_ff_exp = static_cast<int>(ku32("expert_feed_forward_length", 0));
         if (cfg_.n_expert_used <= 0 || cfg_.n_expert_used > cfg_.n_expert || cfg_.n_ff_exp <= 0) {
             return error(channel::StatusCode::Internal, "GGUF 的专家超参数不完整");
+        }
+    }
+    if (embedding2) {
+        cfg_.out_dim = static_cast<int>(ku32("embedding_length_out", 0));
+        if (cfg_.out_dim <= 0) {
+            return error(channel::StatusCode::Internal,
+                         "GGUF 缺少 " + pre + "embedding_length_out");
         }
     }
 
     std::vector<int32_t> head_count_kv;
     std::vector<bool> swa_pattern;
     // 小档模型（E4B/E2B）把这两项写成标量，大档写成逐层数组，两种形态都要接。
-    if (file->kv_type("gemma4.attention.head_count_kv") == GGUF_TYPE_ARRAY) {
-        if (!read_i32_array(*file, "gemma4.attention.head_count_kv", &head_count_kv)) {
-            return error(channel::StatusCode::Internal, "GGUF 缺少 gemma4.attention.head_count_kv");
+    if (ktype("attention.head_count_kv") == GGUF_TYPE_ARRAY) {
+        if (!ki32arr("attention.head_count_kv", &head_count_kv)) {
+            return error(channel::StatusCode::Internal,
+                         "GGUF 缺少 " + pre + "attention.head_count_kv");
         }
     } else {
-        const uint32_t scalar = file->kv_u32("gemma4.attention.head_count_kv", 0);
+        const uint32_t scalar = ku32("attention.head_count_kv", 0);
         if (scalar == 0) {
-            return error(channel::StatusCode::Internal, "GGUF 缺少 gemma4.attention.head_count_kv");
+            return error(channel::StatusCode::Internal,
+                         "GGUF 缺少 " + pre + "attention.head_count_kv");
         }
         head_count_kv.assign(static_cast<size_t>(cfg_.n_layers), static_cast<int32_t>(scalar));
     }
-    if (file->kv_type("gemma4.attention.sliding_window_pattern") == GGUF_TYPE_ARRAY) {
-        if (!read_bool_array(*file, "gemma4.attention.sliding_window_pattern", &swa_pattern)) {
+    if (ktype("attention.sliding_window_pattern") == GGUF_TYPE_ARRAY) {
+        if (!kbarr("attention.sliding_window_pattern", &swa_pattern)) {
             return error(channel::StatusCode::Internal,
-                         "GGUF 缺少 gemma4.attention.sliding_window_pattern");
+                         "GGUF 缺少 " + pre + "attention.sliding_window_pattern");
         }
     } else {
-        const bool scalar = file->kv_bool("gemma4.attention.sliding_window_pattern", false);
+        const bool scalar = kbool("attention.sliding_window_pattern", false);
         swa_pattern.assign(static_cast<size_t>(cfg_.n_layers), scalar);
     }
     if (cfg_.n_layers <= 0 || cfg_.n_embd <= 0 || cfg_.n_head <= 0 ||
@@ -228,10 +324,8 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
         return error(channel::StatusCode::Internal, "GGUF 超参数不完整");
     }
 
-    const int head_dim_full =
-        static_cast<int>(file->kv_u32("gemma4.attention.key_length", 0));
-    const int head_dim_swa =
-        static_cast<int>(file->kv_u32("gemma4.attention.key_length_swa", head_dim_full));
+    const int head_dim_full = static_cast<int>(ku32("attention.key_length", 0));
+    const int head_dim_swa = static_cast<int>(ku32("attention.key_length_swa", head_dim_full));
     if (head_dim_full <= 0 || head_dim_swa <= 0) {
         return error(channel::StatusCode::Internal, "GGUF 缺少注意力头维度");
     }
@@ -252,7 +346,7 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
 
     // 共享 KV：只有前 n_kv_layers 层持有 KV，后段层读取供体层的缓存（SWA 取倒数第 2 层、
     // 全注意力取倒数第 1 层），因此这些层没有自己的 K/V 投影与写入。
-    const int shared_kv = static_cast<int>(file->kv_u32("gemma4.attention.shared_kv_layers", 0));
+    const int shared_kv = static_cast<int>(ku32("attention.shared_kv_layers", 0));
     cfg_.n_kv_layers = cfg_.n_layers;
     cfg_.kv_src.resize(static_cast<size_t>(cfg_.n_layers));
     for (int i = 0; i < cfg_.n_layers; ++i) {
@@ -414,7 +508,8 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
     output_norm_ = bind("output_norm.weight");
     rope_freqs_ = bind_optional("rope_freqs.weight");
     if (cfg_.n_embd_per_layer > 0) {
-        per_layer_tok_embd_ = bind("per_layer_token_embd.weight");
+        // EmbeddingGemma 2 没有逐层 token 嵌入表：PLE 只由 token 嵌入经模型投影得到。
+        per_layer_tok_embd_ = embedding2 ? Tensor() : bind("per_layer_token_embd.weight");
         per_layer_model_proj_ = bind("per_layer_model_proj.weight");
         per_layer_proj_norm_ = bind("per_layer_proj_norm.weight");
     }
@@ -480,6 +575,17 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
         return error(channel::StatusCode::Internal, "GGUF 缺少 token_embd/output_norm");
     }
     cfg_.n_vocab = static_cast<int>(token_embd_.ne(1));
+    if (embedding2) {
+        const GgufFile::TensorInfo* out_info = file->find_tensor("output.weight");
+        if (out_info == nullptr) {
+            return error(channel::StatusCode::Internal, "EmbeddingGemma 2 缺少 output.weight");
+        }
+        std::string decode_error;
+        if (!decode_output_matrix(*file, *out_info, cfg_.n_embd, cfg_.out_dim,
+                                  &embed2_proj_host_, &decode_error)) {
+            return error(channel::StatusCode::Unsupported, decode_error);
+        }
+    }
 
     // 专家缩放表：把 [n_expert] 的 ffn_down_exps.scale 展开成 [1, n_expert, cols] 常量表。
     // get_rows 要求表的 ne[2] 与 ids 的 ne[1] 一致，只能按「列 = token 位」预先展开。
@@ -614,10 +720,28 @@ channel::Status Gemma4Model::load(const channel::LoadConfig& config) {
 
     if (!config.mmproj_path.empty()) {
         vision_ = std::make_unique<Gemma4VisionEncoder>();
+        if (embedding2) {
+            vision_->set_embedding_gemma2(true);
+        }
         const channel::Status vst = vision_->load(config.mmproj_path, backend_name_, threads_);
         if (!vst.ok()) {
             vision_.reset();
             return vst;
+        }
+    }
+    if (!config.reverse_path.empty()) {
+        std::string reverse_error;
+        auto reverse_file = GgufFile::open(config.reverse_path, &reverse_error);
+        if (!reverse_file) {
+            return error(channel::StatusCode::InvalidArgument,
+                         "反向概念模块: " + reverse_error);
+        }
+        concept_reverse_ = std::make_unique<Qwen35ConceptReverse>();
+        const channel::Status rst =
+            concept_reverse_->load_from_file(reverse_file.get(), cfg_.out_dim);
+        if (!rst.ok()) {
+            concept_reverse_.reset();
+            return rst;
         }
     }
     // 0 表示沿用原生默认值 2（见 Go 侧 config）；负数表示关闭投机解码。
@@ -1155,6 +1279,15 @@ Tensor Gemma4Model::build_forward(Context& ctx, const Tensor& tok, const Tensor&
         proj = op::scale(ctx, proj, 1.0f / std::sqrt(2.0f), "pe_proj_scale2");
         // 保持 [per, n_layer, T]，逐层用 view_2d 直接切（不依赖 permute 的轴语义）。
         pe_table = op::add(ctx, proj, rows, "pe_merged");
+    } else if (cfg_.is_embedding2 && per_layer_model_proj_.valid()) {
+        // EmbeddingGemma 2：没有逐层 token 表，PLE = rmsnorm(x @ Wplp^T / sqrt(d), w_plp)。
+        const int per = cfg_.n_embd_per_layer;
+        Tensor proj = op::matmul(ctx, per_layer_model_proj_, cur, "pe_model_proj");
+        proj = op::reshape_3d(ctx, proj, per, cfg_.n_layers, T, "pe_proj3");
+        proj = op::scale(ctx, proj, 1.0f / std::sqrt(static_cast<float>(cfg_.n_embd)),
+                         "pe_proj_div");
+        proj = op::rms_norm(ctx, proj, cfg_.eps, "pe_proj_norm");
+        pe_table = op::mul(ctx, proj, per_layer_proj_norm_, "pe_proj_scaled");
     }
 
     for (int i = 0; i < cfg_.n_layers; ++i) {
@@ -1337,6 +1470,14 @@ channel::Status Gemma4Model::run(const std::vector<int32_t>& tokens, int p0, boo
     std::vector<sn_fp16_t> mask_swa_host = MaskHost::build(
         T, kv_len, [&](int t, int kv) {
             const int abs_pos = p0 + t;
+            if (cfg_.is_embedding2 && non_causal) {
+                // EmbeddingGemma 2 的双向滑动窗口：|i - j| <= sliding_window / 2（512）。
+                if (kv >= p0 + T) {
+                    return false;
+                }
+                const int half = cfg_.swa_window / 2;
+                return std::abs(abs_pos - kv) <= half;
+            }
             const bool causal_swa = non_causal || kv <= abs_pos;
             const bool in_window =
                 cfg_.swa_window <= 0 || (abs_pos - kv) < cfg_.swa_window;
@@ -1983,10 +2124,66 @@ channel::Status Gemma4Model::compute_logits(const std::vector<int32_t>& prompt,
     return channel::Status::success();
 }
 
+channel::Status Gemma4Model::finish_embedding2(const std::vector<float>& hidden, int n_rows,
+                                               channel::EmbeddingResult* out) {
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "结果指针为空");
+    }
+    const int d = cfg_.n_embd;
+    const int out_dim = cfg_.out_dim;
+    if (n_rows <= 0 || hidden.size() < static_cast<size_t>(n_rows) * d ||
+        static_cast<int>(embed2_proj_host_.size()) != d * out_dim) {
+        return error(channel::StatusCode::Internal, "EmbeddingGemma 2 输出状态不完整");
+    }
+    std::vector<float> pooled(static_cast<size_t>(d), 0.0f);
+    for (int t = 0; t < n_rows; ++t) {
+        const float* row = hidden.data() + static_cast<size_t>(t) * d;
+        for (int j = 0; j < d; ++j) {
+            pooled[static_cast<size_t>(j)] += row[j];
+        }
+    }
+    const float inv = 1.0f / static_cast<float>(n_rows);
+    for (float& v : pooled) {
+        v *= inv;
+    }
+    out->values.assign(static_cast<size_t>(out_dim), 0.0f);
+    for (int o = 0; o < out_dim; ++o) {
+        const float* w = embed2_proj_host_.data() + static_cast<size_t>(o) * d;
+        float acc = 0.0f;
+        for (int j = 0; j < d; ++j) {
+            acc += w[j] * pooled[static_cast<size_t>(j)];
+        }
+        out->values[static_cast<size_t>(o)] = acc;
+    }
+    if (normalize_) {
+        double sq = 0.0;
+        for (float v : out->values) {
+            sq += static_cast<double>(v) * v;
+        }
+        if (sq > 0.0) {
+            const float scale = static_cast<float>(1.0 / std::sqrt(sq));
+            for (float& v : out->values) {
+                v *= scale;
+            }
+        }
+    }
+    out->dim = out_dim;
+    return channel::Status::success();
+}
+
 channel::Status Gemma4Model::embed_tokens(const std::vector<int32_t>& tokens,
                                           channel::EmbeddingResult* out) {
     if (out == nullptr) {
         return error(channel::StatusCode::InvalidArgument, "结果指针为空");
+    }
+    if (cfg_.is_embedding2) {
+        std::vector<float> hidden;
+        // EmbeddingGemma 2 是双向注意力：掩码全开、滑动窗口按 |i-j| <= 512。
+        const channel::Status st = run(tokens, 0, false, true, nullptr, &hidden, nullptr, true);
+        if (!st.ok()) {
+            return st;
+        }
+        return finish_embedding2(hidden, static_cast<int>(tokens.size()), out);
     }
     std::vector<float> hidden;
     const channel::Status st = run(tokens, 0, false, true, nullptr, &hidden);
@@ -2035,11 +2232,84 @@ channel::Status Gemma4Model::embed(const std::string& text, channel::EmbeddingRe
         return error(channel::StatusCode::NotLoaded, "分词器未加载");
     }
     std::vector<int32_t> tokens;
-    tokenizer_->tokenize(text, true, false, &tokens);
+    tokenizer_->tokenize(text, true, cfg_.is_embedding2, &tokens);
     if (tokens.empty()) {
         return error(channel::StatusCode::InvalidArgument, "文本分词为空");
     }
+    if (cfg_.is_embedding2) {
+        // llama-server 的 embedding 输入统一为 [BOS] tokens [EOS]。
+        if (cfg_.eos_token >= 0 && tokens.back() != cfg_.eos_token) {
+            tokens.push_back(cfg_.eos_token);
+        }
+        if (static_cast<int>(tokens.size()) > cfg_.n_ctx) {
+            return error(channel::StatusCode::InvalidArgument, "文本超出上下文长度");
+        }
+    }
     return embed_tokens(tokens, out);
+}
+
+channel::Status Gemma4Model::image_embedding(const channel::ImageInput& image,
+                                             std::vector<float>* out) {
+    if (out == nullptr) {
+        return error(channel::StatusCode::InvalidArgument, "输出指针为空");
+    }
+    if (!cfg_.is_embedding2) {
+        return error(channel::StatusCode::Unsupported, "当前模型不支持图像嵌入");
+    }
+    if (vision_ == nullptr) {
+        return error(channel::StatusCode::Unsupported, "模型未装载视觉投影（mmproj）");
+    }
+    if (image.rgb == nullptr || image.width <= 0 || image.height <= 0) {
+        return error(channel::StatusCode::InvalidArgument, "图像像素为空");
+    }
+    std::vector<float> values;
+    int n_tokens = 0;
+    const channel::Status vst =
+        vision_->encode_image(image.rgb, image.width, image.height, &values, &n_tokens);
+    if (!vst.ok()) {
+        return vst;
+    }
+    if (n_tokens <= 0 || cfg_.bos_token < 0 || cfg_.eos_token < 0 || media_begin_token_ < 0 ||
+        media_end_token_ < 0) {
+        return error(channel::StatusCode::Internal, "EmbeddingGemma 2 图像边界 token 不完整");
+    }
+    // mtmd: [BOS][<|image>] v_1..v_T [<image|>][EOS]；图像行直接进入残差流，不乘 sqrt(d)。
+    std::vector<int32_t> tokens;
+    tokens.reserve(static_cast<size_t>(n_tokens) + 4);
+    tokens.push_back(cfg_.bos_token);
+    tokens.push_back(media_begin_token_);
+    for (int i = 0; i < n_tokens; ++i) {
+        tokens.push_back(media_end_token_);
+    }
+    tokens.push_back(media_end_token_);
+    tokens.push_back(cfg_.eos_token);
+    const int total = static_cast<int>(tokens.size());
+    if (total > cfg_.n_ctx) {
+        return error(channel::StatusCode::InvalidArgument, "图像嵌入序列超出上下文长度");
+    }
+    const std::vector<MediaRows> rows{{2, n_tokens, values.data()}};
+    std::vector<float> hidden;
+    const channel::Status st =
+        run(tokens, 0, false, true, nullptr, &hidden, &rows, /*non_causal=*/true);
+    if (!st.ok()) {
+        return st;
+    }
+    channel::EmbeddingResult result;
+    const channel::Status fst = finish_embedding2(hidden, total, &result);
+    if (!fst.ok()) {
+        return fst;
+    }
+    *out = std::move(result.values);
+    return channel::Status::success();
+}
+
+channel::Status Gemma4Model::concept_reverse(const std::vector<float>& vector,
+                                             const std::string& modality,
+                                             Qwen35ConceptReverse::Result* out) const {
+    if (!concept_reverse_) {
+        return error(channel::StatusCode::Unsupported, "模型未装载 reverse.concept 模块");
+    }
+    return concept_reverse_->infer(vector.data(), modality, out);
 }
 
 channel::Status Gemma4Model::apply_chat_template(const std::string& vars_json,

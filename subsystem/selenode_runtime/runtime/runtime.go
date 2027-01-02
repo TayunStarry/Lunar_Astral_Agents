@@ -156,7 +156,7 @@ func Init(modelsPath, dllPath string) error {
 	// KV 目录：下发策略、对账水位并开始 200ms 观测。失败不阻止启动，
 	// 但错误要留给宿主记录一次，否则控制台的 KV 段会毫无理由地空着。
 	catalog, catalogErr := kvcache.Start(lib2, kvcache.Options{
-		Path: filepath.Join(host.LocalDir(), "database", "kv_catalog.db"),
+		Path: filepath.Join(host.LocalDir(), "database", "db", "kv_catalog.db"),
 		Logf: func(format string, args ...any) { host.Warn("kvcache", format, args...) },
 	})
 	mu.Lock()
@@ -318,14 +318,13 @@ func Models() map[string]hconfig.Model {
 	return out
 }
 
-// Model 按 id 返回模型配置。
+// Model 按 id 返回模型配置；接受 mapping 用途名与 models.id 物理模型名。
 func Model(id string) (hconfig.Model, bool) {
-	mu.RLock()
-	defer mu.RUnlock()
-	if cfg == nil {
+	id = strings.TrimSpace(id)
+	if id == "" {
 		return hconfig.Model{}, false
 	}
-	return cfg.Find(id)
+	return ModelKey(id)
 }
 
 // ModelKey 把调用方给的模型名解析成运行期可装载的键。
@@ -643,6 +642,19 @@ func Transcribe(modelID, wavBase64, format string) (string, error) {
 	return TranscribeWithOptions(modelID, wavBase64, format, TranscribeOptions{})
 }
 
+// defaultToolRole 返回某个工具子能力用途键：已绑定则用专属用途键，
+// 否则回落到 default_tool（旧版单权重统一工具模型）。
+func defaultToolRole(role string) string {
+	mu.RLock()
+	defer mu.RUnlock()
+	if cfg != nil {
+		if _, ok := cfg.Mapping[role]; ok {
+			return role
+		}
+	}
+	return hconfig.RoleDefaultTool
+}
+
 // TranscribeWithOptions 语音转写，支持语言提示与提示词。
 func TranscribeWithOptions(modelID, wavBase64, format string, opts TranscribeOptions) (string, error) {
 	s, l, ok := pinEngine()
@@ -651,19 +663,22 @@ func TranscribeWithOptions(modelID, wavBase64, format string, opts TranscribeOpt
 	}
 	defer leaveEngine()
 	if modelID == "" {
-		modelID = DefaultASRModel
+		modelID = defaultToolRole(hconfig.RoleDefaultToolASR)
 	}
 	// 先验路由工具（kind=tool）用同一 CPU 句柄的音频投影转写；它不是原生
-	// ASR 句柄，不能直接送 ht_transcribe。
+	// ASR 句柄，不能直接送 ht_transcribe。拆分的独立 ASR 成员（tool_role=asr）
+	// 则直接走原生转写。
 	mu.RLock()
 	resolvedKind := ""
+	resolvedToolRole := ""
 	if cfg != nil {
 		if m, ok := cfg.Resolve(modelID); ok {
 			resolvedKind = m.Kind
+			resolvedToolRole = m.ToolRole
 		}
 	}
 	mu.RUnlock()
-	if resolvedKind == hconfig.KindTool {
+	if resolvedKind == hconfig.KindTool && resolvedToolRole != hconfig.ToolRoleASR {
 		var out struct {
 			Text string `json:"text"`
 		}
@@ -760,17 +775,19 @@ func Align(modelID, reqJSON string) (string, error) {
 // 16kHz 单声道 PCM16 样本；独立 spleeter 模型直接调用原生分离后端。
 func Separate(modelID, reqJSON string) (string, error) {
 	if modelID == "" {
-		modelID = DefaultSeparatorModel
+		modelID = defaultToolRole(hconfig.RoleDefaultToolSpleeter)
 	}
 	mu.RLock()
 	resolvedKind := ""
+	resolvedToolRole := ""
 	if cfg != nil {
 		if m, ok := cfg.Resolve(modelID); ok {
 			resolvedKind = m.Kind
+			resolvedToolRole = m.ToolRole
 		}
 	}
 	mu.RUnlock()
-	if resolvedKind == hconfig.KindTool {
+	if resolvedKind == hconfig.KindTool && resolvedToolRole != hconfig.ToolRoleSeparate {
 		var req struct {
 			AudioPath string `json:"audio_path"`
 		}

@@ -189,8 +189,7 @@ func ModelRetrieveHandler(w http.ResponseWriter, r *http.Request) {
 		ModelsHandler(w, r)
 		return
 	}
-	models := runtime.Models()
-	if m, ok := models[name]; ok {
+	if m, ok := runtime.ModelKey(name); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(modelItem(name, m))
 		return

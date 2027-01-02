@@ -269,15 +269,24 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& in_config) {
         chat_template_ = ChatTemplate::parse(tokenizer_->config().chat_template, &template_error_);
     }
 
-    // 视觉投影（mmproj）：与 qwen3vl 同一个视觉塔（clip + qwen3vl_merger）。视觉塔在 CPU 上跑，
-    // 显存留给引擎的权重与专家缓存。
+    // 视觉投影（mmproj）：与 qwen3vl 同一个视觉塔（clip + qwen3vl_merger）。
+    // 有 CUDA 时视觉塔上 GPU（1024×1024 实测 CPU 约 16s → CUDA 约 0.18s），
+    // 并由引擎的 --vram-reserve-mib 预留图形工作区；显式 cpu 或 SNK_VISION_BACKEND=cpu 仍走 CPU。
+    bool vision_on_gpu = false;
     if (!config.mmproj_path.empty()) {
         vision_ = std::make_unique<Qwen3VLVisionEncoder>();
-        const channel::Status st = vision_->load(config.mmproj_path, "cpu", config.threads);
+        std::string vision_backend = config.backend.empty() ? "cpu" : config.backend;
+        if (const char* env = std::getenv("SNK_VISION_BACKEND"); env != nullptr && env[0] != '\0') {
+            vision_backend = env;
+        }
+        const channel::Status st = vision_->load(config.mmproj_path, vision_backend, config.threads);
         if (!st.ok()) {
             vision_.reset();
             return st;
         }
+        vision_on_gpu = vision_->backend() == "cuda";
+        std::fprintf(stderr, "qwen4exp: 视觉塔运行在 %s（%s）\n", vision_on_gpu ? "GPU" : "CPU",
+                     vision_->backend().c_str());
         media_begin_ = tokenizer_->token_id("<|vision_start|>");
         media_end_ = tokenizer_->token_id("<|vision_end|>");
         media_placeholder_ = tokenizer_->token_id("<|image_pad|>");
@@ -326,6 +335,13 @@ channel::Status Qwen4ExpChannel::load(const channel::LoadConfig& in_config) {
     if (!config.prefill_mode.empty()) {
         args.push_back("--prefill");
         args.push_back(config.prefill_mode);
+    }
+    if (vision_on_gpu) {
+        // 视觉塔权重此时已占住显存（引擎按 cudaMemGetInfo 看到的空闲量自然扣除）；
+        // 这里再让引擎留出视觉塔单次编码的图工作区：2048×2048 最坏输入实测约 0.8 GiB
+        // （权重+工作区合计峰值约 1.65 GiB，1024 档约 1.26 GiB），1280 MiB 留足余量。
+        args.push_back("--vram-reserve-mib");
+        args.push_back("1280");
     }
     // 上下文连续性由本通道的 kvstore 快照（SAVE / RESTORE）提供；引擎侧的会话驻留与 SSD 换出
     // 在当前工作负载下只写不读，还持续挤占快照的 SSD 预算，因此关闭。
@@ -558,8 +574,11 @@ channel::Status Qwen4ExpChannel::generate(const channel::GenerateRequest& reques
             const size_t prompt_size = request.prompt_tokens.size();
             const size_t prefix = kvstore::common_prefix(snap.tokens, request.prompt_tokens);
             const bool covered = prefix > 0 && prefix == std::min(snap.tokens.size(), prompt_size);
+            // 媒体指纹只比较快照覆盖到的 token 前缀内的图片：新回合追加了图片时，
+            // 旧快照覆盖的是追加前的完整前缀，仍可恢复让引擎只算新增尾部。
+            const size_t covered_tokens = covered ? std::min(snap.tokens.size(), prompt_size) : 0;
             const bool usable = !snap.blocks.empty() && covered &&
-                                snap.media_hash == kvstore::media_hash(request.media);
+                                snap.media_hash == kvstore::media_hash_prefix(request.media, covered_tokens);
             if (usable && restore_session(snap)) {
                 kvstore::stats().note(kvstore::Event::restored, kvstore::entry_disk_bytes(snap));
                 std::fprintf(stderr, "qwen4exp: 复用智能体 %s 的会话（快照 %zu tok，公共前缀 %zu/%zu）\n",
@@ -725,7 +744,7 @@ channel::Status Qwen4ExpChannel::generate(const channel::GenerateRequest& reques
                 kvstore::Entry snap;
                 snap.tokens = request.prompt_tokens;
                 snap.tokens.insert(snap.tokens.end(), out->tokens.begin(), out->tokens.end());
-                snap.media_hash = kvstore::media_hash(request.media);
+                snap.media_hash = kvstore::media_hash_prefix(request.media, snap.tokens.size());
                 int64_t written = 0;
                 if (capture_session(&snap, &written)) {
                     if (kvstore::store().put(fingerprint_, request.cache_key, std::move(snap),

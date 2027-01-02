@@ -31,6 +31,7 @@ func TestAgentEndpoints(t *testing.T) {
 		"/agent/models/",
 		"/agent/audio/transcriptions",
 		"/agent/images/generations",
+		"/agent/videos/generations",
 	}
 	registered := make(map[string]Route, len(Routes))
 	for _, route := range Routes {

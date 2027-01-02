@@ -42,10 +42,11 @@ var Routes = []Route{
 	{Path: "/agent/status", Handler: httpapi.StatusHandler, Method: "GET", Description: "统一推理引擎运行状态"},
 	{Path: "/agent/kv/caches", Handler: httpapi.KVCachesHandler, Method: "GET", Description: "HTTP 面 KV 缓存凭据观测（句柄数 / 覆盖 token / 命中次数），POST 释放单个或全部"},
 	{Path: "/agent/audio/transcriptions", Handler: httpapi.TranscriptionsHandler, Method: "POST", Description: "语音转写（OpenAI v1 multipart：file/model/response_format；也接受 JSON audio_b64/input_audio；可绑定 asr/tool 模型）"},
-	{Path: "/agent/tools/prior-routing", Handler: httpapi.PriorHandler, Method: "POST", Description: "Lunar-QuadCore（PR11，lunar-quadcore-0.8b）工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）"},
+	{Path: "/agent/tools/prior-routing", Handler: httpapi.PriorHandler, Method: "POST", Description: "工具模型统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）"},
 	{Path: "/agent/audio/alignments", Handler: httpapi.AlignmentsHandler, Method: "POST", Description: "歌词强制对齐（JSON：audio_b64/text；返回逐字时间戳与按行聚合，WAV 由原生层重采样到 16kHz）"},
 	{Path: "/agent/audio/separations", Handler: httpapi.SeparationsHandler, Method: "POST", Description: "人声分离（JSON：audio_b64/name；返回 16kHz 人声 WAV 的 /file/read URL）"},
 	{Path: "/agent/images/generations", Handler: httpapi.ImagesHandler, Method: "POST", Description: "图像生成（OpenAI images 兼容，扩展 model/negative_prompt/steps/cfg_scale/seed/init_image/strength；init_image 传原始 base64 PNG/JPEG）"},
+	{Path: "/agent/videos/generations", Handler: httpapi.ImagesHandler, Method: "POST", Description: "音视频生成（OpenAI 风格响应；扩展 model/prompt/negative_prompt/width/height/frames/fps/steps/seed/init_image/end_image/ref_images/ref_audios/hires/scheduler/response_format）"},
 	{Path: "/agent/images/upscales", Handler: httpapi.ImageUpscalesHandler, Method: "POST", Description: "图像超分放大（JSON：model/image 或 init_image；使用模型配置的 ESRGAN 放大链，返回文件 URL、输出尺寸与耗时）"},
 	{Path: "/agent/music/generations", Handler: httpapi.MusicHandler, Method: "POST", Description: "整曲生成（JSON：model/caption/lyrics/duration/steps/seed 等；产物写入 multimedia/generated 并返回可播放 URL）"},
 	// /agent/* 的兜底 404：静态前端挂在 "/" 上，不显式兜住这里，客户端打错路径会拿到 HTML。

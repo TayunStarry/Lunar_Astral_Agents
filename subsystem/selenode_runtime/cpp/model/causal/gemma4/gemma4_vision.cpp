@@ -893,7 +893,14 @@ Tensor Gemma4VisionEncoder::build_tv_layer(Context& ctx, const Tensor& cur, cons
     Tensor xf = op::mul(ctx, op::rms_norm(ctx, h, eps_rms_), layer.ln2, "ln2");
     Tensor gate = op::matmul(ctx, layer.ffn_gate, xf, "ffn_gate");
     Tensor up = op::matmul(ctx, layer.ffn_up, xf, "ffn_up");
-    Tensor act = op::mul(ctx, op::gelu(ctx, gate), up, "ffn_act");
+    Tensor act_gate = op::gelu(ctx, gate);
+    if (embedding_gemma2_) {
+        // EmbeddingGemma 2 的视觉塔用 ggml gelu_quick：x * sigmoid(1.702 x)。
+        Tensor scaled = op::scale(ctx, gate, 1.702f, "ffn_gate_quick_scale");
+        Tensor sig = op::sigmoid(ctx, scaled, "ffn_gate_quick_sig");
+        act_gate = op::mul(ctx, gate, sig, "ffn_gate_quick");
+    }
+    Tensor act = op::mul(ctx, act_gate, up, "ffn_act");
     Tensor mlp = op::matmul(ctx, layer.ffn_down, act, "ffn_down");
     mlp = op::mul(ctx, op::rms_norm(ctx, mlp, eps_rms_), layer.ffn_post_norm, "ffn_post");
     return op::add(ctx, h, mlp, "ffn_residual");
@@ -1125,37 +1132,92 @@ channel::Status Gemma4VisionEncoder::encode_image_gemma4v(const uint8_t* rgb, in
 
     int target_w = 0;
     int target_h = 0;
-    gemma4v_target_size(src.width, src.height, &target_w, &target_h);
     RgbImage dst;
-    if (target_w == src.width && target_h == src.height) {
-        dst = std::move(src);
-    } else {
-        std::vector<int> bounds_h;
-        std::vector<int> bounds_v;
-        std::vector<int32_t> weights_h;
-        std::vector<int32_t> weights_v;
-        int ksize_h = 0;
-        int ksize_v = 0;
-        if (target_w != src.width) {
-            ksize_h = precompute_weights(src.width, target_w, &bounds_h, &weights_h);
-        }
-        if (target_h != src.height) {
-            ksize_v = precompute_weights(src.height, target_h, &bounds_v, &weights_v);
+    if (embedding_gemma2_) {
+        // mtmd smart_resize：48 对齐、70~256 个 soft token；按 min(w/W,h/H) 等比缩放，
+        // 结果居中贴到黑底画布（PAD_CEIL），与 llama-server 的 gemma4v 预处理逐像素一致。
+        const int align = kGemma4VPool * kGemma4VPatch;
+        const int min_pixels = 70 * align * align;
+        const int max_pixels = 256 * align * align;
+        target_size(src.width, src.height, align, min_pixels, max_pixels, &target_w, &target_h);
+        const float scale = std::min(static_cast<float>(target_w) / static_cast<float>(src.width),
+                                     static_cast<float>(target_h) / static_cast<float>(src.height));
+        const int rw = std::min(target_w, static_cast<int>(std::ceil(src.width * scale)));
+        const int rh = std::min(target_h, static_cast<int>(std::ceil(src.height * scale)));
+        RgbImage resized;
+        resized.width = rw;
+        resized.height = rh;
+        if (rw == src.width && rh == src.height) {
+            resized.pixels = src.pixels;
+        } else {
+            std::vector<int> bounds_h;
+            std::vector<int> bounds_v;
+            std::vector<int32_t> weights_h;
+            std::vector<int32_t> weights_v;
+            int ksize_h = 0;
+            int ksize_v = 0;
+            if (rw != src.width) {
+                ksize_h = precompute_weights(src.width, rw, &bounds_h, &weights_h);
+            }
+            if (rh != src.height) {
+                ksize_v = precompute_weights(src.height, rh, &bounds_v, &weights_v);
+            }
+            if (rw != src.width && rh != src.height) {
+                const std::vector<uint8_t> tmp = resample_horizontal(
+                    src.pixels.data(), src.width, src.height, rw, ksize_h, bounds_h, weights_h);
+                resized.pixels = resample_vertical(tmp.data(), rw, rh, ksize_v, bounds_v,
+                                                   weights_v);
+            } else if (rw != src.width) {
+                resized.pixels = resample_horizontal(src.pixels.data(), src.width, src.height, rw,
+                                                     ksize_h, bounds_h, weights_h);
+            } else {
+                resized.pixels = resample_vertical(src.pixels.data(), src.width, rh, ksize_v,
+                                                   bounds_v, weights_v);
+            }
         }
         dst.width = target_w;
         dst.height = target_h;
-        if (target_w != src.width && target_h != src.height) {
-            const std::vector<uint8_t> tmp = resample_horizontal(
-                src.pixels.data(), src.width, src.height, target_w, ksize_h, bounds_h, weights_h);
-            dst.pixels = resample_vertical(tmp.data(), target_w, target_h, ksize_v, bounds_v,
-                                           weights_v);
-        } else if (target_w != src.width) {
-            dst.pixels = resample_horizontal(src.pixels.data(), src.width, src.height, target_w,
-                                             ksize_h, bounds_h, weights_h);
+        dst.pixels.assign(static_cast<size_t>(target_w) * static_cast<size_t>(target_h) * 3, 0);
+        const int ox = (target_w - rw) / 2;
+        const int oy = (target_h - rh) / 2;
+        for (int y = 0; y < rh; ++y) {
+            const uint8_t* src_row = resized.pixels.data() + static_cast<size_t>(y) * rw * 3;
+            uint8_t* dst_row =
+                dst.pixels.data() + (static_cast<size_t>(oy + y) * target_w + ox) * 3;
+            std::memcpy(dst_row, src_row, static_cast<size_t>(rw) * 3);
+        }
+    } else {
+        gemma4v_target_size(src.width, src.height, &target_w, &target_h);
+        if (target_w == src.width && target_h == src.height) {
+            dst = std::move(src);
         } else {
-            dst.pixels =
-                resample_vertical(src.pixels.data(), src.width, target_h, ksize_v, bounds_v,
-                                  weights_v);
+            std::vector<int> bounds_h;
+            std::vector<int> bounds_v;
+            std::vector<int32_t> weights_h;
+            std::vector<int32_t> weights_v;
+            int ksize_h = 0;
+            int ksize_v = 0;
+            if (target_w != src.width) {
+                ksize_h = precompute_weights(src.width, target_w, &bounds_h, &weights_h);
+            }
+            if (target_h != src.height) {
+                ksize_v = precompute_weights(src.height, target_h, &bounds_v, &weights_v);
+            }
+            dst.width = target_w;
+            dst.height = target_h;
+            if (target_w != src.width && target_h != src.height) {
+                const std::vector<uint8_t> tmp = resample_horizontal(
+                    src.pixels.data(), src.width, src.height, target_w, ksize_h, bounds_h, weights_h);
+                dst.pixels = resample_vertical(tmp.data(), target_w, target_h, ksize_v, bounds_v,
+                                               weights_v);
+            } else if (target_w != src.width) {
+                dst.pixels = resample_horizontal(src.pixels.data(), src.width, src.height, target_w,
+                                                 ksize_h, bounds_h, weights_h);
+            } else {
+                dst.pixels =
+                    resample_vertical(src.pixels.data(), src.width, target_h, ksize_v, bounds_v,
+                                      weights_v);
+            }
         }
     }
 

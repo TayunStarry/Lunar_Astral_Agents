@@ -122,6 +122,7 @@ int32_t parse_params(const nlohmann::json & j, const std::string & id, hti::Mode
         return HT_ERR_ARG;
     }
     get_json_string(j, "vae", p.vae);
+    get_json_string(j, "audio_vae", p.audio_vae);
     get_json_string(j, "clip_l", p.clip_l);
     get_json_string(j, "t5xxl", p.t5xxl);
     get_json_string(j, "llm", p.llm);
@@ -365,6 +366,7 @@ int32_t ht_load_model(const char * id, const char * params_json, img_handle ** o
     const std::pair<const char *, const std::string *> files[] = {
         {"model_path", &p.model_path},
         {"vae", &p.vae},
+        {"audio_vae", &p.audio_vae},
         {"clip_l", &p.clip_l},
         {"t5xxl", &p.t5xxl},
         {"llm", &p.llm},
@@ -393,6 +395,7 @@ int32_t ht_load_model(const char * id, const char * params_json, img_handle ** o
 
     if (!set_opt_string(opt, "diffusion_model_path", p.model_path) ||
         (!p.vae.empty() && !set_opt_string(opt, "vae_path", p.vae)) ||
+        (!p.audio_vae.empty() && !set_opt_string(opt, "audio_vae_path", p.audio_vae)) ||
         (!p.clip_l.empty() && !set_opt_string(opt, "clip_l_path", p.clip_l)) ||
         (!p.t5xxl.empty() && !set_opt_string(opt, "t5xxl_path", p.t5xxl)) ||
         (!p.llm.empty() && !set_opt_string(opt, "llm_path", p.llm)) ||

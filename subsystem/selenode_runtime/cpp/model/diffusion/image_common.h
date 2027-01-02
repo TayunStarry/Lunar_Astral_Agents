@@ -47,6 +47,14 @@ inline bool set_float(sni_opt_t * opt, const char * key, double value) {
     return false;
 }
 
+inline bool set_bool(sni_opt_t * opt, const char * key, bool value) {
+    if (sni_opt_set_bool(opt, key, value) == SNI_STATUS_OK) {
+        return true;
+    }
+    hti::set_error("参数 %s 无效: %s", key, sni_error_text().c_str());
+    return false;
+}
+
 inline bool get_str(const nlohmann::json & j, const char * key, std::string & out) {    auto it = j.find(key);
     if (it == j.end() || !it->is_string()) {
         return false;

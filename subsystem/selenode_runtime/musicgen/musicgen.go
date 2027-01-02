@@ -3,9 +3,11 @@ package musicgen
 // musicgen.go 整曲生成：MiniMax Music 3 的 Go 侧唯一入口。
 //
 // 本包只负责请求装配、产物落盘登记与时长换算；模型装载、槽位互斥与
-// GGUF 调用链由本模块 runtime 包承担。音频统一落在
-// local_data/multimedia/generated/ 下：MV 进作品目录（与分镜图片同目录），
-// 演唱直接落单文件，供页面相对引用。
+// GGUF 调用链由本模块 runtime 包承担。音频按统一产出规范落盘：
+//   - 单曲（音乐与配音）→ local_data/multimedia/generated/music/<歌名>.wav
+//   - 音乐 MV 作品目录 → local_data/multimedia/generated/mv/<作品名>/<作品名>.wav
+//
+// MV 作品目录与分镜图片、歌词、时间轴同目录，供页面相对引用。
 
 import (
 	"context"
@@ -25,6 +27,14 @@ const (
 	module = "MusicGen"
 	// OutputRoot 媒体产物输出目录（相对 local_data）
 	OutputRoot = "multimedia/generated"
+	// MusicSubdir 单曲（音乐与配音）产出子目录名（相对 OutputRoot）
+	MusicSubdir = "music"
+	// MVSubdir 音乐 MV 作品目录子目录名（相对 OutputRoot）
+	MVSubdir = "mv"
+	// MusicDir 单曲产出目录（相对 local_data）
+	MusicDir = OutputRoot + "/" + MusicSubdir
+	// MVDir 音乐 MV 作品目录根（相对 local_data）
+	MVDir = OutputRoot + "/" + MVSubdir
 	// outputFormat 原生侧固定落 16bit PCM WAV
 	outputFormat = "wav16"
 	// fallbackSampleRate 拿不到采样率时的兜底值（Music 3 固定 44.1kHz）
@@ -53,9 +63,9 @@ type Request struct {
 	DitCfg float64
 	// PeakClip 峰值裁剪
 	PeakClip int
-	// Folder 作品文件夹名（相对 OutputRoot）：非空时音频落在 <Folder>/<Folder>.wav
+	// Folder MV 作品文件夹名：非空时音频落在 mv/<Folder>/<Folder>.wav
 	Folder string
-	// Name 单曲文件名基（不含扩展名）：Folder 为空时使用，音频落在 <Name>.wav
+	// Name 单曲文件名基（不含扩展名）：Folder 为空时使用，音频落在 music/<Name>.wav
 	Name string
 	// TaskID 可选的调用方任务 id：非空时进度登记到宿主 key "art:<TaskID>"
 	TaskID string
@@ -263,19 +273,20 @@ func finish(raw string) (Result, error) {
 }
 
 // resolveOutput 决定产物目录与文件名基：
-// 给了 Folder 就是作品目录（MV），否则直接落 OutputRoot 下的单文件。
+// 给了 Folder 就是 MV 作品目录（generated/mv/<Folder>），
+// 否则直接落单曲目录 generated/music/ 下的单文件。
 func resolveOutput(folder, name string) (string, string, error) {
 	if folder = strings.TrimSpace(folder); folder != "" {
 		if err := checkBaseName(folder); err != nil {
 			return "", "", fmt.Errorf("作品文件夹名不合法：%s", folder)
 		}
-		return path.Join(OutputRoot, folder), folder, nil
+		return path.Join(MVDir, folder), folder, nil
 	}
 	name = strings.TrimSpace(name)
 	if err := checkBaseName(name); err != nil {
 		return "", "", fmt.Errorf("单曲文件名不合法：%s", name)
 	}
-	return OutputRoot, name, nil
+	return MusicDir, name, nil
 }
 
 // checkBaseName 只接受单层名字，避免产物写出 OutputRoot。

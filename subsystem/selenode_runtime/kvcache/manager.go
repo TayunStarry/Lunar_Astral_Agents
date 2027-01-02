@@ -25,8 +25,8 @@ const DefaultInterval = 200 * time.Millisecond
 // 不需要 200ms 粒度，降频为 2 秒既保持近实时展示，又减少后台常驻开销。
 const DefaultReconcileInterval = 2 * time.Second
 
-// DefaultCatalogPath 目录库默认位置：运行期状态一律落 local_data/database。
-const DefaultCatalogPath = "local_data/database/kv_catalog.db"
+// DefaultCatalogPath 目录库默认位置：database/ 下 .db 系列统一落 database/db/。
+const DefaultCatalogPath = "local_data/database/db/kv_catalog.db"
 
 // Observer 原生库提供的 KV 观测与策略接口（*native.Library 满足）。
 type Observer interface {

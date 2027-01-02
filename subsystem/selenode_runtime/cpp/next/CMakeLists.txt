@@ -187,6 +187,7 @@ target_include_directories(selenode_diffusion PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../model/diffusion
     ${CMAKE_CURRENT_SOURCE_DIR}/../nlohmann
     ${CMAKE_CURRENT_SOURCE_DIR}/../image/support
+    ${CMAKE_CURRENT_SOURCE_DIR}/../image/src
     ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 target_link_libraries(selenode_diffusion PRIVATE
@@ -430,6 +431,9 @@ target_include_directories(audio_chat_check PRIVATE
 
 add_executable(asr_model_check tests/asr_model_check.cpp)
 target_link_libraries(asr_model_check PRIVATE selenode_core)
+
+add_executable(vision_bench tests/vision_bench.cpp)
+target_link_libraries(vision_bench PRIVATE selenode_core)
 
 add_executable(media_check tests/media_check.cpp)
 target_link_libraries(media_check PRIVATE selenode_media)

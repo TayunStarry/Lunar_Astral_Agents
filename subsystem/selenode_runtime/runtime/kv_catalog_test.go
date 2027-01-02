@@ -48,7 +48,7 @@ func TestKVCatalogObservability(t *testing.T) {
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
-	catalogPath := filepath.Join(root, "local_data/database/kv_catalog.db")
+	catalogPath := filepath.Join(root, "local_data/database/db/kv_catalog.db")
 	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),
 		filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)

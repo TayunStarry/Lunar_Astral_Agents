@@ -12,6 +12,7 @@
 #include "model/bpe_tokenizer.h"
 #include "model/chat_template.h"
 #include "model/gemma4_vision.h"
+#include "model/qwen35_concept_reverse.h"
 #include "kvstore/kv_store.h"
 
 #include <cstdint>
@@ -45,6 +46,9 @@ struct Gemma4Config {
     // 端侧档（E4B/E2B）：逐层输入嵌入宽度与共享 KV 的层数。
     int n_embd_per_layer = 0;
     int n_kv_layers = 0;
+    // EmbeddingGemma 2（gemma-embedding2）：最终输出投影宽度（512 -> 768）。
+    int out_dim = 0;
+    bool is_embedding2 = false;
     // 每层的 KV 供体层号（共享 KV 档里后段层不持有自己的 KV）。
     std::vector<int> kv_src;
     int32_t bos_token = -1;
@@ -114,7 +118,19 @@ public:
     channel::Status generate_tokens(const std::vector<int32_t>& prompt, int max_tokens,
                                     const channel::SamplingConfig& sampling,
                                     channel::GenerateResult* out);
+    // EmbeddingGemma 2：隐藏态池化 + output.weight 投影 + L2。
+    channel::Status finish_embedding2(const std::vector<float>& hidden, int n_rows,
+                                      channel::EmbeddingResult* out);
     channel::Status embed_tokens(const std::vector<int32_t>& tokens, channel::EmbeddingResult* out);
+    bool is_embedding_model() const { return cfg_.is_embedding2; }
+    int reverse_dim() const override {
+        return concept_reverse_ != nullptr ? concept_reverse_->dim() : 0;
+    }
+    // EmbeddingGemma 2：单张图像 → [BOS][<|image>] v_1..v_T [<image|>][EOS] → 768 维向量。
+    channel::Status image_embedding(const channel::ImageInput& image, std::vector<float>* out);
+    // 独立反向理解概念模块（reverse.concept），与 QuadCore 共用同一概念头格式。
+    channel::Status concept_reverse(const std::vector<float>& vector, const std::string& modality,
+                                    Qwen35ConceptReverse::Result* out) const;
 
     // 验收辅助：返回整段 prompt 最后一个位置的词表 logits。
     channel::Status compute_logits(const std::vector<int32_t>& prompt, std::vector<float>* logits,
@@ -260,6 +276,9 @@ private:
     std::unique_ptr<Gemma4VisionEncoder> vision_;
     std::unique_ptr<Context> weights_;
     std::unique_ptr<Context> kv_;
+    std::unique_ptr<Qwen35ConceptReverse> concept_reverse_;
+    // EmbeddingGemma 2 输出投影矩阵（512 -> 768）的解量化主机副本，用于池化后的线性映射。
+    std::vector<float> embed2_proj_host_;
     // 前向工作区：每次前向重置后复用同一块内存，保证图节点地址稳定，
     // 后端才能复用已捕获的 CUDA 图（每步新建会让地址漂移、每步都要重新实例化）。
     std::unique_ptr<Context> work_;

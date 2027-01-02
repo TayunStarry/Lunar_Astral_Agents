@@ -142,6 +142,9 @@ type EmbedParams struct {
 	// Modality 可选空/auto、text、image。空/auto 时处理所有非空文本与图片字段；
 	// 显式 text 仅处理文本，显式 image 仅处理图片。嵌入向量始终 L2 归一化输出。
 	Modality string `json:"modality,omitempty"`
+	// Purpose 文本用途：query（检索查询）/ document（入库文档）/ symmetric（默认，
+	// 对称相似度）。模型需要任务指令前缀时（EmbeddingGemma 2）据此拼装提示词。
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // TranscribeParams asr 能力参数。

@@ -15,7 +15,7 @@ func TestParamsJSONForToolKind(t *testing.T) {
     kind: tool
     model: ./local_data/models/factor-generation/tool-0.8b.gguf
     mmproj: ./local_data/models/factor-generation/mmproj.gguf
-    audio_mmproj: ./local_data/models/audio_transcriber/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+    audio_mmproj: ./local_data/models/factor-generation/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
     audio_adapter: ./local_data/models/factor-generation/audio_adapter.gguf
     engram: ./local_data/models/factor-generation/engram.bin
 mapping:

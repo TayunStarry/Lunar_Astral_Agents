@@ -70,8 +70,8 @@ double max_diff(const std::vector<float>& a, const float* b, size_t n) {
 
 std::string find_default_model() {
     const std::filesystem::path candidates[] = {
-        "local_data/models/audio_transcriber/Qwen3-ASR-0.6B-Q8_0.gguf",
-        "../local_data/models/audio_transcriber/Qwen3-ASR-0.6B-Q8_0.gguf",
+        "local_data/models/factor-generation/Qwen3-ASR-0.6B-Q8_0.gguf",
+        "../local_data/models/factor-generation/Qwen3-ASR-0.6B-Q8_0.gguf",
     };
     for (const auto& p : candidates) {
         if (std::filesystem::is_regular_file(p)) return p.string();

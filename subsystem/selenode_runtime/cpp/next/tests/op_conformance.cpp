@@ -404,6 +404,17 @@ void test_media_hash() {
     CHECK(kvstore::media_hash(std::vector<channel::MediaEmbedding>{a}) !=
           kvstore::media_hash(std::vector<channel::MediaEmbedding>{b}));
     CHECK(kvstore::media_hash(std::vector<channel::MediaEmbedding>{}) == 0);
+    CHECK(kvstore::media_hash_prefix(std::vector<channel::MediaEmbedding>{}, 100) == 0);
+
+    // 前缀指纹：快照只覆盖旧前缀时，追加的新图片不参与比较，旧指纹仍相等。
+    channel::MediaEmbedding c = a;
+    c.token_offset = 10;
+    c.content_hash = 0x9999aaaabbbbccccull;
+    const std::vector<channel::MediaEmbedding> pair{a, c};
+    CHECK(kvstore::media_hash_prefix(pair, 12) == kvstore::media_hash(pair));
+    CHECK(kvstore::media_hash_prefix(pair, 10) ==
+          kvstore::media_hash(std::vector<channel::MediaEmbedding>{a}));
+    CHECK(kvstore::media_hash_prefix(pair, 3) == 0);
 }
 
 // ---------------------------------------------------------------- q4_0 matmul

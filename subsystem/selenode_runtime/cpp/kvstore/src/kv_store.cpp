@@ -44,12 +44,14 @@ size_t common_prefix(const std::vector<int32_t>& cached, const std::vector<int32
     return n;
 }
 
-uint64_t media_hash(const std::vector<channel::MediaEmbedding>& media) {
-    if (media.empty()) {
-        return 0;
-    }
+uint64_t media_hash_prefix(const std::vector<channel::MediaEmbedding>& media, size_t token_limit) {
     uint64_t hash = 1469598103934665603ull;
+    bool any = false;
     for (const channel::MediaEmbedding& item : media) {
+        if (item.token_offset < 0 || static_cast<size_t>(item.token_offset) >= token_limit) {
+            continue;
+        }
+        any = true;
         const int32_t head[7] = {item.token_offset,
                                  item.n_tokens,
                                  item.grid_w,
@@ -60,7 +62,11 @@ uint64_t media_hash(const std::vector<channel::MediaEmbedding>& media) {
         hash = fnv1a(hash, head, sizeof(head));
         hash = fnv1a(hash, item.values.data(), item.values.size() * sizeof(float));
     }
-    return hash;
+    return any ? hash : 0;
+}
+
+uint64_t media_hash(const std::vector<channel::MediaEmbedding>& media) {
+    return media_hash_prefix(media, static_cast<size_t>(-1));
 }
 
 size_t used_bytes(size_t per_token, size_t total, int used) {

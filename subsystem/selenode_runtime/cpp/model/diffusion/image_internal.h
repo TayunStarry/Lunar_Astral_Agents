@@ -19,6 +19,7 @@ namespace hti {
 struct ModelParams {
     std::string model_path;  // 扩散模型（qwen-image gguf / safetensors）
     std::string vae;
+    std::string audio_vae;  // 音频 VAE（MiniMax H3 等音视频模型）
     std::string clip_l;
     std::string t5xxl;
     std::string llm;      // 文本编码器（Qwen3-VL gguf）

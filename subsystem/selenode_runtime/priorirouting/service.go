@@ -244,6 +244,7 @@ func (s *Service) handleEmbed(ctx context.Context, req InvokeRequest, plan Route
 
 	if len(texts) > 0 {
 		for _, text := range texts {
+			text = embedTextForModel(s.cfg.TextEmbedStyle, params.Purpose, text)
 			vec, err := s.backend.EmbedText(ctx, plan.Model, text, true)
 			if err != nil {
 				return nil, NewProtocolError(ErrorCodeEmbedFailed, "embed.text", ErrEmbedFailed, err, nil, "文本嵌入失败: %v", err)
@@ -330,7 +331,7 @@ func (s *Service) handleASR(ctx context.Context, req InvokeRequest, plan RoutePl
 		if wavPath == "" {
 			return nil, InvalidRequest("asr.vocals_only", "asr 的 vocals_only 需要 input.wav_path")
 		}
-		sep, err := s.backend.Separate(ctx, plan.Model, SeparateRequest{WAVPath: wavPath, Stems: "vocals"})
+		sep, err := s.backend.Separate(ctx, s.cfg.SpleeterModel, SeparateRequest{WAVPath: wavPath, Stems: "vocals"})
 		if err != nil {
 			return nil, NewProtocolError(ErrorCodeSpleeterFailed, "asr.vocals_only", ErrSpleeterFailed, err, nil, "前置人声提取失败: %v", err)
 		}
@@ -420,6 +421,23 @@ func collectReverseVectors(in Input) ([][]float64, error) {
 	return out, nil
 }
 
+// embedTextForModel 按嵌入模型风格拼装文本任务指令：
+// EmbeddingGemma 2 的官方检索指令只加在文本侧，查询与文档使用非对称前缀；
+// 未提供 purpose 时用对称相似度任务前缀。旧版统一工具模型保持原文。
+func embedTextForModel(style, purpose, text string) string {
+	if strings.ToLower(strings.TrimSpace(style)) != "gemma" {
+		return text
+	}
+	switch strings.ToLower(strings.TrimSpace(purpose)) {
+	case "query":
+		return "task: search result | query: " + text
+	case "document", "doc":
+		return "title: none | text: " + text
+	default:
+		return "task: sentence similarity | query: " + text
+	}
+}
+
 func reverseMemoryRef(raw string) string {
 	ref := strings.TrimSpace(raw)
 	ref = strings.ReplaceAll(ref, "\n", " ")
@@ -449,6 +467,51 @@ func buildReverseUserPrompt(concepts []string, memoryRef, modality string) strin
 			"请写一句自然通顺的中文语义印象（不超过60字）：概括关键词与参考共同指向的主体、场景或话题，" +
 			"不要照抄参考中未被关键词支持的具体数量或引文，不要编造新细节。"
 	}
+}
+
+// composeReverseImpression 无生成主干时（工具槽由嵌入模型承接）的确定性印象：
+// 取概念头高分关键词并附同模态 top1 记忆参考，整句不超过 60 字。
+func composeReverseImpression(concepts []string, memoryRef, modality string) string {
+	label := "语义印象"
+	switch modality {
+	case "image":
+		label = "画面印象"
+	case "text":
+		label = "文本印象"
+	}
+	clean := make([]string, 0, 4)
+	for _, c := range concepts {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		clean = append(clean, c)
+		if len(clean) == 4 {
+			break
+		}
+	}
+	kw := strings.Join(clean, "、")
+	if kw == "" {
+		kw = "未提取到明确概念"
+	}
+	prefix := label + "：" + kw
+	ref := strings.NewReplacer("\n", " ", "\r", " ").Replace(strings.TrimSpace(memoryRef))
+	if ref != "" {
+		const tailMarker = "；相近记忆："
+		remain := 60 - len([]rune(prefix)) - len([]rune(tailMarker))
+		if remain >= 8 {
+			refRunes := []rune(ref)
+			if len(refRunes) > remain {
+				refRunes = refRunes[:remain]
+			}
+			return prefix + tailMarker + string(refRunes)
+		}
+	}
+	runes := []rune(prefix)
+	if len(runes) > 60 {
+		runes = runes[:60]
+	}
+	return string(runes)
 }
 
 // handleReverse PR11 能力 2：每个输入向量独立执行概念头 + 同模态记忆检索 + core 语言化，
@@ -508,18 +571,23 @@ func (s *Service) handleReverse(ctx context.Context, req InvokeRequest, plan Rou
 		if itemModality == "" {
 			itemModality = modality
 		}
-		user := buildReverseUserPrompt(item.Concepts, item.MemoryRef, itemModality)
-		chat, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
-			Messages:    []Message{{Role: "user", Content: user}},
-			MaxTokens:   maxTokens,
-			Temperature: temperature,
-			Thinking:    false,
-		})
-		if err != nil {
-			return nil, NewProtocolError(ErrorCodeReverseFailed, "reverse.language", ErrReverseFailed, err,
-				map[string]any{"index": i}, "第 %d 个向量反向印象语言化失败: %v", i, err)
+		var impression string
+		if s.cfg.DisableChat {
+			impression = composeReverseImpression(item.Concepts, item.MemoryRef, itemModality)
+		} else {
+			user := buildReverseUserPrompt(item.Concepts, item.MemoryRef, itemModality)
+			chat, err := s.backend.Chat(ctx, plan.Model, ChatRequest{
+				Messages:    []Message{{Role: "user", Content: user}},
+				MaxTokens:   maxTokens,
+				Temperature: temperature,
+				Thinking:    false,
+			})
+			if err != nil {
+				return nil, NewProtocolError(ErrorCodeReverseFailed, "reverse.language", ErrReverseFailed, err,
+					map[string]any{"index": i}, "第 %d 个向量反向印象语言化失败: %v", i, err)
+			}
+			impression = strings.TrimSpace(chat.Text)
 		}
-		impression := strings.TrimSpace(chat.Text)
 		if impression == "" {
 			impression = "（未形成明确语义印象）"
 		}

@@ -32,6 +32,10 @@ public:
     channel::Status load(const std::string& mmproj_path, const std::string& backend, int threads);
     void unload();
 
+    // EmbeddingGemma 2 的 gemma4v 变体：FFN 用 gelu_quick，图像按 mtmd smart_resize
+    // 的 70~256 soft token 规则等比缩放并黑边填充（与 llama-server 默认口径一致）。
+    void set_embedding_gemma2(bool enabled) { embedding_gemma2_ = enabled; }
+
     // image_chw：3 个平面依次排列（C 在外层）。gemma4uv 要求已归一化到 [0,1]，
     // gemma4v 要求已缩放到 [-1,1]；宽高必须是 patch 的整数倍。
     channel::Status encode(const std::vector<float>& image_chw, int width, int height,
@@ -119,6 +123,7 @@ private:
 
     // gemma4v 视觉塔参数与权重
     bool is_gemma4v_ = false;
+    bool embedding_gemma2_ = false;
     std::vector<TVLayer> tv_layers_;
     int n_embd_ = 0;      // gemma4v 隐藏维度（768）
     int tv_n_layer_ = 0;

@@ -39,7 +39,7 @@ func PersistWAV(wav []byte) (string, string, error) {
 // SynthesizeAudioURL 合成语音并落盘，返回可回放的 /file/read URL。
 //
 // 人格层推送与聊天记录都使用该入口：消息里只保留 URL，避免把整段 base64 写进
-// database/messages.json；前端播放与 TTS 复读直接请求该 URL。
+// database/json/messages.json；前端播放与 TTS 复读直接请求该 URL。
 func SynthesizeAudioURL(req TTSRequest) (string, error) {
 	encoded, err := SynthesizeBase64(req)
 	if err != nil {

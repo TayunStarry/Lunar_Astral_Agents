@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -150,21 +151,28 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Model          string  `json:"model"`
-		Prompt         string  `json:"prompt"`
-		NegativePrompt string  `json:"negative_prompt"`
-		Size           string  `json:"size"`
-		Width          int     `json:"width"`
-		Height         int     `json:"height"`
-		N              int     `json:"n"`
-		Steps          int     `json:"steps"`
-		CFGScale       float64 `json:"cfg_scale"`
-		Seed           int64   `json:"seed"`
-		InitImage      string  `json:"init_image"`
-		Strength       float64 `json:"strength"`
-		Sampler        string  `json:"sampler"`
-		ResponseFormat string  `json:"response_format"`
-		TaskID         string  `json:"task_id"`
+		Model          string          `json:"model"`
+		Prompt         string          `json:"prompt"`
+		NegativePrompt string          `json:"negative_prompt"`
+		Size           string          `json:"size"`
+		Width          int             `json:"width"`
+		Height         int             `json:"height"`
+		N              int             `json:"n"`
+		Steps          int             `json:"steps"`
+		CFGScale       float64         `json:"cfg_scale"`
+		Seed           int64           `json:"seed"`
+		InitImage      string          `json:"init_image"`
+		EndImage       string          `json:"end_image"`
+		Frames         int             `json:"frames"`
+		FPS            int             `json:"fps"`
+		Strength       float64         `json:"strength"`
+		Sampler        string          `json:"sampler"`
+		Scheduler      string          `json:"scheduler"`
+		Hires          json.RawMessage `json:"hires"`
+		RefImages      []string        `json:"ref_images"`
+		RefAudios      []string        `json:"ref_audios"`
+		ResponseFormat string          `json:"response_format"`
+		TaskID         string          `json:"task_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "请求体不是有效 JSON")
@@ -183,6 +191,10 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 			"response_format 只支持 url 或 b64_json"))
 		return
 	}
+	hasHires := len(body.Hires) > 0 && strings.TrimSpace(string(body.Hires)) != "null"
+	// 视频请求（带 frames/fps/end_image/参考条件/hires）不套用图像的 1024 默认尺寸，由原生侧按视频模型默认值处理。
+	videoRequest := body.Frames > 0 || body.FPS > 0 || strings.TrimSpace(body.EndImage) != "" ||
+		len(body.RefImages) > 0 || len(body.RefAudios) > 0 || hasHires
 	if body.Width == 0 || body.Height == 0 {
 		switch body.Size {
 		case "512x512":
@@ -190,7 +202,9 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		case "768x768":
 			body.Width, body.Height = 768, 768
 		case "1024x1024", "":
-			body.Width, body.Height = 1024, 1024
+			if !videoRequest {
+				body.Width, body.Height = 1024, 1024
+			}
 		default:
 			if _, err := fmt.Sscanf(body.Size, "%dx%d", &body.Width, &body.Height); err != nil {
 				body.Width, body.Height = 1024, 1024
@@ -207,8 +221,35 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		"seed":            body.Seed,
 		"batch":           body.N,
 		"init_image":      body.InitImage,
+		"end_image":       body.EndImage,
+		"frames":          body.Frames,
+		"fps":             body.FPS,
 		"strength":        body.Strength,
 		"sampler":         body.Sampler,
+	}
+	if strings.TrimSpace(body.Scheduler) != "" {
+		req["scheduler"] = strings.TrimSpace(body.Scheduler)
+	}
+	if hasHires {
+		req["hires"] = body.Hires
+	}
+	if len(body.RefImages) > 0 {
+		refs := make([]string, 0, len(body.RefImages))
+		for _, item := range body.RefImages {
+			refs = append(refs, stripBase64DataURL(item))
+		}
+		req["ref_images"] = refs
+	}
+	// ref_audios 走 base64 编码的 RIFF WAV：写入进程临时目录，把路径交给原生层读取，
+	// 生成结束（或失败）后整目录清理，避免向 HTTP 暴露任意本地文件路径。
+	if len(body.RefAudios) > 0 {
+		tempDir, paths, refErr := writeRefAudioTemps(body.RefAudios)
+		if refErr != nil {
+			writeError(w, http.StatusBadRequest, refErr.Error())
+			return
+		}
+		defer os.RemoveAll(tempDir)
+		req["ref_audios"] = paths
 	}
 	reqJSON, err := json.Marshal(req)
 	if err != nil {
@@ -218,8 +259,12 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	// 可选任务进度：前端带 task_id 时把扩散步进写入宿主 taskprogress，
 	// 由 /art/api/tasks 按 key 回传给节点界面；未带 task_id 时保持无副作用。
 	taskKey := artTaskKey(body.TaskID)
+	taskLabel := "图像生成"
+	if videoRequest {
+		taskLabel = "视频生成"
+	}
 	if taskKey != "" {
-		host.BeginTask(taskKey, "图像生成")
+		host.BeginTask(taskKey, taskLabel)
 		host.ReportTask(taskKey, "准备模型与提示词", 2, 100)
 	}
 	raw, err := runtime.GenerateImage(strings.TrimSpace(body.Model), string(reqJSON), func(step, total int) {
@@ -236,13 +281,21 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 			step = total
 		}
 		percent := 5 + step*90/total
-		host.ReportTask(taskKey, fmt.Sprintf("扩散生成 %d/%d 步", step, total), percent, 100)
+		if videoRequest {
+			host.ReportTask(taskKey, fmt.Sprintf("音视频扩散 %d/%d 步", step, total), percent, 100)
+		} else {
+			host.ReportTask(taskKey, fmt.Sprintf("扩散生成 %d/%d 步", step, total), percent, 100)
+		}
 	})
 	if err != nil {
 		if taskKey != "" {
 			host.FailTask(taskKey, err.Error())
 		}
-		host.Warn(module, "图像生成失败: %v", err)
+		if videoRequest {
+			host.Warn(module, "视频生成失败: %v", err)
+		} else {
+			host.Warn(module, "图像生成失败: %v", err)
+		}
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -254,12 +307,57 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 		Width     int      `json:"width"`
 		Height    int      `json:"height"`
 		Seed      int64    `json:"seed"`
+		VideoB64  string   `json:"video_b64"`
+		Mime      string   `json:"mime"`
+		Frames    int      `json:"frames"`
+		FPS       int      `json:"fps"`
+		HasAudio  bool     `json:"has_audio"`
+		ElapsedMS int64    `json:"elapsed_ms"`
 	}
 	if err := json.Unmarshal([]byte(raw), &result); err != nil {
 		if taskKey != "" {
 			host.FailTask(taskKey, "解析图像结果失败")
 		}
 		writeError(w, http.StatusBadGateway, "解析图像结果失败")
+		return
+	}
+	if result.VideoB64 != "" {
+		var entry map[string]any
+		if responseFormat == "url" {
+			if taskKey != "" {
+				host.ReportTask(taskKey, "保存视频到资源库", 98, 100)
+			}
+			url, saveErr := persistGeneratedImage(r, result.VideoB64)
+			if saveErr != nil {
+				if taskKey != "" {
+					host.FailTask(taskKey, saveErr.Error())
+				}
+				host.Warn(module, "视频落盘失败: %v", saveErr)
+				writeError(w, http.StatusInternalServerError, saveErr.Error())
+				return
+			}
+			entry = map[string]any{"url": url}
+		} else {
+			entry = map[string]any{"b64_json": result.VideoB64}
+		}
+		if taskKey != "" {
+			host.EndTask(taskKey)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"created": time.Now().Unix(),
+			"model":   body.Model,
+			"data":    []map[string]any{entry},
+			"video": map[string]any{
+				"mime":       result.Mime,
+				"width":      result.Width,
+				"height":     result.Height,
+				"frames":     result.Frames,
+				"fps":        result.FPS,
+				"has_audio":  result.HasAudio,
+				"elapsed_ms": result.ElapsedMS,
+			},
+		})
 		return
 	}
 	images := result.ImagesB64
@@ -299,6 +397,51 @@ func ImagesHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// stripBase64DataURL 允许调用方传 data:image/png;base64,... 或纯 base64；原生层只接受纯 base64。
+func stripBase64DataURL(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "data:") {
+		if comma := strings.IndexByte(s, ','); comma > 0 {
+			return strings.TrimSpace(s[comma+1:])
+		}
+	}
+	return s
+}
+
+// writeRefAudioTemps 把 ref_audios 列表中的 base64 WAV 解码到临时目录，返回目录与绝对路径列表。
+func writeRefAudioTemps(items []string) (string, []string, error) {
+	if len(items) > 4 {
+		return "", nil, fmt.Errorf("ref_audios 最多支持 4 条参考音频")
+	}
+	dir, err := os.MkdirTemp("", "lunar-ref-audio-*")
+	if err != nil {
+		return "", nil, fmt.Errorf("创建参考音频临时目录失败: %w", err)
+	}
+	paths := make([]string, 0, len(items))
+	for i, item := range items {
+		raw, decErr := base64.StdEncoding.DecodeString(stripBase64DataURL(item))
+		if decErr != nil || len(raw) < 12 {
+			os.RemoveAll(dir)
+			return "", nil, fmt.Errorf("ref_audios[%d] 不是合法的 base64 WAV", i)
+		}
+		if string(raw[0:4]) != "RIFF" || string(raw[8:12]) != "WAVE" {
+			os.RemoveAll(dir)
+			return "", nil, fmt.Errorf("ref_audios[%d] 仅支持 RIFF WAV", i)
+		}
+		if len(raw) > 48<<20 {
+			os.RemoveAll(dir)
+			return "", nil, fmt.Errorf("ref_audios[%d] 超过 48MB 上限", i)
+		}
+		p := filepath.Join(dir, fmt.Sprintf("ref-%02d.wav", i))
+		if writeErr := os.WriteFile(p, raw, 0o600); writeErr != nil {
+			os.RemoveAll(dir)
+			return "", nil, fmt.Errorf("写入参考音频失败: %w", writeErr)
+		}
+		paths = append(paths, p)
+	}
+	return dir, paths, nil
+}
+
 // persistGeneratedImage 把生成图的 base64 按内容哈希写入多媒体目录，返回可供客户端读取的绝对 URL。
 func persistGeneratedImage(r *http.Request, b64 string) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(b64))
@@ -306,14 +449,18 @@ func persistGeneratedImage(r *http.Request, b64 string) (string, error) {
 		return "", fmt.Errorf("图像数据不是合法 base64")
 	}
 	ext := ".png"
+	sub := "multimedia/generated/images/"
 	switch {
+	case len(raw) >= 12 && string(raw[0:4]) == "RIFF" && string(raw[8:12]) == "AVI ":
+		ext = ".avi"
+		sub = "multimedia/generated/videos/"
 	case len(raw) >= 3 && raw[0] == 0xFF && raw[1] == 0xD8 && raw[2] == 0xFF:
 		ext = ".jpg"
 	case len(raw) >= 12 && string(raw[0:4]) == "RIFF" && string(raw[8:12]) == "WEBP":
 		ext = ".webp"
 	}
 	sum := sha256.Sum256(raw)
-	rel := "multimedia/generated/images/" + hex.EncodeToString(sum[:16]) + ext
+	rel := sub + hex.EncodeToString(sum[:16]) + ext
 	if err := host.WriteFileAtomic(rel, raw); err != nil {
 		return "", fmt.Errorf("图像落盘失败: %w", err)
 	}

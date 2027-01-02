@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -26,8 +27,11 @@ func TestSelenodeIntegration(t *testing.T) {
 	if err := os.Chdir(root); err != nil {
 		t.Fatal(err)
 	}
-	if err := Init(filepath.Join(root, "local_data/config/models.yaml"),
-		filepath.Join(root, "local_data/engine/selenode_runtime.dll")); err != nil {
+	dllPath := os.Getenv("HT_INTEGRATION_DLL")
+	if dllPath == "" {
+		dllPath = filepath.Join(root, "local_data/engine/selenode_runtime.dll")
+	}
+	if err := Init(filepath.Join(root, "local_data/config/models.yaml"), dllPath); err != nil {
 		t.Fatalf("引擎初始化失败: %v", err)
 	}
 	defer Shutdown()
@@ -357,8 +361,11 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Skipf("测试图片缺失: %v", err)
 		}
 		uri := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data)
+		// 每次运行用独立标识，避免上一次联调落盘的快照让「首次不应命中」误判。
+		cacheKey := fmt.Sprintf("kv_vision_agent_%d", time.Now().UnixNano())
 		payload, err := json.Marshal(map[string]any{
-			"cache_key": "kv_vision_agent",
+			"cache_key":      cacheKey,
+			"cache_priority": 1,
 			"messages": []map[string]any{{
 				"role": "user",
 				"content": []map[string]any{
@@ -408,7 +415,9 @@ func TestSelenodeIntegration(t *testing.T) {
 		if cached2 >= prompt2 {
 			t.Fatalf("全量命中仍应重算最后一个键: cached=%d prompt=%d", cached2, prompt2)
 		}
-		if cached2 < prompt2-2 {
+		// qwen4exp 的 MTP 投机窗口会重算末尾几个 token（实测 53 token 的 prompt 复用 50 个），
+		// 允许窗口内的少量重算，其余含图历史必须整段复用。
+		if cached2 < prompt2-4 {
 			t.Fatalf("含图历史未整段复用: cached=%d prompt=%d", cached2, prompt2)
 		}
 	})
@@ -835,6 +844,157 @@ func TestSelenodeIntegration(t *testing.T) {
 		t.Logf("pixel_paths upscale in=%dx%d out=%dx%d sha256=%x", refWidth, refHeight, w1, hgt1, u1)
 	})
 
+	t.Run("video", func(t *testing.T) {
+		if os.Getenv("HT_INTEGRATION_VIDEO") != "1" {
+			t.Skip("未设置 HT_INTEGRATION_VIDEO=1")
+		}
+		if !ImageEnabled() {
+			t.Skip("图像引擎未启用")
+		}
+		model := os.Getenv("HT_INTEGRATION_VIDEO_MODEL")
+		if model == "" {
+			model = "minimax-h3"
+		}
+		prompt := os.Getenv("HT_INTEGRATION_VIDEO_PROMPT")
+		if prompt == "" {
+			prompt = "清晨的金色阳光穿过薄雾照进安静的木屋，一只橘猫从窗台轻轻跳下，镜头缓慢推近，伴有窗外的鸟鸣和轻柔的风声。"
+		}
+		width, height := envInt("HT_INTEGRATION_VIDEO_WIDTH", 1344), envInt("HT_INTEGRATION_VIDEO_HEIGHT", 768)
+		frames, steps := envInt("HT_INTEGRATION_VIDEO_FRAMES", 124), envInt("HT_INTEGRATION_VIDEO_STEPS", 20)
+		body := map[string]any{
+			"prompt": prompt, "width": width, "height": height,
+			"frames": frames, "steps": steps, "seed": envInt("HT_INTEGRATION_VIDEO_SEED", 20261229),
+		}
+		if path := os.Getenv("HT_INTEGRATION_VIDEO_INIT"); path != "" {
+			img, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("读取首帧失败: %v", err)
+			}
+			body["init_image"] = base64.StdEncoding.EncodeToString(img)
+		}
+		if path := os.Getenv("HT_INTEGRATION_VIDEO_END"); path != "" {
+			img, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("读取尾帧失败: %v", err)
+			}
+			body["end_image"] = base64.StdEncoding.EncodeToString(img)
+		}
+		if v := os.Getenv("HT_INTEGRATION_VIDEO_SAMPLER"); v != "" {
+			body["sampler"] = v
+		}
+		if v := os.Getenv("HT_INTEGRATION_VIDEO_SCHEDULER"); v != "" {
+			body["scheduler"] = v
+		}
+		if v := os.Getenv("HT_INTEGRATION_VIDEO_REF_IMAGES"); v != "" {
+			var refs []string
+			for _, path := range strings.Split(v, ";") {
+				path = strings.TrimSpace(path)
+				if path == "" {
+					continue
+				}
+				img, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatalf("读取参考图失败: %v", err)
+				}
+				refs = append(refs, base64.StdEncoding.EncodeToString(img))
+			}
+			if len(refs) > 0 {
+				body["ref_images"] = refs
+			}
+		}
+		if v := os.Getenv("HT_INTEGRATION_VIDEO_REF_AUDIOS"); v != "" {
+			var refs []string
+			for _, path := range strings.Split(v, ";") {
+				path = strings.TrimSpace(path)
+				if path != "" {
+					refs = append(refs, path)
+				}
+			}
+			if len(refs) > 0 {
+				body["ref_audios"] = refs
+			}
+		}
+		if v := os.Getenv("HT_INTEGRATION_VIDEO_REF_VIDEOS"); v != "" {
+			var refs []string
+			for _, path := range strings.Split(v, ";") {
+				path = strings.TrimSpace(path)
+				if path != "" {
+					refs = append(refs, path)
+				}
+			}
+			if len(refs) > 0 {
+				body["ref_videos"] = refs
+			}
+		}
+		if os.Getenv("HT_INTEGRATION_VIDEO_HIRES") == "1" {
+			hires := map[string]any{
+				"enabled":            true,
+				"upscaler":           os.Getenv("HT_INTEGRATION_VIDEO_HIRES_UPSCALER"),
+				"scale":              envFloat("HT_INTEGRATION_VIDEO_HIRES_SCALE", 2.0),
+				"denoising_strength": envFloat("HT_INTEGRATION_VIDEO_HIRES_DENOISE", 0.4),
+				"steps":              envInt("HT_INTEGRATION_VIDEO_HIRES_STEPS", 8),
+			}
+			if hires["upscaler"] == "" {
+				hires["upscaler"] = "latent"
+			}
+			if v := os.Getenv("HT_INTEGRATION_VIDEO_HIRES_MODEL"); v != "" {
+				hires["model_path"] = v
+			}
+			if v := envInt("HT_INTEGRATION_VIDEO_HIRES_TW", 0); v > 0 {
+				hires["target_width"] = v
+			}
+			if v := envInt("HT_INTEGRATION_VIDEO_HIRES_TH", 0); v > 0 {
+				hires["target_height"] = v
+			}
+			body["hires"] = hires
+		}
+		req, _ := json.Marshal(body)
+		var lastStep, lastTotal int
+		start := time.Now()
+		raw, err := GenerateImage(model, string(req), func(step, total int) {
+			lastStep, lastTotal = step, total
+			t.Logf("video progress %d/%d (%s)", step, total, time.Since(start).Round(time.Second))
+		})
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("视频生成失败: %v", err)
+		}
+		var out struct {
+			VideoB64 string `json:"video_b64"`
+			Mime     string `json:"mime"`
+			Width    int    `json:"width"`
+			Height   int    `json:"height"`
+			Frames   int    `json:"frames"`
+			FPS      int    `json:"fps"`
+			HasAudio bool   `json:"has_audio"`
+			Seed     int64  `json:"seed"`
+		}
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatalf("视频结果不是合法 JSON: %v", err)
+		}
+		if out.VideoB64 == "" {
+			t.Fatalf("视频结果为空: %s", raw)
+		}
+		avi, err := base64.StdEncoding.DecodeString(out.VideoB64)
+		if err != nil {
+			t.Fatalf("视频 base64 解码失败: %v", err)
+		}
+		if len(avi) < 100_000 || string(avi[0:4]) != "RIFF" || string(avi[8:12]) != "AVI " {
+			t.Fatalf("视频结果不是有效 AVI: bytes=%d", len(avi))
+		}
+		if out.Width <= 0 || out.Height <= 0 || out.Frames < 5 || out.FPS <= 0 {
+			t.Fatalf("视频元数据非法: %+v", out)
+		}
+		t.Logf("video bytes=%d %dx%d frames=%d fps=%d audio=%v elapsed=%s last_step=%d/%d sha256=%x",
+			len(avi), out.Width, out.Height, out.Frames, out.FPS, out.HasAudio, elapsed, lastStep, lastTotal, sha256.Sum256(avi[:min(len(avi), 1<<20)]))
+		if path := os.Getenv("HT_INTEGRATION_VIDEO_OUT"); path != "" {
+			if err := os.WriteFile(path, avi, 0o644); err != nil {
+				t.Fatalf("写出视频失败: %v", err)
+			}
+			t.Logf("video saved: %s", path)
+		}
+	})
+
 	t.Run("tts_qwen", func(t *testing.T) {
 		if os.Getenv("HT_INTEGRATION_SPEECH") != "1" {
 			t.Skip("未设置 HT_INTEGRATION_SPEECH=1")
@@ -879,6 +1039,22 @@ func TestSelenodeIntegration(t *testing.T) {
 			t.Logf("slot=%s model=%s loaded=%v", st.Slot, st.Model, st.Loaded)
 		}
 	})
+}
+
+// envInt 读取整数环境变量；缺省或非法时返回 fallback。
+func envInt(key string, fallback int) int {
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key))); err == nil && v > 0 {
+		return v
+	}
+	return fallback
+}
+
+// envFloat 读取浮点环境变量；缺省或非法时返回 fallback。
+func envFloat(key string, fallback float64) float64 {
+	if v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64); err == nil && v > 0 {
+		return v
+	}
+	return fallback
 }
 
 // assertSamples 校验语音合成结果 JSON 含非空 PCM，并限制短句的合理时长。

@@ -535,13 +535,15 @@ func decodeFloat32Samples(text string) ([]float32, error) {
 	return samples, nil
 }
 
-// saveSeparatedVocals 把 16k 人声写成 WAV 存进 multimedia/separated 并登记资源。
+// saveSeparatedVocals 把 16k 人声写成 WAV 存入派生缓存 cache/separated，
+// 返回相对 local_data 的路径。人声分离只是歌词对齐的派生中间产物，
+// 不属于作品产出目录，也不进入资源句柄库与自动回收范围。
 func saveSeparatedVocals(name string, samples []float32, sampleRate int) (string, error) {
 	base := safeAudioBase(name)
 	if base == "" {
 		base = "separated-" + time.Now().Format("20060102-150405")
 	}
-	relDir := filepath.ToSlash(filepath.Join("multimedia", "separated"))
+	relDir := filepath.ToSlash(filepath.Join("cache", "separated"))
 	absDir, err := filepath.Abs(filepath.Join(host.LocalDir(), filepath.FromSlash(relDir)))
 	if err != nil {
 		return "", fmt.Errorf("解析输出目录失败：%w", err)
@@ -560,9 +562,6 @@ func saveSeparatedVocals(name string, samples []float32, sampleRate int) (string
 	wav := broadcaster.EncodePCMToWAV(samples, sampleRate)
 	if err := os.WriteFile(abs, wav, 0o644); err != nil {
 		return "", fmt.Errorf("写入人声音轨失败：%w", err)
-	}
-	if canonical, handle := host.RegisterMedia(abs); handle != "" && canonical != "" {
-		rel = filepath.ToSlash(canonical)
 	}
 	return rel, nil
 }

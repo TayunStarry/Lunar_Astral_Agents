@@ -6,11 +6,23 @@ import (
 )
 
 // Config 工具模型服务配置。
+// Config 工具服务配置。拆分工具槽（embeddinggemma-2 + ASR + spleeter）时，
+// ASRModel/SpleeterModel 指向各自用途键，禁止 LoRA 且反向印象走确定性模板。
 type Config struct {
-	// Model 工具模型在 models.yaml 中的用途键（默认 default_tool）。
+	// Model 嵌入/反向理解模型在 models.yaml 中的用途键（默认 default_tool）。
 	Model string
-	// Loras 能力角色（仅 asr）→ 已注册的 LoRA ID。
+	// ASRModel 语音转写用途键；空时回落到 Model（旧版统一工具模型）。
+	ASRModel string
+	// SpleeterModel 人声分离用途键；空时回落到 Model。
+	SpleeterModel string
+	// Loras 能力角色（仅 asr）→ 已注册的 LoRA ID；拆分槽为空。
 	Loras map[string]string
+	// NoLoRA 拆分槽没有 LoRA，ASR 不要求 adapter 元数据。
+	NoLoRA bool
+	// DisableChat 模型不是生成主干（如 EmbeddingGemma 2）：反向印象用概念+记忆模板。
+	DisableChat bool
+	// TextEmbedStyle 文本嵌入预处理风格："gemma" 时按 Purpose 拼装 EmbeddingGemma 2 指令。
+	TextEmbedStyle string
 }
 
 // LoRARoles PR11 标准适配器角色（与 GGUF 模块 adapter.<role> 一一对应）。
@@ -20,6 +32,12 @@ var LoRARoles = []string{"asr"}
 func (c Config) normalized() Config {
 	if strings.TrimSpace(c.Model) == "" {
 		c.Model = "default_tool"
+	}
+	if strings.TrimSpace(c.ASRModel) == "" {
+		c.ASRModel = c.Model
+	}
+	if strings.TrimSpace(c.SpleeterModel) == "" {
+		c.SpleeterModel = c.Model
 	}
 	if c.Loras == nil {
 		c.Loras = map[string]string{}
@@ -107,6 +125,13 @@ func (s *Service) planCapability(req InvokeRequest, capability Capability) (Rout
 		Preprocess: preprocess,
 		Reason:     reason,
 	}
+	// 工具槽拆分后，不同能力由槽位内不同模型承接。
+	switch capability {
+	case CapASR:
+		plan.Model = s.cfg.ASRModel
+	case CapSpleeter:
+		plan.Model = s.cfg.SpleeterModel
+	}
 
 	choice := strings.TrimSpace(req.Options.LoRA)
 	lower := strings.ToLower(choice)
@@ -119,6 +144,14 @@ func (s *Service) planCapability(req InvokeRequest, capability Capability) (Rout
 		return plan, nil
 	}
 
+	if s.cfg.NoLoRA {
+		if lower != "" && lower != "auto" && lower != "none" {
+			return RoutePlan{}, NewProtocolError(ErrorCodeLoRANotAvailable, "plan.lora", ErrLoRANotAvailable, nil,
+				map[string]any{"type": string(capability), "lora": choice},
+				"当前工具槽使用独立 ASR 模型，不提供 LoRA %q", choice)
+		}
+		return plan, nil
+	}
 	configuredID := strings.TrimSpace(s.cfg.Loras[spec.LoRAKey])
 	switch lower {
 	case "", "auto":

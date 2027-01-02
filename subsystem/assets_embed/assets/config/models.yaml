@@ -76,6 +76,76 @@ models:
     max_gib: 10
     offload_to_cpu: true
     vae_decode: true
+# MiniMax-H3 开源音视频模型（FL2VA Pruned Q4_K + Qwen3-VL-32B Q4_K_M，12GB 显存档）
+- id: minimax-h3
+  kind: image
+  model: ./local_data/models/video-generation/minimax_h3_fl2va_pruned-Q4_K.gguf
+  llm: ./local_data/models/video-generation/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+  vae: ./local_data/models/video-generation/minimax_h3_video_vae_fp16.safetensors
+  audio_vae: ./local_data/models/video-generation/minimax_h3_audio_vae_fp32.safetensors
+  video_upscaler: ./local_data/models/video-generation/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+  steps: 20
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+  studio:
+    name: MiniMax-H3 FL2VA
+    capabilities:
+      strength: false
+      instruction_edit: false
+      video: true
+      firstFrame: true
+      lastFrame: true
+      hires: true
+    params:
+      defaultWidth: 1024
+      defaultHeight: 576
+      defaultFrames: 124
+      defaultFps: 24
+      defaultHiresWidth: 1152
+      defaultHiresHeight: 640
+      hiresUpscaler: model
+      hiresScale: 1.25
+      hiresSteps: 8
+      hiresDenoise: 0.4
+# MiniMax-H3 Ref2VA（参考图 / 参考音频条件，用于跨段音色同步与角色参考）
+- id: minimax-h3-ref2va
+  kind: image
+  model: ./local_data/models/video-generation/minimax_h3_ref2va_pruned-Q4_K.gguf
+  llm: ./local_data/models/video-generation/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+  vae: ./local_data/models/video-generation/minimax_h3_video_vae_fp16.safetensors
+  audio_vae: ./local_data/models/video-generation/minimax_h3_audio_vae_fp32.safetensors
+  video_upscaler: ./local_data/models/video-generation/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+  steps: 20
+  cfg_scale: 1.0
+  sampler: euler
+  vram:
+    max_gib: 10
+    offload_to_cpu: true
+    vae_decode: true
+  studio:
+    name: MiniMax-H3 Ref2VA
+    capabilities:
+      strength: false
+      instruction_edit: false
+      video: true
+      refImages: true
+      refAudios: true
+      hires: true
+    params:
+      defaultWidth: 1024
+      defaultHeight: 576
+      defaultFrames: 124
+      defaultFps: 24
+      defaultHiresWidth: 1152
+      defaultHiresHeight: 640
+      hiresUpscaler: model
+      hiresScale: 1.25
+      hiresSteps: 8
+      hiresDenoise: 0.4
 # 标准 QwenTTS GGUF 风格的 Qwen3 0.6B 模型
 - id: qwen-tts-3-base
   kind: tts
@@ -143,10 +213,29 @@ models:
 - id: qwen-aligner-3-0.6b
   kind: align
   model: ./local_data/models/factor-generation/qwen3-forced-aligner-0.6b-q8_0.gguf
-# 标准 Selenode GGUF 风格的模型
-- id: priori-routing-tool
+# 工具槽位成员：图文嵌入与反向理解（EmbeddingGemma 2，CPU）
+- id: embeddinggemma-2
   kind: tool
-  model: ./local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
+  tool_role: embed
+  model: ./local_data/models/factor-generation/embeddinggemma-2-Q8_0.gguf
+  mmproj: ./local_data/models/factor-generation/embeddinggemma-2-mmproj-Q8_0.gguf
+  reverse: ./local_data/models/factor-generation/embeddinggemma-2-reverse_concept.gguf
+  ctx: 4096
+  threads: 8
+# 工具槽位成员：语音转写（Qwen3-ASR 0.6B，CPU）
+- id: qwen3-asr-0.6b
+  kind: tool
+  tool_role: asr
+  model: ./local_data/models/factor-generation/Qwen3-ASR-0.6B-Q8_0.gguf
+  mmproj: ./local_data/models/factor-generation/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+  ctx: 4096
+  threads: 8
+# 工具槽位成员：人声分离（Selenode Spleeter 2-stems，CPU）
+- id: selenode-spleeter
+  kind: tool
+  tool_role: separate
+  model: ./local_data/models/factor-generation/selenode_spleeter-f16.gguf
+  threads: 8
 # 标准 Unsloth GGUF 风格的 Gemma 4 12B 模型
 - id: gemma-4-12b
   kind: vlm
@@ -287,10 +376,16 @@ mapping:
   default_reasoning:
     model: qwen-4-35b-a3b
     idle_unload_seconds: 1800
-  # 默认工具模型
-  default_tool: priori-routing-tool
+  # 默认工具模型（工具槽位共享，同一时刻只驻留一个模型）
+  default_tool: embeddinggemma-2
+  # 工具槽位语音转写成员（Qwen3-ASR）
+  default_tool_asr: qwen3-asr-0.6b
+  # 工具槽位人声分离成员（Selenode Spleeter）
+  default_tool_spleeter: selenode-spleeter
   # 默认图像生成模型
   default_render: qwen-image-2.1
+  # 默认视频生成模型
+  default_video: minimax-h3
   # 默认语音合成模型
   default_voice: qwen-tts-3-base
   # 默认音乐生成模型

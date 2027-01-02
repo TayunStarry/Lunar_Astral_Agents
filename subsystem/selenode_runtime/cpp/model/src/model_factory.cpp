@@ -44,7 +44,7 @@ std::unique_ptr<channel::TextChannel> create_text_channel(const std::string& mod
     if (arch == "qwen4exp") {
         return std::make_unique<Qwen4ExpChannel>();
     }
-    if (arch == "gemma4") {
+    if (arch == "gemma4" || arch == "gemma-embedding2") {
         return std::make_unique<Gemma4Model>();
     }
     if (arch == "qwen3vl") {

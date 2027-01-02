@@ -36,10 +36,18 @@ const (
 	KindTTS   = "tts"
 	// KindAlign 歌词强制对齐（Qwen3-ForcedAligner，CPU）。
 	KindAlign = "align"
-	// KindTool 先验路由工具模型（Priori Routing Tool，CPU）：单个权重句柄通过
-	// 文本/视觉/音频投影与 LoRA 承接嵌入、ASR、人声分离与路由等轻量能力，
-	// 取代已移除的独立 embedding / asr / separate 模型类型。
+	// KindTool 先验路由工具模型（Priori Routing Tool，CPU）：多个工具模型共用 cpu_tool
+	// 互斥槽位，按 tool_role 分派嵌入（embed，含视觉/反向理解）、ASR（asr）与人声分离
+	// （separate）。未写 tool_role 的旧条目视为一个权重文件承载全部能力的统一工具模型。
 	KindTool = "tool"
+)
+
+// 工具槽位成员能力（models.yaml 的 tool_role）。同一时刻 cpu_tool 只驻留一个模型，
+// 不同能力按调用切换，互斥但共享槽位。
+const (
+	ToolRoleEmbed    = "embed"
+	ToolRoleASR      = "asr"
+	ToolRoleSeparate = "separate"
 )
 
 // 槽位类型
@@ -212,6 +220,11 @@ type Model struct {
 	// AudioAdapter 先验路由工具（kind=tool）的音频投影权重：把 ASR mmproj 塔的
 	// 输出直接映射为 Qwen3.5 主干 hidden，不经过「token 转文本再转 token」。
 	AudioAdapter string `yaml:"audio_adapter"`
+	// ReversePath 独立反向理解概念模块（pr11_concept_reverse GGUF）。
+	ReversePath string `yaml:"reverse"`
+	// ToolRole 工具槽位成员能力：embed（默认，文本/图像嵌入与反向理解）、asr、
+	// separate；留空表示旧版单权重统一工具模型（兼容 PR11 QuadCore 单文件）。
+	ToolRole string `yaml:"tool_role"`
 
 	Ctx int `yaml:"ctx"`
 	NGL int `yaml:"ngl"`
@@ -247,6 +260,7 @@ type Model struct {
 
 	// 图像生成专属
 	VAE      string  `yaml:"vae"`
+	AudioVAE string  `yaml:"audio_vae"` // 音频 VAE（MiniMax H3 等音视频模型）
 	ClipL    string  `yaml:"clip_l"`
 	T5XXL    string  `yaml:"t5xxl"`
 	LLM      string  `yaml:"llm"`
@@ -347,6 +361,9 @@ const (
 	RoleDefaultVoice     = "default_voice"
 	RoleDefaultPerform   = "default_perform"
 	RoleDefaultAligner   = "default_aligner"
+	// 工具槽位的分能力用途键：与 default_tool（嵌入/反向理解）共用 cpu_tool 槽位。
+	RoleDefaultToolASR      = "default_tool_asr"
+	RoleDefaultToolSpleeter = "default_tool_spleeter"
 )
 
 // IsSpeechRole 报告用途名是否为语音合成用途键。
@@ -642,7 +659,7 @@ func (f *File) parseMapping(node *yaml.Node) error {
 		if !ok {
 			return fmt.Errorf("mapping.%s 指向的模型不存在: %s", name, role.Model)
 		}
-		if err := validateRoleKind(name, m.Kind); err != nil {
+		if err := validateRoleKind(name, m); err != nil {
 			return err
 		}
 		if err := validateSpeechRoleTarget(name, m); err != nil {
@@ -665,7 +682,8 @@ func validateSpeechRoleTarget(name string, m Model) error {
 
 // validateRoleKind 校验用途与模型类型的对应关系：用途是系统的能力位，
 // 绑错类型会让装载在运行期才失败，这里提前拦住。
-func validateRoleKind(name, kind string) error {
+func validateRoleKind(name string, m Model) error {
+	kind := m.Kind
 	switch {
 	case name == RoleDefaultReasoning:
 		if kind != KindLLM && kind != KindVLM {
@@ -674,6 +692,20 @@ func validateRoleKind(name, kind string) error {
 	case name == RoleDefaultTool:
 		if kind != KindTool {
 			return fmt.Errorf("mapping.%s 需要 tool 模型，实际是 %s", name, kind)
+		}
+		if m.ToolRole == ToolRoleASR || m.ToolRole == ToolRoleSeparate {
+			return fmt.Errorf("mapping.%s 需要嵌入工具模型（tool_role 留空或 embed），实际是 %s",
+				name, m.ToolRole)
+		}
+	case name == RoleDefaultToolASR:
+		if kind != KindTool || m.ToolRole != ToolRoleASR {
+			return fmt.Errorf("mapping.%s 需要 tool_role=asr 的 tool 模型，实际是 %s/%s",
+				name, kind, m.ToolRole)
+		}
+	case name == RoleDefaultToolSpleeter:
+		if kind != KindTool || m.ToolRole != ToolRoleSeparate {
+			return fmt.Errorf("mapping.%s 需要 tool_role=separate 的 tool 模型，实际是 %s/%s",
+				name, kind, m.ToolRole)
 		}
 	case name == RoleDefaultRender:
 		if kind != KindImage {
@@ -830,6 +862,9 @@ func applyDefaults(m *Model, present samplingPresence) {
 	if m.AudioAdapter != "" {
 		m.AudioAdapter = filepath.ToSlash(m.AudioAdapter)
 	}
+	if m.ReversePath != "" {
+		m.ReversePath = filepath.ToSlash(m.ReversePath)
+	}
 }
 
 func validate(m *Model) error {
@@ -844,8 +879,13 @@ func validate(m *Model) error {
 		return fmt.Errorf("未知 slot: %s", m.Slot)
 	}
 	if m.Kind == KindTool {
-		// 工具模型始终以嵌入模式装载：同一个句柄同时提供 ht_embedding 与 ht_chat。
-		m.Embedding = true
+		switch m.ToolRole {
+		case "", ToolRoleEmbed, ToolRoleASR, ToolRoleSeparate:
+		default:
+			return fmt.Errorf("未知 tool_role: %s（允许留空或 embed/asr/separate）", m.ToolRole)
+		}
+		// 嵌入类工具模型以嵌入模式装载；ASR/分离成员由原生 kind 分派，不强制 embedding。
+		m.Embedding = m.ToolRole == "" || m.ToolRole == ToolRoleEmbed
 		if m.Slot != SlotCPUTool {
 			return fmt.Errorf("tool 模型只能占用 %s 槽位，实际是 %s", SlotCPUTool, m.Slot)
 		}

@@ -23,17 +23,26 @@ const (
 	priorTranscribePrompt = "请准确转写这段音频中的语音内容，只输出转写文本，不要解释。"
 )
 
-// resolvePriorModelLocked 返回当前绑定的工具模型与用途键。
-// 调用方需持有 mu 读锁。模型必须是 kind=tool。
-func resolvePriorModelLocked() (hconfig.Model, string, bool) {
+// resolveToolRoleModelLocked 返回指定用途键绑定的工具模型。调用方需持有 mu 读锁。
+func resolveToolRoleModelLocked(role string) (hconfig.Model, bool) {
 	if cfg == nil {
-		return hconfig.Model{}, "", false
+		return hconfig.Model{}, false
 	}
-	if _, ok := cfg.Mapping[hconfig.RoleDefaultTool]; !ok {
-		return hconfig.Model{}, "", false
+	if _, ok := cfg.Mapping[role]; !ok {
+		return hconfig.Model{}, false
 	}
-	m, ok := cfg.Find(hconfig.RoleDefaultTool)
+	m, ok := cfg.Find(role)
 	if !ok || m.Kind != hconfig.KindTool {
+		return hconfig.Model{}, false
+	}
+	return m, true
+}
+
+// resolvePriorModelLocked 返回当前绑定的嵌入工具模型与用途键。
+// 调用方需持有 mu 读锁。模型必须是 kind=tool 且能力为嵌入（tool_role 留空或 embed）。
+func resolvePriorModelLocked() (hconfig.Model, string, bool) {
+	m, ok := resolveToolRoleModelLocked(hconfig.RoleDefaultTool)
+	if !ok || (m.ToolRole != "" && m.ToolRole != hconfig.ToolRoleEmbed) {
 		return hconfig.Model{}, "", false
 	}
 	return m, hconfig.RoleDefaultTool, true
@@ -96,22 +105,61 @@ func priorCacheKey(modelPath string) string {
 	return modelPath
 }
 
+// priorRoleFingerprint 返回某工具用途键当前绑定模型的缓存指纹；未绑定时明确标出。
+func priorRoleFingerprint(role string) string {
+	m, ok := resolveToolRoleModelLocked(role)
+	if !ok {
+		return role + "=<missing>"
+	}
+	return role + "=" + priorCacheKey(m.Model)
+}
+
+// priorSplitConfigLocked 构造工具服务配置：旧版单权重统一模型（tool_role 为空）保留
+// LoRA 与 core 语言化；拆分的 embeddinggemma-2 槽使用独立 ASR/spleeter 模型、无 LoRA，
+// 反向印象走确定性模板。
+func priorSplitConfigLocked(model hconfig.Model, role string) (priorirouting.Config, map[string]string, string, error) {
+	if model.ToolRole == "" {
+		loras, err := loraRolesFromModel(model.Model)
+		if err != nil {
+			return priorirouting.Config{}, nil, "", fmt.Errorf("读取工具模型 LoRA 元数据失败: %w", err)
+		}
+		cfg := priorirouting.Config{Model: role, Loras: loras}
+		key := priorCacheKey(model.Model) + "|legacy|" + role
+		return cfg, loras, key, nil
+	}
+	asrRole := hconfig.RoleDefaultToolASR
+	if _, ok := resolveToolRoleModelLocked(asrRole); !ok {
+		asrRole = role
+	}
+	spleeterRole := hconfig.RoleDefaultToolSpleeter
+	if _, ok := resolveToolRoleModelLocked(spleeterRole); !ok {
+		spleeterRole = role
+	}
+	cfg := priorirouting.Config{
+		Model:          role,
+		ASRModel:       asrRole,
+		SpleeterModel:  spleeterRole,
+		NoLoRA:         true,
+		DisableChat:    true,
+		TextEmbedStyle: "gemma",
+	}
+	key := priorCacheKey(model.Model) + "|split|" + role + "|" + priorRoleFingerprint(asrRole) + "|" +
+		priorRoleFingerprint(spleeterRole)
+	return cfg, nil, key, nil
+}
+
 // ensurePriorArtifacts 返回缓存的服务与角色映射；未命中时读取一次 GGUF 并构建。
 func ensurePriorArtifacts(model hconfig.Model, role string) (*priorirouting.Service, map[string]string, error) {
-	key := priorCacheKey(model.Model)
 	priorCacheMu.Lock()
 	defer priorCacheMu.Unlock()
+	svcCfg, loras, key, err := priorSplitConfigLocked(model, role)
+	if err != nil {
+		return nil, nil, err
+	}
 	if priorCache.key == key && priorCache.svc != nil {
 		return priorCache.svc, priorCache.loras, nil
 	}
-	loras, err := loraRolesFromModel(model.Model)
-	if err != nil {
-		return nil, nil, fmt.Errorf("读取工具模型 LoRA 元数据失败: %w", err)
-	}
-	svc, err := priorirouting.New(&runtimePriorBackend{}, priorirouting.Config{
-		Model: role,
-		Loras: loras,
-	})
+	svc, err := priorirouting.New(&runtimePriorBackend{}, svcCfg)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -122,8 +170,8 @@ func ensurePriorArtifacts(model hconfig.Model, role string) (*priorirouting.Serv
 // defaultPriorLoRA 返回当前 PR11 单文件随附的指定角色 LoRA ID。
 func defaultPriorLoRA(role string) string {
 	mu.RLock()
+	defer mu.RUnlock()
 	model, modelRole, ok := resolvePriorModelLocked()
-	mu.RUnlock()
 	if !ok {
 		return ""
 	}
@@ -310,6 +358,13 @@ func (runtimePriorBackend) Transcribe(_ context.Context, model string, req prior
 		audioB64 = base64.StdEncoding.EncodeToString(raw)
 		format = "wav"
 	}
+	// 拆分槽的 ASR 成员（Qwen3-ASR）直接走原生 ht_transcribe，不需要 LoRA/生成主干。
+	mu.RLock()
+	asrModel, asrOK := resolveToolRoleModelLocked(model)
+	mu.RUnlock()
+	if asrOK && asrModel.ToolRole == hconfig.ToolRoleASR {
+		return transcribeToolNative(model, audioB64, format)
+	}
 	prompt := strings.TrimSpace(req.Prompt)
 	if prompt == "" {
 		prompt = priorTranscribePrompt
@@ -354,6 +409,38 @@ func (runtimePriorBackend) Transcribe(_ context.Context, model string, req prior
 		return "", err
 	}
 	raw, err := Chat(model, string(payload), nil)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return "", fmt.Errorf("解析转写响应失败: %w", err)
+	}
+	return strings.TrimSpace(out.Text), nil
+}
+
+// transcribeToolNative 用独立 ASR 工具模型（Qwen3-ASR）执行原生 ht_transcribe。
+func transcribeToolNative(modelID, wavBase64, format string) (string, error) {
+	s, l, ok := pinEngine()
+	if !ok {
+		return "", fmt.Errorf("统一推理引擎未初始化")
+	}
+	defer leaveEngine()
+	h, release, err := s.Acquire(modelID)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	payload, err := json.Marshal(map[string]any{
+		"audio":  wavBase64,
+		"format": format,
+	})
+	if err != nil {
+		return "", err
+	}
+	raw, err := l.Transcribe(h, string(payload))
 	if err != nil {
 		return "", err
 	}

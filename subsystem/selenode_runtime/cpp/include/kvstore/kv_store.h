@@ -152,6 +152,11 @@ size_t common_prefix(const std::vector<int32_t>& cached, const std::vector<int32
 // 无媒体时为 0。
 uint64_t media_hash(const std::vector<channel::MediaEmbedding>& media);
 
+// 前缀范围内的媒体块指纹：只计入 token_offset < token_limit 的媒体项。
+// 快照覆盖的只是一个前缀时（后续回合追加了新图片），只比较该前缀内的媒体，
+// 新追加的媒体不参与，旧快照仍可恢复续算；前缀截断到图片 token 中间时该图仍计入。
+uint64_t media_hash_prefix(const std::vector<channel::MediaEmbedding>& media, size_t token_limit);
+
 // KV cache 里前 used 个 token 占用的字节数。
 //
 // 缓存按 n_ctx 一次性分配，而一轮对话通常只用到几百到几千个 token；快照只搬运

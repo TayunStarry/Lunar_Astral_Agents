@@ -53,6 +53,8 @@ struct LoadConfig {
     std::string mmproj_path;
     // ASR 音频塔（mmproj）路径；与视觉 mmproj 独立，二者可同时装载。
     std::string audio_mmproj_path;
+    // 独立反向理解概念模块（reverse.concept GGUF）；空表示不装载。
+    std::string reverse_path;
     // 投机解码草稿模型（MTP）路径；为空表示不启用。
     std::string draft_path;
     std::string backend = "cpu";  // cpu / cuda / auto

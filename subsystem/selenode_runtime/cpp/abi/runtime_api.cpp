@@ -10,6 +10,7 @@
 #include "kvstore/kv_store.h"
 #include "media/media.h"
 #include "model/model_factory.h"
+#include "model/gemma4.h"
 #include "model/qwen3.h"
 #include "model/qwen35.h"
 #include "model/qwen3asr_audio.h"
@@ -20,6 +21,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
@@ -105,6 +107,60 @@ int32_t ht_last_error(char *buf, int32_t len);
 int32_t ht_separate(separate_handle *h, const char *req_json, char **out_json);
 } // namespace separatecap
 
+// 单个媒体的视觉嵌入缓存：历史图片每个回合都会随 messages 原样重发，而 KV 快照
+// 恢复后并不需要重新编码，重新编码（CPU 视觉塔一张 1024×1024 约 16 秒）纯属重复开销。
+// 键由媒体来源与影响像素的参数组成：项目里的图片 URL 指向内容寻址的
+// multimedia/<hash>.<ext> 实体，路径不同即内容不同，同一 URL 的像素不变。
+// 命中时连解码（LoadFrames）都跳过，直接复用上次编码好的嵌入与内容指纹。
+struct MediaEmbeddingCache {
+  struct Entry {
+    uint64_t content_hash = 0;
+    std::vector<selenode::channel::MediaEmbedding> frames;
+    int64_t bytes = 0;
+    uint64_t used = 0;
+  };
+
+  static constexpr int64_t kMaxBytes = 384LL << 20;
+  static constexpr size_t kMaxEntries = 64;
+
+  std::unordered_map<std::string, Entry> entries;
+  int64_t bytes = 0;
+  uint64_t clock = 0;
+
+  bool take(const std::string &key, Entry *out) {
+    const auto it = entries.find(key);
+    if (it == entries.end()) {
+      return false;
+    }
+    it->second.used = ++clock;
+    *out = it->second;
+    return true;
+  }
+
+  void put(const std::string &key, const Entry &entry) {
+    Entry copy = entry;
+    copy.used = ++clock;
+    bytes += copy.bytes;
+    const auto old = entries.find(key);
+    if (old != entries.end()) {
+      bytes -= old->second.bytes;
+      old->second = std::move(copy);
+    } else {
+      entries.emplace(key, std::move(copy));
+    }
+    while (!entries.empty() && (bytes > kMaxBytes || entries.size() > kMaxEntries)) {
+      auto victim = entries.begin();
+      for (auto i = entries.begin(); i != entries.end(); ++i) {
+        if (i->second.used < victim->second.used) {
+          victim = i;
+        }
+      }
+      bytes -= victim->second.bytes;
+      entries.erase(victim);
+    }
+  }
+};
+
 struct ht_handle {
   enum class Kind {
     Text,
@@ -129,6 +185,8 @@ struct ht_handle {
   std::atomic<bool> cancel{false};
   selenode::channel::LoadConfig params;
   std::string backend = "cpu";
+  // 带图请求的视觉嵌入缓存（句柄生命周期内有效，ht_chat 由 h->mu 串行持有）。
+  MediaEmbeddingCache media_cache;
 };
 
 namespace {
@@ -1808,6 +1866,7 @@ int32_t ht_load_model(const char *id, const char *params_json,
   get_string(params, "mtp_path", cfg.mtp_path);
   get_string(params, "audio_adapter_path", cfg.audio_adapter_path);
   get_string(params, "audio_mmproj_path", cfg.audio_mmproj_path);
+  get_string(params, "reverse_path", cfg.reverse_path);
   get_string(params, "engram_path", cfg.engram_path);
   if (params.contains("lora_adapters")) {
     if (!params["lora_adapters"].is_array()) {
@@ -2553,65 +2612,103 @@ int32_t ht_chat(ht_handle *h, const char *req_json, ht_stream_cb cb,
         }
         generate.media.push_back(std::move(embedding));
       } else {
-        selenode::media::MediaRequest media_request;
-        media_request.source = part.url;
-        media_request.handle = part.handle;
-        media_request.detail = part.low_detail ? selenode::media::ImageDetail::Thumbnail
-                                               : selenode::media::ImageDetail::Auto;
-        media_request.start = part.start;
-        media_request.end = part.end;
-        selenode::media::MediaFrames media;
-        const selenode::media::Status load =
-            selenode::media::LoadFrames(media_request, &media);
-        std::vector<selenode::media::Image> &frames = media.frames;
-        if (!load.ok()) {
-          // 图片/视频保留原有降级行为；音频在上面的分支直接报错，不伪装成功。
+        // 缓存键：媒体类型 + 细节档 + 叠印句柄 + 时间窗 + 来源。任一影响像素的参数不同都独立成项。
+        std::string media_cache_key;
+        media_cache_key.reserve(part.url.size() + part.handle.size() + 64);
+        media_cache_key += part.kind == PartKind::Video ? "v|" : "i|";
+        media_cache_key += part.low_detail ? "low|" : "auto|";
+        media_cache_key += part.handle;
+        media_cache_key.push_back('|');
+        media_cache_key += std::to_string(part.start);
+        media_cache_key.push_back('|');
+        media_cache_key += std::to_string(part.end);
+        media_cache_key.push_back('|');
+        media_cache_key += part.url;
+
+        MediaEmbeddingCache::Entry cached;
+        const bool cache_hit = h->media_cache.take(media_cache_key, &cached);
+        const auto media_t0 = std::chrono::steady_clock::now();
+        if (!cache_hit) {
+          selenode::media::MediaRequest media_request;
+          media_request.source = part.url;
+          media_request.handle = part.handle;
+          media_request.detail = part.low_detail ? selenode::media::ImageDetail::Thumbnail
+                                                 : selenode::media::ImageDetail::Auto;
+          media_request.start = part.start;
+          media_request.end = part.end;
+          selenode::media::MediaFrames media;
+          const selenode::media::Status load =
+              selenode::media::LoadFrames(media_request, &media);
+          std::vector<selenode::media::Image> &frames = media.frames;
+          if (!load.ok()) {
+            // 图片/视频保留原有降级行为；音频在上面的分支直接报错，不伪装成功。
+            if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
+              std::fprintf(stderr, "[chat] media %zu load failed: %s\n", index,
+                           load.message.c_str());
+            }
+            const char *note = part.kind == PartKind::Video
+                                   ? "（这段视频暂时无法读取，已跳过）"
+                                   : "（这张图片暂时无法读取，已跳过）";
+            std::vector<int32_t> placeholder;
+            const selenode::channel::Status pst =
+                h->model->tokenize_ex(note, false, true, &placeholder);
+            if (!pst.ok()) {
+              set_error("ht_chat: 提示词分词失败: %s", pst.message.c_str());
+              return to_rc(pst.code);
+            }
+            generate.prompt_tokens.insert(generate.prompt_tokens.end(),
+                                          placeholder.begin(), placeholder.end());
+            ++index;
+            cursor = found + marker_len;
+            continue;
+          }
           if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
-            std::fprintf(stderr, "[chat] media %zu load failed: %s\n", index,
-                         load.message.c_str());
+            std::fprintf(stderr,
+                         "[chat] media[%zu] kind=%s handle=%s frames=%zu "
+                         "hash=%016llx url=%s\n",
+                         index, part.kind == PartKind::Video ? "video" : "image",
+                         part.handle.c_str(), frames.size(),
+                         static_cast<unsigned long long>(media.info.content_hash),
+                         part.url.c_str());
+            for (size_t fi = 0; fi < frames.size(); ++fi) {
+              std::fprintf(stderr, "[chat]   frame[%zu] %dx%d\n", fi,
+                           frames[fi].width, frames[fi].height);
+            }
           }
-          const char *note = part.kind == PartKind::Video
-                                 ? "（这段视频暂时无法读取，已跳过）"
-                                 : "（这张图片暂时无法读取，已跳过）";
-          std::vector<int32_t> placeholder;
-          const selenode::channel::Status pst =
-              h->model->tokenize_ex(note, false, true, &placeholder);
-          if (!pst.ok()) {
-            set_error("ht_chat: 提示词分词失败: %s", pst.message.c_str());
-            return to_rc(pst.code);
+          cached.content_hash = media.info.content_hash;
+          cached.frames.clear();
+          cached.frames.reserve(frames.size());
+          cached.bytes = 0;
+          for (auto &image : frames) {
+            const selenode::channel::ImageInput input{image.pixels.data(),
+                                                      image.width, image.height};
+            selenode::channel::MediaEmbedding embedding;
+            const selenode::channel::Status est =
+                h->model->encode_image(input, &embedding);
+            if (!est.ok()) {
+              set_error("ht_chat: 第 %zu 个媒体帧编码失败: %s", index,
+                        est.message.c_str());
+              return to_rc(est.code);
+            }
+            // 内容指纹参与 KV 前缀比对：像素变了，前缀必须失效。
+            embedding.content_hash = media.info.content_hash;
+            cached.bytes += static_cast<int64_t>(embedding.values.size() * sizeof(float));
+            cached.frames.push_back(std::move(embedding));
           }
-          generate.prompt_tokens.insert(generate.prompt_tokens.end(),
-                                        placeholder.begin(), placeholder.end());
-          ++index;
-          cursor = found + marker_len;
-          continue;
+          h->media_cache.put(media_cache_key, cached);
         }
         if (std::getenv("HT_DEBUG_CHAT") != nullptr) {
+          const double media_ms =
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - media_t0).count();
           std::fprintf(stderr,
-                       "[chat] media[%zu] kind=%s handle=%s frames=%zu "
-                       "hash=%016llx url=%s\n",
-                       index, part.kind == PartKind::Video ? "video" : "image",
-                       part.handle.c_str(), frames.size(),
-                       static_cast<unsigned long long>(media.info.content_hash),
-                       part.url.c_str());
-          for (size_t fi = 0; fi < frames.size(); ++fi) {
-            std::fprintf(stderr, "[chat]   frame[%zu] %dx%d\n", fi,
-                         frames[fi].width, frames[fi].height);
-          }
+                       "[chat] media[%zu] cache=%s frames=%zu hash=%016llx ms=%.1f\n",
+                       index, cache_hit ? "hit" : "miss", cached.frames.size(),
+                       static_cast<unsigned long long>(cached.content_hash), media_ms);
         }
-        for (auto &image : frames) {
-          const selenode::channel::ImageInput input{image.pixels.data(),
-                                                    image.width, image.height};
-          selenode::channel::MediaEmbedding embedding;
-          const selenode::channel::Status est =
-              h->model->encode_image(input, &embedding);
-          if (!est.ok()) {
-            set_error("ht_chat: 第 %zu 个媒体帧编码失败: %s", index,
-                      est.message.c_str());
-            return to_rc(est.code);
-          }
+        for (const selenode::channel::MediaEmbedding &frame_embedding : cached.frames) {
+          selenode::channel::MediaEmbedding embedding = frame_embedding;
           // 内容指纹参与 KV 前缀比对：像素变了，前缀必须失效。
-          embedding.content_hash = media.info.content_hash;
+          embedding.content_hash = cached.content_hash;
           // 占位 token 位于开始标记之后。
           embedding.token_offset =
               static_cast<int>(generate.prompt_tokens.size()) + 1;
@@ -2953,8 +3050,10 @@ int32_t ht_embed_image(ht_handle *h, const char *req_json, char **out_json) {
     return HT_ERR_ARG;
   }
   auto *qwen = dynamic_cast<selenode::model::Qwen35Model *>(h->model.get());
-  if (qwen == nullptr) {
-    set_error("ht_embed_image: 当前模型不支持 PR11 图像嵌入");
+  auto *gemma = dynamic_cast<selenode::model::Gemma4Model *>(h->model.get());
+  const bool gemma_embed = gemma != nullptr && gemma->is_embedding_model();
+  if (qwen == nullptr && !gemma_embed) {
+    set_error("ht_embed_image: 当前模型不支持图像嵌入");
     return HT_ERR_UNSUPPORTED;
   }
 
@@ -2982,22 +3081,37 @@ int32_t ht_embed_image(ht_handle *h, const char *req_json, char **out_json) {
   json frames = json::array();
   int dim = 0;
   for (const auto &frame : media.frames) {
-    int tw = 0;
-    int th = 0;
-    pr10_target_size(frame.width, frame.height, &tw, &th);
-    const std::vector<uint8_t> resized = resize_rgb_bilinear(frame, tw, th);
-    selenode::channel::ImageInput input{resized.data(), tw, th};
     std::vector<float> vec;
-    const selenode::channel::Status st = qwen->image_embedding(input, &vec);
-    if (!st.ok()) {
-      set_error("ht_embed_image: 图像嵌入失败: %s", st.message.c_str());
-      return to_rc(st.code);
+    int out_w = frame.width;
+    int out_h = frame.height;
+    if (gemma_embed) {
+      // EmbeddingGemma 2 的视觉塔自己做 smart_resize + 等比缩放 + 黑边填充，
+      // 这里直接传原始 RGB 帧，不套用 PR10 的 Qwen 预缩放。
+      selenode::channel::ImageInput input{frame.pixels.data(), frame.width, frame.height};
+      const selenode::channel::Status st = gemma->image_embedding(input, &vec);
+      if (!st.ok()) {
+        set_error("ht_embed_image: 图像嵌入失败: %s", st.message.c_str());
+        return to_rc(st.code);
+      }
+    } else {
+      int tw = 0;
+      int th = 0;
+      pr10_target_size(frame.width, frame.height, &tw, &th);
+      const std::vector<uint8_t> resized = resize_rgb_bilinear(frame, tw, th);
+      selenode::channel::ImageInput input{resized.data(), tw, th};
+      const selenode::channel::Status st = qwen->image_embedding(input, &vec);
+      if (!st.ok()) {
+        set_error("ht_embed_image: 图像嵌入失败: %s", st.message.c_str());
+        return to_rc(st.code);
+      }
+      out_w = tw;
+      out_h = th;
     }
     if (dim == 0) dim = static_cast<int>(vec.size());
     embeddings.push_back(vec);
     json f;
-    f["width"] = tw;
-    f["height"] = th;
+    f["width"] = out_w;
+    f["height"] = out_h;
     f["src_width"] = frame.width;
     f["src_height"] = frame.height;
     frames.push_back(std::move(f));
@@ -3033,8 +3147,9 @@ int32_t ht_reverse_concepts(ht_handle *h, const char *req_json, char **out_json)
     return HT_ERR_ARG;
   }
   auto *qwen = dynamic_cast<selenode::model::Qwen35Model *>(h->model.get());
-  if (qwen == nullptr) {
-    set_error("ht_reverse_concepts: 当前模型不支持 PR11 反向概念推理");
+  auto *gemma = dynamic_cast<selenode::model::Gemma4Model *>(h->model.get());
+  if (qwen == nullptr && gemma == nullptr) {
+    set_error("ht_reverse_concepts: 当前模型不支持反向概念推理");
     return HT_ERR_UNSUPPORTED;
   }
   const int model_dim = h->model->reverse_dim();
@@ -3100,7 +3215,9 @@ int32_t ht_reverse_concepts(ht_handle *h, const char *req_json, char **out_json)
     std::memcpy(vec.data(), vectors.data() + static_cast<size_t>(i) * dim,
                 static_cast<size_t>(dim) * sizeof(float));
     selenode::model::Qwen35ConceptReverse::Result result;
-    const selenode::channel::Status st = qwen->concept_reverse(vec, modality, &result);
+    const selenode::channel::Status st =
+        qwen != nullptr ? qwen->concept_reverse(vec, modality, &result)
+                        : gemma->concept_reverse(vec, modality, &result);
     if (!st.ok()) {
       set_error("ht_reverse_concepts: 第 %d 个向量反向概念推理失败: %s", i, st.message.c_str());
       return to_rc(st.code);
