@@ -10,7 +10,8 @@
 //   - 每个资源域使用独立的 embed 变量，访问器直接引用对应变量。Go 链接器会裁剪
 //     未被引用的变量，因此只使用少量域的二进制（例如版本管理器）不会携带整套前端、
 //     提示词与音频资源；如果它们共用一个全量变量，则任何依赖本包的二进制都会背满全量资源；
-//   - 需要跨域访问时仍可用 Sub / ReadFile / FS，但调用这些通用入口会引入全量域。
+//   - 需要跨域访问时仍可用 Sub / ReadFile / FS，但调用这些通用入口会引入全部通用资源域
+//     （许可证与单文件端点文档不归属任何资源域，不会被通用入口带入）。
 //
 // 调用规范（任何子系统都适用）：
 //  1. 需要内嵌资源时，import 本包，按下表的域取子树或读文件，不要自行 go:embed；
@@ -23,15 +24,16 @@
 //
 //	frontend/  前端公共资源（core、styles、第三方依赖、Live2D 视图、背景图库）
 //	desktoppet/ 桌宠资源（Win 原生悬浮窗与安卓悬浮窗共用的动作贴图、食物与按键资源）
-//	clients/   六个前端站点（crystal、host、guest、memory、database、version_manager）
+//	clients/   前端站点（crystal、host、guest、memory、database、version_manager、art_studio）
 //	icons/     窗口与应用图标
 //	voice/     提示音与 TTS 参考音色
 //	prompts/   人格与智能体提示词
 //	ltpxhost/  页面注入型智能体脚本
-//	server/    生成的端点自述文档
 //	config/    运行时默认配置（*.yaml）与版本管理器模型链接表（version_manager/catalog/）
-//	licenses/  项目许可证与第三方许可证登记、全文
 //	performance/ 艺术工坊演出体系运行期静态资源（主持动作帧、背景与站位清单、BGM 曲库）
+//	endpoint_docs.gen.json 生成的端点自述文档（位于 assets/ 根，不归属任何资源域）
+//	licenses/  项目许可证与第三方许可证登记、全文（不纳入通用资源域，仅版本管理器通过
+//	           LicensesFS / ReadLicense 提供）
 package assets_embed
 
 import (
@@ -68,6 +70,12 @@ var clientsAssets embed.FS
 //go:embed all:assets/clients/version_manager
 var versionManagerClientAssets embed.FS
 
+// 艺术工坊界面收纳在 clients/art_studio，同样单独嵌入同一子树：
+// 艺术工坊只引用本变量，链接器不会连带其余前端站点；通用 ClientsFS 仍覆盖完整 clients/ 域。
+//
+//go:embed all:assets/clients/art_studio
+var artStudioClientAssets embed.FS
+
 //go:embed all:assets/icons
 var iconsAssets embed.FS
 
@@ -80,8 +88,10 @@ var promptsAssets embed.FS
 //go:embed all:assets/ltpxhost
 var ltpxAssets embed.FS
 
-//go:embed all:assets/server
-var serverAssets embed.FS
+// 端点自述文档位于 assets/ 根目录，不归属任何资源域；由 lunar_harness 的 cmd/endpointdocs 生成。
+//
+//go:embed assets/endpoint_docs.gen.json
+var endpointDocsAssets embed.FS
 
 //go:embed all:assets/config
 var configAssets embed.FS
@@ -92,28 +102,28 @@ var configAssets embed.FS
 //go:embed assets/config/version_manager/catalog/models.yaml
 var versionManagerCatalogAssets embed.FS
 
+// 许可证资源仅版本管理器使用：不纳入通用资源域（Sub / FS），只通过 LicensesFS / ReadLicense 提供。
+//
 //go:embed all:assets/licenses
 var licensesAssets embed.FS
 
 // 演出体系运行期静态资源（主持动作帧、16:9 背景与站位清单、BGM 曲库）。
-// 只嵌入 performance 子树，艺术工坊只用演出资源时不会携带前端站点与其他域。
+// 独立嵌入 performance 子树，不会携带前端站点与其他域。
 //
 //go:embed all:assets/performance
 var artStudioPerformanceAssets embed.FS
 
 // 资源域常量。取子树、读文件都以此为准，不要在调用方硬编码目录名。
 const (
-	DomainFrontend   = "frontend"
-	DomainDesktoppet = "desktoppet"
-	DomainClients    = "clients"
-	DomainIcons      = "icons"
-	DomainVoice      = "voice"
-	DomainPrompts    = "prompts"
-	DomainLtpx       = "ltpxhost"
-	DomainServer     = "server"
-	DomainConfig     = "config"
-	DomainLicenses   = "licenses"
-	DomainArtStudio  = "art_studio"
+	DomainFrontend    = "frontend"
+	DomainDesktoppet  = "desktoppet"
+	DomainClients     = "clients"
+	DomainIcons       = "icons"
+	DomainVoice       = "voice"
+	DomainPrompts     = "prompts"
+	DomainLtpx        = "ltpxhost"
+	DomainConfig      = "config"
+	DomainPerformance = "performance"
 )
 
 // domainEmbed 返回资源域对应的 embed 变量与它在包目录下的路径前缀。
@@ -134,13 +144,9 @@ func domainEmbed(domain string) (embed.FS, string, error) {
 		return promptsAssets, "assets/prompts", nil
 	case DomainLtpx:
 		return ltpxAssets, "assets/ltpxhost", nil
-	case DomainServer:
-		return serverAssets, "assets/server", nil
 	case DomainConfig:
 		return configAssets, "assets/config", nil
-	case DomainLicenses:
-		return licensesAssets, "assets/licenses", nil
-	case DomainArtStudio:
+	case DomainPerformance:
 		return artStudioPerformanceAssets, "assets/performance", nil
 	}
 	return embed.FS{}, "", fmt.Errorf("assets_embed: 资源域 %s 不存在", domain)
@@ -234,7 +240,7 @@ type allDomainsFS struct{}
 
 var allDomainOrder = []string{
 	DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
-	DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses, DomainArtStudio,
+	DomainPrompts, DomainLtpx, DomainConfig, DomainPerformance,
 }
 
 func (allDomainsFS) Open(name string) (fs.File, error) {

@@ -60,7 +60,9 @@ func TestCatalogCoversConfiguredModels(t *testing.T) {
 	want := []string{
 		"qwen-4-35b-a3b", "qwen-image-2.1", "qwen-image-2.1-uncensored", "z-image-turbo", "z-image-turbo-abliterated",
 		"qwen-tts-3-base", "qwen-tts-voicedesign-3",
-		"omnivoice-base", "minimax-music-3", "qwen-aligner-3-0.6b", "priori-routing-tool",
+		"omnivoice-base", "minimax-music-3", "qwen-aligner-3-0.6b",
+		"minimax-h3", "minimax-h3-ref2va",
+		"embeddinggemma-2", "qwen3-asr-0.6b", "selenode-spleeter",
 		"gemma-4-12b", "gemma-4-26b-a4b", "gemma-4-e4b", "gemma-4-e2b", "ternary-bonsai-2.5",
 		"qwen-3.5-9b", "qwen-3.5-4b", "qwen-3.6-35b-a3b", "qwen-3-vl-8b-instruct",
 		"qwen-image-2.1-uncensored",
@@ -86,45 +88,74 @@ func TestCatalogCoversConfiguredModels(t *testing.T) {
 	if e := cat.entry("qwen-image-2.1-uncensored"); e == nil || e.Name != "Qwen-Image 2.1 无审查版" || !strings.Contains(e.Note, "无审查") {
 		t.Fatalf("qwen-image-2.1-uncensored 卡片缺少无审查说明: %+v", e)
 	}
+	for _, id := range []string{"minimax-h3", "minimax-h3-ref2va"} {
+		e := cat.entry(id)
+		if e == nil || e.Slot != "default_video" || e.SlotLabel != "视频生成" || len(e.Files) != 5 {
+			t.Fatalf("视频模型 %s 目录条目不完整（需要 default_video 与 5 个权重文件）: %+v", id, e)
+		}
+		targets := map[string]bool{}
+		for _, f := range e.Files {
+			targets[f.Target] = true
+		}
+		for _, target := range []string{
+			"local_data/models/video-generation/qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+			"local_data/models/video-generation/minimax_h3_video_vae_fp16.safetensors",
+			"local_data/models/video-generation/minimax_h3_audio_vae_fp32.safetensors",
+			"local_data/models/video-generation/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors",
+		} {
+			if !targets[target] {
+				t.Fatalf("视频模型 %s 缺少共用权重 %s", id, target)
+			}
+		}
+	}
 }
 
-func TestRuntimeAndPrioriRoutingOnModelScope(t *testing.T) {
+func TestSharedToolSlotCatalogFiles(t *testing.T) {
 	cat, err := loadModelCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	priori := cat.entry("priori-routing-tool")
-	if priori == nil || len(priori.Files) != 1 {
-		t.Fatalf("先验路由模型应由 ModelScope 目录提供: %+v", priori)
-	}
-	if priori.Files[0].Target != prioriModelTarget || !strings.HasSuffix(priori.Files[0].URL, "/"+prioriModelFileName) {
-		t.Fatalf("Lunar-QuadCore 模型条目未对齐 PR11 文件: %+v", priori.Files[0])
-	}
-	if priori.Files[0].Size != 1069028672 || priori.Files[0].SHA256 != "5187c50178948ad9788afc53c65cd6be7dd4822c581d8b3846ca8b9e64ff5887" {
-		t.Fatalf("Lunar-QuadCore 模型校验信息不是 PR11 部署权重: %+v", priori.Files[0])
-	}
-	if !strings.Contains(priori.Name, "Lunar-QuadCore") || !strings.Contains(priori.Note, "PR11") || !strings.Contains(priori.Note, "人声分离") ||
-		strings.Contains(priori.Note, "PR09") || strings.Contains(priori.Note, "PR08v2") || strings.Contains(priori.Note, "Lunar-UniTool") || strings.Contains(priori.Note, "八模块") {
-		t.Fatalf("Lunar-QuadCore 模型目录描述未对齐当前能力: %+v", priori)
+	embed := cat.entry("embeddinggemma-2")
+	if embed == nil || len(embed.Files) != 3 {
+		t.Fatalf("EmbeddingGemma 2 应包含主模型、视觉投影与反向理解三个文件: %+v", embed)
 	}
 	wantRepo := "/models/" + runtimeModelRepo + "/resolve/" + runtimeModelRevision + "/"
-	for _, id := range []string{"priori-routing-tool", "selenode-engine"} {
-		m := cat.entry(id)
-		if m == nil {
-			t.Fatalf("缺少目录条目: %s", id)
-		}
-		for _, f := range m.Files {
-			if !strings.Contains(f.URL, "modelscope.cn") || !strings.Contains(f.URL, wantRepo) {
-				t.Fatalf("%s 应走 ModelScope 发布仓库 %s，实际 %s", id, runtimeModelRepo, f.URL)
-			}
-		}
+	rev := embed.Files[2]
+	if rev.Role != "反向理解模块" || rev.Target != "local_data/models/factor-generation/embeddinggemma-2-reverse_concept.gguf" ||
+		!strings.Contains(rev.URL, wantRepo+"embeddinggemma-2-reverse_concept.gguf") || rev.Size != 19280896 ||
+		rev.SHA256 != "8d4b73682855f54f24adbd9dc242f55205b8326f41988e74394058ff2360c71f" {
+		t.Fatalf("EmbeddingGemma 2 反向理解文件未对齐 ModelScope 发布库: %+v", rev)
 	}
+	spl := cat.entry("selenode-spleeter")
+	if spl == nil || len(spl.Files) != 1 {
+		t.Fatalf("人声分离应提供 ModelScope 目录条目: %+v", spl)
+	}
+	f := spl.Files[0]
+	if spl.Slot != "default_tool" || f.Target != "local_data/models/factor-generation/selenode_spleeter-f16.gguf" ||
+		!strings.Contains(f.URL, wantRepo+"selenode_spleeter-f16.gguf") || f.Size != 39310824 ||
+		f.SHA256 != "3681ad1dff3168931f377b68136f576cb8f5a8b1f8806d707bc9925196e093f0" {
+		t.Fatalf("Selenode Spleeter 文件未对齐 ModelScope 发布库: %+v", spl)
+	}
+}
+
+func TestRuntimeOnModelScope(t *testing.T) {
+	cat, err := loadModelCatalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if old := cat.entry("priori-routing-tool"); old != nil {
+		t.Fatalf("旧 Lunar-QuadCore 模型条目应随业务拆分移除: %+v", old)
+	}
+	wantRepo := "/models/" + runtimeModelRepo + "/resolve/" + runtimeModelRevision + "/"
 	engine := cat.entry("selenode-engine")
 	if engine.Slot != "runtime" || len(engine.Files) < 10 {
 		t.Fatalf("推理引擎目录应覆盖 ModelScope 上的运行库 DLL: slot=%s files=%d", engine.Slot, len(engine.Files))
 	}
 	targets := map[string]bool{}
 	for _, f := range engine.Files {
+		if !strings.Contains(f.URL, wantRepo) {
+			t.Fatalf("推理引擎运行库应走 ModelScope 发布仓库 %s，实际 %s", runtimeModelRepo, f.URL)
+		}
 		targets[f.Target] = true
 	}
 	wantTargets := []string{

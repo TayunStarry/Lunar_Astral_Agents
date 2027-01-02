@@ -38,7 +38,7 @@ func generateReleaseNotes(cfg *ReleaseConfig, root string, b *BuildResult) strin
 	sb.WriteString("\n### 下载与运行库说明\n\n")
 	fmt.Fprintf(&sb, "- 分卷共 %d 个，请全部下载到同一目录后解压 `%s.7z.001`\n", len(b.Volumes), assetPrefix(b.Kind, b.Version))
 	sb.WriteString("- 版本管理器「版本更新」页可直接下载并安装\n")
-	sb.WriteString("- Gitee 仅分发可执行文件层；推理引擎 DLL 与 Lunar-QuadCore（PR11）专用工具模型由 ModelScope 分发：\n")
+	sb.WriteString("- Gitee 仅分发可执行文件层；推理引擎 DLL 等运行库资源由 ModelScope 分发：\n")
 	fmt.Fprintf(&sb, "  %s\n", runtimeModelHomepage)
 	return sb.String()
 }

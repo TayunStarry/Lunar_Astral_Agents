@@ -68,6 +68,56 @@ models:
 	}
 }
 
+func TestResolveModelsVideoCapabilityUsesVideoSlot(t *testing.T) {
+	app := testApp(t)
+	dir := t.TempDir()
+	mainFile := filepath.Join(dir, "video.gguf")
+	audioFile := filepath.Join(dir, "audio-vae.safetensors")
+	upscalerFile := filepath.Join(dir, "upscaler.safetensors")
+	for _, p := range []string{mainFile, audioFile, upscalerFile} {
+		if err := os.WriteFile(p, []byte("stub"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := `
+models:
+  - id: custom-video
+    kind: image
+    model: ` + mainFile + `
+    audio_vae: ` + audioFile + `
+    video_upscaler: ` + upscalerFile + `
+    studio:
+      capabilities:
+        video: true
+`
+	if err := os.WriteFile(filepath.Join(app.root, "local_data", "config", "models.yaml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolved := app.resolveModels()
+	var video *resolvedModel
+	for i := range resolved {
+		if resolved[i].dto.ID == "custom-video" {
+			video = &resolved[i]
+			break
+		}
+	}
+	if video == nil {
+		t.Fatal("未解析出自定义视频模型")
+	}
+	if video.dto.Slot != "default_video" || video.dto.SlotLabel != "视频生成" {
+		t.Fatalf("studio.capabilities.video=true 的模型应归入视频生成槽位: %+v", video.dto)
+	}
+	targets := map[string]bool{}
+	for _, f := range video.files {
+		targets[f.dto.Role] = true
+	}
+	for _, role := range []string{"音频 VAE", "视频潜空间放大器"} {
+		if !targets[role] {
+			t.Fatalf("视频模型文件列表缺少 %s: %+v", role, targets)
+		}
+	}
+}
+
 func TestQwenImageUncensoredConfigMatchesCatalogOnce(t *testing.T) {
 	app := testApp(t)
 	cfg := `
@@ -172,22 +222,24 @@ models:
 		}
 		lastRank = rank
 	}
-	if !(idx["qwen-4-35b-a3b"] < idx["gemma-4-12b"] && idx["gemma-4-12b"] < idx["priori-routing-tool"] &&
-		idx["priori-routing-tool"] < idx["z-image-turbo"] && idx["z-image-turbo"] < idx["qwen-tts-3-base"]) {
+	if !(idx["qwen-4-35b-a3b"] < idx["gemma-4-12b"] && idx["gemma-4-12b"] < idx["embeddinggemma-2"] &&
+		idx["embeddinggemma-2"] < idx["z-image-turbo"] && idx["z-image-turbo"] < idx["qwen-tts-3-base"]) {
 		t.Fatalf("同槽位推荐优先、跨槽位按能力顺序排序异常: %v", idx)
 	}
-	if idx["priori-routing-tool"] == len(resolved)-1 {
+	if idx["embeddinggemma-2"] == len(resolved)-1 {
 		t.Fatalf("工具模型不应排在列表最后: %v", idx)
 	}
 }
 
-func TestResolveModelsShowsPrioriRoutingWithVocalSeparation(t *testing.T) {
+func TestResolveModelsShowsSharedToolSlotMember(t *testing.T) {
 	app := testApp(t)
 	cfg := `
 models:
-  - id: priori-routing-tool
+  - id: embeddinggemma-2
     kind: tool
-    model: ./local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
+    model: ./local_data/models/factor-generation/embeddinggemma-2-Q8_0.gguf
+    mmproj: ./local_data/models/factor-generation/embeddinggemma-2-mmproj-Q8_0.gguf
+    reverse: ./local_data/models/factor-generation/embeddinggemma-2-reverse_concept.gguf
 `
 	if err := os.WriteFile(filepath.Join(app.root, "local_data", "config", "models.yaml"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
@@ -197,15 +249,15 @@ models:
 	for i := range resolved {
 		byID[resolved[i].dto.ID] = &resolved[i]
 	}
-	tool := byID["priori-routing-tool"]
+	tool := byID["embeddinggemma-2"]
 	if tool == nil {
-		t.Fatal("缺少 Lunar-QuadCore 工具模型卡片")
+		t.Fatal("缺少 EmbeddingGemma 2 工具模型卡片")
 	}
-	if tool.dto.SlotLabel != "Lunar-QuadCore 专用工具模型" {
-		t.Fatalf("Lunar-QuadCore 卡片应标明承接四项工具能力: %q", tool.dto.SlotLabel)
+	if tool.dto.Slot != "default_tool" || tool.dto.SlotLabel != "工具槽位 · 图文嵌入" {
+		t.Fatalf("工具槽位共享成员元数据异常: %+v", tool.dto)
 	}
-	if strings.Contains(tool.dto.Note, "独立人声") {
-		t.Fatalf("说明中不应出现独立人声模型: %q", tool.dto.Note)
+	if len(tool.files) != 3 {
+		t.Fatalf("应登记主模型、视觉投影与反向理解三个文件: %d", len(tool.files))
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 func TestDomainsPresent(t *testing.T) {
 	domains := []string{
 		DomainFrontend, DomainDesktoppet, DomainClients, DomainIcons, DomainVoice,
-		DomainPrompts, DomainLtpx, DomainServer, DomainConfig, DomainLicenses, DomainArtStudio,
+		DomainPrompts, DomainLtpx, DomainConfig, DomainPerformance,
 	}
 	for _, domain := range domains {
 		sub, err := Sub(domain)
@@ -43,9 +43,9 @@ func TestDomainsPresent(t *testing.T) {
 	}
 }
 
-// TestClientsPresent 六个前端站点必须各自可挂载，已移除的旧前端不得再暴露。
+// TestClientsPresent 全部前端站点必须各自可挂载，已移除的旧前端不得再暴露。
 func TestClientsPresent(t *testing.T) {
-	for _, name := range []string{ClientCrystal, ClientHost, ClientGuest, ClientMemory, ClientDatabase, ClientVersionManager} {
+	for _, name := range []string{ClientCrystal, ClientHost, ClientGuest, ClientMemory, ClientDatabase, ClientVersionManager, ClientArtStudio} {
 		sub := ClientFS(name)
 		entries, err := fs.ReadDir(sub, ".")
 		if err != nil {
@@ -111,14 +111,20 @@ func TestFrontendEntries(t *testing.T) {
 	// 桌宠资源迁移到独立域后必须完整可用，Win 原生与安卓悬浮窗都从这里取图。
 	for _, name := range []string{
 		"manifest.json",
-		"atlas/idle_S/default.webp",
-		"items/cake.png",
-		"keycap/keymap.json",
+		"atlas/idle_S.webp",
+		"atlas/dozing.webp",
+		"atlas/keycap_wide.webp",
+		"atlas/keycap_narrow.webp",
+		"items/cake.webp",
+		"keymap.json",
 	} {
 		info, err := fs.Stat(DesktoppetFS(), name)
 		if err != nil || info.IsDir() || info.Size() == 0 {
 			t.Fatalf("桌宠资源 %s 不可用: %v", name, err)
 		}
+	}
+	if _, err := fs.Stat(DesktoppetFS(), "keycap"); err == nil {
+		t.Fatal("桌宠资源中不应保留已移除的 keycap/ 子目录")
 	}
 
 	// 图标与音频不属于前端静态资源树：它们各自独立成域，不能被 /assets/ 端点暴露。
@@ -178,8 +184,12 @@ func TestAllDomainsFS(t *testing.T) {
 			t.Fatalf("FS() 缺少资源域 %s", d)
 		}
 	}
-	if seen["version_manager"] {
-		t.Fatal("version_manager 已收纳到 clients/ 与 config/，不应继续作为独立资源域")
+	// version_manager 已收纳到 clients/ 与 config/；server / licenses 已退出通用资源域，
+	// art_studio 域更名为 performance（艺术工坊界面收纳在 clients/art_studio）。
+	for _, name := range []string{"version_manager", "server", "licenses", "art_studio"} {
+		if seen[name] {
+			t.Fatalf("%s 不应继续作为独立资源域暴露", name)
+		}
 	}
 	if data, err := fs.ReadFile(FS(), "config/version_manager/catalog/models.yaml"); err != nil || len(data) == 0 {
 		t.Fatalf("FS() 读取 config/version_manager/catalog/models.yaml 失败: %v", err)
@@ -187,9 +197,15 @@ func TestAllDomainsFS(t *testing.T) {
 	if data, err := fs.ReadFile(FS(), "clients/version_manager/index.html"); err != nil || len(data) == 0 {
 		t.Fatalf("FS() 读取 clients/version_manager/index.html 失败: %v", err)
 	}
+	if data, err := fs.ReadFile(FS(), "clients/art_studio/index.html"); err != nil || len(data) == 0 {
+		t.Fatalf("FS() 读取 clients/art_studio/index.html 失败: %v", err)
+	}
+	if data, err := fs.ReadFile(FS(), "performance/hosts/manifest.json"); err != nil || len(data) == 0 {
+		t.Fatalf("FS() 读取 performance/hosts/manifest.json 失败: %v", err)
+	}
 }
 
-// TestLicensesEmbedded 项目许可证与第三方许可证全文必须随二进制内嵌，并与仓库根 LICENSE 一致。
+// TestLicensesEmbedded 项目许可证与第三方许可证全文必须内嵌（仅版本管理器引用），并与仓库根 LICENSE 一致。
 func TestLicensesEmbedded(t *testing.T) {
 	names := []string{
 		"LICENSE", "PROVENANCE.md",
@@ -240,7 +256,7 @@ func TestVersionManagerAssets(t *testing.T) {
 		}
 	}
 	catalog, err := VersionManagerCatalog()
-	if err != nil || !strings.Contains(string(catalog), "priori-routing-tool") {
+	if err != nil || !strings.Contains(string(catalog), "embeddinggemma-2") {
 		t.Fatalf("版本管理器模型链接表不可用（长度 %d）: %v", len(catalog), err)
 	}
 	// 资源本体必须分别收纳在 clients/ 与 config/ 域下，并由独立子资源嵌入变量提供。
@@ -287,9 +303,6 @@ func TestNoStrayEmbed(t *testing.T) {
 		t.Fatalf("定位仓库根失败: %v", err)
 	}
 	self := filepath.Join(repoRoot, "subsystem", "assets_embed")
-	// Lunar_ArtStudio 是与主程序平行的独立应用（独立 go.mod 与独立发布二进制），
-	// 其 web/ 前端随自身二进制嵌入，不经过 assets_embed。
-	artStudio := filepath.Join(repoRoot, "subsystem", "art_studio")
 	var offenders []string
 	walkErr := filepath.WalkDir(filepath.Join(repoRoot, "subsystem"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -300,7 +313,7 @@ func TestNoStrayEmbed(t *testing.T) {
 			case "vendor", "testdata", "node_modules", ".git":
 				return fs.SkipDir
 			}
-			if p == self || p == artStudio {
+			if p == self {
 				return fs.SkipDir
 			}
 			return nil

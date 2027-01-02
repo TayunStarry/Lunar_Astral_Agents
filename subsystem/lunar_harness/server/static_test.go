@@ -19,7 +19,7 @@ func TestRemovedLegacyClientsAreNotMounted(t *testing.T) {
 	if rec.Code != http.StatusFound && rec.Code != http.StatusOK {
 		t.Fatalf("主控端根路径应正常跳转或提供首页: %d", rec.Code)
 	}
-	for _, path := range []string{"/library/", "/art/"} {
+	for _, path := range []string{"/library/", "/art/", "/licenses/LICENSE"} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {

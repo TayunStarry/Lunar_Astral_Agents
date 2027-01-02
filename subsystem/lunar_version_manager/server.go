@@ -94,6 +94,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/models/download", a.handleModelDownload)
 	mux.HandleFunc("POST /api/models/reveal", a.handleModelReveal)
 
+	mux.HandleFunc("GET /api/licenses", a.handleLicenses)
+	mux.HandleFunc("GET /api/licenses/{name}", a.handleLicenseContent)
+
 	mux.HandleFunc("GET /api/settings", a.handleSettingsGet)
 	mux.HandleFunc("POST /api/settings", a.handleSettingsSave)
 	mux.HandleFunc("POST /api/settings/verify", a.handleSettingsVerify)

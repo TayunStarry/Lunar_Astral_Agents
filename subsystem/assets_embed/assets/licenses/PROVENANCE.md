@@ -45,8 +45,7 @@ Niko1221 and the Strata contributors`）。
 
 ### MIT / BSD / zlib
 
-保留版权声明、许可证文本与免责声明即可，不要求公开本项目源码。上述全文与项目 `LICENSE` 位于 `subsystem/assets_embed/assets/licenses/`，由统一资源模块编入主程序
-与版本管理器二进制，两者均通过内嵌的 `/licenses/` 端点提供只读访问；不再作为独立 `licenses/` 文件打进发布包。修改 libwebp 源码时
+保留版权声明、许可证文本与免责声明即可，不要求公开本项目源码。上述全文与项目 `LICENSE` 位于 `subsystem/assets_embed/assets/licenses/`，由统一资源模块**仅**编入版本管理器二进制；版本管理器通过内嵌的 `/licenses/` 端点与前端「开源许可」页面（渲染与查看全文）提供只读访问，主程序不再内嵌或暴露许可证；不再作为独立 `licenses/` 文件打进发布包。修改 libwebp 源码时
 必须保留修改声明；当前未修改。
 
 ### LGPL（FFmpeg）
@@ -72,7 +71,7 @@ Niko1221 and the Strata contributors`）。
 ## 4. 自查
 
 1. 新增任何第三方代码：先在本表登记许可证与使用范围，再把许可证全文放进
-   `subsystem/assets_embed/assets/licenses/`，并运行 `assets_embed` 测试确认已编入二进制。
+   `subsystem/assets_embed/assets/licenses/`，并运行 `assets_embed` 测试确认已编入且仅编入版本管理器二进制。
 2. 只登记实际编译/链接的部分；未使用的示例、脚本、模型不入库也不登记。
 3. 新增任何 FFmpeg 能力前先检查是否会引入 GPL 组件；需要 GPL 能力时停止并入并改用独立进程的
    GPL 发行版，不在本包内启用。

@@ -2,8 +2,8 @@
 //
 // 解析项目源码中登记全部 HTTP 端点的注册表变量（SystemEndpoints），提取每个端点的
 // Path/Method/Description/Handler，生成 OpenAPI 结构（paths：路径 → 方法 → 操作）的
-// endpoint_docs.gen.json。该 JSON 由 server 包通过 go:embed 嵌入可执行文件并经 /api-docs
-// 端点对外提供，保证自述文档与服务器实际端点一致：端点增删后重新编译，文档即自动更新。
+// endpoint_docs.gen.json。该 JSON 由统一资源模块（subsystem/assets_embed）通过 go:embed 嵌入
+// 可执行文件并经 /api-docs 端点对外提供，保证自述文档与服务器实际端点一致：端点增删后重新编译，文档即自动更新。
 // info.version 直接取自项目唯一版本源 internal/version。
 package main
 

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -161,6 +162,86 @@ func TestEmbeddedLicenseRoute(t *testing.T) {
 		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
 			t.Fatalf("内嵌许可证 %s 未随版本管理器提供: code=%d len=%d", name, rec.Code, rec.Body.Len())
 		}
+	}
+}
+
+func TestEmbeddedLicensesAPI(t *testing.T) {
+	app := testApp(t)
+	mux := http.NewServeMux()
+	app.routes(mux)
+	handler := app.security(mux)
+	do := func(target string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Host = "127.0.0.1:1"
+		req.Header.Set("X-Lunar-Token", app.sessionToken())
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec
+	}
+
+	listRec := do("/api/licenses")
+	if listRec.Code != http.StatusOK {
+		t.Fatalf("许可证清单接口状态码 %d: %s", listRec.Code, listRec.Body.String())
+	}
+	var list struct {
+		Files []licenseItemDTO `json:"files"`
+		Count int              `json:"count"`
+	}
+	if err := json.Unmarshal(listRec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("解析许可证清单失败: %v", err)
+	}
+	if list.Count < 24 || len(list.Files) != list.Count {
+		t.Fatalf("许可证清单数量不符: count=%d len=%d", list.Count, len(list.Files))
+	}
+	if len(list.Files) < 3 || list.Files[0].Name != "LICENSE" || list.Files[0].Group != "project" || !list.Files[0].Markdown {
+		t.Fatalf("许可证清单排序/元数据不符: %+v", list.Files[:min(3, len(list.Files))])
+	}
+	if list.Files[1].Name != "PROVENANCE.md" || list.Files[1].Group != "provenance" {
+		t.Fatalf("PROVENANCE.md 应紧随 LICENSE: %+v", list.Files[1])
+	}
+	seen := map[string]bool{}
+	for _, item := range list.Files {
+		seen[item.Name] = true
+		if item.Title == "" && item.Group != "third_party" {
+			t.Fatalf("项目许可证缺少展示标题: %+v", item)
+		}
+	}
+	for _, name := range []string{"LICENSE", "PROVENANCE.md", "libwebp.LICENSE.txt"} {
+		if !seen[name] {
+			t.Fatalf("许可证清单缺少 %s", name)
+		}
+	}
+
+	licenseRec := do("/api/licenses/LICENSE")
+	if licenseRec.Code != http.StatusOK {
+		t.Fatalf("LICENSE 内容接口状态码 %d: %s", licenseRec.Code, licenseRec.Body.String())
+	}
+	var content licenseContentDTO
+	if err := json.Unmarshal(licenseRec.Body.Bytes(), &content); err != nil {
+		t.Fatalf("解析 LICENSE 内容失败: %v", err)
+	}
+	if !content.Markdown || !strings.Contains(content.Content, "Lunar Astral Agents Non-Commercial License") {
+		t.Fatalf("LICENSE 内容/格式不符: markdown=%v len=%d", content.Markdown, len(content.Content))
+	}
+
+	provenanceRec := do("/api/licenses/PROVENANCE.md")
+	if provenanceRec.Code != http.StatusOK || !strings.Contains(provenanceRec.Body.String(), "第三方代码与许可证归属") {
+		t.Fatalf("PROVENANCE.md 内容接口未返回正文: code=%d", provenanceRec.Code)
+	}
+	plainRec := do("/api/licenses/libwebp.LICENSE.txt")
+	var plain licenseContentDTO
+	if plainRec.Code != http.StatusOK || json.Unmarshal(plainRec.Body.Bytes(), &plain) != nil {
+		t.Fatalf("第三方许可证内容接口失败: code=%d", plainRec.Code)
+	}
+	if plain.Markdown || len(plain.Content) == 0 {
+		t.Fatalf("第三方 txt 许可证应为纯文本: markdown=%v len=%d", plain.Markdown, len(plain.Content))
+	}
+
+	if rec := do("/api/licenses/not-exist.txt"); rec.Code != http.StatusNotFound {
+		t.Fatalf("不存在的许可证应返回 404，实际 %d", rec.Code)
+	}
+	if rec := do("/licenses/not-exist.txt"); rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
+		t.Fatalf("静态许可证路由对不存在文件的状态码异常: %d", rec.Code)
 	}
 }
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Lunar Harness",
-    "version": "26.1228.2246",
+    "version": "27.0102.1850",
     "x-service": "LunarHarness"
   },
   "servers": [
@@ -240,10 +240,23 @@
     },
     "/agent/tools/prior-routing": {
       "post": {
-        "summary": "Lunar-QuadCore（PR11，lunar-quadcore-0.8b）工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
-        "description": "Lunar-QuadCore（PR11，lunar-quadcore-0.8b）工具唯一统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "summary": "工具模型统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
+        "description": "工具模型统一入口（JSON 信封 {type,input,params,options}，显式 type 限定 asr/embed/reverse/spleeter；无自动路由、无抽象摘要、无 Engram；响应统一信封 {ok,type,requested_type,route,result,error,elapsed_ms}）",
         "operationId": "httpapi.PriorHandler",
         "x-handler": "httpapi.PriorHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/agent/videos/generations": {
+      "post": {
+        "summary": "音视频生成（OpenAI 风格响应；扩展 model/prompt/negative_prompt/width/height/frames/fps/steps/seed/init_image/end_image/ref_images/ref_audios/hires/scheduler/response_format）",
+        "description": "音视频生成（OpenAI 风格响应；扩展 model/prompt/negative_prompt/width/height/frames/fps/steps/seed/init_image/end_image/ref_images/ref_audios/hires/scheduler/response_format）",
+        "operationId": "httpapi.ImagesHandler",
+        "x-handler": "httpapi.ImagesHandler",
         "responses": {
           "200": {
             "description": "成功"
@@ -1600,6 +1613,105 @@
         "description": "通用页面操作智能体脚本（Mini-LTP）",
         "operationId": "ltpxhost.MiniLTPAgentHandler",
         "x-handler": "ltpxhost.MiniLTPAgentHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/personas": {
+      "get": {
+        "summary": "统一人设库（内置 + 通用基础 + 自定义；含设定 / 外观 / 合照等各格式渲染结果）",
+        "description": "统一人设库（内置 + 通用基础 + 自定义；含设定 / 外观 / 合照等各格式渲染结果）",
+        "operationId": "persona.ListHandler",
+        "x-handler": "persona.ListHandler",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      }
+    },
+    "/personas/resolve": {
+      "delete": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_delete",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "get": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_get",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "head": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_head",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "options": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_options",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "patch": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_patch",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "post": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_post",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
+        "responses": {
+          "200": {
+            "description": "成功"
+          }
+        }
+      },
+      "put": {
+        "summary": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "description": "人设调用接口（人物名称 + 所需格式，或工作流需求文本）",
+        "operationId": "persona.ResolveHandler_put",
+        "x-handler": "persona.ResolveHandler",
+        "x-method": "ANY",
         "responses": {
           "200": {
             "description": "成功"

@@ -24,7 +24,7 @@ var cudaRuntime = []string{"cublas64_13.dll", "cublasLt64_13.dll", "cudart64_13.
 //	backup  备份包  可执行层 + 推理引擎（含 CUDA）+ 扩展包；用于离线完整交付、换机迁移与本地备份，仅本地保存
 //	custom  自定义  按需勾选文件或文件夹组合；仅可执行层内容允许在线发布
 //
-// 许可证全文通过统一资源模块嵌入主程序与版本管理器二进制，不再作为独立文件进入发布包。
+// 许可证全文通过统一资源模块仅嵌入版本管理器二进制，不再作为独立文件进入发布包。
 var presetOrder = []string{"install", "backup", "custom"}
 
 func presetLabel(id string) string {

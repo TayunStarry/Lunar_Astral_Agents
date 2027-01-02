@@ -25,21 +25,34 @@ type appModelsFile struct {
 }
 
 type appModelConfig struct {
-	ID            string `yaml:"id"`
-	Kind          string `yaml:"kind"`
-	Model         string `yaml:"model"`
-	PLE           string `yaml:"ple"`
-	Mmproj        string `yaml:"mmproj"`
-	ExpertProfile string `yaml:"expert_profile"`
-	LLM           string `yaml:"llm"`
-	VAE           string `yaml:"vae"`
-	Upscale       string `yaml:"upscale"`
-	Codec         string `yaml:"codec"`
-	Depth         string `yaml:"depth"`
-	Cond          string `yaml:"cond"`
-	Dit           string `yaml:"dit"`
-	Vocoder       string `yaml:"vocoder"`
-	Draft         string `yaml:"draft"`
+	ID            string          `yaml:"id"`
+	Kind          string          `yaml:"kind"`
+	Model         string          `yaml:"model"`
+	PLE           string          `yaml:"ple"`
+	Mmproj        string          `yaml:"mmproj"`
+	Reverse       string          `yaml:"reverse"`
+	ExpertProfile string          `yaml:"expert_profile"`
+	LLM           string          `yaml:"llm"`
+	VAE           string          `yaml:"vae"`
+	AudioVAE      string          `yaml:"audio_vae"`
+	VideoUpscaler string          `yaml:"video_upscaler"`
+	Upscale       string          `yaml:"upscale"`
+	Codec         string          `yaml:"codec"`
+	Depth         string          `yaml:"depth"`
+	Cond          string          `yaml:"cond"`
+	Dit           string          `yaml:"dit"`
+	Vocoder       string          `yaml:"vocoder"`
+	Draft         string          `yaml:"draft"`
+	Studio        *appModelStudio `yaml:"studio"`
+}
+
+// appModelStudio 只读取模型库分类需要的 studio 能力声明（例如视频模型）。
+type appModelStudio struct {
+	Capabilities map[string]bool `yaml:"capabilities"`
+}
+
+func (c appModelConfig) isVideoModel() bool {
+	return c.Kind == "video" || (c.Kind == "image" && c.Studio != nil && c.Studio.Capabilities["video"])
 }
 
 type configFileRef struct {
@@ -52,9 +65,12 @@ func (c appModelConfig) refs() []configFileRef {
 		{"主模型", c.Model},
 		{"主模型（专家分片）", c.PLE},
 		{"视觉投影", c.Mmproj},
+		{"反向理解模块", c.Reverse},
 		{"专家索引", c.ExpertProfile},
 		{"文本编码器", c.LLM},
 		{"VAE", c.VAE},
+		{"音频 VAE", c.AudioVAE},
+		{"视频潜空间放大器", c.VideoUpscaler},
 		{"超分模型", c.Upscale},
 		{"音频编码器", c.Codec},
 		{"RVQ 深度解码", c.Depth},
@@ -77,12 +93,13 @@ var kindInfo = map[string]struct{ Slot, Label string }{
 	"vlm":      {"default_reasoning", "主力推理"},
 	"llm":      {"default_reasoning", "主力推理"},
 	"image":    {"default_render", "图像生成"},
+	"video":    {"default_video", "视频生成"},
 	"tts":      {"default_voice", "语音合成"},
 	"music":    {"default_perform", "音乐生成"},
 	"align":    {"default_aligner", "歌词对齐"},
 	"asr":      {"default_aligner", "语音识别"},
 	"separate": {"separate", "人声分离"},
-	"tool":     {"default_tool", "Lunar-QuadCore 专用工具模型"},
+	"tool":     {"default_tool", "工具槽位模型"},
 	"runtime":  {"runtime", "推理引擎"},
 }
 
@@ -291,7 +308,9 @@ func (a *App) resolveModels() []resolvedModel {
 			rm.dto.Name = cm.ID
 			rm.dto.Vendor = "配置文件"
 			slot, label := "other", "其他模型"
-			if ki, ok := kindInfo[cm.Kind]; ok {
+			if cm.isVideoModel() {
+				slot, label = "default_video", "视频生成"
+			} else if ki, ok := kindInfo[cm.Kind]; ok {
 				slot, label = ki.Slot, ki.Label
 			}
 			rm.dto.Slot, rm.dto.SlotLabel = slot, label
@@ -374,6 +393,7 @@ var modelSlotOrder = []string{
 	"default_lite",
 	"vision",
 	"default_render",
+	"default_video",
 	"default_voice",
 	"default_perform",
 	"default_aligner",

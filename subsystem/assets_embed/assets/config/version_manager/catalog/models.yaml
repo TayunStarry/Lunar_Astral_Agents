@@ -486,6 +486,80 @@ models:
     size: 306102784
     sha256: 4eaa451e54fa755cfe7b0fd15b0bfe64458db35b822e1d250488d0a2a363507d
 
+- id: minimax-h3
+  name: MiniMax-H3 FL2VA 视频生成
+  vendor: MiniMax
+  slot: default_video
+  slot_label: 视频生成
+  params: 音视频扩散 · 124 帧 / 24fps · 32kHz 立体声
+  quant: Q4_K + Q4_K_M
+  license: MiniMax-H3 Community License
+  recommended: true
+  note: 本地视频生成主力档；首尾帧图生视频并同步生成音轨，12GB 显存可跑 1024×576；含 FL2VA 主模型、Qwen3-VL-32B 文本编码器、视频 VAE、音频 VAE 与 3D 潜空间放大器，保存至 local_data/models/video-generation/。
+  files:
+  - role: 主模型（FL2VA Q4_K）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/minimax_h3_fl2va_pruned-Q4_K.gguf
+    target: local_data/models/video-generation/minimax_h3_fl2va_pruned-Q4_K.gguf
+    size: 11420663904
+    sha256: dd948e08ad0ba3c71bd42f368e283dd82e790f5122a63b276e22a3e0283d0c10
+  - role: 文本编码器（Qwen3-VL-32B Q4_K_M）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+    target: local_data/models/video-generation/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+    size: 18218065024
+    sha256: 11e6efe70a57ce7f4838c47bdbd1a1c4b8ce10e2b7747f1b065990b70f4b05fc
+  - role: 视频 VAE（FP16）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/vae/minimax_h3_video_vae_fp16.safetensors
+    target: local_data/models/video-generation/minimax_h3_video_vae_fp16.safetensors
+    size: 5207808496
+    sha256: 7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522
+  - role: 音频 VAE（FP32）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/vae/minimax_h3_audio_vae_fp32.safetensors
+    target: local_data/models/video-generation/minimax_h3_audio_vae_fp32.safetensors
+    size: 605254808
+    sha256: 8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48
+  - role: 潜空间放大器（3D 卷积 V1 BF16）
+    url: https://hf-mirror.com/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+    target: local_data/models/video-generation/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+    size: 690592992
+    sha256: 4f57821f5837f32f7142b67d815606dbd7550f194e5c769f7d6c3f83b146a5e6
+
+- id: minimax-h3-ref2va
+  name: MiniMax-H3 Ref2VA 参考生视频
+  vendor: MiniMax
+  slot: default_video
+  slot_label: 视频生成
+  params: 参考图 / 参考音频条件 · 音色同步
+  quant: Q4_K + Q4_K_M
+  license: MiniMax-H3 Community License
+  recommended: false
+  note: 参考条件视频模型；用参考图锁定角色形象、参考音频锁定音色，适合连续对白分镜与多角色短剧；复用 FL2VA 的文本编码器、视频/音频 VAE 与潜空间放大器，保存至 local_data/models/video-generation/。
+  files:
+  - role: 主模型（Ref2VA Q4_K）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/minimax_h3_ref2va_pruned-Q4_K.gguf
+    target: local_data/models/video-generation/minimax_h3_ref2va_pruned-Q4_K.gguf
+    size: 11381096544
+    sha256: 2fa5840021cf6967843eaeefde9aaa277e540de02986d5ee3d5b0e6a7a8c9dec
+  - role: 文本编码器（Qwen3-VL-32B Q4_K_M）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+    target: local_data/models/video-generation/qwen3vl_32b_minimax_h3-Q4_K_M.gguf
+    size: 18218065024
+    sha256: 11e6efe70a57ce7f4838c47bdbd1a1c4b8ce10e2b7747f1b065990b70f4b05fc
+  - role: 视频 VAE（FP16）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/vae/minimax_h3_video_vae_fp16.safetensors
+    target: local_data/models/video-generation/minimax_h3_video_vae_fp16.safetensors
+    size: 5207808496
+    sha256: 7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522
+  - role: 音频 VAE（FP32）
+    url: https://www.modelscope.cn/models/unsloth/MiniMax-H3-GGUF/resolve/master/vae/minimax_h3_audio_vae_fp32.safetensors
+    target: local_data/models/video-generation/minimax_h3_audio_vae_fp32.safetensors
+    size: 605254808
+    sha256: 8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48
+  - role: 潜空间放大器（3D 卷积 V1 BF16）
+    url: https://hf-mirror.com/LBH-123-AI/Minimax_h3_latent_Upscaler/resolve/main/minimax_h3_latent_upscaler_3d_conv_v1/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+    target: local_data/models/video-generation/minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors
+    size: 690592992
+    sha256: 4f57821f5837f32f7142b67d815606dbd7550f194e5c769f7d6c3f83b146a5e6
+
 - id: qwen-aligner-3-0.6b
   name: Qwen3 Forced Aligner 0.6B 歌词对齐
   vendor: Qwen
@@ -502,22 +576,72 @@ models:
     target: local_data/models/factor-generation/qwen3-forced-aligner-0.6b-q8_0.gguf
     size: 994404608
     sha256: 5de69a8cfc49c95a6520f50f2f15cfce9af35bc4723a10c56fc64e51dc966b3a
-- id: priori-routing-tool
-  name: Lunar-QuadCore · 0.8B 专用工具模型
-  vendor: TayunStarry
+
+- id: embeddinggemma-2
+  name: EmbeddingGemma 2 · 图文嵌入与反向理解
+  vendor: unsloth / Google
   slot: default_tool
-  slot_label: Lunar-QuadCore 专用工具模型
-  params: 0.8B · PR11 四能力单文件
-  quant: GGUF
-  license: 随仓库声明
+  slot_label: 工具槽位 · 图文嵌入
+  params: 0.3B · 768 维图文嵌入 + 反向理解
+  quant: Q8_0
+  license: Gemma Terms of Use
   recommended: true
-  note: Lunar-QuadCore（PR11）单文件专用工具模型；显式承接 asr 语音转写、embed 图文语义嵌入、reverse 逐向量反向理解与人声分离四项能力，由引擎按任务直调（无自动路由、无摘要、无 Engram），保存至 local_data/models/factor-generation/。
+  note: 工具槽位共享成员；承接文本/图像语义嵌入与独立训练的反向理解（486 概念头 + 同模态语义记忆库），与其他工具成员互斥驻留；主模型、视觉投影与反向理解权重统一保存至 local_data/models/factor-generation/（该目录仅放 GGUF 文件，不放其他文件或子目录）。
   files:
   - role: 主模型
-    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/Lunar-QuadCore-0.8b.gguf
-    target: local_data/models/factor-generation/Lunar-QuadCore-0.8b.gguf
-    size: 1069028672
-    sha256: 5187c50178948ad9788afc53c65cd6be7dd4822c581d8b3846ca8b9e64ff5887
+    url: https://www.modelscope.cn/models/unsloth/embeddinggemma-2-GGUF/resolve/master/embeddinggemma-2-Q8_0.gguf
+    target: local_data/models/factor-generation/embeddinggemma-2-Q8_0.gguf
+    size: 309855520
+    sha256: 6f1bd4ac6c5df7444f9cca7ca36cafe6cfa34cd6f49fefb1e0b4be8143aed8bc
+  - role: 视觉投影
+    url: https://www.modelscope.cn/models/unsloth/embeddinggemma-2-GGUF/resolve/master/mmproj-Q8_0.gguf
+    target: local_data/models/factor-generation/embeddinggemma-2-mmproj-Q8_0.gguf
+    size: 554821120
+    sha256: 90e7b0238009e2954f856f2081dcf7f35af026b64c765e98f4777053e1754460
+  - role: 反向理解模块
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/embeddinggemma-2-reverse_concept.gguf
+    target: local_data/models/factor-generation/embeddinggemma-2-reverse_concept.gguf
+    size: 19280896
+    sha256: 8d4b73682855f54f24adbd9dc242f55205b8326f41988e74394058ff2360c71f
+
+- id: qwen3-asr-0.6b
+  name: Qwen3-ASR · 0.6B 语音转写
+  vendor: Qwen / ggml-org
+  slot: default_tool
+  slot_label: 工具槽位 · 语音转写
+  params: 0.6B · 多语言语音识别
+  quant: Q8_0
+  license: Apache-2.0
+  recommended: true
+  note: 工具槽位共享成员；承接语音转写（ASR），可由上层先做人声分离再识别，与其他工具成员互斥驻留；主模型与音频投影统一保存至 local_data/models/factor-generation/（该目录仅放 GGUF 文件，不放其他文件或子目录）。
+  files:
+  - role: 主模型
+    url: https://www.modelscope.cn/models/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/master/Qwen3-ASR-0.6B-Q8_0.gguf
+    target: local_data/models/factor-generation/Qwen3-ASR-0.6B-Q8_0.gguf
+    size: 804749536
+    sha256: 05c9e10cecb37f6fc0cac0e786195dba82f12c15021f0b8a09473dbf3b6f090d
+  - role: 音频投影
+    url: https://www.modelscope.cn/models/ggml-org/Qwen3-ASR-0.6B-GGUF/resolve/master/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+    target: local_data/models/factor-generation/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf
+    size: 214392544
+    sha256: 3b5e371a03e7d14bc1b5a66f38ff3c5eec3a99b3f96deb72b3814da9adafb16d
+
+- id: selenode-spleeter
+  name: Selenode Spleeter · 人声分离
+  vendor: Selenode / TayunStarry
+  slot: default_tool
+  slot_label: 工具槽位 · 人声分离
+  params: 2-stems · F16
+  quant: F16
+  license: 随仓库声明
+  recommended: true
+  note: 工具槽位共享成员；承接人声分离（2-stems），与图文嵌入、语音转写成员互斥驻留；权重统一保存至 local_data/models/factor-generation/（该目录仅放 GGUF 文件，不放其他文件或子目录）。
+  files:
+  - role: 主模型
+    url: https://www.modelscope.cn/models/TayunStarry/Priori-Routing-1-0.8b-tool/resolve/master/selenode_spleeter-f16.gguf
+    target: local_data/models/factor-generation/selenode_spleeter-f16.gguf
+    size: 39310824
+    sha256: 3681ad1dff3168931f377b68136f576cb8f5a8b1f8806d707bc9925196e093f0
 
 - id: selenode-engine
   name: Selenode 推理引擎运行库

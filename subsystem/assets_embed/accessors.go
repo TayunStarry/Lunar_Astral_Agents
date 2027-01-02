@@ -23,7 +23,7 @@ func FrontendFS() fs.FS { return mustSubEmbed(frontendAssets, "assets/frontend")
 
 // ---- 桌宠资源 ----
 
-// DesktoppetFS 返回桌宠资源树（atlas、manifest.json、items、keycap）。
+// DesktoppetFS 返回桌宠资源树（atlas、manifest.json、items、keymap.json）。
 // Win 原生桌面悬浮窗与安卓悬浮窗共用这一份资源，不再走前端模块路径。
 func DesktoppetFS() fs.FS { return mustSubEmbed(desktoppetAssets, "assets/desktoppet") }
 
@@ -42,7 +42,7 @@ func ReadBackgroundPreset(name string) ([]byte, error) {
 	return data, nil
 }
 
-// ---- 六个前端站点 ----
+// ---- 前端站点 ----
 
 // 客户端站点名（clients/ 下的子树名）。
 const (
@@ -52,6 +52,7 @@ const (
 	ClientMemory         = "memory"
 	ClientDatabase       = "database"
 	ClientVersionManager = "version_manager"
+	ClientArtStudio      = "art_studio"
 )
 
 // ClientsFS 返回全部前端站点的父资源树。
@@ -111,14 +112,17 @@ func ReadVoice(name string) ([]byte, error) {
 
 // ---- 端点文档 ----
 
-// 端点自述文档在内嵌资源中的文件名（由 lunar_harness 的 cmd/endpointdocs 生成）。
-const endpointDocsFile = "endpoint_docs.gen.json"
+// 端点自述文档在内嵌资源中的相对路径（位于 assets/ 根目录，由 lunar_harness 的 cmd/endpointdocs 生成）。
+const endpointDocsAsset = "assets/endpoint_docs.gen.json"
 
 // EndpointDocs 返回端点自述文档 JSON。
 func EndpointDocs() []byte {
-	data, err := readEmbedded(serverAssets, DomainServer, endpointDocsFile)
+	data, err := fs.ReadFile(endpointDocsAssets, endpointDocsAsset)
 	if err != nil {
-		panic(err)
+		panic(fmt.Errorf("assets_embed: 端点自述文档不存在: %w", err))
+	}
+	if len(data) == 0 {
+		panic("assets_embed: 端点自述文档为空")
 	}
 	return data
 }
@@ -170,7 +174,11 @@ func ReadScript(name string) ([]byte, error) {
 // ConfigFS 返回默认配置资源树（顶层模板名与配置名一致；子目录 version_manager/catalog 为版本管理器模型链接表）。
 func ConfigFS() fs.FS { return mustSubEmbed(configAssets, "assets/config") }
 
-// ---- 许可证 ----
+// ---- 许可证（仅版本管理器） ----
+
+// licensesDomain 是许可证资源在 assets/ 下的目录名；该域不进入通用资源域视图，
+// 只由版本管理器通过 LicensesFS / ReadLicense 读取。
+const licensesDomain = "licenses"
 
 // LicensesFS 返回项目许可证与第三方许可证全文资源树。
 func LicensesFS() fs.FS { return mustSubEmbed(licensesAssets, "assets/licenses") }
@@ -180,7 +188,7 @@ func ReadLicense(name string) ([]byte, error) {
 	if name == "" || !fs.ValidPath(name) {
 		return nil, fmt.Errorf("assets_embed: 许可证名称非法: %q", name)
 	}
-	data, err := readEmbedded(licensesAssets, DomainLicenses, name)
+	data, err := readEmbedded(licensesAssets, licensesDomain, name)
 	if err != nil {
 		return nil, err
 	}

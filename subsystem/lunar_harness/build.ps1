@@ -143,7 +143,7 @@ function Invoke-EngineBuild {
 
 # ---------- 端点自述文档生成 ----------
 # 调用本模块内的生成器解析 server/variable.go 中的 SystemEndpoints 统一路由注册表，
-# 生成 subsystem/assets_embed/assets/server/endpoint_docs.gen.json（由统一资源模块嵌入，经 /api-docs 提供）。
+# 生成 subsystem/assets_embed/assets/endpoint_docs.gen.json（由统一资源模块嵌入，经 /api-docs 提供）。
 # 生成器运行在宿主平台，必须在设置 GOOS/GOARCH 之前执行。
 function Invoke-EndpointDocsGenerate {
     param([Parameter(Mandatory = $true)][string]$BuildVersion)
@@ -159,7 +159,7 @@ function Invoke-EndpointDocsGenerate {
         # 推理端点由运行时模块自带并维护：宿主注册表只引用，文档这边同时解析两处。
         "-src-more", (Join-Path $ScriptDir "..\selenode_runtime\endpoints\routes.go"),
         "-var-more", "Routes",
-        "-out", (Join-Path $ScriptDir "..\assets_embed\assets\server\endpoint_docs.gen.json"),
+        "-out", (Join-Path $ScriptDir "..\assets_embed\assets\endpoint_docs.gen.json"),
         "-docs-path", "/api-docs",
         "-extra", "GET|/|月华主控端静态前端（内嵌 clients/host 资源）",
         "-extra", "GET|/guest/|月华访客端静态前端（内嵌 clients/guest 资源）",

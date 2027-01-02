@@ -19,6 +19,7 @@ const state = {
     tree: {}, expanded: {}, error: '', loadingTree: {}
   },
   models: { data: null, loading: false, query: '', pageIndex: 0, pollTimer: null },
+  licenses: { files: null, loading: false, error: '', active: '', docs: {}, loadingDoc: '' },
   settings: { data: null, loading: false, saving: false, verifying: false, verify: '' },
   job: null,
   jobTimer: null,
@@ -34,7 +35,8 @@ const icons = {
   image: 'i-image', download: 'i-download', upload: 'i-upload', moon: 'i-moon', sun: 'i-sun',
   monitor: 'i-monitor', external: 'i-external', play: 'i-play', search: 'i-search', spark: 'i-spark',
   back: 'i-arrow-left', arrowRight: 'i-arrow-right', trash: 'i-trash', cpu: 'i-cpu', layers: 'i-layers',
-  wave: 'i-wave', music: 'i-music', sliders: 'i-sliders'
+  wave: 'i-wave', music: 'i-music', sliders: 'i-sliders', video: 'i-video',
+  scroll: 'i-scroll', copy: 'i-copy'
 };
 
 function icon(name, cls = 'ico') {
@@ -157,7 +159,7 @@ async function boot() {
   state.build.version = state.build.version || '';
   setupNavigation();
   const initial = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
-  state.page = ['home', 'updates', 'build', 'models', 'settings'].includes(initial) ? initial : 'home';
+  state.page = ['home', 'updates', 'build', 'models', 'licenses', 'settings'].includes(initial) ? initial : 'home';
   renderPage();
   if (state.bootstrap.job) setJob(state.bootstrap.job);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -171,7 +173,7 @@ function setupNavigation() {
   });
   window.addEventListener('hashchange', () => {
     const next = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
-    if (['home', 'updates', 'build', 'models', 'settings'].includes(next) && next !== state.page) {
+    if (['home', 'updates', 'build', 'models', 'licenses', 'settings'].includes(next) && next !== state.page) {
       state.page = next;
       renderPage();
     }
@@ -196,6 +198,7 @@ function renderPage() {
   else if (state.page === 'updates') renderUpdates(view);
   else if (state.page === 'build') renderBuild(view);
   else if (state.page === 'models') renderModels(view);
+  else if (state.page === 'licenses') renderLicenses(view);
   else if (state.page === 'settings') renderSettings(view);
 }
 
@@ -855,7 +858,7 @@ async function publishBuild(buildId) {
 /* ---------------- 模型库 ---------------- */
 
 const modelKindIcons = {
-  default_reasoning: 'cpu', default_lite: 'cpu', default_render: 'image', vision: 'spark', default_voice: 'wave',
+  default_reasoning: 'cpu', default_lite: 'cpu', default_render: 'image', default_video: 'video', vision: 'spark', default_voice: 'wave',
   default_perform: 'music', default_aligner: 'layers', separate: 'layers', default_tool: 'sliders', runtime: 'layers', external: 'external', other: 'cube'
 };
 
@@ -1125,6 +1128,301 @@ window.addEventListener('resize', () => {
     if (state.page === 'models') updateModelGrid();
   }, 140);
 });
+
+/* ---------------- 开源许可 ---------------- */
+
+const LICENSE_GROUPS = [
+  ['project', '项目许可'],
+  ['provenance', '归属登记'],
+  ['third_party', '第三方许可证']
+];
+
+function renderLicenses(view) {
+  const l = state.licenses;
+  if (!l.files && !l.loading && !l.error) loadLicenses();
+  if (!l.files) {
+    view.innerHTML = `
+      <div class="page licenses-page">
+        <section class="panel licenses-shell">
+          <div class="licenses-head">
+            <div>
+              <span class="panel-kicker">开源合规</span>
+              <h2>开源许可</h2>
+            </div>
+          </div>
+          <div class="license-rail"></div>
+          <div class="license-body">
+            <div class="empty">
+              ${icon(l.error ? 'alert' : 'refresh')}
+              <b>${l.error ? '读取许可证失败' : '正在读取内嵌许可证…'}</b>
+              <p>${esc(l.error || '许可证全文随版本管理器内嵌提供。')}</p>
+              ${l.error ? `<button class="btn primary sm" data-act="licenses-reload">重新加载</button>` : ''}
+            </div>
+          </div>
+        </section>
+      </div>`;
+    return;
+  }
+  if (!l.files.length) {
+    view.innerHTML = `
+      <div class="page licenses-page">
+        <section class="panel licenses-shell">
+          <div class="licenses-head">
+            <div>
+              <span class="panel-kicker">开源合规</span>
+              <h2>开源许可</h2>
+            </div>
+          </div>
+          <div class="license-rail"></div>
+          <div class="license-body"><div class="empty">${icon('scroll')}<b>没有可查看的许可证文件</b></div></div>
+        </section>
+      </div>`;
+    return;
+  }
+  if (!l.files.some((it) => it.name === l.active)) l.active = l.files[0].name;
+
+  const rail = LICENSE_GROUPS.map(([group, label]) => {
+    const items = l.files.filter((it) => it.group === group);
+    if (!items.length) return '';
+    return `<div class="release-rail-label">${esc(label)}</div>` + items.map((it) => {
+      const title = it.title || it.name;
+      const sub = `${it.title ? it.name + ' · ' : ''}${fmtBytes(it.size)}`;
+      return `
+        <button class="license-item ${l.active === it.name ? 'active' : ''}" data-act="license-select" data-name="${esc(it.name)}" title="${esc(it.name)}">
+          ${icon('scroll')}
+          <div><b>${esc(title)}</b><em>${esc(sub)}</em></div>
+        </button>`;
+    }).join('');
+  }).join('');
+
+  const activeItem = l.files.find((it) => it.name === l.active) || l.files[0];
+  const doc = l.docs[activeItem.name];
+  let body = '';
+  if (!doc) {
+    if (l.loadingDoc !== activeItem.name) loadLicenseDoc(activeItem.name);
+    body = `<div class="empty">${icon('refresh')}<b>正在读取 ${esc(activeItem.name)}…</b></div>`;
+  } else if (doc.error) {
+    body = `<div class="empty">${icon('alert')}<b>读取许可证失败</b><p>${esc(doc.error)}</p><button class="btn primary sm" data-act="license-retry" data-name="${esc(activeItem.name)}">重试</button></div>`;
+  } else {
+    const docHTML = doc.markdown
+      ? `<article class="license-doc">${renderLicenseMarkdown(doc.content)}</article>`
+      : `<article class="license-doc"><pre class="license-plain">${esc(doc.content)}</pre></article>`;
+    body = `
+      <div class="license-doc-head">
+        <div>
+          <b>${esc(doc.title || doc.name)}</b>
+          <span>${esc(doc.name)} · ${fmtBytes(doc.size)} · ${doc.markdown ? 'Markdown 渲染' : '纯文本'}</span>
+        </div>
+        <div class="license-doc-actions">
+          <button class="btn ghost sm" data-act="license-copy" data-name="${esc(doc.name)}">${icon('copy')}复制全文</button>
+          <a class="btn sm" href="/licenses/${encodeURIComponent(doc.name)}" target="_blank" rel="noopener">${icon('external')}查看原文</a>
+        </div>
+      </div>
+      ${docHTML}`;
+  }
+
+  view.innerHTML = `
+    <div class="page licenses-page">
+      <section class="panel licenses-shell">
+        <div class="licenses-head">
+          <div>
+            <span class="panel-kicker">开源合规</span>
+            <h2>开源许可</h2>
+          </div>
+          <div class="licenses-tools">
+            <span class="chip">${l.files.length} 份文件</span>
+            <button class="btn sm" data-act="licenses-reload" ${l.loading ? 'disabled' : ''}>${icon('refresh')}${l.loading ? '刷新中…' : '刷新'}</button>
+          </div>
+        </div>
+        <div class="license-rail">${rail}</div>
+        <div class="license-body">${body}</div>
+        <div class="licenses-foot">${icon('info')}<span>许可证全文内嵌于版本管理器，点击左侧文件可渲染查看；「查看原文」可打开未渲染的原始文本。</span></div>
+      </section>
+    </div>`;
+}
+
+async function loadLicenses() {
+  const l = state.licenses;
+  if (l.loading) return;
+  l.loading = true;
+  l.error = '';
+  if (state.page === 'licenses') renderPage();
+  try {
+    const data = await api('/api/licenses');
+    l.files = Array.isArray(data.files) ? data.files : [];
+    if (!l.files.some((it) => it.name === l.active)) l.active = l.files.length ? l.files[0].name : '';
+  } catch (err) {
+    l.files = null;
+    l.error = err.message;
+  } finally {
+    l.loading = false;
+  }
+  if (state.page !== 'licenses') return;
+  renderPage();
+  if (l.files && l.active) loadLicenseDoc(l.active);
+}
+
+async function loadLicenseDoc(name) {
+  const l = state.licenses;
+  if (!name || l.docs[name] || l.loadingDoc === name) return;
+  l.loadingDoc = name;
+  if (state.page === 'licenses') renderPage();
+  try {
+    l.docs[name] = await api('/api/licenses/' + encodeURIComponent(name));
+  } catch (err) {
+    l.docs[name] = { error: err.message };
+  } finally {
+    if (l.loadingDoc === name) l.loadingDoc = '';
+    if (state.page === 'licenses') renderPage();
+  }
+}
+
+function selectLicense(name) {
+  if (!name) return;
+  state.licenses.active = name;
+  renderPage();
+  loadLicenseDoc(name);
+}
+
+async function copyLicenseText(name) {
+  const doc = state.licenses.docs[name];
+  if (!doc || !doc.content) return;
+  try {
+    await navigator.clipboard.writeText(doc.content);
+    toast('许可证全文已复制');
+  } catch (err) {
+    toast('复制失败，请点击「查看原文」查看', 'error');
+  }
+}
+
+function renderLicenseInline(text) {
+  let s = esc(text);
+  const stash = [];
+  const keep = (html) => {
+    stash.push(html);
+    return `\u0000${stash.length - 1}\u0000`;
+  };
+  s = s.replace(/`([^`\n]+)`/g, (_, code) => keep(`<code>${code}</code>`));
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (whole, label, url) => {
+    if (!/^(https?:\/\/|mailto:)/i.test(url)) return whole;
+    return keep(`<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+  });
+  s = s.replace(/(^|[\s(（])((?:https?:\/\/)[^\s<)）]+)/g, (_, pre, url) => `${pre}${keep(`<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`)}`);
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, idx) => stash[Number(idx)]);
+}
+
+function joinLicenseLines(lines) {
+  const cjk = /[\u3000-\u9fff\uff00-\uffef]/;
+  return lines.map((line) => line.trim()).filter(Boolean).reduce((acc, line) => {
+    if (!acc) return line;
+    return acc + (cjk.test(acc.slice(-1)) || cjk.test(line[0]) ? '' : ' ') + line;
+  }, '');
+}
+
+function renderLicenseMarkdown(source) {
+  const lines = String(source || '').replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  const blank = (s) => !s || !s.trim();
+  const tableSep = (s) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(s);
+  const splitRow = (s) => {
+    let t = s.trim();
+    if (t.startsWith('|')) t = t.slice(1);
+    if (t.endsWith('|')) t = t.slice(0, -1);
+    return t.split('|').map((cell) => cell.trim());
+  };
+  const isHeading = (s) => /^\s{0,3}#{1,6}\s+/.test(s);
+  const isList = (s) => /^\s{0,3}([-*+]|\d+\.)\s+/.test(s);
+  const isQuote = (s) => /^\s{0,3}>\s?/.test(s);
+  const isRule = (s) => /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(s);
+  const isFence = (s) => /^\s*```/.test(s);
+
+  while (i < lines.length) {
+    const line = lines[i];
+    if (blank(line)) { i++; continue; }
+
+    if (isFence(line)) {
+      i++;
+      const code = [];
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) { code.push(lines[i]); i++; }
+      if (i < lines.length) i++;
+      out.push(`<pre><code>${esc(code.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    const heading = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (heading) {
+      const level = heading[1].length;
+      out.push(`<h${level}>${renderLicenseInline(heading[2])}</h${level}>`);
+      i++;
+      continue;
+    }
+
+    if (isRule(line)) { out.push('<hr>'); i++; continue; }
+
+    if (line.includes('|') && i + 1 < lines.length && tableSep(lines[i + 1])) {
+      const head = splitRow(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && !blank(lines[i]) && lines[i].includes('|')) {
+        rows.push(splitRow(lines[i]));
+        i++;
+      }
+      out.push(`<div class="license-table-wrap"><table><thead><tr>${head.map((cell) => `<th>${renderLicenseInline(cell)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${head.map((_, idx) => `<td>${renderLicenseInline(row[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
+
+    if (isQuote(line)) {
+      const quote = [];
+      while (i < lines.length && isQuote(lines[i])) {
+        quote.push(lines[i].replace(/^\s{0,3}>\s?/, ''));
+        i++;
+      }
+      out.push(`<blockquote>${renderLicenseMarkdown(quote.join('\n'))}</blockquote>`);
+      continue;
+    }
+
+    if (/^\s{0,3}[-*+]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s{0,3}[-*+]\s+/.test(lines[i])) {
+        let text = lines[i].replace(/^\s{0,3}[-*+]\s+/, '');
+        i++;
+        while (i < lines.length && !blank(lines[i]) && !isList(lines[i]) && !isHeading(lines[i]) && !isQuote(lines[i]) && !isFence(lines[i]) && !isRule(lines[i])) {
+          text += ' ' + lines[i].trim();
+          i++;
+        }
+        items.push(`<li>${renderLicenseInline(text)}</li>`);
+      }
+      out.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+
+    if (/^\s{0,3}\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s{0,3}\d+\.\s+/.test(lines[i])) {
+        let text = lines[i].replace(/^\s{0,3}\d+\.\s+/, '');
+        i++;
+        while (i < lines.length && !blank(lines[i]) && !isList(lines[i]) && !isHeading(lines[i]) && !isQuote(lines[i]) && !isFence(lines[i]) && !isRule(lines[i])) {
+          text += ' ' + lines[i].trim();
+          i++;
+        }
+        items.push(`<li>${renderLicenseInline(text)}</li>`);
+      }
+      out.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+
+    const para = [];
+    while (i < lines.length && !blank(lines[i]) && !isHeading(lines[i]) && !isList(lines[i]) && !isQuote(lines[i]) && !isFence(lines[i]) && !isRule(lines[i]) && !(lines[i].includes('|') && i + 1 < lines.length && tableSep(lines[i + 1]))) {
+      para.push(lines[i]);
+      i++;
+    }
+    if (para.length) out.push(`<p>${renderLicenseInline(joinLicenseLines(para))}</p>`);
+  }
+  return out.join('\n');
+}
 
 /* ---------------- 设置 ---------------- */
 
@@ -1638,6 +1936,39 @@ document.addEventListener('click', async (e) => {
       try { await api('/api/models/reveal', { method: 'POST', body: { id: target.dataset.id } }); }
       catch (err) { toast(err.message, 'error'); }
       break;
+    case 'license-select':
+      selectLicense(target.dataset.name);
+      break;
+    case 'license-copy':
+      copyLicenseText(target.dataset.name);
+      break;
+    case 'license-retry': {
+      const name = target.dataset.name;
+      if (name && state.licenses.docs[name]) delete state.licenses.docs[name];
+      renderPage();
+      if (name) loadLicenseDoc(name);
+      break;
+    }
+    case 'licenses-reload': {
+      const l = state.licenses;
+      l.error = '';
+      if (l.files) {
+        l.loading = true;
+        renderPage();
+        try {
+          const data = await api('/api/licenses');
+          l.files = Array.isArray(data.files) ? data.files : [];
+        } catch (err) {
+          toast(err.message, 'error');
+        } finally {
+          l.loading = false;
+        }
+        if (state.page === 'licenses') renderPage();
+      } else {
+        loadLicenses();
+      }
+      break;
+    }
     case 'theme':
       saveAppearance({ theme: target.dataset.themeChoice });
       break;

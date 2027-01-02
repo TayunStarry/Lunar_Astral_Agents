@@ -3,8 +3,8 @@ package main
 // ==== 旧版模型文件自动整理 ====
 //
 // 客户电脑升级到新版后，模型可能仍停留在旧版目录布局（例如 primary_reasoning、
-// image_generation、speech_generation、minimax_music3、forced_aligner、
-// priori_routing_tool）或散落在 local_data/models 根目录。启动时按当前
+// image_generation、speech_generation、minimax_music3、forced_aligner）
+// 或散落在 local_data/models 根目录。启动时按当前
 // models.yaml 与内嵌模型目录的目标路径，把旧文件移动到新版期望的位置。
 //
 // 整理规则只做「移动」与「补齐目录」，不覆盖已存在的目标文件；发现冲突时
@@ -21,28 +21,30 @@ import (
 
 // legacyModelDirAliases 旧版模型分类目录到当前分类目录的映射。
 var legacyModelDirAliases = map[string]string{
-	"primary_reasoning":   "text-generation",
-	"primary-reasoning":   "text-generation",
-	"light_reasoning":     "text-generation",
-	"light-reasoning":     "text-generation",
-	"lunar":               "text-generation",
-	"minilunar":           "text-generation",
-	"text_generation":     "text-generation",
-	"image_generation":    "image-generation",
-	"painter":             "image-generation",
-	"speech_generation":   "voice-generation",
-	"voice_generation":    "voice-generation",
-	"audio_transcriber":   "voice-generation",
-	"gpt_sovits":          "voice-generation",
-	"music_generation":    "music-generation",
-	"minimax_music3":      "music-generation",
-	"forced_aligner":      "factor-generation",
-	"forced-aligner":      "factor-generation",
-	"factor_generation":   "factor-generation",
-	"priori_routing_tool": "factor-generation",
-	"priori-routing-tool": "factor-generation",
-	"text_embedding":      "factor-generation",
-	"vocal_separator":     "factor-generation",
+	"primary_reasoning": "text-generation",
+	"primary-reasoning": "text-generation",
+	"light_reasoning":   "text-generation",
+	"light-reasoning":   "text-generation",
+	"lunar":             "text-generation",
+	"minilunar":         "text-generation",
+	"text_generation":   "text-generation",
+	"image_generation":  "image-generation",
+	"painter":           "image-generation",
+	"speech_generation": "voice-generation",
+	"voice_generation":  "voice-generation",
+	"audio_transcriber": "voice-generation",
+	"gpt_sovits":        "voice-generation",
+	"music_generation":  "music-generation",
+	"minimax_music3":    "music-generation",
+	"video_generation":  "video-generation",
+	"video-generation":  "video-generation",
+	"minimax_h3":        "video-generation",
+	"h3":                "video-generation",
+	"forced_aligner":    "factor-generation",
+	"forced-aligner":    "factor-generation",
+	"factor_generation": "factor-generation",
+	"text_embedding":    "factor-generation",
+	"vocal_separator":   "factor-generation",
 }
 
 type canonicalModelTarget struct {

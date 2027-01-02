@@ -10,8 +10,9 @@
 //	database  数据库管理（挂载于 /database-ui/，由前端群聊入口手动打开）
 //
 // 资源库与艺术创作已由独立应用 Lunar_ArtStudio 替代，不再作为主控端内嵌前端；
+// 艺术工坊界面（clients/art_studio）由 lunar_art_studio 通过 assets_embed.ArtStudioWebFS 独立嵌入，
 // 版本管理器（clients/version_manager）由 lunar_version_manager 通过
-// assets_embed.VersionManagerWebFS 独立嵌入，不经过本包。
+// assets_embed.VersionManagerWebFS 独立嵌入，两者都不经过本包。
 //
 // 安卓客户端的 Web 前端不在这里：它随 APK 打包，由安卓进程内的专用
 // HTTP 容器提供页面并代理后端接口，不占用后端的静态路由。
