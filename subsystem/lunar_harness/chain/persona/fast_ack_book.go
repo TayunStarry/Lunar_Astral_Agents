@@ -32,6 +32,9 @@ type ackBook struct {
 	endings map[string][]string
 	// actions 工具名 → 任务正文候选
 	actions map[string][]string
+	// personaActions 人格 → 工具名 → 任务正文候选；月华与琉璃同名任务各自维护，
+	// 某一方没登记该任务时回落到 actions。
+	personaActions map[string]map[string][]string
 }
 
 var (
@@ -65,9 +68,10 @@ func readAckBookText() string {
 // parseAckBook 按标题层级解析词库；无法识别的段落与台词直接忽略。
 func parseAckBook(text string) *ackBook {
 	book := &ackBook{
-		openings: make(map[string][]string),
-		endings:  make(map[string][]string),
-		actions:  make(map[string][]string),
+		openings:       make(map[string][]string),
+		endings:        make(map[string][]string),
+		actions:        make(map[string][]string),
+		personaActions: make(map[string]map[string][]string),
 	}
 	persona, section, tool := "", "", ""
 	for _, raw := range strings.Split(text, "\n") {
@@ -94,6 +98,10 @@ func parseAckBook(text string) *ackBook {
 			case ackSectionTasks:
 				if tool != "" {
 					book.actions[tool] = append(book.actions[tool], item)
+					if book.personaActions[persona] == nil {
+						book.personaActions[persona] = make(map[string][]string)
+					}
+					book.personaActions[persona][tool] = append(book.personaActions[persona][tool], item)
 				}
 			}
 		}

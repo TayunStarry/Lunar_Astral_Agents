@@ -1,13 +1,14 @@
 package persona
 
-// pet_events.go 桌宠触发的两类运行时事件：时间提醒与点击互动。
+// pet_events.go 桌宠触发的三类运行时事件：时间提醒、点击互动与用户投喂。
 //
 // 它们不是琉璃人格的发言，也不是用户输入的文字消息：系统只是把「此刻该关心
-// 一下用户 / 用户隔着桌宠摸了摸月华」作为运行时上下文交给月华，由月华直接与
-// 用户对话（ContextOnly：不广播、不归档、不写记忆）。
+// 一下用户 / 用户隔着桌宠摸了摸月华 / 用户投喂了月华某种食物」作为运行时上下文
+// 交给月华，由月华直接与用户对话（ContextOnly：不广播、不归档、不写记忆）。
 //
 // 点击互动要求一轮应答只触发一次：入队时占用名额，月华完成本轮回应后释放；
-// 月华回应前重复点击会被直接忽略，不会二次入队。
+// 月华回应前重复点击会被直接忽略，不会二次入队。投喂是一次实际消费了库存的
+// 独立事件，不复用点击互动的一轮一次闸门，避免被同期点击吞掉。
 
 import (
 	"sync/atomic"
@@ -19,7 +20,7 @@ import (
 
 // isPetDirectSource 判断来源是否为月华直接面向用户的桌面运行时事件。
 func isPetDirectSource(source string) bool {
-	return source == petReminderSource || source == petInteractionSource
+	return source == petReminderSource || source == petInteractionSource || source == petFeedingSource
 }
 
 // splitPetDirectMessages 把桌宠触发的运行时事件从批次中拆出：

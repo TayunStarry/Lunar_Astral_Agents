@@ -79,7 +79,7 @@ func TestFetchResourceToolShape(t *testing.T) {
 func TestFetchResourcesListAndHandleEmpty(t *testing.T) {
 	origDir, origDB := config.LocalDir, config.ArchiveDBPath
 	config.LocalDir = t.TempDir()
-	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "db", "handles.db")
 	resource.Close()
 	t.Cleanup(func() {
 		resource.Close()
@@ -102,7 +102,7 @@ func TestFetchResourcesListAndHandleEmpty(t *testing.T) {
 func TestFetchResourcesListIncludesFolders(t *testing.T) {
 	origDir, origDB := config.LocalDir, config.ArchiveDBPath
 	config.LocalDir = t.TempDir()
-	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "db", "handles.db")
 	_ = resource.Close()
 	t.Cleanup(func() {
 		_ = resource.Close()
@@ -151,7 +151,7 @@ func TestFetchResourcesListIncludesFolders(t *testing.T) {
 func TestFetchResourcesListFilters(t *testing.T) {
 	origDir, origDB := config.LocalDir, config.ArchiveDBPath
 	config.LocalDir = t.TempDir()
-	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "handles.db")
+	config.ArchiveDBPath = filepath.Join(config.LocalDir, "database", "db", "handles.db")
 	_ = resource.Close()
 	t.Cleanup(func() {
 		_ = resource.Close()

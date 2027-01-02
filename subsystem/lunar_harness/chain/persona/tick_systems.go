@@ -1,6 +1,6 @@
 package persona
 
-// tick_systems.go 内建 Tick 体系适配器（对话 / 生活）。
+// tick_systems.go 内建 Tick 体系适配器（小憩 / 对话 / 生活）。
 //
 // 所有体系都向同一个调度器注册，由调度器统一保证「同一时刻只有一条体系执行一个原子步骤」。
 // 外部推理由引擎直驱（protocol/agentbase.Direct），不在 Tick 体系内。
@@ -90,6 +90,33 @@ type dialogueSystem struct{}
 func (dialogueSystem) ID() string     { return "dialogue" }
 func (dialogueSystem) Priority() int  { return 300 }
 func (dialogueSystem) IdleReset() int { return dialogueIdleReset }
+
+// napSystem 小憩体系：记忆整理的唯一入口。
+//
+// 优先级高于对话与生活：当前回合或生活步骤结束后，若有到期的记忆整理任务，
+// 先进入小憩独占推理槽，把记忆整理任务连续完成后才轮到其他推理。
+// 生活步骤在途时不启动，避免和生活的异步模型调用重叠；推理门闸再兜底拦截其他调用。
+type napSystem struct{ life *asyncStep }
+
+func newNapSystem(lifeStep *asyncStep) napSystem { return napSystem{life: lifeStep} }
+
+func (napSystem) ID() string     { return "memory_nap" }
+func (napSystem) Priority() int  { return 350 }
+func (napSystem) IdleReset() int { return memoryNapIdleReset }
+
+func (s napSystem) Ready(snapshot TickSnapshot) (bool, string) {
+	if s.life != nil && s.life.active() {
+		return false, ""
+	}
+	if snapshot.RotationDue > 0 {
+		return true, fmt.Sprintf("待整理记忆 %d 批", snapshot.RotationDue)
+	}
+	return false, ""
+}
+
+func (napSystem) Run(ctx context.Context) error {
+	return runMemoryNap(ctx)
+}
 
 func (dialogueSystem) Ready(snapshot TickSnapshot) (bool, string) {
 	if snapshot.Unread > 0 {

@@ -88,40 +88,6 @@ func TestIdleSessionForwardsTwiceThenStops(t *testing.T) {
 	}
 }
 
-// 生活事件 6 轮会话：第 5 轮转发派出第 6 轮后仍保持事件会话，第 6 轮结束再收尾。
-func TestLifeEventSessionRunsSixRounds(t *testing.T) {
-	resetIdleTest(t)
-	EnqueueLifeEventTurn(agentinfo.PersonaLunar, "生活片段 · 测试气泡", "第 1/6 轮节拍", 6)
-	first := TakeUnreadContext()
-	if len(first) != 2 {
-		t.Fatalf("首轮应入队场景气泡与首轮节拍，实际 %d 条", len(first))
-	}
-	speaker := agentinfo.PersonaLunar
-	for round := 1; round <= 5; round++ {
-		if !forwardToPeer(speaker, "这一轮的发言") {
-			t.Fatalf("第 %d 轮应能转发给下一轮", round)
-		}
-		if speaker == agentinfo.PersonaLunar {
-			speaker = agentinfo.PersonaCrystal
-		} else {
-			speaker = agentinfo.PersonaLunar
-		}
-		if next := TakeUnreadContext(); len(next) != 1 || next[0].Persona != speaker {
-			t.Fatalf("第 %d 轮转发对象异常: %#v", round+1, next)
-		}
-	}
-	if !isEventSession() {
-		t.Fatal("派出第 6 轮后、第 6 轮尚未发言前仍应处于事件会话")
-	}
-	if forwardToPeer(speaker, "第六轮收尾") {
-		t.Fatal("第 6 轮发言后不应继续接话")
-	}
-	endIdleSession()
-	if isEventSession() {
-		t.Fatal("会话结束后应清除事件会话标记")
-	}
-}
-
 // 真实用户消息到达时，空闲会话必须让出主导权。
 func TestIdleBatchRejectsRealMessage(t *testing.T) {
 	real := PostMessage{Role: RoleUser, Content: "在吗"}
@@ -135,7 +101,7 @@ func TestIdleBatchRejectsRealMessage(t *testing.T) {
 	if isIdleBatch([]PostMessage{internal, real}) {
 		t.Fatal("混入真实用户消息后不应继续空闲会话")
 	}
-	for _, source := range []string{petReminderSource, petInteractionSource} {
+	for _, source := range []string{petReminderSource, petInteractionSource, petFeedingSource} {
 		pet := PostMessage{Role: RoleUser, Content: "（桌面运行时事件）", Source: source, Persona: PersonaLunar}
 		if isIdleBatch([]PostMessage{pet}) {
 			t.Fatalf("%s 是月华与用户的对话，不应被当作空闲批次", source)

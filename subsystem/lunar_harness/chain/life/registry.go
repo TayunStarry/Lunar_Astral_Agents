@@ -25,9 +25,9 @@ func SetIdleHook(wake func(persona string)) {
 	}
 }
 
-// SetEventTurnHook 注入生活事件步骤出口：生活链只决定谁开场、聊几轮、给什么背景，
-// 具体对话由人格回合完成。
-func SetEventTurnHook(turn func(persona, bubble, beat string, rounds int)) {
+// SetEventTurnHook 注入生活事件决策出口：生活链只决定轮到谁、给什么真实情境与决策卡，
+// 具体选择什么行动、怎么说都由人格回合完成。
+func SetEventTurnHook(turn func(turn EventTurn)) {
 	mu.Lock()
 	defer mu.Unlock()
 	if turn != nil {
@@ -36,7 +36,7 @@ func SetEventTurnHook(turn func(persona, bubble, beat string, rounds int)) {
 }
 
 // SetDiaryHook 注入日记生成出口：返回 true 表示任务已交给对应人格。
-func SetDiaryHook(diary func(persona, outline string) bool) {
+func SetDiaryHook(diary func(persona, record string) bool) {
 	mu.Lock()
 	defer mu.Unlock()
 	if diary != nil {

@@ -9,7 +9,18 @@ import (
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/agents/Search"
 	"LunarSubsystem/LunarHarness/agents/Watch"
+	"LunarSubsystem/LunarHarness/engine/database"
 	"LunarSubsystem/LunarHarness/engine/logger"
+)
+
+// 操作性状态文件的相对路径（统一经 engine/database 按后缀归档）。
+var (
+	// conversationCacheFile 对话缓存文件（相对 LocalDir）
+	conversationCacheFile = database.RelFor("messages.json")
+	// tickStateFile 调度器状态文件（相对 LocalDir）
+	tickStateFile = database.RelFor("tick_state.json")
+	// routeStateFile 路由状态文件（相对 LocalDir）
+	routeStateFile = database.RelFor("route_state.json")
 )
 
 // ==== 日志标签 ====
@@ -113,8 +124,6 @@ var (
 // ==== 常量 ====
 
 const (
-	// conversationCacheFile 对话缓存文件（相对 LocalDir）
-	conversationCacheFile = "database/messages.json"
 	// maxCacheMessages 近期记忆与对话窗口共用的消息条数上限（128 条）。
 	//
 	// 字符预算会先一步触发治理；条数上限是保底：达到上限时一次性淘汰最早的
@@ -170,8 +179,6 @@ const (
 
 	// tickModule Tick 调度日志模块名
 	tickModule = "TickLoop"
-	// tickStateFile 调度器状态文件（相对 LocalDir）
-	tickStateFile = "database/life/tick_state.json"
 	// tickInterval Tick 判定间隔：一秒 5 次；空闲进度以 Tick 格计数，
 	// 因此所有按时间表达的阈值都由这一份间隔换算，不另写一份秒数常数。
 	tickInterval = 200 * time.Millisecond
@@ -183,9 +190,11 @@ const (
 
 	// 各体系运行结束后的空闲进度重置值：
 	//   - 对话结束 → 从 0 开始计，空闲满 15 分钟进入生活；
-	//   - 生活结束 → 同样从 0 开始，下一次生活判定仍隔 15 分钟。
-	dialogueIdleReset = 0
-	lifeIdleReset     = 0
+	//   - 生活结束 → 同样从 0 开始，下一次生活判定仍隔 15 分钟；
+	//   - 小憩结束 → 同样从 0 开始，让小憩后的生活判定重新计满空闲时间。
+	dialogueIdleReset  = 0
+	lifeIdleReset      = 0
+	memoryNapIdleReset = 0
 )
 
 // ==== 人格与路由 ====
@@ -201,8 +210,6 @@ const (
 	mentionCrystal = "@琉璃"
 	// personaFallbackLunarPercent 无明确点名（含同时点名两人）时分配给月华的概率（百分比）
 	personaFallbackLunarPercent = 75
-	// routeStateFile 路由状态文件（相对 LocalDir）
-	routeStateFile = "database/persona/route_state.json"
 )
 
 var (

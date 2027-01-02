@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/protocol/agentinfo"
 )
@@ -24,10 +25,10 @@ const (
 	idleSource = "idle"
 	// peerSource 人格之间转发回合的来源标记。
 	peerSource = "peer"
-	// lifeEventSource 生活事件节拍引导的来源标记：只进本轮模型上下文，
+	// lifeEventSource 生活事件决策卡的来源标记：只进本轮模型上下文，
 	// 不广播、不归档、不写记忆库。
 	lifeEventSource = "life_event"
-	// lifeEventBubbleSource 生活事件场景气泡的来源标记：写入共享历史并展示到前端，
+	// lifeEventBubbleSource 生活事件场景气泡（开场 / 行动结果）的来源标记：写入共享历史并展示到前端，
 	// 无发送者用户名，轮转入库时按空分区自动遗弃。
 	lifeEventBubbleSource = "life_event_bubble"
 	// lifeTopicSource 生活话题延续提示的来源标记：与事件一样只进本轮上下文。
@@ -38,9 +39,15 @@ const (
 	// petInteractionSource 桌面悬浮窗「摸摸头」等亲近互动的运行时消息来源标记：
 	// 告诉月华用户隔着桌宠做了什么，由月华直接回应用户；只进本轮上下文，不广播前端。
 	petInteractionSource = "pet_interaction"
+	// petFeedingSource 桌面小卖铺用户投喂的运行时消息来源标记：
+	// 告诉月华用户投喂了什么食物以及吃下后的感受，由月华直接回应用户；只进本轮上下文，不广播前端。
+	petFeedingSource = "pet_feeding"
 	// lifeDiarySource 生活事件完成后的日记任务来源标记：
-	// 事件纲要只作为临时运行时消息传给对应人格，不进入上下文历史、不写记忆、不广播。
+	// 真实事件账本记录只作为临时运行时消息传给对应人格，不进入上下文历史、不写记忆、不广播。
 	lifeDiarySource = "life_diary"
+	// idleEventPeerReplies 一次生活事件决策后允许对方回应的次数：
+	// 行动者决定后自然发言，再把这一轮交给对方自然回应一次。
+	idleEventPeerReplies = 1
 	// idlePeerTurns 一次空闲唤醒后允许的接话次数：
 	// 发起者请求 → 接手者完成并回应 → 发起者回应，共两次转发。
 	idlePeerTurns = 2
@@ -79,47 +86,56 @@ func EnqueueIdleTurn(persona string) {
 	})
 }
 
-// EnqueueLifeEventTurn 触发一次生活事件步骤：随机选定的人格开场，
-// 本步骤先推送场景气泡，再进行 rounds 轮对话（固定 6 轮），由两个人格按先手/后手轮流接话。
-func EnqueueLifeEventTurn(persona, bubble, beat string, rounds int) {
+// EnqueueLifeEventTurn 触发一次生活事件决策：指定行动者先看到开场气泡（如有）
+// 与私有决策卡，在自己的回合里用 life_choose_action 选择行动并自然发言；
+// 行动者说完后只转发一次给对方做自然回应，随后结束本次事件会话。
+func EnqueueLifeEventTurn(turn life.EventTurn) {
 	if devmode.Enabled() {
 		return
 	}
-	persona = normalizePersona(persona)
-	if rounds < 1 {
-		rounds = 1
-	}
+	persona := normalizePersona(turn.Actor)
+	hasDecision := strings.TrimSpace(turn.Decision) != ""
 	idleMu.Lock()
-	idleActive = rounds > 1
-	idleEvent = true
-	idleAddressed = persona
-	idleRemaining = rounds - 1
+	if hasDecision {
+		idleActive = true
+		idleEvent = true
+		idleAddressed = persona
+		idleRemaining = idleEventPeerReplies
+	} else {
+		idleActive = false
+		idleEvent = false
+		idleAddressed = ""
+		idleRemaining = 0
+	}
 	idleMu.Unlock()
 
-	if bubbleID, created := ensureLifeEventBubble(bubble); bubbleID != "" && created {
-		enqueueInternal(PostMessage{
-			Role:    RoleUser,
-			Source:  lifeEventBubbleSource,
-			Persona: persona,
-			ID:      bubbleID,
-			Content: bubble,
-		})
+	if strings.TrimSpace(turn.Bubble) != "" {
+		if bubbleID, created := ensureLifeEventBubble(turn.Bubble); bubbleID != "" && created {
+			enqueueInternal(PostMessage{
+				Role:    RoleUser,
+				Source:  lifeEventBubbleSource,
+				Persona: persona,
+				ID:      bubbleID,
+				Content: turn.Bubble,
+			})
+		}
 	}
-	if strings.TrimSpace(beat) != "" {
+	if hasDecision {
 		enqueueInternal(PostMessage{
 			Role:        RoleUser,
 			Source:      lifeEventSource,
 			Persona:     persona,
 			ContextOnly: true,
-			Content:     beat,
+			Content:     turn.Decision,
+			DecisionID:  turn.DecisionID,
 		})
 	}
 }
 
-// EnqueueLifeDiaryTurn 把已完成事件的纲要交给指定人格写日记。
+// EnqueueLifeDiaryTurn 把已完成事件的真实账本记录交给指定人格写日记。
 //
 // 该消息只在对应人格的日记回合里作为临时运行时消息使用，不进入上下文历史。
-func EnqueueLifeDiaryTurn(persona, outline string) bool {
+func EnqueueLifeDiaryTurn(persona, record string) bool {
 	if devmode.Enabled() {
 		return false
 	}
@@ -129,12 +145,12 @@ func EnqueueLifeDiaryTurn(persona, outline string) bool {
 		Source:      lifeDiarySource,
 		Persona:     persona,
 		ContextOnly: true,
-		Content:     outline,
+		Content:     record,
 	})
 	return true
 }
 
-// hasLifeEventMessage 本批消息是否携带生活事件步骤上下文。
+// hasLifeEventMessage 本批消息是否携带生活事件决策上下文或场景气泡。
 func hasLifeEventMessage(messages []PostMessage) bool {
 	for _, message := range messages {
 		if message.Source == lifeEventSource || message.Source == lifeEventBubbleSource {
@@ -145,7 +161,7 @@ func hasLifeEventMessage(messages []PostMessage) bool {
 }
 
 // isIdleBatch 本批消息是否全部来自空闲唤醒 / 人格转发 / 生活事件与话题延续。
-// 桌面提醒与点击互动是月华与用户的对话，不属于两个人格之间的空闲会话批次。
+// 桌面提醒、点击互动与投喂是月华与用户的对话，不属于两个人格之间的空闲会话批次。
 func isIdleBatch(messages []PostMessage) bool {
 	if len(messages) == 0 {
 		return false
@@ -163,7 +179,8 @@ func isIdleBatch(messages []PostMessage) bool {
 // isInternalSource 判断来源是否属于只进入模型上下文的调度消息。
 func isInternalSource(source string) bool {
 	return source == idleSource || source == peerSource || source == lifeEventSource || source == lifeEventBubbleSource ||
-		source == lifeTopicSource || source == petReminderSource || source == petInteractionSource || source == lifeDiarySource
+		source == lifeTopicSource || source == petReminderSource || source == petInteractionSource ||
+		source == petFeedingSource || source == lifeDiarySource
 }
 
 // forwardToPeer 把本回合交给另一个人格；没有剩余接话额度时返回 false。
@@ -194,7 +211,7 @@ func forwardToPeer(speaker, text string) bool {
 	return true
 }
 
-// isEventSession 当前空闲会话是否属于生活事件步骤的多轮演绎。
+// isEventSession 当前空闲会话是否属于生活事件决策后的对话。
 func isEventSession() bool {
 	idleMu.Lock()
 	defer idleMu.Unlock()

@@ -11,8 +11,10 @@ package persona
 //  4. 远期落库：只写最终条目，单条不超过 MaxRetainedRunes（只拒绝，不静默截断）。
 //
 // 记忆库是「印象」而不是「数据库」：允许模糊、有损、丢弃，优先保留主干与长期有用的信息。
-// 整个管线在独立后台协程里串行执行，人格回合只负责把批次入队，不等待模型调用；
-// 队列本身是操作性状态，落盘到 database/memory/rotation_queue.json，进程重启后继续。
+// 整条管线只在 Tick 的「小憩（memory_nap）」独占槽里串行执行：人格回合只负责入队；
+// 正在进行的思考 / 回合结束后，小憩才启动，并通过独占推理会话把所有待整理任务连续做完，
+// 期间其他推理在门闸处等待；小憩开始 / 结束会推送 Napping 状态驱动桌宠小憩动画。
+// 队列本身是操作性状态，落盘到 database/json/rotation_queue.json，进程重启后继续。
 
 import (
 	"context"
@@ -23,20 +25,25 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
 	"LunarSubsystem/LunarHarness/agents/MemoryOrganizer"
+	"LunarSubsystem/LunarHarness/engine/agentstatus"
 	"LunarSubsystem/LunarHarness/engine/config"
+	"LunarSubsystem/LunarHarness/engine/database"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
 	"LunarSubsystem/LunarHarness/engine/persistence"
-	"LunarSubsystem/LunarHarness/engine/devmode"
+	"LunarSubsystem/LunarHarness/protocol/agentbase"
 )
 
+// rotationQueueFile 轮转队列（操作性状态，不是记忆库内容）。
+var rotationQueueFile = database.RelFor("rotation_queue.json")
+
 const (
-	// rotationQueueFile 轮转队列（操作性状态，不是记忆库内容）。
-	rotationQueueFile = "database/memory/rotation_queue.json"
 	// rotationStandardizeBatch 单个标准化请求的条目上限：
 	// 控制模型输入长度，同时让同一批内的重复更容易被识别。
 	rotationStandardizeBatch = 16
@@ -51,6 +58,8 @@ const (
 	rotationJobTimeout = 10 * time.Minute
 	// rotationSummaryRunes 摘要的硬上限。
 	rotationSummaryRunes = MemoryOrganizer.SummaryMaxRunes
+	// rotationQueueVersion 队列状态文件版本（对象结构：任务 + 滚动摘要 + 窗口顶部摘要）。
+	rotationQueueVersion = 1
 )
 
 // rotationItem 一条等待轮转的记忆。
@@ -63,27 +72,45 @@ type rotationItem struct {
 
 // rotationJob 一次窗口轮转对应的完整整理任务。
 type rotationJob struct {
-	ID        string         `json:"id"`
-	CreatedAt int64          `json:"created_at"`
-	Attempts  int            `json:"attempts,omitempty"`
-	Items     []rotationItem `json:"items"`
+	ID        string `json:"id"`
+	CreatedAt int64  `json:"created_at"`
+	Attempts  int    `json:"attempts,omitempty"`
+	// NextAttemptAt 失败退避后的可再次尝试时间（Unix 毫秒）；0 表示立即可处理。
+	NextAttemptAt int64          `json:"next_attempt_at,omitempty"`
+	Items         []rotationItem `json:"items"`
 }
 
-// rotationQueueState 轮转队列与后台协程状态。
+// rotationQueueState 轮转队列状态（由 Tick 小憩槽串行消费，没有独立后台协程）。
 type rotationQueueState struct {
 	mu          sync.Mutex
 	jobs        []rotationJob
 	prevSummary string
-	saved       string
-	started     bool
+	// windowSummary 近期窗口顶部当前展示的压缩摘要；与 prevSummary 一起落盘，重启后恢复。
+	windowSummary string
+	saved         string
+	started       bool
 	// persistEnabled 仅运行时开启：单元测试不入盘，避免污染真实数据目录。
 	persistEnabled bool
-	wake           chan struct{}
-	stopCh         chan struct{}
-	wg             sync.WaitGroup
+}
+
+// rotationQueueFileState 轮转状态文件结构：队列任务与两份压缩摘要同盘保存，
+// 进程重启后既能继续整理未完成任务，也能恢复窗口顶部的压缩参考，避免上下文断档。
+type rotationQueueFileState struct {
+	Version         int           `json:"version"`
+	Jobs            []rotationJob `json:"jobs,omitempty"`
+	PreviousSummary string        `json:"previous_summary,omitempty"`
+	WindowSummary   string        `json:"window_summary,omitempty"`
 }
 
 var rotationQueue rotationQueueState
+
+// rotationActive 小憩是否正在独占执行记忆整理：用于状态展示与窗口快速旁白判定。
+var rotationActive atomic.Bool
+
+// memoryRotationActive 报告记忆整理是否正在进行。
+func memoryRotationActive() bool {
+	return rotationActive.Load()
+}
 
 // 模型调用注入点：测试替换为确定性桩，生产默认走记忆整理智能体。
 var (
@@ -96,9 +123,21 @@ var (
 	rotationFitHook = func(ctx context.Context, text string, limit int) ([]string, error) {
 		return MemoryOrganizer.Fit(ctx, text, limit)
 	}
+	// 记忆库读写注入点：测试替换为确定性桩，生产默认走真实记忆库。
+	rotationMemoryReadyHook = ensureMemoryReady
+	rotationAppendHook      = func(ctx context.Context, records []memory.RotationRecord) (memory.RotationWriteReport, error) {
+		return memory.AppendRotationRecords(ctx, records)
+	}
+	// 记忆整理完成后按受影响用户分区刷新“之前聊过啥”的粗略印象。
+	rotationImpressionHook = func(ctx context.Context, namespaces []string) error {
+		if !memory.Ready() {
+			return nil
+		}
+		return memory.RefreshUserImpressions(ctx, namespaces)
+	}
 )
 
-// startMemoryRotation 启动轮转协程并载入上次未完成的队列。
+// startMemoryRotation 载入上次未完成的队列；实际整理由 Tick 的 memory_nap 体系独占执行。
 func startMemoryRotation() {
 	rotationQueue.mu.Lock()
 	if rotationQueue.started {
@@ -107,41 +146,27 @@ func startMemoryRotation() {
 	}
 	rotationQueue.started = true
 	rotationQueue.persistEnabled = true
-	rotationQueue.wake = make(chan struct{}, 1)
-	rotationQueue.stopCh = make(chan struct{})
 	rotationQueue.loadLocked()
 	pending := len(rotationQueue.jobs)
-	stop, wake := rotationQueue.stopCh, rotationQueue.wake
+	windowSummary := rotationQueue.windowSummary
 	rotationQueue.mu.Unlock()
-
-	rotationQueue.wg.Add(1)
-	go rotationLoop(stop, wake)
-	logger.Info(lunarCoreModule, "[记忆轮转] 后台整理管线已启动，待处理任务 %d 个", pending)
+	if windowSummary != "" {
+		installRotationSummary(windowSummary)
+		logger.Info(lunarCoreModule, "[记忆轮转] 已恢复窗口顶部压缩摘要（%d 字）", len([]rune(windowSummary)))
+	}
+	logger.Info(lunarCoreModule, "[记忆轮转] 队列已载入，待处理任务 %d 个（由小憩独占整理）", pending)
 }
 
-// stopMemoryRotation 停止轮转协程；未完成任务保留在磁盘队列里，下次启动继续。
-func stopMemoryRotation(timeout time.Duration) {
+// stopMemoryRotation 停止队列写入标记；正在执行的小憩由 Tick 调度器停止时取消。
+// 未完成任务保留在磁盘队列里，下次启动继续。
+func stopMemoryRotation() {
 	rotationQueue.mu.Lock()
+	defer rotationQueue.mu.Unlock()
 	if !rotationQueue.started {
-		rotationQueue.mu.Unlock()
 		return
 	}
 	rotationQueue.started = false
-	stop := rotationQueue.stopCh
-	rotationQueue.stopCh = nil
-	rotationQueue.mu.Unlock()
-
-	close(stop)
-	done := make(chan struct{})
-	go func() {
-		rotationQueue.wg.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(timeout):
-		logger.Warn(lunarCoreModule, "[记忆轮转] 停止等待超时，未完成任务保留在磁盘队列")
-	}
+	logger.Info(lunarCoreModule, "[记忆轮转] 已停止入队标记，未完成任务保留在磁盘队列（%d 个）", len(rotationQueue.jobs))
 }
 
 // enqueueRotation 把一批被挤出窗口的消息排进轮转队列。
@@ -160,99 +185,133 @@ func enqueueRotation(messages []PostMessage) {
 	rotationQueue.mu.Lock()
 	rotationQueue.jobs = append(rotationQueue.jobs, job)
 	rotationQueue.saveLocked()
-	started := rotationQueue.started
 	rotationQueue.mu.Unlock()
 
-	logger.Info(lunarCoreModule, "[记忆轮转] 已入队 %d 条记忆（%d 个用户分区）", len(items), countNamespaces(items))
-	if started {
-		notifyRotation()
-	}
+	logger.Info(lunarCoreModule, "[记忆轮转] 已入队 %d 条记忆（%d 个用户分区），将在本轮结束后的小憩中整理", len(items), countNamespaces(items))
 }
 
-// notifyRotation 唤醒后台协程；已有待处理信号时不重复排队。
-func notifyRotation() {
+// rotationDueCount 返回当前可进入小憩处理的任务数：严格按队列顺序，
+// 队首任务仍在退避中时返回 0，避免后续任务越过前序任务或空转小憩。
+func rotationDueCount(now time.Time) int {
+	nowMS := now.UnixMilli()
 	rotationQueue.mu.Lock()
-	wake := rotationQueue.wake
-	rotationQueue.mu.Unlock()
-	if wake == nil {
-		return
+	defer rotationQueue.mu.Unlock()
+	if len(rotationQueue.jobs) == 0 || rotationQueue.jobs[0].NextAttemptAt > nowMS {
+		return 0
 	}
-	select {
-	case wake <- struct{}{}:
-	default:
+	count := 0
+	for _, job := range rotationQueue.jobs {
+		if job.NextAttemptAt > nowMS {
+			break
+		}
+		count++
 	}
+	return count
 }
 
-// rotationLoop 串行消费轮转任务。
-// 每轮先排空队列再等待唤醒：启动时恢复的未完成任务不需要等下一次入队才开始处理。
-func rotationLoop(stop <-chan struct{}, wake <-chan struct{}) {
-	defer rotationQueue.wg.Done()
+// rotationPendingCount 返回队列中的任务总数（含退避中）。
+func rotationPendingCount() int {
+	rotationQueue.mu.Lock()
+	defer rotationQueue.mu.Unlock()
+	return len(rotationQueue.jobs)
+}
+
+// runMemoryNap 小憩：以独占推理会话连续料理完当前所有到期的记忆整理任务。
+//
+// 顺序约定：
+//   - 开始前等待正在进行的普通推理自然结束（先完成当前思维链 / 回合）；
+//   - 整个小憩期间其他推理在独占门闸处排队（先完成记忆整理再执行其他推理）；
+//   - 失败任务写入退避时间并结束本次小憩，退避期间让出推理槽，到期后再进入下一次小憩。
+func runMemoryNap(ctx context.Context) error {
+	if devmode.Enabled() || rotationDueCount(time.Now()) == 0 {
+		return nil
+	}
+	rotationQueue.mu.Lock()
+	pending := len(rotationQueue.jobs)
+	rotationQueue.mu.Unlock()
+	sessionCtx, releaseSession, err := agentbase.BeginExclusiveInference(ctx)
+	if err != nil {
+		return err
+	}
+	defer releaseSession()
+	// 一次小憩只显示一轮「记忆整理」实况：内部多次模型调用并入同一轮，不与别的任务交错。
+	MemoryOrganizer.BeginLive()
+	defer MemoryOrganizer.EndLive()
+
+	rotationActive.Store(true)
+	agentstatus.Push(agentstatus.Napping)
+	defer func() {
+		agentstatus.Clear(agentstatus.Napping)
+		rotationActive.Store(false)
+	}()
+	logger.Info(lunarCoreModule, "[小憩] 开始整理记忆，待处理任务 %d 个", pending)
 	for {
-		// 开发者模式：暂停人格记忆整理，不消费队列；关闭后自动继续。
 		if devmode.Enabled() {
-			select {
-			case <-stop:
-				return
-			case <-time.After(300 * time.Millisecond):
-			}
-			continue
+			break
 		}
-		for {
-			job, ok := peekRotationJob()
-			if !ok {
-				break
+		if err := sessionCtx.Err(); err != nil {
+			return err
+		}
+		job, ok := peekRotationJob()
+		if !ok {
+			break
+		}
+		if job.NextAttemptAt > time.Now().UnixMilli() {
+			break
+		}
+		if err := processRotationJob(sessionCtx, job); err != nil {
+			if sessionCtx.Err() != nil {
+				return sessionCtx.Err()
 			}
-			if err := processRotationJob(job); err != nil {
-				attempts := job.Attempts + 1
-				logger.Warn(lunarCoreModule, "[记忆轮转] 任务 %s 第 %d 次整理失败: %v", job.ID, attempts, err)
-				if attempts >= rotationMaxAttempts {
-					if fallbackErr := fallbackRotationJob(job); fallbackErr == nil {
-						finishRotationJob(job.ID)
-						logger.Warn(lunarCoreModule, "[记忆轮转] 任务 %s 已改用本地兜底整理入库", job.ID)
-						continue
-					} else {
-						logger.Error(lunarCoreModule, "[记忆轮转] 任务 %s 兜底入库失败: %v", job.ID, fallbackErr)
+			attempts := job.Attempts + 1
+			logger.Warn(lunarCoreModule, "[小憩] 任务 %s 第 %d 次整理失败: %v", job.ID, attempts, err)
+			if attempts >= rotationMaxAttempts {
+				if fallbackErr := fallbackRotationJob(sessionCtx, job); fallbackErr == nil {
+					finishRotationJob(job.ID)
+					logger.Warn(lunarCoreModule, "[小憩] 任务 %s 已改用本地兜底整理入库", job.ID)
+					continue
+				} else {
+					logger.Error(lunarCoreModule, "[小憩] 任务 %s 兜底入库失败: %v", job.ID, fallbackErr)
+					if sessionCtx.Err() != nil {
+						return sessionCtx.Err()
 					}
 				}
-				updateRotationAttempt(job.ID, attempts)
-				if !waitRotationRetry(stop, attempts) {
-					return
-				}
-				continue
 			}
-			finishRotationJob(job.ID)
+			scheduleRotationRetry(job.ID, attempts)
+			break
 		}
-		select {
-		case <-stop:
-			return
-		case <-wake:
-		}
+		finishRotationJob(job.ID)
 	}
+	logger.Info(lunarCoreModule, "[小憩] 记忆整理结束，队列剩余 %d 个任务", rotationPendingCount())
+	return nil
 }
 
-// waitRotationRetry 指数退避等待；收到停止信号时返回 false。
-func waitRotationRetry(stop <-chan struct{}, attempts int) bool {
+// rotationRetryDelay 失败退避：按尝试次数指数递增，最多 16 倍基础退避。
+func rotationRetryDelay(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
 	shift := attempts - 1
 	if shift > 4 {
 		shift = 4
 	}
-	delay := rotationRetryBackoff * time.Duration(1<<shift)
-	select {
-	case <-stop:
-		return false
-	case <-time.After(delay):
-		return true
-	}
+	return rotationRetryBackoff * time.Duration(1<<shift)
 }
 
 // processRotationJob 执行一次完整轮转：摘要 → 过滤 → 标准化 → 落库。
-func processRotationJob(job rotationJob) error {
-	if !ensureMemoryReady() {
+func processRotationJob(parent context.Context, job rotationJob) error {
+	if parent == nil {
+		parent = context.Background()
+	}
+	if !rotationMemoryReadyHook() {
 		return fmt.Errorf("记忆库未就绪")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), rotationJobTimeout)
+	ctx, cancel := context.WithTimeout(parent, rotationJobTimeout)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	items, stats := filterRotationItems(job.Items)
 	logRotationStats(stats)
@@ -283,7 +342,7 @@ func processRotationJob(job rotationJob) error {
 		logger.Info(lunarCoreModule, "[记忆轮转] 本轮没有最终留存条目")
 		return nil
 	}
-	report, err := memory.AppendRotationRecords(ctx, records)
+	report, err := rotationAppendHook(ctx, records)
 	if err != nil {
 		return err
 	}
@@ -291,24 +350,54 @@ func processRotationJob(job rotationJob) error {
 	if jobSummary != "" {
 		setRotationPreviousSummary(jobSummary)
 	}
-	logger.Info(lunarCoreModule, "[记忆轮转] 已入库 %d 条（重复跳过 %d，非法拒绝 %d）",
+	logger.Info(lunarCoreModule, "[小憩] 已入库 %d 条（重复跳过 %d，非法拒绝 %d）",
 		report.Written, report.Duplicated, report.Rejected)
+	if report.Written > 0 {
+		refreshRotationImpressions(ctx, records)
+	}
 	return nil
 }
 
+// refreshRotationImpressions 记忆整理更新了用户分区后，刷新这些用户的粗略印象。
+// 失败只记日志，不影响已完成入库的结果。
+func refreshRotationImpressions(ctx context.Context, records []memory.RotationRecord) {
+	seen := make(map[string]bool, len(records))
+	namespaces := make([]string, 0, len(records))
+	for _, rec := range records {
+		ns := strings.TrimSpace(rec.Namespace)
+		if ns == "" || seen[ns] {
+			continue
+		}
+		seen[ns] = true
+		namespaces = append(namespaces, ns)
+	}
+	if len(namespaces) == 0 {
+		return
+	}
+	if err := rotationImpressionHook(ctx, namespaces); err != nil {
+		logger.Warn(lunarCoreModule, "[记忆轮转] 用户印象刷新失败（不影响已入库结果）: %v", err)
+	}
+}
+
 // fallbackRotationJob 模型不可用时的本地兜底：确定性去重 + 有损压缩（只留主干）。
-func fallbackRotationJob(job rotationJob) error {
-	if !ensureMemoryReady() {
+func fallbackRotationJob(ctx context.Context, job rotationJob) error {
+	if !rotationMemoryReadyHook() {
 		return fmt.Errorf("记忆库未就绪")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	items, _ := filterRotationItems(job.Items)
 	records := fallbackRotationRecords(items)
 	if len(records) == 0 {
 		return nil
 	}
-	logger.Info(lunarCoreModule, "[记忆轮转] 本地兜底：原始 %d 条 → 入档 %d 条（其余按重复、空值或有损压缩丢弃）", len(items), len(records))
-	_, err := memory.AppendRotationRecords(context.Background(), records)
-	return err
+	logger.Info(lunarCoreModule, "[小憩] 本地兜底：原始 %d 条 → 入档 %d 条（其余按重复、空值或有损压缩丢弃）", len(items), len(records))
+	if _, err := rotationAppendHook(ctx, records); err != nil {
+		return err
+	}
+	refreshRotationImpressions(ctx, records)
+	return nil
 }
 
 // ==== 分用户价值过滤 ====
@@ -679,12 +768,21 @@ func scrubRotationSummary(summary string, items []rotationItem) string {
 	return strings.TrimSpace(text)
 }
 
-// installRotationSummary 把摘要挂到近期窗口最顶部（仅上下文，不落盘、不入库）。
+// installRotationSummary 把摘要挂到近期窗口最顶部，并随轮转状态落盘。
+//
+// 摘要仍然只作为模型窗口的压缩参考，不进入 Messages、不写记忆库；
+// 落盘仅用于进程重启后恢复同一份窗口摘要，避免重启后上下文“失忆”。
 func installRotationSummary(text string) {
-	if dialogueRole == nil {
-		return
+	text = strings.TrimSpace(text)
+	if dialogueRole != nil {
+		dialogueRole.setRotationSummary(text)
 	}
-	dialogueRole.setRotationSummary(text)
+	rotationQueue.mu.Lock()
+	if rotationQueue.windowSummary != text {
+		rotationQueue.windowSummary = text
+		rotationQueue.saveLocked()
+	}
+	rotationQueue.mu.Unlock()
 }
 
 // rotationPreviousSummary 上一轮摘要：滚动摘要需要承接更早的内容。
@@ -694,10 +792,14 @@ func rotationPreviousSummary() string {
 	return rotationQueue.prevSummary
 }
 
-// setRotationPreviousSummary 记录本轮摘要，供下一轮承接。
+// setRotationPreviousSummary 记录本轮摘要，供下一轮承接，并随轮转状态落盘。
 func setRotationPreviousSummary(text string) {
+	text = strings.TrimSpace(text)
 	rotationQueue.mu.Lock()
-	rotationQueue.prevSummary = text
+	if rotationQueue.prevSummary != text {
+		rotationQueue.prevSummary = text
+		rotationQueue.saveLocked()
+	}
 	rotationQueue.mu.Unlock()
 }
 
@@ -740,20 +842,24 @@ func finishRotationJob(id string) {
 	rotationQueue.saveLocked()
 }
 
-// updateRotationAttempt 记录一次失败并落盘，重启后继续退避。
-func updateRotationAttempt(id string, attempts int) {
+// scheduleRotationRetry 记录一次失败与下次可尝试时间并落盘；本次小憩据此结束让出推理槽。
+func scheduleRotationRetry(id string, attempts int) {
+	delay := rotationRetryDelay(attempts)
+	nextAttemptAt := time.Now().Add(delay).UnixMilli()
 	rotationQueue.mu.Lock()
-	defer rotationQueue.mu.Unlock()
 	for index := range rotationQueue.jobs {
 		if rotationQueue.jobs[index].ID == id {
 			rotationQueue.jobs[index].Attempts = attempts
+			rotationQueue.jobs[index].NextAttemptAt = nextAttemptAt
 			break
 		}
 	}
 	rotationQueue.saveLocked()
+	rotationQueue.mu.Unlock()
+	logger.Warn(lunarCoreModule, "[记忆轮转] 任务 %s 将在 %s 后重试", id, delay)
 }
 
-// loadLocked 载入磁盘队列；文件损坏时丢弃并继续。
+// loadLocked 载入磁盘状态；文件损坏或版本不符时丢弃并继续。
 func (q *rotationQueueState) loadLocked() {
 	if strings.TrimSpace(config.LocalDir) == "" {
 		return
@@ -762,26 +868,41 @@ func (q *rotationQueueState) loadLocked() {
 	if !ok || len(raw) == 0 {
 		return
 	}
-	var jobs []rotationJob
-	if err := json.Unmarshal(raw, &jobs); err != nil {
-		logger.Warn(lunarCoreModule, "[记忆轮转] 队列文件损坏，已忽略: %v", err)
+	var snapshot rotationQueueFileState
+	if err := json.Unmarshal(raw, &snapshot); err != nil {
+		logger.Warn(lunarCoreModule, "[记忆轮转] 状态文件损坏，已忽略: %v", err)
 		return
 	}
-	q.jobs = jobs
+	if snapshot.Version != rotationQueueVersion {
+		logger.Warn(lunarCoreModule, "[记忆轮转] 状态文件版本不符（%d != %d），已忽略", snapshot.Version, rotationQueueVersion)
+		return
+	}
+	q.jobs = snapshot.Jobs
+	q.prevSummary = snapshot.PreviousSummary
+	q.windowSummary = snapshot.WindowSummary
 	q.saved = string(raw)
-	if len(jobs) > 0 {
-		logger.Info(lunarCoreModule, "[记忆轮转] 已恢复 %d 个未完成任务", len(jobs))
+	if len(q.jobs) > 0 {
+		logger.Info(lunarCoreModule, "[记忆轮转] 已恢复 %d 个未完成任务", len(q.jobs))
+	}
+	if q.prevSummary != "" {
+		logger.Info(lunarCoreModule, "[记忆轮转] 已恢复滚动摘要（%d 字）", len([]rune(q.prevSummary)))
 	}
 }
 
-// saveLocked 原子落盘队列；内容未变化时跳过写入。
+// saveLocked 原子落盘队列与压缩摘要；内容未变化时跳过写入。
 func (q *rotationQueueState) saveLocked() {
 	if !q.persistEnabled || strings.TrimSpace(config.LocalDir) == "" {
 		return
 	}
-	raw, err := json.MarshalIndent(q.jobs, "", "  ")
+	snapshot := rotationQueueFileState{
+		Version:         rotationQueueVersion,
+		Jobs:            q.jobs,
+		PreviousSummary: q.prevSummary,
+		WindowSummary:   q.windowSummary,
+	}
+	raw, err := json.MarshalIndent(snapshot, "", "  ")
 	if err != nil {
-		logger.Warn(lunarCoreModule, "[记忆轮转] 队列序列化失败: %v", err)
+		logger.Warn(lunarCoreModule, "[记忆轮转] 状态序列化失败: %v", err)
 		return
 	}
 	text := string(raw)
@@ -789,7 +910,7 @@ func (q *rotationQueueState) saveLocked() {
 		return
 	}
 	if err := persistence.WriteFileAtomic(rotationQueueFile, raw); err != nil {
-		logger.Warn(lunarCoreModule, "[记忆轮转] 队列落盘失败: %v", err)
+		logger.Warn(lunarCoreModule, "[记忆轮转] 状态落盘失败: %v", err)
 		return
 	}
 	q.saved = text

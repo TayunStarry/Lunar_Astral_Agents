@@ -10,9 +10,9 @@ package persona
 
 import (
 	"LunarSubsystem/LunarHarness/agents/Watch"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/memory"
-	"LunarSubsystem/LunarHarness/engine/devmode"
 )
 
 // emitPersonaText 以指定人格名义输出一段文本。

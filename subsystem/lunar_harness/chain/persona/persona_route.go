@@ -26,7 +26,7 @@ import (
 
 // RoutePersona 判定本批消息归属的人格。
 func RoutePersona(messages []PostMessage) string {
-	// 桌面提醒与点击互动固定交给月华：它们表达的是月华与用户的对话时机 / 用户动作，
+	// 桌面提醒、点击互动与用户投喂固定交给月华：它们表达的是月华与用户的对话时机 / 用户动作，
 	// 不参与点名与随机分派，也不更新「上次被点名」。
 	for _, message := range messages {
 		if isPetDirectSource(message.Source) {

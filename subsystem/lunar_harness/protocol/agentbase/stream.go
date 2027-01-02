@@ -93,16 +93,25 @@ func Stream(ctx context.Context, req StreamRequest) (reply Reply, err error) {
 	if role == "" {
 		role = "智能体"
 	}
+	// 普通调用走共享推理门闸：独占会话（记忆小憩）进行中或排队时先等待。
+	// 会话内部调用使用会话上下文，已经由外层持有独占门闸与模型调用租约，不再重复申请。
+	if !modellease.InExclusiveInference(ctx) {
+		if !req.HoldLease {
+			release := modellease.AcquireCall()
+			defer release()
+		}
+		releaseGate, gateErr := modellease.AcquireSharedInference(ctx)
+		if gateErr != nil {
+			return Reply{}, fmt.Errorf("等待推理通道失败: %w", gateErr)
+		}
+		defer releaseGate()
+	}
 	// 上下文快照：请求 messages + 回复 + 工具结果，供「数据导出」按智能体还原
 	record := contextBegin(req.Agent, role, req.Messages)
 	start := time.Now()
 	defer func() {
 		contextFinish(record, reply, err, time.Since(start))
 	}()
-	if !req.HoldLease {
-		release := modellease.AcquireCall()
-		defer release()
-	}
 	if !req.Silent && !req.ManageLive {
 		observeBegin(role)
 		defer observeEnd(role)

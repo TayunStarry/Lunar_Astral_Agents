@@ -83,3 +83,54 @@ func TestSummaryFromReplyRejectsOversize(t *testing.T) {
 		t.Fatal("超长摘要应被拒绝")
 	}
 }
+
+// TestStandardizeAcceptsEntriesAsString 模型把 entries 写成多行字符串（含序号、dropped 写成字符串）时照常解析。
+func TestStandardizeAcceptsEntriesAsString(t *testing.T) {
+	stubNativeChat(t, func(_ context.Context, _ agentbase.StreamRequest, _ func(kind, text string)) (agentbase.Reply, error) {
+		return agentbase.Reply{ToolCalls: []agentbase.ToolCall{{
+			Type: "function",
+			Function: agentbase.ToolFunction{
+				Name:      batchToolName,
+				Arguments: `{"entries":"1. 对方喜欢猫\n2、约定周末看电影","dropped":"1"}`,
+			},
+		}}}, nil
+	})
+	result, err := Standardize(context.Background(), []string{"对方喜欢猫", "约定周末看电影", "嗯"}, 256)
+	if err != nil {
+		t.Fatalf("多行字符串 entries 应可解析: %v", err)
+	}
+	if len(result.Entries) != 2 || result.Dropped != 1 {
+		t.Fatalf("解析结果不正确: %+v", result)
+	}
+	if result.Entries[0] != "对方喜欢猫" || result.Entries[1] != "约定周末看电影" {
+		t.Fatalf("行首序号应被剥离且内容完整: %q", result.Entries)
+	}
+}
+
+// TestStandardizeRetriesUnparseableToolArgs 工具参数无法解析时由统一重试机制重新调用，而不是让整轮任务失败。
+func TestStandardizeRetriesUnparseableToolArgs(t *testing.T) {
+	calls := 0
+	stubNativeChat(t, func(_ context.Context, _ agentbase.StreamRequest, _ func(kind, text string)) (agentbase.Reply, error) {
+		calls++
+		if calls == 1 {
+			return agentbase.Reply{ToolCalls: []agentbase.ToolCall{{
+				Type:     "function",
+				Function: agentbase.ToolFunction{Name: batchToolName, Arguments: `{"entries":123,"dropped":0}`},
+			}}}, nil
+		}
+		return agentbase.Reply{ToolCalls: []agentbase.ToolCall{{
+			Type:     "function",
+			Function: agentbase.ToolFunction{Name: batchToolName, Arguments: `{"entries":["对方喜欢猫"],"dropped":0}`},
+		}}}, nil
+	})
+	result, err := Standardize(context.Background(), []string{"对方喜欢猫"}, 256)
+	if err != nil {
+		t.Fatalf("重试后应成功: %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("无效工具参数应触发一次重试，实际调用 %d 次", calls)
+	}
+	if len(result.Entries) != 1 || result.Entries[0] != "对方喜欢猫" {
+		t.Fatalf("重试结果不正确: %+v", result)
+	}
+}

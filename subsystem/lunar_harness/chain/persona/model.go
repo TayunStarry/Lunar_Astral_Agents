@@ -374,6 +374,7 @@ func buildModelResponse(reply agentbase.Reply) *ModelResponse {
 // 拼提示词时才剥离（见 assembleMessagesWithLayout），这样批量淘汰时能精确判断缓存该退到哪里。
 func stripRuntimeFields(message PostMessage) PostMessage {
 	message.Source = ""
+	message.DecisionID = ""
 	message.ToolCalls = append([]ToolCallItem(nil), message.ToolCalls...)
 	return message
 }

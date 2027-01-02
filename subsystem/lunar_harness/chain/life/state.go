@@ -16,14 +16,11 @@ import (
 func Init() {
 	mu.Lock()
 	loadStateLocked()
-	active := state.Event.Active
-	resumePending = active != nil && !active.Completed && active.Day == state.Event.Day &&
-		active.StepRounds > 0 && active.StepRound >= 1 && active.StepRound < active.StepRounds
-	resuming := resumePending
+	hasPending := state.Event.Active != nil && !state.Event.Active.Completed && state.Event.Active.Pending != nil
 	mu.Unlock()
 	logger.Info(Module, "[生活] 初始化完成")
-	if resuming {
-		logger.Info(Module, "[生活] 检测到未演完的事件步骤，将在昼夜允许时续演剩余轮次")
+	if hasPending {
+		logger.Info(Module, "[生活] 检测到未决的生活事件决策，将在下一次空闲 Tick 原样续发")
 	}
 }
 
@@ -37,23 +34,33 @@ func IdleThreshold() int {
 func loadStateLocked() {
 	raw, ok := persistence.ReadFileBytes(stateFile)
 	if !ok {
-		state = State{Version: 1}
+		state = State{Version: stateVersion}
 		return
 	}
 	var saved State
 	if err := json.Unmarshal(raw, &saved); err != nil {
 		logger.Warn(Module, "[生活] 状态文件损坏，使用默认状态: %v", err)
-		state = State{Version: 1}
+		state = State{Version: stateVersion}
 		return
 	}
-	if saved.Version == 0 {
-		saved.Version = 1
+	if saved.Version != stateVersion {
+		logger.Info(Module, "[生活] 状态文件版本为 %d，当前版本为 %d，重建生活状态", saved.Version, stateVersion)
+		state = State{Version: stateVersion}
+		return
+	}
+	if active := saved.Event.Active; active != nil {
+		active.Template.Normalize()
+		if _, exists := active.Template.Node(active.NodeID); !exists || active.Template.Validate("") != nil {
+			logger.Warn(Module, "[生活] 保存的生活事件实例无效，已丢弃")
+			saved.Event.Active = nil
+		}
 	}
 	state = saved
+	state.Version = stateVersion
 }
 
 func saveStateLocked() {
-	state.Version = 1
+	state.Version = stateVersion
 	state.UpdatedAt = time.Now().Unix()
 	eventStateDirty = false
 	raw, err := json.MarshalIndent(state, "", "  ")

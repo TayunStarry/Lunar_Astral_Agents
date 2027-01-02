@@ -16,9 +16,9 @@ import (
 
 // priorEnvelope PR09 统一响应信封。
 type priorEnvelope struct {
-	OK    bool            `json:"ok"`
-	Type  string          `json:"type"`
-	Error *priorErrorInfo `json:"error,omitempty"`
+	OK     bool            `json:"ok"`
+	Type   string          `json:"type"`
+	Error  *priorErrorInfo `json:"error,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
 }
 
@@ -64,12 +64,23 @@ type priorEmbedResult struct {
 	Embedding []float64 `json:"embedding"`
 }
 
-// PriorEmbed 文本嵌入（统一 type=embed）。
+// PriorEmbed 文本嵌入（统一 type=embed，默认对称相似度语义）。
 func PriorEmbed(ctx context.Context, text string) ([]float64, error) {
+	return PriorEmbedWithPurpose(ctx, text, "")
+}
+
+// PriorEmbedWithPurpose 带用途的文本嵌入：purpose 为 query（检索查询）或
+// document（入库文档）。EmbeddingGemma 2 等带任务指令的模型据此加前缀，
+// 旧版统一工具模型忽略该字段。
+func PriorEmbedWithPurpose(ctx context.Context, text, purpose string) ([]float64, error) {
+	params := map[string]any{"modality": "text"}
+	if p := strings.TrimSpace(purpose); p != "" {
+		params["purpose"] = p
+	}
 	request := map[string]any{
 		"type":   "embed",
 		"input":  map[string]any{"text": text},
-		"params": map[string]any{"modality": "text"},
+		"params": params,
 	}
 	var result priorEmbedResult
 	if err := priorCall(ctx, request, &result); err != nil {
@@ -136,6 +147,56 @@ func PriorTranscribe(ctx context.Context, audioBase64, format string) (string, e
 		return "", err
 	}
 	return result.Text, nil
+}
+
+// PriorReverseItem 单个向量的反向理解结果。
+type PriorReverseItem struct {
+	Index            int      `json:"index"`
+	Modality         string   `json:"modality"`
+	Impression       string   `json:"impression"`
+	Concepts         []string `json:"concepts"`
+	MemoryRef        string   `json:"memory_ref"`
+	MemorySimilarity float64  `json:"memory_similarity"`
+	TopConceptProb   float64  `json:"top_concept_prob"`
+}
+
+// PriorReverseResult 逐向量反向理解结果。
+type PriorReverseResult struct {
+	Modality    string             `json:"modality"`
+	VectorCount int                `json:"vector_count"`
+	Dim         int                `json:"dim"`
+	Results     []PriorReverseItem `json:"results"`
+}
+
+// PriorReverse 逐向量反向理解（统一 type=reverse，文本模态）。
+// 输入为记忆库中的原始向量；返回每个向量独立的概念、参考文本与置信度。
+func PriorReverse(ctx context.Context, vectors [][]float32) (PriorReverseResult, error) {
+	if len(vectors) == 0 {
+		return PriorReverseResult{}, fmt.Errorf("反向理解缺少输入向量")
+	}
+	encoded := make([][]float64, len(vectors))
+	for i, vec := range vectors {
+		if len(vec) == 0 {
+			return PriorReverseResult{}, fmt.Errorf("第 %d 个向量为空", i)
+		}
+		encoded[i] = make([]float64, len(vec))
+		for j, v := range vec {
+			encoded[i][j] = float64(v)
+		}
+	}
+	request := map[string]any{
+		"type":   "reverse",
+		"input":  map[string]any{"vectors": encoded},
+		"params": map[string]any{"modality": "text", "max_tokens": 64, "temperature": 0},
+	}
+	var result PriorReverseResult
+	if err := priorCall(ctx, request, &result); err != nil {
+		return PriorReverseResult{}, err
+	}
+	if len(result.Results) != len(vectors) {
+		return PriorReverseResult{}, fmt.Errorf("反向理解返回 %d 条，与输入向量数 %d 不一致", len(result.Results), len(vectors))
+	}
+	return result, nil
 }
 
 type priorSeparateResult struct {

@@ -16,7 +16,7 @@ func ensureMemoryReady() bool {
 	if ready {
 		return true
 	}
-	memory.Init(config.MemoryDBDir)
+	memory.Init(config.LocalDir)
 	if err := memory.EnsureReady(); err != nil {
 		logger.Error(lunarCoreModule, "记忆库初始化失败: %v", err)
 		return false

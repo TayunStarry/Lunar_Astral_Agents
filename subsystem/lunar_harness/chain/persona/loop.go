@@ -9,10 +9,10 @@ import (
 	"LunarSubsystem/LunarHarness/agents/DialogueBridging"
 	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/engine/agentstatus"
+	"LunarSubsystem/LunarHarness/engine/devmode"
 	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
-	"LunarSubsystem/LunarHarness/engine/devmode"
 )
 
 const failureReply = "刚才有点走神，你再说一遍好吗？"
@@ -48,7 +48,7 @@ func Start() error {
 		dialogueRole.coverContext(messages)
 	})
 
-	// 轮转管线独立于人格回合运行：载入未完成任务并开始后台整理。
+	// 记忆轮转只载入队列；整理由 Tick 的 memory_nap（小憩）体系独占执行。
 	startMemoryRotation()
 
 	life.Init()
@@ -85,11 +85,12 @@ func Stop() {
 	}
 	close(stopCh)
 	loopWG.Wait()
-	stopMemoryRotation(10 * time.Second)
+	// 先停调度器：取消并等待正在执行的小憩步骤退出，避免整理结果写进已停止的运行时状态。
 	if tickSchedulerInstance != nil {
 		tickSchedulerInstance.Stop()
 		tickSchedulerInstance = nil
 	}
+	stopMemoryRotation()
 	running.Store(false)
 	agentReady.Store(false)
 }
@@ -101,8 +102,10 @@ func IsReady() bool {
 
 func buildTickScheduler() *tickScheduler {
 	scheduler := newTickScheduler()
+	lifeSystem := newLifeSystem()
+	scheduler.Register(newNapSystem(lifeSystem.step))
 	scheduler.Register(dialogueSystem{})
-	scheduler.Register(newLifeSystem())
+	scheduler.Register(lifeSystem)
 	return scheduler
 }
 
@@ -195,6 +198,11 @@ func runDialogueTurn(incoming []PostMessage) {
 	finalResponse = ""
 	stateMu.Unlock()
 	defer func() {
+		stateMu.Lock()
+		fastAckSent = false
+		stateMu.Unlock()
+	}()
+	defer func() {
 		// 兜底清空本回合缓冲：任何提前返回的分支都不能把消息留在队列里
 		clearTurnContext()
 		persistConversation()
@@ -212,6 +220,8 @@ func runDialogueTurn(incoming []PostMessage) {
 	persona := RoutePersona(incoming)
 	turnPersonaValue.Store(persona)
 	defer turnPersonaValue.Store("")
+	// 后台正在整理记忆时模型被占用，这一轮会等较久：有用户侧消息进来就先回一句旁白。
+	maybeSendRotationFastAck(persona, !idleTurn)
 	partner := lastConversationPartner(incoming)
 	if partner == "" && isIdleBatch(incoming) {
 		// 空闲会话没有真实发言人：屋里只有另一个人格，记忆索引按对方统计。
@@ -220,21 +230,13 @@ func runDialogueTurn(incoming []PostMessage) {
 	setTurnPartner(partner)
 	defer setTurnPartner("")
 	dialogueRole.applyPersona(personaConfig(persona))
+	// 生活事件决策卡：只在本回合把 life_choose_action 动态工具暴露给行动者。
+	dialogueRole.beginLifeDecision(lifeDecisionFromMessages(incoming))
+	defer dialogueRole.clearLifeDecision()
 	// 运行时消息一轮只生成一次：同一回合内的多次工具调用复用同一份时间/心情/
 	// 对话者索引，子序列严格延长上一轮，工具轮才能从快照末尾续算。
 	runtimeMessages := []PostMessage{buildRuntimeGlobalMessage(persona)}
 	if idleTurn {
-		// 生活事件步骤：第一轮由生活链注入；后续轮次按当前步骤进度取下一张舞台卡。
-		if !hasLifeEventMessage(incoming) && isEventSession() {
-			if card := life.NextRoundCard(time.Now(), persona); card != nil {
-				runtimeMessages = append(runtimeMessages, PostMessage{
-					Role:        RoleUser,
-					Source:      lifeEventSource,
-					ContextOnly: true,
-					Content:     card.Content,
-				})
-			}
-		}
 		// 没有事件时，再按概率给一次「接着上一轮聊」的提示，否则自然留白。
 		if !hasLifeEventMessage(incoming) && !isEventSession() {
 			if topic := life.MaybeTopicContinuation(time.Now(), persona, partner); topic != nil {
@@ -268,6 +270,10 @@ func runDialogueTurn(incoming []PostMessage) {
 	finalText := finalResponse
 	failure := lastFailure
 	stateMu.Unlock()
+
+	// 模型整回合都没有调用 life_choose_action 时，按回复文本兜底落账，避免事件卡在未决状态；
+	// 本回合模型调用失败或没有回复时释放派发，留待下一次生活 Tick 原样重发。
+	dialogueRole.resolvePendingLifeDecision(persona, finalText, failure)
 
 	if strings.TrimSpace(finalText) == "" {
 		if failure != "" {
@@ -412,6 +418,8 @@ func EnqueueMessage(messages ...PostMessage) {
 			break
 		}
 	}
+	// 若此刻记忆小憩正独占模型，先推一句旁白接住用户；对话回合会在小憩结束后再运行。
+	maybeSendRotationFastAckForIncoming(accepted)
 
 	for _, message := range accepted {
 		if message.Role != RoleUser || isInternalSource(message.Source) {

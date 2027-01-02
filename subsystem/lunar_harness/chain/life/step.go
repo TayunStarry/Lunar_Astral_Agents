@@ -1,10 +1,10 @@
 package life
 
-// step.go 一次生活 Tick：固定维护 + 日记任务 + 生活事件步骤 / 空闲唤醒。
+// step.go 一次生活 Tick：固定维护 + 日记任务 + 生活事件决策 / 空闲唤醒。
 //
-// 生活系统不生成聊天正文：它决定何时推进生活事件步骤（随机开场人格与固定 6 轮对话额度）、
-// 何时把已完成事件的纲要交给随机选定的人格写日记，以及无事件时叫醒哪个人格。
-// 具体的对话与工具调用都发生在人格回合里。
+// 生活系统不生成聊天正文：它决定何时推进一次生活事件决策（交给指定行动者）、
+// 何时把已完成事件的真实账本记录交给随机选定的人格写日记，以及无事件时叫醒哪个人格。
+// 具体的行动选择、对话与工具调用都发生在人格回合里。
 
 import (
 	"context"
@@ -22,12 +22,12 @@ func Step(ctx context.Context) error {
 
 	now := time.Now()
 
-	// 已完成事件的日记优先：只把事件纲要作为临时运行时消息交给随机选定的人格。
+	// 已完成事件的日记优先：只把真实账本记录作为临时运行时消息交给随机选定的人格。
 	if task, ok := PendingDiaryTask(); ok {
 		mu.Lock()
 		diary := diaryHook
 		mu.Unlock()
-		if diary != nil && diary(task.Persona, task.Outline) {
+		if diary != nil && diary(task.Persona, task.Record) {
 			CompleteDiaryTask(task.Persona)
 			logger.Info(Module, "[生活] 已完成事件「%s」的日记任务交给 %s", diaryDayLabel(task), speakerOf(task.Persona))
 			return nil
@@ -38,17 +38,18 @@ func Step(ctx context.Context) error {
 		}
 	}
 
-	// 生活事件：检查上一轮事件状态，未完成继续推进，完成则设计新事件。
+	// 生活事件：续发未决决策、推进下一决策，或设计新事件。
 	if turn := NextEventTurn(ctx, now); turn != nil {
 		mu.Lock()
 		turnHook := eventTurnHook
 		mu.Unlock()
 		if turnHook == nil {
+			ReleaseDecisionDispatch(turn.DecisionID)
 			logger.Warn(Module, "[生活] 生活事件回合钩子未注入，本次未触发")
 			return nil
 		}
-		turnHook(turn.Opener, turn.Bubble, turn.Content, turn.Rounds)
-		logger.Info(Module, "[生活] 生活事件步骤触发：%s", EventSummary(*turn))
+		turnHook(*turn)
+		logger.Info(Module, "[生活] 生活事件决策触发：%s", EventSummary(*turn))
 		return nil
 	}
 
@@ -67,8 +68,11 @@ func Step(ctx context.Context) error {
 }
 
 func diaryDayLabel(task DiaryTask) string {
+	if task.Title != "" {
+		return task.Title
+	}
 	if task.Day != "" {
 		return task.Day
 	}
-	return task.Outline
+	return "生活事件"
 }

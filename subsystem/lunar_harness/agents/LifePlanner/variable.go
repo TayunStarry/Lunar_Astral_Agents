@@ -17,23 +17,34 @@ const (
 	Module = agentinfo.NameLifePlanner
 	// promptFile 生活规划提示词
 	promptFile = "lifePlanner.md"
-	// submitToolName 生活事件设计结果的提交工具
+	// submitToolName 分支事件模板的提交工具
 	submitToolName = "submit_life_event"
 
-	// modelTimeout 单次设计调用超时
+	// modelTimeout 单次模板设计调用超时
 	modelTimeout = 3 * time.Minute
 	// attempts 总尝试次数（含首次）
 	attempts = 3
 
-	// MinSteps 一个完整生活事件至少需要触发的轮数
-	MinSteps = 4
-	// MaxSteps 一个完整生活事件最多触发的轮数
-	MaxSteps = 16
+	// MinNodes / MaxNodes 分支模板节点数量范围
+	MinNodes = 5
+	MaxNodes = 12
+	// MinOptions / MaxOptions 单个决策节点的行动选项数量范围
+	MinOptions = 2
+	MaxOptions = 4
+	// MaxDecisions 单次事件允许的最大决策深度
+	MaxDecisions = 8
+	// MinTerminalNodes / MinDecisionNodes 模板至少需要的结束节点与决策节点数量
+	MinTerminalNodes = 2
+	MinDecisionNodes = 3
 
-	// MinBeats 每个步骤设计的轮次节拍数（固定 6 拍：先手发言、后手接应、先手回应、后手回应、先手补充、后手补充）
-	MinBeats = 6
-	// MaxBeats 每个步骤最多设计的轮次节拍数
-	MaxBeats = 6
+	// MaxOptionMood / MaxOptionSatiety / MaxOptionCoins 单次行动效果绝对值上限
+	MaxOptionMood    = 12
+	MaxOptionSatiety = 25
+	MaxOptionCoins   = 20
+	// MaxSatiety 饱食度总上限（用于校验门槛）
+	MaxSatiety = 100
+	// MaxGuardCoins 星月币门槛上限（用于校验门槛）
+	MaxGuardCoins = 999
 
 	// PeriodDay 白天时段
 	PeriodDay = "day"
@@ -47,8 +58,10 @@ const (
 	// CharacterCrystal 事件人物：琉璃
 	CharacterCrystal = agentinfo.SpeakerCrystal
 
-	// minMoodStrength 单次心情偏移的最小强度
-	minMoodStrength = 0.05
-	// maxMoodStrength 单次心情偏移的最大强度
-	maxMoodStrength = 0.5
+	// TargetSelf / TargetOther 相对行动者的效果目标
+	TargetSelf  = "self"
+	TargetOther = "other"
+	// TargetLunar / TargetCrystal 明确指定人格的效果目标
+	TargetLunar   = "lunar"
+	TargetCrystal = "crystal"
 )

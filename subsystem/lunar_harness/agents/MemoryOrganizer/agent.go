@@ -32,6 +32,13 @@ var base = agentbase.NewAgent(agentbase.AgentConfig{
 	MaxRounds: 1,
 })
 
+// BeginLive 开启一段合并的推理实况：一次记忆小憩里的摘要、标准化、超长处理
+// 全部归入同一轮「记忆整理」，不会因每次调用重新切轮而与其他任务交错。
+func BeginLive() { agentbase.BeginLive(RoleName) }
+
+// EndLive 结束本次小憩合并的推理实况。
+func EndLive() { agentbase.EndLive(RoleName) }
+
 // Standardize 把一个用户分区的一批记忆整理成最终可入库的条目。
 //
 // 记忆库是印象而不是数据库：允许有损。智能体可以合并压缩、把超长条目不拆分而是
@@ -62,7 +69,10 @@ func Standardize(ctx context.Context, contents []string, limit int) (BatchResult
 	builder.WriteString("\n只通过 ")
 	builder.WriteString(batchToolName)
 	builder.WriteString(" 提交最终条目，并用 dropped 报告被丢弃的输入条目数。")
-	reply, err := completeTool(ctx, builder.String(), batchToolSchema())
+	reply, err := completeTool(ctx, builder.String(), batchToolSchema(), func(reply agentbase.Reply) error {
+		_, _, parseErr := parseBatchResult(reply)
+		return parseErr
+	})
 	if err != nil {
 		return BatchResult{}, err
 	}
@@ -94,7 +104,10 @@ func Fit(ctx context.Context, text string, limit int) ([]string, error) {
 	builder.WriteString("\n\n只通过 ")
 	builder.WriteString(fitToolName)
 	builder.WriteString(" 提交。")
-	reply, err := completeTool(ctx, builder.String(), fitToolSchema())
+	reply, err := completeTool(ctx, builder.String(), fitToolSchema(), func(reply agentbase.Reply) error {
+		_, parseErr := parseFitResult(reply, limit)
+		return parseErr
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -161,9 +174,9 @@ func Summarize(ctx context.Context, previous string, items []SummaryInput, limit
 	return summaryFromReply(reply, limit)
 }
 
-// completeTool 发起一次工具提交式调用。
-func completeTool(ctx context.Context, user string, tool agentbase.ToolDefinition) (agentbase.Reply, error) {
-	return completeStream(ctx, user, []agentbase.ToolDefinition{tool}, "required", nil)
+// completeTool 发起一次工具提交式调用；validate 校验失败时由统一重试机制继续尝试。
+func completeTool(ctx context.Context, user string, tool agentbase.ToolDefinition, validate func(agentbase.Reply) error) (agentbase.Reply, error) {
+	return completeStream(ctx, user, []agentbase.ToolDefinition{tool}, "required", validate)
 }
 
 // completeText 发起一次纯文本调用；accept 校验失败时由统一重试机制继续尝试。
@@ -188,6 +201,8 @@ func completeStream(ctx context.Context, user string, tools []agentbase.ToolDefi
 		},
 		Temperature: &temperature,
 		ReportTools: len(tools) > 0,
+		// 独占记忆小憩期间由调用方统一开启一轮实况，这里多次模型调用都并入该轮。
+		ManageLive: agentbase.InExclusiveInference(ctx),
 	}
 	if len(tools) > 0 {
 		req.Tools = tools
@@ -203,6 +218,13 @@ func completeStream(ctx context.Context, user string, tools []agentbase.ToolDefi
 	if err != nil {
 		logger.Warn(RoleName, "调用失败: %v", err)
 		return agentbase.Reply{}, err
+	}
+	// 整理用的提交工具不经过外部工具循环：结果已由 Accept 校验接收，补记结果行，
+	// 避免统一实况轮次在结束时仍挂着「等待工具」。
+	for _, call := range reply.ToolCalls {
+		if name := strings.TrimSpace(call.Function.Name); name != "" {
+			agentbase.ReportToolResult(RoleName, name, agentbase.ToolApplied, "已接收整理结果")
+		}
 	}
 	return reply, nil
 }
@@ -261,53 +283,173 @@ func fitToolSchema() agentbase.ToolDefinition {
 	}
 }
 
-// batchResultFromReply 解析并校验批量标准化结果。
+// batchResultFromReply 解析并校验批量标准化结果，并记录模型给出的处理说明。
 func batchResultFromReply(reply agentbase.Reply) (BatchResult, error) {
-	call, err := pickCall(reply, batchToolName)
+	result, note, err := parseBatchResult(reply)
 	if err != nil {
 		return BatchResult{}, err
 	}
+	if note != "" {
+		logger.Info(RoleName, "[记忆整理] 本批处理说明: %s", note)
+	}
+	return result, nil
+}
+
+// parseBatchResult 纯解析批量标准化结果（不做日志等副作用，供重试校验直接复用）。
+func parseBatchResult(reply agentbase.Reply) (BatchResult, string, error) {
+	call, err := pickCall(reply, batchToolName)
+	if err != nil {
+		return BatchResult{}, "", err
+	}
 	var args struct {
-		Entries []string `json:"entries"`
-		Dropped int      `json:"dropped"`
-		Note    string   `json:"note"`
+		Entries json.RawMessage `json:"entries"`
+		Dropped json.RawMessage `json:"dropped"`
+		Note    string          `json:"note"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(call.Function.Arguments)), &args); err != nil {
-		return BatchResult{}, fmt.Errorf("标准化工具参数不是合法 JSON: %w", err)
+		return BatchResult{}, "", fmt.Errorf("标准化工具参数不是合法 JSON: %w", err)
 	}
-	entries := cleanContents(args.Entries)
-	if len(entries) == 0 && args.Dropped <= 0 {
-		return BatchResult{}, fmt.Errorf("标准化结果为空且未报告丢弃")
+	entries, err := decodeEntries(args.Entries)
+	if err != nil {
+		return BatchResult{}, "", fmt.Errorf("标准化工具参数 entries 无法解析: %w", err)
+	}
+	entries = cleanContents(entries)
+	dropped := decodeCount(args.Dropped)
+	if len(entries) == 0 && dropped <= 0 {
+		return BatchResult{}, "", fmt.Errorf("标准化结果为空且未报告丢弃")
 	}
 	// 记忆允许模糊：模型给多了就只留前若干条，不为了保真把整批都塞进库。
 	if len(entries) > RetainPerBatchMax {
 		entries = entries[:RetainPerBatchMax]
 	}
-	if note := strings.TrimSpace(args.Note); note != "" {
-		logger.Info(RoleName, "[记忆整理] 本批处理说明: %s", note)
-	}
-	return BatchResult{Entries: entries, Dropped: args.Dropped}, nil
+	return BatchResult{Entries: entries, Dropped: dropped}, strings.TrimSpace(args.Note), nil
 }
 
 // fitResultFromReply 解析并校验超长处理结果；空结果表示模型决定丢弃这条记忆。
 func fitResultFromReply(reply agentbase.Reply, limit int) ([]string, error) {
+	return parseFitResult(reply, limit)
+}
+
+// parseFitResult 纯解析超长处理结果（供重试校验直接复用）。
+func parseFitResult(reply agentbase.Reply, limit int) ([]string, error) {
 	call, err := pickCall(reply, fitToolName)
 	if err != nil {
 		return nil, err
 	}
 	var args struct {
-		Entries []string `json:"entries"`
+		Entries json.RawMessage `json:"entries"`
 	}
 	if err := json.Unmarshal([]byte(strings.TrimSpace(call.Function.Arguments)), &args); err != nil {
 		return nil, fmt.Errorf("处理工具参数不是合法 JSON: %w", err)
 	}
-	entries := cleanContents(args.Entries)
+	entries, err := decodeEntries(args.Entries)
+	if err != nil {
+		return nil, fmt.Errorf("处理工具参数 entries 无法解析: %w", err)
+	}
+	entries = cleanContents(entries)
 	for index, entry := range entries {
 		if count := len([]rune(entry)); count > limit {
 			return nil, fmt.Errorf("第 %d 条处理后仍超过上限（%d > %d）", index+1, count, limit)
 		}
 	}
 	return entries, nil
+}
+
+// decodeEntries 兼容模型把 entries 写成字符串（按行拆成多条，或干脆整段一句），
+// 也兼容数组里混入对象（取对象的文本字段）；无法识别才报错交由重试。
+func decodeEntries(raw json.RawMessage) ([]string, error) {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return nil, nil
+	}
+	var list []string
+	if err := json.Unmarshal(raw, &list); err == nil {
+		return list, nil
+	}
+	var one string
+	if err := json.Unmarshal(raw, &one); err == nil {
+		return splitEntryLines(one), nil
+	}
+	var generic []any
+	if err := json.Unmarshal(raw, &generic); err == nil {
+		out := make([]string, 0, len(generic))
+		for _, item := range generic {
+			switch value := item.(type) {
+			case string:
+				out = append(out, value)
+			case map[string]any:
+				if entry := firstStringField(value); entry != "" {
+					out = append(out, entry)
+				}
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	return nil, fmt.Errorf("格式无法识别")
+}
+
+// splitEntryLines 把一段多行文本拆成条目：去掉行首编号与项目符号，丢弃空行，不做截断。
+func splitEntryLines(text string) []string {
+	lines := strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' })
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		trimmed = strings.TrimPrefix(trimmed, "- ")
+		trimmed = strings.TrimPrefix(trimmed, "• ")
+		trimmed = trimEntryNumberPrefix(trimmed)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// trimEntryNumberPrefix 去掉行首的 `1. ` / `1、` 这类序号前缀；不是序号（如年份开头）时原样保留。
+func trimEntryNumberPrefix(line string) string {
+	runes := []rune(line)
+	index := 0
+	for index < len(runes) && runes[index] >= '0' && runes[index] <= '9' {
+		index++
+	}
+	if index == 0 || index >= len(runes) || !strings.ContainsRune(".、)）", runes[index]) {
+		return line
+	}
+	rest := strings.TrimSpace(strings.TrimLeft(string(runes[index:]), ".、)）"))
+	if rest == "" {
+		return line
+	}
+	return rest
+}
+
+// firstStringField 从对象里取第一个非空文本字段（兼容模型把条目包成对象）。
+func firstStringField(object map[string]any) string {
+	for _, key := range []string{"text", "content", "entry", "memory", "detail", "value", "summary"} {
+		if value, ok := object[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+// decodeCount 兼容数字与数字字符串，解析失败按 0 处理。
+func decodeCount(raw json.RawMessage) int {
+	text := strings.TrimSpace(string(raw))
+	if text == "" || text == "null" {
+		return 0
+	}
+	var count int
+	if err := json.Unmarshal(raw, &count); err == nil {
+		return count
+	}
+	var quoted string
+	if err := json.Unmarshal(raw, &quoted); err == nil {
+		if parsed, err := strconv.Atoi(strings.TrimSpace(quoted)); err == nil {
+			return parsed
+		}
+	}
+	return 0
 }
 
 // summaryFromReply 解析并校验摘要结果。

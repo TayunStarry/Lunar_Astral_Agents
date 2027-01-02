@@ -316,8 +316,9 @@ func TestPetReminderIsInternalContextMessage(t *testing.T) {
 	PushMessageFunc = func(string, any) { pushed++ }
 	t.Cleanup(func() { PushMessageFunc = previousPush })
 
-	if !isInternalSource(petReminderSource) || !isInternalSource(petInteractionSource) || !isInternalSource(lifeDiarySource) {
-		t.Fatalf("pet_reminder / pet_interaction / life_diary 都应属于内部运行时来源")
+	if !isInternalSource(petReminderSource) || !isInternalSource(petInteractionSource) ||
+		!isInternalSource(petFeedingSource) || !isInternalSource(lifeDiarySource) {
+		t.Fatalf("pet_reminder / pet_interaction / pet_feeding / life_diary 都应属于内部运行时来源")
 	}
 	prompt := "## 时间提醒\n（现在是午餐时间，用户还在电脑前；请以月华自己的口吻直接提醒对方吃饭。）"
 	EnqueueMessage(PostMessage{

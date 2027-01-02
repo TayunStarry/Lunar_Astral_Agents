@@ -131,9 +131,14 @@ func (role *DialogueRole) prepareRoundContext() {
 	}
 }
 
-// personaTools 组装本轮暴露给模型的工具：人格决定清单，执行器共用同一个注册表。
+// personaTools 组装本轮暴露给模型的工具：人格决定清单，执行器共用同一个注册表；
+// 生活事件行动者回合额外动态暴露 life_choose_action 决策工具。
 func (role *DialogueRole) personaTools() []ToolCall {
-	return personaToolCalls(role.Persona)
+	tools := personaToolCalls(role.Persona)
+	if role.LifeDecisionID != "" {
+		tools = append(tools, lifeChooseActionToolCall(role.LifeOptionIDs))
+	}
+	return tools
 }
 
 // finalizeReply 达到轮次上限后不带工具再要一次终稿。

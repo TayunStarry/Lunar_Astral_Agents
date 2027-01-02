@@ -3,6 +3,7 @@ package persona
 import (
 	"fmt"
 
+	"LunarSubsystem/LunarHarness/chain/life"
 	"LunarSubsystem/LunarHarness/engine/logger"
 	"LunarSubsystem/LunarHarness/engine/mediaobject"
 	"LunarSubsystem/LunarHarness/protocol/agentbase"
@@ -11,6 +12,10 @@ import (
 // executeToolCall 执行单个工具调用并回填上下文（基座 Execute 回调）。
 func (role *DialogueRole) executeToolCall(call agentbase.ToolCall) (string, bool, error) {
 	name := call.Function.Name
+	// 生活事件决策工具是回合级动态工具，不在全局工具注册表里，由人格链直接校验落账。
+	if name == life.DecisionToolName {
+		return role.executeLifeDecisionTool(call)
+	}
 	handler := lookupTool(name)
 	if handler == nil {
 		content := "未找到工具包: " + name
@@ -56,10 +61,10 @@ func runToolHandler(handler ToolHandler, args map[string]any) (result ToolResult
 	return handler(args), nil
 }
 
-// hasExecutableTool 判断本批调用里是否至少有一个已注册的工具。
+// hasExecutableTool 判断本批调用里是否至少有一个已注册的工具或回合级生活决策工具。
 func hasExecutableTool(calls []ToolCallItem) bool {
 	for _, call := range calls {
-		if lookupTool(call.Function.Name) != nil {
+		if call.Function.Name == life.DecisionToolName || lookupTool(call.Function.Name) != nil {
 			return true
 		}
 	}

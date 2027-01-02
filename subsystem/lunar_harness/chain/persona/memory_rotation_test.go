@@ -35,8 +35,8 @@ func TestFilterRotationItemsPerUser(t *testing.T) {
 
 func TestLifeEventBubbleDroppedFromMemoryRotation(t *testing.T) {
 	messages := []PostMessage{
-		{Role: RoleUser, Source: lifeEventBubbleSource, Content: "生活片段 · 整理旧箱子\n第 1/4 步 · 开始 · 书房 · 10:00\n翻出一件旧物"},
-		{Role: RoleUser, Source: lifeEventSource, ContextOnly: true, Content: "## 本轮节拍"},
+		{Role: RoleUser, Source: lifeEventBubbleSource, Content: "生活片段 · 傍晚的旧唱片机\n书房 · 10:00\n两人在书房整理旧箱子时发现一台落灰的旧唱片机。"},
+		{Role: RoleUser, Source: lifeEventSource, ContextOnly: true, Content: "## 生活事件决策卡\n已执行操作与已发生事件"},
 		{Role: RoleUser, Content: "[用户: 小月]: 今天去了栖霞山"},
 	}
 	items := rotationItemsFromMessages(messages)

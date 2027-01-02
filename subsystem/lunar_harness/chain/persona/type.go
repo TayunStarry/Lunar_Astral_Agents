@@ -180,6 +180,8 @@ type PostMessage struct {
 	// ContextOnly 只参与模型上下文、不进入持久化与记忆归档
 	// （纯追加模式下运行时状态与对话者记忆索引也按轮写进历史）。
 	ContextOnly bool `json:"-"`
+	// DecisionID 生活事件决策卡的未决决策标识；只在本次回合内用于绑定 life_choose_action。
+	DecisionID string `json:"-"`
 	// Timestamp 原始发言时间（Unix 秒）：淘汰入档时写入记忆库，
 	// 不用入档时刻冒充发言时刻；只作记忆归属，不进提示词。
 	Timestamp int64 `json:"-"`
@@ -257,7 +259,7 @@ type ChatCache struct {
 	DescriptionContent string
 }
 
-// ==== 对话缓存（database/messages.json） ====
+// ==== 对话缓存（database/json/messages.json） ====
 
 // CachedAttachment 缓存附件
 type CachedAttachment struct {
@@ -381,9 +383,10 @@ type PushImageData struct {
 
 // TickSnapshot 月华侧 Tick 判定快照（引擎运行时通过泛型参数 S 使用）。
 type TickSnapshot struct {
-	Now       time.Time
-	IdleTicks int
-	Unread    int
+	Now         time.Time
+	IdleTicks   int
+	Unread      int
+	RotationDue int
 }
 
 // routeState 批次路由持久化状态。
@@ -448,6 +451,10 @@ type DialogueRole struct {
 	*ModelBuilder
 	// Persona 本轮回答的人格标识（回合开始时按路由结果写入）
 	Persona string
+	// LifeDecisionID 当前回合绑定的生活事件未决决策 ID；非空时暴露 life_choose_action。
+	LifeDecisionID string `json:"-"`
+	// LifeOptionIDs 当前决策提供的可选项 ID（用于工具 schema 的 enum 提示）。
+	LifeOptionIDs []string `json:"-"`
 }
 
 // ModelRunFunc 对话者单轮模型调用入口；测试可注入替身，生产默认走 ModelBuilder.run。

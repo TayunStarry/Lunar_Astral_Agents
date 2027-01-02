@@ -20,10 +20,12 @@ func newTickScheduler() *tickScheduler {
 		StateFile:     tickStateFile,
 		PersistEveryN: tickPersistEveryN,
 		Snapshot: func(idleTicks int) TickSnapshot {
+			now := time.Now()
 			return TickSnapshot{
-				Now:       time.Now(),
-				IdleTicks: idleTicks,
-				Unread:    UnreadCount(),
+				Now:         now,
+				IdleTicks:   idleTicks,
+				Unread:      UnreadCount(),
+				RotationDue: rotationDueCount(now),
 			}
 		},
 		NotifyIdle:    func() { notifyIdleHook() },

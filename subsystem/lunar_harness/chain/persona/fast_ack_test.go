@@ -60,6 +60,42 @@ func TestFastAckBookCoversBothPersonas(t *testing.T) {
 			t.Fatalf("工具 %s 的任务正文候选不足：%v", name, book.actions[name])
 		}
 	}
+	for _, persona := range []string{PersonaLunar, PersonaCrystal} {
+		if len(book.personaActions[persona][fastAckTaskMemoryRotation]) < 2 {
+			t.Fatalf("%s 的 memory_rotation 任务正文候选不足：%v", persona, book.personaActions[persona][fastAckTaskMemoryRotation])
+		}
+	}
+}
+
+// TestFastAckWhenMemoryRotationActive 后台记忆整理进行中，用户侧消息进来先推一句旁白。
+func TestFastAckWhenMemoryRotationActive(t *testing.T) {
+	resetDialogueGlobals(t)
+	pushes := captureFastAck(t)
+	rotationActive.Store(true)
+	t.Cleanup(func() { rotationActive.Store(false) })
+
+	maybeSendRotationFastAck(PersonaLunar, true)
+	records := pushes()
+	if len(records) != 1 {
+		t.Fatalf("记忆整理进行中应推送 1 次快速应答，实际 %d 次", len(records))
+	}
+	if strings.TrimSpace(records[0].content) == "" || !records[0].auto {
+		t.Fatalf("记忆整理快速应答内容或标记不正确: %+v", records[0])
+	}
+}
+
+// TestFastAckRotationSkippedWhenIdleOrInactive 非用户侧批次或整理已结束时都不推旁白。
+func TestFastAckRotationSkippedWhenIdleOrInactive(t *testing.T) {
+	resetDialogueGlobals(t)
+	pushes := captureFastAck(t)
+
+	rotationActive.Store(true)
+	maybeSendRotationFastAck(PersonaLunar, false)
+	rotationActive.Store(false)
+	maybeSendRotationFastAck(PersonaLunar, true)
+	if records := pushes(); len(records) != 0 {
+		t.Fatalf("不应推送快速应答，实际 %d 次", len(records))
+	}
 }
 
 // TestFastAckTriggersForRegisteredTools 登记了正文的工具各命中一次。

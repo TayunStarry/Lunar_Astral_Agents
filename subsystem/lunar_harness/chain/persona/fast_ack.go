@@ -9,6 +9,10 @@ package persona
 // 同一轮内多次调用（同类或不同类）只推一次，由 fastAckSent 去重；
 // 三段各自按概率舍弃（见 variable.go 的 fastAck*Drop），三段全缺时用正文兜底。
 
+// fastAckTaskMemoryRotation 记忆整理占用模型期间的任务键：此时新到的消息要等整理
+// 让出模型才能生成回复，先用一句旁白接住，避免长时间没有回应。
+const fastAckTaskMemoryRotation = "memory_rotation"
+
 // maybeSendFastAck 人格调用工具前的快速应答（在工具执行前调用）。
 func maybeSendFastAck(persona, functionName string) {
 	// 判定与置位必须在同一临界区：否则并发调用（多工具同轮执行）会各推一次旁白
@@ -18,7 +22,7 @@ func maybeSendFastAck(persona, functionName string) {
 		return
 	}
 	book := fastAckBook()
-	actions := book.actions[functionName]
+	actions := ackActionsFor(persona, book, functionName)
 	if len(actions) == 0 {
 		stateMu.Unlock()
 		return
@@ -34,14 +38,50 @@ func maybeSendFastAck(persona, functionName string) {
 	fastAckPushHook(fastAckSender(persona), "text", text, audio, true)
 }
 
+// maybeSendRotationFastAck 后台正在整理记忆时，给刚到的这一轮先推一句旁白。
+// hasIncoming=false（空闲唤醒 / 生活事件等非用户侧批次）不推；与工具前的快速应答
+// 共用同一套词库和每轮一次的闸门。
+func maybeSendRotationFastAck(persona string, hasIncoming bool) {
+	if !hasIncoming || !memoryRotationActive() {
+		return
+	}
+	maybeSendFastAck(persona, fastAckTaskMemoryRotation)
+}
+
+// maybeSendRotationFastAckForIncoming 消息入队时若小憩正在独占模型，立即先回一句旁白。
+// 调度器串行化后对话回合要等小憩结束才启动，因此旁白必须在入队时发出才接得住用户。
+func maybeSendRotationFastAckForIncoming(accepted []PostMessage) {
+	if len(accepted) == 0 || !memoryRotationActive() {
+		return
+	}
+	incoming := make([]PostMessage, 0, len(accepted))
+	for _, message := range accepted {
+		if message.Role == RoleUser && !isInternalSource(message.Source) {
+			incoming = append(incoming, message)
+		}
+	}
+	if len(incoming) == 0 {
+		return
+	}
+	maybeSendFastAck(RoutePersona(incoming), fastAckTaskMemoryRotation)
+}
+
 // fastAckText 按人格与工具名取三段候选并拼装；未登记的工具返回空串。
 func fastAckText(persona, functionName string) string {
 	book := fastAckBook()
-	actions := book.actions[functionName]
+	actions := ackActionsFor(persona, book, functionName)
 	if len(actions) == 0 {
 		return ""
 	}
 	return joinAckPartsFor(persona, book, actions)
+}
+
+// ackActionsFor 取该人格的任务正文：优先用本人在 fastAck.md 登记的同名任务，未登记才回落到公共池。
+func ackActionsFor(persona string, book *ackBook, functionName string) []string {
+	if pool := book.personaActions[persona][functionName]; len(pool) > 0 {
+		return pool
+	}
+	return book.actions[functionName]
 }
 
 // joinAckPartsFor 按「开场 → 正文 → 收尾」拼装；三段全缺时用正文兜底，绝不出空消息。

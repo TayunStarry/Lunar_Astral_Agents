@@ -15,6 +15,7 @@ import (
 
 	"LunarSubsystem/LunarHarness/engine/emotion"
 	"LunarSubsystem/LunarHarness/engine/memory"
+	"LunarSubsystem/LunarHarness/engine/petstate"
 	"LunarSubsystem/LunarHarness/prompts"
 )
 
@@ -35,7 +36,7 @@ func currentTurnPartner() string {
 // lastConversationPartner 判定本轮对话者：本批最后一条真实用户发言的发言人。
 //
 // 月华 / 琉璃作为用户侧发言进入队列时同样算对话者（人格之间也适用同一套记忆索引）；
-// 桌面提醒与点击互动是月华直接面对用户的运行时事件，对话者按真实用户计；
+// 桌面提醒、点击互动与用户投喂是月华直接面对用户的运行时事件，对话者按真实用户计；
 // 空闲唤醒与人格转发没有真实发言人，由调用方按「屋里只有另一个人格」补上。
 func lastConversationPartner(messages []PostMessage) string {
 	partner := ""
@@ -83,6 +84,15 @@ func buildRuntimeGlobalMessage(persona string) PostMessage {
 	builder.WriteString("\n- 此刻的表达倾向: ")
 	builder.WriteString(emotion.MoodSpeechHint(mood.Label))
 	builder.WriteString("\n")
+	// 统一生活状态引导：星月币余额、心情值、饱食度与对当前对话者的态度，
+	// 月华与琉璃的行为、发言规划都与这份实时状态保持一致。
+	partner := currentTurnPartner()
+	attitude := ""
+	if label, ok := emotion.AttitudeLabel(partner); ok {
+		attitude = label
+	}
+	builder.WriteString(petstate.RuntimeGuidance(persona, partner, attitude, time.Now()))
+	builder.WriteString("\n")
 	if section := conversationPartnerSection(currentTurnPartner()); section != "" {
 		builder.WriteString("\n\n")
 		builder.WriteString(section)
@@ -118,6 +128,13 @@ func conversationPartnerSection(speaker string) string {
 		lines = append(lines, "- 记忆索引: 记忆库里还没有与对方相关的记录")
 	}
 	if !personaPartner {
+		if hasMemory {
+			if impression, ok := speakerImpression(speaker); ok {
+				lines = append(lines, "- 之前聊过的印象（大致参考，细节以记忆检索为准）: "+impression.Impression)
+			} else {
+				memory.RequestUserImpressionRefresh(speaker)
+			}
+		}
 		if attitude != "" {
 			lines = append(lines, "- 你对对方的感觉: "+attitude)
 		} else {
@@ -142,4 +159,12 @@ func speakerMemoryStat(speaker string) (memory.SpeakerMemory, bool) {
 		return memory.SpeakerMemory{}, false
 	}
 	return memory.SpeakerMemoryStat(speaker)
+}
+
+// speakerImpression 读取当前对话者的粗略印象缓存；没有则返回 false。
+func speakerImpression(speaker string) (memory.UserImpression, bool) {
+	if !ensureMemoryReady() {
+		return memory.UserImpression{}, false
+	}
+	return memory.GetUserImpression(speaker)
 }
